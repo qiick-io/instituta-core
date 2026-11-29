@@ -8,7 +8,7 @@ import {
     SearchX,
     Trash2,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     DataTable,
@@ -18,7 +18,7 @@ import SourceSyncController from '@/actions/App/Http/Controllers/Brain/SourceSyn
 import SourcesController from '@/actions/App/Http/Controllers/Brain/SourcesController';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { TruncatedText } from '@/components/admin/truncated-text';
-import { DataTableToolbar } from '@/components/admin/data-table-toolbar';
+import { FilterBar } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import {
     SourceFormDrawer,
@@ -31,6 +31,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Drawer } from '@/components/ui/drawer';
+import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
+import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import { index as repositoriesIndex } from '@/routes/repositories';
 import type { BreadcrumbItem } from '@/types';
 import AppLayout from '@/layouts/app-layout';
@@ -58,6 +60,15 @@ type Props = {
     canManage: boolean;
 };
 
+/** The server ignores `search`, so the shareable URL is its source of truth on mount. */
+function initialSearchQuery(): string {
+    if (typeof window === 'undefined') {
+        return '';
+    }
+
+    return new URLSearchParams(window.location.search).get('search') ?? '';
+}
+
 /**
  * Ingest sources list with sync status and expandable last report. Owners manage sources from
  * here (#201): add / edit in a drawer, sync now, remove with confirmation.
@@ -68,7 +79,10 @@ export default function BrainSources({
     canManage,
 }: Props) {
     const { t, i18n } = useTranslation();
-    const [search, setSearch] = useState('');
+    const [search, setSearch] = useState(initialSearchQuery);
+    // The server ignores `search`; track the last value written to the URL so the debounce
+    // hook skips visits that would only repeat the current query.
+    const [appliedSearch, setAppliedSearch] = useState(initialSearchQuery);
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const [editing, setEditing] = useState<SourceRow | null>(null);
     const [pendingRemoval, setPendingRemoval] = useState<SourceRow | null>(
@@ -96,6 +110,18 @@ export default function BrainSources({
         ],
         [t],
     );
+
+    const visit = useFilterBarVisit();
+
+    const onDebouncedSearch = useCallback(
+        (value: string): void => {
+            visit({ search: value || null });
+            setAppliedSearch(value);
+        },
+        [visit],
+    );
+
+    useDebouncedServerSearch(search, appliedSearch, onDebouncedSearch);
 
     // The primary action sits in the header, or in the empty state when the list is empty,
     // as in externa-core.
@@ -278,7 +304,7 @@ export default function BrainSources({
                     className="p-0"
                     filters={
                         hideListChrome ? undefined : (
-                            <DataTableToolbar
+                            <FilterBar
                                 search={search}
                                 onSearchChange={setSearch}
                                 searchPlaceholder={t(
@@ -313,7 +339,11 @@ export default function BrainSources({
                                 hasActiveFilters ? (
                                     <Button
                                         type="button"
-                                        onClick={() => setSearch('')}
+                                        onClick={() => {
+                                            setSearch('');
+                                            setAppliedSearch('');
+                                            visit({ search: null });
+                                        }}
                                     >
                                         {t('common.clearFilters')}
                                     </Button>

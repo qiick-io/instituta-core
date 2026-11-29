@@ -8,11 +8,11 @@ import {
     Plus,
     SearchX,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import { DataTable } from '@/components/admin/data-table';
-import { DataTableToolbar } from '@/components/admin/data-table-toolbar';
+import { FilterBar } from '@/components/admin/filter-bar';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import {
@@ -25,7 +25,9 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Drawer } from '@/components/ui/drawer';
+import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useDrawerDeepLink } from '@/hooks/use-drawer-deep-link';
+import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import { update as scope } from '@/routes/scope';
 import clientsRoutes from '@/routes/clients';
 import type { BreadcrumbItem } from '@/types';
@@ -63,12 +65,24 @@ function switchScope(scopeType: string, scopeId: string): void {
     );
 }
 
+/** The server ignores `search`, so the shareable URL is its source of truth on mount. */
+function initialSearchQuery(): string {
+    if (typeof window === 'undefined') {
+        return '';
+    }
+
+    return new URLSearchParams(window.location.search).get('search') ?? '';
+}
+
 /**
  * Products under one client company: DataTable and create/edit drawer.
  */
 export default function BrainClientProducts({ client, products }: Props) {
     const { t } = useTranslation();
-    const [search, setSearch] = useState('');
+    const [search, setSearch] = useState(initialSearchQuery);
+    // The server ignores `search`; track the last value written to the URL so the debounce
+    // hook skips visits that would only repeat the current query.
+    const [appliedSearch, setAppliedSearch] = useState(initialSearchQuery);
     const [drawerOpen, setDrawerOpen] = useState(false);
     const [editing, setEditing] = useState<ProductFormRow | null>(null);
 
@@ -102,6 +116,18 @@ export default function BrainClientProducts({ client, products }: Props) {
         ],
         [client.id, client.name, t],
     );
+
+    const visit = useFilterBarVisit();
+
+    const onDebouncedSearch = useCallback(
+        (value: string): void => {
+            visit({ search: value || null });
+            setAppliedSearch(value);
+        },
+        [visit],
+    );
+
+    useDebouncedServerSearch(search, appliedSearch, onDebouncedSearch);
 
     const openCreate = (): void => {
         setEditing(null);
@@ -257,7 +283,7 @@ export default function BrainClientProducts({ client, products }: Props) {
                 <PageLayout
                     filters={
                         hideListChrome ? undefined : (
-                            <DataTableToolbar
+                            <FilterBar
                                 search={search}
                                 onSearchChange={setSearch}
                                 searchPlaceholder={t(
@@ -288,7 +314,11 @@ export default function BrainClientProducts({ client, products }: Props) {
                                 hasActiveFilters ? (
                                     <Button
                                         type="button"
-                                        onClick={() => setSearch('')}
+                                        onClick={() => {
+                                            setSearch('');
+                                            setAppliedSearch('');
+                                            visit({ search: null });
+                                        }}
                                     >
                                         {t('common.clearFilters')}
                                     </Button>

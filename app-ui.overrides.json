@@ -1,3 +1,1 @@
-{
-    "resources/css/qiick-theme.css": "Installed from app-ui develop bb41916b62ac332147a2f8c24f8a788e1f2af396 (after #301), the ref pinned in qiick-standards.json: the a11y contrast gate at that ref requires the semantic chart palette. The registry URL and workflow pins stay at v0.15.0 until the other installed items are re-synced."
-}
+{}

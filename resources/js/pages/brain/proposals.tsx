@@ -1,24 +1,20 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, router } from '@inertiajs/react';
-import {
-    CircleCheck,
-    CircleDot,
-    CircleX,
-    FilePenLine,
-    SearchX,
-} from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { FilePenLine, SearchX } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { TruncatedText } from '@/components/admin/truncated-text';
 import { DataTable } from '@/components/admin/data-table';
-import { DataTableToolbar } from '@/components/admin/data-table-toolbar';
+import { FilterBar } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
+import { TruncatedText } from '@/components/admin/truncated-text';
 import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { SegmentedIconItem } from '@/components/admin/segmented-icon-item';
-import { ToggleGroup } from '@/components/ui/toggle-group';
+import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
+import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
+import { filterValuesToParams } from '@/lib/filter-bar';
+import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import proposalRoutes from '@/routes/review/proposals';
 import type { BreadcrumbItem } from '@/types';
 import AppLayout from '@/layouts/app-layout';
@@ -53,7 +49,12 @@ export default function BrainProposals({
     statusFilter,
 }: Props) {
     const { t } = useTranslation();
-    const [search, setSearch] = useState('');
+    const searchFromUrl =
+        typeof window === 'undefined'
+            ? ''
+            : (new URLSearchParams(window.location.search).get('search') ?? '');
+    const [search, setSearch] = useState(searchFromUrl);
+    const visit = useFilterBarVisit();
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -65,28 +66,37 @@ export default function BrainProposals({
 
     const layoutProps = { breadcrumbs };
 
-    const setStatusFilter = (nextStatus: string): void => {
-        if (nextStatus === '' || nextStatus === statusFilter) {
-            return;
-        }
+    const statusFilters: FilterDefinition[] = [
+        {
+            key: 'status',
+            label: t('brain.proposals.colStatus'),
+            type: 'select',
+            defaultValue: 'open',
+            options: ['open', 'accepted', 'rejected'].map((status) => ({
+                value: status,
+                label: t(`brain.proposals.status.${status}`),
+            })),
+        },
+    ];
 
-        router.get(
-            proposalRoutes.index.url(),
-            { status: nextStatus },
-            { preserveState: true, replace: true },
-        );
+    const applyFilterValues = (next: FilterValues): void => {
+        const params = filterValuesToParams(statusFilters, next);
+
+        visit({ status: params.status ?? null });
     };
+
+    const onDebouncedSearch = useCallback(
+        (value: string): void => {
+            visit({ search: value || null });
+        },
+        [visit],
+    );
+
+    useDebouncedServerSearch(search, searchFromUrl, onDebouncedSearch);
 
     const clearFilters = (): void => {
         setSearch('');
-
-        if (statusFilter !== 'open') {
-            router.get(
-                proposalRoutes.index.url(),
-                { status: 'open' },
-                { preserveState: true, replace: true },
-            );
-        }
+        visit({ search: null, status: null });
     };
 
     const filteredProposals = useMemo(() => {
@@ -104,7 +114,7 @@ export default function BrainProposals({
         );
     }, [proposals, search]);
 
-    // A status other than the default is a filter too: the toolbar stays, so the user can go back (#364).
+    // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
     const hasActiveFilters = search.trim() !== '' || statusFilter !== 'open';
     const isListEmpty = filteredProposals.length === 0;
     const hideListChrome =
@@ -161,43 +171,16 @@ export default function BrainProposals({
                 description={t('review.proposalsDescription')}
                 filters={
                     hideListChrome ? undefined : (
-                        <DataTableToolbar
+                        <FilterBar
                             search={search}
                             onSearchChange={setSearch}
                             searchPlaceholder={t(
                                 'brain.proposals.searchPlaceholder',
                             )}
+                            filters={statusFilters}
+                            values={{ status: statusFilter }}
+                            onValuesChange={applyFilterValues}
                         />
-                    )
-                }
-                filtersRight={
-                    hideListChrome ? null : (
-                        <ToggleGroup
-                            type="single"
-                            value={statusFilter}
-                            onValueChange={setStatusFilter}
-                            variant="outline"
-                            aria-label={t('brain.proposals.colStatus')}
-                        >
-                            {(
-                                [
-                                    ['open', CircleDot],
-                                    ['accepted', CircleCheck],
-                                    ['rejected', CircleX],
-                                ] as const
-                            ).map(([status, Icon]) => (
-                                <SegmentedIconItem
-                                    key={status}
-                                    value={status}
-                                    isActive={statusFilter === status}
-                                    label={t(
-                                        `brain.proposals.status.${status}`,
-                                    )}
-                                >
-                                    <Icon />
-                                </SegmentedIconItem>
-                            ))}
-                        </ToggleGroup>
                     )
                 }
             >

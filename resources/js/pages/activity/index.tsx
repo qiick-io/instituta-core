@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { Head, router } from '@inertiajs/react';
+import { Head } from '@inertiajs/react';
 import { ClipboardList, SearchX } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -8,17 +8,23 @@ import {
     DataTable,
     dataTableExpandColumn,
 } from '@/components/admin/data-table';
+import { FilterBar } from '@/components/admin/filter-bar';
+import type { FilterBarTimeRange } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import { EmptyStatus } from '@/components/empty-status';
-import { FilterSearch } from '@/components/layout/page-header';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
-import { listPerPageQuery } from '@/lib/list-per-page';
+import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
+import {
+    activityTimeRangePresets,
+    dateRangePreset,
+    presetDateRange,
+} from '@/lib/date-range';
+import { filterValuesToParams } from '@/lib/filter-bar';
+import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { normalizePaginated } from '@/lib/pagination';
 import type { LaravelPaginated } from '@/lib/pagination';
 import type { BreadcrumbItem, Paginated } from '@/types';
@@ -85,13 +91,6 @@ export default function ActivityIndex({
     const { t } = useTranslation();
     const activityLogs = normalizePaginated(activityLogsProp);
     const [search, setSearch] = useState(filters.search ?? '');
-    const [causerId, setCauserId] = useState<number | null>(
-        filters.causer_id ?? null,
-    );
-    const [event, setEvent] = useState(filters.event ?? '');
-    const [logName, setLogName] = useState(filters.log_name ?? '');
-    const [dateFrom, setDateFrom] = useState(filters.date_from ?? '');
-    const [dateTo, setDateTo] = useState(filters.date_to ?? '');
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -105,53 +104,11 @@ export default function ActivityIndex({
 
     const layoutProps = { breadcrumbs };
 
-    const visit = useCallback(
-        (overrides: Partial<Filters> = {}) => {
-            const nextSearch =
-                overrides.search !== undefined ? overrides.search : search;
-            const nextCauserId =
-                overrides.causer_id !== undefined
-                    ? overrides.causer_id
-                    : causerId;
-            const nextEvent =
-                overrides.event !== undefined ? overrides.event : event;
-            const nextLogName =
-                overrides.log_name !== undefined ? overrides.log_name : logName;
-            const nextDateFrom =
-                overrides.date_from !== undefined
-                    ? overrides.date_from
-                    : dateFrom;
-            const nextDateTo =
-                overrides.date_to !== undefined ? overrides.date_to : dateTo;
-
-            router.get(
-                activityIndex.url(),
-                {
-                    search: nextSearch || undefined,
-                    causer_id: nextCauserId || undefined,
-                    event: nextEvent || undefined,
-                    log_name: nextLogName || undefined,
-                    date_from: nextDateFrom || undefined,
-                    date_to: nextDateTo || undefined,
-                    per_page: listPerPageQuery(activityLogs.per_page),
-                },
-                { preserveState: true, preserveScroll: true },
-            );
-        },
-        [
-            search,
-            causerId,
-            event,
-            logName,
-            dateFrom,
-            dateTo,
-            activityLogs.per_page,
-        ],
-    );
+    const visit = useFilterBarVisit();
 
     const onDebouncedSearch = useCallback(
         (value: string): void => {
-            visit({ search: value });
+            visit({ search: value || null });
         },
         [visit],
     );
@@ -160,20 +117,15 @@ export default function ActivityIndex({
 
     const clearFilters = (): void => {
         setSearch('');
-        setCauserId(null);
-        setEvent('');
-        setLogName('');
-        setDateFrom('');
-        setDateTo('');
         visit({
-            search: '',
+            search: null,
             causer_id: null,
-            event: '',
-            log_name: '',
-            date_from: '',
-            date_to: '',
-            subject_type: '',
-            subject_id: '',
+            event: null,
+            log_name: null,
+            date_from: null,
+            date_to: null,
+            subject_type: null,
+            subject_id: null,
         });
     };
 
@@ -214,6 +166,78 @@ export default function ActivityIndex({
     const logNameLabel = (name: string): string =>
         t(`activity.logs.${name}`, { defaultValue: name });
 
+    const activityFilters: FilterDefinition[] = [
+        {
+            key: 'causer_id',
+            label: t('activity.filters.causer'),
+            type: 'select',
+            options: causers.map((causer) => ({
+                value: String(causer.id),
+                label: causer.name,
+            })),
+        },
+        {
+            key: 'event',
+            label: t('activity.filters.event'),
+            type: 'select',
+            options: events.map((eventName) => ({
+                value: eventName,
+                label: eventLabel(eventName),
+            })),
+        },
+        {
+            key: 'log_name',
+            label: t('activity.filters.logName'),
+            type: 'select',
+            options: logNames.map((name) => ({
+                value: name,
+                label: logNameLabel(name),
+            })),
+        },
+    ];
+
+    const activityFilterValues: FilterValues = {
+        causer_id:
+            filters.causer_id === null || filters.causer_id === undefined
+                ? undefined
+                : String(filters.causer_id),
+        event: filters.event || undefined,
+        log_name: filters.log_name || undefined,
+    };
+
+    const applyFilterValues = (next: FilterValues): void => {
+        const params = filterValuesToParams(activityFilters, next);
+
+        visit({
+            causer_id: params.causer_id ?? null,
+            event: params.event ?? null,
+            log_name: params.log_name ?? null,
+        });
+    };
+
+    const timeRange: FilterBarTimeRange = {
+        presets: activityTimeRangePresets(t),
+        value: dateRangePreset(filters.date_from ?? '', filters.date_to ?? ''),
+        customRange: {
+            from: filters.date_from ?? '',
+            to: filters.date_to ?? '',
+        },
+        onPresetChange: (preset) => {
+            const range = presetDateRange(preset);
+
+            visit({
+                date_from: range?.from ?? null,
+                date_to: range?.to ?? null,
+            });
+        },
+        onCustomRangeChange: (range) => {
+            visit({
+                date_from: range.from || null,
+                date_to: range.to || null,
+            });
+        },
+    };
+
     const renderChanges = (row: ActivityRow): string => {
         const hasChanges = row.changes && Object.keys(row.changes).length > 0;
         const meta = row.properties?.meta ?? {};
@@ -232,11 +256,11 @@ export default function ActivityIndex({
 
     const hasActiveFilters =
         search.trim() !== '' ||
-        causerId !== null ||
-        event !== '' ||
-        logName !== '' ||
-        dateFrom !== '' ||
-        dateTo !== '';
+        (filters.causer_id !== undefined && filters.causer_id !== null) ||
+        (filters.event ?? '') !== '' ||
+        (filters.log_name ?? '') !== '' ||
+        (filters.date_from ?? '') !== '' ||
+        (filters.date_to ?? '') !== '';
 
     const rows = activityLogs.data ?? [];
     const isListEmpty = rows.length === 0;
@@ -312,112 +336,15 @@ export default function ActivityIndex({
                 })}
                 filters={
                     hideListChrome ? undefined : (
-                        <>
-                            <FilterSearch
-                                value={search}
-                                onChange={setSearch}
-                                placeholder={t('activity.searchPlaceholder')}
-                                className="max-w-[12rem] min-w-[8rem] flex-none"
-                            />
-                            <NativeSelect
-                                value={causerId ? String(causerId) : ''}
-                                onChange={(changeEvent) => {
-                                    const next =
-                                        changeEvent.target.value === ''
-                                            ? null
-                                            : Number(changeEvent.target.value);
-                                    setCauserId(next);
-                                    visit({ causer_id: next });
-                                }}
-                                className="max-w-[12rem] min-w-[8rem] shrink-0"
-                                aria-label={t('activity.filters.causer')}
-                            >
-                                <option value="">
-                                    {t('activity.filters.allCausers')}
-                                </option>
-                                {causers.map((causer) => (
-                                    <option
-                                        key={causer.id}
-                                        value={String(causer.id)}
-                                    >
-                                        {causer.name}
-                                    </option>
-                                ))}
-                            </NativeSelect>
-                            <NativeSelect
-                                value={event}
-                                onChange={(changeEvent) => {
-                                    setEvent(changeEvent.target.value);
-                                    visit({
-                                        event: changeEvent.target.value,
-                                    });
-                                }}
-                                className="max-w-[10rem] min-w-[7rem] shrink-0"
-                                aria-label={t('activity.filters.event')}
-                            >
-                                <option value="">
-                                    {t('activity.filters.allEvents')}
-                                </option>
-                                {events.map((eventName) => (
-                                    <option key={eventName} value={eventName}>
-                                        {eventLabel(eventName)}
-                                    </option>
-                                ))}
-                            </NativeSelect>
-                            <NativeSelect
-                                value={logName}
-                                onChange={(changeEvent) => {
-                                    setLogName(changeEvent.target.value);
-                                    visit({
-                                        log_name: changeEvent.target.value,
-                                    });
-                                }}
-                                className="max-w-[10rem] min-w-[7rem] shrink-0"
-                                aria-label={t('activity.filters.logName')}
-                            >
-                                <option value="">
-                                    {t('activity.filters.allLogs')}
-                                </option>
-                                {logNames.map((name) => (
-                                    <option key={name} value={name}>
-                                        {logNameLabel(name)}
-                                    </option>
-                                ))}
-                            </NativeSelect>
-                            <Input
-                                type="date"
-                                value={dateFrom}
-                                onChange={(changeEvent) => {
-                                    setDateFrom(changeEvent.target.value);
-                                    visit({
-                                        date_from: changeEvent.target.value,
-                                    });
-                                }}
-                                className="h-control w-auto shrink-0"
-                                aria-label={t('activity.filters.dateFrom')}
-                            />
-                            <Input
-                                type="date"
-                                value={dateTo}
-                                onChange={(changeEvent) => {
-                                    setDateTo(changeEvent.target.value);
-                                    visit({
-                                        date_to: changeEvent.target.value,
-                                    });
-                                }}
-                                className="h-control w-auto shrink-0"
-                                aria-label={t('activity.filters.dateTo')}
-                            />
-                            {hasActiveFilters ? (
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    onClick={clearFilters}
-                                >
-                                    {t('common.clearFilters')}
-                                </Button>
-                            ) : null}
-                        </>
+                        <FilterBar
+                            search={search}
+                            onSearchChange={setSearch}
+                            searchPlaceholder={t('activity.searchPlaceholder')}
+                            filters={activityFilters}
+                            values={activityFilterValues}
+                            onValuesChange={applyFilterValues}
+                            timeRange={timeRange}
+                        />
                     )
                 }
             >

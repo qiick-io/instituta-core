@@ -1,13 +1,6 @@
 import type { ColumnDef, RowSelectionState } from '@tanstack/react-table';
 import { Head, router } from '@inertiajs/react';
-import {
-    ArrowDownAZ,
-    ArrowUpAZ,
-    Plus,
-    SearchX,
-    Trash2,
-    UsersRound,
-} from 'lucide-react';
+import { Plus, SearchX, Trash2, UsersRound } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -16,7 +9,7 @@ import {
 } from '@/components/admin/data-table';
 import type { DataTableSort } from '@/components/admin/data-table';
 import { DataTableColumnHeader } from '@/components/admin/data-table-column-header';
-import { DataTableToolbar } from '@/components/admin/data-table-toolbar';
+import { FilterBar } from '@/components/admin/filter-bar';
 import { GroupFormDrawer } from '@/components/admin/group-form-drawer';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
@@ -35,21 +28,14 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Drawer } from '@/components/ui/drawer';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
-import { SegmentedIconItem } from '@/components/admin/segmented-icon-item';
-import { ToggleGroup } from '@/components/ui/toggle-group';
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useDrawerDeepLink } from '@/hooks/use-drawer-deep-link';
 import AppLayout from '@/layouts/app-layout';
 import { avatarToneClass } from '@/lib/avatar-tone';
+import { filterValuesToParams } from '@/lib/filter-bar';
+import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { listPerPageQuery } from '@/lib/list-per-page';
 import { normalizePaginated } from '@/lib/pagination';
 import type { LaravelPaginated } from '@/lib/pagination';
@@ -114,10 +100,14 @@ export default function AdminGroupsIndex({
     const { t } = useTranslation();
     const { can } = useCan();
 
-    const groupSortFields: { value: GroupSortField; label: string }[] = [
-        { value: 'name', label: t('common.name') },
-        { value: 'created_at', label: t('common.created') },
-        { value: 'updated_at', label: t('common.updated') },
+    const groupFilters: FilterDefinition[] = [
+        {
+            key: 'trashed',
+            label: t('a11y.trashList'),
+            type: 'boolean',
+            param: 'trashed',
+            queryValue: '1',
+        },
     ];
     const isTrashed = filters.trashed === true;
     const [search, setSearch] = useState(filters.search ?? '');
@@ -212,6 +202,12 @@ export default function AdminGroupsIndex({
     );
 
     useDebouncedServerSearch(search, filters.search ?? '', onDebouncedSearch);
+
+    const applyFilterValues = (next: FilterValues): void => {
+        const params = filterValuesToParams(groupFilters, next);
+
+        visit({ trashed: params.trashed === '1' });
+    };
 
     const openCreate = (): void => {
         setEditing(null);
@@ -459,7 +455,7 @@ export default function AdminGroupsIndex({
                 <PageLayout
                     filters={
                         hideListChrome ? undefined : (
-                            <DataTableToolbar
+                            <FilterBar
                                 search={search}
                                 onSearchChange={setSearch}
                                 searchPlaceholder={
@@ -467,6 +463,9 @@ export default function AdminGroupsIndex({
                                         ? t('groups.searchTrashPlaceholder')
                                         : t('groups.searchPlaceholder')
                                 }
+                                filters={groupFilters}
+                                values={{ trashed: isTrashed }}
+                                onValuesChange={applyFilterValues}
                                 selectedCount={selectedIds.length}
                                 onClearSelection={() => setRowSelection({})}
                                 bulkActions={
@@ -522,91 +521,6 @@ export default function AdminGroupsIndex({
                                     </>
                                 }
                             />
-                        )
-                    }
-                    filtersRight={
-                        hideListChrome || selectedIds.length > 0 ? null : (
-                            <div className="flex items-center gap-1.5">
-                                <Select
-                                    value={sort}
-                                    onValueChange={(value) => {
-                                        if (isGroupSortField(value)) {
-                                            setSort(value);
-                                            visit({ sort: value });
-                                        }
-                                    }}
-                                >
-                                    <SelectTrigger
-                                        aria-label={t('groups.sortBy')}
-                                        className="w-[7.5rem]"
-                                    >
-                                        <SelectValue
-                                            placeholder={t('groups.sortBy')}
-                                        />
-                                    </SelectTrigger>
-                                    <SelectContent align="end">
-                                        {groupSortFields.map((field) => (
-                                            <SelectItem
-                                                key={field.value}
-                                                value={field.value}
-                                            >
-                                                {field.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="icon"
-                                    aria-label={
-                                        direction === 'asc'
-                                            ? t('common.sortAscending')
-                                            : t('common.sortDescending')
-                                    }
-                                    onClick={() => {
-                                        const nextDirection =
-                                            direction === 'asc'
-                                                ? 'desc'
-                                                : 'asc';
-                                        setDirection(nextDirection);
-                                        visit({ direction: nextDirection });
-                                    }}
-                                >
-                                    {direction === 'asc' ? (
-                                        <ArrowUpAZ className="size-4" />
-                                    ) : (
-                                        <ArrowDownAZ className="size-4" />
-                                    )}
-                                </Button>
-                                <ToggleGroup
-                                    variant="outline"
-                                    type="single"
-                                    value={isTrashed ? 'trashed' : 'active'}
-                                    onValueChange={(value) => {
-                                        if (!value) {
-                                            return;
-                                        }
-
-                                        visit({ trashed: value === 'trashed' });
-                                    }}
-                                >
-                                    <SegmentedIconItem
-                                        value="active"
-                                        isActive={!isTrashed}
-                                        label={t('groups.title')}
-                                    >
-                                        <UsersRound className="size-4" />
-                                    </SegmentedIconItem>
-                                    <SegmentedIconItem
-                                        value="trashed"
-                                        isActive={isTrashed}
-                                        label={t('a11y.trashList')}
-                                    >
-                                        <Trash2 className="size-4" />
-                                    </SegmentedIconItem>
-                                </ToggleGroup>
-                            </div>
                         )
                     }
                 >

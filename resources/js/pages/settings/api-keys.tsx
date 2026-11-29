@@ -8,13 +8,13 @@ import {
     Trash2,
     TriangleAlert,
 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import { DataTable } from '@/components/admin/data-table';
-import { DataTableToolbar } from '@/components/admin/data-table-toolbar';
+import { FilterBar } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { ApiKeyCreateDialog } from '@/components/brain/api-key-create-dialog';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
@@ -30,6 +30,8 @@ import {
     InputGroupInput,
 } from '@/components/ui/input-group';
 import { useClipboard } from '@/hooks/use-clipboard';
+import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
+import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import { index as apiKeysIndex } from '@/routes/api-keys';
 import type { BreadcrumbItem } from '@/types';
 import AppLayout from '@/layouts/app-layout';
@@ -63,6 +65,15 @@ type Props = {
     areaOptions?: string[];
 };
 
+/** The server ignores `search`, so the shareable URL is its source of truth on mount. */
+function initialSearchQuery(): string {
+    if (typeof window === 'undefined') {
+        return '';
+    }
+
+    return new URLSearchParams(window.location.search).get('search') ?? '';
+}
+
 /**
  * API keys for organisation owners (#201 / #329), under settings. Create from the header,
  * the new secret once in a warning with copy, revoke with confirmation. Registry items
@@ -75,7 +86,10 @@ export default function ApiKeys({
     areaOptions = [],
 }: Props) {
     const { t } = useTranslation();
-    const [search, setSearch] = useState('');
+    const [search, setSearch] = useState(initialSearchQuery);
+    // The server ignores `search`; track the last value written to the URL so the debounce
+    // hook skips visits that would only repeat the current query.
+    const [appliedSearch, setAppliedSearch] = useState(initialSearchQuery);
     const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [pendingRevoke, setPendingRevoke] = useState<KeyRow | null>(null);
     const [isRevoking, setIsRevoking] = useState(false);
@@ -91,6 +105,18 @@ export default function ApiKeys({
         ],
         [t],
     );
+
+    const visit = useFilterBarVisit();
+
+    const onDebouncedSearch = useCallback(
+        (value: string): void => {
+            visit({ search: value || null });
+            setAppliedSearch(value);
+        },
+        [visit],
+    );
+
+    useDebouncedServerSearch(search, appliedSearch, onDebouncedSearch);
 
     // The primary action sits in the header, or in the empty state when the list is empty,
     // as in externa-core.
@@ -238,7 +264,7 @@ export default function ApiKeys({
                     className="p-0"
                     filters={
                         hideListChrome ? undefined : (
-                            <DataTableToolbar
+                            <FilterBar
                                 search={search}
                                 onSearchChange={setSearch}
                                 searchPlaceholder={t(
@@ -309,7 +335,11 @@ export default function ApiKeys({
                                 hasActiveFilters ? (
                                     <Button
                                         type="button"
-                                        onClick={() => setSearch('')}
+                                        onClick={() => {
+                                            setSearch('');
+                                            setAppliedSearch('');
+                                            visit({ search: null });
+                                        }}
                                     >
                                         {t('common.clearFilters')}
                                     </Button>

@@ -1,21 +1,13 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, Link, router } from '@inertiajs/react';
-import {
-    CircleCheck,
-    CircleDot,
-    CircleHelp,
-    CircleX,
-    FilePenLine,
-    SearchX,
-    X,
-} from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { CircleHelp, FilePenLine, SearchX, X } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { HeaderIconButton } from '@/components/admin/header-icon-button';
-import { TruncatedText } from '@/components/admin/truncated-text';
 import { DataTable } from '@/components/admin/data-table';
-import { DataTableToolbar } from '@/components/admin/data-table-toolbar';
+import { FilterBar } from '@/components/admin/filter-bar';
+import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
+import { TruncatedText } from '@/components/admin/truncated-text';
 import {
     ProposeChangeDrawer,
     type ProposeChangeTarget,
@@ -26,16 +18,15 @@ import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
-import { SegmentedIconItem } from '@/components/admin/segmented-icon-item';
-import { ToggleGroup } from '@/components/ui/toggle-group';
+import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
+import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import AppLayout from '@/layouts/app-layout';
 import { ReviewTabs } from '@/components/brain/review-tabs';
+import { filterValuesToParams } from '@/lib/filter-bar';
+import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { index as reviewIndex } from '@/routes/review';
 import { show as reading } from '@/routes/explorer';
-import {
-    destroy as gapsDestroy,
-    index as gapsIndex,
-} from '@/routes/review/gaps';
+import { destroy as gapsDestroy } from '@/routes/review/gaps';
 import type { BreadcrumbItem } from '@/types';
 
 type RelatedItem = {
@@ -77,11 +68,16 @@ export default function BrainGaps({
     statusFilter,
 }: Props) {
     const { t } = useTranslation();
-    const [search, setSearch] = useState('');
+    const searchFromUrl =
+        typeof window === 'undefined'
+            ? ''
+            : (new URLSearchParams(window.location.search).get('search') ?? '');
+    const [search, setSearch] = useState(searchFromUrl);
     const [proposeTarget, setProposeTarget] =
         useState<ProposeChangeTarget | null>(null);
     const [pendingDismiss, setPendingDismiss] = useState<GapRow | null>(null);
     const [isDismissing, setIsDismissing] = useState(false);
+    const visit = useFilterBarVisit();
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -91,28 +87,37 @@ export default function BrainGaps({
         [t],
     );
 
-    const setStatusFilter = (nextStatus: string): void => {
-        if (nextStatus === '' || nextStatus === statusFilter) {
-            return;
-        }
+    const statusFilters: FilterDefinition[] = [
+        {
+            key: 'status',
+            label: t('brain.gaps.colStatus'),
+            type: 'select',
+            defaultValue: 'open',
+            options: ['open', 'converted', 'dismissed'].map((status) => ({
+                value: status,
+                label: t(`brain.gaps.status.${status}`),
+            })),
+        },
+    ];
 
-        router.get(
-            gapsIndex.url(),
-            { status: nextStatus },
-            { preserveState: true, replace: true },
-        );
+    const applyFilterValues = (next: FilterValues): void => {
+        const params = filterValuesToParams(statusFilters, next);
+
+        visit({ status: params.status ?? null });
     };
+
+    const onDebouncedSearch = useCallback(
+        (value: string): void => {
+            visit({ search: value || null });
+        },
+        [visit],
+    );
+
+    useDebouncedServerSearch(search, searchFromUrl, onDebouncedSearch);
 
     const clearFilters = (): void => {
         setSearch('');
-
-        if (statusFilter !== 'open') {
-            router.get(
-                gapsIndex.url(),
-                { status: 'open' },
-                { preserveState: true, replace: true },
-            );
-        }
+        visit({ search: null, status: null });
     };
 
     const filteredGaps = useMemo(() => {
@@ -132,7 +137,7 @@ export default function BrainGaps({
         );
     }, [gaps, search]);
 
-    // A status other than the default is a filter too: the toolbar stays, so the user can go back (#364).
+    // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
     const hasActiveFilters = search.trim() !== '' || statusFilter !== 'open';
     const isListEmpty = filteredGaps.length === 0;
     const hideListChrome =
@@ -265,41 +270,16 @@ export default function BrainGaps({
                 description={t('review.gapsDescription')}
                 filters={
                     hideListChrome ? undefined : (
-                        <DataTableToolbar
+                        <FilterBar
                             search={search}
                             onSearchChange={setSearch}
                             searchPlaceholder={t(
                                 'brain.gaps.searchPlaceholder',
                             )}
+                            filters={statusFilters}
+                            values={{ status: statusFilter }}
+                            onValuesChange={applyFilterValues}
                         />
-                    )
-                }
-                filtersRight={
-                    hideListChrome ? null : (
-                        <ToggleGroup
-                            type="single"
-                            value={statusFilter}
-                            onValueChange={setStatusFilter}
-                            variant="outline"
-                            aria-label={t('brain.gaps.colStatus')}
-                        >
-                            {(
-                                [
-                                    ['open', CircleDot],
-                                    ['converted', CircleCheck],
-                                    ['dismissed', CircleX],
-                                ] as const
-                            ).map(([status, Icon]) => (
-                                <SegmentedIconItem
-                                    key={status}
-                                    value={status}
-                                    isActive={statusFilter === status}
-                                    label={t(`brain.gaps.status.${status}`)}
-                                >
-                                    <Icon />
-                                </SegmentedIconItem>
-                            ))}
-                        </ToggleGroup>
                     )
                 }
             >

@@ -1,12 +1,9 @@
 import { Head, router } from '@inertiajs/react';
-import { History, Network, Orbit, Palette } from 'lucide-react';
+import { Network } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-    DataTableFacetedFilter,
-    type DataTableFacetedFilterOption,
-} from '@/components/admin/data-table-faceted-filter';
+import { FilterBar } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import {
     BrainGraphCanvas,
@@ -15,10 +12,8 @@ import {
 } from '@/components/brain/brain-graph-canvas';
 import { GraphItemCard } from '@/components/brain/graph-item-card';
 import { GraphPathCard } from '@/components/brain/graph-path-card';
-import { FilterSearch } from '@/components/layout/page-header';
+import { GraphViewMenu } from '@/components/brain/graph-view-menu';
 import { PageLayout } from '@/components/layout/page-layout';
-import { SegmentedIconItem } from '@/components/admin/segmented-icon-item';
-import { ToggleGroup } from '@/components/ui/toggle-group';
 import { Spinner } from '@/components/ui/spinner';
 import { useBrainLayout } from '@/hooks/use-brain-layout';
 import AppLayout from '@/layouts/app-layout';
@@ -29,6 +24,11 @@ import {
 } from '@/lib/brain-force-layout';
 import { shortestPath } from '@/lib/brain-graph-path';
 import { AREA_TOKENS, areaIndex } from '@/lib/brain-graph-render';
+import type {
+    FilterDefinition,
+    FilterOption,
+    FilterValues,
+} from '@/lib/filter-bar';
 import { cn } from '@/lib/utils';
 import { graph } from '@/routes';
 import { show as explorerShow } from '@/routes/explorer';
@@ -58,6 +58,29 @@ function legendColour(area: string, areas: string[]): string {
     return `color-mix(in oklab, var(${AREA_TOKENS[areaIndex(area, areas)]}) 78%, var(--card))`;
 }
 
+/** Node ids matching a search, highest degree first, among the areas currently shown. */
+function matchingNodeIds(
+    nodes: BrainGraphNodeInput[],
+    hiddenAreas: string[],
+    value: string,
+): string[] {
+    const needle = value.trim().toLowerCase();
+
+    if (needle === '') {
+        return [];
+    }
+
+    return nodes
+        .filter(
+            (node) =>
+                !hiddenAreas.includes(node.area) &&
+                (node.title.toLowerCase().includes(needle) ||
+                    node.stable_key.toLowerCase().includes(needle)),
+        )
+        .sort((first, second) => second.degree - first.degree)
+        .map((node) => node.id);
+}
+
 /**
  * The brain as a graph (#254, #270, #273, #275): every item in the perimeter and the links between
  * them. Clicking a node selects it and the side card previews its content, lists its linked items
@@ -73,8 +96,27 @@ export default function BrainGraph({
     view,
 }: Props) {
     const { t } = useTranslation();
-    const [search, setSearch] = useState('');
-    const [matchIds, setMatchIds] = useState<string[] | null>(null);
+    const searchFromUrl =
+        typeof window === 'undefined'
+            ? ''
+            : (new URLSearchParams(window.location.search).get('search') ?? '');
+    const initialAreas = [...new Set(nodes.map((node) => node.area))];
+    const initialHiddenAreas =
+        view.areas.length === 0
+            ? []
+            : initialAreas.filter((area) => !view.areas.includes(area));
+    const [search, setSearch] = useState(searchFromUrl);
+    const [urlSearch, setUrlSearch] = useState(searchFromUrl);
+    const [matchIds, setMatchIds] = useState<string[] | null>(() =>
+        searchFromUrl.trim() === ''
+            ? null
+            : matchingNodeIds(nodes, initialHiddenAreas, searchFromUrl),
+    );
+    useEffect(() => {
+        const timer = window.setTimeout(() => setUrlSearch(search), 350);
+
+        return () => window.clearTimeout(timer);
+    }, [search]);
     /** Areas picked in the Area filter; none picked shows every area. */
     const [shownAreas, setShownAreas] = useState<string[]>(() =>
         view.areas.filter((area) => nodes.some((node) => node.area === area)),
@@ -224,31 +266,16 @@ export default function BrainGraph({
     }, []);
 
     const findMatches = (value: string, hidden: string[]): void => {
-        const needle = value.trim().toLowerCase();
+        const matches = matchingNodeIds(nodes, hidden, value);
 
-        if (needle === '') {
-            setMatchIds(null);
-
-            return;
-        }
-
-        const matches = nodes
-            .filter(
-                (node) =>
-                    !hidden.includes(node.area) &&
-                    (node.title.toLowerCase().includes(needle) ||
-                        node.stable_key.toLowerCase().includes(needle)),
-            )
-            .sort((first, second) => second.degree - first.degree);
-
-        setMatchIds(matches.map((node) => node.id));
+        setMatchIds(matches.length === 0 ? null : matches);
 
         if (matches.length === 1) {
-            selectAndCentre(matches[0].id);
+            selectAndCentre(matches[0]);
         } else if (matches.length > 1) {
             setSelectedId(null);
             setTrace(null);
-            setCentreRequest({ id: matches[0].id, nonce: Date.now() });
+            setCentreRequest({ id: matches[0], nonce: Date.now() });
         }
     };
 
@@ -275,7 +302,7 @@ export default function BrainGraph({
         }
     };
 
-    const areaOptions = useMemo<DataTableFacetedFilterOption[]>(
+    const areaOptions = useMemo<FilterOption[]>(
         () =>
             areas.map((area) => {
                 const AreaDot: ComponentType<{ className?: string }> = ({
@@ -307,7 +334,7 @@ export default function BrainGraph({
     );
     const visibleAreas = areas.filter((area) => !hiddenAreas.includes(area));
     const hasGaps = nodes.some((node) => node.open_gaps > 0);
-    const reviewOptions = useMemo<DataTableFacetedFilterOption[]>(
+    const reviewOptions = useMemo<FilterOption[]>(
         () => [
             { value: 'proposals', label: t('brain.graph.reviewProposals') },
             ...(hasGaps
@@ -344,6 +371,35 @@ export default function BrainGraph({
         setTrace(null);
     };
 
+    const graphFilters: FilterDefinition[] = [
+        {
+            key: 'area',
+            label: t('brain.graph.areaFilter'),
+            type: 'multiSelect',
+            options: areaOptions,
+        },
+        {
+            key: 'review',
+            label: t('brain.graph.reviewFilter'),
+            type: 'multiSelect',
+            options: reviewOptions,
+        },
+    ];
+
+    const applyFilterValues = (next: FilterValues): void => {
+        showAreas(Array.isArray(next.area) ? next.area : []);
+        showReviewSignals(Array.isArray(next.review) ? next.review : []);
+    };
+
+    const viewMenu = (
+        <GraphViewMenu
+            colourBy={colourBy}
+            onColourByChange={setColourBy}
+            isGrouped={grouped}
+            onGroupedChange={setGrouped}
+        />
+    );
+
     const selectedKey = selected?.stable_key ?? null;
     const traceToKey =
         trace === null ? null : (nodesById.get(trace.toId)?.stable_key ?? null);
@@ -377,6 +433,10 @@ export default function BrainGraph({
             query.colour = 'freshness';
         }
 
+        if (urlSearch !== '') {
+            query.search = urlSearch;
+        }
+
         const url = graph.url({ query });
 
         if (url === `${window.location.pathname}${window.location.search}`) {
@@ -399,7 +459,15 @@ export default function BrainGraph({
             preserveState: true,
             preserveScroll: true,
         });
-    }, [selectedKey, traceToKey, shownAreas, grouped, reviewSignals, colourBy]);
+    }, [
+        selectedKey,
+        traceToKey,
+        shownAreas,
+        grouped,
+        reviewSignals,
+        colourBy,
+        urlSearch,
+    ]);
 
     const hasGraph = hasPerimeter && nodes.length > 0;
     const traceFrom = trace === null ? undefined : nodesById.get(trace.fromId);
@@ -414,88 +482,20 @@ export default function BrainGraph({
                 className="min-h-0"
                 filters={
                     hasGraph ? (
-                        <div className="flex w-full min-w-0 flex-wrap items-center gap-2 sm:flex-nowrap">
-                            <FilterSearch
-                                value={search}
-                                onChange={searchFor}
-                                placeholder={t('brain.graph.searchPlaceholder')}
-                            />
-                            <DataTableFacetedFilter
-                                title={t('brain.graph.areaFilter')}
-                                ariaLabel={t('brain.graph.areaFilterLabel')}
-                                options={areaOptions}
-                                selectedValues={shownAreas}
-                                onSelectedValuesChange={showAreas}
-                            />
-                            <DataTableFacetedFilter
-                                title={t('brain.graph.reviewFilter')}
-                                ariaLabel={t('brain.graph.reviewFilterLabel')}
-                                options={reviewOptions}
-                                selectedValues={reviewSignals}
-                                onSelectedValuesChange={showReviewSignals}
-                            />
-                        </div>
-                    ) : undefined
-                }
-                filtersRight={
-                    hasGraph ? (
-                        <div className="flex items-center gap-2">
-                            <ToggleGroup
-                                variant="outline"
-                                type="single"
-                                value={colourBy}
-                                aria-label={t('brain.graph.colourLabel')}
-                                onValueChange={(value) => {
-                                    if (
-                                        value === 'area' ||
-                                        value === 'freshness'
-                                    ) {
-                                        setColourBy(value);
-                                    }
-                                }}
-                            >
-                                <SegmentedIconItem
-                                    value="area"
-                                    isActive={colourBy === 'area'}
-                                    label={t('brain.graph.colourAreaHint')}
-                                >
-                                    <Palette />
-                                </SegmentedIconItem>
-                                <SegmentedIconItem
-                                    value="freshness"
-                                    isActive={colourBy === 'freshness'}
-                                    label={t('brain.graph.colourFreshnessHint')}
-                                >
-                                    <History />
-                                </SegmentedIconItem>
-                            </ToggleGroup>
-                            <ToggleGroup
-                                variant="outline"
-                                type="single"
-                                value={grouped ? 'constellations' : 'free'}
-                                aria-label={t('brain.graph.layoutLabel')}
-                                onValueChange={(value) => {
-                                    if (value) {
-                                        setGrouped(value === 'constellations');
-                                    }
-                                }}
-                            >
-                                <SegmentedIconItem
-                                    value="free"
-                                    isActive={!grouped}
-                                    label={t('brain.graph.layoutFreeHint')}
-                                >
-                                    <Network />
-                                </SegmentedIconItem>
-                                <SegmentedIconItem
-                                    value="constellations"
-                                    isActive={grouped}
-                                    label={t('brain.graph.constellationsHint')}
-                                >
-                                    <Orbit />
-                                </SegmentedIconItem>
-                            </ToggleGroup>
-                        </div>
+                        <FilterBar
+                            search={search}
+                            onSearchChange={searchFor}
+                            searchPlaceholder={t(
+                                'brain.graph.searchPlaceholder',
+                            )}
+                            filters={graphFilters}
+                            values={{
+                                area: shownAreas,
+                                review: reviewSignals,
+                            }}
+                            onValuesChange={applyFilterValues}
+                            viewMenu={viewMenu}
+                        />
                     ) : undefined
                 }
             >

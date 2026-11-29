@@ -511,6 +511,7 @@
             "title": "Resolved view",
             "description": "Keys as the product resolves them, with origin and an agent preview.",
             "product": "Product",
+            "searchPlaceholder": "Search resolution keys…",
             "agentToggle": "What the agent would see",
             "tokens": "~{{count}} tokens",
             "noProducts": "No products in this scope.",
@@ -1003,7 +1004,11 @@
             "dateTo": "To",
             "allCausers": "All users",
             "allEvents": "All actions",
-            "allLogs": "All logs"
+            "allLogs": "All logs",
+            "allTime": "All time",
+            "today": "Today",
+            "lastSevenDays": "Last 7 days",
+            "lastThirtyDays": "Last 30 days"
         },
         "ip": "IP",
         "colDescription": "Description",
@@ -1475,5 +1480,30 @@
             "brainRole": "Role in the brain",
             "brainAccessHint": "Every member gets this access to the organisation or client. A person's own access stays and adds up with it."
         }
+    },
+    "filterBar": {
+        "activeCount_one": "{{count}} active filter",
+        "activeCount_other": "{{count}} active filters",
+        "activeFilters": "Active filters",
+        "apply": "Apply",
+        "atLeast": "from {{value}}",
+        "atMost": "up to {{value}}",
+        "back": "Back to fields",
+        "between": "{{from}} – {{to}}",
+        "clearAll": "Clear all",
+        "customRange": "Custom range",
+        "customView": "Custom",
+        "done": "Done",
+        "filterBy": "Filter by…",
+        "filters": "Filters",
+        "from": "From",
+        "pickDates": "Pick dates",
+        "remove": "Remove filter {{filter}}",
+        "savedViews": "Saved views",
+        "searchField": "Search {{field}}…",
+        "selected": "Selected",
+        "sheetDescription": "Pick a field, then its values. Changes apply right away.",
+        "timeRange": "Time range",
+        "to": "To"
     }
 }

@@ -14,6 +14,7 @@
         "resources/js/types/auth.ts",
         "resources/js/types/ui.ts",
         "resources/js/components/admin/data-table-faceted-filter.tsx",
+        "resources/js/components/admin/segmented-icon-item.tsx",
         "resources/js/components/stat-card.tsx",
         "resources/js/components/ai/ai-answer-parts.tsx",
         "resources/js/components/ai/assistant-panel.tsx",
@@ -39,6 +40,7 @@
     "ignoreBinaries": ["oxlint"],
     "ignoreExportsUsedInFile": true,
     "ignoreIssues": {
+        "resources/js/components/admin/data-table.tsx": ["exports"],
         "resources/js/types/auth.ts": ["types"],
         "resources/js/types/ui.ts": ["types"]
     }
