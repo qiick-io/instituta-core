@@ -48,6 +48,8 @@ return [
         'Services' => [
             // Search drivers live under Services\Search and use the Driver suffix.
             'App\Services\Search',
+            // Copied verbatim from qiick-io/app-ui standards/php/upgrade (F35); filenames are fixed by the standard.
+            'App\Services\Upgrade',
         ],
         'Jobs' => [
             // Laravel job middleware lives under Jobs\Middleware and ends with Middleware.

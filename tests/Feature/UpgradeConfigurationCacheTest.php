@@ -1,0 +1,260 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Services\Upgrade\UpgradeCacheWorkflow;
+use Illuminate\Process\FakeProcessResult;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
+
+/**
+ * F35: upgrade survives a build-time config cache without ever rebuilding it.
+ * Child Artisan calls stay fake; no test touches a real database or process.
+ */
+function temporaryCachedConfigurationPath(): string
+{
+    return sys_get_temp_dir().'/instituta-upgrade-'.bin2hex(random_bytes(6)).'-config.php';
+}
+
+/**
+ * @param  array<string, string>  $environment
+ * @return array<string, string|false>
+ */
+function withUpgradeEnvironment(array $environment): array
+{
+    $previous = [];
+
+    foreach ($environment as $name => $value) {
+        $previous[$name] = $_ENV[$name] ?? getenv($name) ?: false;
+        $_ENV[$name] = $value;
+        $_SERVER[$name] = $value;
+        putenv($name.'='.$value);
+    }
+
+    return $previous;
+}
+
+/**
+ * @param  array<string, string|false>  $previous
+ */
+function restoreUpgradeEnvironment(array $previous): void
+{
+    foreach ($previous as $name => $value) {
+        unset($_ENV[$name], $_SERVER[$name]);
+        putenv($name);
+
+        if ($value !== false && $value !== '') {
+            $_ENV[$name] = $value;
+            $_SERVER[$name] = $value;
+            putenv($name.'='.$value);
+        }
+    }
+}
+
+/**
+ * @return callable(PendingProcess): bool
+ */
+function ranConfigClear(): callable
+{
+    return fn (PendingProcess $process): bool => str_contains(implode(' ', (array) $process->command), 'config:clear');
+}
+
+it('clears a stale config cache and re-runs upgrade in a fresh process before migrating', function (): void {
+    $cachedConfigurationPath = temporaryCachedConfigurationPath();
+    File::put($cachedConfigurationPath, "<?php return ['app' => ['env' => 'testing']];\n");
+    $previous = withUpgradeEnvironment(['APP_CONFIG_CACHE' => $cachedConfigurationPath]);
+    $this->app->instance('config_loaded_from_cache', true);
+    Process::fake();
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('cleared it and continuing in a fresh process.')
+            ->assertSuccessful();
+    } finally {
+        restoreUpgradeEnvironment($previous);
+        File::delete($cachedConfigurationPath);
+    }
+
+    expect(File::exists($cachedConfigurationPath))->toBeFalse()
+        ->and(Cache::get('illuminate:queue:restart'))->toBeNull();
+
+    Process::assertRan(ranConfigClear());
+    Process::assertRan(fn (PendingProcess $process): bool => str_contains(implode(' ', (array) $process->command), 'instituta:upgrade')
+        && str_contains(implode(' ', (array) $process->command), '--no-migrate'));
+});
+
+it('runs the upgrade steps and queue:restart in a fresh worker without rebuilding config', function (): void {
+    $previous = withUpgradeEnvironment([UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE => '1']);
+    Process::fake();
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('Automated subset done.')
+            ->assertSuccessful();
+    } finally {
+        restoreUpgradeEnvironment($previous);
+    }
+
+    expect(Cache::get('illuminate:queue:restart'))->not->toBeNull();
+
+    Process::assertRan(ranConfigClear());
+    Process::assertNotRan(fn (PendingProcess $process): bool => str_contains(implode(' ', (array) $process->command), 'artisan instituta:upgrade'));
+    Process::assertNotRan(fn (PendingProcess $process): bool => str_contains(implode(' ', (array) $process->command), 'config:cache'));
+});
+
+it('forwards the process APP_ENV target to config:clear', function (): void {
+    $previous = withUpgradeEnvironment([
+        UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE => '1',
+        'APP_ENV' => 'staging',
+    ]);
+    Process::fake();
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])->assertSuccessful();
+    } finally {
+        restoreUpgradeEnvironment($previous);
+    }
+
+    Process::assertRan(fn (PendingProcess $process): bool => str_contains(implode(' ', (array) $process->command), 'config:clear')
+        && str_contains(implode(' ', (array) $process->command), '--env=staging'));
+});
+
+it('runs migrations and permission pruning after the cache check', function (): void {
+    Process::fake();
+
+    $this->artisan('instituta:upgrade', ['--prune-permissions' => true])
+        ->expectsOutputToContain('Running migrate --force…')
+        ->expectsOutputToContain('Running instituta:sync-permissions…')
+        ->assertSuccessful();
+});
+
+it('still refuses production without --force after the cache check', function (): void {
+    app()->instance('env', 'production');
+    Process::fake();
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+        ->expectsOutputToContain('Refusing to run in production without --force.')
+        ->assertFailed();
+});
+
+it('warns when the process target disagrees with a cached environment', function (): void {
+    $cachedConfigurationPath = temporaryCachedConfigurationPath();
+    File::put($cachedConfigurationPath, "<?php return ['app' => ['env' => 'testing']];\n");
+    $previous = withUpgradeEnvironment([
+        'APP_CONFIG_CACHE' => $cachedConfigurationPath,
+        'APP_ENV' => 'production',
+    ]);
+    $this->app->instance('config_loaded_from_cache', true);
+    Process::fake();
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('disagrees with the cached configuration (testing)')
+            ->assertSuccessful();
+    } finally {
+        restoreUpgradeEnvironment($previous);
+        File::delete($cachedConfigurationPath);
+    }
+
+    Process::assertRan(fn (PendingProcess $process): bool => str_contains(implode(' ', (array) $process->command), '--env=production'));
+});
+
+it('refuses to migrate when the upgrade worker booted from a config cache', function (): void {
+    $previous = withUpgradeEnvironment([UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE => '1']);
+    $this->app->instance('config_loaded_from_cache', true);
+    Process::fake();
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('Refusing to migrate')
+            ->assertFailed();
+    } finally {
+        restoreUpgradeEnvironment($previous);
+    }
+
+    expect(Cache::get('illuminate:queue:restart'))->toBeNull();
+    Process::assertNothingRan();
+});
+
+it('stops when clearing the configuration cache fails', function (): void {
+    $previous = withUpgradeEnvironment([UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE => '1']);
+    Process::fake(fn (): FakeProcessResult => Process::result('', '', 1));
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('config:clear failed while preparing a fresh upgrade configuration.')
+            ->assertFailed();
+    } finally {
+        restoreUpgradeEnvironment($previous);
+    }
+
+    expect(Cache::get('illuminate:queue:restart'))->toBeNull();
+});
+
+it('stops when a cached configuration is loaded after clearing', function (): void {
+    $previous = withUpgradeEnvironment([UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE => '1']);
+    Process::fake(function (): FakeProcessResult {
+        app()->instance('config_loaded_from_cache', true);
+
+        return Process::result();
+    });
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('This upgrade process still has a cached configuration loaded')
+            ->assertFailed();
+    } finally {
+        restoreUpgradeEnvironment($previous);
+    }
+});
+
+it('stops when the cache file cannot be removed', function (): void {
+    $directory = sys_get_temp_dir().'/instituta-upgrade-'.bin2hex(random_bytes(6));
+    mkdir($directory, 0700);
+    $cachedConfigurationPath = $directory.'/config.php';
+    File::put($cachedConfigurationPath, "<?php return ['app' => ['env' => 'testing']];\n");
+    $previous = withUpgradeEnvironment([
+        UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE => '1',
+        'APP_CONFIG_CACHE' => $cachedConfigurationPath,
+    ]);
+    chmod($directory, 0500);
+    Process::fake();
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('Could not remove the configuration cache at')
+            ->assertFailed();
+    } finally {
+        chmod($directory, 0700);
+        restoreUpgradeEnvironment($previous);
+        File::delete($cachedConfigurationPath);
+        rmdir($directory);
+    }
+});
+
+it('stops when a config cache reappears before migrate', function (): void {
+    $cachedConfigurationPath = temporaryCachedConfigurationPath();
+    File::put($cachedConfigurationPath, "<?php return ['app' => ['env' => 'testing']];\n");
+    $previous = withUpgradeEnvironment([
+        UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE => '1',
+        'APP_CONFIG_CACHE' => $cachedConfigurationPath,
+    ]);
+    Process::fake(function () use ($cachedConfigurationPath): FakeProcessResult {
+        File::put($cachedConfigurationPath, "<?php return ['app' => ['env' => 'testing']];\n");
+
+        return Process::result();
+    });
+
+    try {
+        $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+            ->expectsOutputToContain('configuration cache is still present')
+            ->assertFailed();
+    } finally {
+        restoreUpgradeEnvironment($previous);
+        File::delete($cachedConfigurationPath);
+    }
+
+    expect(Cache::get('illuminate:queue:restart'))->toBeNull();
+});

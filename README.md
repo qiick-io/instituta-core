@@ -40,7 +40,7 @@ Updates use the upgrade channel, never a second `create-project`:
 php artisan instituta:upgrade
 ```
 
-That migrates, syncs permissions, clears caches, and runs version-specific steps. See `php artisan instituta:install --help` and `php artisan instituta:upgrade --help`.
+That clears any stale configuration cache first (re-running in a fresh process when needed), migrates, syncs permissions, clears caches and restarts the queue. It never rebuilds `config:cache`: the deploy pipeline does that with the production `APP_ENV` exported in the process environment. See [upgrade docs](docs/upgrade.md), the [deploy runbook](docs/runbooks/deploy.md), and `php artisan instituta:install --help` / `php artisan instituta:upgrade --help`.
 
 To add another dashboard user without the web UI (for example when mail is off):
 
