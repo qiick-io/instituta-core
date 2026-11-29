@@ -9,6 +9,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -73,6 +74,7 @@ test('instituta:upgrade grants new permissions to admin without restoring revoke
         ->delete();
     Role::findByName(RoleEnum::Admin->value)->revokePermissionTo(PermissionEnum::CanDeleteUsers->value);
     app(PermissionRegistrar::class)->forgetCachedPermissions();
+    Process::fake();
 
     $this->artisan('instituta:upgrade', ['--force' => true, '--no-migrate' => true])->assertSuccessful();
 

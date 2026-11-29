@@ -5,7 +5,7 @@
 One answer per topic for every qiick package and product (decision of 2026-11-24): where two repos solve the same problem, they solve it the same way. A repo that differs writes the exception down with its reason; an unwritten difference is a defect. `F<n>` is the convention's id in the decision and in the checks.
 
 - **F1 Config:** `config/<package>.php` is published with every nested key present; a key missing from an older published copy takes the shipped default; a value present but invalid stops the boot with an error that names the key.
-- **F2 `<package>:check`:** every package has one; it validates the config and the environment and exits non-zero, for the deploy pipeline.
+- **F2 `<package>:check`:** every package has one; it validates the config and the environment and exits non-zero, for the deploy pipeline; data-dependent failures print the exact fix command and `UPGRADING.md` lists the clean-up before that release.
 - **F3 Off means off:** a feature switched off in config registers nothing: no route, listener, binding, schedule or migration.
 - **F4 No static state:** no mutable `static` property or variable; per-request data in `scoped` bindings, so Octane and queue workers start each request and job clean.
 - **F5 Events** end with `Event`, in the past tense (`WebhookSignedEvent`).
@@ -19,10 +19,11 @@ One answer per topic for every qiick package and product (decision of 2026-11-24
 - **F12 Package files:** `docs/public-api.md` (with its test and the deprecation policy), `docs/security-checklist.md` mapped to tests, `docs/decisions/YYYY-MM-DD-<slug>.md`, `UPGRADING.md` per version, `CHANGELOG.md` with compare links, `docs/dependencies.md`.
 - **F13 Release order:** a package is released after the packages it depends on; a `1.x` (pre-releases included) never depends on a `0.x`, and a stable release never on a pre-release.
 - **F18 Products** share one structure: `docs/beta-readiness.md` (the fleet checklist), `<app>:install` and `<app>:upgrade`, SQLite by default in `.env.example`, tests pinned to an in-memory database, and the package adoption table.
+- **F35 Upgrade clear-first config cache:** `<app>:upgrade` never trusts a config cache it did not build: clears first, re-checks before migrate, never rebuilds `config:cache` (deploy pipeline does), never relays child output, then `queue:restart` (separately divergible from F18).
 - **F25 Strict Laravel:** products boot with strict models, destructive commands prohibited and HTTPS forced in production, immutable dates and the password defaults; every PHP repo's tests stop stray HTTP requests and processes.
 - **F27 Public APIs:** an API is versioned in its path (`/api/v1`), described by a hand-written OpenAPI file that a test compares with the routes, answers errors in the F11 shape, and retires a version only after announcing it with `Deprecation` and `Sunset` headers.
 - **F28 UI quality:** a product with a UI calls the shared `ui-quality` and drift checks, and proves its screens in a browser test in light and dark.
-- **F15–F17** (repository settings, labels and project, agent rules) are in the repository rules, **F19–F24, F26, F29 and F30** (security policy, secrets, expand / contract, backup, signed tags, supply chain, observability, privacy, runbooks) in the security, data and operations rules.
+- **F15–F17** (repository settings, labels and project, agent rules) are in the repository rules. **F19–F24, F26 and F29–F33** (security, supply chain, privacy and operations) are in the security, data and operations rules.
 
 With a `conventions` object in `qiick-standards.json`, `app-ui-drift / standards` runs the static checks of these rules; an exception is a `conventions.divergences` entry with `reason`, `decision` and `review_by`.
 
@@ -59,11 +60,11 @@ A divergence skips its check. It fails when it lacks a field, when `review_by` h
 
 ## F2 `<package>:check`
 
-**Rule.** Every package registers `<package>:check`. It runs the same validation as boot (F1) plus what boot must not do (reachability of the cache store, a database table, a key file), prints one line per problem with the key or the resource, and exits `1` on any error. Products run every package's check in their deploy and in `<app>:upgrade`.
+**Rule.** Every package registers `<package>:check`. It runs the same validation as boot (F1) plus what boot must not do (reachability of the cache store, a database table, a key file), prints one line per problem with the key or the resource, and exits `1` on any error. Products run every package's check in their deploy and in `<app>:upgrade`, on this release's configuration (F35 clears any build-time cache first). A failure that comes from **existing data** (not missing config or an unreachable store) prints the **exact fix command** the operator runs before re-deploying (an Artisan command with the arguments that remediates the rows, not only a class name), and that version's `UPGRADING.md` section lists the same clean-up to run **before** deploying the release that adds the check — so the operator never learns the data problem only at deploy time.
 
-**Why.** No package except `laravel-api-keys` (`api-keys:check`) had one (analysis X-f), so a misconfigured deploy was found by the first request that needed the setting.
+**Why.** No package except `laravel-api-keys` (`api-keys:check`) had one (analysis X-f), so a misconfigured deploy was found by the first request that needed the setting. On Excubia's Laravel Cloud deploy (2026-11-27), `access:check` then blocked the upgrade on users that already held super-admin together with other roles; the operator had no pre-deploy step and no single command in the check output.
 
-**Checked by.** _package_ F2: a command named `<package>:check` is declared under `src/`.
+**Checked by.** _package_ F2: a command named `<package>:check` is declared under `src/`. Data-dependent messages and the matching `UPGRADING.md` clean-up are reviewed in the package PR that adds the check (not a static shape check).
 
 **Exceptions.** None; a package with nothing to validate ships a check that says so.
 
@@ -99,7 +100,7 @@ A divergence skips its check. It fails when it lacks a field, when `review_by` h
 
 ## F6 Commands: `<package>:<verb>`, `--dry-run` when deleting
 
-**Rule.** Every Artisan command is `<package>:<verb>` or `<package>:<verb>-<object>`, kebab-case, one colon: `outbound:prune-payloads`, `instituta:create-key`, `externa:sync-permissions`. Apps use their short name (`externa`, `excubia`). A command that deletes or erases data has `--dry-run`, which reports what it would delete and changes nothing.
+**Rule.** Every Artisan command is `<package>:<verb>` or `<package>:<verb>-<object>`, kebab-case, one colon: `outbound:prune-deliveries`, `instituta:create-key`, `externa:sync-permissions`. Apps use their short name (`externa`, `excubia`). A command that deletes or erases data has `--dry-run`, which reports what it would delete and changes nothing.
 
 **Why.** `outbound:webhooks:prune` and `instituta:key:create` nest a second namespace; externa-core spreads its commands over `files:`, `ai:`, `users:`, `permissions:` and others, so `php artisan list <app>` does not show what the app owns. `oidc:prune-logout-revocations` and several product prune commands could not be previewed before a first run in production.
 
@@ -193,6 +194,8 @@ A divergence skips its check. It fails when it lacks a field, when `review_by` h
 
 `README.md`, `SECURITY.md`, `CONTRIBUTING.md` and `LICENSE` are there already in every package. When a repo adopts the conventions, the sync writes `docs/public-api.md` and `docs/security-checklist.md` from `standards/templates/` once, as starting points.
 
+Products use the F12 properties and named tests as evidence for inherited controls in the [F34 ASVS register](operations.md#f34-asvs-50-l2). The product verifies the package version and configuration it actually uses.
+
 **Why.** On 2026-11-24 the public API list existed in three of seven packages under two names (`public-api.md`, `PUBLIC-API.md`), the deprecation policy lived in a README, an UPGRADING file or nowhere (analysis X-g), a security checklist mapped to tests existed only in http-basics, and laravel-oidc and laravel-outbound had no upgrade section for some released versions. A reviewer or a product could not find the same thing in the same place twice.
 
 **Checked by.** _package_ F12: the files and their shape (exact file names, case included); the register's contents by the dependency register check.
@@ -218,7 +221,7 @@ A divergence skips its check. It fails when it lacks a field, when `review_by` h
 **Rule.** Every product (`"app": true`):
 
 - keeps `docs/beta-readiness.md`, the fleet checklist (`standards/templates/beta-readiness.md`, written first for signaculum-core): the items are the fleet's, the Status column is the product's, and section 7 is its package adoption table;
-- installs and upgrades with `<app>:install` and `<app>:upgrade` (the distribution rules);
+- installs and upgrades with `<app>:install` and `<app>:upgrade` (the distribution rules); upgrade cache robustness is **F35**, not this check;
 - ships `.env.example` on SQLite, so a fresh clone runs without a database server; a local MySQL or PostgreSQL database is the app's one database, named after it (`excubia_app`), never a copy per branch or version;
 - pins tests to an in-memory database in `phpunit.xml` (`DB_DATABASE=:memory:`); a test never writes `.env` or touches the development database;
 - sets in `qiick-standards.json` what its type needs:
@@ -234,6 +237,16 @@ A divergence skips its check. It fails when it lacks a field, when `review_by` h
 **Checked by.** F18 (products): the checklist file, the two commands, `.env.example` and `phpunit.xml`. The checklist's content is reviewed in the release PR.
 
 **Exceptions.** A product without a self-hosted distribution writes ➖ with the reason in its checklist; the commands stay.
+
+## F35 Upgrade clear-first configuration cache
+
+**Rule.** Every product's `<app>:upgrade` survives a build-time configuration cache without fingerprinting it. The command **never trusts a config cache this process did not build**: it clears the on-disk cache (verified gone) in a fresh `config:clear` child, re-runs in a one-shot worker when the parent booted from a cache (`QIICK_UPGRADE_CACHE_WORKER` / `QIICK_UPGRADE_TARGET_ENV`), clears again and **refuses if the worker booted from a cache**, re-checks the cache is absent **immediately before migrate**, runs migrate and package `:check` against files, then `queue:restart`. It **never** calls `config:cache`, `route:cache`, `event:cache`, `view:cache` or in-process `optimize` — the **deploy pipeline** rebuilds caches (the same build-time `optimize` / `config:cache` step). Target environment is **CLI `--env` or process `APP_ENV` only** (never the environment name inside a cached config); when they disagree the cached environment is refused and cleared. Preserves child exit codes; **never relays child stdout/stderr and never writes child log files**. Shared helper: [`standards/php/upgrade/`](../php/upgrade/) (copy; reference excubia-app #560, clear-first redesign in app-ui #301).
+
+**Why.** On Excubia's Laravel Cloud deploy (2026-11-27), `excubia:upgrade` failed on the new release's build-time config cache (excubia-app #560). Rebuilding the cache inside upgrade kept selecting the wrong database under dotenv-only `APP_ENV` (nested `config:cache` bootstrap). Clearing first and leaving rebuild to the pipeline removes that class of bugs.
+
+**Checked by.** F35 (products): the three helper files from `standards/php/upgrade/` (no `ChildOutputSanitizer`, no child log writes, no cache rebuild helpers), and an upgrade command that **composes** `EnsuresFreshConfigurationForUpgradeTrait` and wires `begin` → migrate → `queue:restart` (brace-scoped; rejects migrate-before-guard and any `config:cache` / finish-recache call). Behavioural coverage: `standards/php/upgrade/tests/behaviour.php`.
+
+**Exceptions.** A product that never caches configuration in its deploy (no `optimize` / `config:cache` in build or image) may diverge **F35 only** (not F18) with `reason`, `decision` and `review_by` until it does. Diverging F35 never skips the F18 checklist, install/upgrade commands or database isolation checks.
 
 ## F25 Strict Laravel
 

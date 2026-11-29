@@ -25,4 +25,5 @@ Instituta’s durable corpus is **git** (registered sources). The app database h
 ## Related
 
 - [Upgrade](upgrade.md)
+- [Deploy, upgrade and rollback](runbooks/deploy.md)
 - [Configuration](configuration.md)

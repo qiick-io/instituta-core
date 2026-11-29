@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\User;
 use App\Services\InitialSuperAdminPasswordService;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
 
 it('writes app name url and minimal stack from instituta:install', function (): void {
     $envBackup = null;
@@ -79,6 +80,8 @@ it('uses the shared fleet password check for the owner', function (): void {
 });
 
 it('runs instituta:upgrade migrate permissions sync and cache clear without create-project', function (): void {
+    Process::fake();
+
     $this->artisan('instituta:upgrade', [
         '--no-migrate' => true,
     ])

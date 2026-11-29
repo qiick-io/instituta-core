@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Core schema aligned with the fleet decisions (2026-11-19 / 2026-11-20): additive migrations folded into `create_` tables (`.frozen` removed until the first stable tag); tenancy and brain web primary keys and FKs switched from ULID to UUID v7; `activity_log` morph ids widened to `string(64)` and `organisation_id` to `string(36)`; users gain `public_id` (UUID v7), nullable unique lowercase `username`, and nullable `password`; settings use the scoped shape (`scope`, `scope_id`, `group`, `key`); API keys rename `principal_id` to `owner_principal_id` with fleet FK actions and `dateTime` expiry columns; machine JSON errors use `error` instead of `code`; the initial-admin seeder is a no-op when the email already exists; source webhook secrets and Fortify 2FA secrets stay encrypted at rest.
 - Inbound source webhooks now refuse GitHub/Gitea/Forgejo HMAC requests that are missing a delivery id with 400.
+- `instituta:upgrade` follows the fleet clear-first configuration cache standard (app-ui #301, F35): it clears a stale cache, re-runs in a fresh process when one was present, re-checks before migrating, then runs the upgrade steps and `queue:restart` without rebuilding `config:cache`. The deploy pipeline owns cache rebuilding; [deploy runbook](docs/runbooks/deploy.md) documents the `APP_ENV` rules and recovery.
 
 ### Removed
 

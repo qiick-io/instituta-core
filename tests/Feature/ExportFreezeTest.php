@@ -14,6 +14,7 @@ use App\Models\VaultVersion;
 use App\Services\ClientExportService;
 use App\Services\ContextFreezeService;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Process;
 
 it('exports only the client subtree and refuses own companies', function (): void {
     $org = Organisation::factory()->create();
@@ -128,6 +129,8 @@ it('answers health live and ready', function (): void {
 });
 
 it('runs instituta:upgrade migrate path', function (): void {
+    Process::fake();
+
     $this->artisan('instituta:upgrade', ['--no-migrate' => true])
         ->assertSuccessful();
 });
