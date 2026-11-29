@@ -1,20 +1,12 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, router } from '@inertiajs/react';
-import {
-    ArrowDownAZ,
-    ArrowUpAZ,
-    KeyRound,
-    SearchX,
-    Trash2,
-    UserPlus,
-    Users,
-} from 'lucide-react';
+import { KeyRound, SearchX, Trash2, UserPlus, Users } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/admin/data-table';
 import type { DataTableSort } from '@/components/admin/data-table';
 import { DataTableColumnHeader } from '@/components/admin/data-table-column-header';
-import { DataTableToolbar } from '@/components/admin/data-table-toolbar';
+import { FilterBar } from '@/components/admin/filter-bar';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { TruncatedText } from '@/components/admin/truncated-text';
@@ -27,13 +19,6 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Drawer } from '@/components/ui/drawer';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
@@ -87,12 +72,6 @@ export default function AdminUsersIndex({
     const users = normalizePaginated(usersProp);
     const { t } = useTranslation();
 
-    const userSortFields: { value: UserSortField; label: string }[] = [
-        { value: 'name', label: t('common.name') },
-        { value: 'email', label: t('common.email') },
-        { value: 'created_at', label: t('users.columns.created') },
-        { value: 'updated_at', label: t('users.columns.updated') },
-    ];
     const { can } = useCan();
     const [search, setSearch] = useState(filters.search ?? '');
     const [sort, setSort] = useState<UserSortField>(
@@ -354,72 +333,11 @@ export default function AdminUsersIndex({
                 <PageLayout
                     filters={
                         hideListChrome ? undefined : (
-                            <DataTableToolbar
+                            <FilterBar
                                 search={search}
                                 onSearchChange={setSearch}
                                 searchPlaceholder={t('users.searchPlaceholder')}
                             />
-                        )
-                    }
-                    filtersRight={
-                        hideListChrome ? null : (
-                            <div className="flex items-center gap-1.5">
-                                <Select
-                                    value={sort}
-                                    onValueChange={(value) => {
-                                        if (
-                                            value === 'name' ||
-                                            value === 'email' ||
-                                            value === 'created_at' ||
-                                            value === 'updated_at'
-                                        ) {
-                                            setSort(value);
-                                            visit({ sort: value });
-                                        }
-                                    }}
-                                >
-                                    <SelectTrigger
-                                        aria-label={t('users.sortBy')}
-                                        className="w-[7.5rem]"
-                                    >
-                                        <SelectValue placeholder="Sort" />
-                                    </SelectTrigger>
-                                    <SelectContent align="end">
-                                        {userSortFields.map((field) => (
-                                            <SelectItem
-                                                key={field.value}
-                                                value={field.value}
-                                            >
-                                                {field.label}
-                                            </SelectItem>
-                                        ))}
-                                    </SelectContent>
-                                </Select>
-                                <Button
-                                    type="button"
-                                    variant="outline"
-                                    size="icon"
-                                    aria-label={
-                                        direction === 'asc'
-                                            ? t('common.sortAscending')
-                                            : t('common.sortDescending')
-                                    }
-                                    onClick={() => {
-                                        const nextDirection =
-                                            direction === 'asc'
-                                                ? 'desc'
-                                                : 'asc';
-                                        setDirection(nextDirection);
-                                        visit({ direction: nextDirection });
-                                    }}
-                                >
-                                    {direction === 'asc' ? (
-                                        <ArrowUpAZ className="size-4" />
-                                    ) : (
-                                        <ArrowDownAZ className="size-4" />
-                                    )}
-                                </Button>
-                            </div>
                         )
                     }
                 >

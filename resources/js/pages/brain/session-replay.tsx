@@ -1,11 +1,12 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link } from '@inertiajs/react';
 import { History } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityViewTabs } from '@/components/activity/activity-view-tabs';
+import { FilterBar } from '@/components/admin/filter-bar';
+import type { FilterBarTimeRange } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { EmptyStatus } from '@/components/empty-status';
-import { FilterSearch } from '@/components/layout/page-header';
 import {
     PageLayout,
     TablePaginationFooter,
@@ -14,14 +15,6 @@ import {
     type TablePaginationState,
 } from '@/components/layout/page-layout';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
 import {
     Sheet,
     SheetContent,
@@ -40,6 +33,15 @@ import {
 import AppLayout from '@/layouts/app-layout';
 import { agentCalls, index as activityIndex } from '@/routes/activity';
 import { show as explorerShow } from '@/routes/explorer';
+import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
+import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
+import {
+    activityTimeRangePresets,
+    dateRangePreset,
+    presetDateRange,
+} from '@/lib/date-range';
+import { filterValuesToParams } from '@/lib/filter-bar';
+import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import type { BreadcrumbItem } from '@/types';
 
 type PrincipalOption = {
@@ -120,20 +122,6 @@ function paginationMeta(calls: PaginatedCalls): TablePaginationState {
     };
 }
 
-function visitWith(
-    filters: Filters,
-    overrides: Partial<Filters> & { page?: number; per_page?: number },
-): void {
-    router.get(
-        agentCalls.url(),
-        {
-            ...filters,
-            ...overrides,
-        },
-        { preserveState: true, preserveScroll: true },
-    );
-}
-
 function displayValue(value: string | number | null | undefined): string {
     if (value === null || value === undefined || value === '') {
         return '—';
@@ -168,32 +156,88 @@ export default function BrainSessionReplay({
     );
     const layoutProps = { breadcrumbs };
     const [search, setSearch] = useState(filters.search ?? '');
-    const [apiKeyId, setApiKeyId] = useState(filters.api_key_id ?? '');
-    const [agentSessionId, setAgentSessionId] = useState(
-        filters.agent_session_id ?? '',
-    );
     const [selected, setSelected] = useState<CallRow | null>(null);
     const pagination = paginationMeta(calls);
+    const visit = useFilterBarVisit();
 
-    const visit = (
-        overrides: Partial<Filters> & { page?: number; per_page?: number } = {},
-    ): void => {
-        visitWith(filters, {
-            search:
-                overrides.search !== undefined
-                    ? overrides.search
-                    : search || filters.search,
-            api_key_id:
-                overrides.api_key_id !== undefined
-                    ? overrides.api_key_id
-                    : apiKeyId || filters.api_key_id,
-            agent_session_id:
-                overrides.agent_session_id !== undefined
-                    ? overrides.agent_session_id
-                    : agentSessionId || filters.agent_session_id,
-            ...overrides,
-            page: overrides.page ?? 1,
+    const onDebouncedSearch = useCallback(
+        (value: string): void => {
+            visit({ search: value || null });
+        },
+        [visit],
+    );
+
+    useDebouncedServerSearch(search, filters.search ?? '', onDebouncedSearch);
+
+    const sessionFilters: FilterDefinition[] = [
+        {
+            key: 'principal_id',
+            label: t('brain.sessionReplay.filters.principal'),
+            type: 'select',
+            options: principals.map((principal) => ({
+                value: principal.id,
+                label: principal.name,
+            })),
+        },
+        {
+            key: 'tool_or_endpoint',
+            label: t('brain.sessionReplay.filters.tool'),
+            type: 'select',
+            options: tools.map((tool) => ({ value: tool, label: tool })),
+        },
+        {
+            key: 'api_key_id',
+            label: t('brain.sessionReplay.fieldKey'),
+            type: 'text',
+            placeholder: t('brain.sessionReplay.fieldKey'),
+        },
+        {
+            key: 'agent_session_id',
+            label: t('brain.sessionReplay.fieldSession'),
+            type: 'text',
+            placeholder: t('brain.sessionReplay.fieldSession'),
+        },
+    ];
+
+    const sessionFilterValues: FilterValues = {
+        principal_id: filters.principal_id || undefined,
+        tool_or_endpoint: filters.tool_or_endpoint || undefined,
+        api_key_id: filters.api_key_id || undefined,
+        agent_session_id: filters.agent_session_id || undefined,
+    };
+
+    const applyFilterValues = (next: FilterValues): void => {
+        const params = filterValuesToParams(sessionFilters, next);
+
+        visit({
+            principal_id: params.principal_id ?? null,
+            tool_or_endpoint: params.tool_or_endpoint ?? null,
+            api_key_id: params.api_key_id ?? null,
+            agent_session_id: params.agent_session_id ?? null,
         });
+    };
+
+    const timeRange: FilterBarTimeRange = {
+        presets: activityTimeRangePresets(t),
+        value: dateRangePreset(filters.date_from ?? '', filters.date_to ?? ''),
+        customRange: {
+            from: filters.date_from ?? '',
+            to: filters.date_to ?? '',
+        },
+        onPresetChange: (preset) => {
+            const range = presetDateRange(preset);
+
+            visit({
+                date_from: range?.from ?? null,
+                date_to: range?.to ?? null,
+            });
+        },
+        onCustomRangeChange: (range) => {
+            visit({
+                date_from: range.from || null,
+                date_to: range.to || null,
+            });
+        },
     };
 
     const apiKeyLabel = selected?.api_key
@@ -216,150 +260,17 @@ export default function BrainSessionReplay({
                 description={t('brain.sessionReplay.description')}
                 filters={
                     is_owner ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                            <form
-                                className="contents"
-                                onSubmit={(submitEvent) => {
-                                    submitEvent.preventDefault();
-                                    visit({
-                                        search,
-                                        api_key_id: apiKeyId,
-                                        agent_session_id: agentSessionId,
-                                    });
-                                }}
-                            >
-                                <FilterSearch
-                                    value={search}
-                                    onChange={setSearch}
-                                    placeholder={t(
-                                        'brain.sessionReplay.searchPlaceholder',
-                                    )}
-                                />
-                            </form>
-                            <Select
-                                value={filters.principal_id || '__all__'}
-                                onValueChange={(value) =>
-                                    visit({
-                                        principal_id:
-                                            value === '__all__' ? '' : value,
-                                    })
-                                }
-                            >
-                                <SelectTrigger
-                                    id="principal_id"
-                                    aria-label={t(
-                                        'brain.sessionReplay.filters.principal',
-                                    )}
-                                    className="w-40"
-                                >
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="__all__">
-                                        {t(
-                                            'brain.sessionReplay.filters.allPrincipals',
-                                        )}
-                                    </SelectItem>
-                                    {principals.map((principal) => (
-                                        <SelectItem
-                                            key={principal.id}
-                                            value={principal.id}
-                                        >
-                                            {principal.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <Select
-                                value={filters.tool_or_endpoint || '__all__'}
-                                onValueChange={(value) =>
-                                    visit({
-                                        tool_or_endpoint:
-                                            value === '__all__' ? '' : value,
-                                    })
-                                }
-                            >
-                                <SelectTrigger
-                                    id="tool_or_endpoint"
-                                    aria-label={t(
-                                        'brain.sessionReplay.filters.tool',
-                                    )}
-                                    className="w-40"
-                                >
-                                    <SelectValue />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    <SelectItem value="__all__">
-                                        {t(
-                                            'brain.sessionReplay.filters.allTools',
-                                        )}
-                                    </SelectItem>
-                                    {tools.map((tool) => (
-                                        <SelectItem key={tool} value={tool}>
-                                            {tool}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <Input
-                                id="api_key_id"
-                                aria-label={t('brain.sessionReplay.fieldKey')}
-                                placeholder={t('brain.sessionReplay.fieldKey')}
-                                value={apiKeyId}
-                                onChange={(event) =>
-                                    setApiKeyId(event.target.value)
-                                }
-                                onBlur={() => visit({ api_key_id: apiKeyId })}
-                                className="w-36 font-mono text-xs"
-                            />
-                            <Input
-                                id="agent_session_id"
-                                aria-label={t(
-                                    'brain.sessionReplay.fieldSession',
-                                )}
-                                placeholder={t(
-                                    'brain.sessionReplay.fieldSession',
-                                )}
-                                value={agentSessionId}
-                                onChange={(event) =>
-                                    setAgentSessionId(event.target.value)
-                                }
-                                onBlur={() =>
-                                    visit({
-                                        agent_session_id: agentSessionId,
-                                    })
-                                }
-                                className="w-36 font-mono text-xs"
-                            />
-                            <Input
-                                id="date_from"
-                                aria-label={t(
-                                    'brain.sessionReplay.filters.dateFrom',
-                                )}
-                                type="date"
-                                className="w-36"
-                                value={filters.date_from}
-                                onChange={(event) =>
-                                    visit({
-                                        date_from: event.target.value,
-                                    })
-                                }
-                            />
-                            <Input
-                                id="date_to"
-                                aria-label={t(
-                                    'brain.sessionReplay.filters.dateTo',
-                                )}
-                                type="date"
-                                className="w-36"
-                                value={filters.date_to}
-                                onChange={(event) =>
-                                    visit({
-                                        date_to: event.target.value,
-                                    })
-                                }
-                            />
-                        </div>
+                        <FilterBar
+                            search={search}
+                            onSearchChange={setSearch}
+                            searchPlaceholder={t(
+                                'brain.sessionReplay.searchPlaceholder',
+                            )}
+                            filters={sessionFilters}
+                            values={sessionFilterValues}
+                            onValuesChange={applyFilterValues}
+                            timeRange={timeRange}
+                        />
                     ) : undefined
                 }
             >

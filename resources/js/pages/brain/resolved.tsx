@@ -1,15 +1,20 @@
-import { Head, router } from '@inertiajs/react';
-import { useState } from 'react';
+import { Head } from '@inertiajs/react';
+import { ChevronDown, Boxes, KeyRound } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FilterBar } from '@/components/admin/filter-bar';
+import { PageEmptyState } from '@/components/admin/page-empty-state';
+import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuRadioGroup,
+    DropdownMenuRadioItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import {
     Table,
     TableBody,
@@ -18,13 +23,12 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
-import { resolved } from '@/routes';
+import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
+import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import AppLayout from '@/layouts/app-layout';
-import { Bot, Boxes, KeyRound, Table as TableIcon } from 'lucide-react';
-import { PageEmptyState } from '@/components/admin/page-empty-state';
-import { EmptyStatus } from '@/components/empty-status';
-import { SegmentedIconItem } from '@/components/admin/segmented-icon-item';
-import { ToggleGroup } from '@/components/ui/toggle-group';
+import { filterValuesToParams } from '@/lib/filter-bar';
+import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
+import { resolved } from '@/routes';
 
 type ProductOption = {
     id: string;
@@ -64,6 +68,15 @@ type Props = {
     agent_view: AgentEntry[];
 };
 
+/** The server ignores `search`, so the shareable URL is its source of truth on mount. */
+function initialSearchQuery(): string {
+    if (typeof window === 'undefined') {
+        return '';
+    }
+
+    return new URLSearchParams(window.location.search).get('search') ?? '';
+}
+
 export default function BrainResolved({
     hasPerimeter,
     products,
@@ -81,83 +94,127 @@ export default function BrainResolved({
             },
         ],
     };
+    const [search, setSearch] = useState(initialSearchQuery);
+    const [appliedSearch, setAppliedSearch] = useState(initialSearchQuery);
     const [agentMode, setAgentMode] = useState(false);
+    const visit = useFilterBarVisit();
+
+    const productFilters: FilterDefinition[] = [
+        {
+            key: 'product',
+            label: t('brain.resolved.product'),
+            type: 'select',
+            options: products.map((product) => ({
+                value: product.id,
+                label: product.name,
+            })),
+        },
+    ];
+
+    const applyFilterValues = (next: FilterValues): void => {
+        const params = filterValuesToParams(productFilters, next);
+
+        visit({ product: params.product ?? null });
+    };
+
+    const onDebouncedSearch = useCallback(
+        (value: string): void => {
+            visit({ search: value || null });
+            setAppliedSearch(value);
+        },
+        [visit],
+    );
+
+    useDebouncedServerSearch(search, appliedSearch, onDebouncedSearch);
+
+    const needle = search.trim().toLowerCase();
+    const filteredEntries = useMemo(() => {
+        if (needle === '') {
+            return entries;
+        }
+
+        return entries.filter((entry) =>
+            [
+                entry.resolution_key,
+                entry.title,
+                entry.summary ?? '',
+                entry.origin.path,
+            ].some((value) => value.toLowerCase().includes(needle)),
+        );
+    }, [entries, needle]);
+    const filteredAgentView = useMemo(() => {
+        if (needle === '') {
+            return agent_view;
+        }
+
+        return agent_view.filter((entry) =>
+            [
+                entry.resolution_key,
+                entry.title,
+                entry.summary ?? '',
+                entry.origin,
+            ].some((value) => value.toLowerCase().includes(needle)),
+        );
+    }, [agent_view, needle]);
+
+    const viewMenu = (
+        <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+                <Button
+                    type="button"
+                    variant="outline"
+                    aria-label={t('brain.resolved.viewLabel')}
+                >
+                    {t('brain.resolved.viewLabel')}
+                    <ChevronDown
+                        className="size-4 opacity-50"
+                        aria-hidden="true"
+                    />
+                </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="min-w-56">
+                <DropdownMenuRadioGroup
+                    value={agentMode ? 'agent' : 'table'}
+                    onValueChange={(value) => setAgentMode(value === 'agent')}
+                >
+                    <DropdownMenuRadioItem value="table">
+                        {t('brain.resolved.viewTable')}
+                    </DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="agent">
+                        {t('brain.resolved.agentToggle')}
+                    </DropdownMenuRadioItem>
+                </DropdownMenuRadioGroup>
+            </DropdownMenuContent>
+        </DropdownMenu>
+    );
 
     return (
         <AppLayout {...layoutProps}>
             <Head title={t('brain.resolved.title')} />
             <PageLayout
-                description={t('brain.resolved.description')}
+                description={
+                    <>
+                        {t('brain.resolved.description')}{' '}
+                        <Badge variant="secondary">
+                            {t('brain.resolved.tokens', {
+                                count: token_estimate,
+                            })}
+                        </Badge>
+                    </>
+                }
                 filters={
                     hasPerimeter && products.length > 0 ? (
-                        <div className="flex flex-wrap items-center gap-2">
-                            <Select
-                                value={product_id ?? undefined}
-                                onValueChange={(value) =>
-                                    router.get(
-                                        resolved.url(),
-                                        { product: value },
-                                        { preserveState: true },
-                                    )
-                                }
-                            >
-                                <SelectTrigger
-                                    className="min-w-[12rem]"
-                                    aria-label={t('brain.resolved.product')}
-                                >
-                                    <SelectValue
-                                        placeholder={t(
-                                            'brain.resolved.product',
-                                        )}
-                                    />
-                                </SelectTrigger>
-                                <SelectContent>
-                                    {products.map((product) => (
-                                        <SelectItem
-                                            key={product.id}
-                                            value={product.id}
-                                        >
-                                            {product.name}
-                                        </SelectItem>
-                                    ))}
-                                </SelectContent>
-                            </Select>
-                            <Badge variant="secondary">
-                                {t('brain.resolved.tokens', {
-                                    count: token_estimate,
-                                })}
-                            </Badge>
-                        </div>
-                    ) : null
-                }
-                filtersRight={
-                    hasPerimeter && products.length > 0 ? (
-                        <ToggleGroup
-                            type="single"
-                            value={agentMode ? 'agent' : 'table'}
-                            onValueChange={(value) => {
-                                if (value !== '') {
-                                    setAgentMode(value === 'agent');
-                                }
-                            }}
-                            variant="outline"
-                            aria-label={t('brain.resolved.viewLabel')}
-                        >
-                            <SegmentedIconItem
-                                value="table"
-                                isActive={!agentMode}
-                                label={t('brain.resolved.viewTable')}
-                            >
-                                <TableIcon />
-                            </SegmentedIconItem>
-                            <SegmentedIconItem
-                                value="agent"
-                                isActive={agentMode}
-                                label={t('brain.resolved.agentToggle')}
-                            >
-                                <Bot />
-                            </SegmentedIconItem>
-                        </ToggleGroup>
+                        <FilterBar
+                            search={search}
+                            onSearchChange={setSearch}
+                            searchPlaceholder={t(
+                                'brain.resolved.searchPlaceholder',
+                            )}
+                            filters={productFilters}
+                            values={{ product: product_id ?? undefined }}
+                            onValuesChange={applyFilterValues}
+                            viewMenu={viewMenu}
+                        />
                     ) : null
                 }
             >
@@ -177,9 +234,9 @@ export default function BrainResolved({
                     />
                 ) : agentMode ? (
                     <pre className="overflow-x-auto rounded-xl border border-sidebar-border/70 bg-muted/30 p-4 font-mono text-xs dark:border-sidebar-border">
-                        {JSON.stringify(agent_view, null, 2)}
+                        {JSON.stringify(filteredAgentView, null, 2)}
                     </pre>
-                ) : entries.length === 0 ? (
+                ) : filteredEntries.length === 0 ? (
                     <PageEmptyState
                         icon={KeyRound}
                         title={
@@ -208,7 +265,7 @@ export default function BrainResolved({
                             </TableRow>
                         </TableHeader>
                         <TableBody>
-                            {entries.map((entry) => (
+                            {filteredEntries.map((entry) => (
                                 <TableRow key={entry.resolution_key}>
                                     <TableCell className="font-mono text-xs">
                                         {entry.resolution_key}

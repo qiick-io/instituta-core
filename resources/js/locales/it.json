@@ -511,6 +511,7 @@
             "title": "Vista risolta",
             "description": "Chiavi come le risolve il prodotto, con origine e anteprima agente.",
             "product": "Prodotto",
+            "searchPlaceholder": "Cerca chiavi di risoluzione…",
             "agentToggle": "Cosa vedrebbe l'agente",
             "tokens": "~{{count}} token",
             "noProducts": "Nessun prodotto in questo ambito.",
@@ -1003,7 +1004,11 @@
             "dateTo": "A",
             "allCausers": "Tutti gli utenti",
             "allEvents": "Tutte le azioni",
-            "allLogs": "Tutti i log"
+            "allLogs": "Tutti i log",
+            "allTime": "Tutto il periodo",
+            "today": "Oggi",
+            "lastSevenDays": "Ultimi 7 giorni",
+            "lastThirtyDays": "Ultimi 30 giorni"
         },
         "ip": "IP",
         "colDescription": "Descrizione",
@@ -1475,5 +1480,30 @@
             "brainRole": "Ruolo nel cervello",
             "brainAccessHint": "Ogni membro riceve questo accesso all'organizzazione o al cliente. L'accesso personale resta e si somma a questo."
         }
+    },
+    "filterBar": {
+        "activeCount_one": "{{count}} filtro attivo",
+        "activeCount_other": "{{count}} filtri attivi",
+        "activeFilters": "Filtri attivi",
+        "apply": "Applica",
+        "atLeast": "da {{value}}",
+        "atMost": "fino a {{value}}",
+        "back": "Torna ai campi",
+        "between": "{{from}} – {{to}}",
+        "clearAll": "Cancella tutto",
+        "customRange": "Intervallo personalizzato",
+        "customView": "Personalizzata",
+        "done": "Fatto",
+        "filterBy": "Filtra per…",
+        "filters": "Filtri",
+        "from": "Da",
+        "pickDates": "Scegli le date",
+        "remove": "Rimuovi filtro {{filter}}",
+        "savedViews": "Viste salvate",
+        "searchField": "Cerca {{field}}…",
+        "selected": "Selezionato",
+        "sheetDescription": "Scegli un campo, poi i suoi valori. Le modifiche si applicano subito.",
+        "timeRange": "Periodo",
+        "to": "A"
     }
 }

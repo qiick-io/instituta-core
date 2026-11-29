@@ -511,6 +511,7 @@
             "title": "Aufgelöste Ansicht",
             "description": "Schlüssel wie das Produkt sie auflöst, mit Herkunft und Agent-Vorschau.",
             "product": "Produkt",
+            "searchPlaceholder": "Auflösungs-Schlüssel suchen…",
             "agentToggle": "Was der Agent sehen würde",
             "tokens": "~{{count}} Tokens",
             "noProducts": "Keine Produkte in diesem Scope.",
@@ -1003,7 +1004,11 @@
             "dateTo": "Bis",
             "allCausers": "Alle Benutzer",
             "allEvents": "Alle Aktionen",
-            "allLogs": "Alle Logs"
+            "allLogs": "Alle Logs",
+            "allTime": "Gesamter Zeitraum",
+            "today": "Heute",
+            "lastSevenDays": "Letzte 7 Tage",
+            "lastThirtyDays": "Letzte 30 Tage"
         },
         "ip": "IP",
         "colDescription": "Beschreibung",
@@ -1475,5 +1480,30 @@
             "brainRole": "Rolle im Gehirn",
             "brainAccessHint": "Jedes Mitglied erhält diesen Zugriff auf die Organisation oder den Kunden. Ein eigener Zugriff der Person bleibt und addiert sich dazu."
         }
+    },
+    "filterBar": {
+        "activeCount_one": "{{count}} aktiver Filter",
+        "activeCount_other": "{{count}} aktive Filter",
+        "activeFilters": "Aktive Filter",
+        "apply": "Anwenden",
+        "atLeast": "ab {{value}}",
+        "atMost": "bis {{value}}",
+        "back": "Zurück zu den Feldern",
+        "between": "{{from}} – {{to}}",
+        "clearAll": "Alle löschen",
+        "customRange": "Eigener Zeitraum",
+        "customView": "Benutzerdefiniert",
+        "done": "Fertig",
+        "filterBy": "Filtern nach…",
+        "filters": "Filter",
+        "from": "Von",
+        "pickDates": "Daten wählen",
+        "remove": "Filter {{filter}} entfernen",
+        "savedViews": "Gespeicherte Ansichten",
+        "searchField": "{{field}} suchen…",
+        "selected": "Ausgewählt",
+        "sheetDescription": "Wählen Sie ein Feld und dann seine Werte. Änderungen gelten sofort.",
+        "timeRange": "Zeitraum",
+        "to": "Bis"
     }
 }

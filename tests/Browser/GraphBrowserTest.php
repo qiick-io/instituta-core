@@ -100,7 +100,7 @@ function graphBrowserSeed(): array
 }
 
 /**
- * The graph page paints in light and dark: Area filter, Free/Constellations, canvas, legend (#281).
+ * The graph page paints in light and dark: filter bar, View menu, canvas and legend (#281).
  * Runs in the `ui-quality` browser job, not in `php artisan test`.
  */
 it('renders the graph in light and dark', function (string $mode): void {
@@ -110,9 +110,8 @@ it('renders the graph in light and dark', function (string $mode): void {
     $start = visit(route('graph', absolute: false));
     $page = $mode === 'dark' ? $start->inDarkMode() : $start->inLightMode();
 
-    $page->assertSee('Area')
-        ->assertPresent('[aria-label="Items placed by their links"]')
-        ->assertPresent('[aria-label="Group the items by area"]')
+    $page->assertPresent('[data-slot="filter-bar"]')
+        ->assertPresent('button[aria-label="View"]')
         ->assertPresent('canvas[role="img"]')
         ->assertSee('Rules')
         ->assertSee('Notes')
@@ -160,9 +159,9 @@ it('shows the path card for a three-item chain', function (): void {
 });
 
 /**
- * `?area=` and `?layout=constellations` keep Constellations pressed on the layout control.
+ * `?area=` and `?layout=constellations` keep Constellations selected in the View menu.
  */
-it('opens with an area filter and constellations layout pressed', function (): void {
+it('opens with an area filter and constellations layout selected', function (): void {
     $seed = graphBrowserSeed();
 
     $this->actingAs($seed['user']);
@@ -171,8 +170,12 @@ it('opens with an area filter and constellations layout pressed', function (): v
         'layout' => 'constellations',
     ], absolute: false))->inLightMode();
 
-    $page->assertSee('Area')
-        ->assertAttribute('[aria-label="Group the items by area"]', 'data-state', 'on')
+    $page->assertPresent('[data-slot="filter-bar"]')
+        ->click('button[aria-label="View"]')
+        ->assertScript(
+            "() => Array.from(document.querySelectorAll('[role=\"menuitemradio\"]')).some((element) => element.textContent.includes('Group the items by area') && element.dataset.state === 'checked')",
+            true,
+        )
         ->assertNoJavaScriptErrors();
 });
 
@@ -220,7 +223,11 @@ it('shows review signals and the freshness view', function (): void {
         ->assertSee('Open proposals')
         ->assertSee('Waiting for review')
         ->assertSee('Today')
-        ->assertAttribute('[aria-label="Colour the items by when they last changed"]', 'data-state', 'on')
+        ->click('button[aria-label="View"]')
+        ->assertScript(
+            "() => Array.from(document.querySelectorAll('[role=\"menuitemradio\"]')).some((element) => element.textContent.includes('Colour the items by when they last changed') && element.dataset.state === 'checked')",
+            true,
+        )
         ->assertNoJavaScriptErrors();
 });
 
