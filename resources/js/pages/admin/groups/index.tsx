@@ -266,7 +266,6 @@ export default function AdminGroupsIndex({
 
     const hasActiveFilters = search.trim() !== '';
     const isListEmpty = groups.data.length === 0;
-    const hideListChrome = isListEmpty && !hasActiveFilters && !isTrashed;
 
     const columns: ColumnDef<AdminGroupRow>[] = [
         dataTableSelectColumn<AdminGroupRow>({
@@ -454,78 +453,72 @@ export default function AdminGroupsIndex({
             >
                 <PageLayout
                     filters={
-                        hideListChrome ? undefined : (
-                            <FilterBar
-                                search={search}
-                                onSearchChange={setSearch}
-                                searchPlaceholder={
-                                    isTrashed
-                                        ? t('groups.searchTrashPlaceholder')
-                                        : t('groups.searchPlaceholder')
-                                }
-                                filters={groupFilters}
-                                values={{ trashed: isTrashed }}
-                                onValuesChange={applyFilterValues}
-                                // Clear all: one visit; the search box follows the server's empty search.
-                                onClearAll={() =>
-                                    visit({ search: '', trashed: false })
-                                }
-                                selectedCount={selectedIds.length}
-                                onClearSelection={() => setRowSelection({})}
-                                bulkActions={
-                                    <>
-                                        {!isTrashed &&
-                                            can(
-                                                PermissionEnum.CanDeleteGroups,
-                                            ) && (
-                                                <Button
-                                                    type="button"
-                                                    variant="destructive-outline"
-                                                    onClick={() =>
-                                                        setPendingBulkAction(
-                                                            'delete',
-                                                        )
-                                                    }
-                                                >
-                                                    {t('common.delete')}
-                                                </Button>
-                                            )}
-                                        {isTrashed &&
-                                            can(
-                                                PermissionEnum.CanRestoreGroups,
-                                            ) && (
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    onClick={() =>
-                                                        runBulkAction('restore')
-                                                    }
-                                                >
-                                                    {t('common.restore')}
-                                                </Button>
-                                            )}
-                                        {isTrashed &&
-                                            can(
-                                                PermissionEnum.CanForceDeleteGroups,
-                                            ) && (
-                                                <Button
-                                                    type="button"
-                                                    variant="destructive-outline"
-                                                    onClick={() =>
-                                                        setPendingBulkAction(
-                                                            'force_delete',
-                                                        )
-                                                    }
-                                                >
-                                                    {t(
-                                                        'common.deletePermanently',
-                                                    )}
-                                                </Button>
-                                            )}
-                                    </>
-                                }
-                            />
-                        )
+                        <FilterBar
+                            search={search}
+                            onSearchChange={setSearch}
+                            searchPlaceholder={
+                                isTrashed
+                                    ? t('groups.searchTrashPlaceholder')
+                                    : t('groups.searchPlaceholder')
+                            }
+                            filters={groupFilters}
+                            values={{ trashed: isTrashed }}
+                            onValuesChange={applyFilterValues}
+                            // Clear all: one visit; the search box follows the server's empty search.
+                            onClearAll={() =>
+                                visit({ search: '', trashed: false })
+                            }
+                            selectedCount={selectedIds.length}
+                            onClearSelection={() => setRowSelection({})}
+                            bulkActions={
+                                <>
+                                    {!isTrashed &&
+                                        can(PermissionEnum.CanDeleteGroups) && (
+                                            <Button
+                                                type="button"
+                                                variant="destructive-outline"
+                                                onClick={() =>
+                                                    setPendingBulkAction(
+                                                        'delete',
+                                                    )
+                                                }
+                                            >
+                                                {t('common.delete')}
+                                            </Button>
+                                        )}
+                                    {isTrashed &&
+                                        can(
+                                            PermissionEnum.CanRestoreGroups,
+                                        ) && (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                onClick={() =>
+                                                    runBulkAction('restore')
+                                                }
+                                            >
+                                                {t('common.restore')}
+                                            </Button>
+                                        )}
+                                    {isTrashed &&
+                                        can(
+                                            PermissionEnum.CanForceDeleteGroups,
+                                        ) && (
+                                            <Button
+                                                type="button"
+                                                variant="destructive-outline"
+                                                onClick={() =>
+                                                    setPendingBulkAction(
+                                                        'force_delete',
+                                                    )
+                                                }
+                                            >
+                                                {t('common.deletePermanently')}
+                                            </Button>
+                                        )}
+                                </>
+                            }
+                        />
                     }
                 >
                     {isListEmpty ? (

@@ -1,13 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, router } from '@inertiajs/react';
-import {
-    Database,
-    Pencil,
-    Plus,
-    RefreshCw,
-    SearchX,
-    Trash2,
-} from 'lucide-react';
+import { Database, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -18,14 +11,13 @@ import SourceSyncController from '@/actions/App/Http/Controllers/Brain/SourceSyn
 import SourcesController from '@/actions/App/Http/Controllers/Brain/SourcesController';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { TruncatedText } from '@/components/admin/truncated-text';
-import { FilterBar } from '@/components/admin/filter-bar';
+import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import {
     SourceFormDrawer,
     type SourceFormRow,
 } from '@/components/brain/source-form-drawer';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -161,8 +153,10 @@ export default function BrainSources({
 
     const hasActiveFilters = search.trim() !== '';
     const isListEmpty = filteredSources.length === 0;
-    const hideListChrome =
-        !hasPerimeter || (sources.length === 0 && !hasActiveFilters);
+    // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
+    const isFirstUse = sources.length === 0 && !hasActiveFilters;
+    // The header action moves into the empty state while there is no list to act on.
+    const hideListChrome = !hasPerimeter || isFirstUse;
     const hasExpandableReport = filteredSources.some(
         (source) => source.last_sync_report !== null,
     );
@@ -303,8 +297,9 @@ export default function BrainSources({
                 <PageLayout
                     className="p-0"
                     filters={
-                        hideListChrome ? undefined : (
+                        !hasPerimeter ? undefined : (
                             <FilterBar
+                                isDisabled={isFirstUse}
                                 search={search}
                                 onSearchChange={setSearch}
                                 searchPlaceholder={t(
@@ -318,39 +313,20 @@ export default function BrainSources({
                         <p className="text-sm text-muted-foreground">
                             {t('brain.scope.none')}
                         </p>
+                    ) : isListEmpty && hasActiveFilters ? (
+                        <FilterBarNoResults
+                            onClearAll={() => {
+                                setSearch('');
+                                setAppliedSearch('');
+                                visit({ search: null });
+                            }}
+                        />
                     ) : isListEmpty ? (
                         <PageEmptyState
-                            icon={hasActiveFilters ? SearchX : Database}
-                            title={
-                                <EmptyStatus>
-                                    {hasActiveFilters
-                                        ? t('emptyState.sources.filteredTitle')
-                                        : t('emptyState.sources.title')}
-                                </EmptyStatus>
-                            }
-                            description={
-                                hasActiveFilters
-                                    ? t(
-                                          'emptyState.sources.filteredDescription',
-                                      )
-                                    : t('emptyState.sources.description')
-                            }
-                            action={
-                                hasActiveFilters ? (
-                                    <Button
-                                        type="button"
-                                        onClick={() => {
-                                            setSearch('');
-                                            setAppliedSearch('');
-                                            visit({ search: null });
-                                        }}
-                                    >
-                                        {t('common.clearFilters')}
-                                    </Button>
-                                ) : (
-                                    primaryAction
-                                )
-                            }
+                            icon={Database}
+                            title={t('emptyState.sources.title')}
+                            description={t('emptyState.sources.description')}
+                            action={primaryAction}
                         />
                     ) : (
                         <DataTable

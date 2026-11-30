@@ -121,6 +121,8 @@ export type FilterSearchProps = {
     onChange: (value: string) => void;
     placeholder: string;
     maxLength: number;
+    /** First use: nothing to search yet, so the field is read-only and `aria-disabled`. */
+    isDisabled?: boolean;
 };
 
 /** The search field: a magnifier inside the input, the placeholder as its accessible name. */
@@ -129,6 +131,7 @@ export function FilterSearchInput({
     onChange,
     placeholder,
     maxLength,
+    isDisabled = false,
 }: FilterSearchProps) {
     return (
         <div className="relative min-w-0 flex-1">
@@ -143,6 +146,8 @@ export function FilterSearchInput({
                 placeholder={placeholder}
                 aria-label={placeholder}
                 maxLength={maxLength}
+                readOnly={isDisabled}
+                aria-disabled={isDisabled || undefined}
                 className="pl-8"
             />
         </div>
@@ -168,6 +173,8 @@ export type FilterMenuProps = {
     onClearAll: () => void;
     /** Whether anything differs from its default; "Clear all filters" is disabled otherwise. */
     canClearAll: boolean;
+    /** First use: the Filters button is `aria-disabled` (the bar keeps it from opening). */
+    isDisabled?: boolean;
 };
 
 /** The bar owns whether the menu is open, so its controls stay put while it is. */
@@ -217,7 +224,10 @@ export function FilterPopover({
         >
             <div className="relative shrink-0">
                 <PopoverTrigger asChild>
-                    <FiltersButton activeCount={props.activeCount} />
+                    <FiltersButton
+                        activeCount={props.activeCount}
+                        aria-disabled={props.isDisabled || undefined}
+                    />
                 </PopoverTrigger>
                 {/* The count badge changes the button's width while the menu is open; a
                     zero-size anchor on its stable right edge keeps the popover from
@@ -255,7 +265,10 @@ export function FilterSheet({
             }}
         >
             <DrawerTrigger asChild>
-                <FiltersButton activeCount={props.activeCount} />
+                <FiltersButton
+                    activeCount={props.activeCount}
+                    aria-disabled={props.isDisabled || undefined}
+                />
             </DrawerTrigger>
             <DrawerContent className="inset-x-0 bottom-0 h-auto max-h-[85dvh] rounded-t-xl">
                 <DrawerHeader>

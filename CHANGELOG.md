@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **The filter bar never disappears on an empty list** (#422, qiick-io/app-ui#333): users, groups, clients, products, sources, proposals, gaps and API keys no longer hide the bar while the list is empty, so nothing jumps when the first record arrives. A search or filter that matches nothing keeps every control enabled and shows "No results for these filters" with **Clear all filters**. Before the first record the bar stays in place with its controls disabled (`aria-disabled`) above the onboarding empty state; groups keep it enabled for the trash filter. The `@qiick` registry pin moves to app-ui#333.
+
 ### Changed
 
 - **Filter bar priority+ overflow and always-visible row actions** (#420, qiick-io/app-ui#328): the search sits left, Filters is always last (after the time range and the graph's view menu), and controls move into the Filters menu as the bar narrows. The menu shows chevrons on fields with a list, checkboxes for booleans, values only while a field filters, and ends with **Clear all filters**; Clear all resets the filters, the search and the time range in one visit on Activity, Session replay, Groups, Gaps, Proposals and Resolved. The activity and session time ranges default to all dates, so another range counts on Filters once it moves there. Row actions are always visible, and pinned and scrolling cells highlight together. Re-pulls `filter-bar`, `data-table` and the theme, adds the `filterBar.clearAllFilters`, `cleared` and `defaultValue` locale keys, and pins `@qiick` to `71f30d52240a88345dc6929bb6206c9828f81070` (app-ui develop after #328).

@@ -1169,34 +1169,24 @@
         "clients": {
             "title": "Nessun cliente",
             "description": "Aggiungi un’azienda cliente per gestire prodotti e scope.",
-            "cta": "Nuovo cliente",
-            "filteredTitle": "Nessun cliente corrispondente",
-            "filteredDescription": "Prova un’altra ricerca o azzera i filtri."
+            "cta": "Nuovo cliente"
         },
         "products": {
             "title": "Nessun prodotto",
             "description": "Crea un prodotto sotto questo cliente.",
-            "cta": "Nuovo prodotto",
-            "filteredTitle": "Nessun prodotto corrispondente",
-            "filteredDescription": "Prova un’altra ricerca o azzera i filtri."
+            "cta": "Nuovo prodotto"
         },
         "keys": {
             "title": "Nessuna chiave API",
-            "description": "Creane una per ogni agente che legge o propone modifiche.",
-            "filteredTitle": "Nessuna chiave corrispondente",
-            "filteredDescription": "Prova un’altra ricerca o azzera i filtri."
+            "description": "Creane una per ogni agente che legge o propone modifiche."
         },
         "sources": {
             "title": "Nessuna sorgente",
-            "description": "Le sorgenti appaiono qui dopo la configurazione per questo scope.",
-            "filteredTitle": "Nessuna sorgente corrispondente",
-            "filteredDescription": "Prova un’altra ricerca o azzera i filtri."
+            "description": "Le sorgenti appaiono qui dopo la configurazione per questo scope."
         },
         "proposals": {
             "title": "Nessuna proposta in questo filtro",
-            "description": "Qui compaiono le modifiche proposte da agenti e persone in questo ambito.",
-            "filteredTitle": "Nessuna proposta corrispondente",
-            "filteredDescription": "Prova un’altra ricerca o azzera i filtri."
+            "description": "Qui compaiono le modifiche proposte da agenti e persone in questo ambito."
         },
         "activity": {
             "title": "Nessuna attività",
@@ -1206,9 +1196,7 @@
         },
         "gaps": {
             "title": "Nessuna lacuna segnalata",
-            "description": "Qui gli agenti segnalano cosa manca o si contraddice nel cervello.",
-            "filteredTitle": "Nessuna lacuna corrisponde",
-            "filteredDescription": "Prova un'altra ricerca."
+            "description": "Qui gli agenti segnalano cosa manca o si contraddice nel cervello."
         },
         "groups": {
             "title": "Nessun gruppo ancora",
@@ -1500,6 +1488,9 @@
         "filterBy": "Filtra per…",
         "filters": "Filtri",
         "from": "Da",
+        "noResultsDescription": "Modifica o rimuovi i filtri e la ricerca.",
+        "noResultsTitle": "Nessun risultato per questi filtri",
+        "noResultsWidenRange": "Modifica o rimuovi i filtri e la ricerca, oppure allarga l'intervallo di tempo.",
         "pickDates": "Scegli le date",
         "remove": "Rimuovi filtro {{filter}}",
         "savedViews": "Viste salvate",

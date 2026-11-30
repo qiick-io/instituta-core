@@ -1,24 +1,16 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, router } from '@inertiajs/react';
-import {
-    Check,
-    Copy,
-    KeyRound,
-    SearchX,
-    Trash2,
-    TriangleAlert,
-} from 'lucide-react';
+import { Check, Copy, KeyRound, Trash2, TriangleAlert } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import { DataTable } from '@/components/admin/data-table';
-import { FilterBar } from '@/components/admin/filter-bar';
+import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { ApiKeyCreateDialog } from '@/components/brain/api-key-create-dialog';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -151,8 +143,10 @@ export default function ApiKeys({
 
     const hasActiveFilters = search.trim() !== '';
     const isListEmpty = filteredKeys.length === 0;
-    const hideListChrome =
-        !is_owner || (keys.length === 0 && !hasActiveFilters);
+    // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
+    const isFirstUse = keys.length === 0 && !hasActiveFilters;
+    // The header action moves into the empty state while there is no list to act on.
+    const hideListChrome = !is_owner || isFirstUse;
 
     const columns: ColumnDef<KeyRow>[] = [
         {
@@ -263,8 +257,9 @@ export default function ApiKeys({
                 <PageLayout
                     className="p-0"
                     filters={
-                        hideListChrome ? undefined : (
+                        !is_owner ? undefined : (
                             <FilterBar
+                                isDisabled={isFirstUse}
                                 search={search}
                                 onSearchChange={setSearch}
                                 searchPlaceholder={t(
@@ -316,37 +311,20 @@ export default function ApiKeys({
                         <p className="text-sm text-muted-foreground">
                             {t('brain.keys.ownerOnly')}
                         </p>
+                    ) : isListEmpty && hasActiveFilters ? (
+                        <FilterBarNoResults
+                            onClearAll={() => {
+                                setSearch('');
+                                setAppliedSearch('');
+                                visit({ search: null });
+                            }}
+                        />
                     ) : isListEmpty ? (
                         <PageEmptyState
-                            icon={hasActiveFilters ? SearchX : KeyRound}
-                            title={
-                                <EmptyStatus>
-                                    {hasActiveFilters
-                                        ? t('emptyState.keys.filteredTitle')
-                                        : t('emptyState.keys.title')}
-                                </EmptyStatus>
-                            }
-                            description={
-                                hasActiveFilters
-                                    ? t('emptyState.keys.filteredDescription')
-                                    : t('emptyState.keys.description')
-                            }
-                            action={
-                                hasActiveFilters ? (
-                                    <Button
-                                        type="button"
-                                        onClick={() => {
-                                            setSearch('');
-                                            setAppliedSearch('');
-                                            visit({ search: null });
-                                        }}
-                                    >
-                                        {t('common.clearFilters')}
-                                    </Button>
-                                ) : (
-                                    primaryAction
-                                )
-                            }
+                            icon={KeyRound}
+                            title={t('emptyState.keys.title')}
+                            description={t('emptyState.keys.description')}
+                            action={primaryAction}
                         />
                     ) : (
                         <DataTable
