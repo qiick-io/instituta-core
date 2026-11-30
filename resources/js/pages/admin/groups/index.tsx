@@ -1,6 +1,6 @@
 import type { ColumnDef, RowSelectionState } from '@tanstack/react-table';
 import { Head, router } from '@inertiajs/react';
-import { Plus, SearchX, Trash2, UsersRound } from 'lucide-react';
+import { Plus, Trash2, UsersRound } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -9,14 +9,13 @@ import {
 } from '@/components/admin/data-table';
 import type { DataTableSort } from '@/components/admin/data-table';
 import { DataTableColumnHeader } from '@/components/admin/data-table-column-header';
-import { FilterBar } from '@/components/admin/filter-bar';
+import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { GroupFormDrawer } from '@/components/admin/group-form-drawer';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import { UserAvatar } from '@/components/admin/user-avatar';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import {
     Avatar,
@@ -521,43 +520,28 @@ export default function AdminGroupsIndex({
                         />
                     }
                 >
-                    {isListEmpty ? (
+                    {isListEmpty && hasActiveFilters ? (
+                        <FilterBarNoResults
+                            onClearAll={() => {
+                                setSearch('');
+                                visit({ search: undefined });
+                            }}
+                        />
+                    ) : isListEmpty ? (
                         <PageEmptyState
-                            icon={
-                                hasActiveFilters
-                                    ? SearchX
-                                    : isTrashed
-                                      ? Trash2
-                                      : UsersRound
-                            }
+                            icon={isTrashed ? Trash2 : UsersRound}
                             title={
-                                <EmptyStatus>
-                                    {hasActiveFilters
-                                        ? t('emptyState.groups.filteredTitle')
-                                        : isTrashed
-                                          ? t('emptyState.groups.trashTitle')
-                                          : t('emptyState.groups.title')}
-                                </EmptyStatus>
+                                isTrashed
+                                    ? t('emptyState.groups.trashTitle')
+                                    : t('emptyState.groups.title')
                             }
                             description={
-                                hasActiveFilters
-                                    ? t('emptyState.groups.filteredDescription')
-                                    : isTrashed
-                                      ? t('emptyState.groups.trashDescription')
-                                      : t('emptyState.groups.description')
+                                isTrashed
+                                    ? t('emptyState.groups.trashDescription')
+                                    : t('emptyState.groups.description')
                             }
                             action={
-                                hasActiveFilters ? (
-                                    <Button
-                                        type="button"
-                                        onClick={() => {
-                                            setSearch('');
-                                            visit({ search: undefined });
-                                        }}
-                                    >
-                                        {t('common.clearFilters')}
-                                    </Button>
-                                ) : isTrashed ? (
+                                isTrashed ? (
                                     <Button
                                         type="button"
                                         variant="outline"

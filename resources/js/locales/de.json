@@ -1202,8 +1202,6 @@
             "title": "Noch keine Gruppen",
             "description": "Erstelle eine Gruppe, um vielen Benutzern auf einmal dieselben Rollen zu geben.",
             "cta": "Erste Gruppe erstellen",
-            "filteredTitle": "Keine Gruppen gefunden",
-            "filteredDescription": "Andere Suche versuchen oder Filter zurücksetzen, um alle Gruppen zu sehen.",
             "trashTitle": "Papierkorb ist leer",
             "trashDescription": "Gelöschte Gruppen erscheinen hier, bis du sie wiederherstellst oder endgültig entfernst.",
             "backToList": "Zurück zu den Gruppen"

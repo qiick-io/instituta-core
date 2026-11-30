@@ -1202,8 +1202,6 @@
             "title": "No groups yet",
             "description": "Create a group to give many users the same roles at once.",
             "cta": "Create your first group",
-            "filteredTitle": "No groups found",
-            "filteredDescription": "Try a different search or clear filters to see all groups.",
             "trashTitle": "Trash is empty",
             "trashDescription": "Deleted groups appear here until you restore or permanently remove them.",
             "backToList": "Back to groups"

@@ -1202,8 +1202,6 @@
             "title": "Nessun gruppo ancora",
             "description": "Crea un gruppo per dare gli stessi ruoli a molti utenti in una volta.",
             "cta": "Crea il tuo primo gruppo",
-            "filteredTitle": "Nessun gruppo trovato",
-            "filteredDescription": "Prova un'altra ricerca o cancella i filtri per vedere tutti i gruppi.",
             "trashTitle": "Il cestino è vuoto",
             "trashDescription": "I gruppi eliminati compaiono qui finché non li ripristini o li rimuovi definitivamente.",
             "backToList": "Torna ai gruppi"
