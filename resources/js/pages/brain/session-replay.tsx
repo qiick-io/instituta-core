@@ -40,7 +40,7 @@ import {
     dateRangePreset,
     presetDateRange,
 } from '@/lib/date-range';
-import { filterValuesToParams } from '@/lib/filter-bar';
+import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import type { BreadcrumbItem } from '@/types';
 
@@ -220,6 +220,8 @@ export default function BrainSessionReplay({
     const timeRange: FilterBarTimeRange = {
         presets: activityTimeRangePresets(t),
         value: dateRangePreset(filters.date_from ?? '', filters.date_to ?? ''),
+        // No dates is the default: any other range counts on Filters once it moves there.
+        defaultValue: 'all',
         customRange: {
             from: filters.date_from ?? '',
             to: filters.date_to ?? '',
@@ -270,6 +272,19 @@ export default function BrainSessionReplay({
                             values={sessionFilterValues}
                             onValuesChange={applyFilterValues}
                             timeRange={timeRange}
+                            // Clear all: every filter back to its default and the search emptied in ONE visit.
+                            onClearAll={() => {
+                                setSearch('');
+                                visit({
+                                    ...filterValuesToParams(
+                                        sessionFilters,
+                                        defaultFilterValues(sessionFilters),
+                                    ),
+                                    search: null,
+                                    date_from: null,
+                                    date_to: null,
+                                });
+                            }}
                         />
                     ) : undefined
                 }

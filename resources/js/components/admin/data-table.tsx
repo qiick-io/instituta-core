@@ -257,6 +257,19 @@ export function DataTable<TData>({
                                 <TableHead
                                     key={header.id}
                                     colSpan={header.colSpan}
+                                    // Sorting lives in the headers (docs/list-page.md): a sortable
+                                    // column tells assistive technology its state.
+                                    aria-sort={
+                                        header.column.getCanSort()
+                                            ? header.column.getIsSorted() ===
+                                              'asc'
+                                                ? 'ascending'
+                                                : header.column.getIsSorted() ===
+                                                    'desc'
+                                                  ? 'descending'
+                                                  : 'none'
+                                            : undefined
+                                    }
                                     className={
                                         header.column.columnDef.meta
                                             ?.headerClassName
@@ -370,7 +383,6 @@ export function DataTable<TData>({
                                                 : rowProps?.['aria-describedby']
                                         }
                                         className={cn(
-                                            'group/row',
                                             openRow &&
                                                 'cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring',
                                             rowProps?.className,
@@ -570,12 +582,8 @@ export function dataTableExpandColumn<TData>({
 /**
  * Row actions in the last column (docs/list-page.md, "Row actions"): ghost icon-only
  * `HeaderIconButton`s at `size="icon-sm"` (24px, WCAG 2.5.8), each with a tooltip and an
- * `aria-label`. They show on row hover and while anything in the row has focus or an open
- * menu, and always on touch screens and in selected rows. Hidden only by opacity, so they
- * stay in the tab order and the accessibility tree.
- *
- * Needs the `group/row` class on the row, which `DataTable` sets; a hand-built table adds
- * it to its `TableRow`.
+ * `aria-label`. Always visible: actions revealed only on hover cannot be found by looking,
+ * and touch screens have no hover.
  *
  * @param props.label - Accessible name of the group: the column name ("Actions").
  */
@@ -593,7 +601,7 @@ export function DataTableRowActions({
             role="group"
             aria-label={label}
             className={cn(
-                'ml-auto flex w-fit items-center justify-end gap-0.5 opacity-0 transition-opacity group-focus-within/row:opacity-100 group-hover/row:opacity-100 group-data-[state=selected]/row:opacity-100 has-data-[state=open]:opacity-100 motion-reduce:transition-none pointer-coarse:opacity-100',
+                'ml-auto flex w-fit items-center justify-end gap-0.5',
                 className,
             )}
         >

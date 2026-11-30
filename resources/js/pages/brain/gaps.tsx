@@ -22,7 +22,7 @@ import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import AppLayout from '@/layouts/app-layout';
 import { ReviewTabs } from '@/components/brain/review-tabs';
-import { filterValuesToParams } from '@/lib/filter-bar';
+import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { index as reviewIndex } from '@/routes/review';
 import { show as reading } from '@/routes/explorer';
@@ -279,6 +279,17 @@ export default function BrainGaps({
                             filters={statusFilters}
                             values={{ status: statusFilter }}
                             onValuesChange={applyFilterValues}
+                            // Clear all: every filter back to its default and the search emptied in ONE visit.
+                            onClearAll={() => {
+                                setSearch('');
+                                visit({
+                                    ...filterValuesToParams(
+                                        statusFilters,
+                                        defaultFilterValues(statusFilters),
+                                    ),
+                                    search: null,
+                                });
+                            }}
                         />
                     )
                 }

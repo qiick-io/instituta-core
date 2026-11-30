@@ -13,7 +13,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
-import { filterValuesToParams } from '@/lib/filter-bar';
+import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import proposalRoutes from '@/routes/review/proposals';
 import type { BreadcrumbItem } from '@/types';
@@ -180,6 +180,17 @@ export default function BrainProposals({
                             filters={statusFilters}
                             values={{ status: statusFilter }}
                             onValuesChange={applyFilterValues}
+                            // Clear all: every filter back to its default and the search emptied in ONE visit.
+                            onClearAll={() => {
+                                setSearch('');
+                                visit({
+                                    ...filterValuesToParams(
+                                        statusFilters,
+                                        defaultFilterValues(statusFilters),
+                                    ),
+                                    search: null,
+                                });
+                            }}
                         />
                     )
                 }
