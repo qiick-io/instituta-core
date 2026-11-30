@@ -264,6 +264,8 @@ export default function AdminGroupsIndex({
     };
 
     const hasActiveFilters = search.trim() !== '';
+    // The search and the trash back to their defaults (the bar's Clear all and the no results state).
+    const clearAllFilters = (): void => visit({ search: '', trashed: false });
     const isListEmpty = groups.data.length === 0;
 
     const columns: ColumnDef<AdminGroupRow>[] = [
@@ -464,9 +466,7 @@ export default function AdminGroupsIndex({
                             values={{ trashed: isTrashed }}
                             onValuesChange={applyFilterValues}
                             // Clear all: one visit; the search box follows the server's empty search.
-                            onClearAll={() =>
-                                visit({ search: '', trashed: false })
-                            }
+                            onClearAll={clearAllFilters}
                             selectedCount={selectedIds.length}
                             onClearSelection={() => setRowSelection({})}
                             bulkActions={
@@ -521,12 +521,7 @@ export default function AdminGroupsIndex({
                     }
                 >
                     {isListEmpty && hasActiveFilters ? (
-                        <FilterBarNoResults
-                            onClearAll={() => {
-                                setSearch('');
-                                visit({ search: undefined });
-                            }}
-                        />
+                        <FilterBarNoResults onClearAll={clearAllFilters} />
                     ) : isListEmpty ? (
                         <PageEmptyState
                             icon={isTrashed ? Trash2 : UsersRound}
