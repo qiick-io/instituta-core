@@ -819,6 +819,12 @@ html.reduce-motion [data-slot='table-panel-scroll'] {
     );
 }
 
+/* The row tint and the pinned cells' tint change in the same frame: a faded
+   row background (`transition-colors`) would lag behind the pinned cells. */
+tr:has(> [data-pinned]) {
+    transition: none;
+}
+
 tr:hover > [data-pinned],
 tr:has([aria-expanded='true']) > [data-pinned] {
     --pinned-tint: color-mix(in oklab, var(--muted) 50%, transparent);

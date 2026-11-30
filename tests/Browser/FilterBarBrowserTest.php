@@ -188,27 +188,41 @@ it('keeps the time range in the URL and updates it from the preset menu', functi
         ->assertNoJavaScriptErrors();
 });
 
-it('puts search, filters and time range in that order on a desktop row', function (): void {
+it('puts the search first, then the time range, and Filters last on a desktop row', function (): void {
     visit(route('activity.index', absolute: false))
         ->inDarkMode()
         ->resize(1440, 800)
         ->wait(0.2)
         ->assertScript(
-            "() => { const row = Array.from(document.querySelector('[data-slot=\"filter-bar\"] > div').children); const search = row.findIndex((element) => element.querySelector('input[type=\"search\"]')); const filters = row.findIndex((element) => element.textContent.includes('Filters')); const time = row.findIndex((element) => (element.querySelector('button')?.getAttribute('aria-label') ?? '').includes('Time range')); return search === 0 && filters === 1 && time === 2; }",
+            "() => { const row = Array.from(document.querySelector('[data-slot=\"filter-bar\"] > div').children); const search = row.findIndex((element) => element.querySelector('input[type=\"search\"]')); const filters = row.findIndex((element) => element.textContent.includes('Filters')); const time = row.findIndex((element) => (element.querySelector('button')?.getAttribute('aria-label') ?? '').includes('Time range')); return search === 0 && time === 1 && filters === row.length - 1; }",
             true,
         )
         ->assertNoJavaScriptErrors();
 });
 
-it('puts the view menu last on a desktop row', function (): void {
+it('puts the view menu just before Filters, which stays last, on a desktop row', function (): void {
     visit(route('graph', absolute: false))
         ->inDarkMode()
         ->resize(1440, 800)
         ->wait(0.2)
         ->assertScript(
-            "() => { const row = Array.from(document.querySelector('[data-slot=\"filter-bar\"] > div').children); const isView = (element) => element.matches('button[aria-label=\"View\"]') || element.querySelector('button[aria-label=\"View\"]') !== null; const search = row.findIndex((element) => element.querySelector('input[type=\"search\"]')); const filters = row.findIndex((element) => element.textContent.includes('Filters')); const view = row.findIndex(isView); return search === 0 && filters === 1 && view === row.length - 1; }",
+            "() => { const row = Array.from(document.querySelector('[data-slot=\"filter-bar\"] > div').children); const isView = (element) => element.matches('button[aria-label=\"View\"]') || element.querySelector('button[aria-label=\"View\"]') !== null; const search = row.findIndex((element) => element.querySelector('input[type=\"search\"]')); const filters = row.findIndex((element) => element.textContent.includes('Filters')); const view = row.findIndex(isView); return search === 0 && view === row.length - 2 && filters === row.length - 1; }",
             true,
         )
+        ->assertNoJavaScriptErrors();
+});
+
+it('clears the filters and the search from the Filters menu in one action', function (): void {
+    visit(route('groups.index', ['trashed' => 1, 'search' => 'filter-bar'], absolute: false))
+        ->inDarkMode()
+        ->resize(1440, 800)
+        ->wait(0.2)
+        ->click('[data-slot="filter-bar"] button:has-text("Filters")')
+        ->press('Clear all filters')
+        ->wait(0.4)
+        ->assertQueryStringMissing('trashed')
+        ->assertQueryStringMissing('search')
+        ->assertScript("() => document.activeElement?.textContent.includes('Filters')", true)
         ->assertNoJavaScriptErrors();
 });
 

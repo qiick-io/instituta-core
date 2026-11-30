@@ -26,7 +26,7 @@ import {
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import AppLayout from '@/layouts/app-layout';
-import { filterValuesToParams } from '@/lib/filter-bar';
+import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { resolved } from '@/routes';
 
@@ -214,6 +214,17 @@ export default function BrainResolved({
                             values={{ product: product_id ?? undefined }}
                             onValuesChange={applyFilterValues}
                             viewMenu={viewMenu}
+                            // Clear all: every filter back to its default and the search emptied in ONE visit.
+                            onClearAll={() => {
+                                setSearch('');
+                                visit({
+                                    ...filterValuesToParams(
+                                        productFilters,
+                                        defaultFilterValues(productFilters),
+                                    ),
+                                    search: null,
+                                });
+                            }}
                         />
                     ) : null
                 }

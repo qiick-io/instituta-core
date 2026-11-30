@@ -23,7 +23,7 @@ import {
     dateRangePreset,
     presetDateRange,
 } from '@/lib/date-range';
-import { filterValuesToParams } from '@/lib/filter-bar';
+import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { normalizePaginated } from '@/lib/pagination';
 import type { LaravelPaginated } from '@/lib/pagination';
@@ -218,6 +218,8 @@ export default function ActivityIndex({
     const timeRange: FilterBarTimeRange = {
         presets: activityTimeRangePresets(t),
         value: dateRangePreset(filters.date_from ?? '', filters.date_to ?? ''),
+        // No dates is the default: any other range counts on Filters once it moves there.
+        defaultValue: 'all',
         customRange: {
             from: filters.date_from ?? '',
             to: filters.date_to ?? '',
@@ -344,6 +346,19 @@ export default function ActivityIndex({
                             values={activityFilterValues}
                             onValuesChange={applyFilterValues}
                             timeRange={timeRange}
+                            // Clear all: every filter back to its default and the search emptied in ONE visit.
+                            onClearAll={() => {
+                                setSearch('');
+                                visit({
+                                    ...filterValuesToParams(
+                                        activityFilters,
+                                        defaultFilterValues(activityFilters),
+                                    ),
+                                    search: null,
+                                    date_from: null,
+                                    date_to: null,
+                                });
+                            }}
                         />
                     )
                 }

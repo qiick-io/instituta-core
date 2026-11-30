@@ -466,6 +466,10 @@ export default function AdminGroupsIndex({
                                 filters={groupFilters}
                                 values={{ trashed: isTrashed }}
                                 onValuesChange={applyFilterValues}
+                                // Clear all: one visit; the search box follows the server's empty search.
+                                onClearAll={() =>
+                                    visit({ search: '', trashed: false })
+                                }
                                 selectedCount={selectedIds.length}
                                 onClearSelection={() => setRowSelection({})}
                                 bulkActions={
