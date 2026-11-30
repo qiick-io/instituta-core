@@ -36,7 +36,7 @@
         "@radix-ui/react-tooltip": "^1.4.1",
         "@tailwindcss/vite": "^4.3.5",
         "@tanstack/react-table": "^8.21.3",
-        "@types/react": "^19.3.2",
+        "@types/react": "^19.3.3",
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.3.0",
         "class-variance-authority": "^0.7.1",
@@ -63,7 +63,7 @@
     },
     "devDependencies": {
         "@laravel/vite-plugin-wayfinder": "^0.1.11",
-        "@rolldown/plugin-babel": "^0.3.1",
+        "@rolldown/plugin-babel": "^0.3.2",
         "@types/d3-force": "^3.0.10",
         "@types/node": "^26.6.6",
         "babel-plugin-react-compiler": "^1.0.0",
@@ -74,8 +74,8 @@
     },
     "optionalDependencies": {
         "@laravel/multiplex": "^0.4.5",
-        "@rollup/rollup-linux-x64-gnu": "4.68.8",
-        "@rollup/rollup-win32-x64-msvc": "4.68.8",
+        "@rollup/rollup-linux-x64-gnu": "4.68.9",
+        "@rollup/rollup-win32-x64-msvc": "4.68.9",
         "@tailwindcss/oxide-linux-x64-gnu": "^4.3.5",
         "@tailwindcss/oxide-win32-x64-msvc": "^4.3.5",
         "lightningcss-linux-x64-gnu": "^1.33.0",
