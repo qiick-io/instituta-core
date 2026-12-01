@@ -68,8 +68,13 @@ it('keeps record results out of Recent and clears it on sign-out, so the next ac
         ->assertPathIs(route('appearance.edit', absolute: false))
         ->keys('#main-content', 'ControlOrMeta+k')
         ->assertSee('Recent')
-        ->assertDontSeeIn('[role="dialog"]', 'release-managers')
-        ->keys('[cmdk-input]', 'Escape')
+        ->assertDontSeeIn('[role="dialog"]', 'release-managers');
+
+    // Storage holds the page's id under the user's key, and nothing of the role.
+    expect($page->script("() => JSON.parse(localStorage.getItem('instituta.palette.recent.{$superAdmin->public_id}'))"))
+        ->toBe(['nav:Settings › Account › Appearance']);
+
+    $page->keys('[cmdk-input]', 'Escape')
         ->navigate($dashboard)
         ->click('[data-test="sidebar-menu-button"]')
         ->click('[data-test="logout-button"]')

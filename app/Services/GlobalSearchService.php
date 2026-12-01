@@ -19,9 +19,9 @@ use Illuminate\Database\Eloquent\Model;
  * Command palette server search (#130, #430; app-ui optional pattern `command-palette`,
  * provider contract). Every group goes through the same access rules as its index page, so the
  * palette never reveals a record the user could not open: brain items inside the session
- * perimeter, the clients of the organisation the user owns (as Clients lists them), users, the
- * groups of the current team (`UserGroup::visibleTo()`) and roles behind their policies'
- * `viewAny`. Each group selects display columns only: never a body, section text, token or hash.
+ * perimeter, the clients of the organisation the user owns (as Clients lists them), and the
+ * users, groups and roles of the current organisation (`visibleTo()` on each, the scopes their
+ * index pages use) behind their policies' `viewAny`; the instance super-admin sees all of them. Each group selects display columns only: never a body, section text, token or hash.
  *
  * Within a group a name that starts with the query comes first, then one with a word that starts
  * with it, then any other match (relevance()), as the palette ranks.
@@ -47,9 +47,9 @@ final class GlobalSearchService
         $groups = [
             'items' => $perimeter !== null ? $this->items($perimeter, $query, $pattern) : [],
             'clients' => $this->clientCompanies($user, $query, $pattern),
-            'users' => $user->can('viewAny', User::class) ? $this->users($query, $pattern) : [],
+            'users' => $user->can('viewAny', User::class) ? $this->users($user, $query, $pattern) : [],
             'groups' => $user->can('viewAny', UserGroup::class) ? $this->userGroups($user, $query, $pattern) : [],
-            'roles' => $user->can('viewAny', Role::class) ? $this->roles($query, $pattern) : [],
+            'roles' => $user->can('viewAny', Role::class) ? $this->roles($user, $query, $pattern) : [],
         ];
 
         return array_filter($groups, static fn (array $results): bool => $results !== []);
@@ -126,15 +126,19 @@ final class GlobalSearchService
     }
 
     /**
+     * The members of the user's organisation (`User::visibleTo()`), inactive ones included, by
+     * the columns Users searches: as Access → Users lists them.
+     *
      * @return list<GlobalSearchResultData>
      */
-    private function users(string $search, string $pattern): array
+    private function users(User $user, string $search, string $pattern): array
     {
-        return array_values($this->relevance(User::query(), $search, 'first_name', 'last_name', 'email')
-            ->where('is_active', true)
+        return array_values($this->relevance(User::query(), $search, 'first_name', 'last_name', 'username', 'email')
+            ->visibleTo($user)
             ->where(static fn (Builder $query) => $query
                 ->whereLike('first_name', $pattern)
                 ->orWhereLike('last_name', $pattern)
+                ->orWhereLike('username', $pattern)
                 ->orWhereLike('email', $pattern))
             ->orderBy('first_name')
             ->orderBy('last_name')
@@ -156,7 +160,9 @@ final class GlobalSearchService
     {
         return array_values($this->relevance(UserGroup::query(), $search, 'name')
             ->visibleTo($user)
-            ->whereLike('name', $pattern)
+            ->where(static fn (Builder $query) => $query
+                ->whereLike('name', $pattern)
+                ->orWhereLike('description', $pattern))
             ->orderBy('name')
             ->limit(self::LIMIT_PER_GROUP)
             ->get(['id', 'name', 'description'])
@@ -170,13 +176,15 @@ final class GlobalSearchService
     }
 
     /**
-     * Roles, for who may list them (Settings → Roles lists every role).
+     * The global roles and those of the user's organisation (`Role::visibleTo()`), as Settings →
+     * Roles lists them.
      *
      * @return list<GlobalSearchResultData>
      */
-    private function roles(string $search, string $pattern): array
+    private function roles(User $user, string $search, string $pattern): array
     {
         return array_values($this->relevance(Role::query(), $search, 'name')
+            ->visibleTo($user)
             ->whereLike('name', $pattern)
             ->orderBy('name')
             ->limit(self::LIMIT_PER_GROUP)
