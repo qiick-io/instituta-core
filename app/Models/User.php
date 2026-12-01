@@ -23,6 +23,7 @@ use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Laravel\Fortify\Contracts\PasskeyUser;
 use Laravel\Fortify\PasskeyAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
@@ -187,14 +188,16 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             return;
         }
 
+        if ($organisationId === '') {
+            // No current organisation: nobody, without comparing a UUID column to ''.
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
         $query->where(fn (Builder $members) => $members
             ->whereHas('principals', fn (Builder $principals) => $principals->where('organisation_id', $organisationId))
-            ->orWhereExists(fn (QueryBuilder $teamRoles) => $teamRoles
-                ->selectRaw('1')
-                ->from(config('permission.table_names.model_has_roles'))
-                ->whereColumn('model_id', $this->qualifyColumn('id'))
-                ->where('model_type', $this->getMorphClass())
-                ->where('organisation_id', $organisationId))
+            ->orWhereExists(fn (QueryBuilder $teamRoles) => $this->teamRoleRows($teamRoles)->where('organisation_id', $organisationId))
             ->orWhereHas('groups', fn (Builder $groups) => $groups->where('organisation_id', $organisationId)));
     }
 
@@ -202,6 +205,36 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function isVisibleTo(User $actor): bool
     {
         return self::query()->whereKey($this->getKey())->visibleTo($actor)->exists();
+    }
+
+    /**
+     * Whether the account reaches beyond one organisation: a principal, team role or group seat in
+     * another organisation, or the instance group. Such a shared account's login, profile and
+     * existence are instance-level: only the instance super-admin changes, resets or deletes it
+     * (#434); an organisation admin manages only its roles and seats in their organisation.
+     */
+    public function belongsBeyond(string $organisationId): bool
+    {
+        return $this->principals()->where('organisation_id', '!=', $organisationId)->exists()
+            // The instance group has no organisation, so it counts as beyond too.
+            || $this->groups()->where(static fn (Builder $groups) => $groups
+                ->whereNull('organisation_id')
+                ->orWhere('organisation_id', '!=', $organisationId))->exists()
+            || DB::table(config('permission.table_names.model_has_roles'))
+                ->where('model_type', $this->getMorphClass())
+                ->where('model_id', $this->getKey())
+                ->where('organisation_id', '!=', $organisationId)
+                ->exists();
+    }
+
+    /** The `model_has_roles` rows of the outer query's user. */
+    private function teamRoleRows(QueryBuilder $query): QueryBuilder
+    {
+        return $query
+            ->selectRaw('1')
+            ->from(config('permission.table_names.model_has_roles'))
+            ->whereColumn('model_id', $this->qualifyColumn('id'))
+            ->where('model_type', $this->getMorphClass());
     }
 
     /**

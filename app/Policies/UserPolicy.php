@@ -6,6 +6,7 @@ namespace App\Policies;
 
 use App\Enums\PermissionEnum;
 use App\Models\User;
+use App\Services\Authorization\PermissionsTeamContextService;
 use App\Services\Authorization\RoleGrantService;
 use App\Services\Authorization\SuperAdminGuardService;
 
@@ -38,15 +39,35 @@ class UserPolicy
         return $actor->can(PermissionEnum::CanEditUsers->value) && $this->canTouch($actor, $target);
     }
 
+    /**
+     * Changing the account itself (login, profile, active state, password reset): `update`, and
+     * for an account that also belongs to another organisation, the instance super-admin only
+     * (#434). An organisation admin still manages its roles and seats in their organisation.
+     */
+    public function manageAccount(User $actor, User $target): bool
+    {
+        return $this->update($actor, $target) && ! $this->isSharedBeyondActor($actor, $target);
+    }
+
     public function delete(User $actor, User $target): bool
     {
         return $actor->can(PermissionEnum::CanDeleteUsers->value)
             && $this->canTouch($actor, $target)
+            // Deleting anonymises every principal and key of the account, in every organisation.
+            && ! $this->isSharedBeyondActor($actor, $target)
             && ! $actor->is($target)
             && ! $this->superAdminGuard->isLastSuperAdmin($target);
     }
 
     /** The target holds no role the actor could not grant (super-admins pass). */
+    /** Whether the target belongs to more than the organisation a non-super-admin actor manages. */
+    private function isSharedBeyondActor(User $actor, User $target): bool
+    {
+        $organisationId = app(PermissionsTeamContextService::class)->listedOrganisationIdFor($actor);
+
+        return $organisationId !== null && ($organisationId === '' || $target->belongsBeyond($organisationId));
+    }
+
     private function canTouch(User $actor, User $target): bool
     {
         // Another organisation's user is out of reach, whatever the roles (#434).

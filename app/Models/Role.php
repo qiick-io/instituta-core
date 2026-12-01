@@ -37,9 +37,28 @@ class Role extends SpatieRole
             return;
         }
 
+        if ($organisationId === '') {
+            // No current organisation: the global roles only, without comparing a UUID to ''.
+            $query->whereNull('organisation_id');
+
+            return;
+        }
+
         $query->where(fn (Builder $roles) => $roles
             ->whereNull('organisation_id')
             ->orWhere('organisation_id', $organisationId));
+    }
+
+    /**
+     * Whether the actor may change or delete this role's definition (#434): the instance
+     * super-admin any role; an organisation admin only a role of their own organisation. A global
+     * role is shared by every organisation, so only the instance super-admin changes it.
+     */
+    public function isManageableBy(User $actor): bool
+    {
+        $organisationId = app(PermissionsTeamContextService::class)->listedOrganisationIdFor($actor);
+
+        return $organisationId === null || ($this->organisation_id !== null && $this->organisation_id === $organisationId);
     }
 
     /** Whether the actor may list or read this role (the same rule as visibleTo()). */

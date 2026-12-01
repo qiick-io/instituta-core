@@ -2,12 +2,14 @@
 
 declare(strict_types=1);
 
+use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Services\Authorization\EffectivePermissionResolverService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -23,7 +25,7 @@ beforeEach(function (): void {
 });
 
 /**
- * @return array{organisationA: string, organisationB: string, adminA: User, readerA: User, inactiveA: User, groupMemberA: User, userB: User, groupMemberB: User, roleA: Role, roleB: Role}
+ * @return array{organisationA: string, organisationB: string, adminA: User, readerA: User, inactiveA: User, groupMemberA: User, userB: User, groupMemberB: User, roleA: Role, roleB: Role, groupA: UserGroup, groupB: UserGroup}
  */
 function twoOrganisations(): array
 {
@@ -31,7 +33,8 @@ function twoOrganisations(): array
     $userB = User::factory()->create(['first_name' => 'Bea', 'last_name' => 'Other', 'email' => 'bea@b.example']);
     Principal::factory()->create(['organisation_id' => $organisationB, 'user_id' => $userB->id]);
     $groupMemberB = User::factory()->create(['first_name' => 'Ben', 'last_name' => 'Grouped', 'email' => 'ben@b.example']);
-    UserGroup::factory()->create(['organisation_id' => $organisationB])->users()->attach($groupMemberB->id);
+    $groupB = UserGroup::factory()->create(['name' => 'B team', 'organisation_id' => $organisationB]);
+    $groupB->users()->attach($groupMemberB->id);
     $roleB = Role::query()->create(['name' => 'b-auditors', 'guard_name' => 'web', 'organisation_id' => $organisationB]);
 
     // Organisation A last, so it is the permissions team the requests start from.
@@ -40,10 +43,11 @@ function twoOrganisations(): array
     $readerA = assignOrganisationRole(User::factory()->create(['first_name' => 'Rita', 'last_name' => 'Reader', 'email' => 'rita@a.example']), RoleEnum::Reader->value, $organisationA);
     $inactiveA = assignOrganisationRole(User::factory()->create(['first_name' => 'Ivo', 'last_name' => 'Inactive', 'email' => 'ivo@a.example', 'is_active' => false]), RoleEnum::Reader->value, $organisationA);
     $groupMemberA = User::factory()->create(['first_name' => 'Gia', 'last_name' => 'Grouped', 'email' => 'gia@a.example']);
-    UserGroup::factory()->create(['organisation_id' => $organisationA])->users()->attach($groupMemberA->id);
+    $groupA = UserGroup::factory()->create(['name' => 'A team', 'organisation_id' => $organisationA]);
+    $groupA->users()->attach($groupMemberA->id);
     $roleA = Role::query()->create(['name' => 'a-auditors', 'guard_name' => 'web', 'organisation_id' => $organisationA]);
 
-    return compact('organisationA', 'organisationB', 'adminA', 'readerA', 'inactiveA', 'groupMemberA', 'userB', 'groupMemberB', 'roleA', 'roleB');
+    return compact('organisationA', 'organisationB', 'adminA', 'readerA', 'inactiveA', 'groupMemberA', 'userB', 'groupMemberB', 'roleA', 'roleB', 'groupA', 'groupB');
 }
 
 /**
@@ -110,4 +114,134 @@ it('lists the global roles and the current organisation\'s, never another organi
 
     $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
     $this->actingAs($superAdmin)->get(route('roles.edit', $setup['roleB']))->assertOk();
+});
+
+/**
+ * A user of both organisations: a reader in A, a principal and a group seat in B.
+ */
+function sharedAccount(array $setup): User
+{
+    $shared = assignOrganisationRole(User::factory()->create(['first_name' => 'Sam', 'last_name' => 'Shared', 'email' => 'sam@shared.example']), RoleEnum::Reader->value, $setup['organisationA'], withPerimeter: false);
+    Principal::factory()->create(['organisation_id' => $setup['organisationB'], 'user_id' => $shared->id]);
+    $setup['groupB']->users()->attach($shared->id);
+    setPermissionsTeamId($setup['organisationA']);
+
+    return $shared->fresh();
+}
+
+/**
+ * @return array<string, mixed>
+ */
+function unchangedAccountPayload(User $target, array $overrides = []): array
+{
+    return [
+        'first_name' => $target->first_name,
+        'last_name' => $target->last_name,
+        'email' => $target->email,
+        'roles' => [RoleEnum::Reader->value],
+        'is_active' => $target->is_active,
+        ...$overrides,
+    ];
+}
+
+it('shows on Permissions only the roles the admin may see', function (): void {
+    $setup = twoOrganisations();
+    $setup['roleA']->givePermissionTo(PermissionEnum::CanShowUsers->value);
+    $setup['roleB']->givePermissionTo(PermissionEnum::CanShowUsers->value);
+
+    $this->actingAs($setup['readerA'])->get(route('permissions.index', ['per_page' => 100]))
+        ->assertInertia(fn (Assert $page) => $page->where('permissions.data', function ($permissions) {
+            $roles = collect($permissions)->firstWhere('name', PermissionEnum::CanShowUsers->value)['roles'];
+
+            return in_array('a-auditors', $roles, true) && ! in_array('b-auditors', $roles, true);
+        }));
+});
+
+it('assigns only the admin\'s own groups on the user form, and keeps a shared user\'s other seats', function (): void {
+    $setup = twoOrganisations();
+    $shared = sharedAccount($setup);
+
+    // Another organisation's group is refused, on create and on update.
+    $this->actingAs($setup['adminA'])->post(route('users.store'), [
+        'first_name' => 'New', 'email' => 'new@a.example', 'password' => 'correct-horse-battery', 'roles' => [RoleEnum::Reader->value], 'is_active' => true,
+        'group_ids' => [$setup['groupB']->id],
+    ])->assertSessionHasErrors('group_ids.0');
+    $this->actingAs($setup['adminA'])->put(route('users.update', $setup['readerA']), unchangedAccountPayload($setup['readerA'], ['group_ids' => [$setup['groupB']->id]]))
+        ->assertSessionHasErrors('group_ids.0');
+
+    // Replacing the shared user's groups from A changes only the A seats.
+    $this->actingAs($setup['adminA'])->put(route('users.update', $shared), unchangedAccountPayload($shared, ['group_ids' => [$setup['groupA']->id]]))
+        ->assertSessionHasNoErrors();
+
+    expect($shared->groups()->pluck('user_groups.id')->sort()->values()->all())
+        ->toBe(collect([$setup['groupA']->id, $setup['groupB']->id])->sort()->values()->all());
+
+    // The list shows A's seats only.
+    $row = collect($this->actingAs($setup['adminA'])->getJson(route('users.index', ['per_page' => 100]))->json('data'))->firstWhere('email', 'sam@shared.example');
+    expect(array_column($row['groups'], 'name'))->toBe(['A team']);
+});
+
+it('leaves a shared account\'s login, profile, password and existence to the instance super-admin', function (): void {
+    $setup = twoOrganisations();
+    $shared = sharedAccount($setup);
+
+    $this->actingAs($setup['adminA'])->put(route('users.update', $shared), unchangedAccountPayload($shared, ['email' => 'taken@a.example']))
+        ->assertSessionHasErrors('email');
+    $this->actingAs($setup['adminA'])->put(route('users.update', $shared), unchangedAccountPayload($shared, ['password' => 'another-horse-battery']))
+        ->assertSessionHasErrors('email');
+    $this->actingAs($setup['adminA'])->post(route('users.password-reset', $shared))->assertForbidden();
+    $this->actingAs($setup['adminA'])->delete(route('users.destroy', $shared))->assertForbidden();
+
+    // Its role in A stays the admin's to change.
+    $this->actingAs($setup['adminA'])->put(route('users.update', $shared), unchangedAccountPayload($shared, ['roles' => [RoleEnum::Admin->value]]))
+        ->assertSessionHasNoErrors();
+
+    expect($shared->fresh()->email)->toBe('sam@shared.example');
+
+    $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
+    $this->actingAs($superAdmin)->put(route('users.update', $shared), unchangedAccountPayload($shared, ['email' => 'sam@new.example']))
+        ->assertSessionHasNoErrors();
+
+    expect($shared->fresh()->email)->toBe('sam@new.example');
+});
+
+it('leaves global role definitions to the instance super-admin and creates an admin\'s roles in their organisation', function (): void {
+    $setup = twoOrganisations();
+    $global = Role::query()->create(['name' => 'shared-auditors', 'guard_name' => 'web', 'organisation_id' => null]);
+
+    $this->actingAs($setup['adminA'])->get(route('roles.edit', $global))->assertOk();
+    $this->actingAs($setup['adminA'])->put(route('roles.update', $global), ['name' => 'renamed', 'permissions' => []])->assertForbidden();
+    $this->actingAs($setup['adminA'])->delete(route('roles.destroy', $global))->assertForbidden();
+    $this->actingAs($setup['adminA'])->put(route('roles.update', $setup['roleA']), ['name' => 'a-auditors', 'permissions' => []])->assertRedirect();
+
+    $this->actingAs($setup['adminA'])->post(route('roles.store'), ['name' => 'a-editors', 'permissions' => []])->assertRedirect();
+    expect(Role::query()->where('name', 'a-editors')->value('organisation_id'))->toBe($setup['organisationA']);
+
+    // Another organisation's role name neither clashes nor leaks.
+    $this->actingAs($setup['adminA'])->post(route('roles.store'), ['name' => 'b-auditors', 'permissions' => []])->assertSessionHasNoErrors();
+
+    $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
+    $this->actingAs($superAdmin)->put(route('roles.update', $global), ['name' => 'renamed', 'permissions' => []])->assertRedirect();
+    expect($global->fresh()->name)->toBe('renamed');
+});
+
+it('neither shows nor grants another organisation\'s role attached to a group', function (): void {
+    $setup = twoOrganisations();
+    $setup['roleB']->givePermissionTo(PermissionEnum::CanDeleteUsers->value);
+    $setup['groupA']->roles()->attach($setup['roleB']->id);
+    $setup['groupA']->users()->attach($setup['readerA']->id);
+
+    $row = collect($this->actingAs($setup['adminA'])->getJson(route('groups.index'))->json('data'))->firstWhere('name', 'A team');
+    expect(array_column($row['roles'], 'name'))->toBe([]);
+
+    setPermissionsTeamId($setup['organisationA']);
+    expect(app(EffectivePermissionResolverService::class)->permissionsFor($setup['readerA']->fresh()))
+        ->not->toContain(PermissionEnum::CanDeleteUsers->value);
+});
+
+it('answers a malformed member id with a validation error', function (): void {
+    $setup = twoOrganisations();
+
+    $this->actingAs($setup['adminA'])->post(route('groups.store'), ['name' => 'Odd', 'user_ids' => ['not-a-uuid', 42]])
+        ->assertSessionHasErrors(['user_ids.0', 'user_ids.1']);
 });

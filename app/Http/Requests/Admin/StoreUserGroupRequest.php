@@ -16,6 +16,7 @@ use App\Services\GroupBrainScopesService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Unique;
 
@@ -125,7 +126,8 @@ class StoreUserGroupRequest extends FormRequest
 
         return array_values(User::query()
             ->visibleTo($actor)
-            ->whereIn('public_id', array_map(strval(...), array_filter($this->array('user_ids'), is_scalar(...))))
+            // Only well-formed UUIDs reach the query: PostgreSQL rejects anything else in a uuid column.
+            ->whereIn('public_id', array_values(array_filter($this->array('user_ids'), static fn (mixed $publicId): bool => is_string($publicId) && Str::isUuid($publicId))))
             ->pluck('public_id')
             ->all());
     }

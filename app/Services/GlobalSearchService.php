@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Data\GlobalSearchResultData;
-use App\Enums\PermissionEnum;
 use App\Models\Item;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Builder;
@@ -39,8 +38,8 @@ final class GlobalSearchService
         $pattern = '%'.$query.'%';
         $groups = [
             'items' => $this->items($perimeter, $pattern),
-            'users' => $user->can(PermissionEnum::CanShowUsers->value)
-                ? $this->users($pattern)
+            'users' => $user->can('viewAny', User::class)
+                ? $this->users($user, $pattern)
                 : [],
         ];
 
@@ -92,11 +91,13 @@ final class GlobalSearchService
     /**
      * @return list<GlobalSearchResultData>
      */
-    private function users(string $pattern): array
+    private function users(User $actor, string $pattern): array
     {
         $likeOperator = $this->caseInsensitiveLikeOperator();
 
         return array_values(User::query()
+            // Only the members of the actor's organisation, as Users lists them (#434).
+            ->visibleTo($actor)
             ->where('is_active', true)
             ->where(function (Builder $query) use ($pattern, $likeOperator): void {
                 $query->where('first_name', $likeOperator, $pattern)

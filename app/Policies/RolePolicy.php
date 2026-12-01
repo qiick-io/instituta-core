@@ -53,7 +53,7 @@ class RolePolicy
     private function isCustomRoleWithinReach(User $user, Role $role): bool
     {
         return RoleEnum::tryFrom($role->name) === null
-            && $role->isVisibleTo($user)
+            && $role->isManageableBy($user)
             && $this->roleGrants->canGrantPermissions($user, array_values($role->permissions()->pluck('name')->all()));
     }
 }

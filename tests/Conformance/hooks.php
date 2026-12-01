@@ -10,6 +10,7 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
+use App\Http\Requests\Admin\RoleRequest;
 use App\Http\Resources\ActivityLogResource;
 use App\Http\Resources\Admin\UserResource;
 use App\Http\Resources\ContractCallReplayResource;
@@ -17,6 +18,7 @@ use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\ContractCall;
 use App\Models\Grant;
+use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
@@ -30,13 +32,10 @@ use App\Services\InitialSuperAdminPasswordService;
 use Database\Seeders\CreateSuperAdminSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
-use Spatie\Permission\PermissionRegistrar;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
-use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -44,9 +43,10 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rule;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -180,7 +180,7 @@ return [
         $superAdmin = User::factory()->create();
         app(InstanceSuperAdminGroupService::class)->grant($superAdmin);
 
-        $duplicateRequest = \App\Http\Requests\Admin\RoleRequest::create('/settings/roles', 'POST', [
+        $duplicateRequest = RoleRequest::create('/settings/roles', 'POST', [
             'name' => 'conformance-global-role',
             'permissions' => [],
         ]);
@@ -193,7 +193,7 @@ return [
             'The role form must reject a duplicate global name.',
         );
 
-        $builtInRequest = \App\Http\Requests\Admin\RoleRequest::create('/settings/roles', 'POST', [
+        $builtInRequest = RoleRequest::create('/settings/roles', 'POST', [
             'name' => RoleEnum::Admin->value,
             'permissions' => [],
         ]);
@@ -295,7 +295,7 @@ return [
             'created_at' => now(),
         ]);
         DB::table('notifications')->insert([
-            'id' => (string) \Illuminate\Support\Str::uuid(),
+            'id' => (string) Str::uuid(),
             'type' => 'App\\Notifications\\TestNotification',
             'notifiable_type' => User::class,
             'notifiable_id' => $user->id,
@@ -485,8 +485,8 @@ return [
             'max_visibility' => VisibilityEnum::Restricted,
         ]);
 
-        $source = \App\Models\Source::factory()->create(['organisation_id' => $organisation->id]);
-        \App\Models\Item::factory()->count(2)->create([
+        $source = Source::factory()->create(['organisation_id' => $organisation->id]);
+        Item::factory()->count(2)->create([
             'source_id' => $source->id,
             'organisation_id' => $organisation->id,
             'company_id' => null,

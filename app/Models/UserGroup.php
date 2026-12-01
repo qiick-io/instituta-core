@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Services\Authorization\EffectivePermissionResolverService;
+use App\Services\Authorization\PermissionsTeamContextService;
 use App\Traits\LogsApplicationActivityTrait;
 use Database\Factories\UserGroupFactory;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -47,6 +50,38 @@ class UserGroup extends Model
         'name',
         'description',
     ];
+
+    /**
+     * The groups an actor may list, read or fill (#434): every group for the instance
+     * super-admin, otherwise only the groups of the current organisation, never the instance group.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function visibleTo(Builder $query, User $actor): void
+    {
+        $organisationId = app(PermissionsTeamContextService::class)->listedOrganisationIdFor($actor);
+
+        if ($organisationId === null) {
+            return;
+        }
+
+        if ($organisationId === '') {
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $query->where('is_instance', false)->where('organisation_id', $organisationId);
+    }
+
+    /** Whether the actor may list or read this group (the same rule as visibleTo()). */
+    public function isVisibleTo(User $actor): bool
+    {
+        $organisationId = app(PermissionsTeamContextService::class)->listedOrganisationIdFor($actor);
+
+        return $organisationId === null || (! $this->is_instance && $organisationId !== '' && $this->organisation_id === $organisationId);
+    }
 
     /**
      * @return array<string, string>

@@ -43,7 +43,9 @@ class RoleController extends Controller
 
     public function store(RoleRequest $request, SaveRoleAction $saveRole): RedirectResponse
     {
-        $saveRole->execute(new Role, $request->string('name')->toString(), $request->permissions());
+        $role = new Role;
+        $role->organisation_id = $request->organisationIdOfNewRole();
+        $saveRole->execute($role, $request->string('name')->toString(), $request->permissions());
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Role created.')]);
 

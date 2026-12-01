@@ -12,10 +12,12 @@ use App\Http\Requests\Admin\StoreUserGroupRequest;
 use App\Http\Requests\Admin\StoreUserRequest;
 use App\Http\Requests\Admin\UpdateUserGroupRequest;
 use App\Http\Resources\Admin\UserGroupResource;
+use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
-use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\GroupBrainScopesService;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
@@ -46,19 +48,20 @@ class UserGroupController extends Controller
         Gate::authorize('viewAny', UserGroup::class);
 
         $actor = $request->user();
+        abort_unless($actor instanceof User, 401);
         $isTrashed = $request->boolean('trashed');
         $sort = $request->sortColumn(self::SORTABLE_COLUMNS, 'name');
         $direction = $request->sortDirection('asc');
 
-        $query = $request->applySearch(UserGroup::query(), ['name', 'description'])
-            ->withCount(['users', 'roles'])
-            ->with(['roles:id,name', 'users:id,public_id,first_name,last_name,email', 'brainAccess']);
-
         // Organisation admins only see groups of the current team; instance SA sees all.
-        if ($actor instanceof User && ! app(EffectivePermissionResolverService::class)->isSuperAdmin($actor)) {
-            $teamId = getPermissionsTeamId();
-            $query->where('is_instance', false)->where('organisation_id', is_string($teamId) ? $teamId : '');
-        }
+        $query = $request->applySearch(UserGroup::query()->visibleTo($actor), ['name', 'description'])
+            // A role of another organisation attached to a group stays out of its row (#434).
+            ->withCount(['users', 'roles' => fn (Builder $roles) => $roles->whereIn('roles.id', Role::query()->visibleTo($actor)->select('roles.id'))])
+            ->with([
+                'roles' => fn (BelongsToMany $roles) => $roles->whereIn('roles.id', Role::query()->visibleTo($actor)->select('roles.id'))->select(['roles.id', 'roles.name']),
+                'users:id,public_id,first_name,last_name,email',
+                'brainAccess',
+            ]);
 
         if ($isTrashed) {
             $query->onlyTrashed();
@@ -77,11 +80,11 @@ class UserGroupController extends Controller
         return Inertia::render('admin/groups/index', [
             'groups' => UserGroupResource::collection($groups),
             'filters' => [...$request->filters($sort, $direction), 'trashed' => $isTrashed],
-            'roles' => StoreUserRequest::assignableRoleOptionsFor($actor instanceof User ? $actor : null),
+            'roles' => StoreUserRequest::assignableRoleOptionsFor($actor),
             // The organisation and clients the actor may give a group brain access to (#258).
-            'brainScopes' => $actor instanceof User ? app(GroupBrainScopesService::class)->optionsFor($actor) : [],
+            'brainScopes' => app(GroupBrainScopesService::class)->optionsFor($actor),
             // The areas that access can be limited to (#334).
-            'brainAreas' => $actor instanceof User ? app(GroupBrainScopesService::class)->areasFor($actor) : [],
+            'brainAreas' => app(GroupBrainScopesService::class)->areasFor($actor),
         ]);
     }
 
