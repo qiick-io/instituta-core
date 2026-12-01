@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+
+- **Users and roles stay inside their organisation** (#434): on an install with several organisations, Access → Users listed every user and Settings → Roles every role, and the role form showed another organisation's role, to anyone with the show permission in one organisation. Users now lists only the members of the current organisation (a principal there, a role assigned in its team or a seat in one of its groups; inactive members included), and Roles only the global roles and the current organisation's. The same scopes (`User::visibleTo()`, `Role::visibleTo()`) guard the role form, role and user changes, password resets, the assignable roles, and the members and roles a group may take. The instance super-admin keeps the full view.
+
 ### Fixed
 
 - **The filter bar never disappears on an empty list** (#422, qiick-io/app-ui#333): users, groups, clients, products, sources, proposals, gaps and API keys no longer hide the bar while the list is empty, so nothing jumps when the first record arrives. A search or filter that matches nothing keeps every control enabled and shows "No results for these filters" with **Clear all filters**. Before the first record the bar stays in place with its controls disabled (`aria-disabled`) above the onboarding empty state; groups keep it enabled for the trash filter. The `@qiick` registry pin moves to app-ui#333.

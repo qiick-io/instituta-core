@@ -68,7 +68,12 @@ class StoreUserRequest extends FormRequest
      */
     public static function assignableRoleOptionsFor(?User $actor): array
     {
+        if ($actor === null) {
+            return [];
+        }
+
         return array_values(Role::query()
+            ->visibleTo($actor)
             ->whereIn('name', self::assignableRolesFor($actor))
             ->orderBy('name')
             ->get(['id', 'name'])

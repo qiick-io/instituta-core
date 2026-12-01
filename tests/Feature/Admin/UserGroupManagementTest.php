@@ -116,9 +116,10 @@ it('returns json for the group pickers', function (): void {
 });
 
 it('creates, updates and soft deletes a group with members and roles', function (): void {
-    $member = User::factory()->create();
     $reader = Role::findByName(RoleEnum::Reader->value);
     $organisation = Organisation::factory()->create();
+    // A member of the organisation: a group only takes users its admin may see (#434).
+    $member = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader->value, $organisation->id);
     $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value, $organisation->id));
 
     $this->post(route('groups.store'), [

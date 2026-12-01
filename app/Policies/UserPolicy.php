@@ -49,6 +49,7 @@ class UserPolicy
     /** The target holds no role the actor could not grant (super-admins pass). */
     private function canTouch(User $actor, User $target): bool
     {
-        return $this->roleGrants->isAtOrBelow($actor, $target);
+        // Another organisation's user is out of reach, whatever the roles (#434).
+        return $target->isVisibleTo($actor) && $this->roleGrants->isAtOrBelow($actor, $target);
     }
 }

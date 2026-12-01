@@ -4,18 +4,51 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Services\Authorization\PermissionsTeamContextService;
 use App\Traits\LogsApplicationActivityTrait;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Spatie\Permission\Models\Role as SpatieRole;
 
 /**
  * Spatie role with activity logging (`permission.models.role`), as in externa-core.
  *
+ * @property string|null $organisation_id
  * @property bool $is_system
  * @property bool $is_assignable
  */
 class Role extends SpatieRole
 {
     use LogsApplicationActivityTrait;
+
+    /**
+     * The roles an actor may list or read in Settings → Roles, the role pickers and the command
+     * palette (#434): every role for the instance super-admin, otherwise the global definitions
+     * (no organisation) and the roles of the current organisation, never another one's.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function visibleTo(Builder $query, User $actor): void
+    {
+        $organisationId = app(PermissionsTeamContextService::class)->listedOrganisationIdFor($actor);
+
+        if ($organisationId === null) {
+            return;
+        }
+
+        $query->where(fn (Builder $roles) => $roles
+            ->whereNull('organisation_id')
+            ->orWhere('organisation_id', $organisationId));
+    }
+
+    /** Whether the actor may list or read this role (the same rule as visibleTo()). */
+    public function isVisibleTo(User $actor): bool
+    {
+        $organisationId = app(PermissionsTeamContextService::class)->listedOrganisationIdFor($actor);
+
+        return $organisationId === null || $this->organisation_id === null || $this->organisation_id === $organisationId;
+    }
 
     protected function casts(): array
     {

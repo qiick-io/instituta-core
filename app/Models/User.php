@@ -5,17 +5,21 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Concerns\UsernameValidationRules;
+use App\Services\Authorization\PermissionsTeamContextService;
 use App\Traits\LogsApplicationActivityTrait;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
@@ -164,6 +168,40 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     {
         return $this->applicationActivityLogOptions()
             ->logExcept(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token']);
+    }
+
+    /**
+     * The users an actor may list or read in Access → Users and the command palette (#434):
+     * every user for the instance super-admin, otherwise the members of the current organisation.
+     * A member has a principal there, a role assigned in that team, or a seat in one of its
+     * groups; inactive members count, as the Users list shows them.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function visibleTo(Builder $query, User $actor): void
+    {
+        $organisationId = app(PermissionsTeamContextService::class)->listedOrganisationIdFor($actor);
+
+        if ($organisationId === null) {
+            return;
+        }
+
+        $query->where(fn (Builder $members) => $members
+            ->whereHas('principals', fn (Builder $principals) => $principals->where('organisation_id', $organisationId))
+            ->orWhereExists(fn (QueryBuilder $teamRoles) => $teamRoles
+                ->selectRaw('1')
+                ->from(config('permission.table_names.model_has_roles'))
+                ->whereColumn('model_id', $this->qualifyColumn('id'))
+                ->where('model_type', $this->getMorphClass())
+                ->where('organisation_id', $organisationId))
+            ->orWhereHas('groups', fn (Builder $groups) => $groups->where('organisation_id', $organisationId)));
+    }
+
+    /** Whether the actor may list or read this user (the same rule as visibleTo()). */
+    public function isVisibleTo(User $actor): bool
+    {
+        return self::query()->whereKey($this->getKey())->visibleTo($actor)->exists();
     }
 
     /**

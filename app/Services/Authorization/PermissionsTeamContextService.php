@@ -54,6 +54,23 @@ final class PermissionsTeamContextService
     }
 
     /**
+     * The organisation whose users, roles and groups the actor may list or read (#434): null for
+     * the instance super-admin, who sees every organisation; otherwise the current permissions
+     * team, or '' (which matches nothing) when there is none. Every admin listing scopes through
+     * this one answer, so an agency install never shows one organisation's people to another.
+     */
+    public function listedOrganisationIdFor(User $actor): ?string
+    {
+        if (app(EffectivePermissionResolverService::class)->isSuperAdmin($actor)) {
+            return null;
+        }
+
+        $teamId = $this->permissionRegistrar->getPermissionsTeamId();
+
+        return is_string($teamId) ? $teamId : '';
+    }
+
+    /**
      * Organisation id for a resolved perimeter (organisation / company / product scope).
      */
     public function organisationIdFromPerimeter(PerimeterData $perimeter): ?string

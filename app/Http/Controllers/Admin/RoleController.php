@@ -10,6 +10,7 @@ use App\Http\Requests\Admin\ListQueryRequest;
 use App\Http\Requests\Admin\RoleRequest;
 use App\Http\Resources\Admin\RoleResource;
 use App\Models\Role;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -25,10 +26,14 @@ class RoleController extends Controller
 {
     public function index(ListQueryRequest $request): Response
     {
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 401);
+
         Gate::authorize('viewAny', Role::class);
 
         return Inertia::render('admin/roles/index', [
             'roles' => RoleResource::collection(Role::query()
+                ->visibleTo($actor)
                 ->withCount('permissions')
                 ->orderBy('name')
                 ->paginate($request->perPage())

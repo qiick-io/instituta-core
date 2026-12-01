@@ -53,7 +53,8 @@ class StoreUserGroupRequest extends FormRequest
             ],
             'description' => ['nullable', 'string', 'max:'.self::DESCRIPTION_MAX_LENGTH],
             'user_ids' => ['sometimes', 'array'],
-            'user_ids.*' => ['uuid', 'distinct', Rule::exists('users', 'public_id')],
+            // Only members the actor may see: never a user of another organisation (#434).
+            'user_ids.*' => ['uuid', 'distinct', Rule::in($this->visibleUserPublicIds())],
             'role_ids' => ['sometimes', 'array'],
             'role_ids.*' => ['integer', 'distinct', Rule::in($this->grantableRoleIds())],
             // Brain access (#258): '' removes it; otherwise a scope the actor owns, with a role.
@@ -107,6 +108,26 @@ class StoreUserGroupRequest extends FormRequest
             intval(...),
             User::query()->whereIn('public_id', $publicIds)->pluck('id')->all(),
         ));
+    }
+
+    /**
+     * Public ids of the users the actor may list, among those the payload names.
+     *
+     * @return list<string>
+     */
+    private function visibleUserPublicIds(): array
+    {
+        $actor = $this->user();
+
+        if (! $actor instanceof User) {
+            return [];
+        }
+
+        return array_values(User::query()
+            ->visibleTo($actor)
+            ->whereIn('public_id', array_map(strval(...), array_filter($this->array('user_ids'), is_scalar(...))))
+            ->pluck('public_id')
+            ->all());
     }
 
     /**
@@ -188,6 +209,7 @@ class StoreUserGroupRequest extends FormRequest
         }
 
         return array_values(Role::query()
+            ->visibleTo($actor)
             ->where('is_assignable', true)
             ->whereIn('name', app(RoleGrantService::class)->grantableRoleNames($actor))
             ->pluck('id')

@@ -31,7 +31,7 @@ class RoleGrantService
      */
     public function grantableRoleNames(User $actor): array
     {
-        $roles = Role::query()->with('permissions:id,name')->orderBy('name')->get();
+        $roles = Role::query()->visibleTo($actor)->with('permissions:id,name')->orderBy('name')->get();
 
         if ($this->permissionResolver->isSuperAdmin($actor)) {
             return array_values($roles->pluck('name')->all());
