@@ -25,6 +25,7 @@ class UpdateUserAction
      * @param  list<string>  $roles
      * @param  list<int>|null  $groupIds  null keeps the current user groups
      * @param  string|null  $organisationId  Spatie team for non-super-admin roles
+     * @param  list<int>|null  $managedGroupIds  the groups whose seats may change; null for all
      *
      * @throws ValidationException when the change would leave no active super-admin
      */
@@ -39,8 +40,9 @@ class UpdateUserAction
         bool $isActive,
         ?array $groupIds = null,
         ?string $organisationId = null,
+        ?array $managedGroupIds = null,
     ): User {
-        return $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user, $firstName, $lastName, $username, $email, $password, $roles, $isActive, $groupIds, $organisationId): User {
+        return $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user, $firstName, $lastName, $username, $email, $password, $roles, $isActive, $groupIds, $organisationId, $managedGroupIds): User {
             $user->forceFill([
                 'first_name' => $firstName,
                 'last_name' => $lastName,
@@ -66,7 +68,7 @@ class UpdateUserAction
             );
 
             if ($groupIds !== null) {
-                $this->syncGroups->execute($user, $groupIds);
+                $this->syncGroups->execute($user, $groupIds, $managedGroupIds);
             }
 
             return $user;

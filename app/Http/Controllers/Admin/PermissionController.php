@@ -8,6 +8,9 @@ use App\Actions\SyncPermissionsAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ListQueryRequest;
 use App\Http\Resources\Admin\PermissionResource;
+use App\Models\Role;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
@@ -26,9 +29,15 @@ class PermissionController extends Controller
     {
         Gate::authorize('viewAny', Permission::class);
 
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 401);
+
         return Inertia::render('admin/permissions/index', [
             'permissions' => PermissionResource::collection(Permission::query()
-                ->with('roles:id,name')
+                // Only the roles the actor may see next to each permission, never another organisation's (#434).
+                ->with(['roles' => fn (BelongsToMany $roles) => $roles
+                    ->whereIn('roles.id', Role::query()->visibleTo($actor)->select('roles.id'))
+                    ->select(['roles.id', 'roles.name'])])
                 ->orderBy('name')
                 ->paginate($request->perPage())
                 ->withQueryString()),

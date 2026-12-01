@@ -26,6 +26,15 @@ class RolePolicy
         return $user->can(PermissionEnum::CanShowRoles->value);
     }
 
+    /**
+     * Reading one role's permissions (the role form): a global role or one of the current
+     * organisation, never another organisation's (#434).
+     */
+    public function view(User $user, Role $role): bool
+    {
+        return $this->viewAny($user) && $role->isVisibleTo($user);
+    }
+
     public function create(User $user): bool
     {
         return $user->can(PermissionEnum::CanCreateRoles->value);
@@ -44,6 +53,7 @@ class RolePolicy
     private function isCustomRoleWithinReach(User $user, Role $role): bool
     {
         return RoleEnum::tryFrom($role->name) === null
+            && $role->isManageableBy($user)
             && $this->roleGrants->canGrantPermissions($user, array_values($role->permissions()->pluck('name')->all()));
     }
 }

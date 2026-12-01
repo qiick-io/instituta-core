@@ -16,6 +16,7 @@ use App\Services\GroupBrainScopesService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Unique;
 
@@ -53,7 +54,8 @@ class StoreUserGroupRequest extends FormRequest
             ],
             'description' => ['nullable', 'string', 'max:'.self::DESCRIPTION_MAX_LENGTH],
             'user_ids' => ['sometimes', 'array'],
-            'user_ids.*' => ['uuid', 'distinct', Rule::exists('users', 'public_id')],
+            // Only members the actor may see: never a user of another organisation (#434).
+            'user_ids.*' => ['uuid', 'distinct', Rule::in($this->visibleUserPublicIds())],
             'role_ids' => ['sometimes', 'array'],
             'role_ids.*' => ['integer', 'distinct', Rule::in($this->grantableRoleIds())],
             // Brain access (#258): '' removes it; otherwise a scope the actor owns, with a role.
@@ -107,6 +109,27 @@ class StoreUserGroupRequest extends FormRequest
             intval(...),
             User::query()->whereIn('public_id', $publicIds)->pluck('id')->all(),
         ));
+    }
+
+    /**
+     * Public ids of the users the actor may list, among those the payload names.
+     *
+     * @return list<string>
+     */
+    private function visibleUserPublicIds(): array
+    {
+        $actor = $this->user();
+
+        if (! $actor instanceof User) {
+            return [];
+        }
+
+        return array_values(User::query()
+            ->visibleTo($actor)
+            // Only well-formed UUIDs reach the query: PostgreSQL rejects anything else in a uuid column.
+            ->whereIn('public_id', array_values(array_filter($this->array('user_ids'), static fn (mixed $publicId): bool => is_string($publicId) && Str::isUuid($publicId))))
+            ->pluck('public_id')
+            ->all());
     }
 
     /**
@@ -187,11 +210,10 @@ class StoreUserGroupRequest extends FormRequest
             return [];
         }
 
-        return array_values(Role::query()
-            ->where('is_assignable', true)
-            ->whereIn('name', app(RoleGrantService::class)->grantableRoleNames($actor))
-            ->pluck('id')
-            ->map(intval(...))
+        // The grantable definitions themselves, never every role that shares a grantable name (#434).
+        return array_values(app(RoleGrantService::class)->grantableRoles($actor)
+            ->filter(fn (Role $role): bool => $role->is_assignable)
+            ->map(fn (Role $role): int => (int) $role->id)
             ->all());
     }
 }

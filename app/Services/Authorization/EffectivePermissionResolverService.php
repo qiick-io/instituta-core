@@ -184,6 +184,8 @@ class EffectivePermissionResolverService
             })
             ->flatMap(static fn (UserGroup $group) => $group->roles)
             ->reject(static fn (Role $role): bool => $role->name === RoleEnum::SuperAdmin->value)
+            // A role definition of another organisation, attached by mistake or before #434, grants nothing here.
+            ->reject(static fn (Role $role): bool => $role->organisation_id !== null && $role->organisation_id !== $teamId)
             ->values();
     }
 }

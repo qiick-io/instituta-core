@@ -30,7 +30,7 @@ class RoleFormController extends Controller
 
     public function edit(Role $role): Response
     {
-        Gate::authorize('viewAny', Role::class);
+        Gate::authorize('view', $role);
 
         return $this->form($role->load('permissions:id,name'));
     }

@@ -20,7 +20,7 @@ class UserPasswordResetController extends Controller
 {
     public function __invoke(User $user): RedirectResponse
     {
-        Gate::authorize('update', $user);
+        Gate::authorize('manageAccount', $user);
 
         $status = Password::sendResetLink(['email' => $user->email]);
 

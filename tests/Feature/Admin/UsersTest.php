@@ -22,9 +22,15 @@ beforeEach(function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
 });
 
+/**
+ * A user of the test's organisation: the first call creates it, later calls join it, so the admin
+ * and the users it manages are members of one organisation (#434 scopes Users to it).
+ */
 function managedUser(RoleEnum $role = RoleEnum::Reader, array $attributes = [], bool $withPerimeter = true): User
 {
-    return assignOrganisationRole(User::factory()->create($attributes), $role->value, withPerimeter: $withPerimeter);
+    $teamId = getPermissionsTeamId();
+
+    return assignOrganisationRole(User::factory()->create($attributes), $role->value, is_string($teamId) ? $teamId : null, withPerimeter: $withPerimeter);
 }
 
 /**
@@ -236,9 +242,10 @@ it('splits user permissions per operation', function (): void {
     Role::query()->create(['name' => 'limited-reader', 'guard_name' => 'web', 'organisation_id' => null])
         ->givePermissionTo(PermissionEnum::CanShowUsers->value);
 
-    $viewer = assignOrganisationRole(User::factory()->create(), 'user-viewer');
-    $editor = assignOrganisationRole(User::factory()->create(), 'user-editor');
-    $target = assignOrganisationRole(User::factory()->create(), 'limited-reader');
+    $organisationId = permissionsOrganisation();
+    $viewer = assignOrganisationRole(User::factory()->create(), 'user-viewer', $organisationId);
+    $editor = assignOrganisationRole(User::factory()->create(), 'user-editor', $organisationId);
+    $target = assignOrganisationRole(User::factory()->create(), 'limited-reader', $organisationId);
 
     $this->actingAs($viewer)->get(route('users.index'))->assertOk();
     $this->actingAs($viewer)->post(route('users.store'), userPayload())->assertForbidden();

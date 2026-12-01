@@ -39,14 +39,16 @@ class UserController extends Controller
     public function index(ListQueryRequest $request): Response|JsonResponse
     {
         $actor = $request->user();
+        abort_unless($actor instanceof User, 401);
 
         Gate::authorize('viewAny', User::class);
 
         $sort = $request->sortColumn(self::SORTABLE_COLUMNS, 'created_at');
         $direction = $request->sortDirection('desc');
 
-        $query = $request->applySearch(User::query(), ['first_name', 'last_name', 'username', 'email']);
-        $query->with(['roles:id,name', 'groups:id,name']);
+        $query = $request->applySearch(User::query()->visibleTo($actor), ['first_name', 'last_name', 'username', 'email']);
+        // Whole group rows: the policy behind `can_update` reads them for the target's roles.
+        $query->with(['roles:id,name', 'groups']);
 
         if ($sort === 'name') {
             $query->orderBy('first_name', $direction)->orderBy('last_name', $direction);
@@ -66,7 +68,7 @@ class UserController extends Controller
         return Inertia::render('admin/users/index', [
             'users' => UserResource::collection($users),
             'filters' => $request->filters($sort, $direction),
-            'roles' => StoreUserRequest::assignableRoleOptionsFor($actor instanceof User ? $actor : null),
+            'roles' => StoreUserRequest::assignableRoleOptionsFor($actor),
         ]);
     }
 
@@ -80,7 +82,7 @@ class UserController extends Controller
         $actor = $request->user();
         $search = mb_strtolower(trim($request->string('search')->toString()));
         $roles = array_values(array_filter(
-            StoreUserRequest::assignableRoleOptionsFor($actor instanceof User ? $actor : null),
+            StoreUserRequest::assignableRoleOptionsFor($actor),
             fn (array $role): bool => $search === '' || str_contains(mb_strtolower($role['name']), $search),
         ));
 
@@ -130,9 +132,10 @@ class UserController extends Controller
             $request->string('email')->toString(),
             $request->filled('password') ? $request->string('password')->toString() : null,
             $request->roles(),
-            $request->boolean('is_active'),
+            $request->isActive(),
             $request->groupIds(),
             $actorPrincipal?->organisation_id,
+            $request->managedGroupIds(),
         );
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('User updated.')]);

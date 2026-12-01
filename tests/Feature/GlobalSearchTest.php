@@ -157,11 +157,16 @@ it('needs two characters and a signed-in user', function () {
 
 it('returns users only to who may list them', function () {
     $seed = globalSearchSeed();
-    User::factory()->create([
+    // A member of the searcher's organisation: Users and the palette list only those (#434).
+    $ada = User::factory()->create([
         'first_name' => 'Ada',
         'last_name' => 'Lovelace',
         'email' => 'ada@example.com',
     ]);
+    Principal::factory()->create(['organisation_id' => $seed['itemA']->organisation_id, 'user_id' => $ada->id, 'type' => 'person']);
+    // A user of the other organisation only, never found from A (#434).
+    $outsider = User::factory()->create(['first_name' => 'Ada', 'last_name' => 'Outsider', 'email' => 'ada@b.example']);
+    Principal::factory()->create(['organisation_id' => $seed['itemB']->organisation_id, 'user_id' => $outsider->id, 'type' => 'person']);
 
     $withoutPermission = $this->actingAs($seed['user'])
         ->getJson(route('search', ['query' => 'ada']))
@@ -184,5 +189,5 @@ it('returns users only to who may list them', function () {
         ->assertOk()
         ->json();
 
-    expect(globalSearchLabels($withPermission, 'users'))->toContain('Ada Lovelace');
+    expect(globalSearchLabels($withPermission, 'users'))->toBe(['Ada Lovelace']);
 });

@@ -5,20 +5,25 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Concerns\UsernameValidationRules;
+use App\Services\Authorization\PermissionsTeamContextService;
 use App\Traits\LogsApplicationActivityTrait;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Attributes\Scope;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Laravel\Fortify\Contracts\PasskeyUser;
 use Laravel\Fortify\PasskeyAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
@@ -164,6 +169,72 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     {
         return $this->applicationActivityLogOptions()
             ->logExcept(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token']);
+    }
+
+    /**
+     * The users an actor may list or read in Access → Users and the command palette (#434):
+     * every user for the instance super-admin, otherwise the members of the current organisation.
+     * A member has a principal there, a role assigned in that team, or a seat in one of its
+     * groups; inactive members count, as the Users list shows them.
+     *
+     * @param  Builder<self>  $query
+     */
+    #[Scope]
+    protected function visibleTo(Builder $query, User $actor): void
+    {
+        $organisationId = app(PermissionsTeamContextService::class)->listedOrganisationIdFor($actor);
+
+        if ($organisationId === null) {
+            return;
+        }
+
+        if ($organisationId === '') {
+            // No current organisation: nobody, without comparing a UUID column to ''.
+            $query->whereRaw('1 = 0');
+
+            return;
+        }
+
+        $query->where(fn (Builder $members) => $members
+            ->whereHas('principals', fn (Builder $principals) => $principals->where('organisation_id', $organisationId))
+            ->orWhereExists(fn (QueryBuilder $teamRoles) => $this->teamRoleRows($teamRoles)->where('organisation_id', $organisationId))
+            ->orWhereHas('groups', fn (Builder $groups) => $groups->where('organisation_id', $organisationId)));
+    }
+
+    /** Whether the actor may list or read this user (the same rule as visibleTo()). */
+    public function isVisibleTo(User $actor): bool
+    {
+        return self::query()->whereKey($this->getKey())->visibleTo($actor)->exists();
+    }
+
+    /**
+     * Whether the account reaches beyond one organisation: a principal, team role or group seat in
+     * another organisation, or the instance group. Such a shared account's login, profile and
+     * existence are instance-level: only the instance super-admin changes, resets or deletes it
+     * (#434); an organisation admin manages only its roles and seats in their organisation.
+     */
+    public function belongsBeyond(string $organisationId): bool
+    {
+        return $this->principals()->where('organisation_id', '!=', $organisationId)->exists()
+            // The instance group has no organisation, so it counts as beyond too.
+            || $this->groups()->where(static fn (Builder $groups) => $groups
+                ->whereNull('organisation_id')
+                ->orWhere('organisation_id', '!=', $organisationId))->exists()
+            || DB::table(config('permission.table_names.model_has_roles'))
+                ->where('model_type', $this->getMorphClass())
+                ->where('model_id', $this->getKey())
+                ->where('organisation_id', '!=', $organisationId)
+                ->exists();
+    }
+
+    /** The `model_has_roles` rows of the outer query's user. */
+    private function teamRoleRows(QueryBuilder $query): QueryBuilder
+    {
+        return $query
+            ->selectRaw('1')
+            ->from(config('permission.table_names.model_has_roles'))
+            ->whereColumn('model_id', $this->qualifyColumn('id'))
+            ->where('model_type', $this->getMorphClass());
     }
 
     /**

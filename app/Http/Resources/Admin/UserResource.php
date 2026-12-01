@@ -47,7 +47,9 @@ class UserResource extends JsonResource
                 ->map(fn (Model $role): array => $role->only(['id', 'name']))
                 ->values()
                 ->all()),
+            // Only the seats the actor may see: a shared user's other organisations stay hidden (#434).
             'groups' => $this->whenLoaded('groups', fn (): array => $user->groups
+                ->filter(fn (UserGroup $group): bool => $actor instanceof User && $group->isVisibleTo($actor))
                 ->map(fn (UserGroup $group): array => ['id' => $group->id, 'name' => $group->name])
                 ->values()
                 ->all()),

@@ -86,7 +86,8 @@ it('creates admin users with and without a username', function (): void {
 
 it('updates an admin username and clears it with an empty string', function (): void {
     $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value);
-    $target = User::factory()->create(['username' => 'grace.hopper']);
+    // A member of the admin's organisation: Users only reaches those (#434).
+    $target = assignOrganisationRole(User::factory()->create(['username' => 'grace.hopper']), RoleEnum::Reader->value, getPermissionsTeamId());
 
     $this->actingAs($admin)
         ->putJson(route('users.update', $target), usernameUserPayload([
@@ -108,7 +109,7 @@ it('updates an admin username and clears it with an empty string', function (): 
 it('rejects a duplicate username regardless of case on create and update', function (): void {
     $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value);
     User::factory()->create(['username' => 'luca']);
-    $target = User::factory()->create(['username' => 'grace.hopper']);
+    $target = assignOrganisationRole(User::factory()->create(['username' => 'grace.hopper']), RoleEnum::Reader->value, getPermissionsTeamId());
 
     $this->actingAs($admin)
         ->postJson(route('users.store'), usernameUserPayload(['username' => 'Luca']))

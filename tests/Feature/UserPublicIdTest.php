@@ -17,7 +17,8 @@ beforeEach(function (): void {
  */
 it('assigns a uuid v7 public_id and never exposes the bigint id in the admin resource', function (): void {
     $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value);
-    $user = User::factory()->create();
+    // A member of the admin's organisation: Users only lists those (#434).
+    $user = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader->value, getPermissionsTeamId());
 
     expect(Str::isUuid($user->public_id))->toBeTrue()
         ->and(strlen($user->public_id))->toBe(36);
