@@ -284,7 +284,7 @@ paths:
         get:
             tags: [Contract]
             summary: Context pack for a task in one call
-            description: With product_id, restricts retrieval to the selected product and inherited layers the caller can read. The pack includes the product's resolved entries first, then the most relevant sections within the token budget. omitted lists what did not fit (fetch it with POST /sections).
+            description: With product_id, the pack starts with the product's resolved entries, including inherited rules as in GET /products/{id}/resolved. Section search uses the product and its inherited layers inside the caller's perimeter. omitted lists what did not fit (fetch it with POST /sections).
             operationId: getContext
             security:
                 - ApiKeyBearer: []

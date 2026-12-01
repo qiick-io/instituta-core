@@ -711,7 +711,7 @@ final class IndexedContractService
                 $query->where('area', $area);
             }
 
-            $query->withinPerimeter($perimeter);
+            $query->withinPerimeter($this->layerPerimeter($perimeter, $layer));
 
             foreach ($this->applyFreezeFilter($query, $perimeter)->get() as $item) {
                 /** @var Item $item */
@@ -1075,5 +1075,16 @@ final class IndexedContractService
             'company' => $items->where('company_id', $layer['scope_id'])->whereNull('product_id'),
             'organisation' => $items->where('organisation_id', $layer['scope_id'])->whereNull('company_id')->whereNull('product_id'),
         };
+    }
+
+    /**
+     * Product resolution reads inherited layers with the caller's existing visibility, area and
+     * path limits. The requested product was already checked against the caller's scope.
+     *
+     * @param  array{scope_type: 'product'|'company'|'organisation', scope_id: string}  $layer
+     */
+    private function layerPerimeter(PerimeterData $perimeter, array $layer): PerimeterData
+    {
+        return $perimeter->forScope(ScopeTypeEnum::from($layer['scope_type']), $layer['scope_id']);
     }
 }

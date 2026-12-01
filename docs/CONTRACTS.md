@@ -153,7 +153,9 @@ The first call for a task (#224): the context to work from, in one call instead 
 - `omitted`: what did not fit (`kind` `section` with `item` and `anchor`, or `resolved_entry` with its key and path, each with its `token_estimate`), to fetch with `get_sections` when needed;
 - `token_estimate` (what the pack holds), `budget` and `mode`.
 
-When `product_id` is present, search and resolution use the product and its inherited layers inside the caller's perimeter. An unknown product or a product outside the perimeter yields an empty pack. Freeze and audit rules apply as for every read (one audit row with the items included and the tokens returned). Available through HTTP MCP, REST and the assistant (its first tool).
+With `product_id`, section search uses the product and its inherited layers inside the caller's perimeter. Resolved entries follow §3.8. An unknown product or a product outside the perimeter yields an empty pack.
+
+Perimeter, freeze and audit rules as for every read (one audit row with the items included and the tokens returned). HTTP MCP, REST and the assistant (its first tool); not on the local stdio server, which has no hybrid search.
 
 ### 3.3 `instituta_search` / `GET /search`
 
@@ -203,7 +205,7 @@ Each section also carries its source `markdown` (heading line included) and its 
 
 **Query:** optional `area`.
 
-**Resolution order (default):** **product > company/client > organisation** within the caller's perimeter, with the **origin** (scope, source, file, commit) for each value. `inherits_from_parent = false` isolates a product (case 3). Shared sources stay at their origin and are referenced by id + version (case 6).
+**Resolution order (default):** **product > company/client > organisation**, every value with its **origin** (scope, source, file, commit). `inherits_from_parent = false` isolates a product (case 3). Shared sources are referenced by id + version (case 6), never copied.
 
 **Returns:** resolved keys, origins, ACL cuts; each entry carries its item's `token_estimate` and the view's `token_estimate` is their sum (§2.3.1).
 

@@ -16,6 +16,7 @@ use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaContextTool;
 use App\Mcp\Tools\Http\InstitutaResolveTool;
 use App\Mcp\Tools\Http\InstitutaSearchTool;
+use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\Grant;
 use App\Models\Item;
@@ -25,6 +26,7 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
 use App\Services\BrainEmbeddingService;
+use App\Services\BrainResolvedService;
 use App\Services\IndexedContractService;
 use App\Services\PerimeterResolverService;
 use App\Services\Search\UnsupportedSearchDriver;
@@ -75,7 +77,7 @@ function searchIndexItem(array $seed, string $title, string $body, string $path)
 {
     $item = Item::factory()->create([
         'organisation_id' => $seed['org']->id,
-        'company_id' => $seed['company']->id,
+        'company_id' => $seed['company']?->id,
         'product_id' => $seed['product']?->id,
         'source_id' => $seed['source']->id,
         'title' => $title,
@@ -89,7 +91,7 @@ function searchIndexItem(array $seed, string $title, string $body, string $path)
     ItemSection::factory()->create([
         'item_id' => $item->id,
         'organisation_id' => $seed['org']->id,
-        'company_id' => $seed['company']->id,
+        'company_id' => $seed['company']?->id,
         'product_id' => $seed['product']?->id,
         'anchor' => 'body',
         'heading' => 'Body',
@@ -200,19 +202,78 @@ it('limits MCP search, context and product resolution to the requested product',
         ->and(array_column($resolved['entries'], 'resolution_key'))->toBe(['rules.selected']);
 });
 
-it('includes inherited layers only when both the product and credential allow them', function (): void {
-    $seed = searchSiblingProducts();
-    $companySource = Source::factory()->create([
-        'organisation_id' => $seed['org']->id,
-        'company_id' => $seed['company']->id,
-    ]);
-    $inheritedItem = searchIndexItem(
-        [...$seed, 'product' => null, 'source' => $companySource],
-        'Inherited company guidance',
-        'Seasonal palette guidance for the whole company',
-        'rules/inherited.md',
+/**
+ * @param  array{org: Organisation, company: Company}  $seed
+ * @return list<string> Item IDs of the parent rules, for checking context sections.
+ */
+function searchInheritedRules(array $seed): array
+{
+    $itemIds = [];
+
+    foreach (['company' => $seed['company'], 'organisation' => null] as $layer => $company) {
+        $source = Source::factory()->create([
+            'organisation_id' => $seed['org']->id,
+            'company_id' => $company?->id,
+        ]);
+        $item = searchIndexItem(
+            [...$seed, 'company' => $company, 'product' => null, 'source' => $source],
+            ucfirst($layer).' guidance',
+            "Seasonal palette guidance for the whole {$layer}",
+            "rules/{$layer}.md",
+        );
+        $item->update(['resolution_key' => "rules.{$layer}"]);
+        $itemIds[] = $item->id;
+    }
+
+    return $itemIds;
+}
+
+/**
+ * @param  array{principal: Principal, product: Product, company: Company}  $seed
+ * @return array{key: ApiKey, plain: string}
+ */
+function searchChildScopeKey(array $seed, ScopeTypeEnum $scopeType): array
+{
+    return app(CreateApiKeyAction::class)->execute(
+        principal: $seed['principal'],
+        name: 'scoped reader',
+        scopeType: $scopeType,
+        scopeId: $seed[$scopeType->value]->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Restricted,
     );
-    $inheritedItem->update(['resolution_key' => 'rules.inherited']);
+}
+
+it('resolves inherited company and organisation rules for child scope keys', function (ScopeTypeEnum $scopeType): void {
+    $seed = searchSiblingProducts();
+    searchInheritedRules($seed);
+    $headers = ['Authorization' => 'Bearer '.searchChildScopeKey($seed, $scopeType)['plain']];
+
+    $entries = $this->getJson('/api/v1/products/'.$seed['product']->id.'/resolved', $headers)
+        ->assertOk()
+        ->json('entries');
+
+    expect(array_column($entries, 'resolution_key'))
+        ->toEqualCanonicalizing(['rules.selected', 'rules.company', 'rules.organisation']);
+})->with([ScopeTypeEnum::Product, ScopeTypeEnum::Company]);
+
+it('resolves the same rules in the UI agent view and API for a product perimeter', function (): void {
+    $seed = searchSiblingProducts();
+    searchInheritedRules($seed);
+    $productKey = searchChildScopeKey($seed, ScopeTypeEnum::Product)['key'];
+    $perimeter = app(PerimeterResolverService::class)->fromApiKey($productKey->fresh('principal'));
+    $productId = $seed['product']->id;
+
+    $uiEntries = app(BrainResolvedService::class)->resolve($perimeter, $productId)['entries'];
+    $apiEntries = app(IndexedContractService::class)->resolve($perimeter, null, $productId)['entries'];
+
+    expect(array_column($apiEntries, 'resolution_key'))
+        ->toEqualCanonicalizing(array_column($uiEntries, 'resolution_key'));
+});
+
+it('resolves inherited rules in context and keeps matching sections inside the credential perimeter', function (): void {
+    $seed = searchSiblingProducts();
+    $inheritedItemIds = searchInheritedRules($seed);
 
     $query = ['q' => 'seasonal palette', 'product_id' => $seed['product']->id];
     $headers = ['Authorization' => 'Bearer '.$seed['plain']];
@@ -221,27 +282,20 @@ it('includes inherited layers only when both the product and credential allow th
         'scope' => $seed['org']->id,
     ]), $headers)->assertOk();
     expect(array_column($organisationContext->json('sections'), 'item'))
-        ->toEqualCanonicalizing([$seed['selectedItem']->id, $inheritedItem->id]);
+        ->toEqualCanonicalizing([$seed['selectedItem']->id, ...$inheritedItemIds]);
     expect(array_column($organisationContext->json('resolved'), 'resolution_key'))
-        ->toEqualCanonicalizing(['rules.selected', 'rules.inherited']);
+        ->toEqualCanonicalizing(['rules.selected', 'rules.company', 'rules.organisation']);
 
-    $productKey = app(CreateApiKeyAction::class)->execute(
-        principal: $seed['principal'],
-        name: 'product reader',
-        scopeType: ScopeTypeEnum::Product,
-        scopeId: $seed['product']->id,
-        role: RoleEnum::Owner,
-        maxVisibility: VisibilityEnum::Restricted,
-    );
+    $productKey = searchChildScopeKey($seed, ScopeTypeEnum::Product);
 
-    $this->getJson('/api/v1/context?'.http_build_query([
+    $productContext = $this->getJson('/api/v1/context?'.http_build_query([
         ...$query,
         'scope' => $seed['product']->id,
     ]), ['Authorization' => 'Bearer '.$productKey['plain']])->assertOk()
         ->assertJsonCount(1, 'sections')
-        ->assertJsonPath('sections.0.item', $seed['selectedItem']->id)
-        ->assertJsonCount(1, 'resolved')
-        ->assertJsonPath('resolved.0.resolution_key', 'rules.selected');
+        ->assertJsonPath('sections.0.item', $seed['selectedItem']->id);
+    expect(array_column($productContext->json('resolved'), 'resolution_key'))
+        ->toEqualCanonicalizing(['rules.selected', 'rules.company', 'rules.organisation']);
 
     $seed['product']->update(['inherits_from_parent' => false]);
 
