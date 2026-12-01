@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Concerns\UsernameValidationRules;
 use App\Services\Authorization\PermissionsTeamContextService;
 use App\Traits\LogsApplicationActivityTrait;
+use App\Traits\NormalisesUserEmailTrait;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -76,7 +77,7 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, HasRoles, HasUuids, LogsApplicationActivityTrait, Notifiable, PasskeyAuthenticatable, SoftDeletes, TwoFactorAuthenticatable, UsernameValidationRules;
+    use HasFactory, HasRoles, HasUuids, LogsApplicationActivityTrait, NormalisesUserEmailTrait, Notifiable, PasskeyAuthenticatable, SoftDeletes, TwoFactorAuthenticatable, UsernameValidationRules;
 
     /**
      * The full name travels with the user to the pages (avatar, menus).
