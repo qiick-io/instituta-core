@@ -20,11 +20,21 @@ namespace App\Traits;
 trait NormalisesUserEmailTrait
 {
     /**
+     * The canonical form of an email address: trimmed, lower-cased. Code that
+     * looks an account up by an email from outside (a request, a config value,
+     * a tool argument) compares this form, which is the stored one.
+     */
+    public static function normaliseEmail(string $email): string
+    {
+        return mb_strtolower(trim($email));
+    }
+
+    /**
      * Old-style mutator on purpose: Eloquent consults it before an `email()`
      * Attribute, so a product cannot shadow it by accident.
      */
     public function setEmailAttribute(?string $email): void
     {
-        $this->attributes['email'] = $email === null ? null : mb_strtolower(trim($email));
+        $this->attributes['email'] = $email === null ? null : self::normaliseEmail($email);
     }
 }

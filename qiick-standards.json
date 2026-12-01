@@ -1,6 +1,6 @@
 {
     "$comment": "qiick standards pack: https://github.com/qiick-io/app-ui/tree/develop/standards. Sync: node <app-ui>/scripts/sync-standards.mjs --target .",
-    "ref": "764a4f17e6bafead00adee8f48ee8aed44da5ad6",
+    "ref": "a84ede24b4be20dd31ed665a57f15fb6f2e19439",
     "uiPreset": "Teal",
     "php": true,
     "frontendRoots": ["resources/js"],
