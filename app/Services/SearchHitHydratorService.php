@@ -11,7 +11,7 @@ use App\Models\ItemSection;
  * Turns raw section matches from a search driver into contract hits (#216): one hit per matching
  * section, with its anchor and heading, so an agent can open it with `get_section` directly. At
  * most {@see self::MAX_SECTIONS_PER_ITEM} sections per item, so one long item does not fill the
- * list. Shared by the SQLite and Postgres drivers, which only differ in how they match.
+ * list. Shared by the keyword and semantic search implementations.
  */
 final class SearchHitHydratorService
 {

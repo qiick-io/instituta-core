@@ -22,7 +22,7 @@ use RuntimeException;
  * section reads.
  */
 #[Name('instituta_context')]
-#[Description('Start here for a task: one call returns the context to work from, within a token budget. With product_id, the product\'s resolved entries first (one line each); then the most relevant sections already read (markdown, anchor, status, citation, token_estimate), active entries first. omitted lists what did not fit: fetch it with instituta_get_sections.')]
+#[Description('Start here for a task: one call returns context within a token budget. product_id narrows the search to that product and adds its resolved entries first. Relevant sections include markdown, anchor, status, citation and token_estimate. omitted lists what did not fit: fetch it with instituta_get_sections.')]
 #[IsReadOnly]
 class InstitutaContextTool extends Tool
 {
@@ -32,7 +32,7 @@ class InstitutaContextTool extends Tool
     {
         return [
             'q' => $schema->string()->description('The task or question, in words')->required(),
-            'product_id' => $schema->string()->description('Optional product, to put its resolved entries first')->nullable(),
+            'product_id' => $schema->string()->description('Optional product UUID to narrow the search and include resolved entries')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'budget' => $schema->integer()->description('Token budget (default 4000, 500 to 16000)')->nullable(),
         ];
@@ -50,12 +50,16 @@ class InstitutaContextTool extends Tool
         $productId = $request->get('product_id');
         $area = $request->get('area');
 
+        if ($productId !== null && ! is_string($productId)) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('product_id must be a string.'));
+        }
+
         try {
             return Response::structured($this->brain->contract()->context(
                 $this->brain->perimeter(),
                 $this->brain->apiKey(),
                 $q,
-                is_string($productId) && $productId !== '' ? $productId : null,
+                $productId,
                 is_string($area) && $area !== '' ? $area : null,
                 is_numeric($budget) ? (int) $budget : IndexedContractService::CONTEXT_DEFAULT_BUDGET,
             ));

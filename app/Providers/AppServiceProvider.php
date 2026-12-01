@@ -23,6 +23,7 @@ use App\Policies\UserGroupPolicy;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ActivityOrganisationResolverService;
 use App\Services\Authorization\EffectivePermissionResolverService;
+use App\Services\Search\MysqlKeywordSearchDriver;
 use App\Services\Search\PgsqlFullTextSearchDriver;
 use App\Services\Search\SqliteFts5SearchDriver;
 use App\Services\Search\UnsupportedSearchDriver;
@@ -62,6 +63,7 @@ class AppServiceProvider extends ServiceProvider
             return match (DB::connection()->getDriverName()) {
                 'pgsql' => new PgsqlFullTextSearchDriver,
                 'sqlite' => new SqliteFts5SearchDriver,
+                'mysql' => new MysqlKeywordSearchDriver,
                 default => new UnsupportedSearchDriver,
             };
         });

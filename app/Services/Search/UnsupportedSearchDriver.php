@@ -9,7 +9,7 @@ use App\Contracts\SearchIndexContract;
 use RuntimeException;
 
 /**
- * MySQL and unknown drivers refuse search clearly in v0.1.0.
+ * Gives callers a clear error on database connections without a keyword driver.
  */
 final class UnsupportedSearchDriver implements SearchIndexContract
 {

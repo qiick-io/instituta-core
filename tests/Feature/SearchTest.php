@@ -3,10 +3,19 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Ai\Tools\BrainContextTool;
+use App\Ai\Tools\ResolveProductTool;
+use App\Ai\Tools\SearchBrainTool;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Contracts\SearchIndexContract;
+use App\Mcp\Prompts\InstitutaProductContextPrompt;
+use App\Mcp\Resources\InstitutaResolvedProductResource;
+use App\Mcp\Servers\HttpBrainServer;
+use App\Mcp\Tools\Http\InstitutaContextTool;
+use App\Mcp\Tools\Http\InstitutaResolveTool;
+use App\Mcp\Tools\Http\InstitutaSearchTool;
 use App\Models\Company;
 use App\Models\Grant;
 use App\Models\Item;
@@ -15,9 +24,13 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
+use App\Services\BrainEmbeddingService;
 use App\Services\IndexedContractService;
 use App\Services\PerimeterResolverService;
 use App\Services\Search\UnsupportedSearchDriver;
+use Illuminate\Testing\Fluent\AssertableJson;
+use Laravel\Ai\Embeddings;
+use Laravel\Ai\Tools\Request;
 
 function searchSeed(): array
 {
@@ -63,7 +76,7 @@ function searchIndexItem(array $seed, string $title, string $body, string $path)
     $item = Item::factory()->create([
         'organisation_id' => $seed['org']->id,
         'company_id' => $seed['company']->id,
-        'product_id' => $seed['product']->id,
+        'product_id' => $seed['product']?->id,
         'source_id' => $seed['source']->id,
         'title' => $title,
         'summary' => $title,
@@ -77,7 +90,7 @@ function searchIndexItem(array $seed, string $title, string $body, string $path)
         'item_id' => $item->id,
         'organisation_id' => $seed['org']->id,
         'company_id' => $seed['company']->id,
-        'product_id' => $seed['product']->id,
+        'product_id' => $seed['product']?->id,
         'anchor' => 'body',
         'heading' => 'Body',
         'level' => 2,
@@ -88,6 +101,211 @@ function searchIndexItem(array $seed, string $title, string $body, string $path)
 
     return $item;
 }
+
+/**
+ * Same-company products with matching content in both, so a credential bound to the
+ * organisation can read either until the caller selects a product.
+ */
+function searchSiblingProducts(): array
+{
+    $seed = searchSeed();
+    $sibling = Product::factory()->create(['company_id' => $seed['company']->id]);
+    $siblingSource = Source::factory()->create([
+        'organisation_id' => $seed['org']->id,
+        'company_id' => $seed['company']->id,
+        'product_id' => $sibling->id,
+    ]);
+
+    $selectedItem = searchIndexItem($seed, 'Selected product', 'Seasonal palette guidance', 'rules/selected.md');
+    $siblingItem = searchIndexItem(
+        [...$seed, 'product' => $sibling, 'source' => $siblingSource],
+        'Sibling product',
+        'Seasonal palette guidance with sibling details',
+        'rules/sibling.md',
+    );
+    $selectedItem->update(['resolution_key' => 'rules.selected']);
+    $siblingItem->update(['resolution_key' => 'rules.sibling']);
+
+    return [...$seed, 'selectedItem' => $selectedItem, 'siblingItem' => $siblingItem];
+}
+
+it('limits REST keyword search and context to the requested product', function (): void {
+    $seed = searchSiblingProducts();
+    $headers = ['Authorization' => 'Bearer '.$seed['plain']];
+    $query = ['scope' => $seed['org']->id, 'q' => 'seasonal palette'];
+
+    $unscoped = $this->getJson('/api/v1/search?'.http_build_query($query), $headers)->assertOk();
+    expect(array_column($unscoped->json('results'), 'id'))->toContain($seed['selectedItem']->id, $seed['siblingItem']->id);
+
+    $selectedQuery = [...$query, 'product_id' => $seed['product']->id];
+    $search = $this->getJson('/api/v1/search?'.http_build_query($selectedQuery), $headers)->assertOk();
+    expect(array_column($search->json('results'), 'id'))->toBe([$seed['selectedItem']->id]);
+
+    $this->getJson('/api/v1/context?'.http_build_query($selectedQuery), $headers)
+        ->assertOk()
+        ->assertJsonCount(1, 'resolved')
+        ->assertJsonPath('resolved.0.resolution_key', 'rules.selected')
+        ->assertJsonCount(1, 'sections')
+        ->assertJsonPath('sections.0.item', $seed['selectedItem']->id)
+        ->assertJsonPath('omitted', []);
+
+    $siblingItemPath = $seed['siblingItem']->path;
+    $this->getJson('/api/v1/products/'.$seed['product']->id.'/resolved', $headers)
+        ->assertOk()
+        ->assertJsonCount(1, 'entries')
+        ->assertJsonPath('entries.0.resolution_key', 'rules.selected')
+        ->assertDontSee($siblingItemPath);
+});
+
+it('limits MCP search, context and product resolution to the requested product', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = searchSiblingProducts();
+    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    request()->attributes->set('instituta.api_key', $seed['key']);
+    request()->attributes->set('instituta.perimeter', $perimeter);
+    $productArguments = ['product_id' => $seed['product']->id];
+    $searchArguments = [...$productArguments, 'q' => 'seasonal palette'];
+
+    HttpBrainServer::tool(InstitutaSearchTool::class, $searchArguments)
+        ->assertOk()
+        ->assertStructuredContent(fn (AssertableJson $json) => $json
+            ->has('results', 1)
+            ->where('results.0.id', $seed['selectedItem']->id)
+            ->etc());
+    HttpBrainServer::tool(InstitutaContextTool::class, $searchArguments)
+        ->assertOk()
+        ->assertStructuredContent(fn (AssertableJson $json) => $json
+            ->has('sections', 1)
+            ->where('sections.0.item', $seed['selectedItem']->id)
+            ->where('omitted', [])
+            ->etc());
+    HttpBrainServer::tool(InstitutaResolveTool::class, $productArguments)
+        ->assertOk()
+        ->assertSee(['rules.selected'])
+        ->assertDontSee(['rules.sibling']);
+    HttpBrainServer::resource(InstitutaResolvedProductResource::class, $productArguments)
+        ->assertOk()
+        ->assertSee(['rules.selected'])
+        ->assertDontSee(['rules.sibling']);
+    HttpBrainServer::prompt(InstitutaProductContextPrompt::class, $productArguments)
+        ->assertOk()
+        ->assertSee(['rules.selected'])
+        ->assertDontSee(['rules.sibling']);
+
+    $context = json_decode((new BrainContextTool($perimeter))->handle(new Request($searchArguments)), true);
+    $search = json_decode((new SearchBrainTool($perimeter))->handle(new Request($searchArguments)), true);
+    $resolved = json_decode((new ResolveProductTool($perimeter))->handle(new Request($productArguments)), true);
+    expect(array_column($context['sections'], 'item'))->toBe([$seed['selectedItem']->id])
+        ->and(array_column($search['results'], 'id'))->toBe([$seed['selectedItem']->id])
+        ->and(array_column($resolved['entries'], 'resolution_key'))->toBe(['rules.selected']);
+});
+
+it('includes inherited layers only when both the product and credential allow them', function (): void {
+    $seed = searchSiblingProducts();
+    $companySource = Source::factory()->create([
+        'organisation_id' => $seed['org']->id,
+        'company_id' => $seed['company']->id,
+    ]);
+    $inheritedItem = searchIndexItem(
+        [...$seed, 'product' => null, 'source' => $companySource],
+        'Inherited company guidance',
+        'Seasonal palette guidance for the whole company',
+        'rules/inherited.md',
+    );
+    $inheritedItem->update(['resolution_key' => 'rules.inherited']);
+
+    $query = ['q' => 'seasonal palette', 'product_id' => $seed['product']->id];
+    $headers = ['Authorization' => 'Bearer '.$seed['plain']];
+    $organisationContext = $this->getJson('/api/v1/context?'.http_build_query([
+        ...$query,
+        'scope' => $seed['org']->id,
+    ]), $headers)->assertOk();
+    expect(array_column($organisationContext->json('sections'), 'item'))
+        ->toEqualCanonicalizing([$seed['selectedItem']->id, $inheritedItem->id]);
+    expect(array_column($organisationContext->json('resolved'), 'resolution_key'))
+        ->toEqualCanonicalizing(['rules.selected', 'rules.inherited']);
+
+    $productKey = app(CreateApiKeyAction::class)->execute(
+        principal: $seed['principal'],
+        name: 'product reader',
+        scopeType: ScopeTypeEnum::Product,
+        scopeId: $seed['product']->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Restricted,
+    );
+
+    $this->getJson('/api/v1/context?'.http_build_query([
+        ...$query,
+        'scope' => $seed['product']->id,
+    ]), ['Authorization' => 'Bearer '.$productKey['plain']])->assertOk()
+        ->assertJsonCount(1, 'sections')
+        ->assertJsonPath('sections.0.item', $seed['selectedItem']->id)
+        ->assertJsonCount(1, 'resolved')
+        ->assertJsonPath('resolved.0.resolution_key', 'rules.selected');
+
+    $seed['product']->update(['inherits_from_parent' => false]);
+
+    $this->getJson('/api/v1/context?'.http_build_query([
+        ...$query,
+        'scope' => $seed['org']->id,
+    ]), $headers)->assertOk()
+        ->assertJsonCount(1, 'sections')
+        ->assertJsonPath('sections.0.item', $seed['selectedItem']->id)
+        ->assertJsonCount(1, 'resolved')
+        ->assertJsonPath('resolved.0.resolution_key', 'rules.selected');
+});
+
+it('returns no matches for a requested product outside the key perimeter or unknown to the index', function (): void {
+    $seed = searchSiblingProducts();
+    $foreignProduct = Product::factory()->create();
+    $headers = ['Authorization' => 'Bearer '.$seed['plain']];
+    $query = ['scope' => $seed['org']->id, 'q' => 'seasonal palette'];
+
+    foreach ([$foreignProduct->id, (string) str()->uuid(), 'invalid-product'] as $productId) {
+        $selection = http_build_query([...$query, 'product_id' => $productId]);
+
+        $this->getJson('/api/v1/search?'.$selection, $headers)->assertOk()->assertJsonPath('results', []);
+        $this->getJson('/api/v1/context?'.$selection, $headers)->assertOk()
+            ->assertJsonPath('resolved', [])
+            ->assertJsonPath('sections', [])
+            ->assertJsonPath('omitted', []);
+    }
+});
+
+it('filters semantic candidates by product and key restrictions before ranking and limiting', function (): void {
+    config(['ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
+    Embeddings::fake([[[0.0, 1.0]], [[1.0, 0.0]], [[1.0, 0.0]], [[1.0, 0.0]]]);
+
+    $seed = searchSiblingProducts();
+    $excludedItem = searchIndexItem($seed, 'Excluded by key', 'Internal seasonal palette', 'rules/private/excluded.md');
+    $restrictedKey = app(CreateApiKeyAction::class)->execute(
+        principal: $seed['principal'],
+        name: 'restricted search',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $seed['org']->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Restricted,
+        pathPrefixes: ['rules/selected.md', 'rules/sibling.md'],
+    );
+    $embeddings = app(BrainEmbeddingService::class);
+    foreach ([$seed['selectedItem'], $seed['siblingItem'], $excludedItem] as $item) {
+        $embeddings->embedSection($item->sections()->sole());
+    }
+
+    $query = http_build_query([
+        'scope' => $seed['org']->id,
+        'product_id' => $seed['product']->id,
+        'q' => 'seasonal palette',
+        'mode' => 'semantic',
+        'limit' => 1,
+    ]);
+
+    $this->getJson('/api/v1/search?'.$query, ['Authorization' => 'Bearer '.$restrictedKey['plain']])
+        ->assertOk()
+        ->assertJsonPath('mode', 'semantic')
+        ->assertJsonCount(1, 'results')
+        ->assertJsonPath('results.0.id', $seed['selectedItem']->id);
+});
 
 it('ranks matching items inside the perimeter on the active driver', function (): void {
     skipUnlessKeywordSearchSupported();

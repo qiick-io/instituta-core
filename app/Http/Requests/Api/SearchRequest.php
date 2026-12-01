@@ -24,6 +24,7 @@ final class SearchRequest extends FormRequest
         return [
             'scope' => ['required', 'string'],
             'q' => ['required', 'string'],
+            'product_id' => ['nullable', 'string'],
             'area' => ['nullable', 'string'],
             'limit' => ['nullable', 'integer', 'min:1', 'max:50'],
             'mode' => ['nullable', 'string', 'in:hybrid,keyword,semantic'],

@@ -21,7 +21,7 @@ Environment lives in `.env` (never commit secrets). Defaults favour SQLite + dat
 | `SESSION_DRIVER` | `database` (typical) |
 | `BROADCAST_CONNECTION` | `log` / `null` or `reverb` when Redis stack |
 
-Search: PostgreSQL is the production FTS driver; SQLite FTS5 for local/tests; MySQL search returns 501.
+PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sections for word prefixes.
 
 ## Contract surfaces
 

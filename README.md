@@ -77,11 +77,11 @@ Writes go through **proposals** (`brain:write`): kill switches `INSTITUTA_API_WR
 
 ## Search drivers
 
-| Driver   | Engine             | Notes                                                                                                                                 |
-| -------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `sqlite` | FTS5 virtual table | Default install and Pest                                                                                                              |
-| `pgsql`  | `tsvector` + GIN   | Reference driver (PostgreSQL 17 in CI)                                                                                                |
-| MySQL    | —                  | **Not supported.** Search answers with a clear error (HTTP 501 / MCP tool error). A FULLTEXT driver is tracked for a later milestone. |
+| Driver   | Engine             | Notes                                                                                                                                       |
+| -------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sqlite` | FTS5 virtual table | Default install and Pest                                                                                                                    |
+| `pgsql`  | `tsvector` + GIN   | Reference driver (PostgreSQL 17 in CI)                                                                                                      |
+| MySQL    | Word-prefix scan   | Keyword search ranks eligible sections by how many distinct query terms match. An indexed FULLTEXT driver is tracked for a later milestone. |
 
 ## Security and tenancy
 

@@ -29,6 +29,7 @@ class InstitutaSearchTool extends Tool
     {
         return [
             'q' => $schema->string()->description('Search query')->required(),
+            'product_id' => $schema->string()->description('Optional product UUID to narrow the search')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'limit' => $schema->integer()->description('Max hits (default 20, max 50)')->nullable(),
             'mode' => $schema->string()->description('hybrid (default: words and meaning when embeddings are on), keyword or semantic')->nullable(),
@@ -38,6 +39,11 @@ class InstitutaSearchTool extends Tool
     public function handle(Request $request): Response|ResponseFactory
     {
         $limit = $request->get('limit');
+        $productId = $request->get('product_id');
+
+        if ($productId !== null && ! is_string($productId)) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('product_id must be a string.'));
+        }
 
         try {
             return Response::structured(
@@ -50,6 +56,7 @@ class InstitutaSearchTool extends Tool
                     in_array($request->get('mode'), [HybridSearchService::MODE_KEYWORD, HybridSearchService::MODE_SEMANTIC], true)
                         ? (string) $request->get('mode')
                         : HybridSearchService::MODE_HYBRID,
+                    $productId,
                 ),
             );
         } catch (RuntimeException $exception) {

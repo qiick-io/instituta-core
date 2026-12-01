@@ -39,17 +39,13 @@ final class HybridSearchService
      * @param  list<string>  $allowedItemIds
      * @return list<array<string, mixed>>
      */
-    public function semanticHits(PerimeterData $perimeter, string $query, array $allowedItemIds, ?string $area, int $limit): array
+    public function semanticHits(PerimeterData $perimeter, string $query, array $allowedItemIds, int $limit): array
     {
         if (! self::isSemanticAvailable()) {
             return [];
         }
 
-        $allowed = array_flip($allowedItemIds);
-        $results = array_values(array_filter(
-            $this->embeddings->similar($perimeter, $query, $limit * 2),
-            static fn (array $row): bool => isset($allowed[$row['item_id']]),
-        ));
+        $results = $this->embeddings->similar($perimeter, $query, $limit * 2, $allowedItemIds);
 
         if ($results === []) {
             return [];
@@ -57,7 +53,6 @@ final class HybridSearchService
 
         $sections = ItemSection::query()
             ->whereIn('id', array_column($results, 'section_id'))
-            ->with('item:id,area')
             ->get(['id', 'item_id', 'body'])
             ->keyBy('id');
 
@@ -66,7 +61,7 @@ final class HybridSearchService
             /** @var ItemSection|null $section */
             $section = $sections->get($row['section_id']);
 
-            if ($section === null || ($area !== null && $area !== '' && $section->item?->area !== $area)) {
+            if ($section === null) {
                 continue;
             }
 

@@ -26,6 +26,7 @@ use App\Models\VaultVersion;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -157,9 +158,11 @@ final class IndexedContractService
         ?string $area = null,
         int $limit = 20,
         string $mode = HybridSearchService::MODE_HYBRID,
+        ?string $productId = null,
     ): array {
         try {
-            ['mode' => $modeUsed, 'results' => $results] = $this->runSearch($perimeter, $q, $area, $limit, $mode);
+            $items = $this->searchItemsQuery($perimeter, $area, $productId);
+            ['mode' => $modeUsed, 'results' => $results] = $this->runSearch($perimeter, $items, $q, $limit, $mode);
         } catch (RuntimeException $exception) {
             $this->audit->record('instituta_search', $perimeter, $apiKey, []);
 
@@ -190,7 +193,7 @@ final class IndexedContractService
      *
      * @return array<string, mixed>
      *
-     * @throws RuntimeException When the database driver has no full-text search.
+     * @throws RuntimeException When a keyword search driver is unavailable.
      */
     public function context(
         PerimeterData $perimeter,
@@ -207,7 +210,7 @@ final class IndexedContractService
         $sections = [];
         $omitted = [];
 
-        $productEntries = $productId !== null && $productId !== ''
+        $productEntries = $productId !== null
             ? ($this->resolvedEntries($perimeter, $productId, $area, false) ?? [])
             : [];
 
@@ -231,9 +234,10 @@ final class IndexedContractService
             $resolvedEntries[] = $oneLiner;
         }
 
-        ['mode' => $modeUsed, 'results' => $hits] = $this->runSearch($perimeter, $q, $area, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID);
+        $items = $this->searchItemsQuery($perimeter, $area, $productId);
+        ['mode' => $modeUsed, 'results' => $hits] = $this->runSearch($perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID);
 
-        $hitItems = $this->itemsQuery($perimeter)->whereIn('id', array_column($hits, 'id'))->get()->keyBy('id');
+        $hitItems = $items->whereIn('id', array_column($hits, 'id'))->get()->keyBy('id');
 
         foreach ($hits as $hit) {
             /** @var Item|null $item */
@@ -380,16 +384,17 @@ final class IndexedContractService
     /**
      * The search itself, without the audit row, so the context pack (#224) can reuse it.
      *
+     * @param  Builder<Item>  $items  The eligible items before either search leg ranks sections.
      * @return array{mode: string, results: list<array<string, mixed>>}
      *
-     * @throws RuntimeException When the database driver has no full-text search.
+     * @throws RuntimeException When a keyword search driver is unavailable.
      */
-    private function runSearch(PerimeterData $perimeter, string $q, ?string $area, int $limit, string $mode): array
+    private function runSearch(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode): array
     {
         $limit = max(1, min(50, $limit));
 
         /** @var list<string> $allowedIds */
-        $allowedIds = $this->itemsQuery($perimeter)->pluck('id')->all();
+        $allowedIds = $items->pluck('id')->all();
 
         $isSemanticAvailable = HybridSearchService::isSemanticAvailable();
         $modeUsed = match (true) {
@@ -400,13 +405,13 @@ final class IndexedContractService
 
         $keywordHits = $modeUsed === HybridSearchService::MODE_SEMANTIC
             ? []
-            : $this->searchDriver()->search($perimeter, $q, $allowedIds, $area, $limit);
+            : $this->searchDriver()->search($perimeter, $query, $allowedIds, limit: $limit);
 
         $results = $keywordHits;
 
         if ($modeUsed !== HybridSearchService::MODE_KEYWORD) {
             $hybrid = app(HybridSearchService::class);
-            $results = $hybrid->fuse($keywordHits, $hybrid->semanticHits($perimeter, $q, $allowedIds, $area, $limit), $limit);
+            $results = $hybrid->fuse($keywordHits, $hybrid->semanticHits($perimeter, $query, $allowedIds, $limit), $limit);
         }
 
         // Current entries first (#218); the sort is stable, so relevance order holds within each group.
@@ -682,11 +687,10 @@ final class IndexedContractService
      */
     private function resolvedEntries(PerimeterData $perimeter, string $productId, ?string $area, bool $includeInactive): ?array
     {
-        $product = Product::query()->find($productId);
+        $product = $this->visibleProduct($perimeter, $productId);
         $company = $product?->company;
 
-        // Caller must be able to see the product scope (or a wider covering grant).
-        if ($product === null || $company === null || ! $this->productVisibleInPerimeter($perimeter, $product, $company)) {
+        if ($product === null || $company === null) {
             return null;
         }
 
@@ -701,18 +705,13 @@ final class IndexedContractService
                 ->whereNotNull('resolution_key')
                 ->where('resolution_key', '!=', '');
 
-            match ($layer['scope_type']) {
-                'product' => $query->where('product_id', $product->id),
-                'company' => $query->where('company_id', $company->id)->whereNull('product_id'),
-                'organisation' => $query->whereNull('company_id')->whereNull('product_id'),
-                default => null,
-            };
+            $this->applyResolutionLayer($query, $layer);
 
             if ($area !== null && $area !== '') {
                 $query->where('area', $area);
             }
 
-            $query->withinPerimeter($this->layerPerimeter($perimeter, $layer));
+            $query->withinPerimeter($perimeter);
 
             foreach ($this->applyFreezeFilter($query, $perimeter)->get() as $item) {
                 /** @var Item $item */
@@ -835,6 +834,41 @@ final class IndexedContractService
             Item::query()->withinPerimeter($perimeter),
             $perimeter,
         );
+    }
+
+    /**
+     * A selected product narrows the existing perimeter and freeze. Include its parent layers
+     * only when it inherits them and the caller's perimeter already covers them.
+     *
+     * @return Builder<Item>
+     */
+    private function searchItemsQuery(PerimeterData $perimeter, ?string $area, ?string $productId): Builder
+    {
+        $items = $this->itemsQuery($perimeter);
+
+        if ($area !== null && $area !== '') {
+            $items->where('area', $area);
+        }
+
+        if ($productId === null) {
+            return $items;
+        }
+
+        $product = $this->visibleProduct($perimeter, $productId);
+        $company = $product?->company;
+
+        if ($product === null || $company === null) {
+            return $items->whereRaw('1 = 0');
+        }
+
+        $layers = $this->resolutionLayers($product, $company);
+
+        return $items->where('organisation_id', $company->organisation_id)
+            ->where(function (Builder $productScope) use ($layers): void {
+                foreach ($layers as $layer) {
+                    $productScope->orWhere(fn (Builder $layerItems): Builder => $this->applyResolutionLayer($layerItems, $layer));
+                }
+            });
     }
 
     /**
@@ -979,20 +1013,30 @@ final class IndexedContractService
         ];
     }
 
-    private function productVisibleInPerimeter(
-        PerimeterData $perimeter,
-        Product $product,
-        Company $company,
-    ): bool {
-        return match ($perimeter->scopeType) {
+    private function visibleProduct(PerimeterData $perimeter, string $productId): ?Product
+    {
+        if (! Str::isUuid($productId)) {
+            return null;
+        }
+
+        $product = Product::query()->with('company')->find($productId);
+        $company = $product?->company;
+
+        if ($product === null || $company === null) {
+            return null;
+        }
+
+        $isVisible = match ($perimeter->scopeType) {
             ScopeTypeEnum::Product => $perimeter->scopeId === $product->id,
             ScopeTypeEnum::Company => $perimeter->scopeId === $company->id,
             ScopeTypeEnum::Organisation => $perimeter->scopeId === $company->organisation_id,
         };
+
+        return $isVisible ? $product : null;
     }
 
     /**
-     * @return list<array{scope_type: string, scope_id: string}>
+     * @return list<array{scope_type: 'product'|'company'|'organisation', scope_id: string}>
      */
     private function resolutionLayers(Product $product, Company $company): array
     {
@@ -1018,10 +1062,18 @@ final class IndexedContractService
     }
 
     /**
-     * @param  array{scope_type: string, scope_id: string}  $layer
+     * Parent layers contain their own items and exclude all descendant products.
+     *
+     * @param  Builder<Item>  $items
+     * @param  array{scope_type: 'product'|'company'|'organisation', scope_id: string}  $layer
+     * @return Builder<Item>
      */
-    private function layerPerimeter(PerimeterData $perimeter, array $layer): PerimeterData
+    private function applyResolutionLayer(Builder $items, array $layer): Builder
     {
-        return $perimeter->forScope(ScopeTypeEnum::from($layer['scope_type']), $layer['scope_id']);
+        return match ($layer['scope_type']) {
+            'product' => $items->where('product_id', $layer['scope_id']),
+            'company' => $items->where('company_id', $layer['scope_id'])->whereNull('product_id'),
+            'organisation' => $items->where('organisation_id', $layer['scope_id'])->whereNull('company_id')->whereNull('product_id'),
+        };
     }
 }
