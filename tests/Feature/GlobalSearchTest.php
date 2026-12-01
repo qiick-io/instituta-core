@@ -14,8 +14,10 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
+use App\Models\UserGroup;
 use App\Services\GlobalSearchService;
 use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
 use Spatie\Permission\Models\Role;
 
 /**
@@ -30,6 +32,32 @@ function globalSearchLabels(array $answer, string $type): array
     }
 
     return [];
+}
+
+/**
+ * A custom role with the given permissions, assigned to the user in the organisation (no extra perimeter).
+ *
+ * @param  list<PermissionEnum>  $permissions
+ */
+function globalSearchGrantPermissions(User $user, string $organisationId, array $permissions): User
+{
+    $role = Role::query()->firstOrCreate(['name' => 'palette-'.$user->id, 'guard_name' => 'web', 'organisation_id' => null]);
+    $role->syncPermissions(array_map(static fn (PermissionEnum $permission): string => $permission->value, $permissions));
+
+    return assignOrganisationRole($user, $role, $organisationId, withPerimeter: false)->fresh();
+}
+
+/**
+ * A user whose only tie is a person principal in the organisation.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function globalSearchMemberOf(string $organisationId, array $attributes): User
+{
+    $member = User::factory()->create($attributes);
+    Principal::factory()->create(['organisation_id' => $organisationId, 'user_id' => $member->id, 'type' => 'person']);
+
+    return $member;
 }
 
 /**
@@ -158,15 +186,13 @@ it('needs two characters and a signed-in user', function () {
 it('returns users only to who may list them', function () {
     $seed = globalSearchSeed();
     // A member of the searcher's organisation: Users and the palette list only those (#434).
-    $ada = User::factory()->create([
+    globalSearchMemberOf($seed['itemA']->organisation_id, [
         'first_name' => 'Ada',
         'last_name' => 'Lovelace',
         'email' => 'ada@example.com',
     ]);
-    Principal::factory()->create(['organisation_id' => $seed['itemA']->organisation_id, 'user_id' => $ada->id, 'type' => 'person']);
     // A user of the other organisation only, never found from A (#434).
-    $outsider = User::factory()->create(['first_name' => 'Ada', 'last_name' => 'Outsider', 'email' => 'ada@b.example']);
-    Principal::factory()->create(['organisation_id' => $seed['itemB']->organisation_id, 'user_id' => $outsider->id, 'type' => 'person']);
+    globalSearchMemberOf($seed['itemB']->organisation_id, ['first_name' => 'Ada', 'last_name' => 'Outsider', 'email' => 'ada@b.example']);
 
     $withoutPermission = $this->actingAs($seed['user'])
         ->getJson(route('search', ['query' => 'ada']))
@@ -190,4 +216,164 @@ it('returns users only to who may list them', function () {
         ->json();
 
     expect(globalSearchLabels($withPermission, 'users'))->toBe(['Ada Lovelace']);
+});
+
+it('puts a title that starts with the query first, then one with a word that starts with it', function () {
+    $seed = globalSearchSeed();
+
+    foreach (['Asset store', 'Reset tools', 'Big set', 'Settings hub'] as $title) {
+        Item::factory()->create([
+            'organisation_id' => $seed['itemA']->organisation_id,
+            'company_id' => $seed['itemA']->company_id,
+            'product_id' => $seed['itemA']->product_id,
+            'source_id' => $seed['itemA']->source_id,
+            'title' => $title,
+            'visibility' => VisibilityEnum::Internal,
+        ]);
+    }
+
+    $answer = $this->actingAs($seed['user'])->getJson(route('search', ['query' => 'SET']))->assertOk()->json();
+
+    expect(globalSearchLabels($answer, 'items'))->toBe(['Settings hub', 'Big set', 'Asset store', 'Reset tools']);
+});
+
+it('answers only the display fields of every result group', function () {
+    $seed = globalSearchSeed();
+    $organisationId = $seed['itemA']->organisation_id;
+    $user = globalSearchGrantPermissions($seed['user'], $organisationId, [PermissionEnum::CanShowUsers, PermissionEnum::CanShowGroups, PermissionEnum::CanShowRoles]);
+    $seed['itemA']->update(['title' => 'Zed rules']);
+    Company::factory()->client()->create(['organisation_id' => $organisationId, 'name' => 'Zed client']);
+    globalSearchMemberOf($organisationId, ['first_name' => 'Zed', 'last_name' => 'Zulu', 'email' => 'zed@example.com']);
+    UserGroup::factory()->create(['name' => 'Zed team', 'organisation_id' => $organisationId]);
+    Role::query()->create(['name' => 'zed-reviewer', 'guard_name' => 'web', 'organisation_id' => null]);
+
+    $answer = $this->actingAs($user)->getJson(route('search', ['query' => 'zed']))->assertOk()->json();
+
+    expect(array_column($answer['groups'], 'type'))->toBe(['items', 'clients', 'users', 'groups', 'roles']);
+
+    foreach ($answer['groups'] as $group) {
+        expect(array_keys($group))->toBe(['type', 'items']);
+
+        foreach ($group['items'] as $item) {
+            expect(array_keys($item))->toBe(['id', 'label', 'description', 'url']);
+        }
+    }
+});
+
+it('returns nothing to a user without a perimeter or any permission', function () {
+    globalSearchSeed();
+
+    $answer = $this->actingAs(User::factory()->create())->getJson(route('search', ['query' => 'billing']))->assertOk()->json();
+
+    expect($answer['groups'])->toBe([]);
+});
+
+it('lists only the groups of the current team, never another organisation\'s or the instance group', function () {
+    $seed = globalSearchSeed();
+    $organisationId = $seed['itemA']->organisation_id;
+    $user = globalSearchGrantPermissions($seed['user'], $organisationId, [PermissionEnum::CanShowGroups]);
+    UserGroup::factory()->create(['name' => 'Ops here', 'organisation_id' => $organisationId]);
+    UserGroup::factory()->create(['name' => 'Ops there', 'organisation_id' => $seed['itemB']->organisation_id]);
+    $instanceGroup = UserGroup::factory()->create(['name' => 'Ops instance']);
+    $instanceGroup->forceFill(['is_instance' => true, 'organisation_id' => null])->save();
+
+    $answer = $this->actingAs($user)->getJson(route('search', ['query' => 'ops']))->assertOk()->json();
+
+    expect(globalSearchLabels($answer, 'groups'))->toBe(['Ops here']);
+});
+
+it('returns roles only to who may list them', function () {
+    $seed = globalSearchSeed();
+    Role::query()->create(['name' => 'release-managers', 'guard_name' => 'web', 'organisation_id' => null]);
+
+    expect(globalSearchLabels($this->actingAs($seed['user'])->getJson(route('search', ['query' => 'release']))->json(), 'roles'))->toBe([]);
+
+    $user = globalSearchGrantPermissions($seed['user'], $seed['itemA']->organisation_id, [PermissionEnum::CanShowRoles]);
+
+    expect(globalSearchLabels($this->actingAs($user)->getJson(route('search', ['query' => 'release']))->json(), 'roles'))->toBe(['release-managers']);
+});
+
+it('finds the clients of the organisation the user owns, never another organisation\'s', function () {
+    $seed = globalSearchSeed();
+    Company::factory()->client()->create(['organisation_id' => $seed['itemA']->organisation_id, 'name' => 'Acme here']);
+    Company::factory()->client()->create(['organisation_id' => $seed['itemB']->organisation_id, 'name' => 'Acme there']);
+    $answer = $this->actingAs($seed['user'])->getJson(route('search', ['query' => 'acme']))->assertOk()->json();
+
+    expect(globalSearchLabels($answer, 'clients'))->toBe(['Acme here']);
+
+    // A member of the same organisation, not its owner, does not reach Clients.
+    $member = User::factory()->create();
+    $principal = Principal::factory()->create(['organisation_id' => $seed['itemA']->organisation_id, 'user_id' => $member->id, 'type' => 'person']);
+    Grant::factory()->create([
+        'principal_id' => $principal->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $seed['itemA']->organisation_id,
+        'role' => RoleEnum::Member,
+        'max_visibility' => VisibilityEnum::Restricted,
+    ]);
+
+    expect(globalSearchLabels($this->actingAs($member)->getJson(route('search', ['query' => 'acme']))->json(), 'clients'))->toBe([]);
+});
+
+it('drops items and clients when the grant expires', function () {
+    $seed = globalSearchSeed();
+    Company::factory()->client()->create(['organisation_id' => $seed['itemA']->organisation_id, 'name' => 'Billing client']);
+    Grant::query()->update(['expires_at' => now()->subMinute()]);
+
+    $answer = $this->actingAs($seed['user'])->getJson(route('search', ['query' => 'billing']))->assertOk()->json();
+
+    expect($answer['groups'])->toBe([]);
+});
+
+it('throttles the search', function () {
+    $seed = globalSearchSeed();
+
+    for ($request = 0; $request < 60; $request++) {
+        $this->actingAs($seed['user'])->getJson(route('search', ['query' => 'billing']))->assertOk();
+    }
+
+    $this->actingAs($seed['user'])->getJson(route('search', ['query' => 'billing']))->assertTooManyRequests();
+});
+
+it('finds users as Users lists them: members of the organisation only, inactive ones and usernames included', function () {
+    $seed = globalSearchSeed();
+    $user = globalSearchGrantPermissions($seed['user'], $seed['itemA']->organisation_id, [PermissionEnum::CanShowUsers]);
+    globalSearchMemberOf($seed['itemA']->organisation_id, ['first_name' => 'Iris', 'last_name' => 'Here', 'email' => 'iris@a.example', 'is_active' => false]);
+    globalSearchMemberOf($seed['itemA']->organisation_id, ['first_name' => 'Noel', 'last_name' => 'Here', 'username' => 'irisfan', 'email' => 'noel@a.example']);
+    $outsider = globalSearchMemberOf($seed['itemB']->organisation_id, ['first_name' => 'Iris', 'last_name' => 'There', 'email' => 'iris@b.example']);
+
+    $answer = $this->actingAs($user)->getJson(route('search', ['query' => 'iris']))->assertOk()->json();
+
+    expect(globalSearchLabels($answer, 'users'))->toBe(['Iris Here', 'Noel Here'])
+        ->and(json_encode($answer))->not->toContain('iris@b.example')
+        ->and(json_encode($answer))->not->toContain($outsider->public_id);
+
+    // The instance super-admin sees every organisation's users.
+    $this->seed(RoleSeeder::class);
+    $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
+    $everyone = $this->actingAs($superAdmin)->getJson(route('search', ['query' => 'iris']))->assertOk()->json();
+
+    expect(globalSearchLabels($everyone, 'users'))->toContain('Iris There');
+});
+
+it('finds roles as Roles lists them: global roles and the organisation\'s, never another organisation\'s', function () {
+    $seed = globalSearchSeed();
+    $user = globalSearchGrantPermissions($seed['user'], $seed['itemA']->organisation_id, [PermissionEnum::CanShowRoles]);
+    Role::query()->create(['name' => 'audit-global', 'guard_name' => 'web', 'organisation_id' => null]);
+    Role::query()->create(['name' => 'audit-here', 'guard_name' => 'web', 'organisation_id' => $seed['itemA']->organisation_id]);
+    Role::query()->create(['name' => 'audit-there', 'guard_name' => 'web', 'organisation_id' => $seed['itemB']->organisation_id]);
+
+    $answer = $this->actingAs($user)->getJson(route('search', ['query' => 'audit']))->assertOk()->json();
+
+    expect(globalSearchLabels($answer, 'roles'))->toBe(['audit-global', 'audit-here']);
+});
+
+it('finds groups by name or description, as Groups searches them', function () {
+    $seed = globalSearchSeed();
+    $user = globalSearchGrantPermissions($seed['user'], $seed['itemA']->organisation_id, [PermissionEnum::CanShowGroups]);
+    UserGroup::factory()->create(['name' => 'Night shift', 'description' => 'Handles escalations', 'organisation_id' => $seed['itemA']->organisation_id]);
+
+    $answer = $this->actingAs($user)->getJson(route('search', ['query' => 'escalat']))->assertOk()->json();
+
+    expect(globalSearchLabels($answer, 'groups'))->toBe(['Night shift']);
 });

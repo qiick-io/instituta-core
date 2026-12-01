@@ -89,11 +89,14 @@
         "trigger": "Search",
         "open": "Open command palette",
         "groups": {
-            "navigation": "Navigation",
             "actions": "Actions",
             "items": "Brain items",
             "users": "Users",
-            "recent": "Recent"
+            "recent": "Recent",
+            "pages": "Pages",
+            "clients": "Clients",
+            "groups": "Groups",
+            "roles": "Roles"
         },
         "actions": {
             "lightMode": "Switch to light mode",

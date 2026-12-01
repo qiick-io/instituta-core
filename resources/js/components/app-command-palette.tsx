@@ -1,22 +1,16 @@
-import { router } from '@inertiajs/react';
+import { router, usePage } from '@inertiajs/react';
 import {
     BookOpen,
     Building2,
-    CircleHelp,
-    FilePenLine,
-    FolderGit2,
-    GitFork,
-    KeyRound,
-    LayoutGrid,
-    FolderTree,
     MoonStar,
-    ScrollText,
+    ShieldCheck,
+    Sparkles,
     Sun,
     User,
-    Users,
+    UsersRound,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     CommandPalette,
@@ -25,22 +19,30 @@ import {
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useAppearance } from '@/hooks/use-appearance';
 import { useCan } from '@/hooks/use-can';
+import { useMainNavItems } from '@/hooks/use-main-nav-items';
+import { useReviewViews } from '@/hooks/use-review-views';
+import { useSettingsNavGroups } from '@/hooks/use-settings-nav-groups';
+import {
+    clearCommandPaletteRecents,
+    commandPaletteRecentStorageKey,
+} from '@/lib/command-palette-recents';
+import {
+    navigationCommandPaletteItems,
+    type CommandPaletteNavigationEntry,
+} from '@/lib/command-palette-search';
 import { toUrl } from '@/lib/utils';
-import { dashboard, search as searchRoute } from '@/routes';
-import { index as activityIndex } from '@/routes/activity';
-import { graph } from '@/routes';
-import { index as keys } from '@/routes/api-keys';
-import { index as explorerIndex } from '@/routes/explorer';
-import { index as sources } from '@/routes/repositories';
-import { index as clientsIndex } from '@/routes/clients';
-import { index as gapsIndex } from '@/routes/review/gaps';
-import { index as proposalsIndex } from '@/routes/review/proposals';
-import users from '@/routes/users';
+import { search as searchRoute } from '@/routes';
+import { index as assistantIndex } from '@/routes/ai';
+import { index as reviewIndex } from '@/routes/review';
+import { edit as editProfile } from '@/routes/profile';
 
 /** Server result groups (`GlobalSearchService`) and how the palette shows them. */
 const SEARCH_GROUP_ICONS: Record<string, LucideIcon> = {
     items: BookOpen,
+    clients: Building2,
     users: User,
+    groups: UsersRound,
+    roles: ShieldCheck,
 };
 
 type SearchAnswer = {
@@ -55,18 +57,13 @@ type SearchAnswer = {
     }[];
 };
 
-type NavModule = {
-    id: string;
-    titleKey: string;
-    href: string;
-    icon: LucideIcon;
-    permission?: PermissionEnum;
-};
-
 /**
- * Instituta command palette (issue #130, app-ui optional `command-palette`):
- * sidebar navigation and appearance actions filtered locally, plus perimeter-scoped
- * brain item titles (and users when allowed) from `GET /search`.
+ * Instituta command palette (#130, #430; app-ui optional pattern `command-palette`, provider
+ * contract). Pages are generated from the menus the user sees (the sidebar, the Review views and
+ * every Settings entry by section), so a page added to a menu is in the palette too; an
+ * appearance action; and the records of `GET /search` (brain items in the perimeter, clients,
+ * users, groups, roles), which returns only what the user may open. Recent keeps page ids only,
+ * per signed-in user.
  */
 export function AppCommandPalette({
     open,
@@ -77,92 +74,66 @@ export function AppCommandPalette({
 }) {
     const { t } = useTranslation();
     const { can } = useCan();
+    const { auth } = usePage().props;
     const { resolvedAppearance, updateAppearance } = useAppearance();
+    const mainNavItems = useMainNavItems();
+    const reviewViews = useReviewViews();
+    const settingsNavGroups = useSettingsNavGroups();
+    const recentStorageKey = commandPaletteRecentStorageKey(
+        auth.user?.public_id ?? 'guest',
+    );
 
-    const navModules = useMemo<NavModule[]>(() => {
-        const modules: NavModule[] = [
-            {
-                id: 'dashboard',
-                titleKey: 'brain.nav.dashboard',
-                href: toUrl(dashboard()),
-                icon: LayoutGrid,
-            },
-            {
-                id: 'explorer',
-                titleKey: 'brain.nav.explorer',
-                href: toUrl(explorerIndex.url()),
-                icon: FolderTree,
-            },
-            {
-                id: 'graph',
-                titleKey: 'brain.nav.graph',
-                href: toUrl(graph.url()),
-                icon: GitFork,
-            },
-            {
-                id: 'sources',
-                titleKey: 'settings.layout.repositories',
-                href: toUrl(sources.url()),
-                icon: FolderGit2,
-            },
-            {
-                id: 'proposals',
-                titleKey: 'brain.nav.proposals',
-                href: toUrl(proposalsIndex.url()),
-                icon: FilePenLine,
-            },
-            {
-                id: 'gaps',
-                titleKey: 'brain.nav.gaps',
-                href: toUrl(gapsIndex.url()),
-                icon: CircleHelp,
-            },
-            {
-                id: 'keys',
-                titleKey: 'settings.layout.apiKeys',
-                href: toUrl(keys.url()),
-                icon: KeyRound,
-            },
-            {
-                id: 'clients',
-                titleKey: 'brain.nav.clients',
-                href: toUrl(clientsIndex.url()),
-                icon: Building2,
-            },
-            {
-                id: 'activity',
-                titleKey: 'brain.nav.activity',
-                href: toUrl(activityIndex.url()),
-                icon: ScrollText,
-            },
-            {
-                id: 'users',
-                titleKey: 'nav.users',
-                href: toUrl(users.index.url()),
-                icon: Users,
-                permission: PermissionEnum.CanShowUsers,
-            },
-        ];
-
-        return modules.filter(
-            (module) =>
-                module.permission === undefined || can(module.permission),
-        );
-    }, [can]);
+    // Another user signed in on this browser: drop every recent list but theirs.
+    useEffect(() => {
+        clearCommandPaletteRecents(recentStorageKey);
+    }, [recentStorageKey]);
 
     const groups = useMemo<CommandPaletteGroup[]>(() => {
         const isDark = resolvedAppearance === 'dark';
+        const reviewHref = reviewIndex.url();
+        const settingsHref = toUrl(editProfile());
+        // The sidebar's entries, with the Review views and the Settings sections as children.
+        const navigationEntries: CommandPaletteNavigationEntry[] = [
+            ...(can(PermissionEnum.CanUseAi)
+                ? [
+                      {
+                          title: t('assistant.title'),
+                          href: assistantIndex.url(),
+                          icon: Sparkles,
+                      },
+                  ]
+                : []),
+            ...mainNavItems.map((navItem) => {
+                const href = toUrl(navItem.href);
+
+                return {
+                    title: navItem.title,
+                    href,
+                    icon: navItem.icon ?? undefined,
+                    items:
+                        href === reviewHref
+                            ? reviewViews.map((view) => ({
+                                  title: view.label,
+                                  href: view.href,
+                              }))
+                            : href === settingsHref
+                              ? settingsNavGroups.map((group) => ({
+                                    title: group.label,
+                                    items: group.items.map((item) => ({
+                                        title: item.title,
+                                        href: toUrl(item.href),
+                                    })),
+                                }))
+                              : undefined,
+                };
+            }),
+        ];
 
         return [
             {
-                id: 'navigation',
-                heading: t('commandPalette.groups.navigation'),
-                items: navModules.map((module) => ({
-                    id: `nav:${module.id}`,
-                    label: t(module.titleKey),
-                    icon: module.icon,
-                    href: module.href,
-                })),
+                id: 'pages',
+                heading: t('commandPalette.groups.pages'),
+                items: navigationCommandPaletteItems(navigationEntries),
             },
             {
                 id: 'actions',
@@ -180,7 +151,15 @@ export function AppCommandPalette({
                 ],
             },
         ];
-    }, [t, navModules, resolvedAppearance, updateAppearance]);
+    }, [
+        t,
+        can,
+        mainNavItems,
+        reviewViews,
+        settingsNavGroups,
+        resolvedAppearance,
+        updateAppearance,
+    ]);
 
     const search = useCallback(
         async (
@@ -224,7 +203,7 @@ export function AppCommandPalette({
             groups={groups}
             search={search}
             onNavigate={(href) => router.visit(href)}
-            recentStorageKey="instituta.palette.recent"
+            recentStorageKey={recentStorageKey}
         />
     );
 }

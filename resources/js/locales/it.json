@@ -89,11 +89,14 @@
         "trigger": "Cerca",
         "open": "Apri la palette comandi",
         "groups": {
-            "navigation": "Navigazione",
             "actions": "Azioni",
             "items": "Elementi brain",
             "users": "Utenti",
-            "recent": "Recenti"
+            "recent": "Recenti",
+            "pages": "Pagine",
+            "clients": "Clienti",
+            "groups": "Gruppi",
+            "roles": "Ruoli"
         },
         "actions": {
             "lightMode": "Passa alla modalità chiara",

@@ -89,11 +89,14 @@
         "trigger": "Suchen",
         "open": "Befehlspalette öffnen",
         "groups": {
-            "navigation": "Navigation",
             "actions": "Aktionen",
             "items": "Brain-Einträge",
             "users": "Benutzer",
-            "recent": "Zuletzt"
+            "recent": "Zuletzt",
+            "pages": "Seiten",
+            "clients": "Kunden",
+            "groups": "Gruppen",
+            "roles": "Rollen"
         },
         "actions": {
             "lightMode": "Zum hellen Modus wechseln",

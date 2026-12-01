@@ -3,6 +3,7 @@ import type { NavUserData } from '@/components/user-info';
 import { UserMenuContent } from '@/components/user-menu-content';
 import { useAppearance } from '@/hooks/use-appearance';
 import { useMobileNavigation } from '@/hooks/use-mobile-navigation';
+import { clearCommandPaletteRecents } from '@/lib/command-palette-recents';
 import i18n from '@/lib/i18n';
 import { logout } from '@/routes';
 import { update as updateLocale } from '@/routes/locale';
@@ -42,6 +43,7 @@ export function AppUserMenuContent({ user }: { user: NavUserData }) {
             settingsHref={editProfile()}
             logoutHref={logout()}
             onNavigate={cleanup}
+            onLogout={() => clearCommandPaletteRecents()}
             locale={{
                 current: locale,
                 options: availableLocales,
