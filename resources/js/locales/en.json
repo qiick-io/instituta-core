@@ -1169,34 +1169,24 @@
         "clients": {
             "title": "No clients yet",
             "description": "Add a client company to manage products and scopes.",
-            "cta": "New client",
-            "filteredTitle": "No matching clients",
-            "filteredDescription": "Try a different search or clear filters."
+            "cta": "New client"
         },
         "products": {
             "title": "No products yet",
             "description": "Create a product under this client.",
-            "cta": "New product",
-            "filteredTitle": "No matching products",
-            "filteredDescription": "Try a different search or clear filters."
+            "cta": "New product"
         },
         "keys": {
             "title": "No API keys yet",
-            "description": "Create one for each agent that reads or proposes changes.",
-            "filteredTitle": "No matching keys",
-            "filteredDescription": "Try a different search or clear filters."
+            "description": "Create one for each agent that reads or proposes changes."
         },
         "sources": {
             "title": "No sources yet",
-            "description": "Sources appear here after they are configured for this scope.",
-            "filteredTitle": "No matching sources",
-            "filteredDescription": "Try a different search or clear filters."
+            "description": "Sources appear here after they are configured for this scope."
         },
         "proposals": {
             "title": "No proposals in this filter",
-            "description": "Changes proposed by agents and people in this scope show up here.",
-            "filteredTitle": "No matching proposals",
-            "filteredDescription": "Try a different search or clear filters."
+            "description": "Changes proposed by agents and people in this scope show up here."
         },
         "activity": {
             "title": "No activity yet",
@@ -1206,16 +1196,12 @@
         },
         "gaps": {
             "title": "No gaps reported",
-            "description": "Agents report here what is missing or contradictory in the brain.",
-            "filteredTitle": "No gaps match",
-            "filteredDescription": "Try another search."
+            "description": "Agents report here what is missing or contradictory in the brain."
         },
         "groups": {
             "title": "No groups yet",
             "description": "Create a group to give many users the same roles at once.",
             "cta": "Create your first group",
-            "filteredTitle": "No groups found",
-            "filteredDescription": "Try a different search or clear filters to see all groups.",
             "trashTitle": "Trash is empty",
             "trashDescription": "Deleted groups appear here until you restore or permanently remove them.",
             "backToList": "Back to groups"
@@ -1500,6 +1486,9 @@
         "filterBy": "Filter by…",
         "filters": "Filters",
         "from": "From",
+        "noResultsDescription": "Change or clear the filters and the search.",
+        "noResultsTitle": "No results for these filters",
+        "noResultsWidenRange": "Change or clear the filters and the search, or widen the time range.",
         "pickDates": "Pick dates",
         "remove": "Remove filter {{filter}}",
         "savedViews": "Saved views",

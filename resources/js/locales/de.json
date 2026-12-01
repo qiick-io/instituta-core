@@ -1169,34 +1169,24 @@
         "clients": {
             "title": "Noch keine Kunden",
             "description": "Fügen Sie ein Kundenunternehmen hinzu, um Produkte und Scopes zu verwalten.",
-            "cta": "Neuer Kunde",
-            "filteredTitle": "Keine passenden Kunden",
-            "filteredDescription": "Andere Suche versuchen oder Filter zurücksetzen."
+            "cta": "Neuer Kunde"
         },
         "products": {
             "title": "Noch keine Produkte",
             "description": "Legen Sie ein Produkt unter diesem Kunden an.",
-            "cta": "Neues Produkt",
-            "filteredTitle": "Keine passenden Produkte",
-            "filteredDescription": "Andere Suche versuchen oder Filter zurücksetzen."
+            "cta": "Neues Produkt"
         },
         "keys": {
             "title": "Noch keine API-Schlüssel",
-            "description": "Erstelle einen für jeden Agenten, der liest oder Änderungen vorschlägt.",
-            "filteredTitle": "Keine passenden Schlüssel",
-            "filteredDescription": "Andere Suche versuchen oder Filter zurücksetzen."
+            "description": "Erstelle einen für jeden Agenten, der liest oder Änderungen vorschlägt."
         },
         "sources": {
             "title": "Noch keine Quellen",
-            "description": "Quellen erscheinen hier nach der Konfiguration für diesen Scope.",
-            "filteredTitle": "Keine passenden Quellen",
-            "filteredDescription": "Andere Suche versuchen oder Filter zurücksetzen."
+            "description": "Quellen erscheinen hier nach der Konfiguration für diesen Scope."
         },
         "proposals": {
             "title": "Keine Vorschläge in diesem Filter",
-            "description": "Hier erscheinen Änderungen, die Agenten und Personen in diesem Bereich vorschlagen.",
-            "filteredTitle": "Keine passenden Vorschläge",
-            "filteredDescription": "Andere Suche versuchen oder Filter zurücksetzen."
+            "description": "Hier erscheinen Änderungen, die Agenten und Personen in diesem Bereich vorschlagen."
         },
         "activity": {
             "title": "Noch keine Aktivität",
@@ -1206,16 +1196,12 @@
         },
         "gaps": {
             "title": "Keine Lücken gemeldet",
-            "description": "Hier melden Agenten, was im Gehirn fehlt oder sich widerspricht.",
-            "filteredTitle": "Keine passenden Lücken",
-            "filteredDescription": "Versuche eine andere Suche."
+            "description": "Hier melden Agenten, was im Gehirn fehlt oder sich widerspricht."
         },
         "groups": {
             "title": "Noch keine Gruppen",
             "description": "Erstelle eine Gruppe, um vielen Benutzern auf einmal dieselben Rollen zu geben.",
             "cta": "Erste Gruppe erstellen",
-            "filteredTitle": "Keine Gruppen gefunden",
-            "filteredDescription": "Andere Suche versuchen oder Filter zurücksetzen, um alle Gruppen zu sehen.",
             "trashTitle": "Papierkorb ist leer",
             "trashDescription": "Gelöschte Gruppen erscheinen hier, bis du sie wiederherstellst oder endgültig entfernst.",
             "backToList": "Zurück zu den Gruppen"
@@ -1500,6 +1486,9 @@
         "filterBy": "Filtern nach…",
         "filters": "Filter",
         "from": "Von",
+        "noResultsDescription": "Ändern oder entfernen Sie die Filter und die Suche.",
+        "noResultsTitle": "Keine Ergebnisse für diese Filter",
+        "noResultsWidenRange": "Ändern oder entfernen Sie die Filter und die Suche, oder erweitern Sie den Zeitraum.",
         "pickDates": "Daten wählen",
         "remove": "Filter {{filter}} entfernen",
         "savedViews": "Gespeicherte Ansichten",

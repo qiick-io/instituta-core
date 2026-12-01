@@ -1,6 +1,6 @@
 import type { ColumnDef, RowSelectionState } from '@tanstack/react-table';
 import { Head, router } from '@inertiajs/react';
-import { Plus, SearchX, Trash2, UsersRound } from 'lucide-react';
+import { Plus, Trash2, UsersRound } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -9,14 +9,13 @@ import {
 } from '@/components/admin/data-table';
 import type { DataTableSort } from '@/components/admin/data-table';
 import { DataTableColumnHeader } from '@/components/admin/data-table-column-header';
-import { FilterBar } from '@/components/admin/filter-bar';
+import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { GroupFormDrawer } from '@/components/admin/group-form-drawer';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import { UserAvatar } from '@/components/admin/user-avatar';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import {
     Avatar,
@@ -265,8 +264,9 @@ export default function AdminGroupsIndex({
     };
 
     const hasActiveFilters = search.trim() !== '';
+    // The search and the trash back to their defaults (the bar's Clear all and the no results state).
+    const clearAllFilters = (): void => visit({ search: '', trashed: false });
     const isListEmpty = groups.data.length === 0;
-    const hideListChrome = isListEmpty && !hasActiveFilters && !isTrashed;
 
     const columns: ColumnDef<AdminGroupRow>[] = [
         dataTableSelectColumn<AdminGroupRow>({
@@ -454,117 +454,89 @@ export default function AdminGroupsIndex({
             >
                 <PageLayout
                     filters={
-                        hideListChrome ? undefined : (
-                            <FilterBar
-                                search={search}
-                                onSearchChange={setSearch}
-                                searchPlaceholder={
-                                    isTrashed
-                                        ? t('groups.searchTrashPlaceholder')
-                                        : t('groups.searchPlaceholder')
-                                }
-                                filters={groupFilters}
-                                values={{ trashed: isTrashed }}
-                                onValuesChange={applyFilterValues}
-                                // Clear all: one visit; the search box follows the server's empty search.
-                                onClearAll={() =>
-                                    visit({ search: '', trashed: false })
-                                }
-                                selectedCount={selectedIds.length}
-                                onClearSelection={() => setRowSelection({})}
-                                bulkActions={
-                                    <>
-                                        {!isTrashed &&
-                                            can(
-                                                PermissionEnum.CanDeleteGroups,
-                                            ) && (
-                                                <Button
-                                                    type="button"
-                                                    variant="destructive-outline"
-                                                    onClick={() =>
-                                                        setPendingBulkAction(
-                                                            'delete',
-                                                        )
-                                                    }
-                                                >
-                                                    {t('common.delete')}
-                                                </Button>
-                                            )}
-                                        {isTrashed &&
-                                            can(
-                                                PermissionEnum.CanRestoreGroups,
-                                            ) && (
-                                                <Button
-                                                    type="button"
-                                                    variant="outline"
-                                                    onClick={() =>
-                                                        runBulkAction('restore')
-                                                    }
-                                                >
-                                                    {t('common.restore')}
-                                                </Button>
-                                            )}
-                                        {isTrashed &&
-                                            can(
-                                                PermissionEnum.CanForceDeleteGroups,
-                                            ) && (
-                                                <Button
-                                                    type="button"
-                                                    variant="destructive-outline"
-                                                    onClick={() =>
-                                                        setPendingBulkAction(
-                                                            'force_delete',
-                                                        )
-                                                    }
-                                                >
-                                                    {t(
-                                                        'common.deletePermanently',
-                                                    )}
-                                                </Button>
-                                            )}
-                                    </>
-                                }
-                            />
-                        )
+                        <FilterBar
+                            search={search}
+                            onSearchChange={setSearch}
+                            searchPlaceholder={
+                                isTrashed
+                                    ? t('groups.searchTrashPlaceholder')
+                                    : t('groups.searchPlaceholder')
+                            }
+                            filters={groupFilters}
+                            values={{ trashed: isTrashed }}
+                            onValuesChange={applyFilterValues}
+                            // Clear all: one visit; the search box follows the server's empty search.
+                            onClearAll={clearAllFilters}
+                            selectedCount={selectedIds.length}
+                            onClearSelection={() => setRowSelection({})}
+                            bulkActions={
+                                <>
+                                    {!isTrashed &&
+                                        can(PermissionEnum.CanDeleteGroups) && (
+                                            <Button
+                                                type="button"
+                                                variant="destructive-outline"
+                                                onClick={() =>
+                                                    setPendingBulkAction(
+                                                        'delete',
+                                                    )
+                                                }
+                                            >
+                                                {t('common.delete')}
+                                            </Button>
+                                        )}
+                                    {isTrashed &&
+                                        can(
+                                            PermissionEnum.CanRestoreGroups,
+                                        ) && (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                onClick={() =>
+                                                    runBulkAction('restore')
+                                                }
+                                            >
+                                                {t('common.restore')}
+                                            </Button>
+                                        )}
+                                    {isTrashed &&
+                                        can(
+                                            PermissionEnum.CanForceDeleteGroups,
+                                        ) && (
+                                            <Button
+                                                type="button"
+                                                variant="destructive-outline"
+                                                onClick={() =>
+                                                    setPendingBulkAction(
+                                                        'force_delete',
+                                                    )
+                                                }
+                                            >
+                                                {t('common.deletePermanently')}
+                                            </Button>
+                                        )}
+                                </>
+                            }
+                        />
                     }
                 >
-                    {isListEmpty ? (
+                    {isListEmpty && hasActiveFilters ? (
+                        <FilterBarNoResults onClearAll={clearAllFilters} />
+                    ) : isListEmpty ? (
                         <PageEmptyState
-                            icon={
-                                hasActiveFilters
-                                    ? SearchX
-                                    : isTrashed
-                                      ? Trash2
-                                      : UsersRound
-                            }
+                            icon={isTrashed ? Trash2 : UsersRound}
                             title={
-                                <EmptyStatus>
-                                    {hasActiveFilters
-                                        ? t('emptyState.groups.filteredTitle')
-                                        : isTrashed
-                                          ? t('emptyState.groups.trashTitle')
-                                          : t('emptyState.groups.title')}
-                                </EmptyStatus>
+                                isTrashed
+                                    ? t('emptyState.groups.trashTitle')
+                                    : t('emptyState.groups.title')
                             }
                             description={
-                                hasActiveFilters
-                                    ? t('emptyState.groups.filteredDescription')
-                                    : isTrashed
-                                      ? t('emptyState.groups.trashDescription')
-                                      : t('emptyState.groups.description')
+                                isTrashed
+                                    ? t('emptyState.groups.trashDescription')
+                                    : t('emptyState.groups.description')
                             }
                             action={
-                                hasActiveFilters ? (
-                                    <Button
-                                        type="button"
-                                        onClick={() => {
-                                            setSearch('');
-                                            visit({ search: undefined });
-                                        }}
-                                    >
-                                        {t('common.clearFilters')}
-                                    </Button>
-                                ) : isTrashed ? (
+                                isTrashed ? (
                                     <Button
                                         type="button"
                                         variant="outline"

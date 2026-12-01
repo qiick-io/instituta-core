@@ -1,16 +1,14 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, router } from '@inertiajs/react';
-import { FilePenLine, SearchX } from 'lucide-react';
+import { FilePenLine } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/admin/data-table';
-import { FilterBar } from '@/components/admin/filter-bar';
+import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { TruncatedText } from '@/components/admin/truncated-text';
-import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
@@ -117,8 +115,8 @@ export default function BrainProposals({
     // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
     const hasActiveFilters = search.trim() !== '' || statusFilter !== 'open';
     const isListEmpty = filteredProposals.length === 0;
-    const hideListChrome =
-        !hasPerimeter || (proposals.length === 0 && !hasActiveFilters);
+    // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
+    const isFirstUse = proposals.length === 0 && !hasActiveFilters;
 
     const columns: ColumnDef<ProposalRow>[] = [
         {
@@ -170,8 +168,9 @@ export default function BrainProposals({
             <PageLayout
                 description={t('review.proposalsDescription')}
                 filters={
-                    hideListChrome ? undefined : (
+                    !hasPerimeter ? undefined : (
                         <FilterBar
+                            isDisabled={isFirstUse}
                             search={search}
                             onSearchChange={setSearch}
                             searchPlaceholder={t(
@@ -199,28 +198,13 @@ export default function BrainProposals({
                     <p className="text-sm text-muted-foreground">
                         {t('brain.scope.none')}
                     </p>
+                ) : isListEmpty && hasActiveFilters ? (
+                    <FilterBarNoResults onClearAll={clearFilters} />
                 ) : isListEmpty ? (
                     <PageEmptyState
-                        icon={hasActiveFilters ? SearchX : FilePenLine}
-                        title={
-                            <EmptyStatus>
-                                {hasActiveFilters
-                                    ? t('emptyState.proposals.filteredTitle')
-                                    : t('emptyState.proposals.title')}
-                            </EmptyStatus>
-                        }
-                        description={
-                            hasActiveFilters
-                                ? t('emptyState.proposals.filteredDescription')
-                                : t('emptyState.proposals.description')
-                        }
-                        action={
-                            hasActiveFilters ? (
-                                <Button type="button" onClick={clearFilters}>
-                                    {t('common.clearFilters')}
-                                </Button>
-                            ) : undefined
-                        }
+                        icon={FilePenLine}
+                        title={t('emptyState.proposals.title')}
+                        description={t('emptyState.proposals.description')}
                     />
                 ) : (
                     <DataTable

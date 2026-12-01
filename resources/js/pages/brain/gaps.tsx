@@ -1,10 +1,10 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, Link, router } from '@inertiajs/react';
-import { CircleHelp, FilePenLine, SearchX, X } from 'lucide-react';
+import { CircleHelp, FilePenLine, X } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/admin/data-table';
-import { FilterBar } from '@/components/admin/filter-bar';
+import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { TruncatedText } from '@/components/admin/truncated-text';
@@ -13,10 +13,8 @@ import {
     type ProposeChangeTarget,
 } from '@/components/brain/propose-change-drawer';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
 import { Drawer } from '@/components/ui/drawer';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
@@ -140,8 +138,8 @@ export default function BrainGaps({
     // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
     const hasActiveFilters = search.trim() !== '' || statusFilter !== 'open';
     const isListEmpty = filteredGaps.length === 0;
-    const hideListChrome =
-        !hasPerimeter || !isOwner || (gaps.length === 0 && !hasActiveFilters);
+    // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
+    const isFirstUse = gaps.length === 0 && !hasActiveFilters;
 
     const proposeFromGap = (gap: GapRow): void => {
         const firstRelated = gap.related[0];
@@ -269,8 +267,9 @@ export default function BrainGaps({
             <PageLayout
                 description={t('review.gapsDescription')}
                 filters={
-                    hideListChrome ? undefined : (
+                    !hasPerimeter || !isOwner ? undefined : (
                         <FilterBar
+                            isDisabled={isFirstUse}
                             search={search}
                             onSearchChange={setSearch}
                             searchPlaceholder={t(
@@ -302,28 +301,13 @@ export default function BrainGaps({
                     <p className="text-sm text-muted-foreground">
                         {t('brain.gaps.ownersOnly')}
                     </p>
+                ) : isListEmpty && hasActiveFilters ? (
+                    <FilterBarNoResults onClearAll={clearFilters} />
                 ) : isListEmpty ? (
                     <PageEmptyState
-                        icon={hasActiveFilters ? SearchX : CircleHelp}
-                        title={
-                            <EmptyStatus>
-                                {hasActiveFilters
-                                    ? t('emptyState.gaps.filteredTitle')
-                                    : t('emptyState.gaps.title')}
-                            </EmptyStatus>
-                        }
-                        description={
-                            hasActiveFilters
-                                ? t('emptyState.gaps.filteredDescription')
-                                : t('emptyState.gaps.description')
-                        }
-                        action={
-                            hasActiveFilters ? (
-                                <Button type="button" onClick={clearFilters}>
-                                    {t('common.clearFilters')}
-                                </Button>
-                            ) : undefined
-                        }
+                        icon={CircleHelp}
+                        title={t('emptyState.gaps.title')}
+                        description={t('emptyState.gaps.description')}
                     />
                 ) : (
                     <DataTable

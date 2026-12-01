@@ -1,19 +1,18 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, router } from '@inertiajs/react';
-import { KeyRound, SearchX, Trash2, UserPlus, Users } from 'lucide-react';
+import { KeyRound, Trash2, UserPlus, Users } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/admin/data-table';
 import type { DataTableSort } from '@/components/admin/data-table';
 import { DataTableColumnHeader } from '@/components/admin/data-table-column-header';
-import { FilterBar } from '@/components/admin/filter-bar';
+import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import { UserAvatar } from '@/components/admin/user-avatar';
 import { UserFormDrawer } from '@/components/admin/user-form-drawer';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -180,7 +179,8 @@ export default function AdminUsersIndex({
 
     const hasActiveFilters = search.trim() !== '';
     const isListEmpty = users.data.length === 0;
-    const hideListChrome = isListEmpty && !hasActiveFilters;
+    // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
+    const isFirstUse = isListEmpty && !hasActiveFilters;
 
     const sendPasswordReset = (user: AdminUserRow): void => {
         router.post(
@@ -332,42 +332,28 @@ export default function AdminUsersIndex({
             >
                 <PageLayout
                     filters={
-                        hideListChrome ? undefined : (
-                            <FilterBar
-                                search={search}
-                                onSearchChange={setSearch}
-                                searchPlaceholder={t('users.searchPlaceholder')}
-                            />
-                        )
+                        <FilterBar
+                            isDisabled={isFirstUse}
+                            search={search}
+                            onSearchChange={setSearch}
+                            searchPlaceholder={t('users.searchPlaceholder')}
+                        />
                     }
                 >
-                    {isListEmpty ? (
+                    {isListEmpty && hasActiveFilters ? (
+                        <FilterBarNoResults
+                            onClearAll={() => {
+                                setSearch('');
+                                visit({ search: undefined });
+                            }}
+                        />
+                    ) : isListEmpty ? (
                         <PageEmptyState
-                            icon={hasActiveFilters ? SearchX : Users}
-                            title={
-                                <EmptyStatus>
-                                    {hasActiveFilters
-                                        ? t('emptyState.users.filteredTitle')
-                                        : t('emptyState.users.title')}
-                                </EmptyStatus>
-                            }
-                            description={
-                                hasActiveFilters
-                                    ? t('emptyState.users.filteredDescription')
-                                    : t('emptyState.users.description')
-                            }
+                            icon={Users}
+                            title={t('emptyState.users.title')}
+                            description={t('emptyState.users.description')}
                             action={
-                                hasActiveFilters ? (
-                                    <Button
-                                        type="button"
-                                        onClick={() => {
-                                            setSearch('');
-                                            visit({ search: undefined });
-                                        }}
-                                    >
-                                        {t('common.clearFilters')}
-                                    </Button>
-                                ) : can(PermissionEnum.CanCreateUsers) ? (
+                                can(PermissionEnum.CanCreateUsers) ? (
                                     <Button type="button" onClick={openCreate}>
                                         <UserPlus className="size-4" />
                                         {t('emptyState.users.cta')}

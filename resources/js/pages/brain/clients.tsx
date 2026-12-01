@@ -7,7 +7,6 @@ import {
     FolderOutput,
     Package,
     Plus,
-    SearchX,
     Trash2,
 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
@@ -16,7 +15,7 @@ import ClientEraseController from '@/actions/App/Http/Controllers/Brain/ClientEr
 import ClientExportController from '@/actions/App/Http/Controllers/Brain/ClientExportController';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import { DataTable } from '@/components/admin/data-table';
-import { FilterBar } from '@/components/admin/filter-bar';
+import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import {
@@ -24,7 +23,6 @@ import {
     type ClientFormRow,
 } from '@/components/brain/client-form-drawer';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -201,8 +199,10 @@ export default function BrainClients({ is_owner, clients }: Props) {
 
     const hasActiveFilters = search.trim() !== '';
     const isListEmpty = filteredClients.length === 0;
-    const hideListChrome =
-        !is_owner || (clients.length === 0 && !hasActiveFilters);
+    // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
+    const isFirstUse = clients.length === 0 && !hasActiveFilters;
+    // The header action moves into the empty state while there is no list to act on.
+    const hideListChrome = !is_owner || isFirstUse;
 
     const layoutProps = {
         breadcrumbs,
@@ -383,8 +383,9 @@ export default function BrainClients({ is_owner, clients }: Props) {
             >
                 <PageLayout
                     filters={
-                        hideListChrome ? undefined : (
+                        !is_owner ? undefined : (
                             <FilterBar
+                                isDisabled={isFirstUse}
                                 search={search}
                                 onSearchChange={setSearch}
                                 searchPlaceholder={t(
@@ -398,41 +399,24 @@ export default function BrainClients({ is_owner, clients }: Props) {
                         <p className="text-sm text-muted-foreground">
                             {t('brain.clients.ownerOnly')}
                         </p>
+                    ) : isListEmpty && hasActiveFilters ? (
+                        <FilterBarNoResults
+                            onClearAll={() => {
+                                setSearch('');
+                                setAppliedSearch('');
+                                visit({ search: null });
+                            }}
+                        />
                     ) : isListEmpty ? (
                         <PageEmptyState
-                            icon={hasActiveFilters ? SearchX : Building2}
-                            title={
-                                <EmptyStatus>
-                                    {hasActiveFilters
-                                        ? t('emptyState.clients.filteredTitle')
-                                        : t('emptyState.clients.title')}
-                                </EmptyStatus>
-                            }
-                            description={
-                                hasActiveFilters
-                                    ? t(
-                                          'emptyState.clients.filteredDescription',
-                                      )
-                                    : t('emptyState.clients.description')
-                            }
+                            icon={Building2}
+                            title={t('emptyState.clients.title')}
+                            description={t('emptyState.clients.description')}
                             action={
-                                hasActiveFilters ? (
-                                    <Button
-                                        type="button"
-                                        onClick={() => {
-                                            setSearch('');
-                                            setAppliedSearch('');
-                                            visit({ search: null });
-                                        }}
-                                    >
-                                        {t('common.clearFilters')}
-                                    </Button>
-                                ) : (
-                                    <Button type="button" onClick={openCreate}>
-                                        <Plus className="size-4" />
-                                        {t('emptyState.clients.cta')}
-                                    </Button>
-                                )
+                                <Button type="button" onClick={openCreate}>
+                                    <Plus className="size-4" />
+                                    {t('emptyState.clients.cta')}
+                                </Button>
                             }
                         />
                     ) : (

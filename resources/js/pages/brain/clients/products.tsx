@@ -6,20 +6,18 @@ import {
     ListChecks,
     Package,
     Plus,
-    SearchX,
 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import { DataTable } from '@/components/admin/data-table';
-import { FilterBar } from '@/components/admin/filter-bar';
+import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import {
     ProductFormDrawer,
     type ProductFormRow,
 } from '@/components/brain/product-form-drawer';
-import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -169,7 +167,8 @@ export default function BrainClientProducts({ client, products }: Props) {
 
     const hasActiveFilters = search.trim() !== '';
     const isListEmpty = filteredProducts.length === 0;
-    const hideListChrome = products.length === 0 && !hasActiveFilters;
+    // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
+    const isFirstUse = products.length === 0 && !hasActiveFilters;
 
     const layoutProps = {
         breadcrumbs,
@@ -181,7 +180,7 @@ export default function BrainClientProducts({ client, products }: Props) {
                         {t('brain.products.backToClients')}
                     </Link>
                 </Button>
-                {!hideListChrome ? (
+                {!isFirstUse ? (
                     <Button type="button" onClick={openCreate}>
                         <Plus className="mr-1 size-4" />
                         {t('brain.products.create')}
@@ -282,52 +281,34 @@ export default function BrainClientProducts({ client, products }: Props) {
             >
                 <PageLayout
                     filters={
-                        hideListChrome ? undefined : (
-                            <FilterBar
-                                search={search}
-                                onSearchChange={setSearch}
-                                searchPlaceholder={t(
-                                    'brain.products.searchPlaceholder',
-                                )}
-                            />
-                        )
+                        <FilterBar
+                            isDisabled={isFirstUse}
+                            search={search}
+                            onSearchChange={setSearch}
+                            searchPlaceholder={t(
+                                'brain.products.searchPlaceholder',
+                            )}
+                        />
                     }
                 >
-                    {isListEmpty ? (
+                    {isListEmpty && hasActiveFilters ? (
+                        <FilterBarNoResults
+                            onClearAll={() => {
+                                setSearch('');
+                                setAppliedSearch('');
+                                visit({ search: null });
+                            }}
+                        />
+                    ) : isListEmpty ? (
                         <PageEmptyState
-                            icon={hasActiveFilters ? SearchX : Package}
-                            title={
-                                <EmptyStatus>
-                                    {hasActiveFilters
-                                        ? t('emptyState.products.filteredTitle')
-                                        : t('emptyState.products.title')}
-                                </EmptyStatus>
-                            }
-                            description={
-                                hasActiveFilters
-                                    ? t(
-                                          'emptyState.products.filteredDescription',
-                                      )
-                                    : t('emptyState.products.description')
-                            }
+                            icon={Package}
+                            title={t('emptyState.products.title')}
+                            description={t('emptyState.products.description')}
                             action={
-                                hasActiveFilters ? (
-                                    <Button
-                                        type="button"
-                                        onClick={() => {
-                                            setSearch('');
-                                            setAppliedSearch('');
-                                            visit({ search: null });
-                                        }}
-                                    >
-                                        {t('common.clearFilters')}
-                                    </Button>
-                                ) : (
-                                    <Button type="button" onClick={openCreate}>
-                                        <Plus className="size-4" />
-                                        {t('emptyState.products.cta')}
-                                    </Button>
-                                )
+                                <Button type="button" onClick={openCreate}>
+                                    <Plus className="size-4" />
+                                    {t('emptyState.products.cta')}
+                                </Button>
                             }
                         />
                     ) : (
