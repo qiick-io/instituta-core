@@ -18,6 +18,7 @@ import {
     TooltipContent,
     TooltipTrigger,
 } from '@/components/ui/tooltip';
+import { rankCommandPaletteMatch } from '@/lib/command-palette-search';
 import { RESERVED_SHORTCUTS } from '@/lib/shortcut-keys';
 import { cn } from '@/lib/utils';
 
@@ -27,12 +28,17 @@ import { cn } from '@/lib/utils';
  *
  * One dialog, opened with ⌘K / Ctrl+K or the header trigger, that reaches any
  * page, record or action by name. The app passes two kinds of results:
- * - `groups`: what the browser already knows (navigation, actions), filtered
- *   locally as the person types;
+ * - `groups`: what the browser already knows, filtered locally as the person
+ *   types: every page, generated from the app's menus with
+ *   `navigationCommandPaletteItems`, and actions;
  * - `search`: an async function for records only the server can find,
  *   debounced, with stale requests aborted.
- * Recently opened results are kept per browser, so the empty palette is
- * already useful.
+ * Recently opened pages are kept per browser, so the empty palette is
+ * already useful: only their ids, and only for results of `groups`, shown
+ * again with their current label while `groups` still has them. A server
+ * record is never stored, so the next person on the same browser never sees
+ * the name of a record they may not open. Results are ranked by `rankCommandPaletteMatch`: the start
+ * of a name before the start of a word, before text inside a word.
  */
 
 export type CommandPaletteItem = {
@@ -59,29 +65,31 @@ export type CommandPaletteGroup = {
     items: CommandPaletteItem[];
 };
 
-type RecentItem = Pick<
-    CommandPaletteItem,
-    'id' | 'label' | 'description' | 'href'
->;
-
 const RECENT_LIMIT = 5;
 const SEARCH_DEBOUNCE_MILLISECONDS = 250;
 const SEARCH_MIN_LENGTH = 2;
 
-/** Recent results live in localStorage, which may be blocked or full. */
-function readRecentItems(storageKey: string): RecentItem[] {
+/**
+ * Recent result ids live in localStorage, which may be blocked or full. Any
+ * other entry (the labelled objects of earlier versions) is dropped.
+ */
+function readRecentIds(storageKey: string): string[] {
     try {
         const stored = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
 
-        return Array.isArray(stored) ? stored.slice(0, RECENT_LIMIT) : [];
+        return Array.isArray(stored)
+            ? stored
+                  .filter((entry): entry is string => typeof entry === 'string')
+                  .slice(0, RECENT_LIMIT)
+            : [];
     } catch {
         return [];
     }
 }
 
-function writeRecentItems(storageKey: string, recentItems: RecentItem[]) {
+function writeRecentIds(storageKey: string, recentIds: string[]) {
     try {
-        localStorage.setItem(storageKey, JSON.stringify(recentItems));
+        localStorage.setItem(storageKey, JSON.stringify(recentIds));
     } catch {
         // A blocked or full storage only loses the recent list.
     }
@@ -102,7 +110,10 @@ type CommandPaletteProps = {
     ) => Promise<CommandPaletteGroup[]>;
     /** The app's navigation (Inertia `router.visit`). */
     onNavigate: (href: string) => void;
-    /** localStorage key for recent results; per app, e.g. `excubia.palette.recent`. */
+    /**
+     * localStorage key for recent pages, per app and signed-in user, e.g.
+     * `excubia.palette.recent.<public user id>`; the app removes it on sign-out.
+     */
     recentStorageKey: string;
 };
 
@@ -123,7 +134,7 @@ export function CommandPalette({
     const [remoteGroups, setRemoteGroups] = useState<CommandPaletteGroup[]>([]);
     const [isSearching, setIsSearching] = useState(false);
     const [hasSearchFailed, setHasSearchFailed] = useState(false);
-    const [recentItems, setRecentItems] = useState<RecentItem[]>([]);
+    const [recentIds, setRecentIds] = useState<string[]>([]);
     const shouldOpenInNewTabRef = useRef(false);
 
     useShortcut({
@@ -135,7 +146,7 @@ export function CommandPalette({
 
     useEffect(() => {
         if (open) {
-            setRecentItems(readRecentItems(recentStorageKey));
+            setRecentIds(readRecentIds(recentStorageKey));
         } else {
             setQuery('');
         }
@@ -182,11 +193,29 @@ export function CommandPalette({
         };
     }, [search, shouldSearchRemotely, trimmedQuery]);
 
-    const selectItem = (item: CommandPaletteItem | RecentItem) => {
+    // Only links the app passed in `groups` can become recent, and a stored id
+    // shows only while the current `groups` (this user's pages) still have it.
+    const localLinksById = useMemo(
+        () =>
+            new Map(
+                groups
+                    .flatMap((group) => group.items)
+                    .filter((item) => item.href !== undefined)
+                    .map((item) => [item.id, item]),
+            ),
+        [groups],
+    );
+    const recentItems = recentIds.flatMap((id) => {
+        const item = localLinksById.get(id);
+
+        return item ? [item] : [];
+    });
+
+    const selectItem = (item: CommandPaletteItem) => {
         const shouldOpenInNewTab = shouldOpenInNewTabRef.current;
         shouldOpenInNewTabRef.current = false;
 
-        if ('onSelect' in item && item.onSelect) {
+        if (item.onSelect) {
             onOpenChange(false);
             item.onSelect();
 
@@ -197,21 +226,17 @@ export function CommandPalette({
             return;
         }
 
-        const recentItem: RecentItem = {
-            id: item.id,
-            label: item.label,
-            description: item.description,
-            href: item.href,
-        };
-        writeRecentItems(
-            recentStorageKey,
-            [
-                recentItem,
-                ...readRecentItems(recentStorageKey).filter(
-                    (existing) => existing.id !== item.id,
-                ),
-            ].slice(0, RECENT_LIMIT),
-        );
+        if (localLinksById.has(item.id)) {
+            writeRecentIds(
+                recentStorageKey,
+                [
+                    item.id,
+                    ...readRecentIds(recentStorageKey).filter(
+                        (existingId) => existingId !== item.id,
+                    ),
+                ].slice(0, RECENT_LIMIT),
+            );
+        }
 
         if (shouldOpenInNewTab) {
             window.open(item.href, '_blank', 'noopener');
@@ -223,8 +248,9 @@ export function CommandPalette({
         onNavigate(item.href);
     };
 
-    // Server results already match the query; the keyword keeps the local
-    // filter from hiding a result whose label matches only loosely.
+    // Server results already match the query (an email, a message); the query
+    // as a keyword keeps the local filter from hiding them, while a label
+    // match still ranks them above it.
     const remoteGroupsWithQuery = useMemo(
         () =>
             remoteGroups.map((group) => ({
@@ -244,6 +270,7 @@ export function CommandPalette({
             title={t('commandPalette.title')}
             description={t('commandPalette.description')}
             inputLabel={t('commandPalette.placeholder')}
+            filter={rankCommandPaletteMatch}
             className="sm:max-w-xl"
         >
             <CommandInput

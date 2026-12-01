@@ -11,22 +11,10 @@ import {
     SidebarMenuButton,
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
-import { PermissionEnum } from '@/enums/permission-enum';
-import { useCan } from '@/hooks/use-can';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useScrollRegion } from '@/hooks/use-scroll-region';
+import { useSettingsNavGroups } from '@/hooks/use-settings-nav-groups';
 import { cn, toUrl } from '@/lib/utils';
-import { edit as editAppearance } from '@/routes/appearance';
-import { edit as editInstance } from '@/routes/instance';
-import { edit as editLocalization } from '@/routes/instance/localization';
-import { edit as editInstanceSecurity } from '@/routes/instance/security';
-import { index as apiKeysIndex } from '@/routes/api-keys';
-import permissions from '@/routes/permissions';
-import { edit } from '@/routes/profile';
-import { index as repositoriesIndex } from '@/routes/repositories';
-import roles from '@/routes/roles';
-import { edit as editSecurity } from '@/routes/security';
-import { index as sessions } from '@/routes/sessions';
 import type { NavItem } from '@/types';
 
 const DEFAULT_REPORT_BUG_URL =
@@ -46,88 +34,11 @@ export default function SettingsLayout({
     wide = false,
 }: SettingsLayoutProps) {
     const { t } = useTranslation();
-    const { can } = useCan();
     const { isCurrentUrl } = useCurrentUrl();
     const scrollRegionRef = useScrollRegion<HTMLDivElement>();
     const { instanceSettings } = usePage().props;
 
-    const accountNavItems: NavItem[] = [
-        {
-            title: t('settings.layout.profile'),
-            href: edit(),
-            icon: null,
-        },
-        {
-            title: t('settings.layout.security'),
-            href: editSecurity(),
-            icon: null,
-        },
-        {
-            title: t('settings.layout.sessions'),
-            href: sessions(),
-            icon: null,
-        },
-        {
-            title: t('settings.layout.appearance'),
-            href: editAppearance(),
-            icon: null,
-        },
-    ];
-
-    const instanceNavItems: NavItem[] = can(PermissionEnum.CanManageSettings)
-        ? [
-              {
-                  title: t('settings.layout.general'),
-                  href: editInstance(),
-                  icon: null,
-              },
-              {
-                  title: t('settings.layout.localization'),
-                  href: editLocalization(),
-                  icon: null,
-              },
-              {
-                  title: t('settings.layout.authSecurity'),
-                  href: editInstanceSecurity(),
-                  icon: null,
-              },
-          ]
-        : [];
-
-    // The brain's own settings (#252): what it reads from, and the keys agents use.
-    const brainNavItems: NavItem[] = [
-        {
-            title: t('settings.layout.repositories'),
-            href: repositoriesIndex(),
-            icon: null,
-        },
-        {
-            title: t('settings.layout.apiKeys'),
-            href: apiKeysIndex(),
-            icon: null,
-        },
-    ];
-
-    const accessNavItems: NavItem[] = [
-        ...(can(PermissionEnum.CanShowRoles)
-            ? [
-                  {
-                      title: t('settings.layout.roles'),
-                      href: roles.index.url(),
-                      icon: null,
-                  },
-              ]
-            : []),
-        ...(can(PermissionEnum.CanShowPermissions)
-            ? [
-                  {
-                      title: t('settings.layout.permissions'),
-                      href: permissions.index.url(),
-                      icon: null,
-                  },
-              ]
-            : []),
-    ];
+    const settingsNavGroups = useSettingsNavGroups();
 
     const reportBugUrl =
         instanceSettings?.reportBugUrl?.trim() || DEFAULT_REPORT_BUG_URL;
@@ -172,29 +83,9 @@ export default function SettingsLayout({
                         className="flex flex-col gap-2"
                         aria-label={t('settings.layout.navAria')}
                     >
-                        {renderNavGroup(
-                            t('settings.layout.sectionAccount'),
-                            accountNavItems,
+                        {settingsNavGroups.map((group) =>
+                            renderNavGroup(group.label, group.items),
                         )}
-
-                        {instanceNavItems.length > 0
-                            ? renderNavGroup(
-                                  t('settings.layout.sectionInstance'),
-                                  instanceNavItems,
-                              )
-                            : null}
-
-                        {renderNavGroup(
-                            t('settings.layout.sectionBrain'),
-                            brainNavItems,
-                        )}
-
-                        {accessNavItems.length > 0
-                            ? renderNavGroup(
-                                  t('settings.layout.sectionAccess'),
-                                  accessNavItems,
-                              )
-                            : null}
 
                         <SidebarGroup className="p-0">
                             <SidebarMenu>

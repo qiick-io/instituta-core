@@ -6,15 +6,25 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Data\GlobalSearchResultData;
+use App\Enums\CompanyKindEnum;
+use App\Models\Company;
 use App\Models\Item;
+use App\Models\Role;
 use App\Models\User;
+use App\Models\UserGroup;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Database\Eloquent\Model;
 
 /**
- * Command palette server search: brain item titles inside the session perimeter only.
+ * Command palette server search (#130, #430; app-ui optional pattern `command-palette`,
+ * provider contract). Every group goes through the same access rules as its index page, so the
+ * palette never reveals a record the user could not open: brain items inside the session
+ * perimeter, the clients of the organisation the user owns (as Clients lists them), users, the
+ * groups of the current team (`UserGroup::visibleTo()`) and roles behind their policies'
+ * `viewAny`. Each group selects display columns only: never a body, section text, token or hash.
  *
- * Never returns bodies or section text. Empty when there is no perimeter.
+ * Within a group a name that starts with the query comes first, then one with a word that starts
+ * with it, then any other match (relevance()), as the palette ranks.
  */
 final class GlobalSearchService
 {
@@ -23,24 +33,23 @@ final class GlobalSearchService
 
     public function __construct(
         private readonly SessionPerimeterService $sessionPerimeters = new SessionPerimeterService,
+        private readonly BrainClientsService $clients = new BrainClientsService,
     ) {}
 
     /**
-     * @return array<string, list<GlobalSearchResultData>>
+     * @return array<string, list<GlobalSearchResultData>> Group type (`items`, `users`, …) => results; empty groups left out
      */
     public function search(User $user, string $query, ?PerimeterData $perimeter): array
     {
-        if ($perimeter === null) {
-            return [];
-        }
-
         // ponytail: `%` / `_` in the query act as LIKE wildcards (SQLite has no default escape).
+        // They only widen the match inside what the user may see.
         $pattern = '%'.$query.'%';
         $groups = [
-            'items' => $this->items($perimeter, $pattern),
-            'users' => $user->can('viewAny', User::class)
-                ? $this->users($user, $pattern)
-                : [],
+            'items' => $perimeter !== null ? $this->items($perimeter, $query, $pattern) : [],
+            'clients' => $this->clientCompanies($user, $query, $pattern),
+            'users' => $user->can('viewAny', User::class) ? $this->users($query, $pattern) : [],
+            'groups' => $user->can('viewAny', UserGroup::class) ? $this->userGroups($user, $query, $pattern) : [],
+            'roles' => $user->can('viewAny', Role::class) ? $this->roles($query, $pattern) : [],
         ];
 
         return array_filter($groups, static fn (array $results): bool => $results !== []);
@@ -65,20 +74,17 @@ final class GlobalSearchService
     /**
      * @return list<GlobalSearchResultData>
      */
-    private function items(PerimeterData $perimeter, string $pattern): array
+    private function items(PerimeterData $perimeter, string $search, string $pattern): array
     {
-        $likeOperator = $this->caseInsensitiveLikeOperator();
-
-        return array_values(Item::query()
+        return array_values($this->relevance(Item::query(), $search, 'title')
             ->withinPerimeter($perimeter)
-            ->where(function (Builder $query) use ($pattern, $likeOperator): void {
-                $query->where('title', $likeOperator, $pattern)
-                    ->orWhere('stable_key', $likeOperator, $pattern)
-                    ->orWhere('path', $likeOperator, $pattern);
-            })
+            ->where(static fn (Builder $query) => $query
+                ->whereLike('title', $pattern)
+                ->orWhereLike('stable_key', $pattern)
+                ->orWhereLike('path', $pattern))
             ->orderBy('title')
             ->limit(self::LIMIT_PER_GROUP)
-            ->get(['id', 'title', 'area', 'stable_key'])
+            ->get(['id', 'title', 'area'])
             ->map(static fn (Item $item): GlobalSearchResultData => new GlobalSearchResultData(
                 id: 'item:'.$item->id,
                 label: $item->title,
@@ -89,38 +95,123 @@ final class GlobalSearchService
     }
 
     /**
+     * Client companies of the organisation the user owns, as Clients lists them; none otherwise.
+     *
      * @return list<GlobalSearchResultData>
      */
-    private function users(User $actor, string $pattern): array
+    private function clientCompanies(User $user, string $search, string $pattern): array
     {
-        $likeOperator = $this->caseInsensitiveLikeOperator();
+        $organisationId = $this->clients->ownerOrganisationIdFor($user);
 
-        return array_values(User::query()
-            // Only the members of the actor's organisation, as Users lists them (#434).
-            ->visibleTo($actor)
-            ->where('is_active', true)
-            ->where(function (Builder $query) use ($pattern, $likeOperator): void {
-                $query->where('first_name', $likeOperator, $pattern)
-                    ->orWhere('last_name', $likeOperator, $pattern)
-                    ->orWhere('email', $likeOperator, $pattern);
-            })
-            ->orderBy('first_name')
+        if ($organisationId === null) {
+            return [];
+        }
+
+        return array_values($this->relevance(Company::query(), $search, 'name')
+            ->where('organisation_id', $organisationId)
+            ->where('kind', CompanyKindEnum::Client->value)
+            ->where(static fn (Builder $query) => $query
+                ->whereLike('name', $pattern)
+                ->orWhereLike('slug', $pattern))
+            ->orderBy('name')
             ->limit(self::LIMIT_PER_GROUP)
-            ->get(['id', 'first_name', 'last_name', 'email'])
-            ->map(static fn (User $foundUser): GlobalSearchResultData => new GlobalSearchResultData(
-                id: 'user:'.$foundUser->id,
-                label: $foundUser->name,
-                description: $foundUser->email,
-                url: route('users.index', absolute: false),
+            ->get(['id', 'name', 'slug'])
+            ->map(static fn (Company $company): GlobalSearchResultData => new GlobalSearchResultData(
+                id: 'client:'.$company->id,
+                label: $company->name,
+                description: $company->slug,
+                url: route('clients.index', ['edit' => $company->id], false),
             ))
             ->all());
     }
 
     /**
-     * PostgreSQL `LIKE` is case-sensitive; SQLite/MySQL treat ASCII case-insensitively.
+     * @return list<GlobalSearchResultData>
      */
-    private function caseInsensitiveLikeOperator(): string
+    private function users(string $search, string $pattern): array
     {
-        return DB::connection()->getDriverName() === 'pgsql' ? 'ilike' : 'like';
+        return array_values($this->relevance(User::query(), $search, 'first_name', 'last_name', 'email')
+            ->where('is_active', true)
+            ->where(static fn (Builder $query) => $query
+                ->whereLike('first_name', $pattern)
+                ->orWhereLike('last_name', $pattern)
+                ->orWhereLike('email', $pattern))
+            ->orderBy('first_name')
+            ->orderBy('last_name')
+            ->limit(self::LIMIT_PER_GROUP)
+            ->get(['id', 'public_id', 'first_name', 'last_name', 'email'])
+            ->map(static fn (User $foundUser): GlobalSearchResultData => new GlobalSearchResultData(
+                id: 'user:'.$foundUser->public_id,
+                label: $foundUser->name,
+                description: $foundUser->email,
+                url: route('users.index', ['search' => $foundUser->email, 'edit' => $foundUser->public_id], false),
+            ))
+            ->all());
+    }
+
+    /**
+     * @return list<GlobalSearchResultData>
+     */
+    private function userGroups(User $user, string $search, string $pattern): array
+    {
+        return array_values($this->relevance(UserGroup::query(), $search, 'name')
+            ->visibleTo($user)
+            ->whereLike('name', $pattern)
+            ->orderBy('name')
+            ->limit(self::LIMIT_PER_GROUP)
+            ->get(['id', 'name', 'description'])
+            ->map(static fn (UserGroup $userGroup): GlobalSearchResultData => new GlobalSearchResultData(
+                id: 'group:'.$userGroup->id,
+                label: $userGroup->name,
+                description: $userGroup->description,
+                url: route('groups.index', ['search' => $userGroup->name, 'edit' => $userGroup->id], false),
+            ))
+            ->all());
+    }
+
+    /**
+     * Roles, for who may list them (Settings → Roles lists every role).
+     *
+     * @return list<GlobalSearchResultData>
+     */
+    private function roles(string $search, string $pattern): array
+    {
+        return array_values($this->relevance(Role::query(), $search, 'name')
+            ->whereLike('name', $pattern)
+            ->orderBy('name')
+            ->limit(self::LIMIT_PER_GROUP)
+            ->get(['id', 'name'])
+            ->map(static fn (Role $role): GlobalSearchResultData => new GlobalSearchResultData(
+                id: 'role:'.$role->id,
+                label: $role->name,
+                description: null,
+                url: route('roles.edit', $role->id, false),
+            ))
+            ->all());
+    }
+
+    /**
+     * Orders a group by how well the query matches, before its own order: a column that starts
+     * with the query, then a word in a column that starts with it, then the rest.
+     *
+     * @template TModel of Model
+     *
+     * @param  Builder<TModel>  $query
+     * @param  literal-string  ...$columns  plain column names of the model's table
+     * @return Builder<TModel>
+     */
+    private function relevance(Builder $query, string $search, string ...$columns): Builder
+    {
+        $lowerSearch = mb_strtolower($search);
+        $anyColumnIsLike = '';
+
+        foreach ($columns as $column) {
+            $anyColumnIsLike .= ($anyColumnIsLike === '' ? '' : ' OR ')."LOWER({$column}) LIKE ?";
+        }
+
+        return $query->orderByRaw(
+            "CASE WHEN {$anyColumnIsLike} THEN 0 WHEN {$anyColumnIsLike} THEN 1 ELSE 2 END",
+            [...array_fill(0, count($columns), "{$lowerSearch}%"), ...array_fill(0, count($columns), "% {$lowerSearch}%")],
+        );
     }
 }

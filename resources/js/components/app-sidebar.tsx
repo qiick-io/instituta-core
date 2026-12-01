@@ -1,18 +1,5 @@
 import { Link, usePage } from '@inertiajs/react';
-import {
-    Building2,
-    FolderGit2,
-    FolderTree,
-    GitFork,
-    Inbox,
-    LayoutGrid,
-    PanelRight,
-    ScrollText,
-    Settings,
-    Sparkles,
-    Users,
-    UsersRound,
-} from 'lucide-react';
+import { FolderGit2, PanelRight, Sparkles } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { index as assistantIndex } from '@/routes/ai';
 import { toggleAssistantPanel } from '@/components/ai/assistant-panel';
@@ -42,16 +29,9 @@ import {
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useCan } from '@/hooks/use-can';
+import { useMainNavItems } from '@/hooks/use-main-nav-items';
 import { notificationsSource } from '@/lib/notifications';
 import { dashboard } from '@/routes';
-import { index as activityIndex } from '@/routes/activity';
-import { graph } from '@/routes';
-import { index as explorerIndex } from '@/routes/explorer';
-import { index as clientsIndex } from '@/routes/clients';
-import { edit as editProfile } from '@/routes/profile';
-import { index as reviewIndex } from '@/routes/review';
-import groups from '@/routes/groups';
-import users from '@/routes/users';
 import type { NavItem } from '@/types';
 
 /**
@@ -61,68 +41,11 @@ import type { NavItem } from '@/types';
 export function AppSidebar() {
     const { t } = useTranslation();
     const { can } = useCan();
-    const { auth, appVersion, notifications, review } = usePage().props;
+    const { auth, appVersion, notifications } = usePage().props;
     const unreadCount = notifications?.unread_count ?? 0;
     const isSoundEnabled = notifications?.sound_enabled ?? false;
 
-    const mainNavItems: NavItem[] = [
-        {
-            title: t('brain.nav.dashboard'),
-            href: dashboard(),
-            icon: LayoutGrid,
-        },
-        {
-            title: t('brain.nav.explorer'),
-            href: explorerIndex.url(),
-            icon: FolderTree,
-        },
-        {
-            title: t('brain.nav.graph'),
-            href: graph.url(),
-            icon: GitFork,
-        },
-        {
-            title: t('review.title'),
-            href: reviewIndex.url(),
-            icon: Inbox,
-            badgeCount: review.open_proposals + review.open_gaps,
-        },
-        {
-            title: t('brain.nav.clients'),
-            href: clientsIndex.url(),
-            icon: Building2,
-        },
-        {
-            title: t('brain.nav.activity'),
-            href: activityIndex.url(),
-            icon: ScrollText,
-        },
-        ...(can(PermissionEnum.CanShowUsers)
-            ? [
-                  {
-                      title: t('nav.users'),
-                      href: users.index.url(),
-                      icon: Users,
-                  },
-              ]
-            : []),
-        ...(can(PermissionEnum.CanShowGroups)
-            ? [
-                  {
-                      title: t('nav.groups'),
-                      href: groups.index.url(),
-                      icon: UsersRound,
-                  },
-              ]
-            : []),
-        // Last of the Platform group, as in the app-ui shell (#319); every settings page keeps it active.
-        {
-            title: t('nav.settings'),
-            href: editProfile(),
-            icon: Settings,
-            activePrefix: '/settings',
-        },
-    ];
+    const mainNavItems = useMainNavItems();
 
     // Docs site is not public yet; keep the repository link only.
     const footerNavItems: NavItem[] = [

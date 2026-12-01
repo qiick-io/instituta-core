@@ -1,10 +1,8 @@
-import { Link, usePage } from '@inertiajs/react';
-import { CircleHelp, FilePenLine } from 'lucide-react';
+import { Link } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { index as gapsIndex } from '@/routes/review/gaps';
-import { index as proposalsIndex } from '@/routes/review/proposals';
+import { useReviewViews } from '@/hooks/use-review-views';
 
 /**
  * The views of Review (#255) as line tabs under the header (app-ui `docs/page.md`, "Views: tabs
@@ -13,24 +11,7 @@ import { index as proposalsIndex } from '@/routes/review/proposals';
  */
 export function ReviewTabs({ view }: { view: 'proposals' | 'gaps' }) {
     const { t } = useTranslation();
-    const { review } = usePage().props;
-
-    const views = [
-        {
-            value: 'proposals',
-            href: proposalsIndex.url(),
-            icon: FilePenLine,
-            label: t('review.tabs.proposals'),
-            count: review.open_proposals,
-        },
-        {
-            value: 'gaps',
-            href: gapsIndex.url(),
-            icon: CircleHelp,
-            label: t('review.tabs.gaps'),
-            count: review.open_gaps,
-        },
-    ] as const;
+    const views = useReviewViews();
 
     return (
         <Tabs
