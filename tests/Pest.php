@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Enums\RoleEnum;
@@ -68,12 +70,12 @@ expect()->extend('toBeOne', function () {
 */
 
 /**
- * Keyword / FTS search is SQLite + PostgreSQL only; MySQL and MariaDB answer 501 (#313).
+ * Check whether this database connection has a keyword search driver.
  */
 function skipUnlessKeywordSearchSupported(): void
 {
-    if (! in_array(DB::connection()->getDriverName(), ['sqlite', 'pgsql'], true)) {
-        test()->markTestSkipped('Keyword search runs on SQLite and PostgreSQL only (#313).');
+    if (! in_array(DB::connection()->getDriverName(), ['sqlite', 'pgsql', 'mysql'], true)) {
+        test()->markTestSkipped('Keyword search runs on SQLite, PostgreSQL and MySQL.');
     }
 }
 

@@ -153,13 +153,15 @@ The first call for a task (#224): the context to work from, in one call instead 
 - `omitted`: what did not fit (`kind` `section` with `item` and `anchor`, or `resolved_entry` with its key and path, each with its `token_estimate`), to fetch with `get_sections` when needed;
 - `token_estimate` (what the pack holds), `budget` and `mode`.
 
+With `product_id`, section search uses the product and its inherited layers inside the caller's perimeter. Resolved entries follow §3.8. An unknown product or a product outside the perimeter yields an empty pack.
+
 Perimeter, freeze and audit rules as for every read (one audit row with the items included and the tokens returned). HTTP MCP, REST and the assistant (its first tool); not on the local stdio server, which has no hybrid search.
 
 ### 3.3 `instituta_search` / `GET /search`
 
-**Query:** `scope` (required), `q` (required), `area`, `limit` (default 20, max 50), `mode` (`hybrid` default, `keyword`, `semantic`).
+**Query:** `scope` (required), `q` (required), `product_id`, `area`, `limit` (default 20, max 50), `mode` (`hybrid` default, `keyword`, `semantic`).
 
-**Behaviour:** apply perimeter first, then rank. Keyword matching takes **any** term of the query, as a prefix, and ranks sections that match more terms higher (language-neutral: Postgres uses the `simple` configuration). With embeddings on, `hybrid` merges keyword and semantic hits by reciprocal rank fusion and `semantic` uses meaning alone; with embeddings off every mode runs as `keyword`. The answer's `mode` says what ran, and each hit's `match` (`keyword`, `semantic`, `both`) why it was found. Active entries are listed before draft, deprecated and superseded ones (relevance order within each group); every hit carries `status` and `superseded_by`. Drivers: `pgsql` (reference), `sqlite` (FTS5). MySQL: not supported in v0.1.0 → clear error (`501` on REST, tool error on MCP).
+**Behaviour:** apply the perimeter and optional product scope before ranking. An unknown product or a product outside the perimeter yields no results. Keyword matching takes **any** term of the query, as a prefix, and ranks sections that match more terms higher (language-neutral: Postgres uses the `simple` configuration). With embeddings on, `hybrid` merges keyword and semantic hits by reciprocal rank fusion and `semantic` uses meaning alone; with embeddings off every mode runs as `keyword`. The answer's `mode` says what ran, and each hit's `match` (`keyword`, `semantic`, `both`) why it was found. Active entries are listed before draft, deprecated and superseded ones (relevance order within each group); every hit carries `status` and `superseded_by`. Drivers include `pgsql` (reference), `sqlite` (FTS5) and `mysql` (word-prefix scan). The product selector applies to indexed search through HTTP MCP, REST and the assistant.
 
 **Returns:** one hit per matching **section** (at most two per item, best first): item id, title, summary, the section's `anchor` and `heading`, a short snippet from that section, score, and a citation whose `section` is the anchor, so the caller opens it with `get_section` directly. **No full bodies.**
 

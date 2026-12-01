@@ -89,14 +89,16 @@ final class BrainEmbeddingService
     /**
      * Cosine-ranked sections inside the perimeter (embedded rows only).
      *
+     * @param  list<string>|null  $allowedItemIds  Extra item restrictions from the search query.
      * @return list<array{section_id: string, item_id: string, anchor: string, heading: string, score: float}>
      */
     public function similar(
         PerimeterData $perimeter,
         string $query,
         int $limit = 10,
+        ?array $allowedItemIds = null,
     ): array {
-        if (! config('ai.embeddings.enabled')) {
+        if ($allowedItemIds === [] || ! config('ai.embeddings.enabled')) {
             return [];
         }
 
@@ -123,19 +125,20 @@ final class BrainEmbeddingService
             $queryVector,
         );
 
-        /** @var Collection<int, ItemSection> $sections */
-        $sections = ItemSection::query()
+        $candidates = ItemSection::query()
             ->whereNotNull('embedding_vector')
             ->where('embedding_model_id', $model->id)
             ->whereHas('item', static function ($builder) use ($perimeter): void {
                 $builder->withinPerimeter($perimeter);
-            })
-            ->with('item:id,stable_key,path,title')
-            ->get();
+            });
+
+        if ($allowedItemIds !== null) {
+            $candidates->whereIn('item_id', $allowedItemIds);
+        }
 
         $ranked = [];
 
-        foreach ($sections as $section) {
+        foreach ($candidates->get() as $section) {
             $vector = $section->embedding_vector;
 
             if (! is_array($vector) || $vector === []) {

@@ -23,6 +23,7 @@ final class SearchBrainTool implements Tool
     public function handle(Request $request): string
     {
         $area = $request['area'] ?? null;
+        $productId = $request['product_id'] ?? null;
 
         return $this->json($this->contract->search(
             $this->perimeter,
@@ -30,6 +31,7 @@ final class SearchBrainTool implements Tool
             (string) ($request['q'] ?? ''),
             is_string($area) && $area !== '' ? $area : null,
             10,
+            productId: $productId === null || is_string($productId) ? $productId : '',
         ));
     }
 
@@ -37,6 +39,7 @@ final class SearchBrainTool implements Tool
     {
         return [
             'q' => $schema->string()->description('Words to search for')->required(),
+            'product_id' => $schema->string()->description('Optional product UUID to narrow the search'),
             'area' => $schema->string()->description('Optional area: rules, decisions, style, glossary, design-system, plans, connected-systems, notes'),
         ];
     }

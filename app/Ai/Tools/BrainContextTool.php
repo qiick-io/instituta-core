@@ -17,7 +17,7 @@ final class BrainContextTool implements Tool
 
     public function description(): string
     {
-        return 'Call this first for every question: it returns the most relevant brain sections already read (markdown, status, citation) within a token budget, and with product_id the product\'s resolved rules first. omitted lists what did not fit; read those with ReadBrainSectionTool only if you need them.';
+        return 'Call this first for every question. It returns relevant brain sections with markdown, status and citation within a token budget. product_id narrows the search and puts the product\'s resolved rules first. omitted lists what did not fit; read those with ReadBrainSectionTool if you need them.';
     }
 
     public function handle(Request $request): string
@@ -29,7 +29,7 @@ final class BrainContextTool implements Tool
             $this->perimeter,
             null,
             (string) ($request['q'] ?? ''),
-            is_string($productId) && $productId !== '' ? $productId : null,
+            $productId === null || is_string($productId) ? $productId : '',
             is_string($area) && $area !== '' ? $area : null,
             3000,
         ));
@@ -39,7 +39,7 @@ final class BrainContextTool implements Tool
     {
         return [
             'q' => $schema->string()->description('The question or task, in words')->required(),
-            'product_id' => $schema->string()->description('Optional product id, to put its resolved rules first'),
+            'product_id' => $schema->string()->description('Optional product UUID to narrow the search and include resolved rules'),
             'area' => $schema->string()->description('Optional area: rules, decisions, style, glossary, design-system, plans, connected-systems, notes'),
         ];
     }
