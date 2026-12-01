@@ -80,7 +80,8 @@ final class UserGroupPolicy
             return false;
         }
 
-        return $this->roleGrants->canGrantRoles($user, array_values($group->roles()->pluck('name')->all()));
+        // Judged per role definition, not per name (#434).
+        return $this->roleGrants->canGrantGroups($user, [$group->id]);
     }
 
     /**

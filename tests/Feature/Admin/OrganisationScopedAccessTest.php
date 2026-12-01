@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
+use App\Models\Activity;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Role;
@@ -244,4 +245,75 @@ it('answers a malformed member id with a validation error', function (): void {
 
     $this->actingAs($setup['adminA'])->post(route('groups.store'), ['name' => 'Odd', 'user_ids' => ['not-a-uuid', 42]])
         ->assertSessionHasErrors(['user_ids.0', 'user_ids.1']);
+});
+
+it('keeps a shared account active when the update leaves the active state out', function (): void {
+    $setup = twoOrganisations();
+    $shared = sharedAccount($setup);
+    $payload = unchangedAccountPayload($shared, ['roles' => [RoleEnum::Admin->value]]);
+    unset($payload['is_active']);
+
+    $this->actingAs($setup['adminA'])->put(route('users.update', $shared), $payload)->assertSessionHasNoErrors();
+
+    expect($shared->fresh()->is_active)->toBeTrue();
+
+    // Saying so explicitly is still an account change, left to the instance super-admin.
+    $this->actingAs($setup['adminA'])->put(route('users.update', $shared), unchangedAccountPayload($shared, ['is_active' => false]))
+        ->assertSessionHasErrors('email');
+    expect($shared->fresh()->is_active)->toBeTrue();
+});
+
+it('keeps a shared user\'s seat in another organisation\'s trashed group, and logs only the admin\'s seats', function (): void {
+    $setup = twoOrganisations();
+    $shared = sharedAccount($setup);
+    $setup['groupB']->delete();
+
+    $this->actingAs($setup['adminA'])->put(route('users.update', $shared), unchangedAccountPayload($shared, ['group_ids' => [$setup['groupA']->id]]))
+        ->assertSessionHasNoErrors();
+
+    $setup['groupB']->restore();
+    expect($shared->groups()->pluck('user_groups.id')->sort()->values()->all())
+        ->toBe(collect([$setup['groupA']->id, $setup['groupB']->id])->sort()->values()->all());
+
+    $logged = Activity::query()->where('event', 'groups_synced')->where('subject_id', $shared->id)->latest('id')->value('properties');
+    expect(collect($logged)->get('group_ids'))->toBe([$setup['groupA']->id]);
+});
+
+it('keeps one role definition per name wherever roles are assigned by name', function (): void {
+    $setup = twoOrganisations();
+    $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
+
+    // A global role may not take a name an organisation already uses, nor the reverse.
+    $this->actingAs($superAdmin)->post(route('roles.store'), ['name' => 'a-auditors', 'permissions' => []])->assertSessionHasErrors('name');
+    Role::query()->create(['name' => 'shared-auditors', 'guard_name' => 'web', 'organisation_id' => null]);
+    $this->actingAs($setup['adminA'])->post(route('roles.store'), ['name' => 'shared-auditors', 'permissions' => []])->assertSessionHasErrors('name');
+
+    // The super-admin renaming A's role is checked against A's names, not only the global ones.
+    $this->actingAs($superAdmin)->put(route('roles.update', $setup['roleA']), ['name' => 'b-auditors', 'permissions' => []])->assertSessionHasNoErrors();
+    expect($setup['roleA']->fresh()->name)->toBe('b-auditors');
+});
+
+it('judges a group\'s roles by definition, not by a shared name', function (): void {
+    $setup = twoOrganisations();
+    // Legacy data: a global and an A role with the same name, only the A one grantable.
+    $global = Role::query()->create(['name' => 'auditors', 'guard_name' => 'web', 'organisation_id' => null]);
+    $global->givePermissionTo(PermissionEnum::CanDeleteUsers->value);
+    $local = Role::query()->create(['name' => 'auditors', 'guard_name' => 'web', 'organisation_id' => $setup['organisationA']]);
+    $manager = Role::query()->create(['name' => 'group-manager', 'guard_name' => 'web', 'organisation_id' => null]);
+    $manager->givePermissionTo([PermissionEnum::CanShowGroups->value, PermissionEnum::CanCreateGroups->value]);
+    $groupManager = assignOrganisationRole(User::factory()->create(), $manager, $setup['organisationA']);
+
+    $this->actingAs($groupManager)->post(route('groups.store'), ['name' => 'With global', 'role_ids' => [$global->id]])
+        ->assertSessionHasErrors('role_ids.0');
+    $this->actingAs($groupManager)->post(route('groups.store'), ['name' => 'With local', 'role_ids' => [$local->id]])
+        ->assertSessionHasNoErrors();
+});
+
+it('leaves the permissions sync to the instance super-admin', function (): void {
+    $setup = twoOrganisations();
+
+    $this->actingAs($setup['adminA'])->post(route('permissions.sync'))->assertForbidden();
+
+    $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
+    $this->actingAs($superAdmin)->post(route('permissions.sync'))->assertRedirect();
 });

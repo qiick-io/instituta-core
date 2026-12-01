@@ -7,6 +7,7 @@ namespace App\Http\Requests\Admin;
 use App\Models\User;
 use App\Models\UserGroup;
 use App\Services\Authorization\EffectivePermissionResolverService;
+use App\Services\Authorization\PermissionsTeamContextService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
@@ -78,26 +79,30 @@ class UpdateUserRequest extends StoreUserRequest
     }
 
     /**
-     * The requested groups plus the target's seats the actor cannot see (#434): an organisation
-     * admin replaces only the seats in their organisation, never a shared user's other ones.
+     * The active state the update writes: the payload's, or the user's current one when the
+     * payload leaves it out. Authorization and persistence both read this one answer (#434).
+     */
+    public function isActive(): bool
+    {
+        return $this->has('is_active') ? $this->boolean('is_active') : $this->target()->is_active;
+    }
+
+    /**
+     * The groups whose seats this update may add or remove (#434): null (all) for the instance
+     * super-admin, otherwise the actor's organisation's live groups. Seats in any other group,
+     * and in trashed groups (restoring one brings its members back), are left untouched.
      *
      * @return list<int>|null
      */
-    public function groupIds(): ?array
+    public function managedGroupIds(): ?array
     {
-        $requested = parent::groupIds();
         $actor = $this->user();
 
-        if ($requested === null || ! $actor instanceof User) {
-            return $requested;
+        if (! $actor instanceof User || app(PermissionsTeamContextService::class)->listedOrganisationIdFor($actor) === null) {
+            return null;
         }
 
-        $visibleGroupIds = UserGroup::query()->visibleTo($actor)->pluck('id')->map(intval(...))->all();
-        $otherSeats = $this->target()->groups()->pluck('user_groups.id')->map(intval(...))
-            ->reject(fn (int $groupId): bool => in_array($groupId, $visibleGroupIds, true))
-            ->all();
-
-        return array_values(array_unique([...$requested, ...$otherSeats]));
+        return array_values(UserGroup::query()->visibleTo($actor)->pluck('id')->map(intval(...))->all());
     }
 
     /** Whether the payload changes the account itself rather than its roles or groups. */
@@ -108,7 +113,7 @@ class UpdateUserRequest extends StoreUserRequest
             || ($this->filled('username') ? mb_strtolower(trim($this->string('username')->toString())) : null) !== $target->username
             || $this->string('email')->toString() !== $target->email
             || $this->filled('password')
-            || $this->boolean('is_active', $target->is_active) !== $target->is_active;
+            || $this->isActive() !== $target->is_active;
     }
 
     /**
@@ -122,7 +127,10 @@ class UpdateUserRequest extends StoreUserRequest
             return false;
         }
 
-        $current = $target->groups()->pluck('user_groups.id')->map(intval(...))->sort()->values()->all();
+        $managed = $this->managedGroupIds();
+        $current = $target->groups()->pluck('user_groups.id')->map(intval(...))
+            ->filter(fn (int $groupId): bool => $managed === null || in_array($groupId, $managed, true))
+            ->sort()->values()->all();
 
         return $current !== collect($requested)->unique()->sort()->values()->all();
     }

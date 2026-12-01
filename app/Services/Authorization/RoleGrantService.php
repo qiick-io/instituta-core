@@ -7,6 +7,7 @@ namespace App\Services\Authorization;
 use App\Enums\RoleEnum;
 use App\Models\Role;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Collection;
 use Spatie\Permission\Models\Permission;
 
 /**
@@ -31,23 +32,33 @@ class RoleGrantService
      */
     public function grantableRoleNames(User $actor): array
     {
+        return array_values($this->grantableRoles($actor)->pluck('name')->all());
+    }
+
+    /**
+     * The role definitions the actor may grant, in name order: each judged on its own
+     * permissions, so a grant is checked on the same definition that is assigned (#434).
+     *
+     * @return Collection<int, Role>
+     */
+    public function grantableRoles(User $actor): Collection
+    {
         $roles = Role::query()->visibleTo($actor)->with('permissions:id,name')->orderBy('name')->get();
 
         if ($this->permissionResolver->isSuperAdmin($actor)) {
-            return array_values($roles->pluck('name')->all());
+            return $roles->values();
         }
 
         $heldRoles = $this->permissionResolver->roleNamesFor($actor);
         $heldPermissions = $this->permissionResolver->permissionsFor($actor);
 
-        return array_values($roles
+        return $roles
             ->filter(fn (Role $role): bool => match ($role->name) {
                 RoleEnum::SuperAdmin->value => false,
                 RoleEnum::Admin->value => in_array(RoleEnum::Admin->value, $heldRoles, true),
                 default => $role->permissions->every(fn (Permission $permission): bool => in_array($permission->name, $heldPermissions, true)),
             })
-            ->pluck('name')
-            ->all());
+            ->values();
     }
 
     /**
@@ -68,14 +79,16 @@ class RoleGrantService
      */
     public function canGrantGroups(User $actor, array $groupIds): bool
     {
-        $groupRoleNames = Role::query()
+        $groupRoleIds = Role::query()
             ->whereIn('id', fn ($query) => $query->select('role_id')
                 ->from('user_group_role')
                 ->whereIn('user_group_id', array_map(intval(...), array_filter($groupIds, is_numeric(...)))))
-            ->pluck('name')
+            ->pluck('id')
+            ->map(intval(...))
             ->all();
 
-        return $this->canGrantRoles($actor, array_values($groupRoleNames));
+        // By definition, not by name: a role sharing a grantable role's name is not grantable (#434).
+        return array_diff($groupRoleIds, $this->grantableRoles($actor)->pluck('id')->map(intval(...))->all()) === [];
     }
 
     /**

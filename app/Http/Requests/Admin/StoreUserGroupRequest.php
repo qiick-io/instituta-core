@@ -210,12 +210,10 @@ class StoreUserGroupRequest extends FormRequest
             return [];
         }
 
-        return array_values(Role::query()
-            ->visibleTo($actor)
-            ->where('is_assignable', true)
-            ->whereIn('name', app(RoleGrantService::class)->grantableRoleNames($actor))
-            ->pluck('id')
-            ->map(intval(...))
+        // The grantable definitions themselves, never every role that shares a grantable name (#434).
+        return array_values(app(RoleGrantService::class)->grantableRoles($actor)
+            ->filter(fn (Role $role): bool => $role->is_assignable)
+            ->map(fn (Role $role): int => (int) $role->id)
             ->all());
     }
 }

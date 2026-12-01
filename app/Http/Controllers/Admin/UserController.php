@@ -132,9 +132,10 @@ class UserController extends Controller
             $request->string('email')->toString(),
             $request->filled('password') ? $request->string('password')->toString() : null,
             $request->roles(),
-            $request->boolean('is_active'),
+            $request->isActive(),
             $request->groupIds(),
             $actorPrincipal?->organisation_id,
+            $request->managedGroupIds(),
         );
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('User updated.')]);
