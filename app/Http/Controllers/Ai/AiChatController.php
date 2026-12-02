@@ -9,8 +9,8 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Ai\SendAiChatMessageRequest;
 use App\Models\User;
 use App\Services\Ai\AiActivityLoggerService;
+use App\Services\Ai\AiConversationScopeService;
 use App\Services\Ai\AiConversationService;
-use App\Services\PerimeterScopeColumnsService;
 use App\Services\SessionPerimeterService;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Responses\StreamedAgentResponse;
@@ -32,7 +32,7 @@ final class AiChatController extends Controller
         private readonly SessionPerimeterService $sessions,
         private readonly AiConversationService $conversations,
         private readonly AiActivityLoggerService $activity,
-        private readonly PerimeterScopeColumnsService $scopeColumns,
+        private readonly AiConversationScopeService $conversationScope,
     ) {}
 
     public function __invoke(SendAiChatMessageRequest $request): StreamedResponse
@@ -41,7 +41,8 @@ final class AiChatController extends Controller
         abort_unless($user instanceof User, 401);
 
         $perimeter = $this->sessions->requirePerimeter($request);
-        [$organisationId] = $this->scopeColumns->columnsFor($perimeter);
+        $organisationId = $this->conversationScope->enterFromRequest($request);
+        abort_if($organisationId === null, Response::HTTP_NOT_FOUND);
 
         $validated = $request->validated();
         $conversationId = isset($validated['conversation_id']) && is_string($validated['conversation_id']) ? $validated['conversation_id'] : null;

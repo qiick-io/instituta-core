@@ -12,6 +12,8 @@ use App\Services\Authorization\SuperAdminGuardService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Laravel\Ai\Models\Conversation;
+use Laravel\Ai\Models\ConversationMessage;
 
 /**
  * Erases a dashboard user without destroying the evidence of what they did.
@@ -19,7 +21,7 @@ use Illuminate\Support\Str;
  * The account is soft-deleted and anonymised: email and username become unique
  * placeholders, personal data is cleared, principals are detached/deactivated and
  * anonymised, keys owned by those principals are revoked and renamed, and related
- * sessions, notifications and password-reset tokens are removed. Activity rows keep
+ * sessions, notifications, password-reset tokens and assistant conversations are removed. Activity rows keep
  * their ids but lose identifying payload, including nested attribute changes.
  */
 class DeleteUserAction
@@ -138,6 +140,25 @@ class DeleteUserAction
             ->where('notifiable_type', User::class)
             ->where('notifiable_id', $user->id)
             ->delete();
+        $this->deleteAssistantConversations($user);
+    }
+
+    /**
+     * The assistant history in every organisation: messages, then conversations, whose context
+     * rows go with them through the cascade.
+     */
+    private function deleteAssistantConversations(User $user): void
+    {
+        $conversationIds = Conversation::query()
+            ->where('participant_type', $user->getMorphClass())
+            ->where('participant_id', $user->getKey())
+            ->pluck('id');
+
+        ConversationMessage::query()
+            ->whereIn('conversation_id', $conversationIds)
+            ->orWhere(fn ($builder) => $builder->where('participant_type', $user->getMorphClass())->where('participant_id', $user->getKey()))
+            ->delete();
+        Conversation::query()->whereIn('id', $conversationIds)->delete();
     }
 
     /**

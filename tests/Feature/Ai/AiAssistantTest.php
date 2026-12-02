@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Ai\Agents\AppAssistant;
+use App\Ai\Storage\OrganisationScopedConversationStore;
 use App\Ai\Tools\OutlineBrainItemTool;
 use App\Ai\Tools\SearchBrainTool;
 use App\Brain\Enums\VisibilityEnum;
@@ -16,6 +17,7 @@ use App\Services\SessionPerimeterService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
@@ -124,6 +126,13 @@ it('keeps conversations private to their owner', function (): void {
         'participant_type' => $this->user->getMorphClass(),
         'participant_id' => $this->user->id,
         'title' => 'Brand questions',
+    ]);
+    DB::table(OrganisationScopedConversationStore::CONTEXTS_TABLE)->insert([
+        'public_id' => (string) Str::uuid7(),
+        'conversation_id' => $conversationId,
+        'organisation_id' => $this->organisation->id,
+        'created_at' => now(),
+        'updated_at' => now(),
     ]);
     $other = assignOrganisationRole(
         User::factory()->create(),

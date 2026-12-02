@@ -42,6 +42,19 @@ return new class extends AiMigration
             $table->index(['conversation_id', 'participant_type', 'participant_id', 'updated_at'], 'conversation_index');
             $table->index(['participant_type', 'participant_id', 'agent'], 'participant_index');
         });
+
+        // Instituta's own row per conversation: the organisation it was opened in. The SDK tables
+        // know only the participant; without this row a conversation is never readable (deny by default).
+        Schema::create('agent_conversation_contexts', function (Blueprint $table) use ($conversationsTable) {
+            $table->id();
+            $table->uuid('public_id')->unique();
+            $table->string('conversation_id', 36)->unique();
+            $table->foreign('conversation_id')->references('id')->on($conversationsTable)->cascadeOnDelete();
+            $table->foreignUuid('organisation_id')->index()->constrained('organisations')->cascadeOnDelete();
+            $table->unsignedSmallInteger('schema_version')->default(1);
+            $table->dateTime('created_at');
+            $table->dateTime('updated_at');
+        });
     }
 
     /**
@@ -49,6 +62,7 @@ return new class extends AiMigration
      */
     public function down(): void
     {
+        Schema::dropIfExists('agent_conversation_contexts');
         Schema::dropIfExists(config('ai.conversations.tables.messages', 'agent_conversation_messages'));
         Schema::dropIfExists(config('ai.conversations.tables.conversations', 'agent_conversations'));
     }

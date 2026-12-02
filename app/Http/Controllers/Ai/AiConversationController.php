@@ -6,17 +6,21 @@ namespace App\Http\Controllers\Ai;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Services\Ai\AiConversationScopeService;
 use App\Services\Ai\AiConversationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 /**
  * The signed-in user's assistant conversations (#203): list, open, delete. Only the user's own
- * conversations are ever found.
+ * conversations in the organisation of the session perimeter are ever found (#439).
  */
 final class AiConversationController extends Controller
 {
-    public function __construct(private readonly AiConversationService $conversations) {}
+    public function __construct(
+        private readonly AiConversationService $conversations,
+        private readonly AiConversationScopeService $conversationScope,
+    ) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -49,6 +53,8 @@ final class AiConversationController extends Controller
     {
         $user = $request->user();
         abort_unless($user instanceof User, 401);
+
+        $this->conversationScope->enterFromRequest($request);
 
         return $user;
     }
