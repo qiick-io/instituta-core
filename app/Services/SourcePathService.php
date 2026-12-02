@@ -6,6 +6,7 @@ namespace App\Services;
 
 use DirectoryIterator;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
@@ -15,7 +16,7 @@ use Throwable;
 /**
  * Keeps indexed source reads inside an approved import directory or the source's Git workspace.
  *
- * @phpstan-type SourcePathState array{dev: int, ino: int, mode: int, size: int, mtime: int, ctime: int}
+ * @phpstan-type SourcePathState array{dev: int, ino: int, mode: int, nlink: int, size: int, mtime: int, ctime: int}
  */
 final class SourcePathService
 {
@@ -154,6 +155,13 @@ final class SourcePathService
             throw new InvalidArgumentException('Indexed local sources must contain regular files and directories.');
         }
 
+        // A hard-linked inode can also be named outside the approved import directory.
+        if ($expectedFile['nlink'] > 1) {
+            Log::warning('Skipped a hard-linked file in an indexed local source.');
+
+            return;
+        }
+
         $source = @fopen($origin, 'rb');
         if ($source === false) {
             throw new InvalidArgumentException(self::SOURCE_CHANGED);
@@ -211,6 +219,7 @@ final class SourcePathService
             'dev' => $stat['dev'],
             'ino' => $stat['ino'],
             'mode' => $stat['mode'],
+            'nlink' => $stat['nlink'],
             'size' => $stat['size'],
             'mtime' => $stat['mtime'],
             'ctime' => $stat['ctime'],

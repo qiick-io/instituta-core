@@ -29,6 +29,7 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
@@ -123,6 +124,29 @@ it('refuses a local directory that changes between workspace selection and readi
         ]);
         expect(Item::query()->where('source_id', $source->id)->exists())->toBeFalse();
         expect(File::isDirectory($snapshotParent) ? File::directories($snapshotParent) : [])->toBe($snapshotsBefore);
+    } finally {
+        File::deleteDirectory($workspace);
+    }
+});
+
+it('logs and skips hard-linked files when syncing a local source', function (): void {
+    $workspace = storage_path('framework/testing/local-hard-links-'.uniqid());
+    $sourceDirectory = $workspace.'/brain';
+    File::copyDirectory(base_path('tests/Unit/Brain/Fixtures/native'), $sourceDirectory);
+
+    try {
+        File::copy($sourceDirectory.'/rules/coding.md', $workspace.'/fixture.md');
+        expect(link($workspace.'/fixture.md', $sourceDirectory.'/rules/linked.md'))->toBeTrue();
+        $organisation = Organisation::factory()->create();
+        $source = app(SourceRegistryService::class)->add($organisation, 'Local workspace', SourceProviderEnum::Local, localPath: $sourceDirectory);
+        Log::spy();
+
+        app(SourceSyncService::class)->sync($source);
+
+        expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok)
+            ->and(Item::query()->where('source_id', $source->id)->where('path', 'rules/coding.md')->exists())->toBeTrue()
+            ->and(Item::query()->where('source_id', $source->id)->where('path', 'rules/linked.md')->exists())->toBeFalse();
+        Log::shouldHaveReceived('warning')->with('Skipped a hard-linked file in an indexed local source.')->once();
     } finally {
         File::deleteDirectory($workspace);
     }
