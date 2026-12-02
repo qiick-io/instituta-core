@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use FilesystemIterator;
+use DirectoryIterator;
 use Illuminate\Support\Facades\File;
 use InvalidArgumentException;
 use RecursiveDirectoryIterator;
@@ -117,13 +117,17 @@ final class SourcePathService
     /** @param SourcePathState $expectedDirectory */
     private function copyDirectoryEntries(string $directory, string $destination, array $expectedDirectory, bool $shouldIncludeGit): void
     {
-        $entries = new FilesystemIterator($directory, FilesystemIterator::SKIP_DOTS);
+        $entries = new DirectoryIterator($directory);
 
         if ($this->directoryState($directory) !== $expectedDirectory) {
             throw new InvalidArgumentException(self::SOURCE_CHANGED);
         }
 
         foreach ($entries as $entry) {
+            if ($entry->isDot()) {
+                continue;
+            }
+
             $origin = $entry->getPathname();
             $name = $entry->getFilename();
             $target = $destination.DIRECTORY_SEPARATOR.$name;
