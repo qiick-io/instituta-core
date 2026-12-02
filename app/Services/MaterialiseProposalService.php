@@ -145,7 +145,7 @@ final class MaterialiseProposalService
 
         $paths = app(SourcePathService::class);
         $origin = match ($source->provider) {
-            SourceProviderEnum::Local => $paths->root($source->local_path),
+            SourceProviderEnum::Local => $paths->root($source->local_path, shouldRequireCanonical: true),
             SourceProviderEnum::Git, SourceProviderEnum::Github => storage_path('app/instituta/sources/'.$source->id),
         };
 
@@ -154,14 +154,15 @@ final class MaterialiseProposalService
         }
 
         if ($source->provider === SourceProviderEnum::Local) {
+            $originState = $paths->directoryState($origin);
             $paths->subdirectory($origin, $source->path);
             $this->denylist->assertAllowed($source->name, null, $origin);
+            $paths->copyLocalTree($origin, $repoRoot, $originState);
         } else {
             $paths->assertNetworkRemote($source->remote_url);
+            $paths->assertNoSymlinks($origin);
+            File::copyDirectory($origin, $repoRoot);
         }
-
-        $paths->assertNoSymlinks($origin);
-        File::copyDirectory($origin, $repoRoot);
 
         return [$repoRoot, $paths->subdirectory($repoRoot, $source->path)];
     }
