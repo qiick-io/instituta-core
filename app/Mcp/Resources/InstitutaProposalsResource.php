@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Mcp\Resources;
 
-use App\Enums\ContractErrorCodeEnum;
+use App\Enums\ProposalStatusEnum;
 use App\Mcp\Support\HttpBrainContext;
+use App\Mcp\Support\McpPageUriTemplate;
 use App\Services\BrainWriteGateService;
 use App\Services\ProposalQueryService;
-use Illuminate\Support\Str;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
@@ -30,7 +30,7 @@ class InstitutaProposalsResource extends Resource implements HasUriTemplate
 
     public function uriTemplate(): UriTemplate
     {
-        return new UriTemplate('instituta://proposals/page/{cursor}');
+        return new McpPageUriTemplate('instituta://proposals/page', ['status', 'limit']);
     }
 
     public function handle(Request $request, BrainWriteGateService $writeGate, ProposalQueryService $proposals): Response
@@ -43,12 +43,15 @@ class InstitutaProposalsResource extends Resource implements HasUriTemplate
             return Response::error($refusal->errorCode->mcpText($refusal->getMessage()));
         }
 
-        $cursor = $request->get('cursor');
-
-        if ($cursor !== 'first' && (! is_string($cursor) || ! Str::isUuid($cursor))) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('cursor must be first or a valid UUID.'));
-        }
-
-        return $this->brain->resourceJson($proposals->list($perimeter, $apiKey, null, 'mcp', $cursor === 'first' ? null : $cursor));
+        return $this->brain->readPage($request, [
+            'status' => ['string', 'in:'.implode(',', array_column(ProposalStatusEnum::cases(), 'value'))],
+        ], fn (?string $cursor, int $limit, array $filters): array => $proposals->list(
+            $perimeter,
+            $apiKey,
+            isset($filters['status']) ? ProposalStatusEnum::from($filters['status']) : null,
+            'mcp',
+            $cursor,
+            $limit,
+        ));
     }
 }

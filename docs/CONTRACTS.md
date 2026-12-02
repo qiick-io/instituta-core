@@ -103,7 +103,7 @@ When a scope is frozen, every contract call for that scope answers from the pinn
 | Operation | HTTP MCP | REST | Artisan (`instituta:read`) |
 |---|---|---|---|
 | Who am I / scope | `instituta://me` | `GET /scopes` | — |
-| List | `instituta://items/page/{cursor}` | `GET /items` | `list` |
+| List | `instituta://catalog/page/{cursor}{?area,type,status,limit}` | `GET /items` | `list` |
 | Context pack | `instituta_context` | `GET /context` | — |
 | Search | `instituta_search` | `GET /search` | `search` |
 | Changes since | `instituta_changes` | `GET /changes` | — |
@@ -117,7 +117,7 @@ When a scope is frozen, every contract call for that scope answers from the pinn
 | Similar sections | `instituta_search` with `mode: semantic` | `GET /similar` | — |
 | Validate tree | — | — | `validate` |
 | Propose write | `instituta_propose` | `POST /proposals` | — |
-| List proposals | `instituta://proposals/page/{cursor}` | `GET /proposals` | — |
+| List proposals | `instituta://proposals/page/{cursor}{?status,limit}` | `GET /proposals` | — |
 | Update proposal status | — | `PATCH /proposals/{id}` | — |
 | Report a gap | `instituta_feedback` | `POST /gaps` | — |
 | Brain health (owners) | `instituta://health` | `GET /health/brain` | `validate` (one folder) |
@@ -126,7 +126,7 @@ OpenAPI 3.1 lives at `resources/openapi/instituta-v1.yaml` and is served at `GET
 
 The six HTTP MCP tools advertise JSON output schemas and operation hints. The four read tools are read-only and idempotent. Proposals and feedback create review records, so clients should ask before calling either. Proposal decisions are unavailable over MCP.
 
-Read the discovery map at `instituta://map`. The catalog and proposal page templates take `first` and then the returned `next_cursor`. Encode each item reference or table key as a URI path segment. Resource views use the active freeze when one applies. REST supports additional filters and historical selectors for these views.
+Read the discovery map at `instituta://map`. The catalog and proposal page templates take `first` and then the returned `next_cursor` with the same filters. Both accept a `limit` from 1 to 100 and default to 25. Catalog status values are `active`, `draft`, `deprecated` and `superseded`. Proposal status values are `open`, `accepted` and `rejected`. Encode each item reference or table key as a URI path segment. Resource views use the active freeze when one applies.
 
 Two optional HTTP MCP prompts guide common tasks. `instituta_product_context` takes `product_id` and optional `area`. `instituta_propose_change` takes `item` and optional `goal`, and returns sections with markdown, trust flags and base hashes for human-reviewed proposals.
 

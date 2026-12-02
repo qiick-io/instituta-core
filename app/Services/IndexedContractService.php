@@ -99,6 +99,7 @@ final class IndexedContractService
         ?string $cursor = null,
         int $limit = 25,
         ?VaultVersion $snapshot = null,
+        ?ItemStatusEnum $status = null,
     ): array {
         $limit = max(1, min(100, $limit));
 
@@ -111,6 +112,9 @@ final class IndexedContractService
         }
         if ($type !== null && $type !== '') {
             $query->where('type', $type);
+        }
+        if ($status !== null) {
+            $query->where('status', $status->value);
         }
         if ($cursor !== null && $cursor !== '') {
             $query->where($itemKey, '>', $cursor);

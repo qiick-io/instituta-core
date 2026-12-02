@@ -13,7 +13,6 @@ use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ItemChangeKindEnum;
 use App\Enums\ProposalStatusEnum;
-use App\Mcp\Resources\InstitutaCatalogResource;
 use App\Mcp\Resources\InstitutaItemGraphResource;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaFeedbackTool;
@@ -280,13 +279,13 @@ it('runs indexed listing conformance against the two-organisation agency', funct
         'rest-health' => fn (): array => ['items' => array_column($api('health/brain')['issues'], 'item')],
         'rest-context' => fn (): array => ['items' => array_values(array_unique(array_column($api('context?q=brand')['sections'], 'item')))],
         'rest-resolve' => fn (): array => ['titles' => array_column($api('products/'.$product->id.'/resolved')['entries'], 'title')],
-        'mcp-catalog' => fn (): array => ['items' => array_column($readResource('instituta://items/page/first')['items'], 'id')],
+        'mcp-catalog' => fn (): array => ['items' => array_column($readResource('instituta://catalog/page/first?status=active')['items'], 'id')],
         'mcp-map' => fn (): array => ['count' => array_sum(array_column($readResource('instituta://map')['areas'], 'count'))],
         'mcp-outline' => fn (): array => ['anchors' => array_column($readResource('instituta://items/'.$item->id.'/outline')['sections'], 'anchor')],
         'mcp-table' => fn (): array => ['table_key' => $readResource('instituta://items/'.$item->id.'/tables/'.rawurlencode($table->table_key))['table_key']],
         'mcp-read' => fn (): array => ['titles' => [$mcp('instituta_read', ['id' => $item->stable_key])['item']['title']]],
         'mcp-scopes' => fn (): array => ['scopes' => array_column($readResource('instituta://me')['scopes'], 'scope_id')],
-        'mcp-proposals' => fn (): array => ['proposals' => array_column($readResource('instituta://proposals/page/first')['proposals'], 'id')],
+        'mcp-proposals' => fn (): array => ['proposals' => array_column($readResource('instituta://proposals/page/first?status=open')['proposals'], 'id')],
         'mcp-changes' => fn (): array => ['items' => array_column($mcp('instituta_changes', ['since' => '2026-11-01T00:00:00Z'])['changes'], 'item')],
         'mcp-graph' => fn (): array => ['items' => array_column($readResource('instituta://items/'.$item->id.'/graph/1')['nodes'], 'id')],
         'mcp-search' => fn (): array => ['items' => array_values(array_unique(array_column($mcp('instituta_search', ['q' => 'brand'])['results'], 'id')))],
@@ -446,15 +445,18 @@ it('keeps brain UI lists and reads inside the session perimeter', function (): v
 it('keeps MCP list and get inside the API key perimeter', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = isolationSeed();
+    $seed['keyA']->forceFill(['expires_at' => now()->addDay()])->save();
+
+    $this->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'resources/read', 'params' => ['uri' => 'instituta://catalog/page/first'],
+    ], [
+        'Authorization' => 'Bearer '.$seed['plainA'], 'Accept' => 'application/json, text/event-stream',
+        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
+    ])->assertOk()->assertSee($seed['itemA']->id)->assertDontSee($seed['itemB']->id);
 
     $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['keyA']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['keyA']);
     request()->attributes->set('instituta.perimeter', $perimeter);
-
-    HttpBrainServer::resource(InstitutaCatalogResource::class, ['cursor' => 'first'])
-        ->assertOk()
-        ->assertSee($seed['itemA']->id)
-        ->assertDontSee($seed['itemB']->id);
 
     HttpBrainServer::tool(InstitutaReadTool::class, ['id' => $seed['itemB']->id])
         ->assertOk()

@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace App\Mcp\Resources;
 
-use App\Enums\ContractErrorCodeEnum;
+use App\Brain\Enums\ItemStatusEnum;
 use App\Mcp\Support\HttpBrainContext;
-use Illuminate\Support\Str;
+use App\Mcp\Support\McpPageUriTemplate;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server\Attributes\Description;
@@ -28,21 +28,25 @@ class InstitutaCatalogResource extends Resource implements HasUriTemplate
 
     public function uriTemplate(): UriTemplate
     {
-        return new UriTemplate('instituta://items/page/{cursor}');
+        return new McpPageUriTemplate('instituta://catalog/page', ['area', 'type', 'status', 'limit']);
     }
 
     public function handle(Request $request): Response
     {
-        $cursor = $request->get('cursor');
+        $textFilter = ['string', 'regex:/\A[^\x00]*\z/u'];
 
-        if ($cursor !== 'first' && (! is_string($cursor) || ! Str::isUuid($cursor))) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('cursor must be first or a valid UUID.'));
-        }
-
-        return $this->brain->resourceJson($this->brain->contract()->list(
+        return $this->brain->readPage($request, [
+            'area' => $textFilter,
+            'type' => $textFilter,
+            'status' => ['string', 'in:'.implode(',', array_column(ItemStatusEnum::cases(), 'value'))],
+        ], fn (?string $cursor, int $limit, array $filters): array => $this->brain->contract()->list(
             $this->brain->perimeter(),
             $this->brain->apiKey(),
-            cursor: $cursor === 'first' ? null : $cursor,
+            area: $filters['area'] ?? null,
+            type: $filters['type'] ?? null,
+            cursor: $cursor,
+            limit: $limit,
+            status: isset($filters['status']) ? ItemStatusEnum::from($filters['status']) : null,
         ));
     }
 }
