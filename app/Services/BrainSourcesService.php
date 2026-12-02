@@ -9,6 +9,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Models\Item;
 use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
 
 /**
@@ -30,7 +31,9 @@ final class BrainSourcesService
      */
     public function list(PerimeterData $perimeter): array
     {
-        $directSources = app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)->select('sources.id');
+        $perimeters = app(BrainPerimeterQueryService::class);
+        $canReadReports = $perimeters->allowsLocation($perimeter, BrainResourceRegistryService::READ, null, '', VisibilityEnum::Restricted);
+        $directSources = $perimeters->restrict(Source::query(), $perimeter)->select('sources.id');
         $itemSources = Item::query()->withinPerimeter($perimeter)->select('source_id');
         $query = Source::query()->useWritePdo()->select('sources.*')
             ->selectSub(Source::query()->fromSub($directSources, 'direct_sources')->select('direct_sources.id')
@@ -52,7 +55,7 @@ final class BrainSourcesService
                 'last_synced_commit' => $source->last_synced_commit,
                 'last_synced_at' => $source->last_synced_at?->toIso8601String(),
                 // The report covers the whole source (counts, skipped paths): not for a perimeter limited to some areas (#334).
-                'last_sync_report' => $canReadSource && $perimeter->maxVisibility === VisibilityEnum::Restricted && ! $perimeter->isLimited() ? $source->last_sync_report : null,
+                'last_sync_report' => $canReadSource && $canReadReports ? $source->last_sync_report : null,
                 'scope_type' => $source->scope_type->value,
                 'remote_url' => $canReadSource ? $source->remote_url : null,
                 'local_path' => $canReadSource ? $source->local_path : null,

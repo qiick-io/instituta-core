@@ -130,3 +130,26 @@ it('allows product inheritance for reads while keeping writes in the selected la
     expect(app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, BrainResourceRegistryService::WRITE)
         ->pluck('id')->all())->toBe([$local->id]);
 });
+
+it('requires current unrestricted authority to read aggregate source reports', function (): void {
+    $principal = Principal::factory()->create();
+    $organisationId = $principal->organisation_id;
+    $ownerGrant = ['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisationId,
+        'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted];
+    $unrestricted = createBrainGrant($ownerGrant);
+    $issued = app(CreateApiKeyAction::class)->execute($principal, 'Source reporter', ScopeTypeEnum::Organisation, $organisationId,
+        RoleEnum::Owner, VisibilityEnum::Restricted);
+    Source::factory()->create(['organisation_id' => $organisationId, 'path' => 'allowed',
+        'last_sync_report' => ['skipped' => [['path' => 'outside/internal-name.md', 'reason' => 'unsupported']]]]);
+
+    $headers = ['Authorization' => 'Bearer '.$issued['plain']];
+    $this->getJson('/api/v1/health/brain', $headers)->assertOk()->assertSee('internal-name.md');
+
+    app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteResourceGrantAction::class)
+        ->revoke($unrestricted->publicId, $organisationId, 'narrow-source-access'));
+    createBrainGrant([...$ownerGrant, 'path_prefixes' => ['allowed']]);
+
+    $this->getJson('/api/v1/health/brain', $headers)->assertOk()->assertExactJson([
+        'issues' => [], 'counts' => [], 'error_count' => 0, 'warning_count' => 0,
+    ]);
+});

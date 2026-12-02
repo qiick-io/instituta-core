@@ -6,10 +6,12 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Support\Collection;
 
 /**
@@ -39,10 +41,13 @@ final class BrainHealthService
     public function check(PerimeterData $perimeter): array
     {
         $items = Item::query()->withinPerimeter($perimeter)->get();
+        $canReadReports = app(BrainPerimeterQueryService::class)->allowsLocation(
+            $perimeter, BrainResourceRegistryService::READ, null, '', VisibilityEnum::Restricted,
+        );
 
         $issues = [
             // Sync reports cover whole sources, paths in every area: not for a limited perimeter (#334).
-            ...($perimeter->isLimited() ? [] : $this->sourceReportIssues($perimeter)),
+            ...($canReadReports ? $this->sourceReportIssues($perimeter) : []),
             ...$this->brokenLinks($items),
             ...$this->missingSupersededBy($perimeter, $items),
             ...$this->duplicateResolutionKeys($items),
