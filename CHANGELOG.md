@@ -68,6 +68,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Instituta's own logo and the Salvia theme preset by default (#271).
 - `DemoAgencySeeder` (#323): a fictional agency, "Northwind Studio", for demos and screenshots.
 
+- Serve perimeter-scoped rules and style playbooks through the MCP Skills extension (#417). The agent kit connects Codex or Claude Code and adds an Instituta pointer to the project's instructions (#350).
+
 ### Changed
 
 - Initial super admin follows the shared fleet password rule: `local`/`testing` keep the `.env` password, while other environments create the admin only with an explicit, non-default password that passes `Password::defaults()`, and warn which condition failed when they skip. Seeding outside local/testing never modifies an existing user; `instituta:install` and `instituta:create-user` use the same check.

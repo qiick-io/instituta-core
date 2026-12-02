@@ -24,6 +24,7 @@ use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Product;
+use App\Models\Source;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
 use Carbon\CarbonImmutable;
@@ -135,6 +136,40 @@ final class IndexedContractService
             'next_cursor' => $hasMore ? $page->last()?->id : null,
             ...$this->freezeMeta($perimeter),
         ];
+    }
+
+    /**
+     * Return a bounded, reproducible index for one skill. Current trust and access
+     * govern discovery even when the skill points at a frozen revision.
+     *
+     * @return list<array{title: string, uri: string}>
+     */
+    public function skillReferences(PerimeterData $perimeter, ApiKey $apiKey, string $area): array
+    {
+        $snapshot = $this->effectiveSnapshot($perimeter, null);
+        $items = $this->itemsQuery($perimeter, $snapshot)
+            ->where('area', $area)
+            ->where('status', ItemStatusEnum::Active)
+            ->where('trust_level', TrustLevelEnum::Authoritative)
+            ->whereIn('source_id', Source::query()->where('trust_level', TrustLevelEnum::Authoritative)->select('id'))
+            ->where(fn (Builder $query) => $query->whereNull('effective_date')->orWhere('effective_date', '<=', $snapshot->created_at ?? now()))
+            ->orderBy('path')
+            ->orderBy('id')
+            ->limit(25)
+            ->get()
+            ->map($this->readItem(...));
+
+        $references = [];
+        $itemIds = [];
+
+        foreach ($items as $item) {
+            $itemIds[] = $item->id;
+            $references[] = ['title' => $item->title, 'uri' => $item->citation()['uri']];
+        }
+
+        $this->audit->record('skill://instituta-'.$area.'/SKILL.md', $perimeter, $apiKey, $itemIds);
+
+        return $references;
     }
 
     /**
