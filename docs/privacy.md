@@ -55,7 +55,7 @@ Out of the box (Art. 25):
 ## Export
 
 A signed-in person downloads their own data from **Settings → Profile → Export my data** (the
-password is asked again, at most 5 exports a minute, sent `Cache-Control: no-store`). For a person
+password is asked again, at most 5 exports an hour, sent `Cache-Control: no-store`). For a person
 who cannot sign in, the operator runs
 `php artisan instituta:export-personal-data <email or public id> > export.json`. Both write one
 `personal_data.exported` audit entry (who asked, and `profile` or `cli`), never the content. The

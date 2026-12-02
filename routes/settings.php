@@ -29,9 +29,9 @@ Route::middleware(['auth'])->group(function () {
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('settings/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
-    // The whole personal-data document: password re-confirmed, a few downloads a minute.
+    // The file holds everything Instituta knows about the person: password again, and few per hour (as Excubia).
     Route::get('settings/profile/export', PersonalDataExportController::class)
-        ->middleware([RequirePassword::class, 'throttle:5,1'])
+        ->middleware([RequirePassword::class, 'throttle:5,60'])
         ->name('profile.export');
 
     Route::get('settings/security', [SecurityController::class, 'edit'])

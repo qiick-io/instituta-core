@@ -123,6 +123,19 @@ it('exports the person\'s data in every organisation in the F37 shape', function
         ->and($instituta)->toHaveKeys(['agent_conversations', 'agent_conversation_messages', 'activity_log']);
 });
 
+it('exports the records of the agents the person owns', function (): void {
+    $user = exportSubject($this->organisationA);
+    $agent = Principal::factory()->agent()->create(['organisation_id' => $this->organisationA->id, 'owner_principal_id' => principalIn($user, $this->organisationA)->id]);
+    ApiKey::factory()->create(['owner_principal_id' => $agent->id, 'name' => 'Agent key']);
+    Proposal::factory()->create(['proposed_by_principal_id' => $agent->id, 'body' => 'Agent draft body']);
+
+    $instituta = app(PersonalDataExportService::class)->export($user, 'cli')['packages']['instituta'];
+
+    expect(collect($instituta['principals']['rows'])->pluck('id'))->toContain($agent->id)
+        ->and(collect($instituta['api_keys']['rows'])->pluck('name'))->toContain('Agent key')
+        ->and(collect($instituta['proposals']['rows'])->pluck('body'))->toContain('Agent draft body');
+});
+
 it('leaves out other people\'s data, secrets and internal digests', function (): void {
     $user = exportSubject($this->organisationA);
     $other = otherPerson($this->organisationA);
