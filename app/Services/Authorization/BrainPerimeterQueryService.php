@@ -65,7 +65,7 @@ final readonly class BrainPerimeterQueryService
         }
 
         $scopeKind = $perimeter->scopeType === ScopeTypeEnum::Product && $action === BrainResourceRegistryService::WRITE
-            ? 'product-layer' : WriteBrainGrantAction::scopeKind($perimeter->scopeType, $perimeter->role);
+            ? 'product-layer' : WriteBrainGrantAction::scopeKind($perimeter->scopeType);
         $request = new PerimeterRequestData(
             BrainResourceRegistryService::RESOURCE,
             $action,

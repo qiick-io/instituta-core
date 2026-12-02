@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Http\Requests\Brain;
 
 use App\Brain\Enums\RoleEnum;
+use App\Enums\SourceProviderEnum;
 use App\Http\Requests\Brain\Concerns\ValidatesSourceFormTrait;
+use App\Models\Source;
 use App\Services\SessionPerimeterService;
 use Illuminate\Foundation\Http\FormRequest;
 
@@ -18,7 +20,8 @@ class StoreSourceRequest extends FormRequest
 
     public function authorize(): bool
     {
-        return app(SessionPerimeterService::class)->optionalPerimeter($this)?->role === RoleEnum::Owner;
+        return app(SessionPerimeterService::class)->optionalPerimeter($this)?->role === RoleEnum::Owner
+            && ($this->input('provider') !== SourceProviderEnum::Local->value || (bool) $this->user()?->can('registerLocal', Source::class));
     }
 
     /**

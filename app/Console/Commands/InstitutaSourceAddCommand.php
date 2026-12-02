@@ -10,8 +10,17 @@ use App\Brain\Exceptions\DenylistHitException;
 use App\Enums\SourceAdapterEnum;
 use App\Enums\SourceProviderEnum;
 use App\Models\Organisation;
+use App\Models\Source;
+use App\Models\User;
+use App\Services\ApiKeyIssuerService;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\BrainRequestScopeService;
+use App\Services\PerimeterScopeColumnsService;
 use App\Services\SourceRegistryService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Gate;
 use InvalidArgumentException;
 use ValueError;
 
@@ -52,10 +61,21 @@ class InstitutaSourceAddCommand extends Command
         }
 
         try {
+            $provider = SourceProviderEnum::from((string) $this->option('provider'));
+            $scopeType = ScopeTypeEnum::from((string) $this->option('scope-type'));
+            $companyId = $this->stringOption('company-id');
+            $productId = $this->stringOption('product-id');
+
+            if ($provider === SourceProviderEnum::Local && ! $this->canRegisterLocal($organisation, $scopeType, $companyId, $productId)) {
+                $this->error('Set INSTITUTA_API_KEY to an instance super-admin credential for this organisation.');
+
+                return self::FAILURE;
+            }
+
             $source = $registry->add(
                 organisation: $organisation,
                 name: (string) $this->argument('name'),
-                provider: SourceProviderEnum::from((string) $this->option('provider')),
+                provider: $provider,
                 remoteUrl: $this->stringOption('remote-url'),
                 localPath: $this->stringOption('local-path'),
                 ref: $this->stringOption('ref') ?? 'main',
@@ -63,9 +83,9 @@ class InstitutaSourceAddCommand extends Command
                 adapter: SourceAdapterEnum::from((string) $this->option('adapter')),
                 defaultVisibility: VisibilityEnum::from((string) $this->option('visibility')),
                 isShared: (bool) $this->option('shared'),
-                scopeType: ScopeTypeEnum::from((string) $this->option('scope-type')),
-                companyId: $this->stringOption('company-id'),
-                productId: $this->stringOption('product-id'),
+                scopeType: $scopeType,
+                companyId: $companyId,
+                productId: $productId,
                 syncIntervalMinutes: $this->syncIntervalOption(),
             );
         } catch (DenylistHitException|InvalidArgumentException|ValueError $exception) {
@@ -80,6 +100,32 @@ class InstitutaSourceAddCommand extends Command
         $this->line('name: '.$source->name);
 
         return self::SUCCESS;
+    }
+
+    private function canRegisterLocal(Organisation $organisation, ScopeTypeEnum $scopeType, ?string $companyId, ?string $productId): bool
+    {
+        $credential = app(ApiKeyIssuerService::class)->verifiedConsoleCredential();
+        $actor = $credential?->principal?->user;
+
+        if ($credential === null || $credential->scope_type !== ScopeTypeEnum::Organisation || $credential->scope_id !== $organisation->id
+            || ! $actor instanceof User || ! Gate::forUser($actor)->allows('registerLocal', Source::class)) {
+            return false;
+        }
+
+        $scopeId = match ($scopeType) {
+            ScopeTypeEnum::Organisation => $organisation->id,
+            ScopeTypeEnum::Company => $companyId,
+            ScopeTypeEnum::Product => $productId,
+        };
+
+        if ($scopeId === null || app(PerimeterScopeColumnsService::class)->forScope($scopeType, $scopeId) !== [$organisation->id, $companyId, $productId]) {
+            return false;
+        }
+
+        $perimeter = app(BrainRequestScopeService::class)->fromApiKey($credential);
+
+        return app(BrainPerimeterActorResolverService::class)->forConsoleCredential($credential, fn (): bool => app(BrainPerimeterQueryService::class)
+            ->allowsLocation($perimeter, BrainResourceRegistryService::EXPORT, null, '', VisibilityEnum::Restricted));
     }
 
     private function stringOption(string $name): ?string

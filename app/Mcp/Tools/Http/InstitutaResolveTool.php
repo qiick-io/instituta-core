@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mcp\Tools\Http;
 
+use App\Enums\ContractErrorCodeEnum;
 use App\Mcp\Support\HttpBrainContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -32,14 +33,16 @@ class InstitutaResolveTool extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return Response::structured(
-            $this->brain->contract()->resolve(
-                $this->brain->perimeter(),
-                $this->brain->apiKey(),
-                (string) $request->get('product_id'),
-                $request->get('area'),
-                (bool) $request->get('include_inactive', false),
-            ),
+        $resolved = $this->brain->contract()->resolve(
+            $this->brain->perimeter(),
+            $this->brain->apiKey(),
+            (string) $request->get('product_id'),
+            $request->get('area'),
+            (bool) $request->get('include_inactive', false),
         );
+
+        return $resolved === null
+            ? Response::error(ContractErrorCodeEnum::NotFound->mcpText('Product not found.'))
+            : Response::structured($resolved);
     }
 }

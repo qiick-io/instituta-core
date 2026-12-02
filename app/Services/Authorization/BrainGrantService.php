@@ -62,7 +62,7 @@ final readonly class BrainGrantService
     {
         return $this->display($this->active($principal->organisation_id)->where('subject_kind', 'principal')
             ->where('principal_id', $principal->id)->where('scope_public_id', $scopeId)
-            ->whereIn('scope_kind', [WriteBrainGrantAction::scopeKind($scopeType, RoleEnum::Guest), WriteBrainGrantAction::scopeKind($scopeType, RoleEnum::Owner)]))
+            ->where('scope_kind', WriteBrainGrantAction::scopeKind($scopeType)))
             ->first();
     }
 

@@ -582,6 +582,8 @@ paths:
                                 additionalProperties: true
                 '401':
                     $ref: '#/components/responses/Unauthorized'
+                '404':
+                    $ref: '#/components/responses/NotFound'
     /health/brain:
         get:
             tags: [Contract]

@@ -37,7 +37,12 @@ use Tests\TestCase;
 
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
-    ->beforeEach(fn () => $this->withoutVite())
+    ->beforeEach(function (): void {
+        $this->withoutVite();
+        config(['instituta.ingest.local_source_roots' => [
+            base_path('tests/Unit/Brain/Fixtures'), storage_path('framework/testing'), database_path('demo'),
+        ]]);
+    })
     ->in('Feature');
 
 pest()->extend(TestCase::class)

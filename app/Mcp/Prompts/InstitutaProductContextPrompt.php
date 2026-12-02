@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mcp\Prompts;
 
+use App\Enums\ContractErrorCodeEnum;
 use App\Mcp\Support\HttpBrainContext;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -45,6 +46,10 @@ class InstitutaProductContextPrompt extends Prompt
             $productId,
             is_string($area) && $area !== '' ? $area : null,
         );
+
+        if ($resolved === null) {
+            return Response::error(ContractErrorCodeEnum::NotFound->mcpText('Product not found.'));
+        }
 
         $json = json_encode($resolved, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE) ?: '{}';
 

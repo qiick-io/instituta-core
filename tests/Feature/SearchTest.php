@@ -256,7 +256,7 @@ it('resolves only the rules covered by the requested child scope key', function 
         ->toEqualCanonicalizing($expected);
 })->with([
     'product with explicit inheritance' => [ScopeTypeEnum::Product, ['rules.selected', 'rules.company', 'rules.organisation']],
-    'exact company' => [ScopeTypeEnum::Company, ['rules.company']],
+    'company subtree' => [ScopeTypeEnum::Company, ['rules.selected', 'rules.company']],
 ]);
 
 it('resolves the same rules in the UI agent view and API for a product perimeter', function (): void {

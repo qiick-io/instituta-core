@@ -6,7 +6,6 @@ namespace App\Services\Authorization;
 
 use App\Actions\WriteBrainGrantAction;
 use App\Brain\Data\PerimeterData;
-use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\ApiKey;
@@ -54,8 +53,13 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
         }
     }
 
-    /** @param Closure(): int $read */
-    public function forConsoleCredential(ApiKey $verifiedCredential, Closure $read): int
+    /**
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $read
+     * @return TResult
+     */
+    public function forConsoleCredential(ApiKey $verifiedCredential, Closure $read): mixed
     {
         $previous = $this->consoleCredential;
         $this->consoleCredential = $verifiedCredential;
@@ -107,10 +111,7 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
 
         if ($credential === null || $credential->ceiling_principal_id === null || $credential->expires_at?->isPast()
             || $request->scope->publicId !== $credential->scope_id
-            || ($isProductWrite ? $request->scope->kind !== 'product-layer' : ! in_array($request->scope->kind, [
-                WriteBrainGrantAction::scopeKind($credential->scope_type, RoleEnum::Guest),
-                WriteBrainGrantAction::scopeKind($credential->scope_type, RoleEnum::Owner),
-            ], true))
+            || $request->scope->kind !== ($isProductWrite ? 'product-layer' : WriteBrainGrantAction::scopeKind($credential->scope_type))
             || ! $credential->hasScope($request->action === BrainResourceRegistryService::WRITE ? ApiKeyScopeEnum::BrainWrite : ApiKeyScopeEnum::BrainRead)) {
             return null;
         }

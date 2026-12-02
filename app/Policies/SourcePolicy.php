@@ -10,6 +10,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\BrainRequestScopeService;
 
 /**
@@ -18,6 +19,11 @@ use App\Services\BrainRequestScopeService;
  */
 class SourcePolicy
 {
+    public function registerLocal(User $user): bool
+    {
+        return app(EffectivePermissionResolverService::class)->isSuperAdmin($user);
+    }
+
     public function update(User $user, Source $source): bool
     {
         return $this->canManageSource($user, $source);

@@ -29,7 +29,7 @@ final class ResolveProductTool implements Tool
             null,
             (string) ($request['product_id'] ?? ''),
             is_string($area) && $area !== '' ? $area : null,
-        ));
+        ) ?? ['error' => 'Product not found in your perimeter.']);
     }
 
     public function schema(JsonSchema $schema): array

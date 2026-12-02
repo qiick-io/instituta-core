@@ -51,12 +51,16 @@ final class SourceRegistryService
         $path = $this->nullableTrim($path);
         $ref = $this->nullableTrim($ref);
 
-        match ($provider) {
-            SourceProviderEnum::Local => $this->assertLocal($localPath),
-            SourceProviderEnum::Git, SourceProviderEnum::Github => $this->assertRemote($remoteUrl),
-        };
-
         $this->denylist->assertAllowed($name, $remoteUrl, $localPath);
+
+        $paths = app(SourcePathService::class);
+        if ($provider === SourceProviderEnum::Local) {
+            $localPath = $paths->root($localPath);
+            $paths->subdirectory($localPath, $path);
+            $this->denylist->assertAllowed($name, $remoteUrl, $localPath);
+        } else {
+            $paths->assertNetworkRemote($remoteUrl);
+        }
 
         $source = Source::query()->create([
             'organisation_id' => $organisation->id,
@@ -83,20 +87,6 @@ final class SourceRegistryService
         app(ActivityEventLoggerService::class)->sourceAdded($source);
 
         return $source;
-    }
-
-    private function assertLocal(?string $localPath): void
-    {
-        if ($localPath === null || $localPath === '') {
-            throw new InvalidArgumentException('Local sources require --local-path.');
-        }
-    }
-
-    private function assertRemote(?string $remoteUrl): void
-    {
-        if ($remoteUrl === null || $remoteUrl === '') {
-            throw new InvalidArgumentException('Git and GitHub sources require --remote-url.');
-        }
     }
 
     private function nullableTrim(?string $value): ?string

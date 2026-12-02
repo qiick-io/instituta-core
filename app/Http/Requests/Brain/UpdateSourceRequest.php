@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Brain;
 
+use App\Enums\SourceProviderEnum;
 use App\Http\Requests\Brain\Concerns\ValidatesSourceFormTrait;
 use App\Models\Source;
 use Illuminate\Foundation\Http\FormRequest;
@@ -18,8 +19,10 @@ class UpdateSourceRequest extends FormRequest
     public function authorize(): bool
     {
         $source = $this->route('source');
+        $user = $this->user();
 
-        return $source instanceof Source && (bool) $this->user()?->can('update', $source);
+        return $source instanceof Source && $user?->can('update', $source) === true
+            && ($this->input('provider') !== SourceProviderEnum::Local->value || $user->can('registerLocal', Source::class));
     }
 
     /**

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\Product;
@@ -44,8 +45,15 @@ final class BrainResolvedService
             ->where('item_records.record_type', 'items')
             ->select('item_products.product_id');
 
-        return Product::query()->useWritePdo()->where(fn (Builder $products) => $products
+        // An authorised inherited item may make its own subtree usable, but cannot select a different client's product.
+        $products = Product::query()->useWritePdo()->where(fn (Builder $products) => $products
             ->whereIn('products.id', $authorizedProducts)->orWhereIn('products.id', $inheritingProducts));
+
+        return match ($perimeter->scopeType) {
+            ScopeTypeEnum::Organisation => $products->whereRelation('company', 'organisation_id', $perimeter->scopeId),
+            ScopeTypeEnum::Company => $products->where('products.company_id', $perimeter->scopeId),
+            ScopeTypeEnum::Product => $products->whereKey($perimeter->scopeId),
+        };
     }
 
     /**

@@ -637,7 +637,7 @@ final class IndexedContractService
      * (#218); an inactive entry shows only when no active one exists for its key, or with
      * `$includeInactive`, and carries its status either way.
      *
-     * @return array<string, mixed>
+     * @return array<string, mixed>|null
      */
     public function resolve(
         PerimeterData $perimeter,
@@ -645,13 +645,13 @@ final class IndexedContractService
         string $productId,
         ?string $area = null,
         bool $includeInactive = false,
-    ): array {
+    ): ?array {
         $entries = $this->resolvedEntries($perimeter, $productId, $area, $includeInactive);
 
         if ($entries === null) {
             $this->audit->record('instituta_resolve', $perimeter, $apiKey, []);
 
-            return ['entries' => [], ...$this->freezeMeta($perimeter)];
+            return null;
         }
 
         $this->audit->record('instituta_resolve', $perimeter, $apiKey);

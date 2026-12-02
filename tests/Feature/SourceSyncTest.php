@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Actions\CreateApiKeyAction;
+use App\Actions\GrantOrganisationAccessAction;
+use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Enums\SourceAdapterEnum;
 use App\Enums\SourceProviderEnum;
@@ -15,9 +20,12 @@ use App\Models\Source;
 use App\Models\SourceVersion;
 use App\Models\StructuredRow;
 use App\Models\StructuredTable;
+use App\Models\User;
 use App\Models\VaultVersion;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -196,16 +204,29 @@ it('persists structured tables and rows from a shadcn registry source', function
 });
 
 it('adds a source and syncs via artisan commands', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     $organisation = Organisation::factory()->create();
     $fixture = base_path('tests/Unit/Brain/Fixtures/native');
 
-    $this->artisan('instituta:source:add', [
+    $options = [
         'name' => 'CLI local',
         '--organisation' => $organisation->id,
         '--provider' => 'local',
         '--local-path' => $fixture,
         '--shared' => true,
-    ])->assertSuccessful();
+    ];
+    $this->artisan('instituta:source:add', $options)->assertFailed();
+    $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
+    $principal = app(GrantOrganisationAccessAction::class)->execute($superAdmin, $organisation, RoleEnum::Owner);
+    $credential = app(CreateApiKeyAction::class)->execute($principal, 'Local import', ScopeTypeEnum::Organisation, $organisation->id,
+        RoleEnum::Owner, VisibilityEnum::Restricted);
+
+    putenv('INSTITUTA_API_KEY='.$credential['plain']);
+    try {
+        $this->artisan('instituta:source:add', $options)->assertSuccessful();
+    } finally {
+        putenv('INSTITUTA_API_KEY');
+    }
 
     $source = Source::query()->where('name', 'CLI local')->firstOrFail();
 
@@ -233,7 +254,7 @@ it('queues SyncSourceJob when --queue is passed', function (): void {
 });
 
 it('prunes deleted paths on re-sync including sections links tables and search rows', function (): void {
-    $root = sys_get_temp_dir().'/instituta-prune-delete-'.uniqid('', true);
+    $root = storage_path('framework/testing/instituta-prune-delete-'.uniqid('', true));
     File::ensureDirectoryExists($root.'/notes');
     File::put($root.'/instituta.json', json_encode([
         'format' => 'instituta',
@@ -337,7 +358,7 @@ MD);
 });
 
 it('prunes paths newly skipped by hygiene on re-sync', function (): void {
-    $root = sys_get_temp_dir().'/instituta-prune-skip-'.uniqid('', true);
+    $root = storage_path('framework/testing/instituta-prune-skip-'.uniqid('', true));
     File::ensureDirectoryExists($root.'/notes');
     File::put($root.'/instituta.json', json_encode([
         'format' => 'instituta',

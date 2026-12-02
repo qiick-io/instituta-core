@@ -61,19 +61,6 @@ return new class extends Migration
             SQL);
 
         DB::statement(<<<'SQL'
-            CREATE VIEW brain_perimeter_organisation_scope AS
-            SELECT record_key, organisation_id FROM brain_perimeter_records WHERE company_id IS NULL AND product_id IS NULL
-            SQL);
-
-        DB::statement(<<<'SQL'
-            CREATE VIEW brain_perimeter_company_scope AS
-            SELECT records.record_key, records.organisation_id, records.company_id
-            FROM brain_perimeter_records records
-            INNER JOIN companies ON companies.id = records.company_id AND companies.organisation_id = records.organisation_id
-            WHERE records.product_id IS NULL
-            SQL);
-
-        DB::statement(<<<'SQL'
             CREATE VIEW brain_perimeter_product_scope AS
             SELECT records.record_key, companies.organisation_id, products.id AS product_id
             FROM products INNER JOIN companies ON companies.id = products.company_id

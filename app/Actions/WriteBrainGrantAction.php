@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
-use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\BrainGrantData;
 use App\Services\Authorization\BrainResourceRegistryService;
@@ -32,7 +31,7 @@ final readonly class WriteBrainGrantAction
             subject: $subject,
             organisationId: $organisationId,
             resourceType: BrainResourceRegistryService::RESOURCE,
-            scope: new ResourceScopeData(self::scopeKind($grant->scopeType, $grant->role), $grant->scopeId),
+            scope: new ResourceScopeData(self::scopeKind($grant->scopeType), $grant->scopeId),
             actionKey: $grant->role->value,
             effect: GrantEffectEnum::Allow,
             constraints: $this->constraints($grant),
@@ -45,13 +44,13 @@ final readonly class WriteBrainGrantAction
             : $this->grants->replace($grant->publicId, $definition, 'access-updated', $isProvisioning);
     }
 
-    public static function scopeKind(ScopeTypeEnum $scopeType, RoleEnum $role): string
+    public static function scopeKind(ScopeTypeEnum $scopeType): string
     {
-        if ($scopeType === ScopeTypeEnum::Organisation && $role === RoleEnum::Owner) {
-            return 'organisation-subtree';
-        }
-
-        return $scopeType->value.'-exact';
+        return match ($scopeType) {
+            ScopeTypeEnum::Organisation => 'organisation-subtree',
+            ScopeTypeEnum::Company => 'company-subtree',
+            ScopeTypeEnum::Product => 'product-exact',
+        };
     }
 
     /** @return array<string, mixed> */

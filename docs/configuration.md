@@ -32,6 +32,7 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` | `false` | Let agent and service keys accept write proposals (a key never accepts its own) |
 | `INSTITUTA_MCP_WRITE_ENABLED` | `false` | MCP write kill switch |
 | `INSTITUTA_GITHUB_TOKEN` | empty | Optional remote sync / proposal materialisation |
+| `INSTITUTA_LOCAL_SOURCE_ROOT` | empty | Absolute import directory for server-side local sources |
 | `INSTITUTA_INGEST_DENYLIST` | empty | Never-ingest tokens (comma-separated; matched case-insensitively on name, remote URL and path) |
 | `AI_ASSISTANT_ENABLED` | `false` | In-app assistant (ask the brain, proposal drafts); nothing calls a provider while off |
 | `AI_ASSISTANT_PROVIDER` | `openai-compatible` | `openai-compatible` (local Ollama / LM Studio at `OPENAI_COMPATIBLE_URL`), `anthropic`, `openai` or `gemini` (with their `*_API_KEY`) |
@@ -46,6 +47,8 @@ Full shapes: [`CONTRACTS.md`](CONTRACTS.md), [`config/instituta.php`](../config/
 ## Tenancy and denylist
 
 Reads and writes are organisation-scoped (grants + API key perimeter). A configurable never-ingest denylist (`INSTITUTA_INGEST_DENYLIST`, comma-separated; default empty) refuses matching tokens case-insensitively on name, remote URL and path.
+
+Only an instance super-admin can register or retarget a server-side local source. Configure `INSTITUTA_LOCAL_SOURCE_ROOT` to a dedicated directory and grant the server read access to it. Registration and sync resolve source paths inside that directory. The server's private storage is excluded. Git providers require a network remote, and indexed sync refuses symbolic links in source content. For CLI registration, provide `INSTITUTA_API_KEY` from an instance super-admin with unrestricted owner access to the target organisation. To seed the demo agency, set the import directory to the absolute path of `database/demo` before running the seeder.
 
 ## Related
 

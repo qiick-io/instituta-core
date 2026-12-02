@@ -10,7 +10,7 @@ use Qiick\Access\Data\ResourceRelationData;
 use Qiick\Access\Data\ResourceTypeData;
 use Qiick\Access\Resources\ResourceRegistryService;
 
-/** Registers the typed SQL attributes and exact scope relations of indexed brain content. */
+/** Registers the typed SQL attributes and scope relations of indexed brain content. */
 final class BrainResourceRegistryService
 {
     public const string RESOURCE = 'instituta.brain';
@@ -48,8 +48,7 @@ final class BrainResourceRegistryService
                     'owner@1' => [self::READ, self::WRITE, self::MANAGE, self::EXPORT],
                 ],
                 scopes: [
-                    'organisation-exact' => new ResourceRelationData('brain_perimeter_organisation_scope', 'record_key', 'organisation_id', 'organisation_id'),
-                    'company-exact' => new ResourceRelationData('brain_perimeter_company_scope', 'record_key', 'company_id', 'organisation_id'),
+                    'company-subtree' => 'company_id',
                     'product-exact' => $products,
                     'product-layer' => 'product_id',
                     'organisation-subtree' => 'organisation_id',
