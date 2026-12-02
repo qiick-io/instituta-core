@@ -341,6 +341,11 @@
             "loginLockoutMinutes": "Lockout duration (minutes)",
             "loginLockoutMinutesDescription": "How long a locked account must wait before trying again."
         },
+        "exportData": {
+            "title": "Export my data",
+            "description": "Download everything Instituta stores about you as a JSON file. You will be asked for your password first.",
+            "button": "Download my data"
+        },
         "notificationSounds": {
             "title": "Notification sounds",
             "description": "Optional chime when a notification arrives while you are signed in.",

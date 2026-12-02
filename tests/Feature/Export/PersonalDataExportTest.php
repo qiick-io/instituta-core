@@ -1,0 +1,249 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\RoleEnum as AppRoleEnum;
+use App\Models\Activity;
+use App\Models\ApiKey;
+use App\Models\ContextFreeze;
+use App\Models\Organisation;
+use App\Models\Principal;
+use App\Models\Proposal;
+use App\Models\User;
+use App\Services\PersonalDataExportService;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+
+/*
+ * "Export my data" (fleet F37, GDPR Art. 15 / 20): one JSON document of Instituta's stores; the
+ * person's own data in every organisation, other people's records as references only, no secrets
+ * or digests, nothing written but the audit entry, and no document at all when a store fails.
+ */
+
+beforeEach(function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $this->organisationA = Organisation::factory()->create();
+    $this->organisationB = Organisation::factory()->create();
+});
+
+function exportSubject(Organisation ...$organisations): User
+{
+    $user = User::factory()->create([
+        'email' => 'export-me@example.test',
+        'username' => 'export-me',
+        'first_name' => 'Exporta',
+        'last_login_ip' => '198.51.100.7',
+        'two_factor_secret' => encrypt('TOTPSECRETVALUE'),
+        'two_factor_recovery_codes' => encrypt(json_encode(['RECOVERY-CODE-ONE'])),
+        'two_factor_confirmed_at' => now(),
+        'remember_token' => 'REMEMBER-TOKEN-VALUE',
+    ]);
+
+    foreach ($organisations as $organisation) {
+        assignOrganisationRole($user, AppRoleEnum::Admin->value, $organisation->id);
+    }
+
+    DB::table('sessions')->insert(['id' => 'SESSION-ID-VALUE', 'user_id' => $user->id, 'ip_address' => '198.51.100.8', 'user_agent' => 'Firefox', 'payload' => 'PAYLOAD', 'last_activity' => now()->timestamp]);
+    DB::table('password_reset_tokens')->insert(['email' => $user->email, 'token' => 'RESET-TOKEN-DIGEST', 'created_at' => now()]);
+
+    return $user;
+}
+
+function otherPerson(Organisation $organisation): User
+{
+    $other = User::factory()->create(['email' => 'someone-else@example.test', 'first_name' => 'Otherina', 'last_login_ip' => '203.0.113.99']);
+    assignOrganisationRole($other, AppRoleEnum::Admin->value, $organisation->id);
+    DB::table('sessions')->insert(['id' => 'OTHER-SESSION', 'user_id' => $other->id, 'ip_address' => '203.0.113.98', 'user_agent' => 'Opera', 'payload' => 'PAYLOAD', 'last_activity' => now()->timestamp]);
+
+    return $other;
+}
+
+function principalIn(User $user, Organisation $organisation): Principal
+{
+    return $user->principals()->where('organisation_id', $organisation->id)->sole();
+}
+
+/**
+ * @param  array<string, mixed>  $attributes
+ */
+function gapReport(Principal $reporter, array $attributes = []): string
+{
+    $id = (string) Str::uuid();
+    DB::table('gap_reports')->insert([
+        'id' => $id, 'organisation_id' => $reporter->organisation_id, 'scope_type' => 'organisation', 'scope_id' => $reporter->organisation_id,
+        'kind' => 'missing', 'status' => 'open', 'summary' => 'Gap summary', 'reported_by_principal_id' => $reporter->id,
+        'created_at' => now(), 'updated_at' => now(), ...$attributes,
+    ]);
+
+    return $id;
+}
+
+it('exports the person\'s data in every organisation in the F37 shape', function (): void {
+    $user = exportSubject($this->organisationA, $this->organisationB);
+    $principalA = principalIn($user, $this->organisationA);
+    $principalB = principalIn($user, $this->organisationB);
+    ApiKey::factory()->create(['owner_principal_id' => $principalA->id, 'name' => 'Exporta laptop']);
+    Proposal::factory()->create(['proposed_by_principal_id' => $principalB->id, 'title' => 'Exporta proposal', 'body' => 'Exporta draft body']);
+    gapReport($principalA, ['summary' => 'Exporta gap']);
+    ContextFreeze::factory()->create(['frozen_by_principal_id' => $principalB->id, 'reason' => 'Exporta freeze']);
+
+    $document = app(PersonalDataExportService::class)->export($user, 'cli');
+
+    expect($document['product'])->toBe('instituta')
+        ->and($document['exported_at'])->toMatch('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/')
+        ->and(array_keys($document['packages']))->toBe(['instituta']);
+
+    foreach ($document['packages']['instituta'] as $store) {
+        expect($store['basis'])->toBeIn(['provided', 'observed'])
+            ->and(array_is_list($store['rows']))->toBeTrue();
+
+        foreach ($store['rows'] as $row) {
+            expect($row['basis'] ?? 'observed')->toBeIn(['provided', 'observed']);
+        }
+    }
+
+    $instituta = $document['packages']['instituta'];
+    expect($instituta['users']['rows'][0])->toMatchArray(['basis' => 'provided', 'email' => 'export-me@example.test', 'first_name' => 'Exporta'])
+        ->and($instituta['users']['rows'][1])->toMatchArray(['basis' => 'observed', 'last_login_ip' => '198.51.100.7'])
+        ->and(array_slice($instituta['users']['rows'], 2))->toBe([
+            ['basis' => 'provided', 'field' => 'password', 'value' => null, 'secret' => true],
+            ['basis' => 'provided', 'field' => 'two_factor_secret', 'value' => null, 'secret' => true],
+            ['basis' => 'provided', 'field' => 'two_factor_recovery_codes', 'value' => null, 'secret' => true],
+        ])
+        ->and(collect($instituta['principals']['rows'])->pluck('organisation_id')->sort()->values()->all())
+        ->toBe(collect([$this->organisationA->id, $this->organisationB->id])->sort()->values()->all())
+        ->and($instituta['sessions']['rows'])->toHaveCount(1)
+        ->and($instituta['password_reset_tokens']['rows'])->toHaveCount(1)
+        ->and($instituta['api_keys']['rows'][0])->toMatchArray(['basis' => 'provided', 'name' => 'Exporta laptop'])
+        ->and($instituta['proposals']['rows'][0])->toMatchArray(['organisation_id' => $this->organisationB->id, 'body' => 'Exporta draft body'])
+        ->and($instituta['gap_reports']['rows'][0])->toMatchArray(['organisation_id' => $this->organisationA->id, 'summary' => 'Exporta gap'])
+        ->and($instituta['context_freezes']['rows'][0]['reason'])->toBe('Exporta freeze')
+        ->and($instituta)->toHaveKeys(['agent_conversations', 'agent_conversation_messages', 'activity_log']);
+});
+
+it('exports the records of the agents the person owns', function (): void {
+    $user = exportSubject($this->organisationA);
+    $agent = Principal::factory()->agent()->create(['organisation_id' => $this->organisationA->id, 'owner_principal_id' => principalIn($user, $this->organisationA)->id]);
+    ApiKey::factory()->create(['owner_principal_id' => $agent->id, 'name' => 'Agent key']);
+    Proposal::factory()->create(['proposed_by_principal_id' => $agent->id, 'body' => 'Agent draft body']);
+
+    $instituta = app(PersonalDataExportService::class)->export($user, 'cli')['packages']['instituta'];
+
+    expect(collect($instituta['principals']['rows'])->pluck('id'))->toContain($agent->id)
+        ->and(collect($instituta['api_keys']['rows'])->pluck('name'))->toContain('Agent key')
+        ->and(collect($instituta['proposals']['rows'])->pluck('body'))->toContain('Agent draft body');
+});
+
+it('leaves out other people\'s data, secrets and internal digests', function (): void {
+    $user = exportSubject($this->organisationA);
+    $other = otherPerson($this->organisationA);
+    $otherPrincipal = principalIn($other, $this->organisationA);
+    $ownKey = ApiKey::factory()->create(['owner_principal_id' => principalIn($user, $this->organisationA)->id, 'previous_key_hash' => str_repeat('f', 64)]);
+    // Records of another person: their own key, a key the person issued for them, a report the person decided.
+    ApiKey::factory()->create(['owner_principal_id' => $otherPrincipal->id, 'name' => 'Otherina key']);
+    $issuedKey = ApiKey::factory()->create(['owner_principal_id' => $otherPrincipal->id, 'name' => 'Issued for Otherina', 'created_by' => $user->id]);
+    Proposal::factory()->create(['proposed_by_principal_id' => $otherPrincipal->id, 'body' => 'Otherina draft body']);
+    $decidedReport = gapReport($otherPrincipal, ['summary' => 'Otherina gap', 'question' => 'Otherina question', 'decided_by_user_id' => $user->id, 'decided_at' => now()]);
+    activity()->causedByAnonymous()->useLog('auth')->event('failed')->withProperties(['identifier' => 'EXPORT-ME@example.test'])->log('Failed login attempt');
+    activity()->causedByAnonymous()->useLog('auth')->event('failed')->withProperties(['identifier' => $other->email])->log('Failed login attempt');
+    activity()->causedBy($user)->performedOn($other)->event('updated')->withProperties(['attributes' => ['first_name' => 'Otherina']])->log('updated');
+
+    $document = app(PersonalDataExportService::class)->export($user, 'cli');
+    $instituta = $document['packages']['instituta'];
+    $json = json_encode($document, JSON_THROW_ON_ERROR);
+
+    expect(collect($instituta['api_keys']['rows'])->firstWhere('type', 'api_keys'))->toMatchArray(['id' => $issuedKey->id, 'action' => 'created'])
+        ->and(collect($instituta['gap_reports']['rows'])->firstWhere('type', 'gap_reports'))->toMatchArray(['id' => $decidedReport, 'action' => 'decided', 'basis' => 'observed'])
+        ->and(collect($instituta['activity_log']['rows'])->where('event', 'failed'))->toHaveCount(1)
+        ->and(collect($instituta['activity_log']['rows'])->firstWhere('event', 'updated'))->toMatchArray(['subject_type' => 'User', 'caused_by_you' => true]);
+
+    foreach ([
+        // Another person.
+        $other->email, $other->public_id, 'Otherina', '203.0.113.99', '203.0.113.98', 'OTHER-SESSION', $otherPrincipal->id,
+        // Secrets and digests of the person.
+        $user->getRawOriginal('password'), $user->getRawOriginal('two_factor_secret'), $user->getRawOriginal('two_factor_recovery_codes'),
+        // The plaintext behind the 2FA ciphertext: a decrypting regression would leak these.
+        'TOTPSECRETVALUE', 'RECOVERY-CODE-ONE',
+        'REMEMBER-TOKEN-VALUE', 'SESSION-ID-VALUE', 'PAYLOAD', 'RESET-TOKEN-DIGEST', $ownKey->key_hash, str_repeat('f', 64),
+    ] as $forbidden) {
+        expect($json)->not->toContain(trim(json_encode($forbidden, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR), '"'));
+    }
+});
+
+it('writes nothing but one audit entry without the content', function (): void {
+    $user = exportSubject($this->organisationA);
+    otherPerson($this->organisationA);
+    $tables = ['users', 'api_keys', 'principals', 'sessions', 'password_reset_tokens'];
+    $before = collect($tables)->mapWithKeys(fn (string $table): array => [$table => DB::table($table)->get()->toJson()]);
+    $activityCount = Activity::query()->count();
+
+    app(PersonalDataExportService::class)->export($user, 'profile', $user);
+
+    foreach ($tables as $table) {
+        expect(DB::table($table)->get()->toJson())->toBe($before[$table]);
+    }
+
+    $audit = Activity::query()->where('event', 'personal_data.exported')->sole();
+    expect($audit->subject_id)->toBe((string) $user->id)
+        ->and($audit->causer_id)->toBe((string) $user->id)
+        ->and($audit->properties['surface'])->toBe('profile')
+        ->and(json_encode($audit->properties))->not->toContain('export-me')
+        ->and(Activity::query()->count())->toBe($activityCount + 1);
+});
+
+it('lets only the signed-in person download their own data after confirming the password', function (): void {
+    $user = exportSubject($this->organisationA);
+    $other = otherPerson($this->organisationA);
+
+    $this->get(route('profile.export'))->assertRedirect(route('login'));
+    $this->actingAs($user)->get(route('profile.export'))->assertRedirect(route('password.confirm'));
+
+    $response = $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])->get(route('profile.export'));
+
+    $response->assertOk()
+        ->assertHeader('Cache-Control', 'no-store, private')
+        ->assertDownload('instituta-personal-data-'.now()->utc()->format('Y-m-d').'.json');
+    expect($response->json('packages.instituta.users.rows.0.email'))->toBe('export-me@example.test')
+        ->and($response->getContent())->not->toContain($other->email);
+});
+
+it('throttles the download', function (): void {
+    $user = exportSubject($this->organisationA);
+    $request = fn () => $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])->get(route('profile.export'));
+
+    foreach (range(1, 5) as $attempt) {
+        $request()->assertOk();
+    }
+
+    $request()->assertTooManyRequests();
+});
+
+it('exports one user from the command and refuses an unknown one', function (): void {
+    $user = exportSubject($this->organisationA);
+
+    $this->artisan('instituta:export-personal-data', ['user' => $user->public_id])
+        ->expectsOutputToContain('"email": "export-me@example.test"')
+        ->assertSuccessful();
+    $this->artisan('instituta:export-personal-data', ['user' => (string) Str::uuid()])->assertFailed();
+
+    expect(Activity::query()->where('event', 'personal_data.exported')->sole()->properties['surface'])->toBe('cli');
+});
+
+it('fails closed: a store error yields no document and no audit entry', function (): void {
+    $user = exportSubject($this->organisationA);
+    // The proposals store fails mid-document, after the earlier stores were already read.
+    DB::connection()->beforeExecuting(function (string $query): void {
+        if (str_contains($query, 'proposals')) {
+            throw new RuntimeException('Proposals store unreadable.');
+        }
+    });
+
+    $response = $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])->get(route('profile.export'));
+
+    $response->assertServerError()->assertHeaderMissing('Content-Disposition');
+    expect(fn () => $this->artisan('instituta:export-personal-data', ['user' => $user->public_id])->run())
+        ->toThrow(RuntimeException::class, 'Proposals store unreadable.');
+    expect(Activity::query()->where('event', 'personal_data.exported')->exists())->toBeFalse();
+});

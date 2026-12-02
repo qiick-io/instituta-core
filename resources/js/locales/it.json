@@ -341,6 +341,11 @@
             "loginLockoutMinutes": "Durata del blocco (minuti)",
             "loginLockoutMinutesDescription": "Per quanto tempo un account bloccato deve attendere prima di riprovare."
         },
+        "exportData": {
+            "title": "Esporta i miei dati",
+            "description": "Scarica in un file JSON tutto ciò che Instituta conserva su di te. Ti verrà chiesta prima la password.",
+            "button": "Scarica i miei dati"
+        },
         "notificationSounds": {
             "title": "Suoni delle notifiche",
             "description": "Suono opzionale quando arriva una notifica mentre sei connesso.",

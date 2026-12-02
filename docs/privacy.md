@@ -1,0 +1,106 @@
+# Privacy
+
+What personal data Instituta stores, why, for how long, where it goes, and how a person gets a
+copy of it (fleet conventions F29 and F37). Instituta sends no telemetry. The brain it indexes
+(brand, rules, plans) is company knowledge, not data about people, except where noted below.
+
+## Personal data
+
+| Table and columns                                                                                                                                   | What and why                                                                   | Kept until                                                     |
+| --------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | -------------------------------------------------------------- |
+| `users`: `first_name`, `last_name`, `email`, `username`, `last_login_at`, `last_login_ip`, `locale`, `timezone`, password and two-factor secrets (hashed or encrypted) | The dashboard account and its sign-in                                          | Erasure (anonymised, soft-deleted tombstone)                   |
+| `sessions`: `user_id`, `ip_address`, `user_agent`                                                                                                   | Signed-in sessions, listed in Settings → Sessions                              | Session lifetime, or erasure                                   |
+| `password_reset_tokens`: `email`                                                                                                                    | A pending password reset                                                       | 60 minutes, or erasure                                         |
+| `passkeys`                                                                                                                                          | Passkey credentials and their names                                            | Erasure (cascade)                                              |
+| `notifications`                                                                                                                                     | In-app notifications                                                           | 30 days (`instituta:prune-notifications`), or erasure          |
+| `principals`: `name`; `grants`                                                                                                                      | The person's identity in each organisation and their brain access              | Anonymised and deactivated at erasure                          |
+| `api_keys`: `name`, `last_used_ip`, `created_by`                                                                                                    | Keys agents use on the person's behalf                                         | Revoked and renamed at erasure; the row stays as evidence      |
+| `proposals`, `gap_reports`, `context_freezes`                                                                                                       | Changes, gaps and freezes the person (or their agents) proposed or decided     | The organisation's lifetime; the author is a principal         |
+| `contract_calls`                                                                                                                                    | Which brain tools or endpoints a principal or key called, and when             | The organisation's lifetime                                    |
+| `model_has_roles`, `user_group_user`                                                                                                                | Roles and group memberships                                                    | Erasure (cascade with the account)                             |
+| `activity_log`: `causer_*`, `subject_*`, `properties`, `attribute_changes`                                                                          | The audit trail of changes and sign-ins                                        | Data retention setting (365 days by default); scrubbed at erasure |
+| `agent_conversations`, `agent_conversation_messages`                                                                                                | Assistant chats, per organisation (the assistant is off by default)            | Erasure, or the user deleting them                             |
+
+**Outbound destinations.** An AI provider receives questions and brain excerpts only when the
+operator turns the assistant on (`AI_ASSISTANT_ENABLED`). Source webhooks and Git remotes receive
+brain content, never user data. `qiick/laravel-outbound` signs and sends those requests and keeps
+no personal data of its own.
+
+## Records of processing
+
+The GDPR Art. 30 record the operator, as controller, copies into their own. Instituta describes
+what the product does; the operator adds their organisation, contact, legal-basis decision and any
+transfer outside the EEA that their hosting or AI provider causes.
+
+| Processing activity              | Purpose                                              | Legal basis (Art. 6)                                | People and data                                                                        | Recipients                              | Retention                                                                                  |
+| -------------------------------- | ---------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Accounts and sign-in             | Let staff use the dashboard securely                 | Contract or legitimate interest (operator's choice) | Staff: name, email, username, password hash, 2FA, passkeys, sessions, last sign-in IP  | None                                    | Until erasure; sessions as in the table above                                              |
+| Brain access and authorship      | Decide who reads and changes the brain, and who did  | Legitimate interest (Art. 6(1)(f))                  | Staff: principals, grants, API keys, proposals, gap reports, freezes, contract calls   | None                                    | The organisation's lifetime; keys revoked at erasure                                       |
+| Audit trail (`activity_log`)     | Accountability and security investigation            | Legitimate interest (Art. 6(1)(f))                  | Staff: actions, sign-in attempts                                                       | None                                    | Data retention setting (365 days by default)                                               |
+| AI assistant                     | Answer questions about the brain                     | Legitimate interest or consent (operator's choice)  | Staff: questions typed into the assistant                                              | The AI provider the operator configures | Until the user deletes the chat, or erasure                                                |
+| Personal data export and erasure | Answer GDPR access, portability and erasure requests | Legal obligation (Art. 6(1)(c))                     | Staff: everything above                                                                | The person who asked                    | The `personal_data.exported` audit entry follows the audit retention                       |
+
+## Privacy by default
+
+Out of the box (Art. 25):
+
+- **Off until the operator turns it on:** the AI assistant, registration, and API or MCP writes to
+  the brain.
+- **Optional fields:** last name, username, passkeys and two-factor authentication.
+- **Retention:** the data retention setting governs the audit trail; notifications are pruned
+  after 30 days and password resets expire on their own.
+- **Nothing leaves the server unless configured:** no telemetry; only the AI provider and the
+  source remotes the operator sets up are contacted.
+
+## Export
+
+A signed-in person downloads their own data from **Settings → Profile → Export my data** (the
+password is asked again, at most 5 exports an hour, sent `Cache-Control: no-store`). For a person
+who cannot sign in, the operator runs
+`php artisan instituta:export-personal-data <email or public id> > export.json`. Both write one
+`personal_data.exported` audit entry (who asked, and `profile` or `cli`), never the content. The
+file is the answer; nothing is emailed.
+
+The format is one JSON document, UTF-8, built by `PersonalDataExportService`, the read-only twin
+of the erasure (`DeleteUserAction`). Instituta uses no qiick package that stores personal data, so
+the document has one package, `instituta`, with Instituta's tables:
+
+```json
+{"product": "instituta", "exported_at": "<RFC 3339 UTC>", "packages": {
+  "instituta": {"<table>": {"basis": "provided|observed", "rows": [{…}]}}
+}}
+```
+
+Each store has a `basis`, and a row may carry its own that overrides it:
+
+- **`provided`** is what the person gave (profile fields, passkey names, API key names and
+  scopes, proposals, gap reports, freeze reasons, their messages to the assistant). It serves
+  **portability** (Art. 20) as well as access.
+- **`observed`** is what Instituta recorded about them (sign-ins, sessions, IP addresses,
+  principals, grants, roles, contract calls, audit rows). It serves **access** (Art. 15) only.
+
+A person who belongs to several organisations has one principal in each: the export covers every
+organisation, and in each one everything the person's principals, and the agent principals they
+own, created.
+
+Left out, and why:
+
+- **Secrets and internal digests:** password hash, two-factor secret and recovery codes, the
+  remember token, session ids and payloads, password reset and API key hashes, passkey
+  credentials. A secret the person set appears only as a presence row
+  (`{"field": "password", "value": null, "secret": true}`).
+- **Other people's data:** a record the person only acted on for somebody else (a gap report they
+  decided, a key they issued for another principal) is a reference: which record, which
+  organisation, what they did, when. Audit rows are references too: the event and the record,
+  never the properties, which can hold another person's values.
+- **Caches:** never read; their counters are short-lived.
+
+An export fails as a whole when any part of it fails: a partial document is never handed out and
+no audit entry is written.
+
+## Erasure
+
+Deleting a user (Users → Delete, or Profile → Delete account) runs `DeleteUserAction`: the account
+becomes an anonymised, soft-deleted tombstone; principals are detached, deactivated and renamed;
+their keys are revoked and renamed; sessions, notifications, password resets and assistant
+conversations are deleted; and the person's values are removed from the activity log payloads.
