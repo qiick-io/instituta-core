@@ -65,6 +65,7 @@ function acceptanceKey(Organisation $organisation, PrincipalTypeEnum $type): arr
         role: RoleEnum::Owner,
         maxVisibility: VisibilityEnum::Restricted,
         scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
+        expiresAt: now()->addDay(),
     );
 
     return ['principal' => $principal, 'key' => $created['key'], 'plain' => $created['plain']];

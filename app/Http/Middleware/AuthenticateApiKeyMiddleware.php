@@ -59,6 +59,10 @@ final class AuthenticateApiKeyMiddleware
             return $this->invalidToken($request, 'API key has been revoked.');
         }
 
+        if ($request->is('mcp') && $key->expires_at === null) {
+            return $this->invalidToken($request, 'MCP API keys require an expiry.');
+        }
+
         if ($key->expires_at !== null && $key->expires_at->isPast()) {
             return $this->invalidToken($request, 'API key has expired.');
         }

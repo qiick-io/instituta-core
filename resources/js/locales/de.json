@@ -1,4 +1,19 @@
 {
+    "oauth": {
+        "authorize": {
+            "title": "MCP-Client verbinden",
+            "client": "{{name}} leitet dich zu {{host}} zurück.",
+            "claimedName": "Der Client hat diesen Namen angegeben. Prüfe den Rückgabehost vor dem Verbinden.",
+            "operator": "Betrieben von {{name}}.",
+            "loopback": "Die Genehmigung geht an ein Programm auf diesem Computer zurück.",
+            "access": "Zugriff auf die Wissensbasis",
+            "read": "Der Client kann diesen Bereich bis zur Sichtbarkeit Intern lesen.",
+            "propose": "Erlauben, Vorschläge zur menschlichen Prüfung zu erstellen",
+            "unavailable": "Dein aktueller Bereich ist nicht verfügbar.",
+            "deny": "Ablehnen",
+            "approve": "Verbinden"
+        }
+    },
     "a11y": {
         "breadcrumb": "Brotkrümelnavigation",
         "close": "Schließen",

@@ -8,14 +8,16 @@ Everything is scoped by the caller's **perimeter**. Nothing accepts a scope wide
 
 | Surface | Transport | Auth |
 |---|---|---|
-| MCP (HTTP) | Laravel MCP over HTTP | `Authorization: Bearer <api_key>` |
+| MCP (HTTP) | Laravel MCP over HTTP | OAuth 2.1 bearer token or API key with a future expiry |
 | MCP (stdio) | `php artisan instituta:mcp --path=<repo>` | Single-owner local perimeter (no multi-tenant DB) |
-| REST | `/api/v1/…` | Same Bearer API keys |
+| REST | `/api/v1/…` | Bearer API keys |
 | Artisan reader | `php artisan instituta:read --path=<repo> …` | Local folder; no key |
 
 Shared abilities: `brain:read` (required for every HTTP contract call) and `brain:write` (proposals only). MCP is off by default (`mcp.enabled`). Writes stay off by default (`mcp.write_enabled` for MCP, `api.write_enabled` for REST). A key may hold `brain:write` only when a write kill switch is on, the key role is `owner` or `member` (never `guest`), and the principal has an owner/member grant. Writes never mutate the durable git store directly: they open or update **proposals** (git PR materialisation is a later step).
 
-Rate limit (HTTP): `api` 60 requests / minute per key (as externa-core).
+OAuth uses PKCE S256 and validates the `APP_URL/mcp` audience on every call. The grant's access ceiling is intersected with the human owner's current perimeter. Access tokens default to 15 minutes. The caller chooses whether to allow proposals when consenting to a connection.
+
+Rate limit (HTTP): 60 requests per minute per credential by default.
 
 ## 2. Common types
 

@@ -28,6 +28,10 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
 | `INSTITUTA_MCP_ENABLED` | (see config) | HTTP MCP at `/mcp` |
+| `MCP_OAUTH_ENABLED` | `false` | Enable the OAuth authorization server for MCP |
+| `INSTITUTA_MCP_OAUTH_ALLOWED` | `false` | Administrator opt-in for MCP OAuth |
+| `MCP_OAUTH_CIMD_ENABLED` | `true` | Resolve public Client ID Metadata Documents when OAuth is enabled |
+| `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` | `15` | Lifetime of a newly issued MCP access token |
 | `INSTITUTA_API_WRITE_ENABLED` | `false` | REST `brain:write` kill switch |
 | `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` | `false` | Let agent and service keys accept write proposals (a key never accepts its own) |
 | `INSTITUTA_MCP_WRITE_ENABLED` | `false` | MCP write kill switch |

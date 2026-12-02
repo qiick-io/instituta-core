@@ -45,6 +45,7 @@ final class ApiKeyIssuerService
 
         /** @var ApiKey|null $key */
         $key = ApiKey::query()->useWritePdo()
+            ->whereNull('oauth_client_id')
             ->where('key_prefix', $publicPart)
             ->first();
 

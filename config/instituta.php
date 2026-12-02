@@ -16,6 +16,7 @@ return [
     */
 
     'mcp' => [
+        'oauth_allowed' => env('INSTITUTA_MCP_OAUTH_ALLOWED', false),
         'enabled' => (bool) env('INSTITUTA_MCP_ENABLED', false),
         'write_enabled' => (bool) env('INSTITUTA_MCP_WRITE_ENABLED', false),
         'rate_limit_per_minute' => (int) env('INSTITUTA_MCP_RATE_LIMIT', 60),

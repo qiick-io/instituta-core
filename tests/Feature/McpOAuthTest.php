@@ -1,0 +1,166 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Actions\CreateApiKeyAction;
+use App\Actions\GrantOrganisationAccessAction;
+use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\VisibilityEnum;
+use App\Http\Middleware\HandleInertiaRequests;
+use App\Models\ApiKey;
+use App\Models\Item;
+use App\Models\Organisation;
+use App\Models\Source;
+use App\Models\User;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Testing\Fluent\AssertableJson;
+use Laravel\Mcp\Enums\ProtocolVersion;
+use Qiick\Access\Testing\PerimeterConformanceService;
+use Qiick\McpOAuth\Contracts\ClientMetadataDocumentFetcherContract;
+use Qiick\McpOAuth\Data\ClientMetadataDocumentData;
+use Qiick\McpOAuth\Enums\ClientMetadataFetchStatusEnum;
+use Qiick\McpOAuth\McpOAuthServer;
+
+function oauthMcpHeaders(?string $token = null): array
+{
+    return [
+        'Accept' => 'application/json, text/event-stream',
+        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
+        ...($token === null ? [] : ['Authorization' => 'Bearer '.$token]),
+    ];
+}
+
+function mcpOAuthCall(string $method, array $parameters): array
+{
+    return ['jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters];
+}
+
+it('requires a dated CI API key on MCP and keeps REST key lifetime compatibility', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $organisation = Organisation::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
+    $issued = app(CreateApiKeyAction::class)->execute(
+        $principal, 'CI', ScopeTypeEnum::Organisation, $organisation->id, RoleEnum::Owner, VisibilityEnum::Restricted,
+    );
+    $request = mcpOAuthCall('tools/list', []);
+
+    $this->postJson('/mcp', $request, oauthMcpHeaders($issued['plain']))->assertUnauthorized()
+        ->assertJsonPath('error.data.error', 'unauthenticated');
+    $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$issued['plain']])->assertOk();
+
+    $issued['key']->forceFill(['expires_at' => now()->addDay()])->save();
+    $this->postJson('/mcp', $request, oauthMcpHeaders($issued['plain']))->assertOk();
+
+    $this->getJson('/.well-known/oauth-protected-resource/mcp')->assertNotFound();
+});
+
+it('binds a CIMD PKCE token to the MCP audience and the live human perimeter', function (): void {
+    $signingKey = openssl_pkey_new(['private_key_bits' => 2048]);
+    expect($signingKey)->not->toBeFalse();
+    expect(openssl_pkey_export($signingKey, $privateKey))->toBeTrue();
+    $publicKey = openssl_pkey_get_details($signingKey)['key'];
+    config([
+        'app.url' => 'https://brain.example.com',
+        'instituta.mcp.enabled' => true,
+        'instituta.mcp.oauth_allowed' => true,
+        'mcp-oauth.enabled' => true,
+        'mcp-oauth.cimd.enabled' => true,
+        'passport.private_key' => $privateKey,
+        'passport.public_key' => $publicKey,
+    ]);
+    $client = 'https://client.example.com/metadata.json';
+    $callback = 'https://client.example.com/callback';
+    $resource = app(McpOAuthServer::class)->resourceIdentifier();
+
+    $fetcher = Mockery::mock(ClientMetadataDocumentFetcherContract::class);
+    $fetcher->shouldReceive('fetch')->with($client, null)->once()->andReturn(new ClientMetadataDocumentData(
+        ClientMetadataFetchStatusEnum::Fetched,
+        [
+            'client_id' => $client,
+            'client_name' => 'Test MCP client',
+            'redirect_uris' => [$callback],
+            'token_endpoint_auth_method' => 'none',
+            'grant_types' => ['authorization_code', 'refresh_token'],
+            'response_types' => ['code'],
+        ],
+        maxAgeSeconds: 300,
+    ));
+    app()->instance(ClientMetadataDocumentFetcherContract::class, $fetcher);
+
+    $organisation = Organisation::factory()->create();
+    $owner = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $source = Source::factory()->create(['organisation_id' => $organisation->id]);
+    Item::factory()->create(['source_id' => $source->id, 'title' => 'Visible internal rule', 'visibility' => VisibilityEnum::Internal]);
+    Item::factory()->create(['source_id' => $source->id, 'title' => 'Restricted rule', 'visibility' => VisibilityEnum::Restricted]);
+
+    $this->postJson('/mcp', mcpOAuthCall('tools/list', []), oauthMcpHeaders())->assertUnauthorized()
+        ->assertHeader('WWW-Authenticate', 'Bearer realm="mcp", scope="mcp:use", resource_metadata="https://brain.example.com/.well-known/oauth-protected-resource/mcp"');
+    $this->getJson('/.well-known/oauth-protected-resource/mcp')->assertOk()->assertJsonPath('resource', $resource);
+    $this->getJson('/.well-known/oauth-authorization-server')->assertOk()
+        ->assertJsonPath('client_id_metadata_document_supported', true);
+
+    $verifier = str_repeat('v', 64);
+    $challenge = rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '=');
+    $authorize = [
+        'response_type' => 'code',
+        'client_id' => $client,
+        'redirect_uri' => $callback,
+        'resource' => $resource,
+        'code_challenge' => $challenge,
+        'code_challenge_method' => 'S256',
+        'state' => 'test-state',
+    ];
+    $this->actingAs($owner);
+    $this->getJson('/oauth/authorize?'.http_build_query([...$authorize, 'resource' => 'https://another.example.com/mcp']))->assertBadRequest();
+    $this->getJson('/oauth/authorize?'.http_build_query([...$authorize, 'code_challenge_method' => 'plain']))->assertBadRequest();
+
+    $authorizationUrl = '/oauth/authorize?'.http_build_query($authorize);
+    $assetVersion = app(HandleInertiaRequests::class)->version(Request::create($authorizationUrl));
+    $page = $this->get($authorizationUrl, ['X-Inertia' => 'true', 'X-Inertia-Version' => $assetVersion ?? ''])->assertOk()
+        ->assertJsonPath('component', 'oauth/authorize');
+    $authorization = $this->post('/oauth/authorize', [
+        'auth_token' => $page->json('props.authToken'),
+        'scopes' => ['brain:read'],
+        'resources' => ['organisation:'.$organisation->id],
+    ])->assertRedirect();
+
+    parse_str((string) parse_url($authorization->headers->get('Location'), PHP_URL_QUERY), $redirect);
+    expect($redirect)->toHaveKeys(['code', 'state', 'iss'])
+        ->and($redirect['iss'])->toBe('https://brain.example.com');
+
+    $token = $this->postJson('/oauth/token', [
+        'grant_type' => 'authorization_code',
+        'client_id' => $client,
+        'redirect_uri' => $callback,
+        'code' => $redirect['code'],
+        'code_verifier' => $verifier,
+        'resource' => $resource,
+    ])->assertOk()->assertJsonPath('scope', 'mcp:use')
+        ->assertJson(fn (AssertableJson $response) => $response->whereType('expires_in', 'integer')->etc());
+
+    expect($token->json('expires_in'))->toBeGreaterThan(890)->toBeLessThanOrEqual(900);
+    $tokenHeaders = oauthMcpHeaders($token->json('access_token'));
+    $credential = ApiKey::query()->whereNotNull('oauth_client_id')->sole();
+    expect($credential->owner_principal_id)->toBe($principal->id);
+    expect(DB::table('oauth_access_tokens')->where('api_key_id', $credential->id)->value('audience'))->toBe($resource);
+
+    $map = function () use ($tokenHeaders): array {
+        $contents = $this->postJson('/mcp', mcpOAuthCall('resources/read', ['uri' => 'instituta://map']), $tokenHeaders)
+            ->assertOk()->json('result.contents.0.text');
+
+        return json_decode($contents, true, flags: JSON_THROW_ON_ERROR);
+    };
+    app(PerimeterConformanceService::class)->assertHiddenRowsAreUnobservable(
+        ['oauth-map'],
+        ['oauth-map' => fn (): array => ['count' => array_sum(array_column($map()['areas'], 'count'))]],
+        ['oauth-map' => ['count' => 1]],
+        fn () => Item::factory()->create(['source_id' => $source->id, 'visibility' => VisibilityEnum::Restricted]),
+    );
+    $this->getJson('/api/v1/scopes', $tokenHeaders)->assertUnauthorized();
+
+    $this->deleteJson('/settings/connected-apps/'.$credential->id)->assertNoContent();
+    $this->postJson('/mcp', mcpOAuthCall('tools/list', []), $tokenHeaders)->assertUnauthorized();
+});

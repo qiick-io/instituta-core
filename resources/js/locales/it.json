@@ -1,4 +1,19 @@
 {
+    "oauth": {
+        "authorize": {
+            "title": "Connetti un client MCP",
+            "client": "{{name}} ti reindirizzerà a {{host}}.",
+            "claimedName": "Il nome è dichiarato dal client. Controlla l’host di ritorno prima di connetterti.",
+            "operator": "Gestito da {{name}}.",
+            "loopback": "L’approvazione torna a un programma su questo computer.",
+            "access": "Accesso alla base di conoscenza",
+            "read": "Il client può leggere questo ambito fino al livello Interno.",
+            "propose": "Consenti al client di aprire proposte da sottoporre a revisione umana",
+            "unavailable": "Il tuo ambito attuale non è disponibile.",
+            "deny": "Nega",
+            "approve": "Connetti"
+        }
+    },
     "a11y": {
         "breadcrumb": "Percorso di navigazione",
         "close": "Chiudi",

@@ -45,6 +45,10 @@ class ApiKeyPolicy
      */
     private function owns(User $user, ApiKey $apiKey): bool
     {
+        if ($apiKey->oauth_client_id !== null) {
+            return false;
+        }
+
         $userPrincipalIds = $user->principals()->pluck('id');
 
         return $userPrincipalIds->contains($apiKey->owner_principal_id)

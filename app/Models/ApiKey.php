@@ -53,6 +53,9 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * @property Carbon|null $expires_at
  * @property Carbon|null $last_used_at
  * @property string|null $last_used_ip
+ * @property string|null $oauth_client_id
+ * @property array<string, string>|null $oauth_resource_scopes
+ * @property string|null $oauth_revocation_reason
  * @property Carbon|null $revoked_at
  * @property string|null $previous_key_hash
  * @property Carbon|null $previous_key_valid_until
@@ -100,6 +103,7 @@ class ApiKey extends Model
             'role' => RoleEnum::class,
             'max_visibility' => VisibilityEnum::class,
             'scopes' => 'array',
+            'oauth_resource_scopes' => 'array',
             'ip_allowlist' => 'array',
             'rate_limit_per_minute' => 'integer',
             'ceiling_version' => 'integer',

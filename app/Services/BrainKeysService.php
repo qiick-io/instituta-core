@@ -48,7 +48,7 @@ final class BrainKeysService
         $principalIds = [$principal->id, ...$principal->ownedPrincipals()->pluck('id')->all()];
 
         /** @var list<ApiKey> $keys */
-        $keys = ApiKey::query()
+        $keys = ApiKey::query()->whereNull('oauth_client_id')
             ->useWritePdo()
             ->with('principal')
             ->whereIn('owner_principal_id', $principalIds)

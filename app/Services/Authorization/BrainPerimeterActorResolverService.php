@@ -11,6 +11,7 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Models\User;
+use App\Services\Mcp\McpOAuthCredentialService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -18,6 +19,7 @@ use Qiick\Access\Contracts\PerimeterActorResolverContract;
 use Qiick\Access\Data\PerimeterActorData;
 use Qiick\Access\Data\PerimeterRequestData;
 use Qiick\Access\Data\ResourceCredentialWitnessData;
+use Qiick\McpOAuth\Data\GrantBindingData;
 use WeakMap;
 
 /** Revalidates the signed-in user or verified bearer on the primary before a perimeter query. */
@@ -82,7 +84,7 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
                 return null;
             }
 
-            return $this->credential($request, $credential);
+            return $this->credential($request, $credential, $authentication->attributes->get(McpOAuthCredentialService::BINDING_ATTRIBUTE));
         }
 
         if ($perimeter?->credentialId !== null) {
@@ -101,7 +103,7 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
         return $principal === null ? null : new PerimeterActorData($principal->id, $request->organisationId, 'web');
     }
 
-    private function credential(PerimeterRequestData $request, ApiKey $authenticated): ?PerimeterActorData
+    private function credential(PerimeterRequestData $request, ApiKey $authenticated, mixed $oauthBinding): ?PerimeterActorData
     {
         $credential = ApiKey::query()->useWritePdo()->whereKey($authenticated->id)
             ->whereNull('revoked_at')->where('organisation_id', $request->organisationId)
@@ -122,6 +124,18 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
             return null;
         }
 
+        $witness = new ResourceCredentialWitnessData('api_keys', $credential->id, $credential->ceiling_version, idColumn: 'id');
+
+        if ($credential->oauth_client_id !== null) {
+            if (! $oauthBinding instanceof GrantBindingData || $oauthBinding->grantId !== $credential->id
+                || $oauthBinding->ceilingPrincipalId !== $credential->ceiling_principal_id
+                || $oauthBinding->ceilingVersion !== $credential->ceiling_version) {
+                return null;
+            }
+
+            $witness = new ResourceCredentialWitnessData(GrantBindingData::TABLE, $oauthBinding->grantId, $oauthBinding->ceilingVersion, idColumn: 'grant_id');
+        }
+
         return new PerimeterActorData(
             $principal->id,
             $request->organisationId,
@@ -130,7 +144,7 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
             isCredential: true,
             // A self-issued credential still has a verified human owner for its ceiling.
             isDelegated: $principal->user_id !== null,
-            localCredential: new ResourceCredentialWitnessData('api_keys', $credential->id, $credential->ceiling_version, idColumn: 'id'),
+            localCredential: $witness,
         );
     }
 }

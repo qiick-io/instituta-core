@@ -53,6 +53,10 @@ final class UpdateProposalStatusAction
         string $surface,
         ?User $actor = null,
     ): Proposal {
+        if ($surface === 'mcp' && $apiKey?->oauth_client_id !== null) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a human review surface.');
+        }
+
         if ($perimeter->role === RoleEnum::Guest) {
             throw new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guests cannot accept or reject proposals.');
         }

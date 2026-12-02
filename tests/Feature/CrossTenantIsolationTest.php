@@ -215,7 +215,7 @@ it('runs indexed listing conformance against the two-organisation agency', funct
     $seed = isolationSeed();
     app(PerimeterConformanceService::class)->assertGuardedUserGroupRelation($seed['userA']->groups());
     $writeKey = app(CreateApiKeyAction::class)->execute($seed['principalA'], 'Conformance', ScopeTypeEnum::Organisation, $seed['orgA']->id,
-        RoleEnum::Owner, VisibilityEnum::Restricted, scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value]);
+        RoleEnum::Owner, VisibilityEnum::Restricted, scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value], expiresAt: now()->addDay());
     $headers = ['Authorization' => 'Bearer '.$writeKey['plain']];
     $item = $seed['itemA'];
     $company = $seed['companyA'];

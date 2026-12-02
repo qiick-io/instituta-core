@@ -26,6 +26,10 @@ final class RotateApiKeyAction
      */
     public function execute(ApiKey $key, ?User $actor = null): array
     {
+        if ($key->oauth_client_id !== null) {
+            throw new InvalidArgumentException('OAuth credentials cannot be rotated as API keys.');
+        }
+
         if ($key->revoked_at !== null) {
             throw new InvalidArgumentException('A revoked API key cannot be rotated.');
         }

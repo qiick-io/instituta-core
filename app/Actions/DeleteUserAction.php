@@ -15,6 +15,7 @@ use Illuminate\Support\Str;
 use Laravel\Ai\Models\Conversation;
 use Laravel\Ai\Models\ConversationMessage;
 use Qiick\Access\Erasure\AccessEraser;
+use Qiick\McpOAuth\Erasure\McpOAuthEraser;
 
 /**
  * Erases a dashboard user without destroying the evidence of what they did.
@@ -61,6 +62,7 @@ class DeleteUserAction
                 ? []
                 : array_values(ApiKey::query()->whereIn('owner_principal_id', $principalIds)->pluck('id')->all());
 
+            app(McpOAuthEraser::class)->erase($databaseKey, $publicId, McpOAuthEraser::ANONYMISE);
             app(AccessEraser::class)->erase($databaseKey, $publicId, AccessEraser::ANONYMISE);
             $this->anonymiseApiKeys($principalIds, $publicId);
             $this->anonymiseActivity($databaseKey, $principalIds, $apiKeyIds);
