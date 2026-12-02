@@ -69,7 +69,7 @@ php artisan instituta:agent-kit /path/to/project --client=codex --url=https://br
 php artisan instituta:agent-kit /path/to/project --client=claude --url=https://brain.example.com/mcp
 ```
 
-Codex uses `.codex/config.toml` and `AGENTS.md`. Claude Code uses `.mcp.json` and `CLAUDE.md`. Use `--product=<uuid>` when the repository has a known Instituta product. The command keeps other project settings and instruction text. It writes the connection URL and pointer without embedding credentials or corpus text. Authenticate in the client after opening the project.
+Codex uses `.codex/config.toml` and `AGENTS.md`. Claude Code uses `.mcp.json` and `CLAUDE.md`. Use `--product=<uuid>` when the repository has a known Instituta product. The command keeps other project settings and instruction text. It writes config files with owner-only permissions and preserves stricter modes. Rerunning the Codex setup updates its managed block in place. If you already manage an Instituta entry yourself, edit the existing entry in your client configuration. Authenticate in the client after opening the project.
 
 ## Related
 

@@ -70,8 +70,8 @@ Before starting a task, call `instituta_context` with the task.'.$productHint
             $newInstructions = $this->replaceBlock($instructionContents, self::MARKDOWN_START, self::MARKDOWN_END, $pointer);
 
             File::ensureDirectoryExists(dirname($configuration));
-            File::replace($configuration, $newConfiguration);
-            File::replace($instructions, $newInstructions);
+            $this->writeFile($configuration, $newConfiguration, 0600);
+            $this->writeFile($instructions, $newInstructions, 0644);
         } catch (InvalidArgumentException|JsonException|RuntimeException $exception) {
             $this->error($exception->getMessage());
 
@@ -108,6 +108,27 @@ Before starting a task, call `instituta_context` with the task.'.$productHint
         return is_file($filename) ? File::get($filename) : '';
     }
 
+    /** Atomically writes a project file with permissions no broader than its existing mode or the given ceiling. */
+    private function writeFile(string $filename, string $contents, int $maximumMode): void
+    {
+        $existingMode = is_file($filename) ? @fileperms($filename) : $maximumMode;
+        $temporaryFile = @tempnam(dirname($filename), '.instituta-');
+
+        try {
+            // Write while the temporary file is private, then apply even a read-only mode before publishing it.
+            if ($existingMode === false || $temporaryFile === false || dirname($temporaryFile) !== dirname($filename)
+                || @file_put_contents($temporaryFile, $contents) !== strlen($contents)
+                || ! @chmod($temporaryFile, $existingMode & $maximumMode)
+                || ! @rename($temporaryFile, $filename)) {
+                throw new RuntimeException('Could not write '.basename($filename).' with the required permissions.');
+            }
+        } finally {
+            if ($temporaryFile !== false && is_file($temporaryFile)) {
+                @unlink($temporaryFile);
+            }
+        }
+    }
+
     private function claudeConfig(string $existing, string $url): string
     {
         $configuration = trim($existing) === '' ? new stdClass : json_decode($existing, flags: JSON_THROW_ON_ERROR);
@@ -141,7 +162,7 @@ Before starting a task, call `instituta_context` with the task.'.$productHint
             ? substr($existing, 0, $managedStart).substr($existing, $managedEnd + strlen(self::TOML_END))
             : $existing;
 
-        if (preg_match('/^\h*(?:\[\[?\h*)?[\x22\x27]?mcp_servers[\x22\x27]?\h*(?:=|\.\h*[\x22\x27]?instituta[\x22\x27]?(?=\h*[.\]=]))/m', $withoutManaged) === 1) {
+        if ($this->hasUnmanagedCodexServer($withoutManaged)) {
             throw new InvalidArgumentException('The project already configures an unmanaged Instituta MCP server.');
         }
 
@@ -149,6 +170,80 @@ Before starting a task, call `instituta_context` with the task.'.$productHint
 
         return $this->replaceBlock($existing, self::TOML_START, self::TOML_END, "[mcp_servers.instituta]
 url = {$quotedUrl}");
+    }
+
+    /** Inspect TOML table and key paths without reformatting the user's configuration. */
+    private function hasUnmanagedCodexServer(string $configuration): bool
+    {
+        $keyPart = <<<'REGEX'
+        (?:"(?:\\[^\r\n]|[^"\\\r\n])*"|'[^'\r\n]*'|[A-Za-z0-9_-]+)
+        REGEX;
+        $keyPath = $keyPart.'(?:\h*\.\h*'.$keyPart.')*';
+        $pattern = str_replace('<key-path>', $keyPath, <<<'REGEX'
+        ~
+            ^\h*(?:\[(?<array>\[)?\h*(?<table><key-path>)\h*\]\]?|(?<key><key-path>)\h*=)
+          | (?:
+                """(?:[^"\\]++|\\[\s\S]|"{1,2}(?!"))*+"{3,5}
+              | '''(?:[^']++|'{1,2}(?!'))*+'{3,5}
+              | "(?:[^"\\\r\n]++|\\[^\r\n])*+"
+              | '[^'\r\n]*'
+              | \#[^\r\n]*
+            )(*SKIP)(*F)
+        ~mx
+        REGEX);
+
+        if (preg_match_all($pattern, $configuration, $statements, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL) === false) {
+            throw new InvalidArgumentException('Could not inspect the existing Codex MCP server configuration.');
+        }
+
+        $table = [];
+
+        foreach ($statements as $statement) {
+            $declaresTable = $statement['table'] !== null;
+            $declaredPath = $statement['table'] ?? $statement['key'];
+
+            if ($declaredPath === null || preg_match_all('~'.$keyPart.'~', $declaredPath, $parts) === false) {
+                throw new InvalidArgumentException('Could not inspect a key in the Codex project configuration.');
+            }
+
+            $keys = array_map($this->decodeCodexKey(...), $parts[0]);
+
+            if ($declaresTable) {
+                $table = $keys;
+            } else {
+                $keys = [...$table, ...$keys];
+            }
+
+            // A whole-value assignment closes the parent table. A declared server owns its subtree.
+            if (array_slice($keys, 0, 2) === ['mcp_servers', 'instituta']
+                || ($keys === ['mcp_servers'] && (! $declaresTable || $statement['array'] !== null))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function decodeCodexKey(string $key): string
+    {
+        if (str_starts_with($key, "'")) {
+            return substr($key, 1, -1);
+        }
+
+        if (! str_starts_with($key, '"')) {
+            return $key;
+        }
+
+        // Unicode escapes allow a basic quoted key to spell an otherwise bare server name.
+        return preg_replace_callback(
+            '/\\\\(?:u([0-9a-fA-F]{4})|U([0-9a-fA-F]{8})|x([0-9a-fA-F]{2})|.)/',
+            static function (array $escape): string {
+                $codepoint = ltrim(($escape[1] ?? '').($escape[2] ?? '').($escape[3] ?? ''), '0');
+
+                return $codepoint === '' ? $escape[0] : (mb_chr((int) hexdec($codepoint)) ?: $escape[0]);
+            },
+            substr($key, 1, -1),
+        ) ?? $key;
     }
 
     private function replaceBlock(string $existing, string $start, string $end, string $content): string
