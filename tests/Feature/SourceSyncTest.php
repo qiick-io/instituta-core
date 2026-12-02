@@ -104,6 +104,9 @@ it('refuses a local directory that changes between workspace selection and readi
     File::ensureDirectoryExists($workspace.'/replacement');
     $organisation = Organisation::factory()->create();
     $source = app(SourceRegistryService::class)->add($organisation, 'Local workspace', SourceProviderEnum::Local, localPath: $sourceDirectory);
+    $previousStoragePath = storage_path();
+    // Other parallel tests sync their own sources while this test checks temporary file cleanup.
+    app()->useStoragePath($workspace.'/isolated-storage');
     $snapshotParent = storage_path('app/instituta/snapshots');
     $snapshotsBefore = File::isDirectory($snapshotParent) ? File::directories($snapshotParent) : [];
 
@@ -125,6 +128,7 @@ it('refuses a local directory that changes between workspace selection and readi
         expect(Item::query()->where('source_id', $source->id)->exists())->toBeFalse();
         expect(File::isDirectory($snapshotParent) ? File::directories($snapshotParent) : [])->toBe($snapshotsBefore);
     } finally {
+        app()->useStoragePath($previousStoragePath);
         File::deleteDirectory($workspace);
     }
 });
