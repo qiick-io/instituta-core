@@ -17,7 +17,7 @@ use Illuminate\Database\Eloquent\Model;
  * @property string $item_id
  * @property array{item: array<string, mixed>, sections: list<array<string, mixed>>, tables: list<array<string, mixed>>, links: list<array<string, mixed>>} $metadata
  */
-#[Fillable(['item_id', 'source_id', 'organisation_id', 'company_id', 'product_id', 'stable_key', 'path', 'area', 'visibility', 'type', 'resolution_key', 'revision_hash', 'metadata', 'created_at'])]
+#[Fillable(['item_id', 'source_id', 'organisation_id', 'company_id', 'product_id', 'stable_key', 'path', 'area', 'visibility', 'type', 'resolution_key', 'trust_level', 'severity', 'revision_hash', 'metadata', 'created_at'])]
 class ItemRevision extends Model
 {
     use AppliesPerimeterScopeTrait, HasUuids, MatchesItemReferenceTrait;

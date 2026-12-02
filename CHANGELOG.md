@@ -28,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Source trust ceilings and flags in knowledge payloads (#450). Context emits rules from approved authoritative sources. Frontmatter validates rule applicability, severity and typed graph relations with edge provenance.
+
 - Stable item keys, canonical citations, move aliases and immutable vault snapshots (#448). Context returns a credential-bound session handle for historical reads, which reapply current permissions. The pre-release schema requires a fresh index from the source repositories.
 
 - **Global search adopts the app-ui command palette standard** (#430, qiick-io/app-ui#343 and #345): the palette lists every page from the menus the user sees (the sidebar, the Review views and every Settings section) instead of a hand-written list, ranks the start of a name first, and keeps Recent to page ids per signed-in user, cleared on sign-out. `GET /search` adds clients of the organisation the user owns, and finds users, groups and roles as their index pages list and search them (members of the current organisation only, inactive users and usernames included, group descriptions, global and own-organisation roles; #434), each behind its policy, display fields only, ordered by prefix. The `@qiick` registry pin moves to qiick-io/app-ui `890b160`.

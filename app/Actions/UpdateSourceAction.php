@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Brain\Enums\TrustLevelEnum;
 use App\Data\SourceFormData;
 use App\Enums\SourceProviderEnum;
 use App\Models\Source;
@@ -54,7 +55,17 @@ final class UpdateSourceAction
             'default_visibility' => $data->defaultVisibility,
             'is_shared' => $data->isShared,
             'sync_interval_minutes' => ($data->syncIntervalMinutes ?? 0) > 0 ? $data->syncIntervalMinutes : null,
-        ])->save();
+        ]);
+
+        if ($source->isDirty(['provider', 'remote_url', 'local_path', 'ref', 'path', 'adapter'])) {
+            $source->forceFill([
+                'maximum_trust_level' => TrustLevelEnum::Untrusted,
+                'trust_level' => TrustLevelEnum::Untrusted,
+                'last_synced_commit' => null,
+            ]);
+        }
+
+        $source->save();
 
         return $source;
     }

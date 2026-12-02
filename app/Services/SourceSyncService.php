@@ -14,6 +14,7 @@ use App\Brain\Data\SkippedFileData;
 use App\Brain\Data\StructuredTableData;
 use App\Brain\Data\ValidationIssueData;
 use App\Brain\Enums\ItemStatusEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Readers\BrainReader;
 use App\Enums\ItemChangeKindEnum;
@@ -35,6 +36,7 @@ use App\Models\StructuredTable;
 use App\Models\VaultVersion;
 use App\Notifications\SyncFailedNotification;
 use App\Notifications\SyncFinishedNotification;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
@@ -166,6 +168,14 @@ final class SourceSyncService
                 $this->sectionsToEmbed = [];
                 $source = clone $source;
                 $vault = $this->snapshots->begin($source, $commit);
+                $current = Source::query()->lockForUpdate()->findOrFail($source->id);
+                $locationFields = ['provider', 'remote_url', 'local_path', 'ref', 'path', 'adapter'];
+
+                if (Arr::only($source->getAttributes(), $locationFields) !== Arr::only($current->getAttributes(), $locationFields)) {
+                    throw new RuntimeException('Source location changed while preparing the sync.');
+                }
+
+                $source->trust_level = ($repo->manifest->trustLevel ?? TrustLevelEnum::Untrusted)->cappedBy($current->maximum_trust_level);
                 $counts = $this->upsertIndex($source, $repo, $commit, $vault);
                 $versionCount = $this->upsertVersions($source, $versions, $commit);
                 $this->snapshots->complete($vault, $source);
@@ -580,7 +590,7 @@ final class SourceSyncService
 
             // MySQL/MariaDB JSON columns often report frontmatter dirty after a no-op
             // round-trip; compare the decoded value so unchanged items stay quiet.
-            $isItemChanged = $item->wasChanged(['content_hash', 'title', 'summary', 'area', 'visibility', 'status', 'superseded_by'])
+            $isItemChanged = $item->wasChanged(['content_hash', 'title', 'summary', 'area', 'visibility', 'status', 'superseded_by', 'trust_level'])
                 || ($item->wasChanged('frontmatter')
                     && json_encode($item->getOriginal('frontmatter')) !== json_encode($item->frontmatter));
             $pathToItemId[$itemData->path] = $item->id;
@@ -778,6 +788,7 @@ final class SourceSyncService
             'title' => $item->title,
             'area' => $item->area,
             'visibility' => $item->visibility,
+            'trust_level' => $item->trust_level,
             'status' => $item->status,
             'superseded_by' => $item->superseded_by,
             'commit' => $item->commit,
@@ -802,6 +813,9 @@ final class SourceSyncService
             'title' => $itemData->title,
             'summary' => $itemData->summary,
             'visibility' => $itemData->visibility,
+            'trust_level' => $source->trust_level,
+            'severity' => $itemData->applicability?->severity,
+            'applies_to' => $itemData->applicability?->conditions,
             'commit' => $itemData->citation->commit ?? $commit,
             // An asset changes with its bytes, not with its description (#311).
             'content_hash' => hash('sha256', $itemData->path."\n".($itemData->adapter === 'asset' ? $this->assetHash($itemData) : $itemData->body)),
@@ -1001,6 +1015,7 @@ final class SourceSyncService
                 'product_id' => $source->product_id,
                 'target' => $edge->target,
                 'relation' => $edge->relation,
+                'origin' => $edge->origin->value,
             ]);
             $count++;
         }

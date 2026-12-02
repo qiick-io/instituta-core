@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceAdapterEnum;
 use App\Enums\SourceProviderEnum;
@@ -37,6 +38,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $webhook_secret Encrypted HMAC secret for push webhooks; null = webhook off.
  * @property string|null $path
  * @property SourceAdapterEnum $adapter
+ * @property TrustLevelEnum $maximum_trust_level
+ * @property TrustLevelEnum $trust_level
  * @property VisibilityEnum $default_visibility
  * @property bool $is_shared
  * @property string|null $last_synced_commit
@@ -61,6 +64,8 @@ use Illuminate\Support\Carbon;
     'path',
     'adapter',
     'default_visibility',
+    'trust_level',
+    'maximum_trust_level',
     'is_shared',
     'last_synced_commit',
     'sync_status',
@@ -73,6 +78,8 @@ class Source extends Model
     /** @use HasFactory<SourceFactory> */
     use HasFactory, HasUuids;
 
+    protected $attributes = ['trust_level' => 'untrusted', 'maximum_trust_level' => 'untrusted'];
+
     /**
      * @return array<string, string>
      */
@@ -83,6 +90,8 @@ class Source extends Model
             'provider' => SourceProviderEnum::class,
             'adapter' => SourceAdapterEnum::class,
             'default_visibility' => VisibilityEnum::class,
+            'trust_level' => TrustLevelEnum::class,
+            'maximum_trust_level' => TrustLevelEnum::class,
             'is_shared' => 'boolean',
             'sync_status' => SyncStatusEnum::class,
             'last_synced_at' => 'datetime',

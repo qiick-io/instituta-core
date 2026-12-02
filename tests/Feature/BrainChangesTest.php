@@ -296,3 +296,96 @@ it('serves the change feed over MCP', function (): void {
     HttpBrainServer::tool(InstitutaChangesTool::class, ['since' => 'not a date'])->assertHasErrors(['[validation_failed]']);
     HttpBrainServer::tool(InstitutaChangesTool::class, [])->assertHasErrors(['[validation_failed]']);
 });
+
+it('requires both operator approval and a source declaration to put content in rules', function (): void {
+    $manifestPath = $this->brainPath.'/instituta.json';
+    $manifest = json_decode(File::get($manifestPath), true, flags: JSON_THROW_ON_ERROR);
+    $manifest['trust_level'] = 'authoritative';
+    File::put($manifestPath, json_encode($manifest, JSON_THROW_ON_ERROR));
+    File::put($this->brainPath.'/rules/review.md', <<<'MARKDOWN'
+        ---
+        title: Review
+        severity: must
+        summary: Review the rollout.
+        ---
+        # Review
+
+        Review the rollout.
+        MARKDOWN);
+    File::put($this->brainPath.'/rules/conditional.md', <<<'MARKDOWN'
+        ---
+        title: Conditional review
+        severity: should
+        applies_to:
+          paths: ['app/**/*.php']
+        ---
+        # Conditional review
+
+        Review PHP changes.
+        MARKDOWN);
+    File::put($this->brainPath.'/rules/invalid.md', <<<'MARKDOWN'
+        ---
+        title: Invalid review
+        severity: must
+        applies_to:
+          paths: app/**/*.php
+        ---
+        # Invalid review
+
+        This malformed rule is evidence only.
+        MARKDOWN);
+
+    $sync = app(SourceSyncService::class);
+    $report = $sync->sync($this->source->fresh());
+    $context = '/api/v1/context?scope='.$this->organisation->id.'&q=rollout';
+    $this->getJson($context, $this->headers)->assertOk()->assertJsonCount(0, 'rules')
+        ->assertJsonPath('sections.0.trust', 'untrusted');
+    expect(array_column($report['issues'], 'code'))->toContain('invalid_rule_applicability');
+
+    $this->artisan('instituta:source-trust', ['source' => $this->source->id, 'level' => 'authoritative'])->assertSuccessful();
+    $sync->sync($this->source->fresh());
+    $item = Item::query()->where('source_id', $this->source->id)->where('stable_key', 'rules/review')->sole();
+    $pinned = $this->getJson($context, $this->headers)->assertOk()->assertJsonCount(1, 'rules')
+        ->assertJsonPath('rules.0.item', $item->id)
+        ->assertJsonPath('rules.0.severity', 'must')
+        ->assertJsonPath('rules.0.trust', 'authoritative')->json('session');
+
+    $conditional = Item::query()->where('source_id', $this->source->id)->where('stable_key', 'rules/conditional')->sole();
+    $this->getJson('/api/v1/items/'.$conditional->id, $this->headers)->assertOk()
+        ->assertJsonPath('applies_to.paths.0', 'app/**/*.php')
+        ->assertJsonPath('severity', 'should')->assertJsonPath('trust', 'authoritative');
+
+    $this->artisan('instituta:source-trust', ['source' => $this->source->id, 'level' => 'reference'])->assertSuccessful();
+    $this->getJson($context.'&session='.$pinned, $this->headers)->assertOk()
+        ->assertJsonCount(0, 'rules')->assertJsonPath('sections.0.trust', 'untrusted');
+    $this->getJson('/api/v1/items/'.$item->id.'?session='.$pinned, $this->headers)->assertOk()
+        ->assertJsonPath('trust', 'untrusted')->assertJsonMissingPath('severity')->assertJsonMissingPath('frontmatter.severity');
+});
+
+it('preserves relation provenance and keeps unknown predicates out of the graph', function (): void {
+    File::put($this->brainPath.'/rules/linked.md', <<<'MARKDOWN'
+        ---
+        title: Linked rule
+        relations:
+          - relation: depends_on
+            target: rules/brand
+          - relation: invented_predicate
+            target: rules/brand
+        ---
+        # Linked rule
+
+        See [the brand](brand.md).
+        MARKDOWN);
+
+    $report = app(SourceSyncService::class)->sync($this->source->fresh());
+
+    $item = Item::query()->where('source_id', $this->source->id)->where('stable_key', 'rules/linked')->sole();
+    $edges = $this->getJson('/api/v1/items/'.$item->id.'/neighbours', $this->headers)
+        ->assertOk()->assertJsonCount(2, 'edges')->json('edges');
+    $byRelation = collect($edges)->keyBy('relation');
+
+    expect(array_column($report['issues'], 'code'))->toContain('invalid_relation')
+        ->and($byRelation['depends_on']['origin'])->toBe('explicit')
+        ->and($byRelation['links_to']['origin'])->toBe('derived')
+        ->and($byRelation['depends_on']['trust'])->toBe('untrusted');
+});

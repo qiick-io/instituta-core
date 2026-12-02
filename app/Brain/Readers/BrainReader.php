@@ -15,6 +15,7 @@ use App\Brain\Data\ManifestData;
 use App\Brain\Data\ReadRequestData;
 use App\Brain\Data\SkippedFileData;
 use App\Brain\Data\ValidationIssueData;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Exceptions\UnsupportedManifestVersionException;
@@ -85,11 +86,11 @@ final class BrainReader
             );
         }
 
-        $manifest = $this->readManifest($root);
+        $issues = [];
+        $manifest = $this->readManifest($root, $issues);
         $items = [];
         $edges = [];
         $skipped = [];
-        $issues = [];
 
         foreach ($this->files($root) as $file) {
             $absolute = PathHelper::normalize($file->getPathname());
@@ -216,7 +217,8 @@ final class BrainReader
         return $result->issues;
     }
 
-    private function readManifest(string $root): ?ManifestData
+    /** @param list<ValidationIssueData> $issues */
+    private function readManifest(string $root, array &$issues): ?ManifestData
     {
         $path = $root.'/instituta.json';
         if (! is_file($path)) {
@@ -245,12 +247,19 @@ final class BrainReader
             }
         }
 
+        $trust = is_string($decoded['trust_level'] ?? null) ? TrustLevelEnum::tryFrom($decoded['trust_level']) : null;
+
+        if (array_key_exists('trust_level', $decoded) && $trust === null) {
+            $issues[] = new ValidationIssueData('instituta.json', 'invalid_trust_level', 'trust_level must be untrusted, reference, or authoritative.');
+        }
+
         return new ManifestData(
             format: is_string($decoded['format'] ?? null) ? $decoded['format'] : 'instituta',
             formatVersion: $version,
             name: is_string($decoded['name'] ?? null) ? $decoded['name'] : null,
             defaultVisibility: VisibilityEnum::tryFromLoose($decoded['default_visibility'] ?? null) ?? VisibilityEnum::Internal,
             areas: $areas,
+            trustLevel: $trust ?? TrustLevelEnum::Untrusted,
         );
     }
 

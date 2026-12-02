@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Brain\Data;
 
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 
+/** Parsed repository declaration. Indexing applies a separate operator trust ceiling. */
 final readonly class ManifestData
 {
     /**
@@ -17,5 +19,6 @@ final readonly class ManifestData
         public ?string $name = null,
         public VisibilityEnum $defaultVisibility = VisibilityEnum::Internal,
         public array $areas = [],
+        public TrustLevelEnum $trustLevel = TrustLevelEnum::Untrusted,
     ) {}
 }

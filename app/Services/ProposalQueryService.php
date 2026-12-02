@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Models\ApiKey;
 use App\Models\Proposal;
@@ -145,6 +146,7 @@ final class ProposalQueryService
             'action' => $proposal->action->value,
             'stable_key' => $proposal->stable_key,
             'title' => $proposal->title,
+            'trust' => TrustLevelEnum::Untrusted->value,
             'path' => $proposal->path,
             'area' => $proposal->area,
             'section_anchor' => $proposal->section_anchor,

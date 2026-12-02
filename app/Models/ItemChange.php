@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Brain\Enums\ItemStatusEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ItemChangeKindEnum;
 use App\Models\Concerns\AppliesPerimeterScopeTrait;
@@ -29,6 +30,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $previous_path
  * @property string $title
  * @property string $area
+ * @property TrustLevelEnum $trust_level
  * @property VisibilityEnum $visibility
  * @property ItemStatusEnum $status
  * @property string|null $superseded_by
@@ -50,6 +52,7 @@ use Illuminate\Support\Carbon;
     'title',
     'area',
     'visibility',
+    'trust_level',
     'status',
     'superseded_by',
     'commit',
@@ -70,6 +73,7 @@ class ItemChange extends Model
         return [
             'kind' => ItemChangeKindEnum::class,
             'visibility' => VisibilityEnum::class,
+            'trust_level' => TrustLevelEnum::class,
             'status' => ItemStatusEnum::class,
             'changed_sections' => 'array',
             'changed_at' => 'datetime',

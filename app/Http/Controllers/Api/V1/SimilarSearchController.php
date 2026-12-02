@@ -12,6 +12,7 @@ use App\Http\Resources\Api\ApiMessageResource;
 use App\Http\Resources\Api\BrainContractResource;
 use App\Services\BrainEmbeddingService;
 use App\Services\ContractAuditService;
+use App\Services\SourceTrustService;
 use Illuminate\Http\JsonResponse;
 
 /**
@@ -50,6 +51,8 @@ final class SimilarSearchController extends Controller
             $validated['q'],
             isset($validated['limit']) ? (int) $validated['limit'] : 10,
         );
+
+        $results = app(SourceTrustService::class)->forSimilarityHits($perimeter, $results);
 
         $this->audit->record(
             'instituta_similar',

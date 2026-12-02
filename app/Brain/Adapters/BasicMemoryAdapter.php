@@ -8,6 +8,8 @@ use App\Brain\Data\ItemData;
 use App\Brain\Data\LinkEdgeData;
 use App\Brain\Data\ManifestData;
 use App\Brain\Data\ReadRequestData;
+use App\Brain\Enums\ItemRelationEnum;
+use App\Brain\Enums\ItemRelationOriginEnum;
 use App\Brain\Support\PathHelper;
 
 /**
@@ -69,6 +71,7 @@ final class BasicMemoryAdapter extends MarkdownAdapter
                 tables: $item->tables,
                 edges: $edges,
                 body: $item->body,
+                applicability: $item->applicability,
             );
         }
 
@@ -141,11 +144,13 @@ final class BasicMemoryAdapter extends MarkdownAdapter
             if (preg_match('/^-\s+(\S+)\s+\[\[([^\]]+)\]\]\s*$/', trim($line), $matches) !== 1) {
                 continue;
             }
+            $relation = ItemRelationEnum::tryFrom(trim($matches[1]));
             $edges[] = new LinkEdgeData(
                 fromPath: $relativePath,
                 target: trim($matches[2]),
-                relation: trim($matches[1]),
+                relation: ($relation ?? ItemRelationEnum::LinksTo)->value,
                 fromSection: 'relations',
+                origin: $relation === null ? ItemRelationOriginEnum::Derived : ItemRelationOriginEnum::Explicit,
             );
         }
 
