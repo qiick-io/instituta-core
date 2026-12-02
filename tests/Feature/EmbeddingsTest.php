@@ -102,7 +102,7 @@ it('stores an embedding vector and model version on success', function (): void 
     config([
         'ai.embeddings.enabled' => true,
         'ai.embeddings.dimensions' => 4,
-        'ai.embeddings.model_name' => 'test-embed',
+        'ai.providers.openai-compatible.models.embeddings.default' => 'test-embed',
         'ai.embeddings.model_version' => '1',
     ]);
 
@@ -117,7 +117,7 @@ it('stores an embedding vector and model version on success', function (): void 
     $embedded = $section->embeddings()->sole();
 
     expect($embedded->vector)->toEqual([0.25, 0.5, 0.75, 1.0])
-        ->and($embedded->embedding_model_id)->not->toBeNull()
+        ->and($embedded->modelVersion->name)->toBe('test-embed')
         ->and($embedded->content_hash)->toBe($section->embedding_input_hash)
         ->and($embedded->embedded_at)->not->toBeNull();
 
@@ -130,7 +130,7 @@ it('re-embeds when the active model version changes', function (): void {
     config([
         'ai.embeddings.enabled' => true,
         'ai.embeddings.dimensions' => 2,
-        'ai.embeddings.model_name' => 'test-embed',
+        'ai.providers.openai-compatible.models.embeddings.default' => 'test-embed',
         'ai.embeddings.model_version' => '1',
     ]);
 

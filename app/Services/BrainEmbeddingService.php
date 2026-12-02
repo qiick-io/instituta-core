@@ -20,15 +20,18 @@ use RuntimeException;
  */
 final class BrainEmbeddingService
 {
-    /** Resolve the configured model version and its fixed vector dimensions. */
+    /** Resolve the provider model used for both generation and vector lookup. */
     public function activeModel(): EmbeddingVersion
     {
-        $name = (string) config('ai.embeddings.model_name', 'local-embedding');
+        $providerModel = (string) config(
+            'ai.providers.'.config('ai.default_for_embeddings').'.models.embeddings.default',
+            config('ai.embeddings.model_name', 'local-embedding'),
+        );
         $version = (string) config('ai.embeddings.model_version', '1');
         $dimensions = (int) config('ai.embeddings.dimensions', 8);
 
         $model = EmbeddingVersion::query()->firstOrCreate(
-            ['name' => $name, 'version' => $version],
+            ['name' => $providerModel, 'version' => $version],
             ['dimensions' => $dimensions],
         );
 
@@ -155,11 +158,7 @@ final class BrainEmbeddingService
     /** @return list<float>|null */
     private function generate(string $text, EmbeddingVersion $model): ?array
     {
-        $providerModel = (string) config(
-            'ai.providers.'.config('ai.default_for_embeddings').'.models.embeddings.default',
-            $model->name,
-        );
-        $response = Embeddings::for([$text])->dimensions($model->dimensions)->generate(model: $providerModel);
+        $response = Embeddings::for([$text])->dimensions($model->dimensions)->generate(model: $model->name);
         $vector = array_map(static fn (mixed $value): float => (float) $value, array_values($response->first()));
         $norm = array_sum(array_map(static fn (float $coordinate): float => $coordinate ** 2, $vector));
 

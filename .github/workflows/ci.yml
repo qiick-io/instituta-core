@@ -157,7 +157,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/EmbeddingsTest.php
+        run: php artisan test --compact tests/Feature/EmbeddingsTest.php tests/Feature/RedTeam453Test.php
 
       - name: Pest perimeter, search and conversation scope on PostgreSQL
         env:
@@ -216,7 +216,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/EmbeddingsTest.php
+        run: php artisan test --compact tests/Feature/EmbeddingsTest.php tests/Feature/RedTeam453Test.php
 
       - name: Pest perimeter, search and conversation scope on MySQL
         env:
