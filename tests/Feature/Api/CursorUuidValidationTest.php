@@ -12,10 +12,9 @@ use App\Mcp\Tools\Http\InstitutaChangesTool;
 use App\Mcp\Tools\Http\InstitutaListProposalsTool;
 use App\Mcp\Tools\Http\InstitutaListTool;
 use App\Models\ApiKey;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use Illuminate\Support\Facades\DB;
 
 beforeEach(function (): void {
@@ -35,7 +34,7 @@ function cursorValidationSeed(array $scopes = [ApiKeyScopeEnum::BrainRead->value
 
     $organisation = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
@@ -87,7 +86,7 @@ it('rejects a tampered cursor on the MCP list proposals tool', function (): void
     config(['instituta.mcp.enabled' => true]);
     $seed = cursorValidationSeed([ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value]);
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']->fresh('principal'));
     request()->attributes->set('instituta.perimeter', $perimeter);
 
@@ -99,7 +98,7 @@ it('rejects a tampered cursor on the MCP list tool', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = cursorValidationSeed();
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']->fresh('principal'));
     request()->attributes->set('instituta.perimeter', $perimeter);
 
@@ -111,7 +110,7 @@ it('rejects a tampered cursor on the MCP changes tool', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = cursorValidationSeed();
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']->fresh('principal'));
     request()->attributes->set('instituta.perimeter', $perimeter);
 

@@ -25,8 +25,6 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         ?string $area = null,
         int $limit = 20,
     ): array {
-        unset($perimeter);
-
         preg_match_all('/[\p{L}\p{N}_]+/u', mb_strtolower($query), $terms);
         $prefixes = array_map(static fn (string $term): string => '(^|[^[:alnum:]_])'.$term, array_unique($terms[0]));
 
@@ -59,6 +57,6 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             'score' => (float) $section->score,
         ]);
 
-        return $this->hits->hydrate(array_values($matches->all()), $limit);
+        return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit);
     }
 }

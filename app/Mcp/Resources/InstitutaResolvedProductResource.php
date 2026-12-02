@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mcp\Resources;
 
+use App\Enums\ContractErrorCodeEnum;
 use App\Mcp\Support\HttpBrainContext;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -39,6 +40,8 @@ class InstitutaResolvedProductResource extends Resource implements HasUriTemplat
             null,
         );
 
-        return Response::text(json_encode($resolved, JSON_UNESCAPED_SLASHES) ?: '{}');
+        return $resolved === null
+            ? Response::error(ContractErrorCodeEnum::NotFound->mcpText('Product not found.'))
+            : Response::text(json_encode($resolved, JSON_UNESCAPED_SLASHES) ?: '{}');
     }
 }

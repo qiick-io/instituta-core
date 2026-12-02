@@ -9,4 +9,5 @@ enum PrincipalTypeEnum: string
     case Person = 'person';
     case Agent = 'agent';
     case Service = 'service';
+    case Ceiling = 'ceiling';
 }

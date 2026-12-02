@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
+use App\Actions\SyncUserRolesAction;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
@@ -16,9 +17,9 @@ use App\Http\Resources\ContractCallReplayResource;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\ContractCall;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Role;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\UserGroup;
@@ -46,7 +47,6 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
-use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -131,7 +131,7 @@ return [
         $assert($resolver->isSuperAdmin($user), 'The instance super-admin group must grant super-admin.');
         $assert($resolver->permissionsFor($user) === PermissionEnum::values(), 'The instance super-admin group must grant every permission.');
 
-        $group->delete();
+        writeGroupFixture($group, fn () => $group->delete());
         $resolver->forget($user);
 
         $assert(! $resolver->isSuperAdmin($user), 'A soft-deleted instance super-admin group must not grant super-admin.');
@@ -210,7 +210,7 @@ return [
     'assertApiKeyActivityUuid' => static function () use ($assert, $sendRequest, $decode): void {
         $organisation = Organisation::factory()->create();
         $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-        Grant::factory()->create([
+        createBrainGrant([
             'principal_id' => $principal->id,
             'scope_type' => ScopeTypeEnum::Organisation,
             'scope_id' => $organisation->id,
@@ -442,7 +442,7 @@ return [
 
         $organisation = Organisation::factory()->create();
         $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-        Grant::factory()->create([
+        createBrainGrant([
             'principal_id' => $principal->id,
             'scope_type' => ScopeTypeEnum::Organisation,
             'scope_id' => $organisation->id,
@@ -477,7 +477,7 @@ return [
     'assertPaginationShape' => static function () use ($assert, $sendRequest, $decode): void {
         $organisation = Organisation::factory()->create();
         $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-        Grant::factory()->create([
+        createBrainGrant([
             'principal_id' => $principal->id,
             'scope_type' => ScopeTypeEnum::Organisation,
             'scope_id' => $organisation->id,
@@ -576,7 +576,7 @@ return [
         $teamContext = app(PermissionsTeamContextService::class);
 
         $teamContext->setOrganisation($organisationA->id, $user);
-        $user->assignRole(RoleEnum::Admin->value);
+        app(SyncUserRolesAction::class)->execute($user, [RoleEnum::Admin->value], $organisationA->id);
         $assert($user->hasRole(RoleEnum::Admin->value), 'Admin role must be visible in organisation A.');
 
         $teamContext->setOrganisation($organisationB->id, $user);

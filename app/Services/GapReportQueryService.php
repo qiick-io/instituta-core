@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Enums\GapReportStatusEnum;
 use App\Models\GapReport;
 use App\Models\Item;
+use App\Services\Authorization\BrainPerimeterQueryService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -40,14 +41,21 @@ final class GapReportQueryService
      */
     public function visibleIn(PerimeterData $perimeter, Builder $query): Collection
     {
+        $allowedReports = app(BrainPerimeterQueryService::class)->restrict(GapReport::query(), $perimeter)->select('id');
+        $allowedItems = Item::query()->withinPerimeter($perimeter)->select('id');
+        $driver = $query->getModel()->getConnection()->getDriverName();
+
+        match ($driver) {
+            'pgsql' => $allowedItems->whereRaw("CAST(gap_reports.related AS jsonb) @> jsonb_build_array(jsonb_build_object('item', items.id))"),
+            'mysql', 'mariadb' => $allowedItems->whereRaw("JSON_CONTAINS(gap_reports.related, JSON_OBJECT('item', items.id))"),
+            default => $allowedItems->whereRaw("EXISTS (SELECT 1 FROM json_each(gap_reports.related) reference WHERE json_extract(reference.value, '$.item') = items.id)"),
+        };
+
         $gapReports = $query
             ->where('scope_type', $perimeter->scopeType)
             ->where('scope_id', $perimeter->scopeId)
+            ->where(fn (Builder $reports) => $reports->whereIn('gap_reports.id', $allowedReports)->orWhereExists($allowedItems->toBase()))
             ->get();
-
-        if (! $perimeter->isLimited()) {
-            return $gapReports;
-        }
 
         $relatedItemIds = $gapReports->flatMap(static fn (GapReport $gapReport): array => array_column($gapReport->related ?? [], 'item'))->unique()->values()->all();
         $visibleItemIds = array_flip(Item::query()->withinPerimeter($perimeter)->whereKey($relatedItemIds)->pluck('id')->all());

@@ -58,19 +58,23 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
         ->middleware('permission:'.PermissionEnum::CanCreateGroups->value)
         ->name('groups.store');
 
-    Route::put('groups/{group}', [UserGroupController::class, 'update'])
+    Route::put('groups/{group:public_id}', [UserGroupController::class, 'update'])
+        ->whereUuid('group')
         ->middleware('permission:'.PermissionEnum::CanEditGroups->value)
         ->name('groups.update');
 
-    Route::delete('groups/{group}', [UserGroupController::class, 'destroy'])
+    Route::delete('groups/{group:public_id}', [UserGroupController::class, 'destroy'])
+        ->whereUuid('group')
         ->middleware('permission:'.PermissionEnum::CanDeleteGroups->value)
         ->name('groups.destroy');
 
-    Route::post('groups/{group}/restore', [UserGroupTrashController::class, 'restore'])
+    Route::post('groups/{group:public_id}/restore', [UserGroupTrashController::class, 'restore'])
+        ->whereUuid('group')
         ->middleware('permission:'.PermissionEnum::CanRestoreGroups->value)
         ->name('groups.restore');
 
-    Route::delete('groups/{group}/force', [UserGroupTrashController::class, 'forceDelete'])
+    Route::delete('groups/{group:public_id}/force', [UserGroupTrashController::class, 'forceDelete'])
+        ->whereUuid('group')
         ->middleware('permission:'.PermissionEnum::CanForceDeleteGroups->value)
         ->name('groups.force-delete');
 

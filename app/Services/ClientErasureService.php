@@ -7,13 +7,13 @@ namespace App\Services;
 use App\Actions\RevokeApiKeyAction;
 use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Data\BrainGrantData;
 use App\Enums\CompanyKindEnum;
 use App\Enums\OffboardingStatusEnum;
 use App\Models\AgentSession;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContractCall;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\ItemChange;
 use App\Models\OffboardingRequest;
@@ -21,6 +21,7 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\Authorization\BrainGrantService;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Throwable;
@@ -235,17 +236,16 @@ final class ClientErasureService
             ->active()
             ->where('organisation_id', $organisationId)
             ->where('type', PrincipalTypeEnum::Agent->value)
-            ->with('grants')
             ->get();
 
         foreach ($agents as $agent) {
-            $grants = $agent->grants;
+            $grants = app(BrainGrantService::class)->availableFor($agent);
             $keys = $agent->apiKeys()->get();
 
             $isGrantScopedOnly = $grants->isNotEmpty() && $grants->every(
-                fn (Grant $grant): bool => $this->isClientSubtreeScope(
-                    $grant->scope_type,
-                    $grant->scope_id,
+                fn (BrainGrantData $grant): bool => $this->isClientSubtreeScope(
+                    $grant->scopeType,
+                    $grant->scopeId,
                     $companyId,
                     $productIds,
                 ),

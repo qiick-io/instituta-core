@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\ApiKeyScopeEnum;
 use App\Models\ApiKey;
 use App\Models\Principal;
 use Illuminate\Support\Collection;
@@ -43,7 +44,7 @@ final class ApiKeyIssuerService
         }
 
         /** @var ApiKey|null $key */
-        $key = ApiKey::query()
+        $key = ApiKey::query()->useWritePdo()
             ->where('key_prefix', $publicPart)
             ->first();
 
@@ -52,6 +53,14 @@ final class ApiKeyIssuerService
         }
 
         return $key;
+    }
+
+    public function verifiedConsoleCredential(): ?ApiKey
+    {
+        $secret = getenv('INSTITUTA_API_KEY');
+        $credential = is_string($secret) && $secret !== '' ? $this->findByPlainSecret($secret) : null;
+
+        return $credential?->hasScope(ApiKeyScopeEnum::BrainRead) && empty($credential->ip_allowlist) ? $credential : null;
     }
 
     /**

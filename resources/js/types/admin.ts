@@ -57,6 +57,7 @@ export type AdminGroupMember = {
 /** One row of `App\Http\Resources\Admin\UserGroupResource`. */
 export type AdminGroupRow = {
     id: number;
+    public_id: string;
     name: string;
     slug: string;
     description: string | null;

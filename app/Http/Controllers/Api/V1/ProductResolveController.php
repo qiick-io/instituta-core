@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Enums\ContractErrorCodeEnum;
 use App\Http\Controllers\Api\V1\Concerns\ResolvesInstitutaApiContextTrait;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\ProductResolveRequest;
+use App\Http\Resources\Api\ApiMessageResource;
 use App\Http\Resources\Api\BrainContractResource;
 use App\Services\IndexedContractService;
 use Illuminate\Http\JsonResponse;
@@ -24,14 +26,11 @@ final class ProductResolveController extends Controller
     {
         $validated = $request->validated();
 
-        return (new BrainContractResource(
-            $this->contract->resolve(
-                $this->perimeter($request),
-                $this->apiKey($request),
-                $id,
-                $validated['area'] ?? null,
-                (bool) ($validated['include_inactive'] ?? false),
-            ),
-        ))->response();
+        $resolved = $this->contract->resolve($this->perimeter($request), $this->apiKey($request), $id,
+            $validated['area'] ?? null, (bool) ($validated['include_inactive'] ?? false));
+
+        return $resolved === null
+            ? (new ApiMessageResource(['message' => 'Product not found.', 'error' => ContractErrorCodeEnum::NotFound->value]))->response()->setStatusCode(404)
+            : (new BrainContractResource($resolved))->response();
     }
 }

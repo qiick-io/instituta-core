@@ -143,29 +143,27 @@ final class MaterialiseProposalService
             File::deleteDirectory($repoRoot);
         }
 
+        $paths = app(SourcePathService::class);
         $origin = match ($source->provider) {
-            SourceProviderEnum::Local => $source->local_path,
+            SourceProviderEnum::Local => $paths->root($source->local_path),
             SourceProviderEnum::Git, SourceProviderEnum::Github => storage_path('app/instituta/sources/'.$source->id),
         };
 
-        if ($origin === null || $origin === '' || ! is_dir($origin)) {
+        if (! is_dir($origin)) {
             throw new RuntimeException('Source workspace is not available for materialisation.');
         }
 
-        File::copyDirectory($origin, $repoRoot);
-
-        $subdir = $source->path;
-        if ($subdir !== null && $subdir !== '') {
-            $contentRoot = $repoRoot.DIRECTORY_SEPARATOR.ltrim($subdir, DIRECTORY_SEPARATOR);
-
-            if (! is_dir($contentRoot)) {
-                throw new RuntimeException('Source subpath is missing in the review workspace.');
-            }
-
-            return [$repoRoot, $contentRoot];
+        if ($source->provider === SourceProviderEnum::Local) {
+            $paths->subdirectory($origin, $source->path);
+            $this->denylist->assertAllowed($source->name, null, $origin);
+        } else {
+            $paths->assertNetworkRemote($source->remote_url);
         }
 
-        return [$repoRoot, $repoRoot];
+        $paths->assertNoSymlinks($origin);
+        File::copyDirectory($origin, $repoRoot);
+
+        return [$repoRoot, $paths->subdirectory($repoRoot, $source->path)];
     }
 
     private function ensureGitRepository(string $workspace): void

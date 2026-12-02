@@ -174,7 +174,16 @@ class StoreUserGroupRequest extends FormRequest
 
     protected function uniqueNameRule(): Unique
     {
-        return Rule::unique('user_groups', 'name');
+        return Rule::unique('user_groups', 'name')
+            ->where('organisation_id', $this->groupNameOrganisationId())
+            ->withoutTrashed();
+    }
+
+    protected function groupNameOrganisationId(): ?string
+    {
+        $organisationId = getPermissionsTeamId();
+
+        return is_string($organisationId) ? $organisationId : null;
     }
 
     /**

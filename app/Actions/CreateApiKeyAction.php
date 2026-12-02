@@ -7,14 +7,27 @@ namespace App\Actions;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\BrainGrantData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Models\User;
 use App\Services\ApiKeyIssuerService;
+use App\Services\Authorization\BrainGrantGovernanceService;
+use App\Services\Authorization\BrainGrantService;
 use App\Services\BrainWriteGateService;
-use App\Services\PerimeterResolverService;
+use App\Services\PerimeterScopeColumnsService;
+use DateTimeImmutable;
 use InvalidArgumentException;
+use Qiick\Access\Data\ResourceGrantData;
+use Qiick\Access\Data\ResourceScopeData;
+use Qiick\Access\Enums\GrantEffectEnum;
+use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\Access\Principals\Principal as AccessPrincipal;
+use Qiick\Access\Principals\PrincipalDirectory;
+use Qiick\Access\Resources\ResourceRegistryService;
+use Qiick\Access\Resources\WriteResourceGrantAction;
+use Qiick\Access\SuperAdminMutex;
 
 /**
  * Issues a new API key for a principal (plain secret returned once).
@@ -26,7 +39,12 @@ final class CreateApiKeyAction
 {
     public function __construct(
         private readonly ApiKeyIssuerService $issuer,
-        private readonly PerimeterResolverService $perimeters = new PerimeterResolverService,
+        private readonly BrainGrantService $grants,
+        private readonly BrainGrantGovernanceService $governance,
+        private readonly PrincipalDirectory $principals,
+        private readonly PerimeterScopeColumnsService $scopeColumns,
+        private readonly WriteBrainGrantAction $writeGrant,
+        private readonly WriteResourceGrantAction $writeResourceGrant,
         private readonly BrainWriteGateService $writeGate = new BrainWriteGateService,
     ) {}
 
@@ -51,6 +69,7 @@ final class CreateApiKeyAction
         ?User $createdBy = null,
         array $areas = [],
         array $pathPrefixes = [],
+        bool $isOwnerEquivalent = false,
     ): array {
         $scopes = ApiKeyScopeEnum::normalize($scopes);
 
@@ -67,54 +86,126 @@ final class CreateApiKeyAction
                 throw new InvalidArgumentException('Guest keys cannot hold brain:write.');
             }
 
-            if (! $this->writeGate->principalMayHoldWriteAbility($principal)) {
-                throw new InvalidArgumentException('Principal has no owner/member grant for brain:write.');
+        }
+
+        $requested = new BrainGrantData($scopeId, $scopeType, $role, $maxVisibility, $areas, $pathPrefixes,
+            $expiresAt === null ? null : DateTimeImmutable::createFromInterface($expiresAt));
+
+        $connection = $principal->getConnection();
+        SuperAdminMutex::assertCommittedIsolation($connection);
+
+        return $this->governance->provision(fn (): array => $connection->transaction(function () use ($connection, $principal, $name, $scopeType, $scopeId, $role, $maxVisibility, $scopes, $ipAllowlist, $rateLimitPerMinute, $expiresAt, $createdBy, $requested, $isOwnerEquivalent): array {
+            SuperAdminMutex::acquire($connection);
+            $principal = $principal->newQuery()->useWritePdo()->findOrFail($principal->id);
+
+            if ($this->scopeColumns->forScope($scopeType, $scopeId)[0] !== $principal->organisation_id || ! $this->principals->isActive($principal->id)) {
+                throw new InvalidArgumentException('API key perimeter is not covered by a grant.');
+            }
+
+            $grant = $this->credentialGrant($principal, $requested);
+            $owner = $this->humanOwner($principal);
+
+            if ($isOwnerEquivalent && ($owner === null || $principal->id !== $owner->id || $role !== RoleEnum::Owner
+                || $maxVisibility !== VisibilityEnum::Restricted || $grant->areas !== [] || $grant->pathPrefixes !== [])) {
+                throw new InvalidArgumentException('An owner-equivalent key needs explicit human owner provisioning.');
+            }
+
+            $secret = $this->issuer->makeSecret();
+            $ceiling = $this->principals->createService('ceiling', $principal->organisation_id, 'API credential ceiling', $owner, $createdBy);
+
+            if ($isOwnerEquivalent) {
+                $this->writeResourceGrant->create(new ResourceGrantData(
+                    GrantSubjectEnum::Principal, $ceiling->id, $principal->organisation_id,
+                    ResourceRegistryService::OWNER_EQUIVALENT, new ResourceScopeData('boundary'), ResourceRegistryService::FOLLOW_OWNER,
+                    GrantEffectEnum::Allow, expiresAt: $grant->expiresAt,
+                ), isProvisioning: true);
+            } else {
+                $this->writeGrant->execute(GrantSubjectEnum::Principal, $ceiling->id, $principal->organisation_id, $grant, isProvisioning: true);
+            }
+
+            $key = new ApiKey([
+                'name' => $name,
+                'key_prefix' => $secret['key_prefix'],
+                'key_hash' => $secret['hash'],
+                'owner_principal_id' => $principal->id,
+                'created_by' => $createdBy !== null ? $createdBy->id : $principal->user_id,
+                'scope_type' => $scopeType,
+                'scope_id' => $scopeId,
+                'role' => $role,
+                'max_visibility' => $maxVisibility,
+                'areas' => $grant->areas,
+                'path_prefixes' => $grant->pathPrefixes,
+                'scopes' => $scopes,
+                'ip_allowlist' => $ipAllowlist,
+                'rate_limit_per_minute' => $rateLimitPerMinute,
+                'expires_at' => $expiresAt,
+            ]);
+
+            $key->forceFill(['organisation_id' => $principal->organisation_id, 'ceiling_principal_id' => $ceiling->id, 'ceiling_version' => 1])->save();
+
+            activity('api-keys')
+                ->performedOn($key)
+                ->causedBy($createdBy ?? $principal->user)
+                ->event('created')
+                ->withProperties([
+                    'api_key_id' => $key->id,
+                    'name' => $key->name,
+                    'scopes' => $key->scopes,
+                    'key_prefix' => $key->key_prefix,
+                    'organisation_id' => $principal->organisation_id,
+                    'owner_principal_id' => $principal->id,
+                    'scope_type' => $scopeType->value,
+                    'scope_id' => $scopeId,
+                    'role' => $role->value,
+                    'areas' => $key->areas,
+                    'path_prefixes' => $key->path_prefixes,
+                ])
+                ->log('created');
+
+            return ['key' => $key, 'plain' => $secret['plain']];
+        }));
+    }
+
+    private function credentialGrant(Principal $principal, BrainGrantData $requested): BrainGrantData
+    {
+        foreach ($this->grants->covering($principal, $requested->scopeType, $requested->scopeId) as $grant) {
+            $roles = RoleEnum::cases();
+            $visibilities = VisibilityEnum::cases();
+
+            if (array_search($requested->role, $roles, true) < array_search($grant->role, $roles, true)
+                || array_search($requested->visibility, $visibilities, true) > array_search($grant->visibility, $visibilities, true)) {
+                continue;
+            }
+
+            $areas = BrainGrantData::narrowAreas($grant->areas, $requested->areas);
+            $paths = BrainGrantData::narrowPathPrefixes($grant->pathPrefixes, $requested->pathPrefixes);
+
+            if ($areas !== null && $paths !== null) {
+                return new BrainGrantData($requested->scopeId, $requested->scopeType, $requested->role, $requested->visibility, $areas, $paths, $requested->expiresAt);
             }
         }
 
-        $secret = $this->issuer->makeSecret();
+        throw new InvalidArgumentException('API key areas or paths are outside the principal grant.');
+    }
 
-        $key = new ApiKey([
-            'name' => $name,
-            'key_prefix' => $secret['key_prefix'],
-            'key_hash' => $secret['hash'],
-            'owner_principal_id' => $principal->id,
-            'created_by' => $createdBy !== null ? $createdBy->id : $principal->user_id,
-            'scope_type' => $scopeType,
-            'scope_id' => $scopeId,
-            'role' => $role,
-            'max_visibility' => $maxVisibility,
-            'areas' => $areas,
-            'path_prefixes' => $pathPrefixes,
-            'scopes' => $scopes,
-            'ip_allowlist' => $ipAllowlist,
-            'rate_limit_per_minute' => $rateLimitPerMinute,
-            'expires_at' => $expiresAt,
-        ]);
+    private function humanOwner(Principal $principal): ?AccessPrincipal
+    {
+        $principalId = $principal->id;
 
-        // Validate perimeter before persisting: role, visibility, areas and folders within the grants.
-        $this->perimeters->fromApiKey($key->setRelation('principal', $principal));
-        $key->save();
+        for ($position = 0; $position < 8; $position++) {
+            $current = AccessPrincipal::query()->useWritePdo()->find($principalId);
 
-        activity('api-keys')
-            ->performedOn($key)
-            ->causedBy($createdBy ?? $principal->user)
-            ->event('created')
-            ->withProperties([
-                'api_key_id' => $key->id,
-                'name' => $key->name,
-                'scopes' => $key->scopes,
-                'key_prefix' => $key->key_prefix,
-                'organisation_id' => $principal->organisation_id,
-                'owner_principal_id' => $principal->id,
-                'scope_type' => $scopeType->value,
-                'scope_id' => $scopeId,
-                'role' => $role->value,
-                'areas' => $key->areas,
-                'path_prefixes' => $key->path_prefixes,
-            ])
-            ->log('created');
+            if ($current === null) {
+                return null;
+            }
 
-        return ['key' => $key, 'plain' => $secret['plain']];
+            if ($current->owner_principal_id === null) {
+                return $current->type === Principal::HUMAN_TYPE && $current->user_id !== null ? $current : null;
+            }
+
+            $principalId = $current->owner_principal_id;
+        }
+
+        return null;
     }
 }

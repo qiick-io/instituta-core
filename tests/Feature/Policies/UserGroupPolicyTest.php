@@ -2,8 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Brain\Enums\RoleEnum as BrainRoleEnum;
-use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Models\Organisation;
@@ -30,7 +28,7 @@ beforeEach(function (): void {
         'name' => 'Owners',
         'organisation_id' => $this->organisation->id,
     ]);
-    $this->superAdminGroup->roles()->sync([Role::findByName(RoleEnum::SuperAdmin->value)->id]);
+    writeGroupFixture($this->superAdminGroup, fn () => $this->superAdminGroup->roles()->sync([Role::findByName(RoleEnum::SuperAdmin->value)->id]));
 
     $managerRole = Role::query()->create(['name' => 'groups-manager', 'guard_name' => 'web', 'organisation_id' => null]);
     $managerRole->syncPermissions([
@@ -68,18 +66,10 @@ test('a group manager inheriting the permissions through a group passes too', fu
         'name' => 'Managers',
         'organisation_id' => $this->organisation->id,
     ]);
-    $managers->roles()->sync([Role::findByName('groups-manager')->id]);
-    $managers->brainAccess()->create([
-        'organisation_id' => $this->organisation->id,
-        'scope_type' => ScopeTypeEnum::Organisation,
-        'scope_id' => $this->organisation->id,
-        'role' => BrainRoleEnum::Member->value,
-        'max_visibility' => null,
-        'areas' => [],
-        'path_prefixes' => [],
-    ]);
+    writeGroupFixture($managers, fn () => $managers->roles()->sync([Role::findByName('groups-manager')->id]));
+
     $viaGroup = User::factory()->create();
-    $viaGroup->groups()->sync([$managers->id]);
+    writeGroupFixture($managers, fn () => $managers->members()->attach($viaGroup->id));
     app(PermissionsTeamContextService::class)->setOrganisation($this->organisation->id, $viaGroup);
 
     expect(Gate::forUser($viaGroup)->allows('update', $this->group))->toBeTrue()

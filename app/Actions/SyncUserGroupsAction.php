@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Models\User;
+use App\Models\UserGroup;
+use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\Groups\WriteResourceGroupAction;
 
 /**
  * Replaces the user groups of a user and logs a `groups_synced` activity (memberships are not
@@ -17,8 +20,10 @@ use Illuminate\Support\Facades\DB;
 class SyncUserGroupsAction
 {
     public function __construct(
-        private ReconcileGroupBrainAccessAction $reconcileBrainAccess,
+        private SyncGroupBrainGrantsAction $syncBrainGrants,
         private EffectivePermissionResolverService $permissionResolver,
+        private BrainGrantGovernanceService $governance,
+        private WriteResourceGroupAction $groups,
     ) {}
 
     /**
@@ -28,18 +33,26 @@ class SyncUserGroupsAction
      */
     public function execute(User $user, array $groupIds, ?array $managedGroupIds = null): void
     {
-        if ($managedGroupIds === null) {
-            $user->groups()->sync($groupIds);
-        } else {
-            // Read the pivot itself: the relation hides trashed groups, whose seats must survive.
-            $seatedGroupIds = array_map(intval(...), DB::table('user_group_user')->where('user_id', $user->id)->pluck('user_group_id')->all());
-            $user->groups()->detach(array_values(array_diff(array_intersect($seatedGroupIds, $managedGroupIds), $groupIds)));
-            $user->groups()->attach(array_values(array_diff(array_intersect($groupIds, $managedGroupIds), $seatedGroupIds)));
+        // A trashed group's seats also matter when the form includes it in the managed set.
+        $seats = array_map(intval(...), DB::table('user_group_user')->where('user_id', $user->id)->pluck('user_group_id')->all());
+        $managedGroupIds ??= array_values(array_unique([...$groupIds, ...$seats]));
+
+        foreach (UserGroup::withTrashed()->whereKey(array_values(array_diff(array_intersect($seats, $managedGroupIds), $groupIds)))->get() as $group) {
+            if (! $group->is_instance) {
+                $this->groups->removeMember($group, $user);
+            }
+        }
+
+        foreach (UserGroup::query()->whereKey(array_values(array_diff(array_intersect($groupIds, $managedGroupIds), $seats)))->get() as $group) {
+            if (! $group->is_instance) {
+                $this->governance->changeGroupAccess($group, false, function (bool $isProvisioning) use ($group, $user): void {
+                    $this->groups->addMember($group, $user, isProvisioning: $isProvisioning);
+                    $this->syncBrainGrants->execute($group, null);
+                });
+            }
         }
 
         $this->permissionResolver->forget($user);
-        // The user's group-given brain grants follow their groups (#258).
-        $this->reconcileBrainAccess->execute([$user]);
 
         activity()
             ->performedOn($user)

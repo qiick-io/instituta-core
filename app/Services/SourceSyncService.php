@@ -113,6 +113,7 @@ final class SourceSyncService
                 ]);
             }
 
+            app(SourcePathService::class)->assertNoSymlinks($readRoot);
             $repo = $this->reader->read(new ReadRequestData(
                 path: $readRoot,
                 source: $source->name,
@@ -301,15 +302,15 @@ final class SourceSyncService
      */
     private function prepareLocal(Source $source): array
     {
-        $root = $source->local_path;
-        if ($root === null || $root === '') {
-            throw new RuntimeException('Local source is missing local_path.');
-        }
+        $paths = app(SourcePathService::class);
+        $root = $paths->root($source->local_path);
+        $content = $paths->subdirectory($root, $source->path);
+        $this->denylist->assertAllowed($source->name, null, $content);
 
         $commit = $this->resolveLocalCommit($root);
         $versions = [['label' => 'HEAD', 'commit' => $commit]];
 
-        return [$this->withOptionalSubdir($root, $source->path), $commit, $versions];
+        return [$content, $commit, $versions];
     }
 
     /**
@@ -321,6 +322,8 @@ final class SourceSyncService
         if ($remote === null || $remote === '') {
             throw new RuntimeException('Git source is missing remote_url.');
         }
+
+        app(SourcePathService::class)->assertNetworkRemote($remote);
 
         $mirror = storage_path('app/instituta/sources/'.$source->id);
         if (! is_dir(dirname($mirror))) {
@@ -425,7 +428,7 @@ final class SourceSyncService
             return $root;
         }
 
-        return rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.ltrim($subdir, DIRECTORY_SEPARATOR);
+        return app(SourcePathService::class)->subdirectory($root, $subdir);
     }
 
     private function authenticatedRemote(string $remote, SourceProviderEnum $provider): string

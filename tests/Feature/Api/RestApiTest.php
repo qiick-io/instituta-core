@@ -9,7 +9,6 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Models\Company;
 use App\Models\ContextFreeze;
 use App\Models\ContractCall;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\ItemSection;
@@ -32,7 +31,7 @@ function restSeedOwnerKey(): array
         'product_id' => $product->id,
     ]);
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,

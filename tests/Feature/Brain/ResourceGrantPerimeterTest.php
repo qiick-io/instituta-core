@@ -1,0 +1,155 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Actions\CreateApiKeyAction;
+use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\WriteBrainGrantAction;
+use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\VisibilityEnum;
+use App\Data\BrainGrantData;
+use App\Models\Company;
+use App\Models\Item;
+use App\Models\Organisation;
+use App\Models\Principal;
+use App\Models\Product;
+use App\Models\Source;
+use App\Models\User;
+use App\Services\Authorization\BrainGrantGovernanceService;
+use App\Services\Authorization\BrainGrantService;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\BrainRequestScopeService;
+use Illuminate\Support\Facades\DB;
+use Qiick\Access\Enums\DeactivationReasonEnum;
+use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\Access\Principals\Principal as AccessPrincipal;
+use Qiick\Access\Principals\PrincipalDirectory;
+use Qiick\Access\Resources\WriteResourceGrantAction;
+use Qiick\Access\Testing\PerimeterConformanceService;
+use Qiick\ApiKeys\Testing\CredentialCeilingConformanceService;
+
+it('keeps complete grant predicates and the organisation boundary together', function (): void {
+    $principal = Principal::factory()->person()->create();
+    $foreignPrincipal = Principal::factory()->person()->create();
+    $this->actingAs($principal->user);
+
+    $grant = app(WriteBrainGrantAction::class);
+    app(BrainGrantGovernanceService::class)->provision(function () use ($principal, $grant): void {
+        foreach (['support' => 'handbook', 'policy' => 'public'] as $area => $path) {
+            $grant->execute(GrantSubjectEnum::Principal, $principal->id, $principal->organisation_id,
+                new BrainGrantData($principal->organisation_id, ScopeTypeEnum::Organisation, RoleEnum::Owner, VisibilityEnum::Internal, [$area], [$path]),
+                isProvisioning: true);
+        }
+    });
+
+    $create = static function (Principal $subject, string $area, string $path): Item {
+        $source = Source::factory()->create(['organisation_id' => $subject->organisation_id]);
+
+        return Item::factory()->create(['organisation_id' => $subject->organisation_id, 'company_id' => null, 'product_id' => null,
+            'source_id' => $source->id, 'area' => $area, 'path' => $path, 'visibility' => VisibilityEnum::Internal]);
+    };
+
+    $support = $create($principal, 'support', 'handbook/start.md');
+    $policy = $create($principal, 'policy', 'public/start.md');
+    $scope = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Organisation, $principal->organisation_id);
+    expect($scope)->not->toBeNull();
+
+    $list = static fn (): array => ['items' => Item::query()->withinPerimeter($scope)->orWhereNotNull('id')->orderBy('path')->pluck('id')->all()];
+    expect($list())->toBe(['items' => [$support->id, $policy->id]]);
+    app(PerimeterConformanceService::class)->assertHiddenRowsAreUnobservable(
+        ['indexed-items'], ['indexed-items' => $list], ['indexed-items' => ['items' => [$support->id, $policy->id]]],
+        function () use ($create, $principal, $foreignPrincipal): void {
+            $create($principal, 'policy', 'handbook/mixed.md');
+            $create($principal, 'support', 'handbook-other/prefix.md');
+            $create($foreignPrincipal, 'support', 'handbook/foreign.md');
+        },
+    );
+});
+
+it('runs the credential ceiling probe against an actual REST item', function (): void {
+    $organisation = Organisation::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
+    $item = Item::factory()->create(['organisation_id' => $organisation->id, 'company_id' => null, 'product_id' => null,
+        'source_id' => Source::factory()->create(['organisation_id' => $organisation->id])->id, 'visibility' => VisibilityEnum::Internal]);
+    $issued = app(CreateApiKeyAction::class)->execute($principal, 'Conformance credential', ScopeTypeEnum::Organisation, $organisation->id, RoleEnum::Owner, VisibilityEnum::Restricted);
+    $credential = $issued['key']->refresh();
+    $ceiling = Principal::query()->findOrFail($credential->ceiling_principal_id);
+    $grant = app(BrainGrantService::class)->directScopeGrant($ceiling, ScopeTypeEnum::Organisation, $organisation->id);
+    expect($grant?->publicId)->toBeUuid();
+    $other = app(PrincipalDirectory::class)->createService('ceiling', Organisation::factory()->create()->id, 'Independent ceiling');
+
+    app(CredentialCeilingConformanceService::class)->assertConforms(
+        DB::connection(), $credential->id, $other->id,
+        fn (?string $boundary): int => $this->getJson('/api/v1/items/'.$item->id, [
+            'Authorization' => 'Bearer '.$issued['plain'], 'X-Instituta-Organisation' => $boundary,
+        ])->getStatusCode(),
+        fn () => app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteResourceGrantAction::class)->revoke($grant->publicId, $organisation->id, 'credential-revoked')),
+        fn () => app(PrincipalDirectory::class)->deactivate(AccessPrincipal::query()->findOrFail($principal->id), DeactivationReasonEnum::Admin),
+        publicIdColumn: 'id',
+    );
+});
+
+it('honours the explicit owner-equivalent ceiling and never treats an identifier as a credential', function (): void {
+    $organisation = Organisation::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
+    $issuer = app(CreateApiKeyAction::class);
+    $limited = $issuer->execute($principal, 'Rules credential', ScopeTypeEnum::Organisation, $organisation->id,
+        RoleEnum::Owner, VisibilityEnum::Restricted, areas: ['rules']);
+    $followsOwner = $issuer->execute($principal, 'Owner-equivalent credential', ScopeTypeEnum::Organisation, $organisation->id,
+        RoleEnum::Owner, VisibilityEnum::Restricted, isOwnerEquivalent: true);
+    $source = Source::factory()->create(['organisation_id' => $organisation->id]);
+    $item = Item::factory()->create(['organisation_id' => $organisation->id, 'company_id' => null, 'product_id' => null,
+        'source_id' => $source->id, 'area' => 'style', 'visibility' => VisibilityEnum::Internal]);
+
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($followsOwner['key']);
+    expect(Item::query()->withinPerimeter($perimeter)->whereKey($item->id)->exists())->toBeFalse();
+
+    $this->getJson('/api/v1/items/'.$item->id, ['Authorization' => 'Bearer '.$limited['plain']])->assertNotFound();
+    $this->getJson('/api/v1/items/'.$item->id, ['Authorization' => 'Bearer '.$followsOwner['plain']])->assertOk();
+});
+
+it('allows product inheritance for reads while keeping writes in the selected layer', function (): void {
+    $organisation = Organisation::factory()->create();
+    $company = Company::factory()->create(['organisation_id' => $organisation->id]);
+    $product = Product::factory()->create(['company_id' => $company->id, 'inherits_from_parent' => true]);
+    $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Product, 'scope_id' => $product->id,
+        'role' => RoleEnum::Member, 'max_visibility' => VisibilityEnum::Internal]);
+    $this->actingAs($principal->user);
+
+    $parentSource = Source::factory()->create(['organisation_id' => $organisation->id]);
+    $parent = Item::factory()->create(['source_id' => $parentSource->id, 'visibility' => VisibilityEnum::Internal]);
+    $productSource = Source::factory()->create(['organisation_id' => $organisation->id, 'company_id' => $company->id, 'product_id' => $product->id]);
+    $local = Item::factory()->create(['source_id' => $productSource->id, 'company_id' => $company->id, 'product_id' => $product->id,
+        'visibility' => VisibilityEnum::Internal]);
+    $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Product, $product->id);
+
+    expect(Item::query()->withinPerimeter($perimeter)->pluck('id')->all())->toEqualCanonicalizing([$parent->id, $local->id]);
+    expect(app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, BrainResourceRegistryService::WRITE)
+        ->pluck('id')->all())->toBe([$local->id]);
+});
+
+it('requires current unrestricted authority to read aggregate source reports', function (): void {
+    $principal = Principal::factory()->create();
+    $organisationId = $principal->organisation_id;
+    $ownerGrant = ['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisationId,
+        'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted];
+    $unrestricted = createBrainGrant($ownerGrant);
+    $issued = app(CreateApiKeyAction::class)->execute($principal, 'Source reporter', ScopeTypeEnum::Organisation, $organisationId,
+        RoleEnum::Owner, VisibilityEnum::Restricted);
+    Source::factory()->create(['organisation_id' => $organisationId, 'path' => 'allowed',
+        'last_sync_report' => ['skipped' => [['path' => 'outside/internal-name.md', 'reason' => 'unsupported']]]]);
+
+    $headers = ['Authorization' => 'Bearer '.$issued['plain']];
+    $this->getJson('/api/v1/health/brain', $headers)->assertOk()->assertSee('internal-name.md');
+
+    app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteResourceGrantAction::class)
+        ->revoke($unrestricted->publicId, $organisationId, 'narrow-source-access'));
+    createBrainGrant([...$ownerGrant, 'path_prefixes' => ['allowed']]);
+
+    $this->getJson('/api/v1/health/brain', $headers)->assertOk()->assertExactJson([
+        'issues' => [], 'counts' => [], 'error_count' => 0, 'warning_count' => 0,
+    ]);
+});

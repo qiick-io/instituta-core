@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Models\Company;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Authorization\BrainPerimeterQueryService;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -29,8 +30,10 @@ final class BrainClientProductsService
     public function listFor(User $user, Company $company): array
     {
         Gate::forUser($user)->authorize('view', $company);
+        $perimeter = app(BrainClientsService::class)->ownerPerimeter($user, $company->organisation_id);
+        abort_if($perimeter === null, 404);
 
-        $products = Product::query()
+        $products = app(BrainPerimeterQueryService::class)->restrict(Product::query(), $perimeter)
             ->where('company_id', $company->id)
             ->orderBy('name')
             ->get();

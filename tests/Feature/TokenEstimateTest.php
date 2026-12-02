@@ -10,7 +10,6 @@ use App\Brain\Support\TokenEstimator;
 use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\LocalBrainServer;
 use App\Mcp\Tools\InstitutaOutlineTool;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -32,7 +31,7 @@ beforeEach(function (): void {
     app(SourceSyncService::class)->sync($source->fresh());
 
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-    Grant::factory()->create(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
     $this->headers = ['Authorization' => 'Bearer '.app(CreateApiKeyAction::class)->execute(
         principal: $principal,
         name: 'reader',

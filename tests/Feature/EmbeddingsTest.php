@@ -8,7 +8,6 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Jobs\EmbedItemSectionJob;
 use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Organisation;
@@ -16,7 +15,7 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
 use App\Services\BrainEmbeddingService;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
@@ -33,7 +32,7 @@ function embeddingsSeed(): array
         'product_id' => $product->id,
     ]);
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
@@ -181,7 +180,8 @@ it('ranks similar sections inside the perimeter and skips other orgs', function 
     ]);
     $service->embedSection($foreign);
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    request()->attributes->set('instituta.api_key', $seed['key']);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     $results = $service->similar($perimeter, 'brand voice', 5);
 
     expect($results)->not->toBeEmpty()

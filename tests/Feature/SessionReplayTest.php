@@ -6,7 +6,6 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\ContractCall;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\User;
@@ -28,7 +27,7 @@ function sessionReplayOwnerContext(): array
         'user_id' => $user->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -84,7 +83,7 @@ it('scopes session replay to the owner organisation and hides other tenants', fu
         'user_id' => $member->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $memberPrincipal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $orgA->id,

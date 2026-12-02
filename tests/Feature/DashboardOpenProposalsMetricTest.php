@@ -6,13 +6,12 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ProposalStatusEnum;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Services\BrainRequestScopeService;
 use App\Services\Dashboard\DashboardOverviewMetricsService;
-use App\Services\PerimeterResolverService;
 
 it('returns open proposal count and caps recent proposals for the dashboard', function (): void {
     $user = User::factory()->create();
@@ -23,7 +22,7 @@ it('returns open proposal count and caps recent proposals for the dashboard', fu
         'type' => 'person',
         'name' => $user->name,
     ]);
-    $grant = Grant::factory()->create([
+    $grant = createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
@@ -39,7 +38,8 @@ it('returns open proposal count and caps recent proposals for the dashboard', fu
         'status' => ProposalStatusEnum::Open,
     ]);
 
-    $perimeter = app(PerimeterResolverService::class)->fromGrant($principal, $grant);
+    $perimeter = app(BrainRequestScopeService::class)->fromGrant($principal, $grant);
+    $this->actingAs($user);
     $metrics = app(DashboardOverviewMetricsService::class)->openProposals($perimeter);
 
     expect($metrics['open_count'])->toBe(7)

@@ -9,6 +9,8 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\Product;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Human UI resolved view: product > company > organisation keys with origin.
@@ -20,19 +22,8 @@ final class BrainResolvedService
      */
     public function products(PerimeterData $perimeter): array
     {
-        $query = Product::query()->orderBy('name');
-
-        match ($perimeter->scopeType) {
-            ScopeTypeEnum::Product => $query->where('id', $perimeter->scopeId),
-            ScopeTypeEnum::Company => $query->where('company_id', $perimeter->scopeId),
-            ScopeTypeEnum::Organisation => $query->whereHas(
-                'company',
-                static fn ($q) => $q->where('organisation_id', $perimeter->scopeId),
-            ),
-        };
-
         /** @var list<array{id: string, name: string, slug: string}> $products */
-        $products = $query->get(['id', 'name', 'slug'])
+        $products = $this->visibleProducts($perimeter)->orderBy('name')->get(['id', 'name', 'slug'])
             ->map(static fn (Product $product): array => [
                 'id' => $product->id,
                 'name' => $product->name,
@@ -42,6 +33,27 @@ final class BrainResolvedService
             ->all();
 
         return $products;
+    }
+
+    /** @return Builder<Product> */
+    public function visibleProducts(PerimeterData $perimeter): Builder
+    {
+        $authorizedProducts = app(BrainPerimeterQueryService::class)->restrict(Product::query(), $perimeter)->select('products.id');
+        $inheritingProducts = Item::query()->withinPerimeter($perimeter)
+            ->join('brain_perimeter_records as item_records', 'item_records.record_id', '=', 'items.id')
+            ->join('brain_perimeter_product_scope as item_products', 'item_products.record_key', '=', 'item_records.record_key')
+            ->where('item_records.record_type', 'items')
+            ->select('item_products.product_id');
+
+        // An authorised inherited item may make its own subtree usable, but cannot select a different client's product.
+        $products = Product::query()->useWritePdo()->where(fn (Builder $products) => $products
+            ->whereIn('products.id', $authorizedProducts)->orWhereIn('products.id', $inheritingProducts));
+
+        return match ($perimeter->scopeType) {
+            ScopeTypeEnum::Organisation => $products->whereRelation('company', 'organisation_id', $perimeter->scopeId),
+            ScopeTypeEnum::Company => $products->where('products.company_id', $perimeter->scopeId),
+            ScopeTypeEnum::Product => $products->whereKey($perimeter->scopeId),
+        };
     }
 
     /**
@@ -74,7 +86,7 @@ final class BrainResolvedService
             ];
         }
 
-        $product = Product::query()->with('company')->find($selectedId);
+        $product = $this->visibleProducts($perimeter)->with('company')->find($selectedId);
         if ($product === null) {
             return [
                 'product_id' => null,
@@ -111,7 +123,7 @@ final class BrainResolvedService
                 default => null,
             };
 
-            $query->withinPerimeter($this->layerPerimeter($perimeter, $layer));
+            $query->withinPerimeter($perimeter);
 
             foreach ($query->get() as $item) {
                 /** @var Item $item */
@@ -176,13 +188,5 @@ final class BrainResolvedService
         }
 
         return $layers;
-    }
-
-    /**
-     * @param  array{scope_type: string, scope_id: string}  $layer
-     */
-    private function layerPerimeter(PerimeterData $perimeter, array $layer): PerimeterData
-    {
-        return $perimeter->forScope(ScopeTypeEnum::from($layer['scope_type']), $layer['scope_id']);
     }
 }

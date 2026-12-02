@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -12,25 +13,50 @@ use Illuminate\Support\Facades\Schema;
  * roles' permissions on top of their direct roles. Groups are soft-deleted; a trashed group
  * grants nothing. Brain access and grant linkage are folded in before the first stable release.
  *
- * Schema copied from externa-core; organisation_id / is_instance and the XOR check are
- * Instituta's team hardening (instance groups have no organisation; organisation groups are
- * never instance).
+ * Shared group shape with an organisation FK and an exact installation/organisation boundary.
+ * https://github.com/qiick-io/laravel-access/blob/8d6ac373533aa9c1b29b4a66a12fd86460659747/database/migrations/groups/2026_11_22_120000_create_user_groups_tables.php
  */
 return new class extends Migration
 {
     public function up(): void
     {
-        Schema::create('user_groups', function (Blueprint $table): void {
+        $connection = Schema::getConnection();
+        $uuidAsText = static fn (string $column): string => match ($connection->getDriverName()) {
+            'pgsql' => "{$column}::text",
+            'mysql', 'mariadb' => "CAST({$column} AS CHAR(36))",
+            default => $column,
+        };
+        $externalIdCollation = $connection instanceof MySqlConnection
+            ? ($connection->isMaria() ? 'utf8mb4_nopad_bin' : 'utf8mb4_0900_bin')
+            : null;
+
+        Schema::create('user_groups', function (Blueprint $table) use ($uuidAsText, $externalIdCollation): void {
             $table->id();
+            $table->uuid('public_id')->unique();
             // Null + is_instance=true: instance-wide groups (super-admin). Org groups always have an organisation_id.
-            $table->foreignUuid('organisation_id')->nullable()->constrained('organisations')->cascadeOnDelete();
+            // Group deletion goes through the guarded lifecycle. MySQL also disallows a cascade on this generated-key source column.
+            $table->foreignUuid('organisation_id')->nullable()->constrained('organisations');
             $table->boolean('is_instance')->default(false);
-            $table->string('name')->unique();
+            $table->string('name');
             $table->text('description')->nullable();
-            $table->timestamps();
-            $table->softDeletes();
+            $table->json('metadata')->nullable();
+            $table->string('source', 16)->nullable();
+            $table->uuid('source_connection_public_id')->nullable();
+            $externalId = $table->string('external_id')->nullable();
+
+            if ($externalIdCollation !== null) {
+                $externalId->collation($externalIdCollation);
+            }
+
+            $table->datetimes();
+            $table->softDeletesDatetime();
+            $table->string('organisation_key', 36)->storedAs("COALESCE({$uuidAsText('organisation_id')}, '')");
+            $table->string('source_connection_key', 36)->storedAs("COALESCE({$uuidAsText('source_connection_public_id')}, '')");
+            $table->string('deletion_key', 36)->storedAs("CASE WHEN deleted_at IS NULL THEN '' ELSE {$uuidAsText('public_id')} END");
 
             $table->index(['organisation_id', 'is_instance']);
+            $table->unique(['organisation_key', 'name', 'deletion_key'], 'user_groups_organisation_name_unique');
+            $table->unique(['organisation_key', 'source', 'source_connection_key', 'external_id', 'deletion_key'], 'user_groups_organisation_source_external_unique');
         });
 
         $this->enforceInstanceOrganisationXor();
@@ -38,7 +64,11 @@ return new class extends Migration
         Schema::create('user_group_user', function (Blueprint $table): void {
             $table->foreignId('user_group_id')->constrained('user_groups')->cascadeOnDelete();
             $table->foreignId('user_id')->index()->constrained('users')->cascadeOnDelete();
-            $table->timestamps();
+            $table->dateTime('starts_at')->nullable();
+            $table->dateTime('expires_at')->nullable()->index();
+            $table->string('source', 16)->nullable();
+            $table->foreignId('granted_by')->nullable()->index()->constrained('users')->nullOnDelete();
+            $table->datetimes();
 
             $table->unique(['user_group_id', 'user_id']);
         });
@@ -46,7 +76,7 @@ return new class extends Migration
         Schema::create('user_group_role', function (Blueprint $table): void {
             $table->foreignId('user_group_id')->constrained('user_groups')->cascadeOnDelete();
             $table->unsignedBigInteger('role_id')->index();
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['user_group_id', 'role_id']);
 
@@ -55,34 +85,10 @@ return new class extends Migration
                 ->on(config('permission.table_names.roles', 'roles'))
                 ->cascadeOnDelete();
         });
-
-        Schema::create('user_group_brain_access', function (Blueprint $table): void {
-            $table->id();
-            $table->foreignId('user_group_id')->constrained('user_groups')->cascadeOnDelete();
-            $table->foreignUuid('organisation_id')->index()->constrained('organisations')->cascadeOnDelete();
-            $table->string('scope_type', 16);
-            $table->uuid('scope_id');
-            $table->string('role', 16);
-            $table->string('max_visibility', 16)->nullable();
-            $table->json('areas')->nullable();
-            $table->json('path_prefixes')->nullable();
-            $table->timestamps();
-
-            $table->unique(['user_group_id', 'scope_type', 'scope_id'], 'user_group_brain_access_user_group_scope_unique');
-        });
-
-        Schema::table('grants', function (Blueprint $table): void {
-            $table->foreignId('user_group_id')->nullable()->after('principal_id')->index()->constrained('user_groups')->cascadeOnDelete();
-        });
     }
 
     public function down(): void
     {
-        Schema::table('grants', function (Blueprint $table): void {
-            $table->dropConstrainedForeignId('user_group_id');
-        });
-
-        Schema::dropIfExists('user_group_brain_access');
         Schema::dropIfExists('user_group_role');
         Schema::dropIfExists('user_group_user');
         Schema::dropIfExists('user_groups');
@@ -92,7 +98,7 @@ return new class extends Migration
      * Instance groups: is_instance=true and organisation_id NULL.
      * Organisation groups: is_instance=false and organisation_id NOT NULL.
      *
-     * SQLite cannot ADD CONSTRAINT after CREATE, so the empty table is rebuilt with CHECK.
+     * SQLite cannot add a check after CREATE, so guard both write operations with triggers.
      * MySQL / MariaDB / PostgreSQL use ALTER TABLE … ADD CONSTRAINT.
      */
     private function enforceInstanceOrganisationXor(): void
@@ -104,26 +110,11 @@ return new class extends Migration
         };
 
         if ($driver === 'sqlite') {
-            // Empty table: drop and recreate with CHECK (SQLite cannot ADD CONSTRAINT).
-            Schema::drop('user_groups');
+            $newRowCheck = '(NEW.is_instance = 1 AND NEW.organisation_id IS NULL) OR (NEW.is_instance = 0 AND NEW.organisation_id IS NOT NULL)';
 
-            DB::statement(<<<SQL
-                CREATE TABLE user_groups (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                    organisation_id varchar null,
-                    is_instance integer not null default 0,
-                    name varchar not null,
-                    description text null,
-                    created_at datetime null,
-                    updated_at datetime null,
-                    deleted_at datetime null,
-                    CHECK ({$check}),
-                    FOREIGN KEY(organisation_id) REFERENCES organisations(id) ON DELETE CASCADE
-                )
-                SQL);
-
-            DB::statement('CREATE UNIQUE INDEX user_groups_name_unique ON user_groups (name)');
-            DB::statement('CREATE INDEX user_groups_organisation_id_is_instance_index ON user_groups (organisation_id, is_instance)');
+            foreach (['insert', 'update'] as $operation) {
+                DB::statement("CREATE TRIGGER user_groups_instance_organisation_{$operation} BEFORE {$operation} ON user_groups WHEN NOT ({$newRowCheck}) BEGIN SELECT RAISE(ABORT, 'Invalid group boundary'); END");
+            }
 
             return;
         }

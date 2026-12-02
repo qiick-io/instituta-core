@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Data\GlobalSearchResultData;
-use App\Enums\CompanyKindEnum;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\Role;
@@ -32,7 +31,7 @@ final class GlobalSearchService
     public const int LIMIT_PER_GROUP = 6;
 
     public function __construct(
-        private readonly SessionPerimeterService $sessionPerimeters = new SessionPerimeterService,
+        private readonly SessionPerimeterService $sessionPerimeters,
         private readonly BrainClientsService $clients = new BrainClientsService,
     ) {}
 
@@ -107,9 +106,7 @@ final class GlobalSearchService
             return [];
         }
 
-        return array_values($this->relevance(Company::query(), $search, 'name')
-            ->where('organisation_id', $organisationId)
-            ->where('kind', CompanyKindEnum::Client->value)
+        return array_values($this->relevance($this->clients->visibleClients($user, $organisationId), $search, 'name')
             ->where(static fn (Builder $query) => $query
                 ->whereLike('name', $pattern)
                 ->orWhereLike('slug', $pattern))
@@ -165,12 +162,12 @@ final class GlobalSearchService
                 ->orWhereLike('description', $pattern))
             ->orderBy('name')
             ->limit(self::LIMIT_PER_GROUP)
-            ->get(['id', 'name', 'description'])
+            ->get(['public_id', 'name', 'description'])
             ->map(static fn (UserGroup $userGroup): GlobalSearchResultData => new GlobalSearchResultData(
-                id: 'group:'.$userGroup->id,
+                id: 'group:'.$userGroup->public_id,
                 label: $userGroup->name,
                 description: $userGroup->description,
-                url: route('groups.index', ['search' => $userGroup->name, 'edit' => $userGroup->id], false),
+                url: route('groups.index', ['search' => $userGroup->name, 'edit' => $userGroup->public_id], false),
             ))
             ->all());
     }

@@ -7,7 +7,6 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\CompanyKindEnum;
 use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
@@ -32,7 +31,7 @@ function clientsOwnerContext(): array
         'user_id' => $user->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -91,7 +90,7 @@ it('hides the clients list from non-owners', function (): void {
         'user_id' => $user->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -163,7 +162,7 @@ it('rejects client create outside owner perimeter and for non-owners', function 
         'user_id' => $member->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,

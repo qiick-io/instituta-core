@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Source;
-use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Str;
-use Qiick\Outbound\Webhooks\SeenWebhookIdStore;
+use Qiick\Outbound\Webhooks\SeenWebhookIdStoreContract;
 use Qiick\Outbound\Webhooks\StandardWebhookVerifier;
 use Qiick\Outbound\Webhooks\WebhookException;
+use Qiick\Outbound\Webhooks\WebhookIdClaim;
 use Qiick\Outbound\Webhooks\WebhookSecret;
 
 /**
@@ -21,7 +21,7 @@ use Qiick\Outbound\Webhooks\WebhookSecret;
 final class SourceWebhookService
 {
     public function __construct(
-        private readonly SeenWebhookIdStore $seenWebhookIds,
+        private readonly SeenWebhookIdStoreContract $seenWebhookIds,
         private readonly StandardWebhookVerifier $standardWebhookVerifier,
     ) {}
 
@@ -62,17 +62,13 @@ final class SourceWebhookService
     }
 
     /**
-     * Claims a delivery id for the replay window. Returns true when claimed, false when replayed.
+     * Claims a delivery ID for the replay window. A duplicate has no claim to release.
      *
      * @throws WebhookException when the store cannot record the claim
      */
-    public function claimDeliveryId(Source $source, string $deliveryId): bool
+    public function claimDeliveryId(Source $source, string $deliveryId): ?WebhookIdClaim
     {
-        return $this->seenWebhookIds->claim(
-            $source->id,
-            $deliveryId,
-            $this->replayTtlSeconds(),
-        );
+        return $this->claim($source->id, $deliveryId);
     }
 
     /**
@@ -81,39 +77,30 @@ final class SourceWebhookService
      *
      * @throws WebhookException when the store cannot record the claim
      */
-    public function claimPayloadHash(Source $source, string $payload): bool
+    public function claimPayloadHash(Source $source, string $payload): ?WebhookIdClaim
     {
-        return $this->seenWebhookIds->claim(
-            $source->id.':payload',
-            hash('sha256', $payload),
-            $this->replayTtlSeconds(),
-        );
-    }
-
-    public function releaseDeliveryId(Source $source, string $deliveryId): void
-    {
-        $this->releaseClaim($source->id, $deliveryId);
-    }
-
-    public function releasePayloadHash(Source $source, string $payload): void
-    {
-        $this->releaseClaim($source->id.':payload', hash('sha256', $payload));
+        return $this->claim($source->id.':payload', hash('sha256', $payload));
     }
 
     /**
-     * Best-effort release for claim stores that cannot be rolled back through SeenWebhookIdStore v0.1.0.
+     * Return only claims won by this request, without letting cleanup mask a dispatch or store failure.
      */
-    private function releaseClaim(string $scope, string $webhookId): void
+    public function releaseClaims(WebhookIdClaim ...$claims): void
     {
-        $store = $this->seenWebhookIds;
-
-        if (method_exists($store, 'release')) {
-            $store->release($scope, $webhookId);
-
-            return;
+        foreach ($claims as $claim) {
+            try {
+                $this->seenWebhookIds->release($claim);
+            } catch (WebhookException $exception) {
+                report($exception);
+            }
         }
+    }
 
-        app(Repository::class)->forget('outbound:whid:'.hash('sha256', $scope."\0".$webhookId));
+    private function claim(string $scope, string $webhookId): ?WebhookIdClaim
+    {
+        $claim = WebhookIdClaim::generate($scope, $webhookId);
+
+        return $this->seenWebhookIds->claim($claim, $this->replayTtlSeconds()) ? $claim : null;
     }
 
     private function replayTtlSeconds(): int
@@ -131,14 +118,14 @@ final class SourceWebhookService
     /**
      * @throws WebhookException when verification fails or the replay store fails closed
      */
-    public function verifyStandardWebhook(Source $source, string $payload, string $webhookId, string $webhookTimestamp, string $webhookSignature): void
+    public function verifyStandardWebhook(Source $source, string $payload, string $webhookId, string $webhookTimestamp, string $webhookSignature): WebhookIdClaim
     {
         $scope = $source->id;
         if ($scope === '') {
             throw new WebhookException('Webhook scope is missing.');
         }
 
-        $this->standardWebhookVerifier->verify(
+        return $this->standardWebhookVerifier->verify(
             $payload,
             $webhookId,
             $webhookTimestamp,

@@ -2,6 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Actions\CreateApiKeyAction;
+use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Enums\OffboardingStatusEnum;
 use App\Models\Company;
 use App\Models\ContextFreeze;
@@ -11,6 +15,7 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
 use App\Models\VaultVersion;
+use App\Services\BrainRequestScopeService;
 use App\Services\ClientExportService;
 use App\Services\ContextFreezeService;
 use Illuminate\Support\Facades\File;
@@ -66,7 +71,12 @@ it('exports only the client subtree and refuses own companies', function (): voi
     $dest = storage_path('framework/testing/exports/client-a');
     File::deleteDirectory($dest);
 
-    $result = app(ClientExportService::class)->export($clientA, $dest);
+    $principal = Principal::factory()->create(['organisation_id' => $org->id]);
+    createBrainGrant(['principal_id' => $principal->id], isOwner: true);
+    $issued = app(CreateApiKeyAction::class)->execute($principal, 'Export test', ScopeTypeEnum::Organisation, $org->id, RoleEnum::Owner, VisibilityEnum::Restricted);
+    request()->attributes->set('instituta.api_key', $issued['key']);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($issued['key']->fresh('principal'));
+    $result = app(ClientExportService::class)->export($clientA, $perimeter, $dest);
 
     expect($result['path'])->toBe($dest)
         ->and($result['request']->status)->toBe(OffboardingStatusEnum::Exported)
@@ -78,13 +88,18 @@ it('exports only the client subtree and refuses own companies', function (): voi
     expect(collect($index['items'])->pluck('title')->all())->toBe(['Secret A'])
         ->and(collect($index['items'])->pluck('title')->all())->not->toContain('Secret B');
 
-    expect(fn () => app(ClientExportService::class)->export($own))
+    expect(fn () => app(ClientExportService::class)->export($own, $perimeter))
         ->toThrow(InvalidArgumentException::class);
 
-    $this->artisan('instituta:export', [
-        'company' => $clientA->slug,
-        '--path' => storage_path('framework/testing/exports/client-a-cli'),
-    ])->assertSuccessful();
+    putenv('INSTITUTA_API_KEY='.$issued['plain']);
+    try {
+        $this->artisan('instituta:export', [
+            'company' => $clientA->slug,
+            '--path' => storage_path('framework/testing/exports/client-a-cli'),
+        ])->assertSuccessful();
+    } finally {
+        putenv('INSTITUTA_API_KEY');
+    }
 });
 
 it('freezes and unfreezes a vault version via artisan', function (): void {

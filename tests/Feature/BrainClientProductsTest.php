@@ -6,7 +6,6 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
@@ -31,7 +30,7 @@ function clientProductsOwnerContext(): array
         'user_id' => $user->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -220,7 +219,7 @@ it('rejects product create under another client or for non-owners', function ():
         'user_id' => $member->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,

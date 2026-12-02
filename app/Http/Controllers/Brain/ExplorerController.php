@@ -54,11 +54,8 @@ final class ExplorerController extends Controller
         $payload = $this->reading->item($perimeter, $item);
         abort_if($payload === null, 404);
 
-        $itemModel = Item::query()->find($payload['id']);
-
-        if ($itemModel instanceof Item) {
-            Gate::authorize('view', $itemModel);
-        }
+        $itemModel = Item::query()->withinPerimeter($perimeter)->findOrFail($payload['id']);
+        Gate::authorize('view', $itemModel);
 
         return Inertia::render('brain/explorer', [
             ...$this->tree->tree($perimeter),

@@ -13,6 +13,12 @@ Run the latest release of the 1.x line: the Docker image tag and `composer.json`
 
 How scopes, keys and grants keep tenants apart is in [`docs/SPEC.md`](docs/SPEC.md) (§3, §5) and [`docs/CONTRACTS.md`](docs/CONTRACTS.md).
 
+## Server permission perimeter
+
+Indexed brain data requires a verified session or credential, including when a command reads or exports data from the server database. The database-free `instituta:read --path` and stdio `instituta:mcp --path` commands read files the caller already has permission to open on disk. They are outside the server permission perimeter and are excluded from the indexed-surface conformance suite.
+
+Set `INSTITUTA_API_KEY` for indexed client export and API-key listing. The credential must cover the requested company for export or belong to the requested principal for key listing. The CLI cannot verify an IP allowlist. Personal-data export for another person requires an owner-equivalent key issued to an active instance super-admin.
+
 ## Reporting a vulnerability
 
 Please do not open a public issue. Use GitHub's private vulnerability reporting ("Report a vulnerability" on the Security tab of `qiick-io/instituta-core`). We aim to acknowledge reports within 72 hours.

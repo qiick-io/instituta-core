@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Brain;
 
 use App\Actions\ExportClientCompanyAction;
+use App\Brain\Enums\VisibilityEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Company;
 use App\Models\OffboardingRequest;
 use App\Models\User;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\BrainClientsService;
 use App\Services\ClientExportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -56,6 +60,11 @@ final class ClientExportController extends Controller
         abort_unless($user instanceof User, 401);
 
         Gate::authorize('view', $company);
+
+        $perimeter = app(BrainClientsService::class)->ownerPerimeter($user, $company->organisation_id);
+        abort_unless($perimeter !== null && app(BrainPerimeterQueryService::class)->allowsLocation(
+            $perimeter, BrainResourceRegistryService::EXPORT, null, '', VisibilityEnum::Restricted,
+        ), 404);
 
         if ($offboarding->company_id !== $company->id) {
             abort(404);

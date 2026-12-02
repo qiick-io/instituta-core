@@ -19,7 +19,6 @@ use App\Mcp\Tools\Http\InstitutaTableTool;
 use App\Models\Company;
 use App\Models\ContextFreeze;
 use App\Models\ContractCall;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\ItemSection;
@@ -30,7 +29,7 @@ use App\Models\Source;
 use App\Models\StructuredRow;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Mcp\Enums\ProtocolVersion;
 
@@ -55,7 +54,7 @@ function seedOwnerKey(): array
         'product_id' => $product->id,
     ]);
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -147,7 +146,7 @@ it('lists only items inside the key perimeter and audits the call', function ():
         'stable_key' => 'rules/other',
     ]);
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
@@ -176,7 +175,7 @@ it('returns null for a cross-tenant get instead of leaking existence', function 
         'stable_key' => 'notes/foreign',
     ]);
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
@@ -225,7 +224,7 @@ it('honours an active freeze by serving only pinned commits', function (): void 
         'lifted_at' => null,
     ]);
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
@@ -267,7 +266,7 @@ it('searches inside the perimeter over HTTP MCP', function (): void {
         'body' => 'Use a calm teal brand voice.',
     ]);
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
@@ -283,7 +282,7 @@ it('searches inside the perimeter over HTTP MCP', function (): void {
 it('exposes scopes for the authenticated key', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
@@ -320,7 +319,7 @@ it('returns a section when present', function (): void {
         'blocks' => [['type' => 'paragraph', 'text' => 'Hello']],
     ]);
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
@@ -409,7 +408,7 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
         'relation' => 'links_to',
     ]);
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 

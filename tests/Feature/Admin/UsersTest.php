@@ -6,7 +6,6 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Role;
 use App\Models\User;
@@ -174,7 +173,6 @@ it('protects the last super-admin', function (): void {
     $organisation = Organisation::factory()->create();
     $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
     app(GrantOrganisationAccessAction::class)->execute($superAdmin, $organisation, BrainRoleEnum::Owner);
-    assignOrganisationRole($superAdmin, RoleEnum::Admin, $organisation->id, withPerimeter: false);
 
     $inactive = grantInstanceSuperAdmin(User::factory()->create(['is_active' => false]));
     app(GrantOrganisationAccessAction::class)->execute($inactive, $organisation, BrainRoleEnum::Member);
@@ -187,7 +185,6 @@ it('protects the last super-admin', function (): void {
 
     $second = grantInstanceSuperAdmin(User::factory()->create());
     app(GrantOrganisationAccessAction::class)->execute($second, $organisation, BrainRoleEnum::Owner);
-    assignOrganisationRole($second, RoleEnum::Admin, $organisation->id, withPerimeter: false);
 
     $this->actingAs($second)
         ->put(route('users.update', $superAdmin), userPayload(['email' => $superAdmin->email, 'roles' => [RoleEnum::Admin->value]]))
@@ -287,9 +284,9 @@ it('makes a user created by an admin a member of the admin organisation', functi
     $this->actingAs($admin)->post(route('users.store'), userPayload())->assertRedirect(route('users.index'));
 
     $created = User::query()->where('email', 'grace@example.com')->firstOrFail();
-    $grant = Grant::query()->where('principal_id', $created->principals()->sole()->id)->sole();
+    $grant = brainGrantsFor($created->principals()->sole())->sole();
 
-    expect($grant->scope_id)->toBe($organisation->id)
+    expect($grant->scopeId)->toBe($organisation->id)
         ->and($grant->role)->toBe(BrainRoleEnum::Member);
 });
 

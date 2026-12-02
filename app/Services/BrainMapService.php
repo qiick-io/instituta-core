@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Models\Item;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -74,13 +75,13 @@ final class BrainMapService
      * The areas an access limit can name in an organisation (#334): the canonical ones, then any
      * other area its items use, alphabetically.
      *
+     * @param  Builder<Item>  $items
      * @return list<string>
      */
-    public function areasOf(string $organisationId): array
+    public function areasOf(Builder $items): array
     {
         /** @var list<string> $usedAreas */
-        $usedAreas = Item::query()
-            ->where('organisation_id', $organisationId)
+        $usedAreas = $items
             ->distinct()
             ->orderBy('area')
             ->pluck('area')

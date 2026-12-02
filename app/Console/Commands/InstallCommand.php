@@ -132,6 +132,12 @@ class InstallCommand extends Command
             }
         }
 
+        if ($this->callSilently('access:check') !== self::SUCCESS) {
+            $this->error('Access validation failed. Run php artisan access:check for details.');
+
+            return self::FAILURE;
+        }
+
         if (! $this->option('no-npm')) {
             $this->info('npm ci…');
             $install = Process::timeout(600)->run(['npm', 'ci']);

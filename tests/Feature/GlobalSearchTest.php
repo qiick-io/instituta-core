@@ -7,18 +7,18 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\PermissionEnum;
 use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\Role;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\UserGroup;
 use App\Services\GlobalSearchService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
-use Spatie\Permission\Models\Role;
+use Illuminate\Support\Facades\DB;
 
 /**
  * @return list<string>
@@ -88,7 +88,7 @@ function globalSearchSeed(): array
         'user_id' => $user->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $orgA->id,
@@ -274,8 +274,7 @@ it('lists only the groups of the current team, never another organisation\'s or 
     $user = globalSearchGrantPermissions($seed['user'], $organisationId, [PermissionEnum::CanShowGroups]);
     UserGroup::factory()->create(['name' => 'Ops here', 'organisation_id' => $organisationId]);
     UserGroup::factory()->create(['name' => 'Ops there', 'organisation_id' => $seed['itemB']->organisation_id]);
-    $instanceGroup = UserGroup::factory()->create(['name' => 'Ops instance']);
-    $instanceGroup->forceFill(['is_instance' => true, 'organisation_id' => null])->save();
+    UserGroup::factory()->create(['name' => 'Ops instance', 'is_instance' => true, 'organisation_id' => null]);
 
     $answer = $this->actingAs($user)->getJson(route('search', ['query' => 'ops']))->assertOk()->json();
 
@@ -304,7 +303,7 @@ it('finds the clients of the organisation the user owns, never another organisat
     // A member of the same organisation, not its owner, does not reach Clients.
     $member = User::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $seed['itemA']->organisation_id, 'user_id' => $member->id, 'type' => 'person']);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $seed['itemA']->organisation_id,
@@ -318,7 +317,7 @@ it('finds the clients of the organisation the user owns, never another organisat
 it('drops items and clients when the grant expires', function () {
     $seed = globalSearchSeed();
     Company::factory()->client()->create(['organisation_id' => $seed['itemA']->organisation_id, 'name' => 'Billing client']);
-    Grant::query()->update(['expires_at' => now()->subMinute()]);
+    DB::table('resource_grants')->update(['expires_at' => now()->subMinute()]);
 
     $answer = $this->actingAs($seed['user'])->getJson(route('search', ['query' => 'billing']))->assertOk()->json();
 

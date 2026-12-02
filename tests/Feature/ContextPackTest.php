@@ -13,12 +13,11 @@ use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaContextTool;
 use App\Models\Company;
 use App\Models\ContractCall;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Facades\File;
@@ -47,7 +46,7 @@ beforeEach(function (): void {
     $this->product = Product::factory()->create(['company_id' => Company::factory()->create(['organisation_id' => $this->organisation->id])->id]);
 
     $principal = Principal::factory()->create(['organisation_id' => $this->organisation->id]);
-    Grant::factory()->create(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
     $created = app(CreateApiKeyAction::class)->execute(
         principal: $principal,
         name: 'reader',
@@ -111,7 +110,7 @@ it('validates the budget and the scope', function (): void {
 it('serves the context pack over MCP and gives it to the assistant first', function (): void {
     skipUnlessKeywordSearchSupported();
     request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
-    request()->attributes->set('instituta.perimeter', app(PerimeterResolverService::class)->fromApiKey($this->key->fresh('principal')));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal')));
 
     HttpBrainServer::tool(InstitutaContextTool::class, ['q' => 'teal'])
         ->assertOk()
@@ -119,7 +118,7 @@ it('serves the context pack over MCP and gives it to the assistant first', funct
 
     HttpBrainServer::tool(InstitutaContextTool::class, ['q' => ' '])->assertHasErrors(['[validation_failed]']);
 
-    $tools = iterator_to_array((new AppAssistant(app(PerimeterResolverService::class)->fromApiKey($this->key->fresh('principal'))))->tools());
+    $tools = iterator_to_array((new AppAssistant(app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal'))))->tools());
     expect($tools[0])->toBeInstanceOf(BrainContextTool::class);
 });
 
@@ -135,7 +134,8 @@ it('lists a resolved entry that does not fit the budget as omitted', function ()
 it('answers the assistant tool with the pack as JSON', function (): void {
     skipUnlessKeywordSearchSupported();
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($this->key->fresh('principal'));
+    request()->attributes->set('instituta.api_key', $this->key);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal'));
 
     $answer = json_decode((new BrainContextTool($perimeter))->handle(new Request(['q' => 'teal', 'product_id' => $this->product->id, 'area' => 'rules'])), true);
 

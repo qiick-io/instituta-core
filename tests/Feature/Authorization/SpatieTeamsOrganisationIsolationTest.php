@@ -2,8 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Brain\Enums\RoleEnum as BrainRoleEnum;
-use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Models\Organisation;
@@ -75,17 +73,9 @@ test('a group admin role in organisation A does not grant permissions in organis
         'name' => 'Org A admins',
         'organisation_id' => $organisationA->id,
     ]);
-    $group->roles()->attach(Role::findByName(RoleEnum::Admin->value));
-    $group->brainAccess()->create([
-        'organisation_id' => $organisationA->id,
-        'scope_type' => ScopeTypeEnum::Organisation,
-        'scope_id' => $organisationA->id,
-        'role' => BrainRoleEnum::Member->value,
-        'max_visibility' => null,
-        'areas' => [],
-        'path_prefixes' => [],
-    ]);
-    $user->groups()->attach($group);
+    writeGroupFixture($group, fn () => $group->roles()->attach(Role::findByName(RoleEnum::Admin->value)));
+
+    writeGroupFixture($group, fn () => $group->members()->attach($user->id));
 
     $teamContext->setOrganisation($organisationB->id, $user);
     expect(Gate::forUser($user)->allows(PermissionEnum::CanDeleteUsers->value))->toBeFalse()
@@ -101,8 +91,8 @@ test('a group with an admin role and no organisation grants nothing under a team
     $teamContext = app(PermissionsTeamContextService::class);
 
     $group = UserGroup::factory()->create(['name' => 'Orphan admins']);
-    $group->roles()->attach(Role::findByName(RoleEnum::Admin->value));
-    $user->groups()->attach($group);
+    writeGroupFixture($group, fn () => $group->roles()->attach(Role::findByName(RoleEnum::Admin->value)));
+    writeGroupFixture($group, fn () => $group->members()->attach($user->id));
 
     $teamContext->setOrganisation($organisation->id, $user);
     expect(Gate::forUser($user)->allows(PermissionEnum::CanDeleteUsers->value))->toBeFalse();
@@ -113,8 +103,8 @@ test('only an is_instance group grants isSuperAdmin, not a role on an organisati
     $user = User::factory()->create();
 
     $imposter = UserGroup::factory()->create(['name' => 'Org owners with super-admin role']);
-    $imposter->roles()->attach(Role::findByName(RoleEnum::SuperAdmin->value));
-    $user->groups()->attach($imposter);
+    writeGroupFixture($imposter, fn () => $imposter->roles()->attach(Role::findByName(RoleEnum::SuperAdmin->value)));
+    writeGroupFixture($imposter, fn () => $imposter->members()->attach($user->id));
 
     expect($resolver->isSuperAdmin($user))->toBeFalse()
         ->and($imposter->is_instance)->toBeFalse();
@@ -137,7 +127,7 @@ test('an organisation A admin cannot update a group that belongs to organisation
         'name' => 'Org B editors',
         'organisation_id' => $organisationB->id,
     ]);
-    $groupB->roles()->attach(Role::findByName(RoleEnum::Admin->value));
+    writeGroupFixture($groupB, fn () => $groupB->roles()->attach(Role::findByName(RoleEnum::Admin->value)));
 
     app(PermissionsTeamContextService::class)->setOrganisation($organisationA->id, $adminA);
 

@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -66,45 +67,52 @@ return new class extends Migration
             $table->primary(['product_group_id', 'product_id']);
         });
 
-        Schema::create('principals', function (Blueprint $table): void {
+        $connection = Schema::getConnection();
+        $uuidAsText = static fn (string $column): string => match ($connection->getDriverName()) {
+            'pgsql' => "{$column}::text",
+            'mysql', 'mariadb' => "CAST({$column} AS CHAR(36))",
+            default => $column,
+        };
+        $externalIdCollation = $connection instanceof MySqlConnection
+            ? ($connection->isMaria() ? 'utf8mb4_nopad_bin' : 'utf8mb4_0900_bin')
+            : null;
+
+        Schema::create('principals', function (Blueprint $table) use ($uuidAsText, $externalIdCollation): void {
             $table->uuid('id')->primary();
-            $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
-            $table->string('type');
-            $table->foreignId('user_id')->nullable()->constrained('users')->nullOnDelete();
+            $table->foreignUuid('organisation_id')->index()->constrained('organisations')->restrictOnDelete();
+            $table->string('type', 32);
+            $table->foreignId('user_id')->nullable()->index()->constrained('users')->restrictOnDelete();
             // Self-FK added after create: PostgreSQL rejects inline self-references on UUID PKs.
             $table->uuid('owner_principal_id')->nullable()->index();
             $table->string('name');
-            $table->dateTime('expires_at')->nullable();
-            $table->timestamp('deactivated_at')->nullable();
-            $table->timestamps();
+            $table->foreignId('created_by')->nullable()->index()->constrained('users')->nullOnDelete();
+            $table->dateTime('expires_at')->nullable()->index();
+            $table->dateTime('deactivated_at')->nullable()->index();
+            $table->string('deactivation_reason', 32)->nullable();
+            $table->string('source', 16)->nullable();
+            $table->uuid('source_connection_public_id')->nullable();
+            $externalId = $table->string('external_id')->nullable();
 
-            $table->unique(['organisation_id', 'user_id']);
+            if ($externalIdCollation !== null) {
+                $externalId->collation($externalIdCollation);
+            }
+
+            $table->json('metadata')->nullable();
+            $table->datetimes();
+            $table->string('organisation_key', 36)->storedAs("COALESCE({$uuidAsText('organisation_id')}, '')");
+            $table->string('source_connection_key', 36)->storedAs("COALESCE({$uuidAsText('source_connection_public_id')}, '')");
+            $table->string('instance_type', 32)->nullable()->storedAs('CASE WHEN organisation_id IS NULL AND user_id IS NULL THEN type END');
+
+            $table->unique(['organisation_key', 'user_id'], 'principals_membership_unique');
+            $table->unique(['organisation_key', 'source', 'source_connection_key', 'external_id'], 'principals_organisation_source_external_unique');
             $table->index(['organisation_id', 'type']);
-            $table->index('user_id');
-            $table->index('deactivated_at');
         });
 
         Schema::table('principals', function (Blueprint $table): void {
             $table->foreign('owner_principal_id')
                 ->references('id')
                 ->on('principals')
-                ->nullOnDelete();
-        });
-
-        Schema::create('grants', function (Blueprint $table): void {
-            $table->uuid('id')->primary();
-            $table->foreignUuid('principal_id')->constrained('principals')->cascadeOnDelete();
-            $table->string('scope_type');
-            $table->uuid('scope_id');
-            $table->string('role');
-            $table->string('max_visibility');
-            $table->json('areas')->nullable();
-            $table->json('path_prefixes')->nullable();
-            $table->dateTime('expires_at')->nullable();
-            $table->timestamps();
-
-            $table->index(['scope_type', 'scope_id']);
-            $table->index('principal_id');
+                ->restrictOnDelete();
         });
 
         Schema::create('api_keys', function (Blueprint $table): void {
@@ -114,6 +122,9 @@ return new class extends Migration
             $table->string('key_hash', 64);
             // Fleet: restrict (or null + revoke) — never cascade-erase keys with the principal.
             $table->foreignUuid('owner_principal_id')->index()->constrained('principals')->restrictOnDelete();
+            $table->foreignUuid('organisation_id')->nullable()->index()->constrained('organisations')->restrictOnDelete();
+            $table->foreignUuid('ceiling_principal_id')->nullable()->index()->constrained('principals')->restrictOnDelete();
+            $table->unsignedBigInteger('ceiling_version')->default(1);
             $table->foreignId('created_by')->nullable()->index()->constrained('users')->nullOnDelete();
             $table->string('scope_type');
             $table->uuid('scope_id');
@@ -432,8 +443,7 @@ return new class extends Migration
         Schema::dropIfExists('sources');
         Schema::dropIfExists('embedding_models');
         Schema::dropIfExists('api_keys');
-        Schema::dropIfExists('grants');
-        Schema::dropIfExists('principals');
+        Schema::withoutForeignKeyConstraints(static fn () => Schema::dropIfExists('principals'));
         Schema::dropIfExists('product_group_product');
         Schema::dropIfExists('product_groups');
         Schema::dropIfExists('products');

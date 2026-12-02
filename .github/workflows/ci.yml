@@ -147,7 +147,7 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan migrate --force --no-interaction
 
-      - name: Pest search and conversation scope on PostgreSQL
+      - name: Pest perimeter, search and conversation scope on PostgreSQL
         env:
           DB_CONNECTION: pgsql
           DB_HOST: 127.0.0.1
@@ -155,7 +155,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/SearchTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php
+        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php
 
   mysql-search:
     name: MySQL 8.4 search
@@ -196,7 +196,7 @@ jobs:
           cp .env.example .env
           php artisan key:generate --ansi
 
-      - name: Pest search and conversation scope on MySQL
+      - name: Pest perimeter, search and conversation scope on MySQL
         env:
           DB_CONNECTION: mysql
           DB_HOST: 127.0.0.1
@@ -204,4 +204,4 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/SearchTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php
+        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php

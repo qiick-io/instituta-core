@@ -3,13 +3,24 @@
 declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\WriteBrainGrantAction;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\VisibilityEnum;
+use App\Data\BrainGrantData;
 use App\Enums\RoleEnum;
 use App\Models\Organisation;
+use App\Models\Principal;
 use App\Models\User;
+use App\Models\UserGroup;
+use App\Services\Authorization\BrainGrantGovernanceService;
+use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\Access\Resources\ResourceRoleWriteContextService;
 use Spatie\Permission\Contracts\Role;
 use Tests\TestCase;
 
@@ -26,7 +37,12 @@ use Tests\TestCase;
 
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
-    ->beforeEach(fn () => $this->withoutVite())
+    ->beforeEach(function (): void {
+        $this->withoutVite();
+        config(['instituta.ingest.local_source_roots' => [
+            base_path('tests/Unit/Brain/Fixtures'), storage_path('framework/testing'), database_path('demo'),
+        ]]);
+    })
     ->in('Feature');
 
 pest()->extend(TestCase::class)
@@ -122,7 +138,7 @@ function assignOrganisationRole(
     }
 
     $organisationId = permissionsOrganisation($organisationId);
-    $user->assignRole($role);
+    $user->getConnection()->transaction(fn () => app(ResourceRoleWriteContextService::class)->run($user, fn () => $user->assignRole($role)));
 
     if ($withPerimeter) {
         $organisation = Organisation::query()->findOrFail($organisationId);
@@ -133,4 +149,38 @@ function assignOrganisationRole(
     }
 
     return $user;
+}
+
+/** Provision a grant through the same writer as the product, with independent fixture inputs. */
+function createBrainGrant(array $attributes = [], bool $isOwner = false): BrainGrantData
+{
+    $principal = isset($attributes['principal_id']) ? Principal::query()->findOrFail($attributes['principal_id']) : Principal::factory()->create();
+    $scopeType = $attributes['scope_type'] ?? ScopeTypeEnum::Organisation;
+    $role = $attributes['role'] ?? ($isOwner ? BrainRoleEnum::Owner : BrainRoleEnum::Member);
+    $visibility = $attributes['max_visibility'] ?? ($isOwner ? VisibilityEnum::Restricted : VisibilityEnum::Internal);
+    $grant = new BrainGrantData(
+        $attributes['scope_id'] ?? $principal->organisation_id,
+        $scopeType instanceof ScopeTypeEnum ? $scopeType : ScopeTypeEnum::from($scopeType),
+        $role instanceof BrainRoleEnum ? $role : BrainRoleEnum::from($role),
+        $visibility instanceof VisibilityEnum ? $visibility : VisibilityEnum::from($visibility),
+        $attributes['areas'] ?? [], $attributes['path_prefixes'] ?? [], $attributes['expires_at'] ?? null,
+    );
+
+    $publicId = app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteBrainGrantAction::class)
+        ->execute(GrantSubjectEnum::Principal, $principal->id, $principal->organisation_id, $grant, isProvisioning: true));
+
+    return new BrainGrantData($grant->scopeId, $grant->scopeType, $grant->role, $grant->visibility,
+        $grant->areas, $grant->pathPrefixes, $grant->expiresAt, $publicId);
+}
+
+/** @return Collection<int, BrainGrantData> */
+function brainGrantsFor(Principal|string $principal): Collection
+{
+    return app(BrainGrantService::class)->availableFor(is_string($principal) ? Principal::query()->findOrFail($principal) : $principal);
+}
+
+/** Mutate group fixtures under the package's write context, including deliberately invalid test data. */
+function writeGroupFixture(UserGroup $group, Closure $mutation): void
+{
+    $group->getConnection()->transaction(fn () => app(ResourceRoleWriteContextService::class)->run($group, $mutation));
 }

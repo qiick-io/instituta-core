@@ -9,7 +9,6 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
 use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -28,7 +27,7 @@ beforeEach(function (): void {
     $this->product = Product::factory()->create(['company_id' => $this->company->id]);
 
     $principal = Principal::factory()->create(['organisation_id' => $this->organisation->id]);
-    Grant::factory()->create(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
     $this->auth = ['Authorization' => 'Bearer '.app(CreateApiKeyAction::class)->execute(
         principal: $principal,
         name: 'validity',

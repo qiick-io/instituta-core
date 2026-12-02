@@ -37,6 +37,9 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * @property string $key_prefix
  * @property string $key_hash
  * @property string $owner_principal_id
+ * @property string|null $organisation_id
+ * @property string|null $ceiling_principal_id
+ * @property int $ceiling_version
  * @property int|null $created_by
  * @property ScopeTypeEnum $scope_type
  * @property string $scope_id
@@ -99,6 +102,7 @@ class ApiKey extends Model
             'scopes' => 'array',
             'ip_allowlist' => 'array',
             'rate_limit_per_minute' => 'integer',
+            'ceiling_version' => 'integer',
             'expires_at' => 'datetime',
             'last_used_at' => 'datetime',
             'revoked_at' => 'datetime',

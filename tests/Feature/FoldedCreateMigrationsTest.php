@@ -46,8 +46,9 @@ it('creates folded columns on a fresh migrate', function (): void {
         'embedding_vector',
         'embedding_content_hash',
     ]))->toBeTrue();
-    expect(Schema::hasColumns('grants', ['areas', 'path_prefixes', 'user_group_id']))->toBeTrue();
-    expect(Schema::hasColumns('api_keys', ['areas', 'path_prefixes']))->toBeTrue();
+    expect(Schema::hasColumns('resource_grants', ['constraints', 'effect', 'user_group_id']))->toBeTrue();
+    expect(Schema::hasColumns('resource_grant_terms', ['constraint_name', 'branch', 'operand_type']))->toBeTrue();
+    expect(Schema::hasColumns('api_keys', ['organisation_id', 'ceiling_principal_id', 'ceiling_version']))->toBeTrue();
     expect(Schema::hasColumns('activity_log', ['organisation_id']))->toBeTrue();
     expect(Schema::hasColumns('proposals', [
         'decision_note',
@@ -56,10 +57,6 @@ it('creates folded columns on a fresh migrate', function (): void {
         'materialisation_status',
         'merged_at',
     ]))->toBeTrue();
-    expect(Schema::hasTable('user_group_brain_access'))->toBeTrue();
-    expect(Schema::hasColumns('user_group_brain_access', [
-        'max_visibility',
-        'areas',
-        'path_prefixes',
-    ]))->toBeTrue();
+    expect(Schema::hasTable('grants'))->toBeFalse();
+    expect(Schema::hasTable('user_group_brain_access'))->toBeFalse();
 });

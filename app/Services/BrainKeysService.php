@@ -6,10 +6,16 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Data\BrainGrantData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\ApiKey;
+use App\Models\Item;
 use App\Models\Principal;
 use App\Models\User;
+use App\Services\Authorization\BrainGrantService;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * API keys list for owners: the keys of their person principal and of the agent / service
@@ -24,7 +30,7 @@ final class BrainKeysService
     {
         $principal = $user->principals()
             ->active()
-            ->where('type', 'person')
+            ->where('type', Principal::HUMAN_TYPE)
             ->orderBy('id')
             ->first();
 
@@ -32,12 +38,10 @@ final class BrainKeysService
             return ['is_owner' => false, 'keys' => []];
         }
 
-        $isOwner = $principal->grants()
-            ->active()
-            ->where('role', RoleEnum::Owner->value)
-            ->exists();
+        $ownerGrants = app(BrainGrantService::class)->availableFor($principal)
+            ->filter(static fn (BrainGrantData $grant): bool => $grant->role === RoleEnum::Owner);
 
-        if (! $isOwner) {
+        if ($ownerGrants->isEmpty()) {
             return ['is_owner' => false, 'keys' => []];
         }
 
@@ -45,8 +49,16 @@ final class BrainKeysService
 
         /** @var list<ApiKey> $keys */
         $keys = ApiKey::query()
+            ->useWritePdo()
             ->with('principal')
             ->whereIn('owner_principal_id', $principalIds)
+            ->where(function (Builder $keys) use ($ownerGrants, $principal): void {
+                foreach ($ownerGrants as $grant) {
+                    $perimeter = app(BrainRequestScopeService::class)->fromGrant($principal, $grant);
+                    $eligible = app(BrainPerimeterQueryService::class)->restrict(ApiKey::query(), $perimeter, BrainResourceRegistryService::MANAGE)->select('api_keys.id');
+                    $keys->orWhereIn('api_keys.id', $eligible);
+                }
+            })
             ->orderByDesc('created_at')
             ->get()
             ->all();
@@ -94,8 +106,7 @@ final class BrainKeysService
             return $perimeter->areas;
         }
 
-        $organisationId = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter)[0];
-
-        return $organisationId === null ? [] : app(BrainMapService::class)->areasOf($organisationId);
+        return array_values(Item::query()->withinPerimeter($perimeter)->distinct()->orderBy('area')->get(['area'])
+            ->map(static fn (Item $item): string => $item->area)->all());
     }
 }

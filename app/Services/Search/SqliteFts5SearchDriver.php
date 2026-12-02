@@ -26,8 +26,6 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
         ?string $area = null,
         int $limit = 20,
     ): array {
-        unset($perimeter);
-
         if ($allowedItemIds === [] || trim($query) === '') {
             return [];
         }
@@ -57,24 +55,27 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
                 f.section_id AS section_id,
                 f.item_id AS item_id,
                 snippet(item_sections_fts, 8, '', '', '…', 12) AS snippet,
-                bm25(item_sections_fts) AS score
+                (length(highlight(item_sections_fts, 5, ' ', '')) - length(coalesce(f.title, '')))
+                    + (length(highlight(item_sections_fts, 6, ' ', '')) - length(coalesce(f.summary, '')))
+                    + (length(highlight(item_sections_fts, 7, ' ', '')) - length(coalesce(f.heading, '')))
+                    + (length(highlight(item_sections_fts, 8, ' ', '')) - length(coalesce(f.body, ''))) AS score
             FROM item_sections_fts f
             INNER JOIN items i ON i.id = f.item_id
             WHERE item_sections_fts MATCH ?
               AND f.item_id IN ({$placeholders})
               {$areaSql}
-            ORDER BY score
+            ORDER BY score DESC, f.section_id
             LIMIT ?
             SQL,
             $bindings,
         );
 
-        return $this->hits->hydrate(array_map(static fn (object $row): array => [
+        return $this->hits->hydrate($perimeter, array_map(static fn (object $row): array => [
             'section_id' => (string) $row->section_id,
             'item_id' => (string) $row->item_id,
             'snippet' => (string) $row->snippet,
-            // bm25 is lower-is-better; invert for a positive score surface.
-            'score' => 1 / (1 + abs((float) $row->score)),
+            // Count highlighted runs in this row so a hidden document cannot change its rank.
+            'score' => (float) $row->score,
         ], $rows), $limit);
     }
 

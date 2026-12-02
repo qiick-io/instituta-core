@@ -6,10 +6,12 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
-use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\Source;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Support\Collection;
 
 /**
@@ -39,10 +41,13 @@ final class BrainHealthService
     public function check(PerimeterData $perimeter): array
     {
         $items = Item::query()->withinPerimeter($perimeter)->get();
+        $canReadReports = app(BrainPerimeterQueryService::class)->allowsLocation(
+            $perimeter, BrainResourceRegistryService::READ, null, '', VisibilityEnum::Restricted,
+        );
 
         $issues = [
             // Sync reports cover whole sources, paths in every area: not for a limited perimeter (#334).
-            ...($perimeter->isLimited() ? [] : $this->sourceReportIssues($perimeter)),
+            ...($canReadReports ? $this->sourceReportIssues($perimeter) : []),
             ...$this->brokenLinks($items),
             ...$this->missingSupersededBy($perimeter, $items),
             ...$this->duplicateResolutionKeys($items),
@@ -65,11 +70,7 @@ final class BrainHealthService
      */
     private function sourceReportIssues(PerimeterData $perimeter): array
     {
-        $sources = Source::query()->where(match ($perimeter->scopeType) {
-            ScopeTypeEnum::Organisation => 'organisation_id',
-            ScopeTypeEnum::Company => 'company_id',
-            ScopeTypeEnum::Product => 'product_id',
-        }, $perimeter->scopeId)->get();
+        $sources = app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)->get();
 
         $issues = [];
 
@@ -162,7 +163,7 @@ final class BrainHealthService
         // Under an area limit only the perimeter's own entries count, so the check never tells
         // whether an entry outside it exists (#334).
         $existingKeys = Item::query()
-            ->when($perimeter->isLimited(), static fn ($query) => $query->withinPerimeter($perimeter))
+            ->withinPerimeter($perimeter)
             ->whereIn('organisation_id', $superseding->pluck('organisation_id')->unique()->all())
             ->whereIn('stable_key', $superseding->pluck('superseded_by')->unique()->all())
             ->pluck('stable_key')

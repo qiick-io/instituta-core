@@ -2,6 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Actions\CreateApiKeyAction;
+use App\Actions\GrantOrganisationAccessAction;
+use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Enums\RoleEnum as AppRoleEnum;
 use App\Models\Activity;
 use App\Models\ApiKey;
@@ -27,6 +32,15 @@ beforeEach(function (): void {
     $this->organisationA = Organisation::factory()->create();
     $this->organisationB = Organisation::factory()->create();
 });
+
+function exportOperatorCredential(Organisation $organisation): string
+{
+    $operator = grantInstanceSuperAdmin(User::factory()->create());
+    $principal = app(GrantOrganisationAccessAction::class)->execute($operator, $organisation, RoleEnum::Owner);
+
+    return app(CreateApiKeyAction::class)->execute($principal, 'Privacy operator', ScopeTypeEnum::Organisation, $organisation->id,
+        RoleEnum::Owner, VisibilityEnum::Restricted, isOwnerEquivalent: true)['plain'];
+}
 
 function exportSubject(Organisation ...$organisations): User
 {
@@ -222,17 +236,24 @@ it('throttles the download', function (): void {
 
 it('exports one user from the command and refuses an unknown one', function (): void {
     $user = exportSubject($this->organisationA);
+    $this->artisan('instituta:export-personal-data', ['user' => $user->public_id])->assertFailed();
+    putenv('INSTITUTA_API_KEY='.exportOperatorCredential($this->organisationA));
 
-    $this->artisan('instituta:export-personal-data', ['user' => $user->public_id])
-        ->expectsOutputToContain('"email": "export-me@example.test"')
-        ->assertSuccessful();
-    $this->artisan('instituta:export-personal-data', ['user' => (string) Str::uuid()])->assertFailed();
+    try {
+        $this->artisan('instituta:export-personal-data', ['user' => $user->public_id])
+            ->expectsOutputToContain('"email": "export-me@example.test"')
+            ->assertSuccessful();
+        $this->artisan('instituta:export-personal-data', ['user' => (string) Str::uuid()])->assertFailed();
+    } finally {
+        putenv('INSTITUTA_API_KEY');
+    }
 
     expect(Activity::query()->where('event', 'personal_data.exported')->sole()->properties['surface'])->toBe('cli');
 });
 
 it('fails closed: a store error yields no document and no audit entry', function (): void {
     $user = exportSubject($this->organisationA);
+    $operatorCredential = exportOperatorCredential($this->organisationA);
     // The proposals store fails mid-document, after the earlier stores were already read.
     DB::connection()->beforeExecuting(function (string $query): void {
         if (str_contains($query, 'proposals')) {
@@ -243,7 +264,12 @@ it('fails closed: a store error yields no document and no audit entry', function
     $response = $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])->get(route('profile.export'));
 
     $response->assertServerError()->assertHeaderMissing('Content-Disposition');
-    expect(fn () => $this->artisan('instituta:export-personal-data', ['user' => $user->public_id])->run())
-        ->toThrow(RuntimeException::class, 'Proposals store unreadable.');
+    putenv('INSTITUTA_API_KEY='.$operatorCredential);
+    try {
+        expect(fn () => $this->artisan('instituta:export-personal-data', ['user' => $user->public_id])->run())
+            ->toThrow(RuntimeException::class, 'Proposals store unreadable.');
+    } finally {
+        putenv('INSTITUTA_API_KEY');
+    }
     expect(Activity::query()->where('event', 'personal_data.exported')->exists())->toBeFalse();
 });

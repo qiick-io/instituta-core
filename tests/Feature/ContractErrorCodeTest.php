@@ -7,7 +7,6 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 
@@ -17,7 +16,7 @@ use App\Models\Principal;
 beforeEach(function (): void {
     $this->organisation = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $this->organisation->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $this->organisation->id,

@@ -64,6 +64,8 @@ return [
     */
 
     'ingest' => [
+        'local_source_roots' => array_filter([env('INSTITUTA_LOCAL_SOURCE_ROOT')], 'is_string'),
+
         'denylist' => DenylistGuardService::parseTokens(
             (string) env('INSTITUTA_INGEST_DENYLIST', ''),
         ),

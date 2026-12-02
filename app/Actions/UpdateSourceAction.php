@@ -8,6 +8,7 @@ use App\Data\SourceFormData;
 use App\Enums\SourceProviderEnum;
 use App\Models\Source;
 use App\Services\DenylistGuardService;
+use App\Services\SourcePathService;
 use InvalidArgumentException;
 
 /**
@@ -31,12 +32,22 @@ final class UpdateSourceAction
         }
 
         $this->denylist->assertAllowed($data->name, $data->remoteUrl, $data->localPath);
+        $localPath = null;
+        $paths = app(SourcePathService::class);
+
+        if ($isLocal) {
+            $localPath = $paths->root($data->localPath);
+            $paths->subdirectory($localPath, $data->path);
+            $this->denylist->assertAllowed($data->name, $data->remoteUrl, $localPath);
+        } else {
+            $paths->assertNetworkRemote($data->remoteUrl);
+        }
 
         $source->forceFill([
             'name' => $data->name,
             'provider' => $data->provider,
             'remote_url' => $isLocal ? null : $data->remoteUrl,
-            'local_path' => $isLocal ? $data->localPath : null,
+            'local_path' => $localPath,
             'ref' => $data->ref,
             'path' => $data->path,
             'adapter' => $data->adapter,

@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
-use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
-use App\Models\Grant;
+use App\Data\BrainGrantData;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\User;
+use App\Services\Authorization\BrainGrantGovernanceService;
+use App\Services\Authorization\BrainGrantService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Support\Facades\DB;
+use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\Access\Principals\PrincipalDirectory;
 
 /**
  * Gives a dashboard user a perimeter in an organisation: their person principal plus an
@@ -26,37 +30,35 @@ use App\Services\SessionPerimeterService;
  */
 class GrantOrganisationAccessAction
 {
+    public function __construct(
+        private readonly PrincipalDirectory $principals,
+        private readonly BrainGrantGovernanceService $governance,
+        private readonly BrainGrantService $grants,
+        private readonly WriteBrainGrantAction $writeGrant,
+    ) {}
+
     /**
      * @param  VisibilityEnum|null  $maxVisibility  Widest visibility the grant reads; defaults
      *                                              from the role (owner restricted, member internal, guest public).
      */
     public function execute(User $user, Organisation $organisation, BrainRoleEnum $role, ?VisibilityEnum $maxVisibility = null): Principal
     {
-        /** @var Principal $principal */
-        $principal = Principal::query()->firstOrCreate(
-            [
-                'organisation_id' => $organisation->id,
-                'user_id' => $user->id,
-                'type' => PrincipalTypeEnum::Person,
-            ],
-            ['name' => $user->name],
-        );
+        return $this->governance->provision(fn (): Principal => DB::transaction(function () use ($user, $organisation, $role, $maxVisibility): Principal {
+            $stored = $this->principals->forMember($user, $organisation->id, isProvisioning: true);
+            $principal = Principal::query()->findOrFail($stored->id);
+            $current = $this->grants->directScopeGrant($principal, ScopeTypeEnum::Organisation, $organisation->id);
+            $visibility = $maxVisibility ?? self::defaultVisibilityFor($role);
 
-        // The person's own grant: one a group gives sits next to it and is left alone (#334).
-        Grant::query()->updateOrCreate(
-            [
-                'principal_id' => $principal->id,
-                'user_group_id' => null,
-                'scope_type' => ScopeTypeEnum::Organisation,
-                'scope_id' => $organisation->id,
-            ],
-            [
-                'role' => $role,
-                'max_visibility' => $maxVisibility ?? self::defaultVisibilityFor($role),
-            ],
-        );
+            if ($current?->role !== $role || $current->visibility !== $visibility || $current->areas !== [] || $current->pathPrefixes !== []) {
+                $this->writeGrant->execute(
+                    GrantSubjectEnum::Principal, $principal->id, $organisation->id,
+                    new BrainGrantData($organisation->id, ScopeTypeEnum::Organisation, $role, $visibility, publicId: $current?->publicId),
+                    isProvisioning: true,
+                );
+            }
 
-        return $principal;
+            return $principal;
+        }));
     }
 
     /**
