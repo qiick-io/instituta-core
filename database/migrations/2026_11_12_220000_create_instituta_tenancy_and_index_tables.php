@@ -243,9 +243,16 @@ return new class extends Migration
         });
 
         Schema::create('item_aliases', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
             $table->foreignUuid('item_id')->constrained('items')->cascadeOnDelete();
+            $table->foreignUuid('organisation_id')->index()->constrained('organisations')->cascadeOnDelete();
+            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
+            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
             $table->string('path');
-            $table->primary(['item_id', 'path']);
+            $table->string('area');
+            $table->string('visibility');
+            $table->unsignedBigInteger('vault_sequence');
+            $table->unique(['item_id', 'path', 'vault_sequence']);
         });
 
         Schema::create('item_sections', function (Blueprint $table): void {
@@ -325,6 +332,7 @@ return new class extends Migration
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
             $table->string('label');
             $table->unsignedBigInteger('sequence')->nullable();
+            $table->dateTime('pruned_at')->nullable();
             $table->json('source_commits');
             $table->string('signature')->nullable();
             $table->timestamps();
@@ -389,8 +397,8 @@ return new class extends Migration
             $table->string('scope_type');
             $table->uuid('scope_id');
             $table->foreignUuid('vault_version_id')->index()->constrained('vault_versions')->restrictOnDelete();
-            $table->timestamp('started_at');
-            $table->timestamp('invalidated_at')->nullable();
+            $table->dateTime('started_at')->index();
+            $table->dateTime('invalidated_at')->nullable();
             $table->timestamps();
 
             $table->index(['scope_type', 'scope_id']);

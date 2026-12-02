@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Brain\Enums\ScopeTypeEnum;
+use Carbon\CarbonInterface;
 use Database\Factories\AgentSessionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -84,5 +85,10 @@ class AgentSession extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->whereNull('invalidated_at');
+    }
+
+    public static function retentionCutoff(): CarbonInterface
+    {
+        return now()->subDays(max(1, (int) config('instituta.snapshot_retention.session_days', 30)));
     }
 }

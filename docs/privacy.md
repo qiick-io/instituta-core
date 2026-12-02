@@ -17,6 +17,7 @@ copy of it (fleet conventions F29 and F37). Instituta sends no telemetry. The br
 | `api_keys`: `name`, `last_used_ip`, `created_by`                                                                                                    | Keys agents use on the person's behalf                                         | Revoked and renamed at erasure; the row stays as evidence      |
 | `proposals`, `gap_reports`, `context_freezes`                                                                                                       | Changes, gaps and freezes the person (or their agents) proposed or decided     | The organisation's lifetime; the author is a principal         |
 | `contract_calls`                                                                                                                                    | Which brain tools or endpoints a principal or key called, and when             | The organisation's lifetime                                    |
+| `agent_sessions`                                                                                                                                   | When a key pinned a vault snapshot, scoped to that key                         | 30 days by default (`instituta:prune-vault-history`)           |
 | `model_has_roles`, `user_group_user`                                                                                                                | Roles and group memberships                                                    | Erasure (cascade with the account)                             |
 | `activity_log`: `causer_*`, `subject_*`, `properties`, `attribute_changes`                                                                          | The audit trail of changes and sign-ins                                        | Data retention setting (365 days by default); scrubbed at erasure |
 | `agent_conversations`, `agent_conversation_messages`                                                                                                | Assistant chats, per organisation (the assistant is off by default)            | Erasure, or the user deleting them                             |
@@ -83,6 +84,10 @@ Each store has a `basis`, and a row may carry its own that overrides it:
 A person who belongs to several organisations has one principal in each: the export covers every
 organisation, and in each one everything the person's principals, and the agent principals they
 own, created.
+
+`item_revisions` includes the revision reference and the subject's submitted edits when a source sync verifies that a proposal was incorporated. Unchanged text from other contributors stays in the organisation's corpus. Git author claims alone do not establish an Instituta account's authorship.
+
+Historical revision content is removed with an erased source. Vault labels and source commit identifiers may remain for change-feed continuity. The labels are organisation-wide and their sequence can reveal that indexing occurred.
 
 Left out, and why:
 

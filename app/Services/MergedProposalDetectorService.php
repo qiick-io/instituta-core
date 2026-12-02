@@ -11,6 +11,8 @@ use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Proposal;
 use App\Models\Source;
+use App\Models\VaultVersion;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Closes the write loop (#199): after a sync, a materialised proposal whose change is now in
@@ -30,7 +32,7 @@ final class MergedProposalDetectorService
     /**
      * @return int How many proposals were marked merged.
      */
-    public function markMergedIn(Source $source): int
+    public function markMergedIn(Source $source, VaultVersion $vault): int
     {
         $waitingProposals = Proposal::query()
             ->where('source_id', $source->id)
@@ -43,11 +45,15 @@ final class MergedProposalDetectorService
         $mergedCount = 0;
 
         foreach ($waitingProposals as $proposal) {
-            if (! $this->isInSource($source, $proposal)) {
+            $item = Item::query()->where('source_id', $source->id)->where('path', $proposal->path)->first();
+
+            if (! $this->isInSource($item, $proposal)) {
                 continue;
             }
 
             $proposal->forceFill([
+                'item_revision_id' => $item === null ? null : DB::table('vault_version_items')
+                    ->where('vault_version_id', $vault->id)->where('item_id', $item->id)->value('item_revision_id'),
                 'materialisation_status' => ProposalMaterialisationStatusEnum::Merged,
                 'merged_at' => now(),
             ])->save();
@@ -57,13 +63,8 @@ final class MergedProposalDetectorService
         return $mergedCount;
     }
 
-    private function isInSource(Source $source, Proposal $proposal): bool
+    private function isInSource(?Item $item, Proposal $proposal): bool
     {
-        $item = Item::query()
-            ->where('source_id', $source->id)
-            ->where('path', $proposal->path)
-            ->first();
-
         if ($proposal->action === ProposalActionEnum::Delete) {
             return $item === null;
         }

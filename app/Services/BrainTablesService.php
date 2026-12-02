@@ -58,7 +58,7 @@ final class BrainTablesService
         /** @var Item|null $item */
         $item = Item::query()
             ->withinPerimeter($perimeter)
-            ->matchingReference($itemId)
+            ->matchingReference($itemId, $perimeter)
             ->first();
 
         if ($item === null) {

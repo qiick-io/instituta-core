@@ -16,6 +16,7 @@ use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContextFreeze;
 use App\Models\Item;
+use App\Models\ItemAlias;
 use App\Models\ItemChange;
 use App\Models\ItemLink;
 use App\Models\ItemRevision;
@@ -332,9 +333,11 @@ final class IndexedContractService
     ): array {
         $limit = max(1, min(200, $limit));
         $visibleItems = Item::query()->withinPerimeter($perimeter)->select('id');
-        $previousPaths = ItemRevision::query()->withinPerimeter($perimeter)->select('path')
-            ->whereColumn('item_revisions.item_id', 'item_changes.item_id')
-            ->whereColumn('item_revisions.path', 'item_changes.previous_path')->limit(1);
+        $previousPaths = ItemAlias::query()->withinPerimeter($perimeter)->select('path')
+            ->whereColumn('item_aliases.item_id', 'item_changes.item_id')
+            ->whereColumn('item_aliases.path', 'item_changes.previous_path')
+            ->where('vault_sequence', VaultVersion::query()->select('sequence')->whereColumn('vault_versions.id', 'item_changes.vault_version_id'))
+            ->limit(1);
         $query = ItemChange::query()->withinPerimeter($perimeter)->select('item_changes.*')
             ->selectSub($previousPaths, 'visible_previous_path')
             ->where(fn (Builder $changes) => $changes->whereIn('item_id', $visibleItems)
@@ -946,7 +949,7 @@ final class IndexedContractService
             return $this->snapshots()->find($perimeter, $snapshot, $id, $perimeter->scopeType === ScopeTypeEnum::Product);
         }
 
-        return $this->liveItems($perimeter)->matchingReference($id)->first();
+        return $this->liveItems($perimeter)->matchingReference($id, $perimeter)->first();
     }
 
     private function readSection(Item $item, string $anchor): ?ItemSection

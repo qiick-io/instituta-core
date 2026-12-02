@@ -12,9 +12,12 @@ use App\Jobs\SyncSourceJob;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Organisation;
+use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\Source;
+use App\Models\User;
 use App\Models\VaultVersion;
+use App\Services\PersonalDataExportService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncScheduleService;
 use App\Services\SourceSyncService;
@@ -689,6 +692,8 @@ it('marks a materialised proposal merged once a sync finds its change in the sou
     $coding = Item::query()->where('source_id', $source->id)->where('path', 'rules/coding.md')->sole();
     $style = $coding->sections()->where('anchor', 'coding-rules/style')->sole();
     $newStyle = "## Style\n\nTabs, never spaces.";
+    $author = User::factory()->create();
+    $principal = Principal::factory()->person()->create(['user_id' => $author->id, 'organisation_id' => $source->organisation_id]);
 
     $makeProposal = fn (array $attributes): Proposal => Proposal::factory()->create([
         'organisation_id' => $source->organisation_id,
@@ -701,7 +706,7 @@ it('marks a materialised proposal merged once a sync finds its change in the sou
         'materialisation_status' => ProposalMaterialisationStatusEnum::LocalReview,
         ...$attributes,
     ]);
-    $applied = $makeProposal(['section_anchor' => 'coding-rules/style', 'body' => $newStyle]);
+    $applied = $makeProposal(['section_anchor' => 'coding-rules/style', 'body' => $newStyle, 'proposed_by_principal_id' => $principal->id]);
     $notApplied = $makeProposal(['section_anchor' => 'coding-rules/style', 'body' => "## Style\n\nSomething else."]);
 
     $file = $source->local_path.'/rules/coding.md';
@@ -711,7 +716,14 @@ it('marks a materialised proposal merged once a sync finds its change in the sou
 
     expect($applied->fresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Merged)
         ->and($applied->fresh()->merged_at)->not->toBeNull()
+        ->and($applied->fresh()->item_revision_id)->toBeUuid()
+        ->and($notApplied->fresh()->item_revision_id)->toBeNull()
         ->and($notApplied->fresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::LocalReview);
+
+    $export = app(PersonalDataExportService::class)->export($author, 'cli');
+    $contributions = $export['packages']['instituta']['item_revisions']['rows'];
+    expect($contributions)->toHaveCount(1)
+        ->and($contributions[0])->toMatchArray(['id' => $applied->fresh()->item_revision_id, 'proposal_id' => $applied->id, 'body' => $newStyle]);
 });
 
 it('marks a frontmatter-only proposal merged once the source carries its metadata (#219)', function (): void {

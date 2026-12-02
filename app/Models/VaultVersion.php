@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property string $organisation_id
  * @property string $label
  * @property int|null $sequence
+ * @property Carbon|null $pruned_at
  * @property array<string, string> $source_commits
  * @property string|null $signature
  * @property Carbon|null $created_at
@@ -39,6 +40,7 @@ class VaultVersion extends Model
         return [
             'source_commits' => 'array',
             'sequence' => 'integer',
+            'pruned_at' => 'datetime',
         ];
     }
 

@@ -46,15 +46,20 @@ final readonly class VaultSnapshotService
 
             $versions->whereIn('id', AgentSession::query()->active()->whereKey($session)
                 ->where('api_key_id', $apiKey->id)->where('scope_type', $perimeter->scopeType->value)
-                ->where('scope_id', $perimeter->scopeId)->select('vault_version_id'));
+                ->where('scope_id', $perimeter->scopeId)->where('started_at', '>=', AgentSession::retentionCutoff())->select('vault_version_id'));
         } elseif (is_string($asOf) && preg_match('/^instituta@v\d+$/D', $asOf) === 1) {
             $versions->where('label', $asOf);
         } else {
             $versions->where('created_at', '<=', $this->timestamp($asOf));
         }
 
-        return $versions->orderByDesc('sequence')->first()
-            ?? throw new ContractException(ContractErrorCodeEnum::NotFound, 'Snapshot not found in your perimeter.');
+        $snapshot = $versions->orderByDesc('sequence')->first();
+
+        if ($snapshot === null || $snapshot->pruned_at !== null) {
+            throw new ContractException(ContractErrorCodeEnum::NotFound, 'Snapshot not found in your perimeter.');
+        }
+
+        return $snapshot;
     }
 
     public function latest(PerimeterData $perimeter): ?VaultVersion
@@ -96,7 +101,7 @@ final readonly class VaultSnapshotService
             $revisions->where('product_id', $perimeter->scopeId);
         }
 
-        $revision = $revisions->matchingReference($reference, 'item_id')->first();
+        $revision = $revisions->matchingReference($reference, $perimeter, 'item_id', $vault->sequence)->first();
 
         return $revision === null ? null : $this->item($revision);
     }

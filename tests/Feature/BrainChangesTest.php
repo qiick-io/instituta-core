@@ -10,6 +10,7 @@ use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaChangesTool;
 use App\Mcp\Tools\Http\InstitutaGetTool;
+use App\Models\AgentSession;
 use App\Models\ContextFreeze;
 use App\Models\Item;
 use App\Models\ItemChange;
@@ -22,6 +23,7 @@ use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 
 /**
@@ -217,6 +219,42 @@ it('carries unchanged sources into the next snapshot without rewriting their rev
     $this->getJson('/api/v1/items/'.$item->id.'?as_of=instituta@v2', $this->headers)
         ->assertOk()->assertJsonPath('citation.revision_id', $revision->id);
     expect(ItemRevision::query()->where('item_id', $item->id)->count())->toBe(1);
+});
+
+it('expires sessions and prunes old memberships while preserving a freeze, a live session and the latest snapshot', function (): void {
+    $initial = VaultVersion::query()->where('organisation_id', $this->organisation->id)->sole();
+    $sync = app(SourceSyncService::class);
+
+    for ($publication = 0; $publication < 3; $publication++) {
+        $sync->sync($this->source->fresh());
+    }
+
+    $versions = VaultVersion::query()->where('organisation_id', $this->organisation->id)->orderBy('sequence')->get();
+    $oldSession = AgentSession::factory()->create(['api_key_id' => $this->key->id, 'vault_version_id' => $initial->id]);
+    Carbon::setTestNow('2027-03-16 10:00:00');
+
+    $this->getJson('/api/v1/items/brand?session='.$oldSession->id, $this->headers)->assertNotFound();
+    AgentSession::factory()->create(['api_key_id' => $this->key->id, 'vault_version_id' => $versions[2]->id]);
+    ContextFreeze::factory()->create([
+        'organisation_id' => $this->organisation->id,
+        'vault_version_id' => $versions[1]->id,
+        'frozen_by_principal_id' => $this->key->owner_principal_id,
+    ]);
+
+    $this->artisan('instituta:prune-vault-history', ['--dry-run' => true])
+        ->expectsOutput('Would prune 1 sessions and 1 snapshots.')->assertSuccessful();
+    expect($oldSession->fresh())->not->toBeNull()->and($initial->fresh()->pruned_at)->toBeNull();
+
+    $this->artisan('instituta:prune-vault-history')->expectsOutput('Pruned 1 sessions and 1 snapshots.')->assertSuccessful();
+    expect($oldSession->fresh())->toBeNull()->and($initial->fresh()->pruned_at)->not->toBeNull();
+    expect(DB::table('vault_version_items')->where('vault_version_id', $initial->id)->exists())->toBeFalse();
+
+    foreach ($versions->skip(1) as $retained) {
+        expect(DB::table('vault_version_items')->where('vault_version_id', $retained->id)->exists())->toBeTrue();
+    }
+
+    $this->getJson('/api/v1/items/brand?as_of=instituta@v1', $this->headers)->assertNotFound();
+    $this->artisan('instituta:prune-vault-history')->expectsOutput('Pruned 0 sessions and 0 snapshots.')->assertSuccessful();
 });
 
 it('pages the feed and never shows another tenant\'s changes', function (): void {

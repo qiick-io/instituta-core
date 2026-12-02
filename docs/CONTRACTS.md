@@ -160,6 +160,8 @@ Perimeter, freeze and audit rules as for every read (one audit row with the item
 
 Use the returned `session` to read the same snapshot, or supply `as_of` with a vault label (`instituta@vN`) or ISO 8601 timestamp with timezone. The selectors are mutually exclusive. HTTP MCP and REST accept them for context, list, search, item, outline, section, batch sections, table, resolved product and graph reads. REST takes them in the query string, or in the JSON body for batch sections. An active freeze takes precedence. Historical search uses keyword matching over the pinned revisions. Access is checked on each call against both the revision and the current item. Content withdrawn from the live index or erased from its source is unavailable. Historical citations include `revision_id`.
 
+Agent sessions expire after 30 days by default. Vault memberships are retained for 90 days by default. The daily `instituta:prune-vault-history` command also keeps the latest snapshot per organisation and any version held by an active freeze or live session. Pruned labels remain usable as change-feed boundaries.
+
 ### 3.3 `instituta_search` / `GET /search`
 
 **Query:** `scope` (required), `q` (required), `product_id`, `area`, `limit` (default 20, max 50), `mode` (`hybrid` default, `keyword`, `semantic`).
@@ -185,6 +187,8 @@ Backed by the sync, which records per item what it created, changed or removed (
 ### 3.5 `instituta_get` / `GET /items/{id}`
 
 Use the item UUID, stable key, path, old-path alias, or canonical `instituta://items/<source-uuid>/<percent-encoded-stable-key>` URI. In REST, pass a reference containing slashes as `?reference=…` on an item endpoint with the item UUID in the path. For batch sections, pass the reference directly in `item`.
+
+The current path wins over an alias. If several aliases share a path, the most recent accessible move wins. The credential must be able to read both the old path and the item at its current location.
 
 **Returns:** full content as typed blocks + citation, plus the item's `frontmatter`. Honour visibility and perimeter; forbidden scope → empty / not found, not an error leak of existence across tenants.
 
