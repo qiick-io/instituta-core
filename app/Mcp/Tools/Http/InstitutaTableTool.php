@@ -24,6 +24,7 @@ class InstitutaTableTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->brain->snapshotSchema($schema),
             'id' => $schema->string()->description('Item id, stable_key, or path')->required(),
             'table_key' => $schema->string()->description('Structured table key')->required(),
             'filter' => $schema->object()->description('Optional exact-match column filters')->nullable(),
@@ -35,18 +36,13 @@ class InstitutaTableTool extends Tool
         $filter = $request->get('filter');
         $filterArray = is_array($filter) ? $filter : null;
 
-        $table = $this->brain->contract()->table(
+        return $this->brain->readSnapshot($request, fn ($snapshot): array => ['table' => $this->brain->contract()->table(
             $this->brain->perimeter(),
             $this->brain->apiKey(),
             (string) $request->get('id'),
             (string) $request->get('table_key'),
             $filterArray,
-        );
-
-        if ($table === null) {
-            return Response::structured(['table' => null]);
-        }
-
-        return Response::structured(['table' => $table]);
+            $snapshot,
+        )]);
     }
 }

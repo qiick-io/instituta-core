@@ -88,7 +88,7 @@ final readonly class ReportGapAction
     {
         $item = Item::query()
             ->withinPerimeter($perimeter)
-            ->matchingReference($itemReference)
+            ->matchingReference($itemReference, $perimeter)
             ->first();
 
         if ($item === null || ($anchor !== null && ! $item->sections()->where('anchor', $anchor)->exists())) {

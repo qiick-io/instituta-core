@@ -205,14 +205,18 @@ return new class extends Migration
             $table->unique(['product_id', 'source_id']);
         });
 
-        Schema::create('items', function (Blueprint $table): void {
+        Schema::create('items', function (Blueprint $table) use ($externalIdCollation): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
             $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->nullOnDelete();
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
             $table->foreignUuid('source_id')->constrained('sources')->cascadeOnDelete();
             $table->string('path');
-            $table->string('stable_key');
+            $stableKey = $table->string('stable_key');
+
+            if ($externalIdCollation !== null) {
+                $stableKey->collation($externalIdCollation);
+            }
             $table->string('type');
             $table->string('area');
             $table->string('title');
@@ -222,6 +226,7 @@ return new class extends Migration
             $table->string('superseded_by')->nullable();
             $table->string('commit')->nullable();
             $table->string('content_hash');
+            $table->string('identity_hash', 64)->nullable();
             $table->unsignedInteger('token_estimate')->default(0);
             $table->json('frontmatter')->nullable();
             $table->date('decision_date')->nullable();
@@ -231,9 +236,23 @@ return new class extends Migration
             $table->timestamps();
 
             $table->unique(['source_id', 'path']);
+            $table->unique(['source_id', 'stable_key']);
             $table->index(['organisation_id', 'company_id', 'product_id']);
             $table->index(['stable_key', 'resolution_key']);
             $table->index('visibility');
+        });
+
+        Schema::create('item_aliases', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
+            $table->foreignUuid('item_id')->constrained('items')->cascadeOnDelete();
+            $table->foreignUuid('organisation_id')->index()->constrained('organisations')->cascadeOnDelete();
+            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
+            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
+            $table->string('path');
+            $table->string('area');
+            $table->string('visibility');
+            $table->unsignedBigInteger('vault_sequence');
+            $table->unique(['item_id', 'path', 'vault_sequence']);
         });
 
         Schema::create('item_sections', function (Blueprint $table): void {
@@ -327,11 +346,48 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
             $table->string('label');
+            $table->unsignedBigInteger('sequence')->nullable();
+            $table->dateTime('pruned_at')->nullable();
             $table->json('source_commits');
             $table->string('signature')->nullable();
             $table->timestamps();
 
             $table->unique(['organisation_id', 'label']);
+            $table->unique(['organisation_id', 'sequence']);
+        });
+
+        Schema::create('item_revisions', function (Blueprint $table) use ($externalIdCollation): void {
+            $table->uuid('id')->primary();
+            // A removal from the live index preserves history. Source or scope erasure removes it.
+            $table->uuid('item_id')->index();
+            $table->foreignUuid('source_id')->index()->constrained('sources')->cascadeOnDelete();
+            $table->foreignUuid('organisation_id')->index()->constrained('organisations')->cascadeOnDelete();
+            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
+            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
+            $stableKey = $table->string('stable_key');
+
+            if ($externalIdCollation !== null) {
+                $stableKey->collation($externalIdCollation);
+            }
+            $table->string('path');
+            $table->string('area');
+            $table->string('visibility');
+            $table->string('revision_hash', 64);
+            $table->string('type');
+            $table->string('resolution_key')->nullable();
+            $table->unsignedSmallInteger('schema_version')->default(1);
+            $table->json('metadata');
+            $table->dateTime('created_at');
+
+            $table->unique(['item_id', 'revision_hash']);
+            $table->index(['source_id', 'stable_key']);
+        });
+
+        Schema::create('vault_version_items', function (Blueprint $table): void {
+            $table->foreignUuid('vault_version_id')->constrained('vault_versions')->cascadeOnDelete();
+            $table->uuid('item_id');
+            $table->foreignUuid('item_revision_id')->index()->constrained('item_revisions')->cascadeOnDelete();
+            $table->primary(['vault_version_id', 'item_id']);
         });
 
         Schema::create('context_freezes', function (Blueprint $table): void {
@@ -356,8 +412,8 @@ return new class extends Migration
             $table->string('scope_type');
             $table->uuid('scope_id');
             $table->foreignUuid('vault_version_id')->index()->constrained('vault_versions')->restrictOnDelete();
-            $table->timestamp('started_at');
-            $table->timestamp('invalidated_at')->nullable();
+            $table->dateTime('started_at')->index();
+            $table->dateTime('invalidated_at')->nullable();
             $table->timestamps();
 
             $table->index(['scope_type', 'scope_id']);
@@ -447,12 +503,15 @@ return new class extends Migration
         Schema::dropIfExists('contract_calls');
         Schema::dropIfExists('agent_sessions');
         Schema::dropIfExists('context_freezes');
+        Schema::dropIfExists('vault_version_items');
+        Schema::dropIfExists('item_revisions');
         Schema::dropIfExists('vault_versions');
         Schema::dropIfExists('item_links');
         Schema::dropIfExists('structured_rows');
         Schema::dropIfExists('structured_tables');
         Schema::dropIfExists('section_embeddings');
         Schema::dropIfExists('item_sections');
+        Schema::dropIfExists('item_aliases');
         Schema::dropIfExists('items');
         Schema::dropIfExists('source_references');
         Schema::dropIfExists('source_versions');

@@ -92,4 +92,10 @@ return [
         'replay_ttl_seconds' => (int) env('INSTITUTA_WEBHOOK_REPLAY_TTL_SECONDS', 86400),
     ],
 
+    'snapshot_retention' => [
+        'session_days' => 30,
+        'snapshot_days' => 90,
+        'schedule' => true,
+    ],
+
 ];

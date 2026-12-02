@@ -31,6 +31,7 @@ class InstitutaContextTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->brain->snapshotSchema($schema),
             'q' => $schema->string()->description('The task or question, in words')->required(),
             'product_id' => $schema->string()->description('Optional product UUID to narrow the search and include resolved entries')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
@@ -55,13 +56,14 @@ class InstitutaContextTool extends Tool
         }
 
         try {
-            return Response::structured($this->brain->contract()->context(
+            return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->brain->contract()->context(
                 $this->brain->perimeter(),
                 $this->brain->apiKey(),
                 $q,
                 $productId,
                 is_string($area) && $area !== '' ? $area : null,
                 is_numeric($budget) ? (int) $budget : IndexedContractService::CONTEXT_DEFAULT_BUDGET,
+                $snapshot,
             ));
         } catch (RuntimeException $exception) {
             return Response::error(ContractErrorCodeEnum::SearchUnsupported->mcpText($exception->getMessage()));

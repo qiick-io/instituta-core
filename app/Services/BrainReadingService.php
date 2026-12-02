@@ -142,7 +142,7 @@ final class BrainReadingService
         /** @var Item|null $item */
         $item = Item::query()
             ->withinPerimeter($perimeter)
-            ->matchingReference($id)
+            ->matchingReference($id, $perimeter)
             ->first();
 
         return $item;

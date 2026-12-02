@@ -27,7 +27,7 @@ final class ProductResolveController extends Controller
         $validated = $request->validated();
 
         $resolved = $this->contract->resolve($this->perimeter($request), $this->apiKey($request), $id,
-            $validated['area'] ?? null, (bool) ($validated['include_inactive'] ?? false));
+            $validated['area'] ?? null, (bool) ($validated['include_inactive'] ?? false), $this->snapshot($request));
 
         return $resolved === null
             ? (new ApiMessageResource(['message' => 'Product not found.', 'error' => ContractErrorCodeEnum::NotFound->value]))->response()->setStatusCode(404)

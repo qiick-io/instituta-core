@@ -19,12 +19,14 @@ use Illuminate\Support\Carbon;
  * @property string $id
  * @property string $organisation_id
  * @property string $label
+ * @property int|null $sequence
+ * @property Carbon|null $pruned_at
  * @property array<string, string> $source_commits
  * @property string|null $signature
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['organisation_id', 'label', 'source_commits', 'signature'])]
+#[Fillable(['organisation_id', 'label', 'sequence', 'source_commits', 'signature'])]
 class VaultVersion extends Model
 {
     /** @use HasFactory<VaultVersionFactory> */
@@ -37,6 +39,8 @@ class VaultVersion extends Model
     {
         return [
             'source_commits' => 'array',
+            'sequence' => 'integer',
+            'pruned_at' => 'datetime',
         ];
     }
 

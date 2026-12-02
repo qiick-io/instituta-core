@@ -187,6 +187,7 @@ final class PersonalDataExportService
                     'created_at' => $this->instant($proposal->created_at),
                     'updated_at' => $this->instant($proposal->updated_at),
                 ])->all()),
+            'item_revisions' => $this->store(self::PROVIDED, $this->revisionContributions($principalIds)),
             'gap_reports' => $this->store(self::PROVIDED, [
                 ...DB::table('gap_reports')->whereIn('reported_by_principal_id', $principalIds)->orderBy('created_at')->orderBy('id')->get()
                     ->map(fn (object $report): array => [
@@ -214,6 +215,14 @@ final class PersonalDataExportService
                     'frozen_at' => $this->instant($freeze->frozen_at),
                     'lifted_at' => $this->instant($freeze->lifted_at),
                 ])->all()),
+            'agent_sessions' => $this->store(self::OBSERVED, DB::table('agent_sessions')->whereIn('api_key_id', $apiKeyIds)
+                ->orderBy('started_at')->orderBy('id')->get(['scope_type', 'scope_id', 'started_at', 'invalidated_at'])
+                ->map(fn (object $session): array => [
+                    'scope_type' => $session->scope_type,
+                    'scope_id' => $session->scope_id,
+                    'started_at' => $this->instant($session->started_at),
+                    'invalidated_at' => $this->instant($session->invalidated_at),
+                ])->all()),
             // What the person's principals and keys asked the brain: the call, never the answer.
             'contract_calls' => $this->store(self::OBSERVED, DB::table('contract_calls')
                 ->where(fn ($query) => $query->whereIn('principal_id', $principalIds)->orWhereIn('api_key_id', $apiKeyIds))
@@ -231,6 +240,39 @@ final class PersonalDataExportService
             'activity_log' => $this->store(self::OBSERVED, $this->activityRows($user, $principalIds, $apiKeyIds)),
             ...$this->aiConversationExport->export($user),
         ];
+    }
+
+    /**
+     * A revision can contain contributions from other people. Export the recorded revision
+     * reference and exactly the proposal content attributed to the subject.
+     *
+     * @param  Collection<int, mixed>  $principalIds
+     * @return list<ExportRow>
+     */
+    private function revisionContributions(Collection $principalIds): array
+    {
+        return array_values(DB::table('proposals')->join('item_revisions', 'item_revisions.id', '=', 'proposals.item_revision_id')
+            ->whereIn('proposals.proposed_by_principal_id', $principalIds)
+            ->whereColumn('proposals.organisation_id', 'item_revisions.organisation_id')
+            ->whereColumn('proposals.source_id', 'item_revisions.source_id')
+            ->orderBy('item_revisions.created_at')->orderBy('proposals.id')
+            ->get([
+                'item_revisions.id', 'item_revisions.item_id', 'item_revisions.source_id', 'item_revisions.organisation_id',
+                'item_revisions.stable_key', 'item_revisions.path', 'item_revisions.created_at', 'proposals.id as proposal_id',
+                'proposals.section_anchor', 'proposals.body', 'proposals.frontmatter_changes',
+            ])->map(fn (object $revision): array => [
+                'id' => $revision->id,
+                'item_id' => $revision->item_id,
+                'source_id' => $revision->source_id,
+                'organisation_id' => $revision->organisation_id,
+                'stable_key' => $revision->stable_key,
+                'path' => $revision->path,
+                'proposal_id' => $revision->proposal_id,
+                'section_anchor' => $revision->section_anchor,
+                'body' => $revision->body,
+                'frontmatter_changes' => $revision->frontmatter_changes,
+                'created_at' => $this->instant($revision->created_at),
+            ])->all());
     }
 
     /**

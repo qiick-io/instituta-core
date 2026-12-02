@@ -24,6 +24,7 @@ class InstitutaGetSectionTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->brain->snapshotSchema($schema),
             'id' => $schema->string()->description('Item id, stable_key, or path')->required(),
             'anchor' => $schema->string()->description('Section anchor')->required(),
         ];
@@ -31,17 +32,12 @@ class InstitutaGetSectionTool extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        $section = $this->brain->contract()->getSection(
+        return $this->brain->readSnapshot($request, fn ($snapshot): array => ['section' => $this->brain->contract()->getSection(
             $this->brain->perimeter(),
             $this->brain->apiKey(),
             (string) $request->get('id'),
             (string) $request->get('anchor'),
-        );
-
-        if ($section === null) {
-            return Response::structured(['section' => null]);
-        }
-
-        return Response::structured(['section' => $section]);
+            $snapshot,
+        )]);
     }
 }

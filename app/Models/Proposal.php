@@ -49,6 +49,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $remote_branch
  * @property string|null $remote_pr_url
  * @property string|null $materialised_commit
+ * @property string|null $item_revision_id The revision that first incorporated the submitted change.
  * @property Carbon|null $materialised_at
  * @property string|null $decision_note Why the person accepted or rejected it (#200).
  * @property Carbon|null $merged_at When a sync first saw the proposed change in the source (#199).

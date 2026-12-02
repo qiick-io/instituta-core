@@ -28,6 +28,7 @@ class InstitutaSearchTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->brain->snapshotSchema($schema),
             'q' => $schema->string()->description('Search query')->required(),
             'product_id' => $schema->string()->description('Optional product UUID to narrow the search')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
@@ -46,19 +47,18 @@ class InstitutaSearchTool extends Tool
         }
 
         try {
-            return Response::structured(
-                $this->brain->contract()->search(
-                    $this->brain->perimeter(),
-                    $this->brain->apiKey(),
-                    (string) $request->get('q'),
-                    $request->get('area'),
-                    is_numeric($limit) ? (int) $limit : 20,
-                    in_array($request->get('mode'), [HybridSearchService::MODE_KEYWORD, HybridSearchService::MODE_SEMANTIC], true)
-                        ? (string) $request->get('mode')
-                        : HybridSearchService::MODE_HYBRID,
-                    $productId,
-                ),
-            );
+            return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->brain->contract()->search(
+                $this->brain->perimeter(),
+                $this->brain->apiKey(),
+                (string) $request->get('q'),
+                $request->get('area'),
+                is_numeric($limit) ? (int) $limit : 20,
+                in_array($request->get('mode'), [HybridSearchService::MODE_KEYWORD, HybridSearchService::MODE_SEMANTIC], true)
+                    ? (string) $request->get('mode')
+                    : HybridSearchService::MODE_HYBRID,
+                $productId,
+                $snapshot,
+            ));
         } catch (RuntimeException $exception) {
             return Response::error(ContractErrorCodeEnum::SearchUnsupported->mcpText($exception->getMessage()));
         } catch (Throwable $exception) {

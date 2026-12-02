@@ -41,6 +41,7 @@ final class ContextController extends Controller
                 $validated['product_id'] ?? null,
                 $validated['area'] ?? null,
                 isset($validated['budget']) ? (int) $validated['budget'] : IndexedContractService::CONTEXT_DEFAULT_BUDGET,
+                $this->snapshot($request),
             )))->response();
         } catch (RuntimeException $exception) {
             return (new ApiMessageResource([

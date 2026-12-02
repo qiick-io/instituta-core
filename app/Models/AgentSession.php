@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Brain\Enums\ScopeTypeEnum;
+use Carbon\CarbonInterface;
 use Database\Factories\AgentSessionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -16,7 +17,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
- * Agent session pinned to a vault version; invalidated when the vault moves on.
+ * Server-issued, credential-bound handle for a published vault version.
  *
  * @property string $id
  * @property string $api_key_id
@@ -84,5 +85,10 @@ class AgentSession extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query->whereNull('invalidated_at');
+    }
+
+    public static function retentionCutoff(): CarbonInterface
+    {
+        return now()->subDays(max(1, (int) config('instituta.snapshot_retention.session_days', 30)));
     }
 }

@@ -26,7 +26,8 @@ final class ItemOutlineController extends Controller
         $outline = $this->contract->outline(
             $this->perimeter($request),
             $this->apiKey($request),
-            $id,
+            $this->itemReference($request, $id),
+            $this->snapshot($request),
         );
 
         if ($outline === null) {

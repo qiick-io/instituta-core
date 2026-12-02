@@ -75,7 +75,7 @@ Snake_case JSON. Dates ISO-8601. Errors as Laravel JSON error responses.
     "commit": "string|null",
     "content_hash": "sha256 hex"
   },
-  "citation": { "source": "…", "path": "…", "section": null, "commit": "…" }
+  "citation": { "source": "…", "path": "…", "section": null, "commit": "…", "uri": "instituta://items/<source-uuid>/<encoded-key>" }
 }
 ```
 
@@ -152,10 +152,15 @@ The first call for a task (#224): the context to work from, in one call instead 
 - `sections`: the most relevant sections (hybrid search as §3.3, active entries first), already read: `markdown`, `anchor`, `heading`, `status`, `superseded_by`, `token_estimate`, citation;
 - `omitted`: what did not fit (`kind` `section` with `item` and `anchor`, or `resolved_entry` with its key and path, each with its `token_estimate`), to fetch with `get_sections` when needed;
 - `token_estimate` (what the pack holds), `budget` and `mode`.
+- `snapshot` and `session` when a vault snapshot is available. The session handle is minted by the server and bound to the calling API key and scope.
 
 With `product_id`, section search uses the product and its inherited layers inside the caller's perimeter. Resolved entries follow §3.8. An unknown product or a product outside the perimeter yields an empty pack.
 
 Perimeter, freeze and audit rules as for every read (one audit row with the items included and the tokens returned). HTTP MCP, REST and the assistant (its first tool); not on the local stdio server, which has no hybrid search.
+
+Use the returned `session` to read the same snapshot, or supply `as_of` with a vault label (`instituta@vN`) or ISO 8601 timestamp with timezone. The selectors are mutually exclusive. HTTP MCP and REST accept them for context, list, search, item, outline, section, batch sections, table, resolved product and graph reads. REST takes them in the query string, or in the JSON body for batch sections. An active freeze takes precedence. Historical search uses keyword matching over the pinned revisions. Access is checked on each call against both the revision and the current item. Content withdrawn from the live index or erased from its source is unavailable. Historical citations include `revision_id`.
+
+Agent sessions expire after 30 days by default. Vault memberships are retained for 90 days by default. The daily `instituta:prune-vault-history` command also keeps the latest snapshot per organisation and any version held by an active freeze or live session. Pruned labels remain usable as change-feed boundaries.
 
 ### 3.3 `instituta_search` / `GET /search`
 
@@ -171,7 +176,7 @@ For agents that keep a memory of the brain (instructions, caches): what changed 
 
 **Query:** `scope` (required), `since` (required: an ISO 8601 date-time, or a vault version label `instituta@vN` for the changes after that version), `area`, `cursor`, `limit` (default 50, max 200).
 
-**Returns:** `changes`, oldest first: `kind` (`created`, `updated`, `removed`), `item`, `stable_key`, `title`, `area`, `status`, `superseded_by`, `changed_sections` (for `updated`: the anchors whose content changed, appeared or disappeared), `changed_at`, citation (path and commit at that change); and `next_cursor`. An item changed by several syncs appears once per sync. Removed items stay listed after they are gone. Under a freeze, only changes up to the frozen version show. An unknown version label answers `not_found`, a `since` that is neither a date-time nor a label `validation_failed`.
+**Returns:** `changes`, oldest first: `kind` (`created`, `updated`, `moved`, `removed`), `item`, `stable_key`, `title`, `area`, `status`, `superseded_by`, `changed_sections` (for `updated` and `moved`: the anchors whose content changed, appeared or disappeared), `changed_at`, citation (path and commit at that change); and `next_cursor`. A move also carries `previous_path` when the caller can read the prior location. An item changed by several syncs appears once per sync. Removed items stay listed after they are gone. Under a freeze, only changes up to the frozen version show. An unknown version label answers `not_found`, a `since` that is neither a date-time nor a label `validation_failed`.
 
 Backed by the sync, which records per item what it created, changed or removed (unchanged files record nothing). Perimeter and audit as every read. HTTP MCP and REST only.
 
@@ -180,6 +185,10 @@ Backed by the sync, which records per item what it created, changed or removed (
 **Returns:** section anchors, headings, levels, block types. **No bodies.**
 
 ### 3.5 `instituta_get` / `GET /items/{id}`
+
+Use the item UUID, stable key, path, old-path alias, or canonical `instituta://items/<source-uuid>/<percent-encoded-stable-key>` URI. In REST, pass a reference containing slashes as `?reference=…` on an item endpoint with the item UUID in the path. For batch sections, pass the reference directly in `item`.
+
+The current path wins over an alias. If several aliases share a path, the most recent accessible move wins. The credential must be able to read both the old path and the item at its current location.
 
 **Returns:** full content as typed blocks + citation, plus the item's `frontmatter`. Honour visibility and perimeter; forbidden scope → empty / not found, not an error leak of existence across tenants.
 

@@ -58,6 +58,8 @@ paths:
             security:
                 - ApiKeyBearer: []
             parameters:
+                - $ref: '#/components/parameters/SnapshotSession'
+                - $ref: '#/components/parameters/SnapshotAsOf'
                 - $ref: '#/components/parameters/Scope'
                 - name: area
                   in: query
@@ -103,6 +105,9 @@ paths:
             security:
                 - ApiKeyBearer: []
             parameters:
+                - $ref: '#/components/parameters/SnapshotSession'
+                - $ref: '#/components/parameters/SnapshotAsOf'
+                - $ref: '#/components/parameters/ItemReference'
                 - $ref: '#/components/parameters/ItemId'
             responses:
                 '200':
@@ -117,6 +122,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
                 '404':
                     $ref: '#/components/responses/NotFound'
+                '422':
+                    $ref: '#/components/responses/ValidationError'
     /items/{id}/outline:
         get:
             tags: [Contract]
@@ -125,6 +132,9 @@ paths:
             security:
                 - ApiKeyBearer: []
             parameters:
+                - $ref: '#/components/parameters/SnapshotSession'
+                - $ref: '#/components/parameters/SnapshotAsOf'
+                - $ref: '#/components/parameters/ItemReference'
                 - $ref: '#/components/parameters/ItemId'
             responses:
                 '200':
@@ -138,6 +148,8 @@ paths:
                     $ref: '#/components/responses/Unauthorized'
                 '404':
                     $ref: '#/components/responses/NotFound'
+                '422':
+                    $ref: '#/components/responses/ValidationError'
     /items/{id}/sections/{anchor}:
         get:
             tags: [Contract]
@@ -146,6 +158,9 @@ paths:
             security:
                 - ApiKeyBearer: []
             parameters:
+                - $ref: '#/components/parameters/SnapshotSession'
+                - $ref: '#/components/parameters/SnapshotAsOf'
+                - $ref: '#/components/parameters/ItemReference'
                 - $ref: '#/components/parameters/ItemId'
                 - name: anchor
                   in: path
@@ -164,6 +179,8 @@ paths:
                     $ref: '#/components/responses/Unauthorized'
                 '404':
                     $ref: '#/components/responses/NotFound'
+                '422':
+                    $ref: '#/components/responses/ValidationError'
     /sections:
         post:
             tags: [Contract]
@@ -180,6 +197,13 @@ paths:
                             type: object
                             required: [sections]
                             properties:
+                                session:
+                                    type: string
+                                    format: uuid
+                                    description: Server-issued context handle. Exclusive with as_of.
+                                as_of:
+                                    type: string
+                                    description: Vault label or ISO 8601 timestamp with timezone. Exclusive with session.
                                 sections:
                                     type: array
                                     minItems: 1
@@ -229,6 +253,9 @@ paths:
             security:
                 - ApiKeyBearer: []
             parameters:
+                - $ref: '#/components/parameters/SnapshotSession'
+                - $ref: '#/components/parameters/SnapshotAsOf'
+                - $ref: '#/components/parameters/ItemReference'
                 - $ref: '#/components/parameters/ItemId'
                 - name: key
                   in: path
@@ -255,6 +282,8 @@ paths:
                     $ref: '#/components/responses/Unauthorized'
                 '404':
                     $ref: '#/components/responses/NotFound'
+                '422':
+                    $ref: '#/components/responses/ValidationError'
     /items/{id}/neighbours:
         get:
             tags: [Contract]
@@ -263,6 +292,9 @@ paths:
             security:
                 - ApiKeyBearer: []
             parameters:
+                - $ref: '#/components/parameters/SnapshotSession'
+                - $ref: '#/components/parameters/SnapshotAsOf'
+                - $ref: '#/components/parameters/ItemReference'
                 - $ref: '#/components/parameters/ItemId'
                 - name: depth
                   in: query
@@ -280,6 +312,8 @@ paths:
                                 $ref: '#/components/schemas/GraphResponse'
                 '401':
                     $ref: '#/components/responses/Unauthorized'
+                '422':
+                    $ref: '#/components/responses/ValidationError'
     /context:
         get:
             tags: [Contract]
@@ -289,6 +323,8 @@ paths:
             security:
                 - ApiKeyBearer: []
             parameters:
+                - $ref: '#/components/parameters/SnapshotSession'
+                - $ref: '#/components/parameters/SnapshotAsOf'
                 - $ref: '#/components/parameters/Scope'
                 - name: q
                   in: query
@@ -321,6 +357,11 @@ paths:
                                 properties:
                                     mode:
                                         type: string
+                                    snapshot:
+                                        type: string
+                                    session:
+                                        type: string
+                                        format: uuid
                                     budget:
                                         type: integer
                                     token_estimate:
@@ -398,12 +439,15 @@ paths:
                                                         [
                                                             created,
                                                             updated,
+                                                            moved,
                                                             removed,
                                                         ]
                                                 item:
                                                     type: string
                                                 stable_key:
                                                     type: string
+                                                previous_path:
+                                                    type: ['string', 'null']
                                                 status:
                                                     type: string
                                                 superseded_by:
@@ -433,6 +477,8 @@ paths:
             security:
                 - ApiKeyBearer: []
             parameters:
+                - $ref: '#/components/parameters/SnapshotSession'
+                - $ref: '#/components/parameters/SnapshotAsOf'
                 - $ref: '#/components/parameters/Scope'
                 - name: q
                   in: query
@@ -563,6 +609,8 @@ paths:
             security:
                 - ApiKeyBearer: []
             parameters:
+                - $ref: '#/components/parameters/SnapshotSession'
+                - $ref: '#/components/parameters/SnapshotAsOf'
                 - name: id
                   in: path
                   required: true
@@ -584,6 +632,8 @@ paths:
                     $ref: '#/components/responses/Unauthorized'
                 '404':
                     $ref: '#/components/responses/NotFound'
+                '422':
+                    $ref: '#/components/responses/ValidationError'
     /health/brain:
         get:
             tags: [Contract]
@@ -825,6 +875,25 @@ components:
             description: Must match the API key perimeter scope_id
             schema:
                 type: string
+        SnapshotSession:
+            name: session
+            in: query
+            description: Server-issued context handle for the same credential and scope. Exclusive with as_of.
+            schema:
+                type: string
+                format: uuid
+        SnapshotAsOf:
+            name: as_of
+            in: query
+            description: Vault label (instituta@vN) or ISO 8601 timestamp with timezone. Exclusive with session.
+            schema:
+                type: string
+        ItemReference:
+            name: reference
+            in: query
+            description: Canonical item URI, stable key, or path alias. Overrides the path parameter.
+            schema:
+                type: string
         ItemId:
             name: id
             in: path
@@ -917,6 +986,12 @@ components:
                     type: ['string', 'null']
                 commit:
                     type: ['string', 'null']
+                uri:
+                    type: string
+                    format: uri
+                revision_id:
+                    type: string
+                    format: uuid
         ItemSummary:
             type: object
             properties:
