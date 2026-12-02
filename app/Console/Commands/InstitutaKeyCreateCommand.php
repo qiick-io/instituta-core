@@ -21,6 +21,7 @@ class InstitutaKeyCreateCommand extends Command
         {--scope-id= : Scope UUID}
         {--role=member : owner|member|guest}
         {--max-visibility=internal : public|internal|restricted}
+        {--owner-equivalent : Follow the verified human owner grants within this scope}
         {--expires-at= : Optional ISO-8601 expiry}';
 
     protected $description = 'Create an API key (plain secret shown once)';
@@ -55,6 +56,7 @@ class InstitutaKeyCreateCommand extends Command
                 role: $role,
                 maxVisibility: $visibility,
                 expiresAt: is_string($expires) && $expires !== '' ? new \DateTimeImmutable($expires) : null,
+                isOwnerEquivalent: (bool) $this->option('owner-equivalent'),
             );
         } catch (InvalidArgumentException|\ValueError $exception) {
             $this->error($exception->getMessage());

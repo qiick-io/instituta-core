@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Brain\Data\PerimeterData;
 use App\Models\Item;
 use App\Models\ItemSection;
 
@@ -33,7 +34,7 @@ final class SearchHitHydratorService
      *     citation: array{source: string, path: string, section: string|null, commit: string|null}
      * }>
      */
-    public function hydrate(array $matches, int $limit): array
+    public function hydrate(PerimeterData $perimeter, array $matches, int $limit): array
     {
         $kept = [];
         $sectionsPerItem = [];
@@ -56,10 +57,10 @@ final class SearchHitHydratorService
             return [];
         }
 
-        $items = Item::query()->whereIn('id', array_column($kept, 'item_id'))->get()->keyBy('id');
-        $sections = ItemSection::query()
+        $items = Item::query()->withinPerimeter($perimeter)->whereIn('id', array_column($kept, 'item_id'))->get()->keyBy('id');
+        $sections = ItemSection::query()->useWritePdo()->whereIn('item_id', $items->modelKeys())
             ->whereIn('id', array_column($kept, 'section_id'))
-            ->get(['id', 'anchor', 'heading', 'token_estimate'])
+            ->get(['id', 'item_id', 'anchor', 'heading', 'token_estimate'])
             ->keyBy('id');
 
         $hits = [];
@@ -73,22 +74,25 @@ final class SearchHitHydratorService
             /** @var ItemSection|null $section */
             $section = $sections->get($match['section_id']);
 
+            if ($section === null || $section->item_id !== $item->id) {
+                continue;
+            }
+
             $hits[] = [
                 'id' => $item->id,
                 'title' => $item->title,
                 'summary' => $item->summary ?? '',
                 'status' => $item->status->value,
                 'superseded_by' => $item->superseded_by,
-                'anchor' => $section?->anchor,
-                'heading' => $section?->heading,
-                // What opening the hit costs: its section, or the whole item without one (#230).
-                'token_estimate' => $section !== null ? $section->token_estimate : $item->token_estimate,
+                'anchor' => $section->anchor,
+                'heading' => $section->heading,
+                'token_estimate' => $section->token_estimate,
                 'snippet' => $match['snippet'],
                 'score' => round($match['score'], 6),
                 'citation' => [
                     'source' => $item->source_id,
                     'path' => $item->path,
-                    'section' => $section?->anchor,
+                    'section' => $section->anchor,
                     'commit' => $item->commit,
                 ],
             ];

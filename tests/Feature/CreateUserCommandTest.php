@@ -5,8 +5,6 @@ declare(strict_types=1);
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\RoleEnum;
-use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -112,11 +110,9 @@ it('refuses a duplicate email from the CLI', function (): void {
 function organisationWithRulesItem(string $name): Organisation
 {
     $organisation = Organisation::factory()->create(['name' => $name, 'slug' => Str::slug($name)]);
-    $company = Company::factory()->create(['organisation_id' => $organisation->id]);
-    $source = Source::factory()->create(['organisation_id' => $organisation->id, 'company_id' => $company->id]);
+    $source = Source::factory()->create(['organisation_id' => $organisation->id]);
     Item::factory()->create([
         'organisation_id' => $organisation->id,
-        'company_id' => $company->id,
         'source_id' => $source->id,
         'area' => 'rules',
         'title' => "{$name} rules",
@@ -145,7 +141,7 @@ it('gives a CLI user a perimeter in the only organisation so the brain is not em
     $principal = $user->principals()->sole();
 
     expect($principal->organisation_id)->toBe($organisation->id)
-        ->and(Grant::query()->where('principal_id', $principal->id)->sole()->role)->toBe(BrainRoleEnum::Owner);
+        ->and(brainGrantsFor($principal)->sole()->role)->toBe(BrainRoleEnum::Owner);
 
     $this->actingAs($user)->get(route('explorer.index'))
         ->assertInertia(fn (Assert $page) => $page
@@ -169,11 +165,11 @@ it('makes later people of an organisation members and keeps other organisations 
         ->assertSuccessful();
 
     $user = User::query()->where('email', 'bob@example.com')->firstOrFail();
-    $grant = Grant::query()->where('principal_id', $user->principals()->sole()->id)->sole();
+    $grant = brainGrantsFor($user->principals()->sole())->sole();
 
-    expect($grant->scope_id)->toBe($acme->id)
+    expect($grant->scopeId)->toBe($acme->id)
         ->and($grant->role)->toBe(BrainRoleEnum::Member)
-        ->and($grant->max_visibility)->toBe(VisibilityEnum::Internal);
+        ->and($grant->visibility)->toBe(VisibilityEnum::Internal);
 
     $this->actingAs($user)->get(route('explorer.index'))
         ->assertInertia(fn (Assert $page) => $page->where('total', 1));
@@ -194,13 +190,11 @@ it('asks for the organisation when there are several and honours the brain role 
         ->expectsChoice('Organisation', $globex->id, [$globex->id => 'Globex', Organisation::query()->where('slug', 'acme')->value('id') => 'Acme'])
         ->assertSuccessful();
 
-    $grant = Grant::query()
-        ->where('principal_id', User::query()->where('email', 'cy@example.com')->firstOrFail()->principals()->sole()->id)
-        ->sole();
+    $grant = brainGrantsFor(User::query()->where('email', 'cy@example.com')->firstOrFail()->principals()->sole())->sole();
 
-    expect($grant->scope_id)->toBe($globex->id)
+    expect($grant->scopeId)->toBe($globex->id)
         ->and($grant->role)->toBe(BrainRoleEnum::Guest)
-        ->and($grant->max_visibility)->toBe(VisibilityEnum::Public);
+        ->and($grant->visibility)->toBe(VisibilityEnum::Public);
 });
 
 it('refuses an unknown organisation or brain role without creating the user', function (array $options): void {

@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\ItemSection;
@@ -30,7 +29,7 @@ function graphBrowserSeed(): array
         'type' => 'person',
         'name' => $user->name,
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,

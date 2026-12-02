@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Models\Company;
 use App\Models\Product;
+use Illuminate\Support\Str;
 
 /**
  * The organisation / company / product columns of a perimeter's scope, for rows that store
@@ -20,14 +21,24 @@ final class PerimeterScopeColumnsService
      */
     public function columnsFor(PerimeterData $perimeter): array
     {
-        return match ($perimeter->scopeType) {
-            ScopeTypeEnum::Organisation => [$perimeter->scopeId, null, null],
+        return $this->forScope($perimeter->scopeType, $perimeter->scopeId);
+    }
+
+    /** @return array{0: string|null, 1: string|null, 2: string|null} */
+    public function forScope(ScopeTypeEnum $scopeType, string $scopeId): array
+    {
+        if (! Str::isUuid($scopeId) || strtolower($scopeId) !== $scopeId) {
+            return [null, null, null];
+        }
+
+        return match ($scopeType) {
+            ScopeTypeEnum::Organisation => [$scopeId, null, null],
             ScopeTypeEnum::Company => [
-                Company::query()->whereKey($perimeter->scopeId)->value('organisation_id'),
-                $perimeter->scopeId,
+                Company::query()->useWritePdo()->whereKey($scopeId)->value('organisation_id'),
+                $scopeId,
                 null,
             ],
-            ScopeTypeEnum::Product => $this->productColumns($perimeter->scopeId),
+            ScopeTypeEnum::Product => $this->productColumns($scopeId),
         };
     }
 

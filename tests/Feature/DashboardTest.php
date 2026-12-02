@@ -6,7 +6,6 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\ApiKey;
-use App\Models\Company;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Organisation;
@@ -28,17 +27,14 @@ beforeEach(function (): void {
 function dashboardOrganisation(string $name, int $itemsCount): array
 {
     $organisation = Organisation::factory()->create(['name' => $name]);
-    $company = Company::factory()->create(['organisation_id' => $organisation->id]);
     $source = Source::factory()->create([
         'organisation_id' => $organisation->id,
-        'company_id' => $company->id,
         'name' => "{$name} notes",
     ]);
 
     foreach (range(1, $itemsCount) as $position) {
         $item = Item::factory()->create([
             'organisation_id' => $organisation->id,
-            'company_id' => $company->id,
             'source_id' => $source->id,
             'area' => 'rules',
             'path' => "rules/{$position}.md",

@@ -60,7 +60,6 @@ class UserGroupController extends Controller
             ->with([
                 'roles' => fn (BelongsToMany $roles) => $roles->whereIn('roles.id', Role::query()->visibleTo($actor)->select('roles.id'))->select(['roles.id', 'roles.name']),
                 'users:id,public_id,first_name,last_name,email',
-                'brainAccess',
             ]);
 
         if ($isTrashed) {

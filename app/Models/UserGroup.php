@@ -10,13 +10,12 @@ use App\Traits\LogsApplicationActivityTrait;
 use Database\Factories\UserGroupFactory;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
-use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Database\Eloquent\Relations\HasMany;
-use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use Qiick\Access\Groups\UserGroup as AccessUserGroup;
 
 /**
  * Named group of users that carries attached Spatie roles: members inherit those roles (and
@@ -28,6 +27,7 @@ use Illuminate\Support\Carbon;
  * Copied from externa-core; organisation_id / is_instance are Instituta's team hardening.
  *
  * @property int $id
+ * @property string $public_id
  * @property string|null $organisation_id
  * @property bool $is_instance
  * @property string $name
@@ -37,11 +37,12 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
+ * @property-read Collection<int, Role> $roles
  */
-class UserGroup extends Model
+class UserGroup extends AccessUserGroup
 {
     /** @use HasFactory<UserGroupFactory> */
-    use HasFactory, LogsApplicationActivityTrait, SoftDeletes;
+    use HasFactory, LogsApplicationActivityTrait;
 
     /**
      * @var list<string>
@@ -84,16 +85,6 @@ class UserGroup extends Model
     }
 
     /**
-     * @return array<string, string>
-     */
-    protected function casts(): array
-    {
-        return [
-            'is_instance' => 'boolean',
-        ];
-    }
-
-    /**
      * @return BelongsTo<Organisation, $this>
      */
     public function organisation(): BelongsTo
@@ -102,31 +93,14 @@ class UserGroup extends Model
     }
 
     /**
-     * @return BelongsToMany<User, $this, UserGroupUser>
+     * @return BelongsToMany<User, $this>
      */
     public function users(): BelongsToMany
     {
-        return $this->belongsToMany(User::class, 'user_group_user')
-            ->using(UserGroupUser::class)
-            ->withTimestamps();
-    }
+        /** @var BelongsToMany<User, $this> $members */
+        $members = $this->members();
 
-    /**
-     * The brain access this group gives its members (#258).
-     *
-     * @return HasMany<UserGroupBrainAccess, $this>
-     */
-    public function brainAccess(): HasMany
-    {
-        return $this->hasMany(UserGroupBrainAccess::class);
-    }
-
-    /**
-     * @return BelongsToMany<Role, $this>
-     */
-    public function roles(): BelongsToMany
-    {
-        return $this->belongsToMany(Role::class, 'user_group_role')->withTimestamps();
+        return $members;
     }
 
     /**

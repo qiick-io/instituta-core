@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Models\Principal;
 use App\Models\User;
 use App\Services\Authorization\SuperAdminGuardService;
 use Illuminate\Validation\ValidationException;
@@ -59,7 +60,7 @@ class UpdateUserAction
 
             $resolvedOrganisationId = $organisationId
                 ?? (is_string(getPermissionsTeamId()) ? (string) getPermissionsTeamId() : null)
-                ?? $user->principals()->where('type', 'person')->orderBy('id')->value('organisation_id');
+                ?? $user->principals()->where('type', Principal::HUMAN_TYPE)->orderBy('id')->value('organisation_id');
 
             $this->syncRoles->execute(
                 $user,

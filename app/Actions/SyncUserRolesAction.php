@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Enums\RoleEnum;
+use App\Models\Role;
 use App\Models\User;
+use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\Authorization\PermissionsTeamContextService;
+use App\Services\Authorization\SuperAdminGuardService;
 use Illuminate\Validation\ValidationException;
+use Qiick\Access\Contracts\ActorResolverContract;
+use Qiick\Access\Resources\SyncResourceRolesAction;
 
 /**
  * Replaces the user's organisation-scoped Spatie roles and syncs instance super-admin
@@ -21,6 +26,10 @@ class SyncUserRolesAction
     public function __construct(
         private InstanceSuperAdminGroupService $instanceSuperAdmins,
         private PermissionsTeamContextService $teamContext,
+        private SyncResourceRolesAction $resourceRoles,
+        private BrainGrantGovernanceService $governance,
+        private ActorResolverContract $actors,
+        private SuperAdminGuardService $superAdminGuard,
     ) {}
 
     /**
@@ -41,11 +50,26 @@ class SyncUserRolesAction
             ]);
         }
 
+        if (! $wantsSuperAdmin && $this->superAdminGuard->isLastSuperAdmin($user)) {
+            throw ValidationException::withMessages(['roles' => __('The last active super-admin must stay an active super-admin.')]);
+        }
+
         $this->instanceSuperAdmins->sync($user, $wantsSuperAdmin);
 
         if ($organisationId !== null && $organisationId !== '') {
             $this->teamContext->setOrganisation($organisationId);
-            $user->syncRoles($organisationRoles);
+            $roleIds = Role::query()->where('guard_name', 'web')->whereIn('name', $organisationRoles)
+                ->where(fn ($definitions) => $definitions->whereNull('organisation_id')->orWhere('organisation_id', $organisationId))
+                ->orderByRaw('CASE WHEN organisation_id IS NULL THEN 1 ELSE 0 END')->get()->unique('name')
+                ->map(static fn (Role $role): int => (int) $role->id)->all();
+            $roleIds = array_values($roleIds);
+            $isProvisioning = $this->actors->current()->user === null;
+
+            if ($isProvisioning) {
+                $this->governance->provision(fn () => $this->resourceRoles->execute($user, $roleIds, $organisationId, isProvisioning: true));
+            } else {
+                $this->resourceRoles->execute($user, $roleIds, $organisationId);
+            }
         }
 
         $syncedOrganisationRoles = $organisationId !== null && $organisationId !== ''

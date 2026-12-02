@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
-use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Models\Principal;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\BrainRequestScopeService;
 
 /**
  * Managing sources (#201) is for owners of the source's organisation: they decide what the
@@ -16,25 +20,25 @@ class SourcePolicy
 {
     public function update(User $user, Source $source): bool
     {
-        return $this->isOrganisationOwner($user, $source->organisation_id);
+        return $this->canManageSource($user, $source);
     }
 
     public function delete(User $user, Source $source): bool
     {
-        return $this->isOrganisationOwner($user, $source->organisation_id);
+        return $this->canManageSource($user, $source);
     }
 
     public function sync(User $user, Source $source): bool
     {
-        return $this->isOrganisationOwner($user, $source->organisation_id);
+        return $this->canManageSource($user, $source);
     }
 
-    private function isOrganisationOwner(User $user, string $organisationId): bool
+    private function canManageSource(User $user, Source $source): bool
     {
-        return $user->principals()
-            ->active()
-            ->where('organisation_id', $organisationId)
-            ->whereHas('grants', fn ($grants) => $grants->active()->where('role', RoleEnum::Owner->value))
-            ->exists();
+        $principal = $user->principals()->active()->where('type', Principal::HUMAN_TYPE)->where('organisation_id', $source->organisation_id)->first();
+        $perimeter = $principal === null ? null : app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Organisation, $source->organisation_id);
+
+        return $perimeter !== null && app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter, BrainResourceRegistryService::MANAGE)
+            ->whereKey($source->id)->exists();
     }
 }

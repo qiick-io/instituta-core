@@ -12,6 +12,7 @@ use DateTimeInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\Export\AccessExporter;
 use stdClass;
 
 /**
@@ -132,24 +133,14 @@ final class PersonalDataExportService
                 ->map(fn (object $principal): array => [
                     'id' => $principal->id,
                     'organisation_id' => $principal->organisation_id,
-                    'type' => $principal->type,
+                    'type' => $principal->type === 'user' ? 'person' : $principal->type,
                     'owner_principal_id' => $principal->owner_principal_id,
                     'name' => $principal->name,
                     'expires_at' => $this->instant($principal->expires_at),
                     'deactivated_at' => $this->instant($principal->deactivated_at),
                     'created_at' => $this->instant($principal->created_at),
                 ])->all()),
-            'grants' => $this->store(self::OBSERVED, DB::table('grants')->whereIn('principal_id', $principalIds)->orderBy('created_at')->orderBy('id')->get()
-                ->map(fn (object $grant): array => [
-                    'principal_id' => $grant->principal_id,
-                    'scope_type' => $grant->scope_type,
-                    'scope_id' => $grant->scope_id,
-                    'role' => $grant->role,
-                    'max_visibility' => $grant->max_visibility,
-                    'areas' => $grant->areas,
-                    'path_prefixes' => $grant->path_prefixes,
-                    'expires_at' => $this->instant($grant->expires_at),
-                ])->all()),
+            'grants' => app(AccessExporter::class)->export((string) $user->id, $user->public_id)['resource_grants'],
             // The key itself is never stored; its hash and the previous one are digests and stay out.
             'api_keys' => $this->store(self::OBSERVED, [
                 ...DB::table('api_keys')->whereIn('id', $apiKeyIds)->orderBy('created_at')->orderBy('id')->get()

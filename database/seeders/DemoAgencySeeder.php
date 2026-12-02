@@ -6,11 +6,14 @@ namespace Database\Seeders;
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
-use App\Actions\ReconcileGroupBrainAccessAction;
+use App\Actions\SaveUserGroupAction;
+use App\Actions\SyncUserRolesAction;
+use App\Actions\WriteBrainGrantAction;
 use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\BrainGrantData;
 use App\Enums\CompanyKindEnum;
 use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
@@ -22,7 +25,6 @@ use App\Enums\SourceProviderEnum;
 use App\Models\Company;
 use App\Models\ContractCall;
 use App\Models\GapReport;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -31,7 +33,9 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
+use App\Services\Authorization\PermissionsTeamContextService;
 use App\Services\InitialSuperAdminPasswordService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
@@ -39,6 +43,9 @@ use Illuminate\Database\Seeder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Hash;
+use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\Access\Principals\Principal as AccessPrincipal;
+use Qiick\Access\Principals\PrincipalDirectory;
 
 /**
  * A fictional agency for demos and screenshots (#323): "Northwind Studio" with its handbook brain,
@@ -115,33 +122,23 @@ final class DemoAgencySeeder extends Seeder
             $grantAccess->execute($superAdmin, $organisation, BrainRoleEnum::Owner);
         }
 
-        $team = new UserGroup;
-        $team->forceFill([
-            'name' => 'Delivery team',
-            'description' => 'Developers who ship client releases',
-            'organisation_id' => $organisation->id,
-            'is_instance' => false,
-        ])->save();
-        $team->users()->attach([$marco->id, $priya->id]);
-
-        // Per-area access (#334): Giulia reads the brain only through Marketing, limited to its areas.
+        app(PermissionsTeamContextService::class)->setOrganisation($organisation->id);
+        $groups = app(SaveUserGroupAction::class);
         $giulia = $this->person('Giulia', 'Ferri', 'giulia@northwind.example', RoleEnum::Reader);
-        $marketing = new UserGroup;
-        $marketing->forceFill([
-            'name' => 'Marketing',
-            'description' => 'Brand, style and the glossary only',
-            'organisation_id' => $organisation->id,
-            'is_instance' => false,
-        ])->save();
-        $marketing->users()->attach([$giulia->id]);
-        $marketing->brainAccess()->create([
-            'organisation_id' => $organisation->id,
-            'scope_type' => ScopeTypeEnum::Organisation,
-            'scope_id' => $organisation->id,
-            'role' => BrainRoleEnum::Member,
-            'areas' => ['brand', 'style', 'glossary'],
-        ]);
-        app(ReconcileGroupBrainAccessAction::class)->execute([$giulia]);
+        app(BrainGrantGovernanceService::class)->provision(function () use ($groups, $organisation, $marco, $priya, $giulia): void {
+            $groups->execute(new UserGroup, 'Delivery team', 'Developers who ship client releases', [$marco->id, $priya->id], null);
+
+            // Giulia reads only the brain areas delegated to Marketing.
+            $groups->execute(new UserGroup, 'Marketing', 'Brand, style and the glossary only', [$giulia->id], null, [[
+                'organisation_id' => $organisation->id,
+                'scope_type' => ScopeTypeEnum::Organisation->value,
+                'scope_id' => $organisation->id,
+                'role' => BrainRoleEnum::Member->value,
+                'max_visibility' => null,
+                'areas' => ['brand', 'style', 'glossary'],
+                'path_prefixes' => [],
+            ]]);
+        });
 
         $demo = database_path('demo');
         $handbook = $sources->add($organisation, 'northwind-handbook', SourceProviderEnum::Local, localPath: $demo.'/northwind-handbook', ref: null, isShared: true);
@@ -183,7 +180,7 @@ final class DemoAgencySeeder extends Seeder
         }
 
         $this->reviewInbox($organisation, $ownerPrincipal);
-        $this->agentCalls($organisation, $companies, $createApiKey);
+        $this->agentCalls($organisation, $companies, $createApiKey, $ownerPrincipal);
 
         $this->command?->info('Demo agency ready. Sign in as '.self::OWNER_EMAIL.' / '.self::PASSWORD.', or as the development super admin ('.config('super_admin.email').').');
     }
@@ -203,8 +200,7 @@ final class DemoAgencySeeder extends Seeder
         } else {
             // Demo people are always members of the Northwind organisation (created above).
             $organisationId = Organisation::query()->where('slug', 'northwind')->value('id');
-            setPermissionsTeamId($organisationId);
-            $user->assignRole($role->value);
+            app(SyncUserRolesAction::class)->execute($user, [$role->value], $organisationId);
         }
 
         return $user;
@@ -264,17 +260,18 @@ final class DemoAgencySeeder extends Seeder
      *
      * @param  array<string, Company>  $companies
      */
-    private function agentCalls(Organisation $organisation, array $companies, CreateApiKeyAction $createApiKey): void
+    private function agentCalls(Organisation $organisation, array $companies, CreateApiKeyAction $createApiKey, Principal $owner): void
     {
         $keys = [];
+        $storedOwner = AccessPrincipal::query()->findOrFail($owner->id);
 
         foreach (['Claude Code · Northwind' => [ScopeTypeEnum::Organisation, $organisation->id], 'Cursor · Fjord Mobility' => [ScopeTypeEnum::Company, $companies['fjord-mobility']->id], 'Codex · Harbor Coffee' => [ScopeTypeEnum::Company, $companies['harbor-coffee']->id]] as $name => [$scopeType, $scopeId]) {
-            $principal = Principal::query()->firstOrCreate(['organisation_id' => $organisation->id, 'type' => PrincipalTypeEnum::Agent, 'name' => $name]);
-            // An agent reads only where a grant lets it, like a person.
-            Grant::query()->firstOrCreate(
-                ['principal_id' => $principal->id, 'scope_type' => $scopeType, 'scope_id' => $scopeId],
-                ['role' => BrainRoleEnum::Member, 'max_visibility' => VisibilityEnum::Internal],
-            );
+            $storedAgent = app(PrincipalDirectory::class)->createService(PrincipalTypeEnum::Agent->value, $organisation->id, $name, $storedOwner);
+            $principal = Principal::query()->findOrFail($storedAgent->id);
+            app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteBrainGrantAction::class)->execute(
+                GrantSubjectEnum::Principal, $principal->id, $organisation->id,
+                new BrainGrantData($scopeId, $scopeType, BrainRoleEnum::Member, VisibilityEnum::Internal), isProvisioning: true,
+            ));
             $keys[] = ['plain' => $createApiKey->execute($principal, $name, $scopeType, $scopeId, BrainRoleEnum::Member, VisibilityEnum::Internal)['plain'], 'scope' => $scopeId];
         }
 

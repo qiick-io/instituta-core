@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Models\User;
 use App\Models\UserGroup;
+use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\Authorization\SuperAdminGuardService;
 use Illuminate\Validation\ValidationException;
+use Qiick\Access\Groups\WriteResourceGroupAction;
 
 /**
  * Creates or updates a user group and, when given, replaces its members and roles. The group
@@ -26,8 +29,10 @@ class SaveUserGroupAction
 {
     public function __construct(
         private SuperAdminGuardService $superAdminGuard,
-        private ReconcileGroupBrainAccessAction $reconcileBrainAccess,
+        private SyncGroupBrainGrantsAction $syncBrainGrants,
         private EffectivePermissionResolverService $permissionResolver,
+        private WriteResourceGroupAction $groups,
+        private BrainGrantGovernanceService $governance,
     ) {}
 
     /**
@@ -61,7 +66,17 @@ class SaveUserGroupAction
             $group->fill(['name' => $name, 'description' => $description])->save();
 
             if ($userIds !== null) {
-                $group->users()->sync($userIds);
+                $this->governance->changeGroupAccess($group, $brainAccess !== null && $brainAccess !== [], function (bool $isProvisioning) use ($previousMembers, $group, $userIds): void {
+                    foreach ($previousMembers as $member) {
+                        if (! in_array($member->id, $userIds, true)) {
+                            $this->groups->removeMember($group, $member);
+                        }
+                    }
+
+                    foreach (User::query()->whereKey(array_diff($userIds, $previousMembers->pluck('id')->all()))->get() as $member) {
+                        $this->groups->addMember($group, $member, isProvisioning: $isProvisioning);
+                    }
+                });
 
                 activity()
                     ->performedOn($group)
@@ -71,7 +86,8 @@ class SaveUserGroupAction
             }
 
             if ($roleIds !== null) {
-                $group->roles()->sync($roleIds);
+                $this->governance->changeGroupAccess($group, false,
+                    fn (bool $isProvisioning) => $this->groups->syncRoles($group, $roleIds, isProvisioning: $isProvisioning));
 
                 activity()
                     ->performedOn($group)
@@ -81,12 +97,6 @@ class SaveUserGroupAction
             }
 
             if ($brainAccess !== null) {
-                $group->brainAccess()->delete();
-
-                foreach ($brainAccess as $access) {
-                    $group->brainAccess()->create($access);
-                }
-
                 activity()
                     ->performedOn($group)
                     ->event('brain_access_synced')
@@ -97,7 +107,7 @@ class SaveUserGroupAction
             $affectedMembers = $previousMembers->merge($group->users()->get())->unique('id');
 
             if ($userIds !== null || $brainAccess !== null) {
-                $this->reconcileBrainAccess->execute($affectedMembers);
+                $this->syncBrainGrants->execute($group, $brainAccess);
             }
 
             // Drop warm permission relations so Gate checks in the same process see the new membership.

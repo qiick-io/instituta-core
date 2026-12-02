@@ -18,7 +18,6 @@ use App\Mcp\Tools\Http\InstitutaResolveTool;
 use App\Mcp\Tools\Http\InstitutaSearchTool;
 use App\Models\ApiKey;
 use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Organisation;
@@ -26,9 +25,9 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
 use App\Services\BrainEmbeddingService;
+use App\Services\BrainRequestScopeService;
 use App\Services\BrainResolvedService;
 use App\Services\IndexedContractService;
-use App\Services\PerimeterResolverService;
 use App\Services\Search\UnsupportedSearchDriver;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Ai\Embeddings;
@@ -45,7 +44,7 @@ function searchSeed(): array
         'product_id' => $product->id,
     ]);
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -162,7 +161,7 @@ it('limits REST keyword search and context to the requested product', function (
 it('limits MCP search, context and product resolution to the requested product', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = searchSiblingProducts();
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
     $productArguments = ['product_id' => $seed['product']->id];
@@ -244,7 +243,7 @@ function searchChildScopeKey(array $seed, ScopeTypeEnum $scopeType): array
     );
 }
 
-it('resolves inherited company and organisation rules for child scope keys', function (ScopeTypeEnum $scopeType): void {
+it('resolves only the rules covered by the requested child scope key', function (ScopeTypeEnum $scopeType, array $expected): void {
     $seed = searchSiblingProducts();
     searchInheritedRules($seed);
     $headers = ['Authorization' => 'Bearer '.searchChildScopeKey($seed, $scopeType)['plain']];
@@ -254,14 +253,18 @@ it('resolves inherited company and organisation rules for child scope keys', fun
         ->json('entries');
 
     expect(array_column($entries, 'resolution_key'))
-        ->toEqualCanonicalizing(['rules.selected', 'rules.company', 'rules.organisation']);
-})->with([ScopeTypeEnum::Product, ScopeTypeEnum::Company]);
+        ->toEqualCanonicalizing($expected);
+})->with([
+    'product with explicit inheritance' => [ScopeTypeEnum::Product, ['rules.selected', 'rules.company', 'rules.organisation']],
+    'exact company' => [ScopeTypeEnum::Company, ['rules.company']],
+]);
 
 it('resolves the same rules in the UI agent view and API for a product perimeter', function (): void {
     $seed = searchSiblingProducts();
     searchInheritedRules($seed);
     $productKey = searchChildScopeKey($seed, ScopeTypeEnum::Product)['key'];
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($productKey->fresh('principal'));
+    request()->attributes->set('instituta.api_key', $productKey);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($productKey->fresh('principal'));
     $productId = $seed['product']->id;
 
     $uiEntries = app(BrainResolvedService::class)->resolve($perimeter, $productId)['entries'];
@@ -367,6 +370,10 @@ it('ranks matching items inside the perimeter on the active driver', function ()
     $seed = searchSeed();
     $hit = searchIndexItem($seed, 'Brand voice', 'Use a calm teal brand voice in every product.', 'rules/brand.md');
     searchIndexItem($seed, 'Queue workers', 'Horizon queues and failed jobs.', 'rules/queues.md');
+    request()->attributes->set('instituta.api_key', $seed['key']);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $contract = app(IndexedContractService::class);
+    $before = $contract->search($perimeter, $seed['key'], 'brand voice');
 
     $orgB = Organisation::factory()->create();
     $sourceB = Source::factory()->create(['organisation_id' => $orgB->id]);
@@ -387,24 +394,20 @@ it('ranks matching items inside the perimeter on the active driver', function ()
         'body' => 'brand voice leaked across tenants',
     ]);
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
-    $payload = app(IndexedContractService::class)->search(
-        $perimeter,
-        $seed['key'],
-        'brand voice',
-    );
+    $payload = $contract->search($perimeter, $seed['key'], 'brand voice');
 
     $ids = collect($payload['results'])->pluck('id')->all();
     expect($ids)->toContain($hit->id)
         ->and($ids)->not->toContain($foreign->id)
-        ->and($payload['results'][0]['snippet'])->not->toBe('');
+        ->and($payload['results'][0]['snippet'])->not->toBe('')
+        ->and($payload['results'])->toBe($before['results']);
 });
 
 it('refuses search on unsupported drivers', function (): void {
     $this->app->bind(SearchIndexContract::class, fn (): SearchIndexContract => new UnsupportedSearchDriver);
 
     $seed = searchSeed();
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
 
     expect(fn () => app(IndexedContractService::class)->search(
         $perimeter,

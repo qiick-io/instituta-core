@@ -9,6 +9,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Services\Authorization\BrainPerimeterQueryService;
 use Database\Factories\ProposalFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -158,23 +159,8 @@ class Proposal extends Model
      */
     public function scopeVisibleIn(Builder $query, PerimeterData $perimeter): Builder
     {
-        $query->where($query->qualifyColumn('scope_type'), $perimeter->scopeType)
+        return app(BrainPerimeterQueryService::class)->restrict($query, $perimeter)
+            ->where($query->qualifyColumn('scope_type'), $perimeter->scopeType)
             ->where($query->qualifyColumn('scope_id'), $perimeter->scopeId);
-
-        if ($perimeter->areas !== []) {
-            $query->where(function (Builder $builder) use ($perimeter): void {
-                $builder->whereIn($builder->qualifyColumn('area'), $perimeter->areas)
-                    ->orWhere(function (Builder $withoutArea) use ($perimeter): void {
-                        $withoutArea->whereNull($withoutArea->qualifyColumn('area'))
-                            ->whereIn($withoutArea->qualifyColumn('stable_key'), Item::query()->withinPerimeter($perimeter)->select('stable_key'));
-                    });
-            });
-        }
-
-        if ($perimeter->pathPrefixes !== []) {
-            Item::wherePathWithin($query, $perimeter->pathPrefixes);
-        }
-
-        return $query;
     }
 }

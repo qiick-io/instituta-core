@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Brain\Data\PerimeterData;
 use App\Enums\CompanyKindEnum;
 use App\Enums\OffboardingStatusEnum;
 use App\Models\Company;
@@ -16,6 +17,8 @@ use App\Models\Source;
 use App\Models\StructuredRow;
 use App\Models\StructuredTable;
 use App\Models\User;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Support\Facades\File;
 use InvalidArgumentException;
 use RuntimeException;
@@ -26,19 +29,22 @@ use ZipArchive;
  */
 final class ClientExportService
 {
+    public function __construct(private readonly BrainPerimeterQueryService $perimeters) {}
+
     /**
      * @return array{path: string, request: OffboardingRequest, manifest: array<string, mixed>}
      */
-    public function export(Company $company, ?string $destination = null, ?User $causer = null): array
+    public function export(Company $company, PerimeterData $perimeter, ?string $destination = null, ?User $causer = null): array
     {
-        if ($company->kind !== CompanyKindEnum::Client) {
-            throw new InvalidArgumentException('Only client companies can be exported.');
+        if ($company->kind !== CompanyKindEnum::Client || ! $this->perimeters->restrict(Company::query(), $perimeter, BrainResourceRegistryService::EXPORT)->whereKey($company->id)->exists()) {
+            throw new InvalidArgumentException('Client company is outside the export perimeter.');
         }
 
         $company->loadMissing('organisation');
-        $productIds = Product::query()->where('company_id', $company->id)->pluck('id')->all();
+        $products = $this->perimeters->restrict(Product::query(), $perimeter, BrainResourceRegistryService::EXPORT)->where('company_id', $company->id);
+        $productIds = (clone $products)->pluck('id')->all();
 
-        $sources = Source::query()
+        $sources = $this->perimeters->restrict(Source::query(), $perimeter, BrainResourceRegistryService::EXPORT)
             ->where('organisation_id', $company->organisation_id)
             ->where(function ($query) use ($company, $productIds): void {
                 $query->where('company_id', $company->id);
@@ -49,7 +55,7 @@ final class ClientExportService
             ->orderBy('name')
             ->get();
 
-        $items = Item::query()
+        $authorizedItems = $this->perimeters->restrict(Item::query(), $perimeter, BrainResourceRegistryService::EXPORT)
             ->where('organisation_id', $company->organisation_id)
             ->where(function ($query) use ($company, $productIds): void {
                 $query->where('company_id', $company->id);
@@ -57,8 +63,8 @@ final class ClientExportService
                     $query->orWhereIn('product_id', $productIds);
                 }
             })
-            ->orderBy('path')
-            ->get();
+            ->orderBy('path');
+        $items = $authorizedItems->get();
 
         $itemIds = $items->pluck('id')->all();
 
@@ -67,7 +73,8 @@ final class ClientExportService
             : ItemSection::query()->whereIn('item_id', $itemIds)->orderBy('position')->get();
         $links = $itemIds === []
             ? collect()
-            : ItemLink::query()->whereIn('from_item_id', $itemIds)->orderBy('target')->get();
+            : ItemLink::query()->whereIn('from_item_id', $itemIds)
+                ->where(fn ($links) => $links->whereNull('to_item_id')->orWhereIn('to_item_id', $itemIds))->orderBy('target')->get();
         $tables = $itemIds === []
             ? collect()
             : StructuredTable::query()->whereIn('item_id', $itemIds)->orderBy('position')->get();
@@ -94,8 +101,7 @@ final class ClientExportService
                 'name' => $company->name,
                 'kind' => $company->kind->value,
             ],
-            'products' => Product::query()
-                ->where('company_id', $company->id)
+            'products' => $products
                 ->orderBy('slug')
                 ->get(['id', 'slug', 'name', 'inherits_from_parent'])
                 ->map(fn (Product $product): array => [

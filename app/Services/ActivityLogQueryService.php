@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Models\Activity;
-use App\Models\Principal;
 use App\Models\User;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -27,23 +28,18 @@ final class ActivityLogQueryService
 
     public function organisationIdForOwner(User $user): ?string
     {
-        $principal = $user->principals()
-            ->active()
-            ->where('type', 'person')
-            ->whereHas('grants', function (Builder $query): void {
-                $query->active()
-                    // Organisation-wide surfaces: an owner limited to some areas does not reach them (#334).
-                    ->unlimited()
-                    ->where('role', RoleEnum::Owner->value);
-            })
-            ->orderBy('id')
-            ->first();
+        $clients = app(BrainClientsService::class);
+        $organisationId = $clients->ownerOrganisationIdFor($user);
 
-        if (! $principal instanceof Principal) {
+        if ($organisationId === null) {
             return null;
         }
 
-        return $principal->organisation_id;
+        $perimeter = $clients->ownerPerimeter($user, $organisationId);
+
+        return $perimeter !== null && app(BrainPerimeterQueryService::class)->allowsLocation(
+            $perimeter, BrainResourceRegistryService::MANAGE, null, '', VisibilityEnum::Restricted,
+        ) ? $organisationId : null;
     }
 
     /**

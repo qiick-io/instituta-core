@@ -406,7 +406,9 @@ export default function AdminGroupsIndex({
                                 size="sm"
                                 onClick={() =>
                                     router.post(
-                                        groupsRoutes.restore.url(group.id),
+                                        groupsRoutes.restore.url(
+                                            group.public_id,
+                                        ),
                                         {},
                                         { preserveScroll: true },
                                     )
@@ -614,7 +616,7 @@ export default function AdminGroupsIndex({
 
                     setIsConfirming(true);
                     router.delete(
-                        groupsRoutes.destroy.url(pendingDeleteGroup.id),
+                        groupsRoutes.destroy.url(pendingDeleteGroup.public_id),
                         {
                             preserveScroll: true,
                             onFinish: () => setIsConfirming(false),
@@ -681,7 +683,7 @@ export default function AdminGroupsIndex({
                     setIsConfirming(true);
                     router.delete(
                         groupsRoutes.forceDelete.url(
-                            pendingForceDeleteGroup.id,
+                            pendingForceDeleteGroup.public_id,
                         ),
                         {
                             preserveScroll: true,

@@ -27,10 +27,11 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Qiick\Outbound\Testing\FakeSeenWebhookIdStore;
-use Qiick\Outbound\Webhooks\SeenWebhookIdStore;
+use Qiick\Outbound\Webhooks\SeenWebhookIdStoreContract;
 use Qiick\Outbound\Webhooks\StandardWebhookSigner;
 use Qiick\Outbound\Webhooks\StandardWebhookVerifier;
 use Qiick\Outbound\Webhooks\WebhookException;
+use Qiick\Outbound\Webhooks\WebhookIdClaim;
 use Qiick\Outbound\Webhooks\WebhookSecret;
 
 /**
@@ -220,21 +221,21 @@ it('releases the body hash claim when the delivery-id claim fails', function ():
         'HTTP_X_GITHUB_EVENT' => 'push',
     ];
 
-    $store = new class implements SeenWebhookIdStore
+    $store = new class implements SeenWebhookIdStoreContract
     {
         /** @var array<string, true> */
         public array $claims = [];
 
         private bool $deliveryClaimShouldFail = true;
 
-        public function claim(string $scope, string $webhookId, int $ttlSeconds): bool
+        public function claim(WebhookIdClaim $claim, int $ttlSeconds): bool
         {
-            $key = $scope."\0".$webhookId;
+            $key = $claim->scope."\0".$claim->webhookId;
             if (isset($this->claims[$key])) {
                 return false;
             }
 
-            if (! str_ends_with($scope, ':payload') && $this->deliveryClaimShouldFail) {
+            if (! str_ends_with($claim->scope, ':payload') && $this->deliveryClaimShouldFail) {
                 $this->deliveryClaimShouldFail = false;
 
                 throw new WebhookException('store down', 0, new RuntimeException('boom'));
@@ -245,13 +246,13 @@ it('releases the body hash claim when the delivery-id claim fails', function ():
             return true;
         }
 
-        public function release(string $scope, string $webhookId): void
+        public function release(WebhookIdClaim $claim): void
         {
-            unset($this->claims[$scope."\0".$webhookId]);
+            unset($this->claims[$claim->scope."\0".$claim->webhookId]);
         }
     };
 
-    app()->instance(SeenWebhookIdStore::class, $store);
+    app()->instance(SeenWebhookIdStoreContract::class, $store);
     app()->forgetInstance(SourceWebhookService::class);
     app()->forgetInstance(StandardWebhookVerifier::class);
 
@@ -299,29 +300,9 @@ it('releases HMAC replay claims when dispatch fails after claiming', function ()
         'HTTP_X_GITHUB_EVENT' => 'push',
     ];
 
-    $store = new class implements SeenWebhookIdStore
-    {
-        /** @var array<string, true> */
-        public array $claims = [];
+    $store = new FakeSeenWebhookIdStore;
 
-        public function claim(string $scope, string $webhookId, int $ttlSeconds): bool
-        {
-            $key = $scope."\0".$webhookId;
-            if (isset($this->claims[$key])) {
-                return false;
-            }
-            $this->claims[$key] = true;
-
-            return true;
-        }
-
-        public function release(string $scope, string $webhookId): void
-        {
-            unset($this->claims[$scope."\0".$webhookId]);
-        }
-    };
-
-    app()->instance(SeenWebhookIdStore::class, $store);
+    app()->instance(SeenWebhookIdStoreContract::class, $store);
     app()->forgetInstance(StandardWebhookVerifier::class);
 
     $dispatcher = Mockery::mock(Dispatcher::class);
@@ -548,7 +529,7 @@ it('fails closed with 503 when the Standard Webhook replay store cannot claim an
 
     $store = new FakeSeenWebhookIdStore;
     $store->failNextWrite();
-    app()->instance(SeenWebhookIdStore::class, $store);
+    app()->instance(SeenWebhookIdStoreContract::class, $store);
     app()->forgetInstance(StandardWebhookVerifier::class);
 
     $this->call('POST', route('webhooks.sources', $source->id), [], [], [], [
@@ -576,29 +557,9 @@ it('releases the Standard Webhook replay claim when dispatch fails', function ()
         'HTTP_WEBHOOK_SIGNATURE' => $signed->headers['webhook-signature'],
     ];
 
-    $store = new class implements SeenWebhookIdStore
-    {
-        /** @var array<string, true> */
-        public array $claims = [];
+    $store = new FakeSeenWebhookIdStore;
 
-        public function claim(string $scope, string $webhookId, int $ttlSeconds): bool
-        {
-            $key = $scope."\0".$webhookId;
-            if (isset($this->claims[$key])) {
-                return false;
-            }
-            $this->claims[$key] = true;
-
-            return true;
-        }
-
-        public function release(string $scope, string $webhookId): void
-        {
-            unset($this->claims[$scope."\0".$webhookId]);
-        }
-    };
-
-    app()->instance(SeenWebhookIdStore::class, $store);
+    app()->instance(SeenWebhookIdStoreContract::class, $store);
     app()->forgetInstance(StandardWebhookVerifier::class);
 
     $dispatcher = Mockery::mock(Dispatcher::class);
@@ -647,20 +608,22 @@ it('claims Standard Webhook replay ids with the source scope, not default', func
     $signed = $signer->sign('msg_scope_1', now()->getTimestamp(), $payload, [$webhookSecret]);
     $claims = [];
 
-    $store = new class($claims) implements SeenWebhookIdStore
+    $store = new class($claims) implements SeenWebhookIdStoreContract
     {
         /** @param array<int, array{scope: string, webhookId: string, ttl: int}> $claims */
         public function __construct(private array &$claims) {}
 
-        public function claim(string $scope, string $webhookId, int $ttlSeconds): bool
+        public function claim(WebhookIdClaim $claim, int $ttlSeconds): bool
         {
-            $this->claims[] = ['scope' => $scope, 'webhookId' => $webhookId, 'ttl' => $ttlSeconds];
+            $this->claims[] = ['scope' => $claim->scope, 'webhookId' => $claim->webhookId, 'ttl' => $ttlSeconds];
 
             return true;
         }
+
+        public function release(WebhookIdClaim $claim): void {}
     };
 
-    app()->instance(SeenWebhookIdStore::class, $store);
+    app()->instance(SeenWebhookIdStoreContract::class, $store);
     app()->forgetInstance(StandardWebhookVerifier::class);
 
     $this->call('POST', route('webhooks.sources', $source->id), [], [], [], [
@@ -683,7 +646,7 @@ it('fails closed with 503 when the replay store cannot claim a delivery id', fun
     $payload = json_encode(['ref' => 'refs/heads/main'], JSON_THROW_ON_ERROR);
     $store = new FakeSeenWebhookIdStore;
     $store->failNextWrite();
-    app()->instance(SeenWebhookIdStore::class, $store);
+    app()->instance(SeenWebhookIdStoreContract::class, $store);
     app()->forgetInstance(StandardWebhookVerifier::class);
 
     $this->call('POST', route('webhooks.sources', $source->id), [], [], [], [

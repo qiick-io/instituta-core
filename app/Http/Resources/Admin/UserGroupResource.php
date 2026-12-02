@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Resources\Admin;
 
+use App\Data\BrainGrantData;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
-use App\Models\UserGroupBrainAccess;
+use App\Services\Authorization\BrainGrantService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 use Illuminate\Support\Facades\Gate;
@@ -33,6 +34,7 @@ class UserGroupResource extends JsonResource
 
         return [
             'id' => $group->id,
+            'public_id' => $group->public_id,
             'name' => $group->name,
             'slug' => Str::slug($group->name),
             'description' => $group->description,
@@ -41,16 +43,16 @@ class UserGroupResource extends JsonResource
             'deleted_at' => $group->deleted_at?->toIso8601String(),
             // The group's brain access (#258) as the drawer's `scope_type:scope_id` value and role,
             // with its limits (#334).
-            'brain_access' => $this->whenLoaded('brainAccess', fn (): array => $group->brainAccess
-                ->map(fn (UserGroupBrainAccess $access): array => [
-                    'scope' => $access->scope_type->value.':'.$access->scope_id,
+            'brain_access' => app(BrainGrantService::class)->forGroup($group)
+                ->map(fn (BrainGrantData $access): array => [
+                    'scope' => $access->scopeType->value.':'.$access->scopeId,
                     'role' => $access->role->value,
-                    'max_visibility' => $access->max_visibility?->value,
+                    'max_visibility' => $access->visibility->value,
                     'areas' => $access->areas,
-                    'path_prefixes' => $access->path_prefixes,
+                    'path_prefixes' => $access->pathPrefixes,
                 ])
                 ->values()
-                ->all(), []),
+                ->all(),
             'roles' => $this->whenLoaded('roles', fn (): array => $group->roles
                 ->map(fn (Role $role): array => ['id' => $role->id, 'name' => $role->name])
                 ->values()

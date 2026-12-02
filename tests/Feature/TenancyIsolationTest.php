@@ -8,7 +8,6 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -16,7 +15,7 @@ use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\ActivityLogQueryService;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use App\Services\PrincipalLifecycleService;
 
 it('isolates overlapping company and product slugs across organisations', function (): void {
@@ -78,7 +77,7 @@ it('isolates overlapping company and product slugs across organisations', functi
     ]);
 
     $principalA = Principal::factory()->create(['organisation_id' => $orgA->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principalA->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $orgA->id,
@@ -97,7 +96,8 @@ it('isolates overlapping company and product slugs across organisations', functi
         maxVisibility: VisibilityEnum::Restricted,
     );
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($created['key']->fresh('principal'));
+    request()->attributes->set('instituta.api_key', $created['key']);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($created['key']->fresh('principal'));
 
     $visible = Item::query()->withinPerimeter($perimeter)->pluck('id')->all();
 
@@ -115,14 +115,14 @@ it('stops keys when the owning person principal is deactivated', function (): vo
         'owner_principal_id' => $person->id,
     ]);
 
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $person->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
         'role' => RoleEnum::Owner,
         'max_visibility' => VisibilityEnum::Restricted,
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $agent->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -156,14 +156,14 @@ it('stops keys when the owning person principal is deactivated', function (): vo
         ->and($personKey->fresh()->revoked_at)->not->toBeNull()
         ->and($agentKey->fresh()->revoked_at)->not->toBeNull();
 
-    expect(fn () => app(PerimeterResolverService::class)->fromApiKey($personKey->fresh('principal')))
+    expect(fn () => app(BrainRequestScopeService::class)->fromApiKey($personKey->fresh('principal')))
         ->toThrow(InvalidArgumentException::class);
 });
 
 it('creates lists and revokes keys via artisan', function (): void {
     $org = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -183,8 +183,15 @@ it('creates lists and revokes keys via artisan', function (): void {
     $keyId = $principal->apiKeys()->value('id');
     expect($keyId)->not->toBeNull();
 
-    $this->artisan('instituta:key:list', ['principal' => $principal->id])
-        ->assertSuccessful();
+    $this->artisan('instituta:key:list', ['principal' => $principal->id])->assertFailed();
+
+    $credential = app(CreateApiKeyAction::class)->execute($principal, 'CLI reader', ScopeTypeEnum::Organisation, $org->id, RoleEnum::Owner, VisibilityEnum::Restricted);
+    putenv('INSTITUTA_API_KEY='.$credential['plain']);
+    try {
+        $this->artisan('instituta:key:list', ['principal' => $principal->id])->assertSuccessful();
+    } finally {
+        putenv('INSTITUTA_API_KEY');
+    }
 
     $this->artisan('instituta:key:revoke', ['key' => $keyId])
         ->assertSuccessful();
@@ -195,7 +202,7 @@ it('creates lists and revokes keys via artisan', function (): void {
 it('refuses brain:write ability on issue', function (): void {
     $org = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -223,7 +230,7 @@ it('resolves an owner organisation from the qualifying principal only', function
         'organisation_id' => $limitedOrganisation->id,
         'user_id' => $user->id,
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $limitedPrincipal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $limitedOrganisation->id,
@@ -236,7 +243,7 @@ it('resolves an owner organisation from the qualifying principal only', function
         'organisation_id' => $ownerOrganisation->id,
         'user_id' => $user->id,
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $ownerPrincipal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $ownerOrganisation->id,
@@ -244,6 +251,7 @@ it('resolves an owner organisation from the qualifying principal only', function
         'max_visibility' => VisibilityEnum::Restricted,
     ]);
 
+    $this->actingAs($user);
     expect(app(ActivityLogQueryService::class)->organisationIdForOwner($user))
         ->toBe($ownerOrganisation->id);
 });

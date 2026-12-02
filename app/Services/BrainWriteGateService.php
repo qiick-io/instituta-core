@@ -4,12 +4,15 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Data\BrainGrantData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\Principal;
+use App\Services\Authorization\BrainGrantService;
 
 /**
  * Kill switch + scope + role checks for brain:write (#54).
@@ -40,41 +43,14 @@ final class BrainWriteGateService
      */
     public function principalMayHoldWriteAbility(Principal $principal): bool
     {
-        return $principal->grants()
-            ->whereIn('role', [RoleEnum::Owner->value, RoleEnum::Member->value])
-            ->exists();
-    }
-
-    /**
-     * Whether an API key may perform a write on the given surface.
-     */
-    public function keyMayWrite(ApiKey $key, string $surface): bool
-    {
-        $isEnabled = match ($surface) {
-            'mcp' => $this->isMcpWriteEnabled(),
-            'api' => $this->isApiWriteEnabled(),
-            default => false,
-        };
-
-        if (! $isEnabled) {
-            return false;
-        }
-
-        if (! $key->hasScope(ApiKeyScopeEnum::BrainWrite)) {
-            return false;
-        }
-
-        if (! in_array($key->role, [RoleEnum::Owner, RoleEnum::Member], true)) {
-            return false;
-        }
-
-        return true;
+        return app(BrainGrantService::class)->availableFor($principal)
+            ->contains(static fn (BrainGrantData $grant): bool => $grant->role !== RoleEnum::Guest);
     }
 
     /**
      * The refusal with its contract code (#227), or null when the key may write.
      */
-    public function refusal(ApiKey $key, string $surface): ?ContractException
+    public function refusal(ApiKey $key, PerimeterData $perimeter, string $surface): ?ContractException
     {
         $isEnabled = match ($surface) {
             'mcp' => $this->isMcpWriteEnabled(),
@@ -90,7 +66,7 @@ final class BrainWriteGateService
             return new ContractException(ContractErrorCodeEnum::AbilityMissing, 'Ability brain:write is required.');
         }
 
-        if (! in_array($key->role, [RoleEnum::Owner, RoleEnum::Member], true)) {
+        if ($perimeter->role === RoleEnum::Guest) {
             return new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guest keys cannot write.');
         }
 

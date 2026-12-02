@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
@@ -13,12 +14,11 @@ use App\Jobs\MaterialiseProposalJob;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaUpdateProposalTool;
 use App\Models\ApiKey;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\User;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 
@@ -42,13 +42,16 @@ beforeEach(function (): void {
  */
 function acceptanceKey(Organisation $organisation, PrincipalTypeEnum $type): array
 {
+    $ownerPrincipal = $type === PrincipalTypeEnum::Person ? null : app(GrantOrganisationAccessAction::class)
+        ->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
     $principal = Principal::factory()->create([
         'organisation_id' => $organisation->id,
         'type' => $type,
         'user_id' => $type === PrincipalTypeEnum::Person ? User::factory() : null,
+        'owner_principal_id' => $ownerPrincipal?->id,
     ]);
 
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
@@ -99,7 +102,7 @@ it('refuses a key accepting the proposal it opened, over REST and MCP', function
         ->assertJsonPath('error', 'self_accept_refused');
 
     request()->attributes->set('instituta.api_key', $agent['key']->fresh('principal'));
-    request()->attributes->set('instituta.perimeter', app(PerimeterResolverService::class)->fromApiKey($agent['key']->fresh('principal')));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($agent['key']->fresh('principal')));
 
     HttpBrainServer::tool(InstitutaUpdateProposalTool::class, ['id' => $proposalId, 'status' => 'accepted'])
         ->assertHasErrors(['[self_accept_refused] A proposal cannot be accepted by the key or principal that opened it.']);

@@ -7,15 +7,18 @@ namespace App\Actions;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
+use App\Data\BrainGrantData;
 use App\Data\CreateBrainApiKeyData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\ApiKey;
-use App\Models\Grant;
 use App\Models\Principal;
 use App\Models\User;
-use App\Services\PerimeterResolverService;
+use App\Services\Authorization\BrainGrantGovernanceService;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\Access\Principals\Principal as AccessPrincipal;
+use Qiick\Access\Principals\PrincipalDirectory;
 
 /**
  * Issues an API key from the Keys page (#201), in the owner's current scope.
@@ -31,6 +34,9 @@ final class CreateBrainApiKeyAction
 {
     public function __construct(
         private readonly CreateApiKeyAction $createApiKey,
+        private readonly WriteBrainGrantAction $writeGrant,
+        private readonly BrainGrantGovernanceService $governance,
+        private readonly PrincipalDirectory $principals,
     ) {}
 
     /**
@@ -47,29 +53,21 @@ final class CreateBrainApiKeyAction
 
             if ($data->agentName !== null) {
                 // The agent's grant never reaches past the owner's areas and folders (#334).
-                $agentAreas = PerimeterResolverService::narrowAreas($perimeter->areas, $data->areas);
-                $agentPathPrefixes = PerimeterResolverService::narrowPathPrefixes($perimeter->pathPrefixes, $data->pathPrefixes);
+                $agentAreas = BrainGrantData::narrowAreas($perimeter->areas, $data->areas);
+                $agentPathPrefixes = BrainGrantData::narrowPathPrefixes($perimeter->pathPrefixes, $data->pathPrefixes);
 
                 if ($agentAreas === null || $agentPathPrefixes === null) {
                     throw new InvalidArgumentException('The key\'s areas or folders are outside your access.');
                 }
 
-                $principal = Principal::query()->create([
-                    'organisation_id' => $owner->organisation_id,
-                    'type' => PrincipalTypeEnum::Agent,
-                    'owner_principal_id' => $owner->id,
-                    'name' => $data->agentName,
-                ]);
-
-                Grant::query()->create([
-                    'principal_id' => $principal->id,
-                    'scope_type' => $perimeter->scopeType,
-                    'scope_id' => $perimeter->scopeId,
-                    'role' => $data->role,
-                    'max_visibility' => $data->maxVisibility,
-                    'areas' => $agentAreas,
-                    'path_prefixes' => $agentPathPrefixes,
-                ]);
+                $storedOwner = AccessPrincipal::query()->findOrFail($owner->id);
+                $agent = $this->principals->createService(PrincipalTypeEnum::Agent->value, $owner->organisation_id, $data->agentName, $storedOwner, $createdBy);
+                $principal = Principal::query()->findOrFail($agent->id);
+                $this->governance->provision(fn () => $this->writeGrant->execute(
+                    GrantSubjectEnum::Principal, $principal->id, $owner->organisation_id,
+                    new BrainGrantData($perimeter->scopeId, $perimeter->scopeType, $data->role, $data->maxVisibility, $agentAreas, $agentPathPrefixes),
+                    isProvisioning: true,
+                ));
             }
 
             $scopes = $data->canWrite

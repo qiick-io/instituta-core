@@ -6,7 +6,6 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\OffboardingRequest;
 use App\Models\Organisation;
@@ -33,7 +32,7 @@ function clientExportOwnerContext(): array
         'user_id' => $user->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -153,7 +152,7 @@ it('forbids export and download outside the owner perimeter', function (): void 
         'user_id' => $member->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,

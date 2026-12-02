@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
@@ -18,11 +19,15 @@ use App\Models\Proposal;
 use App\Models\User;
 use App\Notifications\ProposalOpenedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\ContractAuditService;
 use App\Services\FrontmatterEditorService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Qiick\Access\SuperAdminMutex;
 
 /**
  * Opens a scoped brain write proposal (never mutates the durable git store).
@@ -64,31 +69,46 @@ final class ProposeBrainChangeAction
         }
 
         $this->assertFrontmatterChanges($payload);
-        $base = $this->resolveBase($perimeter, $payload);
-        $this->assertHasContent($payload);
 
-        $proposal = Proposal::query()->create([
-            'organisation_id' => $organisationId,
-            'company_id' => $companyId,
-            'product_id' => $productId,
-            'scope_type' => $perimeter->scopeType,
-            'scope_id' => $perimeter->scopeId,
-            'source_id' => $payload->sourceId ?? $base['source_id'],
-            'status' => ProposalStatusEnum::Open,
-            'action' => $payload->action,
-            'stable_key' => $payload->stableKey,
-            'title' => $payload->title,
-            'path' => $payload->path,
-            'area' => $payload->area,
-            'proposed_by_principal_id' => $perimeter->principalId,
-            'api_key_id' => $apiKey?->id,
-            'body' => $payload->body,
-            'frontmatter_changes' => $payload->frontmatterChanges,
-            'base_content_hash' => $base['base_content_hash'],
-            'base_commit' => $base['base_commit'],
-            'section_anchor' => $payload->sectionAnchor,
-            'base_section_hash' => $base['base_section_hash'],
-        ]);
+        $connection = DB::connection();
+        SuperAdminMutex::assertCommittedIsolation($connection);
+        $proposal = $connection->transaction(function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey): Proposal {
+            SuperAdminMutex::acquire($connection);
+            $base = $this->resolveBase($perimeter, $payload);
+            $this->assertHasContent($payload);
+            $sourceId = $payload->sourceId ?? $base['source_id'];
+
+            if ($sourceId !== null && $payload->sourceId !== null && (
+                $base['source_id'] !== null && $base['source_id'] !== $sourceId
+                || $base['source_id'] === null && ! app(BrainPerimeterQueryService::class)->allowsLocation(
+                    $perimeter, BrainResourceRegistryService::WRITE, $payload->area, $payload->path, VisibilityEnum::Internal, $sourceId,
+                ))) {
+                throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal source is outside the selected scope.');
+            }
+
+            return Proposal::query()->create([
+                'organisation_id' => $organisationId,
+                'company_id' => $companyId,
+                'product_id' => $productId,
+                'scope_type' => $perimeter->scopeType,
+                'scope_id' => $perimeter->scopeId,
+                'source_id' => $sourceId,
+                'status' => ProposalStatusEnum::Open,
+                'action' => $payload->action,
+                'stable_key' => $payload->stableKey,
+                'title' => $payload->title,
+                'path' => $payload->path,
+                'area' => $payload->area,
+                'proposed_by_principal_id' => $perimeter->principalId,
+                'api_key_id' => $apiKey?->id,
+                'body' => $payload->body,
+                'frontmatter_changes' => $payload->frontmatterChanges,
+                'base_content_hash' => $base['base_content_hash'],
+                'base_commit' => $base['base_commit'],
+                'section_anchor' => $payload->sectionAnchor,
+                'base_section_hash' => $base['base_section_hash'],
+            ]);
+        });
 
         $this->audit->record(
             toolOrEndpoint: match ($surface) {
@@ -164,15 +184,15 @@ final class ProposeBrainChangeAction
      */
     private function resolveBase(PerimeterData $perimeter, ProposeBrainChangeData $payload): array
     {
-        $existingItem = Item::query()
-            ->withinPerimeter($perimeter)
+        $queries = app(BrainPerimeterQueryService::class);
+        $existingItem = $queries->restrict(Item::query(), $perimeter, BrainResourceRegistryService::WRITE)
             ->where('stable_key', $payload->stableKey)
             ->widestScopeFirst()
             ->first();
 
         if ($payload->action === ProposalActionEnum::Create) {
             // A new item lands where the perimeter can read it, or nowhere (#334).
-            if (! $perimeter->allowsLocation($payload->area, $payload->path)) {
+            if (! $queries->allowsLocation($perimeter, BrainResourceRegistryService::WRITE, $payload->area, $payload->path, VisibilityEnum::Internal)) {
                 throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'The new item\'s area or path is outside your perimeter.');
             }
 

@@ -57,13 +57,14 @@ Out of the box (Art. 25):
 A signed-in person downloads their own data from **Settings → Profile → Export my data** (the
 password is asked again, at most 5 exports an hour, sent `Cache-Control: no-store`). For a person
 who cannot sign in, the operator runs
-`php artisan instituta:export-personal-data <email or public id> > export.json`. Both write one
+`php artisan instituta:export-personal-data <email or public id> > export.json` with
+`INSTITUTA_API_KEY` set to their active instance super-admin's owner-equivalent credential. Both write one
 `personal_data.exported` audit entry (who asked, and `profile` or `cli`), never the content. The
 file is the answer; nothing is emailed.
 
 The format is one JSON document, UTF-8, built by `PersonalDataExportService`, the read-only twin
-of the erasure (`DeleteUserAction`). Instituta uses no qiick package that stores personal data, so
-the document has one package, `instituta`, with Instituta's tables:
+of the erasure (`DeleteUserAction`). The document includes Instituta's tables and incorporates
+the subject's resource grants from Laravel Access under `packages.instituta.grants`.
 
 ```json
 {"product": "instituta", "exported_at": "<RFC 3339 UTC>", "packages": {

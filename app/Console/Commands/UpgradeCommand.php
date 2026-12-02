@@ -89,6 +89,12 @@ class UpgradeCommand extends Command
         $this->info('Clearing caches…');
         $this->call('optimize:clear');
 
+        if ($this->callSilently('access:check') !== self::SUCCESS) {
+            $this->error('Access validation failed. Run php artisan access:check for details.');
+
+            return self::FAILURE;
+        }
+
         $this->call('queue:restart');
         $this->info('Automated subset done. The deploy pipeline rebuilds the configuration cache.');
 

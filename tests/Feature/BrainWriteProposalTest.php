@@ -13,7 +13,6 @@ use App\Jobs\MaterialiseProposalJob;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\ContractCall;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
@@ -31,7 +30,7 @@ function writeSeedOwnerKey(bool $withWriteAbility = true): array
 
     $org = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -99,7 +98,7 @@ it('refuses issuing brain:write for guest keys even when writes are enabled', fu
 
     $org = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -152,7 +151,7 @@ it('creates lists and accepts proposals without exposing body in responses or au
 
     // A key never accepts its own proposal (#197): a second person of the organisation decides.
     $reviewer = Principal::factory()->create(['organisation_id' => $seed['org']->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $reviewer->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $seed['org']->id,
@@ -218,7 +217,7 @@ it('refuses brain:write on issue when all write kill switches are off', function
 
     $org = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,

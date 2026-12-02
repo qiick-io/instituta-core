@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
-use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -21,7 +20,6 @@ use App\Mcp\Tools\Http\InstitutaSearchTool;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\GapReport;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\Organisation;
@@ -32,12 +30,13 @@ use App\Models\User;
 use App\Models\UserGroup;
 use App\Notifications\ProposalOpenedNotification;
 use App\Services\ActivityLogQueryService;
+use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\BrainClientsService;
 use App\Services\BrainHealthService;
 use App\Services\BrainMapService;
+use App\Services\BrainRequestScopeService;
 use App\Services\GapReportQueryService;
 use App\Services\NotifyOrganisationUsersService;
-use App\Services\PerimeterResolverService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Database\Seeders\PermissionSeeder;
@@ -47,6 +46,8 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Illuminate\Testing\TestResponse;
+use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\Access\Resources\WriteResourceGrantAction;
 
 /**
  * Per-area access (#334): a "Developers" group limited to rules, decisions and the design system
@@ -134,7 +135,7 @@ function actAsDeveloperKeyOverMcp(): void
 {
     $key = test()->developerKey['key']->fresh('principal');
     request()->attributes->set('instituta.api_key', $key);
-    request()->attributes->set('instituta.perimeter', app(PerimeterResolverService::class)->fromApiKey($key));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($key));
 }
 
 /**
@@ -164,7 +165,7 @@ it('syncs a real link in both directions, so the link surfaces are exercised', f
 });
 
 it('gives the group member a perimeter limited to the group areas', function (): void {
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($this->developerKey['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($this->developerKey['key']->fresh('principal'));
 
     expect($perimeter->areas)->toBe(['rules', 'decisions', 'design-system'])
         ->and($perimeter->pathPrefixes)->toBe([]);
@@ -271,7 +272,7 @@ it('counts only the allowed areas on the dashboard and the area map', function (
         ->where('sources.0.items_count', 1)
         ->where('areaCounts', [['area' => 'rules', 'count' => 1]]));
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($this->developerKey['key']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($this->developerKey['key']->fresh('principal'));
     expect(array_column(app(BrainMapService::class)->areas($perimeter), 'area'))->toBe(['rules', 'decisions', 'design-system']);
 });
 
@@ -343,12 +344,13 @@ it('notifies only the people who can read the item a proposal changes', function
 
 it('shows a limited owner only the gap reports and health issues of their areas', function (): void {
     $leadPrincipal = Principal::factory()->create(['organisation_id' => $this->organisation->id]);
-    $leadGrant = Grant::factory()->owner()->create([
+    $leadGrant = createBrainGrant([
         'principal_id' => $leadPrincipal->id,
         'scope_id' => $this->organisation->id,
         'areas' => ['rules'],
-    ]);
-    $perimeter = app(PerimeterResolverService::class)->fromGrant($leadPrincipal, $leadGrant);
+    ], isOwner: true);
+    $perimeter = app(BrainRequestScopeService::class)->fromGrant($leadPrincipal, $leadGrant);
+    $this->actingAs($leadPrincipal->user);
     $related = static fn (Item $item): array => ['item' => $item->id, 'stable_key' => $item->stable_key, 'path' => $item->path, 'title' => $item->title, 'anchor' => null];
 
     foreach ([[$this->hiddenItem], [$this->visibleItem, $this->hiddenItem]] as $items) {
@@ -389,20 +391,22 @@ it('keeps an owner limited to some areas out of the organisation-wide owner page
     $sources->assertInertia(fn ($page) => $page->where('sources.0.last_sync_report', null));
 });
 
-it('adds a person\'s own access to the group limit, and removing them from the group takes both away', function (): void {
+it('keeps an issued key inside its ceiling when the person gains another grant', function (): void {
     app(GrantOrganisationAccessAction::class)->execute($this->developer, $this->organisation, BrainRoleEnum::Guest, VisibilityEnum::Internal);
     $key = $this->developerKey['key']->fresh('principal');
 
-    // The own grant has no limit: together they read every area, with the group's member role.
-    $union = app(PerimeterResolverService::class)->fromApiKey($key);
-    expect($union->areas)->toBe([])
-        ->and($union->role)->toBe(BrainRoleEnum::Member);
+    $ceiling = app(BrainRequestScopeService::class)->fromApiKey($key);
+    expect($ceiling->areas)->toBe(['rules', 'decisions', 'design-system'])
+        ->and($ceiling->role)->toBe(BrainRoleEnum::Member);
+    assertNothingOfTheHiddenItem($this->getJson('/api/v1/items?scope='.$this->organisation->id, $this->apiHeaders));
 
-    Grant::query()->whereNull('user_group_id')->where('principal_id', $this->developerPrincipal->id)->delete();
+    $direct = brainGrantsFor($this->developerPrincipal)->first(fn ($grant) => $grant->subjectKind === GrantSubjectEnum::Principal);
+    app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteResourceGrantAction::class)
+        ->revoke($direct->publicId, $this->organisation->id, 'fixture-revoked'));
     $group = UserGroup::query()->where('name', 'Developers')->sole();
     $this->actingAs($this->admin)->put(route('groups.update', $group), ['name' => 'Developers', 'user_ids' => []])->assertRedirect();
 
-    expect(Grant::query()->where('principal_id', $this->developerPrincipal->id)->exists())->toBeFalse();
+    expect(brainGrantsFor($this->developerPrincipal))->toBeEmpty();
     $this->getJson('/api/v1/items?scope='.$this->organisation->id, $this->apiHeaders)->assertUnauthorized();
 });
 
@@ -416,7 +420,7 @@ it('narrows a key to the areas asked for and refuses one reaching past its grant
         maxVisibility: VisibilityEnum::Internal,
         areas: ['decisions'],
     );
-    expect(app(PerimeterResolverService::class)->fromApiKey($narrowed['key']->fresh('principal'))->areas)->toBe(['decisions']);
+    expect(app(BrainRequestScopeService::class)->fromApiKey($narrowed['key']->fresh('principal'))->areas)->toBe(['decisions']);
 
     expect(fn () => app(CreateApiKeyAction::class)->execute(
         principal: $this->developerPrincipal,
@@ -441,11 +445,11 @@ it('creates an agent key from the keys page limited to the chosen area and folde
     ])->assertSessionHasNoErrors()->assertRedirect();
 
     $key = ApiKey::query()->where('name', 'Rules agent')->sole();
-    $agentGrant = Grant::query()->where('principal_id', $key->owner_principal_id)->sole();
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($key->fresh('principal'));
+    $agentGrant = brainGrantsFor($key->owner_principal_id)->sole();
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($key->fresh('principal'));
 
     expect($agentGrant->areas)->toBe(['rules'])
-        ->and($agentGrant->path_prefixes)->toBe(['rules'])
+        ->and($agentGrant->pathPrefixes)->toBe(['rules'])
         ->and($perimeter->areas)->toBe(['rules'])
         ->and($perimeter->pathPrefixes)->toBe(['rules']);
 
@@ -455,24 +459,31 @@ it('creates an agent key from the keys page limited to the chosen area and folde
 });
 
 it('matches a folder by prefix, never by LIKE wildcards', function (): void {
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($this->developerKey['key']->fresh('principal'));
-    $underscoreFolder = new PerimeterData(
-        principalId: $perimeter->principalId,
-        principalType: $perimeter->principalType,
-        scopeType: $perimeter->scopeType,
-        scopeId: $perimeter->scopeId,
-        role: $perimeter->role,
-        maxVisibility: $perimeter->maxVisibility,
+    $literal = Item::factory()->create([
+        'organisation_id' => $this->organisation->id,
+        'source_id' => $this->source->id,
+        'area' => 'rules',
+        'path' => 'rule_/literal.md',
+        'visibility' => VisibilityEnum::Internal,
+    ]);
+    $key = app(CreateApiKeyAction::class)->execute(
+        principal: $this->developerPrincipal,
+        name: 'Literal underscore',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $this->organisation->id,
+        role: BrainRoleEnum::Member,
+        maxVisibility: VisibilityEnum::Internal,
         pathPrefixes: ['rule_'],
     );
+    $headers = ['Authorization' => 'Bearer '.$key['plain']];
 
-    // `rule_/%` as a LIKE pattern would match rules/handbook.md.
-    expect(Item::query()->withinPerimeter($underscoreFolder)->count())->toBe(0)
-        ->and($underscoreFolder->allowsPath('rules/handbook.md'))->toBeFalse();
+    $this->getJson('/api/v1/items?scope='.$this->organisation->id, $headers)->assertOk()
+        ->assertJsonCount(1, 'items')->assertJsonPath('items.0.id', $literal->id);
+    $this->getJson('/api/v1/items/'.$this->visibleItem->id, $headers)->assertNotFound();
 });
 
 it('stores grant area and path limits as lists', function (): void {
-    $grant = Grant::factory()->create([
+    $grant = createBrainGrant([
         'principal_id' => $this->developerPrincipal->id,
         'scope_type' => 'organisation',
         'scope_id' => $this->organisation->id,
@@ -480,6 +491,7 @@ it('stores grant area and path limits as lists', function (): void {
         'path_prefixes' => ['rules/engineering'],
     ]);
 
-    expect($grant->fresh()->areas)->toBe(['rules'])
-        ->and($grant->fresh()->path_prefixes)->toBe(['rules/engineering']);
+    $stored = brainGrantsFor($this->developerPrincipal)->firstWhere('publicId', $grant->publicId);
+    expect($stored?->areas)->toBe(['rules'])
+        ->and($stored?->pathPrefixes)->toBe(['rules/engineering']);
 });

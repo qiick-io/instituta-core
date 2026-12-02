@@ -11,6 +11,9 @@ use App\Services\Authorization\PermissionsTeamContextService;
 use App\Services\SessionPerimeterService;
 use Closure;
 use Illuminate\Http\Request;
+use Qiick\Access\Data\ActorContextData;
+use Qiick\Access\Enums\ActorKindEnum;
+use Qiick\Access\Laravel\AccessContext;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -34,7 +37,20 @@ final class SetPermissionsTeamFromOrganisationMiddleware
     {
         $this->teamContext->setOrganisation($this->resolveOrganisationId($request));
 
-        return $next($request);
+        $actor = $request->user();
+
+        if (! $actor instanceof User || AccessContext::current()?->isApiActor()) {
+            return $next($request);
+        }
+
+        $context = app(AccessContext::class);
+        $context->push(new ActorContextData(ActorKindEnum::WebSession, $actor));
+
+        try {
+            return $next($request);
+        } finally {
+            $context->pop();
+        }
     }
 
     private function resolveOrganisationId(Request $request): ?string

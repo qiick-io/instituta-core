@@ -16,7 +16,6 @@ use App\Http\Resources\ContractCallReplayResource;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\ContractCall;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
@@ -131,7 +130,7 @@ return [
         $assert($resolver->isSuperAdmin($user), 'The instance super-admin group must grant super-admin.');
         $assert($resolver->permissionsFor($user) === PermissionEnum::values(), 'The instance super-admin group must grant every permission.');
 
-        $group->delete();
+        writeGroupFixture($group, fn () => $group->delete());
         $resolver->forget($user);
 
         $assert(! $resolver->isSuperAdmin($user), 'A soft-deleted instance super-admin group must not grant super-admin.');
@@ -210,7 +209,7 @@ return [
     'assertApiKeyActivityUuid' => static function () use ($assert, $sendRequest, $decode): void {
         $organisation = Organisation::factory()->create();
         $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-        Grant::factory()->create([
+        createBrainGrant([
             'principal_id' => $principal->id,
             'scope_type' => ScopeTypeEnum::Organisation,
             'scope_id' => $organisation->id,
@@ -442,7 +441,7 @@ return [
 
         $organisation = Organisation::factory()->create();
         $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-        Grant::factory()->create([
+        createBrainGrant([
             'principal_id' => $principal->id,
             'scope_type' => ScopeTypeEnum::Organisation,
             'scope_id' => $organisation->id,
@@ -477,7 +476,7 @@ return [
     'assertPaginationShape' => static function () use ($assert, $sendRequest, $decode): void {
         $organisation = Organisation::factory()->create();
         $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-        Grant::factory()->create([
+        createBrainGrant([
             'principal_id' => $principal->id,
             'scope_type' => ScopeTypeEnum::Organisation,
             'scope_id' => $organisation->id,

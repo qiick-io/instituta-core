@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Models\UserGroup;
+use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\Authorization\SuperAdminGuardService;
 use Illuminate\Validation\ValidationException;
+use Qiick\Access\Groups\WriteResourceGroupAction;
 
 /**
  * Soft-deletes, restores or permanently deletes user groups, one by one so each change is in
@@ -21,8 +23,9 @@ class ChangeUserGroupsStateAction
 {
     public function __construct(
         private SuperAdminGuardService $superAdminGuard,
-        private ReconcileGroupBrainAccessAction $reconcileBrainAccess,
         private EffectivePermissionResolverService $permissionResolver,
+        private BrainGrantGovernanceService $governance,
+        private WriteResourceGroupAction $groups,
     ) {}
 
     /**
@@ -44,13 +47,12 @@ class ChangeUserGroupsStateAction
 
             foreach ($groups as $group) {
                 match ($action) {
-                    'delete' => $group->delete(),
-                    'restore' => $group->restore(),
-                    'force_delete' => $group->forceDelete(),
+                    'delete' => $this->groups->delete($group),
+                    'restore' => $this->governance->changeGroupAccess($group, false,
+                        fn (bool $isProvisioning) => $this->groups->restore($group, isProvisioning: $isProvisioning)),
+                    'force_delete' => $this->groups->forceDelete($group),
                 };
             }
-
-            $this->reconcileBrainAccess->execute($members);
 
             foreach ($members as $member) {
                 $this->permissionResolver->forget($member);

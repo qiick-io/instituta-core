@@ -1,0 +1,112 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Authorization;
+
+use App\Actions\WriteBrainGrantAction;
+use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\VisibilityEnum;
+use App\Data\BrainGrantData;
+use App\Models\Principal;
+use App\Models\UserGroup;
+use DateTimeImmutable;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Qiick\Access\Data\PerimeterActorData;
+use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\Access\Resources\PerimeterSubjectsService;
+use Qiick\Access\Resources\ResourceRegistryService;
+
+/** Reads the display contract for stored grants without aggregating record authority. */
+final readonly class BrainGrantService
+{
+    public function __construct(private PerimeterSubjectsService $subjects) {}
+
+    /** @return Collection<int, BrainGrantData> */
+    public function availableFor(Principal $principal): Collection
+    {
+        $grants = $this->active($principal->organisation_id);
+        $instant = now('UTC')->format('Y-m-d H:i:s');
+
+        if ($this->subjects->chain(DB::connection(), $principal->id, $principal->organisation_id, $instant) === []) {
+            return collect();
+        }
+
+        $actor = new PerimeterActorData($principal->id, $principal->organisation_id, 'web');
+        $this->subjects->apply($grants, $actor, $principal->id, $principal->user_id, $instant, 'grants');
+        $this->subjects->provenance($grants, $principal->id, $principal->organisation_id, 'grants');
+
+        return $this->display($grants);
+    }
+
+    /** @return Collection<int, BrainGrantData> */
+    public function forGroup(UserGroup $group): Collection
+    {
+        return $this->display($this->active($group->organisation_id)
+            ->where('subject_kind', 'group')->where('user_group_id', $group->id));
+    }
+
+    /** @return Collection<int, BrainGrantData> */
+    public function covering(Principal $principal, ScopeTypeEnum $scopeType, string $scopeId): Collection
+    {
+        return $this->availableFor($principal)->filter(static fn (BrainGrantData $grant): bool => (
+            $grant->scopeType === $scopeType && $grant->scopeId === $scopeId
+            || $grant->scopeType === ScopeTypeEnum::Organisation && $grant->role === RoleEnum::Owner
+        ))->values();
+    }
+
+    public function directScopeGrant(Principal $principal, ScopeTypeEnum $scopeType, string $scopeId): ?BrainGrantData
+    {
+        return $this->display($this->active($principal->organisation_id)->where('subject_kind', 'principal')
+            ->where('principal_id', $principal->id)->where('scope_public_id', $scopeId)
+            ->whereIn('scope_kind', [WriteBrainGrantAction::scopeKind($scopeType, RoleEnum::Guest), WriteBrainGrantAction::scopeKind($scopeType, RoleEnum::Owner)]))
+            ->first();
+    }
+
+    public function isOwnerEquivalent(Principal $ceiling): bool
+    {
+        return DB::table('resource_grants')->useWritePdo()->where('principal_id', $ceiling->id)
+            ->where('organisation_id', $ceiling->organisation_id)->where('resource_type', ResourceRegistryService::OWNER_EQUIVALENT)
+            ->where('effect', 'allow')->whereNull('revoked_at')
+            ->where(fn (Builder $window): Builder => $window->whereNull('starts_at')->orWhere('starts_at', '<=', now()))
+            ->where(fn (Builder $window): Builder => $window->whereNull('expires_at')->orWhere('expires_at', '>', now()))->exists();
+    }
+
+    private function active(?string $organisationId): Builder
+    {
+        return DB::table('resource_grants as grants')->useWritePdo()->where('organisation_id', $organisationId)
+            ->where('resource_type', BrainResourceRegistryService::RESOURCE)
+            ->where('action_kind', 'bundle')->where('action_version', 1)->where('effect', 'allow')
+            ->where('schema_version', 1)->whereNull('revoked_at')
+            ->where(fn (Builder $window): Builder => $window->whereNull('starts_at')->orWhere('starts_at', '<=', now()))
+            ->where(fn (Builder $window): Builder => $window->whereNull('expires_at')->orWhere('expires_at', '>', now()));
+    }
+
+    /** @return Collection<int, BrainGrantData> */
+    private function display(Builder $grants): Collection
+    {
+        return $grants->orderBy('id')->get()->map(static function (object $grant): BrainGrantData {
+            $constraints = json_decode((string) $grant->constraints, true, flags: JSON_THROW_ON_ERROR);
+            $branches = $constraints['access.any-of'] ?? [$constraints];
+            $firstBranch = $branches[0];
+            $paths = array_column(array_column($branches, BrainResourceRegistryService::PATH_PREFIXES), 'value');
+            $subjectKind = GrantSubjectEnum::from((string) $grant->subject_kind);
+
+            return new BrainGrantData(
+                (string) $grant->scope_public_id,
+                ScopeTypeEnum::from(strtok((string) $grant->scope_kind, '-') ?: ''),
+                RoleEnum::from((string) $grant->action_key),
+                VisibilityEnum::from($firstBranch[BrainResourceRegistryService::VISIBILITY]['level']),
+                $firstBranch[BrainResourceRegistryService::AREAS]['values'] ?? [],
+                $paths,
+                $grant->expires_at === null ? null : new DateTimeImmutable((string) $grant->expires_at),
+                (string) $grant->public_id,
+                $subjectKind,
+                $grant->{$subjectKind->column()},
+            );
+        });
+    }
+}

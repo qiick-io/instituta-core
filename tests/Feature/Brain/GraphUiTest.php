@@ -10,7 +10,6 @@ use App\Enums\GapReportStatusEnum;
 use App\Enums\ItemChangeKindEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Models\GapReport;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\ItemChange;
 use App\Models\ItemLink;
@@ -35,7 +34,7 @@ function graphUiSeed(): array
         'type' => 'person',
         'name' => $user->name,
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,

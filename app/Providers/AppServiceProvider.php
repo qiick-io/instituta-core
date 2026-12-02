@@ -6,7 +6,6 @@ namespace App\Providers;
 
 use App\Ai\Storage\OrganisationScopedConversationStore;
 use App\Contracts\SearchIndexContract;
-use App\Enums\PermissionEnum;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Item;
@@ -24,7 +23,10 @@ use App\Policies\UserGroupPolicy;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ActivityOrganisationResolverService;
 use App\Services\Ai\AiConversationScopeService;
-use App\Services\Authorization\EffectivePermissionResolverService;
+use App\Services\Authorization\AccessSupportService;
+use App\Services\Authorization\BrainGrantGovernanceService;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Search\MysqlKeywordSearchDriver;
 use App\Services\Search\PgsqlFullTextSearchDriver;
 use App\Services\Search\SqliteFts5SearchDriver;
@@ -49,6 +51,17 @@ use Laravel\Ai\Contracts\ConversationStore;
 use Laravel\Ai\Storage\DatabaseConversationStore;
 use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
 use Laravel\Fortify\Events\TwoFactorAuthenticationEnabled;
+use Qiick\Access\Contracts\ActiveUsersContract;
+use Qiick\Access\Contracts\AuthorizationResponderContract;
+use Qiick\Access\Contracts\PerimeterActorResolverContract;
+use Qiick\Access\Contracts\ResourceGrantGovernanceContract;
+use Qiick\Access\Contracts\ResourceRoleDelegationContract;
+use Qiick\Access\Contracts\RoleCatalogContract;
+use Qiick\Access\Contracts\TeamContextContract;
+use Qiick\Access\Contracts\TwoFactorPolicyContract;
+use Qiick\Access\Contracts\TwoFactorResponderContract;
+use Qiick\Access\Laravel\SpatieTeamContext;
+use Qiick\Access\Resources\ResourceRegistryService;
 use Spatie\Activitylog\Facades\Activity as ActivityFacade;
 use Spatie\Permission\Models\Permission;
 
@@ -63,6 +76,18 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(SettingsRepositoryService::class);
+        $this->app->singleton(AccessSupportService::class);
+        $this->app->bind(TeamContextContract::class, SpatieTeamContext::class);
+        $this->app->scoped(BrainPerimeterActorResolverService::class);
+        $this->app->alias(BrainPerimeterActorResolverService::class, PerimeterActorResolverContract::class);
+        $this->app->scoped(BrainGrantGovernanceService::class);
+        $this->app->alias(BrainGrantGovernanceService::class, ResourceGrantGovernanceContract::class);
+        $this->app->alias(BrainGrantGovernanceService::class, ResourceRoleDelegationContract::class);
+        $this->app->singleton(ResourceRegistryService::class, fn (): ResourceRegistryService => $this->app->make(BrainResourceRegistryService::class)->registry());
+
+        foreach ([ActiveUsersContract::class, AuthorizationResponderContract::class, RoleCatalogContract::class, TwoFactorPolicyContract::class, TwoFactorResponderContract::class] as $contract) {
+            $this->app->alias(AccessSupportService::class, $contract);
+        }
 
         // Assistant conversations follow the organisation in scope (#439): a per-request scope and
         // the SDK store decorated, never forked.
@@ -96,10 +121,7 @@ class AppServiceProvider extends ServiceProvider
         ItemSection::observe(ItemSectionObserver::class);
     }
 
-    /**
-     * Super-admin bypass for permission-name and string abilities only. Model policies
-     * decide for themselves (they keep invariants that bind super-admins too).
-     */
+    /** Register product policies for models without a convention-discovered policy. */
     protected function configureAuthorization(): void
     {
         // Spatie models live outside App\Models; bind policies explicitly (excubia-app).
@@ -108,30 +130,6 @@ class AppServiceProvider extends ServiceProvider
         Gate::policy(Setting::class, SettingPolicy::class);
         Gate::policy(UserGroup::class, UserGroupPolicy::class);
 
-        // Typed as mixed so a Spatie-shaped non-User actor (C71 probe) is denied, not TypeError'd.
-        Gate::before(function (mixed $user, string $ability, array $arguments): ?bool {
-            if (! $user instanceof User) {
-                return null;
-            }
-
-            if ($arguments !== [] && Gate::getPolicyFor($arguments[0]) !== null) {
-                return null;
-            }
-
-            $permissionResolver = app(EffectivePermissionResolverService::class);
-
-            if ($permissionResolver->isSuperAdmin($user)) {
-                return true;
-            }
-
-            // Spatie's Gate check is off (register_permission_check_method=false). Direct and
-            // group-inherited permissions for the current organisation team pass here.
-            if ($arguments === [] && PermissionEnum::tryFrom($ability) !== null && $permissionResolver->hasPermission($user, $ability)) {
-                return true;
-            }
-
-            return null;
-        });
     }
 
     protected function configureRateLimiting(): void

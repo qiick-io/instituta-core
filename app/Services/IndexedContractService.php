@@ -14,12 +14,10 @@ use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContextFreeze;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\ItemChange;
 use App\Models\ItemLink;
 use App\Models\ItemSection;
-use App\Models\Principal;
 use App\Models\Product;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
@@ -69,25 +67,13 @@ final class IndexedContractService
      */
     public function scopes(PerimeterData $perimeter, ?ApiKey $apiKey): array
     {
-        $principal = Principal::query()->find($perimeter->principalId);
-        $grants = $principal === null
-            ? collect()
-            : $principal->grants()->active()->get();
-
         $payload = [
             'principal' => [
                 'id' => $perimeter->principalId,
                 'type' => $perimeter->principalType->value,
             ],
             'perimeter' => $perimeter->toArray(),
-            'scopes' => $grants->map(static fn (Grant $grant): array => [
-                'scope_type' => $grant->scope_type->value,
-                'scope_id' => $grant->scope_id,
-                'role' => $grant->role->value,
-                'max_visibility' => $grant->max_visibility->value,
-                'path_prefixes' => $grant->path_prefixes,
-                'areas' => $grant->areas,
-            ])->values()->all(),
+            'scopes' => [array_diff_key($perimeter->toArray(), ['principal_id' => true, 'principal_type' => true])],
             ...$this->freezeMeta($perimeter),
         ];
 
@@ -711,7 +697,7 @@ final class IndexedContractService
                 $query->where('area', $area);
             }
 
-            $query->withinPerimeter($this->layerPerimeter($perimeter, $layer));
+            $query->withinPerimeter($perimeter);
 
             foreach ($this->applyFreezeFilter($query, $perimeter)->get() as $item) {
                 /** @var Item $item */
@@ -831,7 +817,8 @@ final class IndexedContractService
     private function itemsQuery(PerimeterData $perimeter): Builder
     {
         return $this->applyFreezeFilter(
-            Item::query()->withinPerimeter($perimeter),
+            Item::query()->withinPerimeter($perimeter)
+                ->when($perimeter->scopeType === ScopeTypeEnum::Product, fn (Builder $items) => $items->where('product_id', $perimeter->scopeId)),
             $perimeter,
         );
     }
@@ -1019,20 +1006,7 @@ final class IndexedContractService
             return null;
         }
 
-        $product = Product::query()->with('company')->find($productId);
-        $company = $product?->company;
-
-        if ($product === null || $company === null) {
-            return null;
-        }
-
-        $isVisible = match ($perimeter->scopeType) {
-            ScopeTypeEnum::Product => $perimeter->scopeId === $product->id,
-            ScopeTypeEnum::Company => $perimeter->scopeId === $company->id,
-            ScopeTypeEnum::Organisation => $perimeter->scopeId === $company->organisation_id,
-        };
-
-        return $isVisible ? $product : null;
+        return app(BrainResolvedService::class)->visibleProducts($perimeter)->with('company')->find($productId);
     }
 
     /**
@@ -1075,16 +1049,5 @@ final class IndexedContractService
             'company' => $items->where('company_id', $layer['scope_id'])->whereNull('product_id'),
             'organisation' => $items->where('organisation_id', $layer['scope_id'])->whereNull('company_id')->whereNull('product_id'),
         };
-    }
-
-    /**
-     * Product resolution reads inherited layers with the caller's existing visibility, area and
-     * path limits. The requested product was already checked against the caller's scope.
-     *
-     * @param  array{scope_type: 'product'|'company'|'organisation', scope_id: string}  $layer
-     */
-    private function layerPerimeter(PerimeterData $perimeter, array $layer): PerimeterData
-    {
-        return $perimeter->forScope(ScopeTypeEnum::from($layer['scope_type']), $layer['scope_id']);
     }
 }

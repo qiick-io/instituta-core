@@ -6,12 +6,14 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Data\BrainGrantData;
 use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\User;
+use App\Services\Authorization\BrainGrantService;
+use App\Services\Authorization\BrainPerimeterQueryService;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
 
@@ -25,7 +27,8 @@ final class SessionPerimeterService
     public const SESSION_SCOPE_ID = 'instituta.scope_id';
 
     public function __construct(
-        private readonly PerimeterResolverService $perimeters = new PerimeterResolverService,
+        private readonly BrainRequestScopeService $perimeters,
+        private readonly BrainGrantService $grants,
     ) {}
 
     public function personPrincipal(User $user): ?Principal
@@ -33,7 +36,7 @@ final class SessionPerimeterService
         /** @var Principal|null $principal */
         $principal = $user->principals()
             ->active()
-            ->where('type', 'person')
+            ->where('type', Principal::HUMAN_TYPE)
             ->orderBy('id')
             ->first();
 
@@ -161,18 +164,17 @@ final class SessionPerimeterService
     {
         $scopes = [];
 
-        foreach ($principal->grants()->active()->get() as $grant) {
-            /** @var Grant $grant */
+        foreach ($this->grants->availableFor($principal) as $grant) {
             $scopes[] = [
-                'scope_type' => $grant->scope_type->value,
-                'scope_id' => $grant->scope_id,
+                'scope_type' => $grant->scopeType->value,
+                'scope_id' => $grant->scopeId,
                 'label' => $this->labelForGrant($grant),
                 'role' => $grant->role->value,
                 'kind' => null,
             ];
 
-            if ($grant->scope_type === ScopeTypeEnum::Organisation && $grant->role->value === 'owner') {
-                foreach ($this->childScopesUnderOrganisation($grant->scope_id) as $child) {
+            if ($grant->scopeType === ScopeTypeEnum::Organisation && $grant->role->value === 'owner') {
+                foreach ($this->childScopesUnderOrganisation($this->perimeters->fromGrant($principal, $grant)) as $child) {
                     $scopes[] = $child;
                 }
             }
@@ -198,21 +200,21 @@ final class SessionPerimeterService
      */
     private function perimeterFor(Principal $principal, ScopeTypeEnum $scopeType, string $scopeId): ?PerimeterData
     {
-        $grants = $this->perimeters->grantsCovering($principal, $scopeType, $scopeId);
-
-        return $grants->isEmpty() ? null : $this->perimeters->fromGrants($principal, $grants, $scopeType, $scopeId);
+        return $this->perimeters->forScope($principal, $scopeType, $scopeId);
     }
 
     /**
      * @return list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null}>
      */
-    private function childScopesUnderOrganisation(string $organisationId): array
+    private function childScopesUnderOrganisation(PerimeterData $perimeter): array
     {
         $children = [];
 
-        $companies = Company::query()
-            ->where('organisation_id', $organisationId)
-            ->with('products')
+        $queries = app(BrainPerimeterQueryService::class);
+        $products = $queries->restrict(Product::query(), $perimeter)->select('products.id');
+        $companies = $queries->restrict(Company::query(), $perimeter)
+            ->where('organisation_id', $perimeter->scopeId)
+            ->with(['products' => fn ($relation) => $relation->whereIn('products.id', $products)])
             ->orderBy('name')
             ->get();
         foreach ($companies as $company) {
@@ -238,12 +240,12 @@ final class SessionPerimeterService
         return $children;
     }
 
-    private function labelForGrant(Grant $grant): string
+    private function labelForGrant(BrainGrantData $grant): string
     {
-        return match ($grant->scope_type) {
-            ScopeTypeEnum::Organisation => (string) (Organisation::query()->whereKey($grant->scope_id)->value('name') ?? $grant->scope_id),
-            ScopeTypeEnum::Company => (string) (Company::query()->whereKey($grant->scope_id)->value('name') ?? $grant->scope_id),
-            ScopeTypeEnum::Product => (string) (Product::query()->whereKey($grant->scope_id)->value('name') ?? $grant->scope_id),
+        return match ($grant->scopeType) {
+            ScopeTypeEnum::Organisation => (string) (Organisation::query()->whereKey($grant->scopeId)->value('name') ?? $grant->scopeId),
+            ScopeTypeEnum::Company => (string) (Company::query()->whereKey($grant->scopeId)->value('name') ?? $grant->scopeId),
+            ScopeTypeEnum::Product => (string) (Product::query()->whereKey($grant->scopeId)->value('name') ?? $grant->scopeId),
         };
     }
 

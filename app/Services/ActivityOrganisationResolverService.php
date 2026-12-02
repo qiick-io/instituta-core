@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Models\ApiKey;
 use App\Models\ContextFreeze;
-use App\Models\Grant;
 use App\Models\OffboardingRequest;
 use App\Models\Principal;
 use App\Models\Source;
@@ -57,12 +56,6 @@ final class ActivityOrganisationResolverService
             return $subject->principal?->organisation_id;
         }
 
-        if ($subject instanceof Grant) {
-            $subject->loadMissing('principal');
-
-            return $subject->principal?->organisation_id;
-        }
-
         if ($subject instanceof OffboardingRequest) {
             $subject->loadMissing('company');
 
@@ -86,7 +79,7 @@ final class ActivityOrganisationResolverService
 
         return $user->principals()
             ->active()
-            ->where('type', 'person')
+            ->where('type', Principal::HUMAN_TYPE)
             ->orderBy('id')
             ->value('organisation_id');
     }

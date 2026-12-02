@@ -5,10 +5,10 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Enums\ScopeTypeEnum;
-use App\Enums\CompanyKindEnum;
-use App\Models\Company;
+use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\User;
+use App\Services\Authorization\BrainPerimeterQueryService;
 
 /**
  * The brain scopes a person may give a user group access to (#258): the organisation they own
@@ -31,7 +31,9 @@ final class GroupBrainScopesService
     {
         $organisationId = $this->clients->ownerOrganisationIdFor($user);
 
-        return $organisationId === null ? [] : $this->map->areasOf($organisationId);
+        $perimeter = $organisationId === null ? null : $this->clients->ownerPerimeter($user, $organisationId);
+
+        return $perimeter === null ? [] : $this->map->areasOf(Item::query()->withinPerimeter($perimeter));
     }
 
     /**
@@ -40,7 +42,8 @@ final class GroupBrainScopesService
     public function optionsFor(User $user): array
     {
         $organisationId = $this->clients->ownerOrganisationIdFor($user);
-        $organisation = $organisationId === null ? null : Organisation::query()->find($organisationId);
+        $perimeter = $organisationId === null ? null : $this->clients->ownerPerimeter($user, $organisationId);
+        $organisation = $perimeter === null ? null : app(BrainPerimeterQueryService::class)->restrict(Organisation::query(), $perimeter)->find($organisationId);
 
         if ($organisation === null) {
             return [];
@@ -48,9 +51,7 @@ final class GroupBrainScopesService
 
         $options = [self::option(ScopeTypeEnum::Organisation, $organisation->id, $organisation->name, $organisation->id)];
 
-        $clients = Company::query()
-            ->where('organisation_id', $organisation->id)
-            ->where('kind', CompanyKindEnum::Client)
+        $clients = $this->clients->visibleClients($user, $organisation->id)
             ->orderBy('name')
             ->get(['id', 'name']);
 

@@ -10,7 +10,6 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\CompanyKindEnum;
 use App\Models\ApiKey;
 use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\User;
@@ -64,7 +63,7 @@ it('bootstraps org company owner principal and key from instituta:install', func
         $principal = Principal::query()->where('user_id', $user->id)->first();
         expect($principal)->not->toBeNull();
 
-        expect(Grant::query()->where('principal_id', $principal->id)->exists())->toBeTrue();
+        expect(brainGrantsFor($principal)->isNotEmpty())->toBeTrue();
         expect(ApiKey::query()->where('owner_principal_id', $principal->id)->count())->toBe(1);
 
         expect(Activity::query()->where('log_name', 'api-keys')->where('event', 'created')->exists())->toBeTrue();
@@ -80,7 +79,7 @@ it('bootstraps org company owner principal and key from instituta:install', func
 it('rejects expired and revoked keys on REST', function (): void {
     $org = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -123,7 +122,7 @@ it('rejects expired and revoked keys on MCP', function (): void {
 
     $org = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -178,7 +177,7 @@ it('rejects expired and revoked keys on MCP', function (): void {
 it('rejects REST after principal deactivation cascade', function (): void {
     $org = Organisation::factory()->create();
     $person = Principal::factory()->create(['organisation_id' => $org->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $person->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,

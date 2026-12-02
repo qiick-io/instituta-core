@@ -11,7 +11,6 @@ use App\Models\AgentSession;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContractCall;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\OffboardingRequest;
 use App\Models\Organisation;
@@ -20,6 +19,7 @@ use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\VaultVersion;
+use App\Services\BrainRequestScopeService;
 use App\Services\ClientErasureService;
 use App\Services\ClientExportService;
 use Illuminate\Support\Facades\File;
@@ -41,7 +41,7 @@ function clientErasureOwnerContext(): array
         'user_id' => $user->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -128,7 +128,7 @@ it('erases client A content and keys without touching client B or own company', 
         'type' => PrincipalTypeEnum::Agent,
         'user_id' => null,
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $agent->id,
         'scope_type' => ScopeTypeEnum::Company,
         'scope_id' => $clientA->id,
@@ -177,7 +177,9 @@ it('erases client A content and keys without touching client B or own company', 
 
     $dest = storage_path('framework/testing/exports/erase-a');
     File::deleteDirectory($dest);
-    $export = app(ClientExportService::class)->export($clientA, $dest);
+    $this->actingAs($user);
+    $perimeter = app(BrainRequestScopeService::class)->forScope($user->principals()->sole(), ScopeTypeEnum::Organisation, $org->id);
+    $export = app(ClientExportService::class)->export($clientA, $perimeter, $dest);
     $request = $export['request'];
 
     $this->actingAs($user)

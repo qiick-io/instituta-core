@@ -9,13 +9,12 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaChangesTool;
-use App\Models\Grant;
 use App\Models\ItemChange;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
 use App\Models\VaultVersion;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Carbon;
@@ -41,7 +40,7 @@ beforeEach(function (): void {
     app(SourceSyncService::class)->sync($this->source->fresh());
 
     $principal = Principal::factory()->create(['organisation_id' => $this->organisation->id]);
-    Grant::factory()->create(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
     $created = app(CreateApiKeyAction::class)->execute(
         principal: $principal,
         name: 'reader',
@@ -137,7 +136,7 @@ it('refuses a bad since and an unknown version', function (): void {
 it('serves the change feed over MCP', function (): void {
     changeTheBrain();
     request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
-    request()->attributes->set('instituta.perimeter', app(PerimeterResolverService::class)->fromApiKey($this->key->fresh('principal')));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal')));
 
     HttpBrainServer::tool(InstitutaChangesTool::class, ['since' => '2026-11-16T10:30:00Z'])
         ->assertOk()

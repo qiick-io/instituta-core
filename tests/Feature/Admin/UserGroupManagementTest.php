@@ -11,6 +11,7 @@ use App\Models\UserGroup;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Inertia\Testing\AssertableInertia as Assert;
+use Qiick\Access\Testing\PerimeterConformanceService;
 
 beforeEach(function (): void {
     $this->withoutVite();
@@ -54,6 +55,21 @@ it('sends guests to the login page', function (): void {
     $this->get(route('groups.index'))->assertRedirect(route('login'));
 });
 
+it('reserves an active group name only in its own organisation', function (): void {
+    [$manager, $organisationId] = groupManager(allGroupPermissions());
+    app(PerimeterConformanceService::class)->assertGuardedUserGroupRelation($manager->groups());
+    UserGroup::factory()->create(['name' => 'Operations']);
+
+    $this->actingAs($manager)->post(route('groups.store'), ['name' => 'Operations'])
+        ->assertRedirect(route('groups.index'))
+        ->assertSessionHasNoErrors();
+
+    $this->post(route('groups.store'), ['name' => 'Operations'])->assertSessionHasErrors('name');
+
+    expect(UserGroup::query()->forOrganisation($organisationId)->where('name', 'Operations')->sole()->public_id)
+        ->toBeUuid();
+});
+
 it('forbids users without group permissions', function (): void {
     $user = User::factory()->create();
     $group = UserGroup::factory()->create();
@@ -69,7 +85,7 @@ it('lists groups with search, members and the trash filter', function (): void {
     [$manager, $organisationId] = groupManager([PermissionEnum::CanShowGroups]);
     $member = User::factory()->create();
     $editors = UserGroup::factory()->create(['name' => 'Editors', 'organisation_id' => $organisationId]);
-    $editors->users()->sync([$member->id]);
+    writeGroupFixture($editors, fn () => $editors->users()->sync([$member->id]));
     UserGroup::factory()->create(['name' => 'Support team', 'organisation_id' => $organisationId]);
 
     $this->actingAs($manager)
@@ -162,8 +178,8 @@ it('keeps members and roles when the update omits them', function (): void {
         'description' => 'Before',
         'organisation_id' => $organisation->id,
     ]);
-    $group->users()->sync([$member->id]);
-    $group->roles()->sync([$reader->id]);
+    writeGroupFixture($group, fn () => $group->users()->sync([$member->id]));
+    writeGroupFixture($group, fn () => $group->roles()->sync([$reader->id]));
 
     $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value, $organisation->id))
         ->put(route('groups.update', $group), ['name' => 'Stable', 'description' => 'After'])
@@ -193,7 +209,7 @@ it('soft deletes, restores, force deletes and bulk manages groups', function ():
     $this->post(route('groups.restore', $victim))->assertRedirect(route('groups.index', ['trashed' => 1]));
     expect($victim->fresh()?->trashed())->toBeFalse();
 
-    $victim->delete();
+    writeGroupFixture($victim, fn () => $victim->delete());
     $this->delete(route('groups.force-delete', $victim))->assertRedirect(route('groups.index', ['trashed' => 1]));
     expect(UserGroup::withTrashed()->find($victim->id))->toBeNull();
 
@@ -207,7 +223,9 @@ it('soft deletes, restores, force deletes and bulk manages groups', function ():
     $this->post(route('groups.bulk-actions'), ['action' => 'force_delete', 'ids' => $bulkIds])->assertRedirect();
     expect(UserGroup::query()->whereIn('id', $bulkIds)->count())->toBe(2);
 
-    UserGroup::query()->whereIn('id', $bulkIds)->delete();
+    foreach (UserGroup::query()->whereIn('id', $bulkIds)->get() as $group) {
+        writeGroupFixture($group, fn () => $group->delete());
+    }
     $this->post(route('groups.bulk-actions'), ['action' => 'force_delete', 'ids' => $bulkIds])->assertRedirect();
     expect(UserGroup::withTrashed()->whereIn('id', $bulkIds)->count())->toBe(0);
 });
@@ -216,7 +234,7 @@ it('rejects roles the group manager could not grant', function (): void {
     $member = User::factory()->create();
     [$manager, $organisationId] = groupManager(allGroupPermissions());
     $superAdminGroup = UserGroup::factory()->create(['organisation_id' => $organisationId]);
-    $superAdminGroup->roles()->sync([Role::findByName(RoleEnum::SuperAdmin->value)->id]);
+    writeGroupFixture($superAdminGroup, fn () => $superAdminGroup->roles()->sync([Role::findByName(RoleEnum::SuperAdmin->value)->id]));
 
     $this->actingAs($manager)
         ->post(route('groups.store'), [
@@ -242,7 +260,7 @@ it('rejects roles the group manager could not grant', function (): void {
 it('assigns user groups from the user form', function (): void {
     $organisation = Organisation::factory()->create();
     $group = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
-    $group->roles()->sync([Role::findByName(RoleEnum::Reader->value)->id]);
+    writeGroupFixture($group, fn () => $group->roles()->sync([Role::findByName(RoleEnum::Reader->value)->id]));
     $user = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader->value, $organisation->id);
 
     $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value, $organisation->id))
@@ -261,7 +279,7 @@ it('assigns user groups from the user form', function (): void {
 it('keeps the user form from joining groups with roles the actor cannot grant', function (): void {
     $organisation = Organisation::factory()->create();
     $superAdminGroup = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
-    $superAdminGroup->roles()->sync([Role::findByName(RoleEnum::SuperAdmin->value)->id]);
+    writeGroupFixture($superAdminGroup, fn () => $superAdminGroup->roles()->sync([Role::findByName(RoleEnum::SuperAdmin->value)->id]));
     $user = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader->value, $organisation->id);
 
     $this->actingAs(assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value, $organisation->id))

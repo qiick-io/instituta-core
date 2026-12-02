@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Models\ApiKey;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\User;
@@ -161,7 +160,7 @@ it('user deletion erases personal data from app tables', function (): void {
         'user_id' => $user->id,
         'name' => 'Jane Doe',
     ]);
-    $grant = Grant::factory()->create([
+    $grant = createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
-use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -14,14 +13,13 @@ use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaReportGapTool;
 use App\Models\GapReport;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Notifications\GapReportedNotification;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Facades\File;
@@ -52,10 +50,10 @@ beforeEach(function (): void {
     app(SourceSyncService::class)->sync($source->fresh());
 
     $this->owner = User::factory()->create();
-    app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $ownerPrincipal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
 
-    $agent = Principal::factory()->create(['organisation_id' => $this->organisation->id, 'type' => PrincipalTypeEnum::Agent, 'name' => 'Docs agent']);
-    Grant::factory()->create(['principal_id' => $agent->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Guest, 'max_visibility' => VisibilityEnum::Internal]);
+    $agent = Principal::factory()->agent()->create(['organisation_id' => $this->organisation->id, 'owner_principal_id' => $ownerPrincipal->id, 'name' => 'Docs agent']);
+    createBrainGrant(['principal_id' => $agent->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Guest, 'max_visibility' => VisibilityEnum::Internal]);
     $created = app(CreateApiKeyAction::class)->execute(
         principal: $agent,
         name: 'reader',
@@ -168,7 +166,7 @@ it('converts a report when the owner opens the proposal that answers it', functi
 
 it('reports a gap over MCP', function (): void {
     request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
-    request()->attributes->set('instituta.perimeter', app(PerimeterResolverService::class)->fromApiKey($this->key->fresh('principal')));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal')));
 
     HttpBrainServer::tool(InstitutaReportGapTool::class, ['kind' => 'missing', 'summary' => 'No rule on commit messages', 'related' => [['item' => 'rules/coding']]])
         ->assertOk()

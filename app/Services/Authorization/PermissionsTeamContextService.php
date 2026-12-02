@@ -7,7 +7,7 @@ namespace App\Services\Authorization;
 use App\Brain\Data\PerimeterData;
 use App\Models\User;
 use App\Services\PerimeterScopeColumnsService;
-use Illuminate\Contracts\Auth\Factory as AuthFactory;
+use Qiick\Access\Contracts\TeamContextContract;
 use Spatie\Permission\PermissionRegistrar;
 
 /**
@@ -21,7 +21,7 @@ final class PermissionsTeamContextService
     public function __construct(
         private readonly PermissionRegistrar $permissionRegistrar,
         private readonly PerimeterScopeColumnsService $scopeColumns,
-        private readonly AuthFactory $auth,
+        private readonly TeamContextContract $teams,
     ) {}
 
     /**
@@ -37,15 +37,7 @@ final class PermissionsTeamContextService
             return;
         }
 
-        $this->permissionRegistrar->setPermissionsTeamId($organisationId);
-        $this->permissionRegistrar->forgetCachedPermissions();
-
-        $authenticatedUser = $this->auth->guard()->user();
-
-        if ($authenticatedUser instanceof User) {
-            $authenticatedUser->unsetRelation('roles');
-            $authenticatedUser->unsetRelation('permissions');
-        }
+        $this->teams->switchTo($organisationId);
 
         if ($forgetOn instanceof User) {
             $forgetOn->unsetRelation('roles');

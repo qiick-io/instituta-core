@@ -3,18 +3,24 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Exceptions\DenylistHitException;
+use App\Enums\ApiKeyScopeEnum;
+use App\Enums\GapReportKindEnum;
+use App\Enums\GapReportStatusEnum;
+use App\Enums\ItemChangeKindEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaGetTool;
 use App\Mcp\Tools\Http\InstitutaGraphTool;
 use App\Mcp\Tools\Http\InstitutaListTool;
 use App\Models\Company;
-use App\Models\Grant;
+use App\Models\GapReport;
 use App\Models\Item;
+use App\Models\ItemChange;
 use App\Models\ItemLink;
 use App\Models\ItemSection;
 use App\Models\Organisation;
@@ -22,14 +28,19 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Source;
+use App\Models\StructuredTable;
 use App\Models\User;
+use App\Services\BrainEmbeddingService;
+use App\Services\BrainRequestScopeService;
 use App\Services\ClientExportService;
 use App\Services\DenylistGuardService;
 use App\Services\IndexedContractService;
-use App\Services\PerimeterResolverService;
 use Illuminate\Support\Facades\File;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Inertia\Testing\AssertableInertia as Assert;
+use Laravel\Ai\Embeddings;
+use Laravel\Mcp\Enums\ProtocolVersion;
+use Qiick\Access\Testing\PerimeterConformanceService;
 
 /**
  * Cross-tenant suite: one seed, assert no leakage across UI, MCP, REST,
@@ -63,7 +74,7 @@ function isolationSeed(): array
         'type' => 'person',
         'name' => $userA->name,
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principalA->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $orgA->id,
@@ -131,7 +142,7 @@ function isolationSeed(): array
         'type' => 'person',
         'name' => $userB->name,
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principalB->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $orgB->id,
@@ -195,6 +206,126 @@ function isolationSeed(): array
     ];
 }
 
+it('runs indexed listing conformance against the two-organisation agency', function (): void {
+    config(['instituta.mcp.enabled' => true, 'instituta.api.write_enabled' => true, 'instituta.mcp.write_enabled' => true,
+        'ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
+    Embeddings::fake(static fn (): array => [[1.0, 0.0]]);
+    $seed = isolationSeed();
+    app(PerimeterConformanceService::class)->assertGuardedUserGroupRelation($seed['userA']->groups());
+    $writeKey = app(CreateApiKeyAction::class)->execute($seed['principalA'], 'Conformance', ScopeTypeEnum::Organisation, $seed['orgA']->id,
+        RoleEnum::Owner, VisibilityEnum::Restricted, scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value]);
+    $headers = ['Authorization' => 'Bearer '.$writeKey['plain']];
+    $item = $seed['itemA'];
+    $company = $seed['companyA'];
+    $product = $seed['productA'];
+    $source = $seed['sourceA'];
+    $item->forceFill(['review_date' => now()->subDay()])->save();
+    $section = app(BrainEmbeddingService::class)->embedSection($item->sections()->sole());
+    $addListingRows = static function (Item $record, Principal $principal): array {
+        $table = StructuredTable::factory()->create(['item_id' => $record->id]);
+        $proposal = Proposal::factory()->create(['proposed_by_principal_id' => $principal->id, 'title' => $record->title]);
+        $gap = GapReport::query()->create([
+            'organisation_id' => $principal->organisation_id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $principal->organisation_id,
+            'kind' => GapReportKindEnum::Missing, 'status' => GapReportStatusEnum::Open, 'reported_by_principal_id' => $principal->id,
+            'summary' => $record->title, 'related' => [],
+        ]);
+        ItemChange::query()->create([
+            'organisation_id' => $record->organisation_id, 'company_id' => $record->company_id, 'product_id' => $record->product_id,
+            'source_id' => $record->source_id, 'item_id' => $record->id, 'kind' => ItemChangeKindEnum::Updated,
+            'stable_key' => $record->stable_key, 'path' => $record->path, 'title' => $record->title, 'area' => $record->area,
+            'visibility' => $record->visibility, 'status' => ItemStatusEnum::Active, 'changed_at' => '2026-11-15 09:00:00',
+        ]);
+
+        return [$table, $proposal, $gap];
+    };
+    [$table, $proposal, $gap] = $addListingRows($item, $seed['principalA']);
+    $web = fn (string $url): array => $this->actingAs($seed['userA'])->get($url)->assertOk()->inertiaProps();
+    $api = fn (string $path): array => $this->getJson('/api/v1/'.$path.(str_contains($path, '?') ? '&' : '?').'scope='.$seed['orgA']->id, $headers)->assertOk()->json();
+    $mcp = fn (string $tool, array $arguments = []): array => $this->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $tool, 'arguments' => (object) $arguments],
+    ], [
+        ...$headers, 'Accept' => 'application/json, text/event-stream',
+        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
+    ])->assertOk()->json('result.structuredContent');
+    $exportPath = storage_path('framework/testing/access-export-'.uniqid());
+
+    $adapters = [
+        'web-explorer' => fn (): array => ['count' => $web(route('explorer.index'))['total']],
+        'web-graph' => fn (): array => ['items' => array_column($web(route('graph'))['nodes'], 'id')],
+        'web-dashboard' => fn (): array => ['count' => $web(route('dashboard'))['contentStats']['items_count']],
+        'web-sources' => fn (): array => ['sources' => array_column($web(route('repositories.index'))['sources'], 'id')],
+        'web-tables' => fn (): array => ['tables' => array_column($web(route('tables.index'))['tables'], 'id')],
+        'web-clients' => fn (): array => ['clients' => array_column($web(route('clients.index'))['clients'], 'id')],
+        'web-products' => fn (): array => ['products' => array_column($web(route('clients.products.index', $company))['products'], 'id')],
+        'web-proposals' => fn (): array => ['proposals' => array_column($web(route('review.proposals.index'))['proposals'], 'id')],
+        'web-gaps' => fn (): array => ['gaps' => array_column($web(route('review.gaps.index'))['gaps'], 'id')],
+        'web-resolve' => fn (): array => ['items' => array_column($web(route('resolved', ['product' => $product->id]))['entries'], 'id')],
+        'palette' => fn (): array => ['items' => collect($this->actingAs($seed['userA'])->getJson(route('search', ['query' => 'Tenant']))
+            ->assertOk()->json('groups'))->firstWhere('type', 'items')['items'] ?? []],
+        'rest-list' => fn (): array => ['items' => array_column($api('items')['items'], 'id')],
+        'rest-scopes' => fn (): array => ['scopes' => array_column($api('scopes')['scopes'], 'scope_id')],
+        'rest-proposals' => fn (): array => ['proposals' => array_column($api('proposals')['proposals'], 'id')],
+        'rest-changes' => fn (): array => ['items' => array_column($api('changes?since=2026-11-01T00:00:00Z')['changes'], 'item')],
+        'rest-graph' => fn (): array => ['items' => array_column($api('items/'.$item->id.'/neighbours')['nodes'], 'id')],
+        'rest-search' => fn (): array => ['items' => array_values(array_unique(array_column($api('search?q=brand')['results'], 'id')))],
+        'rest-similar' => fn (): array => ['sections' => array_column($api('similar?q=brand')['results'], 'section_id')],
+        'rest-health' => fn (): array => ['items' => array_column($api('health/brain')['issues'], 'item')],
+        'rest-context' => fn (): array => ['items' => array_values(array_unique(array_column($api('context?q=brand')['sections'], 'item')))],
+        'rest-resolve' => fn (): array => ['titles' => array_column($api('products/'.$product->id.'/resolved')['entries'], 'title')],
+        'mcp-list' => fn (): array => ['items' => array_column($mcp('instituta_list')['items'], 'id')],
+        'mcp-scopes' => fn (): array => ['scopes' => array_column($mcp('instituta_scopes')['scopes'], 'scope_id')],
+        'mcp-proposals' => fn (): array => ['proposals' => array_column($mcp('instituta_list_proposals')['proposals'], 'id')],
+        'mcp-changes' => fn (): array => ['items' => array_column($mcp('instituta_changes', ['since' => '2026-11-01T00:00:00Z'])['changes'], 'item')],
+        'mcp-graph' => fn (): array => ['items' => array_column($mcp('instituta_graph', ['id' => $item->id])['nodes'], 'id')],
+        'mcp-search' => fn (): array => ['items' => array_values(array_unique(array_column($mcp('instituta_search', ['q' => 'brand'])['results'], 'id')))],
+        'mcp-similar' => fn (): array => ['sections' => array_column($mcp('instituta_similar', ['q' => 'brand'])['results'], 'section_id')],
+        'mcp-health' => fn (): array => ['items' => array_column($mcp('instituta_health')['issues'], 'item')],
+        'mcp-context' => fn (): array => ['items' => array_values(array_unique(array_column($mcp('instituta_context', ['q' => 'brand'])['sections'], 'item')))],
+        'mcp-resolve' => fn (): array => ['titles' => array_column($mcp('instituta_resolve', ['product_id' => $product->id])['entries'], 'title')],
+        'cli-export' => function () use ($company, $exportPath, $seed): array {
+            putenv('INSTITUTA_API_KEY='.$seed['plainA']);
+            try {
+                $this->artisan('instituta:export', ['company' => $company->id, '--path' => $exportPath])->assertSuccessful();
+
+                return ['items' => array_column(json_decode(File::get($exportPath.'/index.json'), true, flags: JSON_THROW_ON_ERROR)['items'], 'id')];
+            } finally {
+                putenv('INSTITUTA_API_KEY');
+                File::deleteDirectory($exportPath);
+            }
+        },
+    ];
+    $palette = $adapters['palette'];
+    $adapters['palette'] = static fn (): array => ['items' => array_column($palette()['items'], 'id')];
+    $oneItem = ['items' => [$item->id]];
+    $oneTitle = ['titles' => ['Tenant A rules']];
+    $expected = [
+        'web-explorer' => ['count' => 1], 'web-graph' => $oneItem, 'web-dashboard' => ['count' => 1],
+        'web-sources' => ['sources' => [$source->id]], 'web-tables' => ['tables' => [$table->id]],
+        'web-clients' => ['clients' => [$company->id]], 'web-products' => ['products' => [$product->id]],
+        'web-proposals' => ['proposals' => [$proposal->id]], 'web-gaps' => ['gaps' => [$gap->id]],
+        'web-resolve' => $oneItem, 'palette' => ['items' => ['item:'.$item->id]],
+        'rest-list' => $oneItem, 'rest-search' => $oneItem, 'rest-context' => $oneItem, 'rest-resolve' => $oneTitle,
+        'rest-scopes' => ['scopes' => [$seed['orgA']->id]], 'rest-proposals' => ['proposals' => [$proposal->id]],
+        'rest-changes' => $oneItem, 'rest-graph' => $oneItem,
+        'rest-similar' => ['sections' => [$section->id]], 'rest-health' => $oneItem,
+        'mcp-list' => $oneItem, 'mcp-search' => $oneItem, 'mcp-context' => $oneItem, 'mcp-resolve' => $oneTitle,
+        'mcp-scopes' => ['scopes' => [$seed['orgA']->id]], 'mcp-proposals' => ['proposals' => [$proposal->id]],
+        'mcp-changes' => $oneItem, 'mcp-graph' => $oneItem,
+        'mcp-similar' => ['sections' => [$section->id]], 'mcp-health' => $oneItem,
+        'cli-export' => $oneItem,
+    ];
+
+    app(PerimeterConformanceService::class)->assertHiddenRowsAreUnobservable(array_keys($expected), $adapters, $expected,
+        function () use ($seed, $addListingRows): void {
+            $hidden = Item::factory()->create(['source_id' => $seed['sourceB']->id, 'title' => 'Tenant B hidden brand',
+                'path' => 'rules/hidden-brand.md', 'review_date' => now()->subDay()]);
+            $section = ItemSection::factory()->create(['item_id' => $hidden->id, 'body' => 'brand voice belongs to the hidden organisation']);
+            app(BrainEmbeddingService::class)->embedSection($section);
+            $addListingRows($hidden, $seed['principalB']);
+        },
+    );
+});
+
 it('keeps brain UI lists and reads inside the session perimeter', function (): void {
     $seed = isolationSeed();
 
@@ -244,7 +375,7 @@ it('keeps MCP list and get inside the API key perimeter', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = isolationSeed();
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['keyA']->fresh('principal'));
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['keyA']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['keyA']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
@@ -278,7 +409,8 @@ it('keeps search hits inside the API key perimeter', function (): void {
     skipUnlessKeywordSearchSupported();
 
     $seed = isolationSeed();
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['keyA']->fresh('principal'));
+    request()->attributes->set('instituta.api_key', $seed['keyA']);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['keyA']->fresh('principal'));
     $payload = app(IndexedContractService::class)->search(
         $perimeter,
         $seed['keyA'],
@@ -295,7 +427,9 @@ it('exports only the calling client subtree and never the other tenant', functio
     $dest = storage_path('framework/testing/exports/isolation-a');
     File::deleteDirectory($dest);
 
-    $result = app(ClientExportService::class)->export($seed['companyA'], $dest);
+    request()->attributes->set('instituta.api_key', $seed['keyA']);
+    $actor = app(BrainRequestScopeService::class)->fromApiKey($seed['keyA']->fresh('principal'));
+    $result = app(ClientExportService::class)->export($seed['companyA'], $actor, $dest);
     $titles = collect(json_decode(File::get($dest.'/index.json'), true, 512, JSON_THROW_ON_ERROR)['items'])
         ->pluck('title')
         ->all();
@@ -342,7 +476,8 @@ it('keeps graph neighbours inside the API key perimeter', function (): void {
         'relation' => 'links_to',
     ]);
 
-    $perimeter = app(PerimeterResolverService::class)->fromApiKey($seed['keyA']->fresh('principal'));
+    request()->attributes->set('instituta.api_key', $seed['keyA']);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['keyA']->fresh('principal'));
     $graph = app(IndexedContractService::class)->graph(
         $perimeter,
         $seed['keyA'],

@@ -33,11 +33,8 @@ final class GraphPreviewController extends Controller
         $preview = $this->reading->preview($perimeter, $item);
         abort_if($preview === null, 404);
 
-        $itemModel = Item::query()->find($preview['id']);
-
-        if ($itemModel instanceof Item) {
-            Gate::authorize('view', $itemModel);
-        }
+        $itemModel = Item::query()->withinPerimeter($perimeter)->findOrFail($preview['id']);
+        Gate::authorize('view', $itemModel);
 
         unset($preview['id']);
 

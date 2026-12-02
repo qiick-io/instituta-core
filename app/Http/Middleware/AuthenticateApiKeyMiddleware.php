@@ -8,11 +8,14 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Models\ApiKey;
 use App\Services\ApiKeyIssuerService;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use InvalidArgumentException;
+use Qiick\Access\Data\ActorContextData;
+use Qiick\Access\Enums\ActorKindEnum;
+use Qiick\Access\Laravel\AccessContext;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -26,7 +29,7 @@ final class AuthenticateApiKeyMiddleware
 {
     public function __construct(
         private readonly ApiKeyIssuerService $keys,
-        private readonly PerimeterResolverService $perimeters,
+        private readonly BrainRequestScopeService $perimeters,
     ) {}
 
     /**
@@ -44,6 +47,12 @@ final class AuthenticateApiKeyMiddleware
 
         if ($key === null) {
             return $this->invalidToken($request, 'Invalid API key.');
+        }
+
+        $requestedOrganisation = $request->header('X-Instituta-Organisation');
+
+        if ($requestedOrganisation !== null && $requestedOrganisation !== $key->organisation_id) {
+            return $this->invalidToken($request, 'API key is not assigned to this organisation.');
         }
 
         if ($key->revoked_at !== null) {
@@ -111,7 +120,14 @@ final class AuthenticateApiKeyMiddleware
         $request->attributes->set('instituta.api_key', $key);
         $request->attributes->set('instituta.perimeter', $perimeter);
 
-        return $next($request);
+        $context = app(AccessContext::class);
+        $context->push(new ActorContextData(ActorKindEnum::ApiKey, null, $key->id));
+
+        try {
+            return $next($request);
+        } finally {
+            $context->pop();
+        }
     }
 
     private function touchLastUsed(ApiKey $key, string $clientIp): void

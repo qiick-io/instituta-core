@@ -18,9 +18,12 @@ use App\Models\Proposal;
 use App\Models\User;
 use App\Notifications\ProposalResolvedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\ContractAuditService;
 use App\Services\NotifyOrganisationUsersService;
 use InvalidArgumentException;
+use Qiick\Access\SuperAdminMutex;
 
 /**
  * Accepts or rejects an open proposal inside the caller's perimeter.
@@ -58,26 +61,40 @@ final class UpdateProposalStatusAction
             throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside the key perimeter.');
         }
 
-        if ($proposal->status !== ProposalStatusEnum::Open) {
-            throw new ContractException(ContractErrorCodeEnum::ProposalNotOpen, 'Only open proposals can change status.');
-        }
-
         if (! in_array($payload->status, [ProposalStatusEnum::Accepted, ProposalStatusEnum::Rejected], true)) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Status must be accepted or rejected.');
         }
 
-        if ($payload->status === ProposalStatusEnum::Accepted && $apiKey instanceof ApiKey) {
-            $this->assertKeyMayAccept($apiKey, $proposal);
-        }
+        $connection = $proposal->getConnection();
+        SuperAdminMutex::assertCommittedIsolation($connection);
+        $proposal = $connection->transaction(function () use ($connection, $perimeter, $apiKey, $proposal, $payload): Proposal {
+            SuperAdminMutex::acquire($connection);
+            $stored = app(BrainPerimeterQueryService::class)->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::WRITE)
+                ->whereKey($proposal->id)->first();
 
-        $attributes = ['status' => $payload->status, 'decision_note' => $payload->note];
+            if ($stored === null) {
+                throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside the key perimeter.');
+            }
 
-        if ($payload->status === ProposalStatusEnum::Accepted) {
-            $attributes['materialisation_status'] = ProposalMaterialisationStatusEnum::Pending;
-            $attributes['materialisation_error'] = null;
-        }
+            if ($stored->status !== ProposalStatusEnum::Open) {
+                throw new ContractException(ContractErrorCodeEnum::ProposalNotOpen, 'Only open proposals can change status.');
+            }
 
-        $proposal->forceFill($attributes)->save();
+            $attributes = ['status' => $payload->status, 'decision_note' => $payload->note];
+
+            if ($payload->status === ProposalStatusEnum::Accepted) {
+                if ($apiKey instanceof ApiKey) {
+                    $this->assertKeyMayAccept($apiKey, $stored);
+                }
+
+                $attributes['materialisation_status'] = ProposalMaterialisationStatusEnum::Pending;
+                $attributes['materialisation_error'] = null;
+            }
+
+            $stored->forceFill($attributes)->save();
+
+            return $stored;
+        });
 
         $this->audit->record(
             toolOrEndpoint: match ($surface) {

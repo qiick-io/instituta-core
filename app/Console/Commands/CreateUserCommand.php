@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Actions\CreateUserAction;
-use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Concerns\UsernameValidationRules;
 use App\Enums\RoleEnum;
@@ -199,7 +198,7 @@ class CreateUserCommand extends Command
 
         $hasPerson = Principal::query()
             ->where('organisation_id', $organisation->id)
-            ->where('type', PrincipalTypeEnum::Person)
+            ->where('type', Principal::HUMAN_TYPE)
             ->exists();
 
         return $hasPerson ? BrainRoleEnum::Member : BrainRoleEnum::Owner;

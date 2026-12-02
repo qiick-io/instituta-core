@@ -4,9 +4,20 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Brain\Enums\VisibilityEnum;
+use App\Models\Principal;
 use App\Models\User;
+use App\Services\ApiKeyIssuerService;
+use App\Services\Authorization\BrainGrantService;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\Authorization\EffectivePermissionResolverService;
+use App\Services\BrainRequestScopeService;
 use App\Services\PersonalDataExportService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Output\OutputInterface;
 
@@ -24,8 +35,41 @@ class InstitutaExportPersonalDataCommand extends Command
 
     public function handle(PersonalDataExportService $exports): int
     {
+        $credential = app(ApiKeyIssuerService::class)->verifiedConsoleCredential();
+        $actor = $credential?->principal?->user;
+        $ceiling = $credential?->ceiling_principal_id === null ? null : Principal::query()->useWritePdo()->find($credential->ceiling_principal_id);
+
+        if ($credential === null || ! $actor instanceof User || $ceiling === null
+            || ! app(EffectivePermissionResolverService::class)->isSuperAdmin($actor)
+            || ! app(BrainGrantService::class)->isOwnerEquivalent($ceiling)) {
+            $this->components->error('An owner-equivalent instance super-admin credential is required.');
+
+            return self::FAILURE;
+        }
+
+        try {
+            $perimeter = app(BrainRequestScopeService::class)->fromApiKey($credential);
+        } catch (InvalidArgumentException $exception) {
+            $this->components->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
+
+        return app(BrainPerimeterActorResolverService::class)->forConsoleCredential($credential, function () use ($perimeter, $exports, $actor): int {
+            if (! app(BrainPerimeterQueryService::class)->allowsLocation($perimeter, BrainResourceRegistryService::EXPORT, null, '', VisibilityEnum::Restricted)) {
+                $this->components->error('The credential may no longer export data.');
+
+                return self::FAILURE;
+            }
+
+            return $this->export($exports, $actor);
+        });
+    }
+
+    private function export(PersonalDataExportService $exports, User $actor): int
+    {
         $identifier = (string) $this->argument('user');
-        $user = User::query()->where('public_id', $identifier)->orWhere('email', mb_strtolower(trim($identifier)))->first();
+        $user = User::query()->useWritePdo()->where(Str::isUuid($identifier) ? 'public_id' : 'email', mb_strtolower(trim($identifier)))->first();
 
         if (! $user instanceof User) {
             $this->components->error('No such user.');
@@ -33,7 +77,7 @@ class InstitutaExportPersonalDataCommand extends Command
             return self::FAILURE;
         }
 
-        $this->output->writeln(json_encode($exports->export($user, 'cli'), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
+        $this->output->writeln(json_encode($exports->export($user, 'cli', $actor), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR), OutputInterface::OUTPUT_RAW);
 
         return self::SUCCESS;
     }

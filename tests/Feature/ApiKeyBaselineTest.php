@@ -10,7 +10,6 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\ApiKey;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\User;
@@ -30,7 +29,7 @@ function baselineKeyContext(RoleEnum $role = RoleEnum::Owner): array
         'organisation_id' => $org->id,
         'user_id' => $user->id,
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,

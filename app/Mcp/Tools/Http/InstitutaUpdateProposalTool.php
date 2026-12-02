@@ -43,7 +43,7 @@ class InstitutaUpdateProposalTool extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        $refusal = $this->writeGate->refusal($this->brain->apiKey(), 'mcp');
+        $refusal = $this->writeGate->refusal($this->brain->apiKey(), $this->brain->perimeter(), 'mcp');
         if ($refusal !== null) {
             return Response::error($refusal->errorCode->mcpText($refusal->getMessage()));
         }

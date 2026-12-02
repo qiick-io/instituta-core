@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Laravel\Ai\Models\Conversation;
 use Laravel\Ai\Models\ConversationMessage;
+use Qiick\Access\Erasure\AccessEraser;
 
 /**
  * Erases a dashboard user without destroying the evidence of what they did.
@@ -60,7 +61,7 @@ class DeleteUserAction
                 ? []
                 : array_values(ApiKey::query()->whereIn('owner_principal_id', $principalIds)->pluck('id')->all());
 
-            $this->anonymisePrincipals($principalIds, $publicId);
+            app(AccessEraser::class)->erase($databaseKey, $publicId, AccessEraser::ANONYMISE);
             $this->anonymiseApiKeys($principalIds, $publicId);
             $this->anonymiseActivity($databaseKey, $principalIds, $apiKeyIds);
             $this->deletePersonalRows($user, $originalEmail);
@@ -68,22 +69,6 @@ class DeleteUserAction
 
             $user->delete();
         }, 'user');
-    }
-
-    /**
-     * @param  list<string>  $principalIds
-     */
-    private function anonymisePrincipals(array $principalIds, string $publicId): void
-    {
-        if ($principalIds === []) {
-            return;
-        }
-
-        Principal::query()->whereIn('id', $principalIds)->update([
-            'user_id' => null,
-            'deactivated_at' => now(),
-            'name' => 'Deleted principal '.$publicId,
-        ]);
     }
 
     /**

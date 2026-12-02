@@ -7,7 +7,6 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
-use App\Models\Grant;
 use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -52,7 +51,7 @@ beforeEach(function (): void {
     app(SourceSyncService::class)->sync($source->fresh());
 
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-    Grant::factory()->create(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
     $this->plain = app(CreateApiKeyAction::class)->execute(
         principal: $principal,
         name: 'search',

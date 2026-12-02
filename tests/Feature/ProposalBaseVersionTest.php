@@ -14,12 +14,11 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaProposeTool;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Process\PendingProcess;
@@ -73,7 +72,7 @@ beforeEach(function (): void {
     app(SourceSyncService::class)->sync($this->source->fresh());
 
     $principal = Principal::factory()->create(['organisation_id' => $this->organisation->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $this->organisation->id,
@@ -163,7 +162,7 @@ it('refuses updates without a base, with a stale base, on another path or as a d
 it('refuses a stale base over MCP too', function (): void {
     $key = $this->key['key']->fresh('principal');
     request()->attributes->set('instituta.api_key', $key);
-    request()->attributes->set('instituta.perimeter', app(PerimeterResolverService::class)->fromApiKey($key));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($key));
 
     HttpBrainServer::tool(InstitutaProposeTool::class, [
         'action' => 'update',

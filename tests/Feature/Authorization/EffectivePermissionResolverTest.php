@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
-use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Models\Organisation;
@@ -36,18 +35,10 @@ test('the resolver unites direct roles and group roles', function (): void {
         'name' => 'Editors',
         'organisation_id' => $organisation->id,
     ]);
-    $group->roles()->attach($groupRole);
-    $group->brainAccess()->create([
-        'organisation_id' => $organisation->id,
-        'scope_type' => ScopeTypeEnum::Organisation,
-        'scope_id' => $organisation->id,
-        'role' => BrainRoleEnum::Member->value,
-        'max_visibility' => null,
-        'areas' => [],
-        'path_prefixes' => [],
-    ]);
+    writeGroupFixture($group, fn () => $group->roles()->attach($groupRole));
+
     $user = assignOrganisationRole(User::factory()->create(), $directRole, $organisation->id, withPerimeter: false);
-    $user->groups()->attach($group);
+    writeGroupFixture($group, fn () => $group->members()->attach($user->id));
 
     expect($this->resolver->permissionsFor($user))->toBe([PermissionEnum::CanEditUsers->value, PermissionEnum::CanShowGroups->value])
         ->and($this->resolver->roleNamesFor($user))->toBe(['direct-editor', 'group-viewer'])
@@ -58,18 +49,10 @@ test('the resolver unites direct roles and group roles', function (): void {
 test('a permission inherited through a group passes the gate, the route middleware and the shared props', function (): void {
     $organisation = Organisation::factory()->create();
     $group = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
-    $group->roles()->attach(Role::findByName(RoleEnum::Reader->value));
-    $group->brainAccess()->create([
-        'organisation_id' => $organisation->id,
-        'scope_type' => ScopeTypeEnum::Organisation,
-        'scope_id' => $organisation->id,
-        'role' => BrainRoleEnum::Member->value,
-        'max_visibility' => null,
-        'areas' => [],
-        'path_prefixes' => [],
-    ]);
+    writeGroupFixture($group, fn () => $group->roles()->attach(Role::findByName(RoleEnum::Reader->value)));
+
     $user = User::factory()->create();
-    $user->groups()->attach($group);
+    writeGroupFixture($group, fn () => $group->members()->attach($user->id));
     app(GrantOrganisationAccessAction::class)->execute($user, $organisation, BrainRoleEnum::Member);
     app(PermissionsTeamContextService::class)->setOrganisation($organisation->id, $user);
 
@@ -91,14 +74,14 @@ test('a soft-deleted instance super-admin group grants nothing', function (): vo
     expect($this->resolver->isSuperAdmin($user))->toBeTrue()
         ->and($this->resolver->permissionsFor($user))->toBe(PermissionEnum::values());
 
-    $group->delete();
+    writeGroupFixture($group, fn () => $group->delete());
     $this->resolver->forget($user);
 
     expect($this->resolver->isSuperAdmin($user))->toBeFalse()
         ->and($this->resolver->permissionsFor($user))->toBe([]);
 
-    $group->restore();
-    $user->groups()->detach($group);
+    writeGroupFixture($group, fn () => $group->restore());
+    writeGroupFixture($group, fn () => $group->members()->detach($user->id));
     $this->resolver->forget($user);
 
     expect($this->resolver->roleNamesFor($user))->toBe([]);

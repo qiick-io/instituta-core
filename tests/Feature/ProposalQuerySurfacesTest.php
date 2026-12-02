@@ -10,7 +10,6 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
@@ -22,7 +21,7 @@ it('shares stable proposal fields between API summary and UI row', function (): 
         'organisation_id' => $organisation->id,
         'type' => PrincipalTypeEnum::Person,
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
@@ -63,6 +62,7 @@ it('shares stable proposal fields between API summary and UI row', function (): 
     );
 
     $queries = app(ProposalQueryService::class);
+    $this->actingAs($principal->user);
     $apiList = $queries->list($perimeter, $issued['key'], ProposalStatusEnum::Open, 'api');
     $uiList = $queries->listForUi($perimeter, ProposalStatusEnum::Open);
     $uiDetail = $queries->findForUi($perimeter, $proposal->id);

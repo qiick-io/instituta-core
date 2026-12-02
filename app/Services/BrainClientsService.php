@@ -4,15 +4,23 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Data\BrainGrantData;
 use App\Enums\CompanyKindEnum;
 use App\Enums\OffboardingStatusEnum;
 use App\Models\Company;
 use App\Models\OffboardingRequest;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\User;
 use App\Policies\CompanyPolicy;
 use App\Policies\ProductPolicy;
+use App\Services\Authorization\BrainGrantService;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Lists and authorises client companies for the agency portal (case 4).
@@ -24,30 +32,16 @@ final class BrainClientsService
      */
     public function ownerOrganisationIdFor(User $user): ?string
     {
-        $principal = $user->principals()
+        $principal = $user->principals()->useWritePdo()
             ->active()
-            ->where('type', 'person')
+            ->where('type', Principal::HUMAN_TYPE)
             ->orderBy('id')
-            ->first();
+            ->get()->first(fn (Principal $principal): bool => app(BrainGrantService::class)->availableFor($principal)->contains(
+                static fn (BrainGrantData $grant): bool => $grant->role === RoleEnum::Owner
+                && $grant->scopeType === ScopeTypeEnum::Organisation && $grant->areas === [] && $grant->pathPrefixes === [],
+            ));
 
-        if (! $principal instanceof Principal) {
-            return null;
-        }
-
-        $ownerGrant = $principal->grants()
-            ->active()
-            // Organisation-wide surfaces: an owner limited to some areas does not reach them (#334).
-            ->unlimited()
-            ->where('role', RoleEnum::Owner->value)
-            ->where('scope_type', 'organisation')
-            ->orderBy('id')
-            ->first();
-
-        if ($ownerGrant === null) {
-            return null;
-        }
-
-        return $principal->organisation_id;
+        return $principal?->organisation_id;
     }
 
     /**
@@ -60,9 +54,25 @@ final class BrainClientsService
     {
         $organisationId = $this->ownerOrganisationIdFor($user);
 
-        return $organisationId !== null
-            && $company->organisation_id === $organisationId
-            && $company->kind === CompanyKindEnum::Client;
+        return $organisationId !== null && $this->visibleClients($user, $organisationId, BrainResourceRegistryService::MANAGE)
+            ->whereKey($company->id)->exists();
+    }
+
+    /** @return Builder<Company> */
+    public function visibleClients(User $user, string $organisationId, string $action = BrainResourceRegistryService::READ): Builder
+    {
+        $query = Company::query()->where('organisation_id', $organisationId)->where('kind', CompanyKindEnum::Client);
+        $perimeter = $this->ownerPerimeter($user, $organisationId);
+
+        return $perimeter === null ? $query->whereRaw('1 = 0') : app(BrainPerimeterQueryService::class)->restrict($query, $perimeter, $action);
+    }
+
+    public function ownerPerimeter(User $user, string $organisationId): ?PerimeterData
+    {
+        $principal = $user->principals()->useWritePdo()->active()->where('type', Principal::HUMAN_TYPE)
+            ->where('organisation_id', $organisationId)->first();
+
+        return $principal === null ? null : app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Organisation, $organisationId);
     }
 
     /**
@@ -87,10 +97,15 @@ final class BrainClientsService
             return ['is_owner' => false, 'clients' => []];
         }
 
-        $clients = Company::query()
-            ->where('organisation_id', $organisationId)
-            ->where('kind', CompanyKindEnum::Client)
-            ->with(['products' => fn ($query) => $query->orderBy('name')])
+        $perimeter = $this->ownerPerimeter($user, $organisationId);
+
+        if ($perimeter === null) {
+            return ['is_owner' => false, 'clients' => []];
+        }
+
+        $products = app(BrainPerimeterQueryService::class)->restrict(Product::query(), $perimeter)->select('products.id');
+        $clients = $this->visibleClients($user, $organisationId)
+            ->with(['products' => fn ($query) => $query->whereIn('products.id', $products)->orderBy('name')])
             ->orderBy('name')
             ->get();
 

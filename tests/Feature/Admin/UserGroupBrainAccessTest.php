@@ -6,14 +6,16 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\SyncUserGroupsAction;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\BrainGrantData;
 use App\Enums\CompanyKindEnum;
 use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Services\Authorization\BrainGrantService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Qiick\Access\Enums\GrantSubjectEnum;
 
 /**
  * A group gives its members brain access (#258): grants follow membership and the group's
@@ -32,25 +34,20 @@ beforeEach(function (): void {
 /**
  * The group grant of a user on a scope, or null.
  */
-function groupGrantOf(User $user, string $scopeId): ?Grant
+function groupGrantOf(User $user, string $scopeId): ?BrainGrantData
 {
-    return Grant::query()
-        ->whereIn('principal_id', $user->principals()->pluck('id'))
-        ->whereNotNull('user_group_id')
-        ->where('scope_id', $scopeId)
-        ->first();
+    return $user->principals()->get()->flatMap(fn ($principal) => brainGrantsFor($principal))
+        ->filter(fn (BrainGrantData $grant): bool => $grant->scopeId === $scopeId && $grant->subjectKind === GrantSubjectEnum::Group)
+        ->sortBy(fn (BrainGrantData $grant) => array_search($grant->role, BrainRoleEnum::cases(), true))->first();
 }
 
 /**
  * The grant a user holds on their own on a scope, or null.
  */
-function ownGrantOf(User $user, string $scopeId): ?Grant
+function ownGrantOf(User $user, string $scopeId): ?BrainGrantData
 {
-    return Grant::query()
-        ->whereIn('principal_id', $user->principals()->pluck('id'))
-        ->whereNull('user_group_id')
-        ->where('scope_id', $scopeId)
-        ->first();
+    return $user->principals()->get()->flatMap(fn ($principal) => brainGrantsFor($principal))
+        ->first(fn (BrainGrantData $grant): bool => $grant->scopeId === $scopeId && $grant->subjectKind === GrantSubjectEnum::Principal);
 }
 
 it('gives every member the group brain access and takes it back', function (): void {
@@ -67,7 +64,7 @@ it('gives every member the group brain access and takes it back', function (): v
     $grant = groupGrantOf($alice, $this->client->id);
 
     expect($grant?->role)->toBe(BrainRoleEnum::Member)
-        ->and($grant?->user_group_id)->toBe($group->id)
+        ->and($grant?->subjectId)->toBe($group->id)
         ->and(groupGrantOf($bruno, $this->client->id))->not->toBeNull();
 
     // Bruno leaves: only his grant goes.
@@ -107,7 +104,7 @@ it('keeps a person\'s own grant and gives the widest role across groups', functi
         ->and(groupGrantOf($carla, $this->organisation->id)?->role)->toBe(BrainRoleEnum::Member);
 });
 
-it('stores the group limits and adds them up across groups, a group without a limit lifting it', function (): void {
+it('keeps the complete predicates separate across groups', function (): void {
     $erin = User::factory()->create();
     $limits = [
         'Developers' => ['brain_areas' => ['rules', 'decisions'], 'brain_path_prefix' => 'rules/engineering', 'brain_max_visibility' => 'public'],
@@ -124,16 +121,18 @@ it('stores the group limits and adds them up across groups, a group without a li
         ])->assertSessionHasNoErrors();
     }
 
-    $access = UserGroup::query()->where('name', 'Developers')->sole()->brainAccess()->sole();
+    $access = app(BrainGrantService::class)->forGroup(UserGroup::query()->where('name', 'Developers')->sole())->sole();
     expect($access->areas)->toBe(['rules', 'decisions'])
-        ->and($access->path_prefixes)->toBe(['rules/engineering'])
-        ->and($access->max_visibility)->toBe(VisibilityEnum::Public);
+        ->and($access->pathPrefixes)->toBe(['rules/engineering'])
+        ->and($access->visibility)->toBe(VisibilityEnum::Public);
 
-    // Writers has no folder limit and follows the member role (internal): both win.
-    $grant = groupGrantOf($erin, $this->organisation->id);
-    expect($grant?->areas)->toBe(['rules', 'decisions', 'style'])
-        ->and($grant?->path_prefixes)->toBe([])
-        ->and($grant?->max_visibility)->toBe(VisibilityEnum::Internal);
+    $grants = brainGrantsFor($erin->principals()->sole());
+    expect($grants)->toHaveCount(2)
+        ->and($grants->map(fn (BrainGrantData $grant): array => [$grant->areas, $grant->pathPrefixes, $grant->visibility])->all())
+        ->toEqualCanonicalizing([
+            [['rules', 'decisions'], ['rules/engineering'], VisibilityEnum::Public],
+            [['style'], [], VisibilityEnum::Internal],
+        ]);
 });
 
 it('refuses an area the brain does not have and a folder that climbs out', function (): void {

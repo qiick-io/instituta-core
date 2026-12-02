@@ -158,7 +158,7 @@ it('gives the super admin owner access to the demo brain', function (): void {
     $this->seed(DemoAgencySeeder::class);
 
     $superAdmin = User::query()->where('email', 'superadmin@example.com')->sole();
-    $grant = $superAdmin->principals()->sole()->grants()->sole();
+    $grant = brainGrantsFor($superAdmin->principals()->sole())->sole();
 
     expect(app(EffectivePermissionResolverService::class)->isSuperAdmin($superAdmin))->toBeTrue()
         ->and($grant->role->value)->toBe('owner');

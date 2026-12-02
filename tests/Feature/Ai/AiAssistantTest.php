@@ -165,6 +165,7 @@ it('lets the brain tools read only inside the user perimeter', function (): void
     $foreignSource = Source::factory()->create(['organisation_id' => $foreign->id]);
     $foreignItem = Item::factory()->create(['organisation_id' => $foreign->id, 'source_id' => $foreignSource->id, 'title' => 'Teal secret of another company', 'visibility' => VisibilityEnum::Internal]);
 
+    $this->actingAs($this->user);
     $request = Request::create('/');
     $request->setUserResolver(fn (): User => $this->user);
     $request->setLaravelSession(app('session.store'));

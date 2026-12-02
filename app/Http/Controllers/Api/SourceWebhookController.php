@@ -11,7 +11,9 @@ use App\Services\SourceWebhookService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
+use Qiick\Outbound\Webhooks\DuplicateWebhookIdException;
 use Qiick\Outbound\Webhooks\WebhookException;
+use Qiick\Outbound\Webhooks\WebhookIdStoreFailedException;
 
 /**
  * Receives push webhooks and queues a sync of that source (#199). No API key: the source
@@ -48,22 +50,18 @@ final class SourceWebhookController extends Controller
     private function handleStandardWebhook(Request $request, Source $source, string $payload): JsonResponse
     {
         try {
-            $this->webhooks->verifyStandardWebhook(
+            $claim = $this->webhooks->verifyStandardWebhook(
                 $source,
                 $payload,
                 (string) $request->header('webhook-id'),
                 (string) $request->header('webhook-timestamp'),
                 (string) $request->header('webhook-signature'),
             );
-        } catch (WebhookException $exception) {
-            if ($this->isReplayStoreFailure($exception)) {
-                return response()->json(['message' => 'Webhook replay store unavailable.'], 503);
-            }
-
-            if ($this->isDuplicateWebhookException($exception)) {
-                return response()->json(['status' => 'duplicate']);
-            }
-
+        } catch (WebhookIdStoreFailedException) {
+            return response()->json(['message' => 'Webhook replay store unavailable.'], 503);
+        } catch (DuplicateWebhookIdException) {
+            return response()->json(['status' => 'duplicate']);
+        } catch (WebhookException) {
             abort(401);
         }
 
@@ -74,7 +72,7 @@ final class SourceWebhookController extends Controller
         try {
             SyncSourceJob::dispatch($source->id, isForced: false);
         } catch (\Throwable) {
-            $this->webhooks->releaseDeliveryId($source, (string) $request->header('webhook-id'));
+            $this->webhooks->releaseClaims($claim);
 
             return response()->json(['message' => 'Webhook dispatch failed.'], 503);
         }
@@ -97,22 +95,22 @@ final class SourceWebhookController extends Controller
         abort_unless($this->webhooks->isSignatureValid($source, $payload, $request->header('X-Hub-Signature-256')), 401);
 
         try {
-            $payloadClaimed = $this->webhooks->claimPayloadHash($source, $payload);
-            if (! $payloadClaimed) {
+            $payloadClaim = $this->webhooks->claimPayloadHash($source, $payload);
+            if ($payloadClaim === null) {
                 return response()->json(['status' => 'duplicate']);
             }
 
-            $deliveryClaimed = $this->webhooks->claimDeliveryId($source, $deliveryId);
+            $deliveryClaim = $this->webhooks->claimDeliveryId($source, $deliveryId);
         } catch (WebhookException) {
-            if (isset($payloadClaimed)) {
-                $this->webhooks->releasePayloadHash($source, $payload);
+            if (isset($payloadClaim)) {
+                $this->webhooks->releaseClaims($payloadClaim);
             }
 
             return response()->json(['message' => 'Webhook replay store unavailable.'], 503);
         }
 
-        if (! $deliveryClaimed) {
-            $this->webhooks->releasePayloadHash($source, $payload);
+        if ($deliveryClaim === null) {
+            $this->webhooks->releaseClaims($payloadClaim);
 
             return response()->json(['status' => 'duplicate']);
         }
@@ -123,9 +121,8 @@ final class SourceWebhookController extends Controller
 
         try {
             SyncSourceJob::dispatch($source->id, isForced: false);
-        } catch (\Throwable $exception) {
-            $this->webhooks->releaseDeliveryId($source, $deliveryId);
-            $this->webhooks->releasePayloadHash($source, $payload);
+        } catch (\Throwable) {
+            $this->webhooks->releaseClaims($deliveryClaim, $payloadClaim);
 
             return response()->json(['message' => 'Webhook dispatch failed.'], 503);
         }
@@ -139,22 +136,5 @@ final class SourceWebhookController extends Controller
             || $request->header('X-Gitea-Event') === 'ping'
             || $request->header('X-Forgejo-Event') === 'ping'
             || $request->header('webhook-event') === 'ping';
-    }
-
-    /**
-     * laravel-outbound v0.1.0 exposes only WebhookException without typed codes/subclasses;
-     * store failures wrap the underlying storage throwable as previous.
-     */
-    private function isReplayStoreFailure(WebhookException $exception): bool
-    {
-        return $exception->getPrevious() !== null;
-    }
-
-    /**
-     * laravel-outbound v0.1.0 exposes only WebhookException without typed codes/subclasses.
-     */
-    private function isDuplicateWebhookException(WebhookException $exception): bool
-    {
-        return $exception->getMessage() === 'Webhook id has already been processed.';
     }
 }

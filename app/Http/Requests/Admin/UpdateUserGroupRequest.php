@@ -26,6 +26,11 @@ class UpdateUserGroupRequest extends StoreUserGroupRequest
         return parent::uniqueNameRule()->ignore($this->group()->id);
     }
 
+    protected function groupNameOrganisationId(): ?string
+    {
+        return $this->group()->organisation_id;
+    }
+
     private function group(): UserGroup
     {
         $group = $this->route('group');

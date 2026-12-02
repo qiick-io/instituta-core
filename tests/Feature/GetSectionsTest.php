@@ -12,11 +12,10 @@ use App\Mcp\Servers\LocalBrainServer;
 use App\Mcp\Tools\Http\InstitutaGetSectionsTool;
 use App\Mcp\Tools\InstitutaGetSectionsTool as LocalGetSectionsTool;
 use App\Models\ContractCall;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Facades\File;
@@ -41,7 +40,7 @@ beforeEach(function (): void {
     app(SourceSyncService::class)->sync($source->fresh());
 
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-    Grant::factory()->create(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
     $created = app(CreateApiKeyAction::class)->execute(
         principal: $principal,
         name: 'reader',
@@ -90,7 +89,7 @@ it('refuses an empty or oversized batch', function (array $sections): void {
 
 it('reads several sections over HTTP MCP and the local stdio server', function (): void {
     request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
-    request()->attributes->set('instituta.perimeter', app(PerimeterResolverService::class)->fromApiKey($this->key->fresh('principal')));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal')));
 
     HttpBrainServer::tool(InstitutaGetSectionsTool::class, ['sections' => [
         ['item' => 'rules/brand', 'anchor' => 'brand/colours'],

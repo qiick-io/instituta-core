@@ -26,8 +26,6 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
         ?string $area = null,
         int $limit = 20,
     ): array {
-        unset($perimeter);
-
         if ($allowedItemIds === [] || trim($query) === '') {
             return [];
         }
@@ -67,13 +65,13 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
             WHERE s.search_vector @@ to_tsquery('simple', ?)
               AND s.item_id IN ({$placeholders})
               {$areaSql}
-            ORDER BY score DESC
+            ORDER BY score DESC, s.id
             LIMIT ?
             SQL,
             $bindings,
         );
 
-        return $this->hits->hydrate(array_map(static fn (object $row): array => [
+        return $this->hits->hydrate($perimeter, array_map(static fn (object $row): array => [
             'section_id' => (string) $row->section_id,
             'item_id' => (string) $row->item_id,
             'snippet' => (string) $row->snippet,

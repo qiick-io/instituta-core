@@ -8,6 +8,10 @@ use App\Enums\RoleEnum;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
+use Qiick\Access\Contracts\ActorResolverContract;
+use Qiick\Access\ExclusiveSuperAdmin;
+use Qiick\Access\Resources\ResourceRoleWriteContextService;
+use Qiick\Access\SuperAdminMutex;
 use Spatie\Permission\PermissionRegistrar;
 
 /**
@@ -26,6 +30,9 @@ final class InstanceSuperAdminGroupService
     public function __construct(
         private readonly EffectivePermissionResolverService $permissionResolver,
         private readonly PermissionRegistrar $permissionRegistrar,
+        private readonly ResourceRoleWriteContextService $writes,
+        private readonly ExclusiveSuperAdmin $exclusive,
+        private readonly ActorResolverContract $actors,
     ) {}
 
     /**
@@ -34,28 +41,33 @@ final class InstanceSuperAdminGroupService
      */
     public function ensureGroup(): UserGroup
     {
-        $group = UserGroup::query()->where('is_instance', true)->first();
+        $connection = (new UserGroup)->getConnection();
 
-        if ($group === null) {
-            $group = new UserGroup;
-        }
+        return $connection->transaction(function () use ($connection): UserGroup {
+            SuperAdminMutex::acquire($connection);
+            $group = UserGroup::query()->where('is_instance', true)->lockForUpdate()->first();
 
-        $group->forceFill([
-            'name' => self::GROUP_NAME,
-            'organisation_id' => null,
-            'is_instance' => true,
-            'description' => 'Instance-wide super-admin membership. Not a Spatie team assignment.',
-        ])->save();
+            if ($group === null) {
+                $group = new UserGroup;
+            }
 
-        $this->permissionRegistrar->forgetCachedPermissions();
+            $group->forceFill([
+                'name' => self::GROUP_NAME,
+                'organisation_id' => null,
+                'is_instance' => true,
+                'description' => 'Instance-wide super-admin membership. Not a Spatie team assignment.',
+            ])->save();
 
-        $role = Role::findByName(RoleEnum::SuperAdmin->value, config('auth.defaults.guard', 'web'));
+            $this->permissionRegistrar->forgetCachedPermissions();
 
-        if (! $group->roles()->whereKey($role->getKey())->exists()) {
-            $group->roles()->attach($role->getKey());
-        }
+            $role = Role::findByName(RoleEnum::SuperAdmin->value, config('auth.defaults.guard', 'web'));
 
-        return $group;
+            if (! $group->roles()->whereKey($role->getKey())->exists()) {
+                $this->writes->run($group, fn () => $group->roles()->attach($role->getKey()));
+            }
+
+            return $group;
+        });
     }
 
     /**
@@ -64,7 +76,9 @@ final class InstanceSuperAdminGroupService
     public function grant(User $user): void
     {
         $group = $this->ensureGroup();
-        $group->users()->syncWithoutDetaching([$user->getKey()]);
+        $this->exclusive->write($user, fn () => $this->writes->run($group, function () use ($group, $user): void {
+            $group->users()->syncWithoutDetaching([$user->getKey()]);
+        }), $this->actors->current()->user);
         $this->permissionResolver->forget($user);
     }
 
@@ -76,7 +90,9 @@ final class InstanceSuperAdminGroupService
         $group = UserGroup::query()->where('is_instance', true)->first();
 
         if ($group !== null) {
-            $group->users()->detach($user->getKey());
+            $this->exclusive->write($user, fn () => $this->writes->run($group, function () use ($group, $user): void {
+                $group->users()->detach($user->getKey());
+            }), $this->actors->current()->user);
         }
 
         $this->permissionResolver->forget($user);

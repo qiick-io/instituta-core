@@ -4,11 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Brain\Data\PerimeterData;
-use App\Models\Grant;
-use App\Models\Item;
+use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\Authorization\BrainPerimeterQueryService;
 use Illuminate\Notifications\Notification;
 use Illuminate\Support\Collection;
 
@@ -45,26 +45,14 @@ final class NotifyOrganisationUsersService
      */
     public function notifyAboutProposal(Proposal $proposal, Notification $notification): int
     {
-        $area = $proposal->area ?? Item::query()
-            ->where('organisation_id', $proposal->organisation_id)
-            ->where('stable_key', $proposal->stable_key)
-            ->value('area');
-
         $users = $this->usersForOrganisation($proposal->organisation_id)
-            ->filter(static fn (User $user): bool => Grant::query()
-                ->active()
-                ->whereHas('principal', static function ($query) use ($user, $proposal): void {
-                    $query->where('user_id', $user->id)
-                        ->where('organisation_id', $proposal->organisation_id)
-                        ->whereNull('deactivated_at');
-                })
-                ->get()
-                ->contains(static fn (Grant $grant): bool => PerimeterData::limitsAllow(
-                    $grant->areas,
-                    $grant->path_prefixes,
-                    is_string($area) ? $area : null,
-                    $proposal->path,
-                )));
+            ->filter(function (User $user) use ($proposal): bool {
+                $principal = $user->principals()->active()->where('organisation_id', $proposal->organisation_id)->where('type', Principal::HUMAN_TYPE)->first();
+                $perimeter = $principal === null ? null : app(BrainRequestScopeService::class)->forScope($principal, $proposal->scope_type, $proposal->scope_id);
+
+                return $perimeter !== null && app(BrainPerimeterActorResolverService::class)->forRecipient($user, fn (): bool => app(BrainPerimeterQueryService::class)
+                    ->restrict(Proposal::query(), $perimeter)->whereKey($proposal->id)->exists());
+            });
 
         foreach ($users as $user) {
             $user->notify($notification);

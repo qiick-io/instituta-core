@@ -11,11 +11,10 @@ use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaHealthTool;
 use App\Models\ApiKey;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\User;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Facades\File;
@@ -58,7 +57,7 @@ afterEach(function (): void {
 function healthKey(Organisation $organisation, RoleEnum $role): array
 {
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-    Grant::factory()->create(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id, 'role' => $role, 'max_visibility' => VisibilityEnum::Restricted]);
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id, 'role' => $role, 'max_visibility' => VisibilityEnum::Restricted]);
 
     return app(CreateApiKeyAction::class)->execute(
         principal: $principal,
@@ -118,7 +117,7 @@ it('shows the health on the dashboard to owners only', function (): void {
 it('serves the health over MCP to owner keys', function (): void {
     $setKey = function (ApiKey $key): void {
         request()->attributes->set('instituta.api_key', $key->fresh('principal'));
-        request()->attributes->set('instituta.perimeter', app(PerimeterResolverService::class)->fromApiKey($key->fresh('principal')));
+        request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($key->fresh('principal')));
     };
 
     $setKey(healthKey($this->organisation, RoleEnum::Owner)['key']);

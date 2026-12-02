@@ -10,13 +10,13 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
 use App\Models\Activity;
 use App\Models\Company;
-use App\Models\Grant;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\VaultVersion;
 use App\Services\ActivityEventLoggerService;
+use App\Services\BrainRequestScopeService;
 use App\Services\ClientExportService;
 use App\Services\ContextFreezeService;
 use App\Services\PrincipalLifecycleService;
@@ -40,7 +40,7 @@ function activityOwnerContext(): array
         'user_id' => $user->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -84,7 +84,7 @@ it('logs grant creation and principal deactivation', function (): void {
     ['org' => $org, 'user' => $user, 'principal' => $principal] = activityOwnerContext();
     $this->actingAs($user);
 
-    $grant = Grant::factory()->create([
+    $grant = createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -92,9 +92,8 @@ it('logs grant creation and principal deactivation', function (): void {
     ]);
 
     expect(Activity::query()
-        ->where('subject_type', $grant->getMorphClass())
-        ->where('subject_id', $grant->id)
-        ->where('event', 'created')
+        ->where('properties->public_id', $grant->publicId)
+        ->where('event', 'create')
         ->where('organisation_id', $org->id)
         ->exists())->toBeTrue();
 
@@ -180,7 +179,9 @@ it('logs source add, freeze, unfreeze and export events', function (): void {
     File::ensureDirectoryExists($exportRoot);
 
     try {
-        app(ClientExportService::class)->export($client, $exportRoot);
+        $this->actingAs($user);
+        $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Organisation, $org->id);
+        app(ClientExportService::class)->export($client, $perimeter, $exportRoot);
 
         expect(Activity::query()
             ->where('event', 'export.completed')
@@ -293,7 +294,7 @@ it('scopes the activity page to the owner organisation and hides other tenants',
         'user_id' => $member->id,
         'type' => 'person',
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $memberPrincipal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $orgA->id,

@@ -6,7 +6,6 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -49,7 +48,7 @@ beforeEach(function (): void {
         'type' => 'person',
         'name' => $this->user->name,
     ]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $this->organisation->id,
@@ -100,7 +99,7 @@ it('does not serve an asset outside the perimeter', function (): void {
     $stranger = User::factory()->create();
     $otherOrganisation = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $otherOrganisation->id, 'user_id' => $stranger->id, 'type' => 'person', 'name' => $stranger->name]);
-    Grant::factory()->create(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $otherOrganisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $otherOrganisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
 
     $this->actingAs($stranger)->get(route('brain.assets.show', $this->logo->id))->assertNotFound();
 });

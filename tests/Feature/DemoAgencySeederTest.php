@@ -10,7 +10,7 @@ use App\Models\Item;
 use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use Database\Seeders\DemoAgencySeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -44,7 +44,7 @@ it('seeds Northwind Studio with clients, brains, a review inbox and real agent c
     $marketer = User::query()->where('email', 'giulia@northwind.example')->firstOrFail();
     $this->actingAs($marketer)->get(route('explorer.show', 'rules/coding'))->assertNotFound();
     $principal = $marketer->principals()->sole();
-    $perimeter = app(PerimeterResolverService::class)->fromGrants($principal, $principal->grants()->get(), ScopeTypeEnum::Organisation, $principal->organisation_id);
+    $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Organisation, $principal->organisation_id);
     expect($perimeter->areas)->toBe(['brand', 'style', 'glossary'])
         ->and(Item::query()->withinPerimeter($perimeter)->distinct()->pluck('area')->sort()->values()->all())->toBe(['glossary', 'style']);
 });

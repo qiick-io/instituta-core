@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Brain\Data\PerimeterData;
-use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -13,6 +12,7 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
+use App\Services\BrainRequestScopeService;
 use App\Services\IndexedContractService;
 
 /**
@@ -25,6 +25,9 @@ function sharedKeyBrain(): array
     $company = Company::factory()->client()->create(['organisation_id' => $organisation->id]);
     $product = Product::factory()->create(['company_id' => $company->id]);
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
+    test()->actingAs($principal->user);
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id,
+        'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
 
     // Created narrowest first, so insertion order cannot make the test pass by accident.
     $items = [];
@@ -45,14 +48,7 @@ function sharedKeyBrain(): array
         ]);
     }
 
-    $perimeterFor = static fn (ScopeTypeEnum $scopeType, string $scopeId): PerimeterData => new PerimeterData(
-        principalId: $principal->id,
-        principalType: PrincipalTypeEnum::Agent,
-        scopeType: $scopeType,
-        scopeId: $scopeId,
-        role: RoleEnum::Member,
-        maxVisibility: VisibilityEnum::Internal,
-    );
+    $perimeterFor = static fn (ScopeTypeEnum $scopeType, string $scopeId): PerimeterData => app(BrainRequestScopeService::class)->forScope($principal, $scopeType, $scopeId);
 
     return [$items, $perimeterFor, $organisation, $company, $product];
 }

@@ -9,6 +9,8 @@ use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
+use LogicException;
+use Qiick\Access\SuperAdminMutex;
 
 /**
  * Keeps at least one active super-admin, so the instance never locks itself out. A user counts
@@ -46,9 +48,21 @@ class SuperAdminGuardService
      */
     public function preventLosingLastSuperAdmin(Closure $change, string $errorKey = 'roles'): mixed
     {
-        return DB::transaction(function () use ($change, $errorKey): mixed {
+        $connection = DB::connection();
+        SuperAdminMutex::assertCommittedIsolation($connection);
+
+        return $connection->transaction(function () use ($change, $errorKey, $connection): mixed {
+            SuperAdminMutex::acquire($connection);
             $hadSuperAdmin = $this->activeSuperAdmins()->exists();
-            $result = $change();
+            try {
+                $result = $change();
+            } catch (LogicException $exception) {
+                if ($exception->getMessage() !== 'Resource group change would remove the last active super-admin.') {
+                    throw $exception;
+                }
+
+                throw ValidationException::withMessages([$errorKey => __('The last active super-admin must stay an active super-admin.')]);
+            }
 
             if ($hadSuperAdmin && $this->activeSuperAdmins()->doesntExist()) {
                 throw ValidationException::withMessages([

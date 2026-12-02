@@ -17,7 +17,6 @@ use App\Mcp\Tools\InstitutaGetSectionTool;
 use App\Mcp\Tools\InstitutaTableTool;
 use App\Models\Company;
 use App\Models\ContractCall;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Organisation;
@@ -25,7 +24,7 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
 use App\Services\BrainEmbeddingService;
-use App\Services\PerimeterResolverService;
+use App\Services\BrainRequestScopeService;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Ai\Embeddings;
 
@@ -41,7 +40,7 @@ beforeEach(function (): void {
     $this->source = Source::factory()->create(['organisation_id' => $this->organisation->id]);
 
     $principal = Principal::factory()->create(['organisation_id' => $this->organisation->id]);
-    Grant::factory()->create([
+    createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $this->organisation->id,
@@ -58,7 +57,7 @@ beforeEach(function (): void {
     )['key']->fresh('principal');
 
     request()->attributes->set('instituta.api_key', $key);
-    request()->attributes->set('instituta.perimeter', app(PerimeterResolverService::class)->fromApiKey($key));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($key));
 
     $this->item = Item::factory()->create([
         'organisation_id' => $this->organisation->id,

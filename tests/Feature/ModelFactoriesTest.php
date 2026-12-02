@@ -10,7 +10,6 @@ use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContextFreeze;
 use App\Models\ContractCall;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\ItemSection;
@@ -48,11 +47,12 @@ test('the item factory inherits organisation from its source and supports visibi
 });
 
 test('grant proposal and contract call factories share the principal organisation', function (): void {
-    $grant = Grant::factory()->owner()->create();
+    $principal = Principal::factory()->create();
+    $grant = createBrainGrant(['principal_id' => $principal->id], isOwner: true);
     $proposal = Proposal::factory()->accepted()->create();
     $contractCall = ContractCall::factory()->create();
 
-    expect($grant->scope_id)->toBe($grant->principal->organisation_id)
+    expect($grant->scopeId)->toBe($principal->organisation_id)
         ->and($proposal->organisation_id)->toBe($proposal->proposedByPrincipal->organisation_id)
         ->and($proposal->status)->toBe(ProposalStatusEnum::Accepted)
         ->and($contractCall->organisation_id)->toBe($contractCall->principal->organisation_id);

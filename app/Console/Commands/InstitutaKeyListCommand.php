@@ -4,9 +4,14 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Models\Principal;
+use App\Models\ApiKey;
 use App\Services\ApiKeyIssuerService;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\BrainRequestScopeService;
 use Illuminate\Console\Command;
+use Illuminate\Support\Collection;
+use InvalidArgumentException;
 
 class InstitutaKeyListCommand extends Command
 {
@@ -14,16 +19,36 @@ class InstitutaKeyListCommand extends Command
 
     protected $description = 'List API keys for a principal (never shows the hash or plain secret)';
 
-    public function handle(ApiKeyIssuerService $issuer): int
+    public function handle(ApiKeyIssuerService $issuer, BrainRequestScopeService $scopes, BrainPerimeterQueryService $perimeters): int
     {
-        $principal = Principal::query()->find($this->argument('principal'));
-        if ($principal === null) {
+        $credential = $issuer->verifiedConsoleCredential();
+
+        if ($credential === null || $credential->owner_principal_id !== $this->argument('principal')) {
             $this->error('Principal not found.');
 
             return self::FAILURE;
         }
 
-        $rows = $issuer->listForPrincipal($principal)->map(static fn ($key): array => [
+        try {
+            $perimeter = $scopes->fromApiKey($credential);
+        } catch (InvalidArgumentException $exception) {
+            $this->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
+
+        return app(BrainPerimeterActorResolverService::class)->forConsoleCredential($credential, function () use ($perimeters, $perimeter, $credential): int {
+            $keys = $perimeters->restrict(ApiKey::query(), $perimeter)
+                ->where('owner_principal_id', $credential->owner_principal_id)->latest()->get();
+
+            return $this->showKeys($keys);
+        });
+    }
+
+    /** @param Collection<int, ApiKey> $keys */
+    private function showKeys(Collection $keys): int
+    {
+        $rows = $keys->map(static fn (ApiKey $key): array => [
             $key->id,
             $key->name,
             $key->key_prefix,

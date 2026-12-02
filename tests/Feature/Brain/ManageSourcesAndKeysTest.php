@@ -9,7 +9,6 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Jobs\SyncSourceJob;
 use App\Models\ApiKey;
-use App\Models\Grant;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -129,7 +128,7 @@ it('creates a key for a new agent, shows the secret once and stores only its has
 
     expect($agent->owner_principal_id)->toBe($this->owner->principals()->sole()->id)
         ->and($agent->name)->toBe('Cursor')
-        ->and(Grant::query()->where('principal_id', $agent->id)->sole()->role)->toBe(RoleEnum::Member)
+        ->and(brainGrantsFor($agent)->sole()->role)->toBe(RoleEnum::Member)
         ->and($key->owner_principal_id)->toBe($agent->id)
         ->and($key->scopes)->toBe([ApiKeyScopeEnum::BrainRead->value])
         ->and($key->expires_at)->not->toBeNull();

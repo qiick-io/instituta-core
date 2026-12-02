@@ -28,8 +28,8 @@ use Illuminate\Support\Facades\DB;
 use Laravel\Fortify\Contracts\PasskeyUser;
 use Laravel\Fortify\PasskeyAuthenticatable;
 use Laravel\Fortify\TwoFactorAuthenticatable;
+use Qiick\Access\Resources\GuardsResourceRoleWritesTrait;
 use Spatie\Activitylog\Support\LogOptions;
-use Spatie\Permission\Traits\HasRoles;
 
 /**
  * Authenticated application user (Fortify + passkeys + 2FA) with direct roles and user groups.
@@ -77,7 +77,7 @@ use Spatie\Permission\Traits\HasRoles;
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, HasRoles, HasUuids, LogsApplicationActivityTrait, NormalisesUserEmailTrait, Notifiable, PasskeyAuthenticatable, SoftDeletes, TwoFactorAuthenticatable, UsernameValidationRules;
+    use GuardsResourceRoleWritesTrait, HasFactory, HasUuids, LogsApplicationActivityTrait, NormalisesUserEmailTrait, Notifiable, PasskeyAuthenticatable, SoftDeletes, TwoFactorAuthenticatable, UsernameValidationRules;
 
     /**
      * The full name travels with the user to the pages (avatar, menus).
@@ -249,12 +249,10 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     /**
      * Groups the user belongs to; their roles add to the user's direct roles.
      *
-     * @return BelongsToMany<UserGroup, $this, UserGroupUser>
+     * @return BelongsToMany<UserGroup, $this>
      */
     public function groups(): BelongsToMany
     {
-        return $this->belongsToMany(UserGroup::class, 'user_group_user')
-            ->using(UserGroupUser::class)
-            ->withTimestamps();
+        return UserGroup::groupsFor($this);
     }
 }

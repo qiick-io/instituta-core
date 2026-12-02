@@ -10,12 +10,8 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 
 /**
- * Resolved once per request. A session or API key is bound to exactly one scope.
- *
- * Inside the scope, `areas` and `pathPrefixes` limit what can be read (#334): an empty list means
- * no limit on that axis. Every surface asks {@see allowsArea()}, {@see allowsPath()} or
- * {@see allowsLocation()} (or the `withinPerimeter` query scope, which applies the same rule), so
- * one place decides what an area limit means.
+ * Carries the selected scope and its display metadata. Indexed records use the SQL evaluator.
+ * The database-free reader also uses this shape to apply optional local folder filters.
  */
 final readonly class PerimeterData
 {
@@ -32,6 +28,7 @@ final readonly class PerimeterData
         public VisibilityEnum $maxVisibility,
         public array $pathPrefixes = [],
         public array $areas = [],
+        public ?string $credentialId = null,
     ) {}
 
     /**
@@ -48,11 +45,6 @@ final readonly class PerimeterData
     public function allowsArea(?string $area): bool
     {
         return self::limitsAllow($this->areas, [], $area, '');
-    }
-
-    public function allowsPath(string $path): bool
-    {
-        return self::limitsAllow([], $this->pathPrefixes, null, $path);
     }
 
     /**
@@ -89,24 +81,6 @@ final readonly class PerimeterData
         }
 
         return false;
-    }
-
-    /**
-     * The same principal, role and limits on another scope: a resolution layer, or a child scope
-     * an organisation owner reads. The caller has checked the scope is covered.
-     */
-    public function forScope(ScopeTypeEnum $scopeType, string $scopeId): self
-    {
-        return new self(
-            principalId: $this->principalId,
-            principalType: $this->principalType,
-            scopeType: $scopeType,
-            scopeId: $scopeId,
-            role: $this->role,
-            maxVisibility: $this->maxVisibility,
-            pathPrefixes: $this->pathPrefixes,
-            areas: $this->areas,
-        );
     }
 
     /**

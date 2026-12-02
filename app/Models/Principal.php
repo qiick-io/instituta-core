@@ -9,6 +9,7 @@ use App\Traits\LogsApplicationActivityTrait;
 use Database\Factories\PrincipalFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -45,6 +46,8 @@ class Principal extends Model
     /** @use HasFactory<PrincipalFactory> */
     use HasFactory, HasUuids, LogsApplicationActivityTrait;
 
+    public const string HUMAN_TYPE = 'user';
+
     public function getActivitylogOptions(): LogOptions
     {
         return $this->applicationActivityLogOptions()->useLogName('keys');
@@ -56,10 +59,22 @@ class Principal extends Model
     protected function casts(): array
     {
         return [
-            'type' => PrincipalTypeEnum::class,
             'expires_at' => 'datetime',
             'deactivated_at' => 'datetime',
         ];
+    }
+
+    /** @return Attribute<PrincipalTypeEnum, PrincipalTypeEnum|string> */
+    protected function type(): Attribute
+    {
+        // The access directory stores "user" while the public brain contract reports "person".
+        return Attribute::make(
+            get: static fn (string $type): PrincipalTypeEnum => $type === self::HUMAN_TYPE ? PrincipalTypeEnum::Person : PrincipalTypeEnum::from($type),
+            set: static fn (PrincipalTypeEnum|string $type): string => match ($type) {
+                PrincipalTypeEnum::Person, PrincipalTypeEnum::Person->value => self::HUMAN_TYPE,
+                default => $type instanceof PrincipalTypeEnum ? $type->value : $type,
+            },
+        );
     }
 
     /**
@@ -92,14 +107,6 @@ class Principal extends Model
     public function ownedPrincipals(): HasMany
     {
         return $this->hasMany(self::class, 'owner_principal_id');
-    }
-
-    /**
-     * @return HasMany<Grant, $this>
-     */
-    public function grants(): HasMany
-    {
-        return $this->hasMany(Grant::class);
     }
 
     /**

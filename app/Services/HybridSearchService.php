@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Models\Item;
 use App\Models\ItemSection;
 
 /**
@@ -51,7 +52,8 @@ final class HybridSearchService
             return [];
         }
 
-        $sections = ItemSection::query()
+        $sections = ItemSection::query()->useWritePdo()
+            ->whereIn('item_id', Item::query()->withinPerimeter($perimeter)->select('id'))
             ->whereIn('id', array_column($results, 'section_id'))
             ->get(['id', 'item_id', 'body'])
             ->keyBy('id');
@@ -73,7 +75,7 @@ final class HybridSearchService
             ];
         }
 
-        return $this->hydrator->hydrate($matches, $limit);
+        return $this->hydrator->hydrate($perimeter, $matches, $limit);
     }
 
     /**
