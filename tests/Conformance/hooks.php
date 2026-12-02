@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
+use App\Actions\SyncUserRolesAction;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
@@ -18,6 +19,7 @@ use App\Models\ApiKey;
 use App\Models\ContractCall;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Role;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\UserGroup;
@@ -45,7 +47,6 @@ use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
-use Spatie\Permission\Models\Role;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -575,7 +576,7 @@ return [
         $teamContext = app(PermissionsTeamContextService::class);
 
         $teamContext->setOrganisation($organisationA->id, $user);
-        $user->assignRole(RoleEnum::Admin->value);
+        app(SyncUserRolesAction::class)->execute($user, [RoleEnum::Admin->value], $organisationA->id);
         $assert($user->hasRole(RoleEnum::Admin->value), 'Admin role must be visible in organisation A.');
 
         $teamContext->setOrganisation($organisationB->id, $user);

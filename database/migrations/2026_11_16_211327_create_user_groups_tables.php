@@ -34,7 +34,8 @@ return new class extends Migration
             $table->id();
             $table->uuid('public_id')->unique();
             // Null + is_instance=true: instance-wide groups (super-admin). Org groups always have an organisation_id.
-            $table->foreignUuid('organisation_id')->nullable()->constrained('organisations')->cascadeOnDelete();
+            // Group deletion goes through the guarded lifecycle. MySQL also disallows a cascade on this generated-key source column.
+            $table->foreignUuid('organisation_id')->nullable()->constrained('organisations');
             $table->boolean('is_instance')->default(false);
             $table->string('name');
             $table->text('description')->nullable();
