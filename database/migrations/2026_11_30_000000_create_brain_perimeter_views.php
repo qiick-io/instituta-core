@@ -9,6 +9,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        // MySQL's migrate:fresh leaves views unless --drop-views is passed.
+        // Recreate our projections after the underlying tables have been rebuilt.
+        $this->down();
+
         $driver = DB::connection()->getDriverName();
         $keyFor = static fn (string $table, string $column = 'id'): string => in_array($driver, ['mysql', 'mariadb'], true)
             ? "concat('{$table}:', {$column})"
