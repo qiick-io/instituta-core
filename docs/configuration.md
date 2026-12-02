@@ -40,6 +40,8 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `AI_DAILY_TOKEN_BUDGET` | `0` | Tokens per user per day; `0` = no limit |
 | `AI_DRAFTS_MAX_TOKENS` | `2000` | Cap on one proposal draft |
 | `AI_EMBEDDINGS_ENABLED` | `false` | Section embeddings: hybrid search (words and meaning) in every search, plus `/api/v1/similar`. Locally: `ollama pull nomic-embed-text`, then `AI_EMBEDDINGS_ENABLED=true` and `php artisan instituta:embed` once; afterwards every sync embeds new and changed sections on the queue |
+| `AI_EMBEDDINGS_PROVIDER_MODEL` | `nomic-embed-text` | Model used by the local OpenAI-compatible provider. After switching models, run `php artisan instituta:embed` to restore semantic search coverage as sections are re-embedded. |
+| `AI_EMBEDDINGS_MODEL_VERSION` | `1` | Increase when changing the dimensions or replacing a model under the same name. |
 | `AI_EMBEDDINGS_DIMENSIONS` | `768` | Vector size of the embedding model (`nomic-embed-text`: 768) |
 
 Full shapes: [`CONTRACTS.md`](CONTRACTS.md), [`config/instituta.php`](../config/instituta.php), [`config/ai.php`](../config/ai.php).
@@ -49,6 +51,13 @@ Full shapes: [`CONTRACTS.md`](CONTRACTS.md), [`config/instituta.php`](../config/
 Reads and writes are organisation-scoped (grants + API key perimeter). A configurable never-ingest denylist (`INSTITUTA_INGEST_DENYLIST`, comma-separated; default empty) refuses matching tokens case-insensitively on name, remote URL and path.
 
 Only an instance super-admin can register or retarget a server-side local source. Configure `INSTITUTA_LOCAL_SOURCE_ROOT` to a dedicated directory and grant the server read access to it. Registration and sync resolve source paths inside that directory. The server's private storage is excluded. Sync and proposal materialisation verify local paths and opened files while copying them into private workspaces. A changed path or symbolic link aborts the copy. Hard-linked files are skipped and logged. Git providers require explicit network URLs. Use `ssh://user@host/path` for SSH remotes. For CLI registration, provide `INSTITUTA_API_KEY` from an instance super-admin with unrestricted owner access to the target organisation. To seed the demo agency, set the import directory to the absolute path of `database/demo` before running the seeder.
+
+
+## Section embeddings
+
+Each section stores one vector per embedding model version. Set a new model version when changing dimensions or switching provider models. Run `php artisan instituta:embed` to fill missing or outdated vectors for the active model.
+
+For native PostgreSQL vectors, install pgvector on the database server and have a database administrator run `CREATE EXTENSION vector` **before** the initial Instituta migration. The migration uses an unconstrained-dimension `vector` column, so different model versions can use different dimensions. A database without the extension uses the JSON column layout from install time. SQLite, MySQL and the PostgreSQL JSON layout compute exact cosine scores in SQL. The current item perimeter and section fingerprint are part of the same ranking query on every engine.
 
 ## Related
 

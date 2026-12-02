@@ -11,10 +11,11 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
- * Heading-anchored section of an item; holds embedding metadata and JSON vectors.
+ * Heading-anchored live section with a fingerprint of its embedding input.
  *
  * @property string $id
  * @property string $item_id
@@ -29,10 +30,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $markdown
  * @property int $token_estimate
  * @property list<array<string, mixed>>|null $blocks
- * @property string|null $embedding_model_id
- * @property Carbon|null $embedded_at
- * @property list<float>|null $embedding_vector
- * @property string|null $embedding_content_hash
+ * @property string $embedding_input_hash
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -49,10 +47,6 @@ use Illuminate\Support\Carbon;
     'markdown',
     'token_estimate',
     'blocks',
-    'embedding_model_id',
-    'embedded_at',
-    'embedding_vector',
-    'embedding_content_hash',
 ])]
 class ItemSection extends Model
 {
@@ -69,8 +63,6 @@ class ItemSection extends Model
             'position' => 'integer',
             'token_estimate' => 'integer',
             'blocks' => 'array',
-            'embedded_at' => 'datetime',
-            'embedding_vector' => 'array',
         ];
     }
 
@@ -106,12 +98,16 @@ class ItemSection extends Model
         return $this->belongsTo(Product::class);
     }
 
-    /**
-     * @return BelongsTo<EmbeddingVersion, $this>
-     */
-    public function embeddingVersion(): BelongsTo
+    /** @return HasMany<SectionEmbedding, $this> */
+    public function embeddings(): HasMany
     {
-        return $this->belongsTo(EmbeddingVersion::class, 'embedding_model_id');
+        return $this->hasMany(SectionEmbedding::class);
+    }
+
+    /** The provider input and its invalidation hash must use the same text. */
+    public function embeddingText(): string
+    {
+        return trim($this->heading."\n\n".$this->body);
     }
 
     /**
