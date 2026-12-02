@@ -190,12 +190,12 @@ final class BrainEmbeddingService
                         ON needle.dimension = stored.dimension) AS score
                     SQL,
             'mysql', 'mariadb' => <<<'SQL'
-                (SELECT SUM(stored.coordinate * needle.coordinate)
-                        / NULLIF(SQRT(SUM(stored.coordinate * stored.coordinate)
-                            * SUM(needle.coordinate * needle.coordinate)), 0)
-                FROM JSON_TABLE(section_embeddings.vector, '$[*]' COLUMNS (dimension FOR ORDINALITY, coordinate DOUBLE PATH '$')) AS stored
-                JOIN JSON_TABLE(?, '$[*]' COLUMNS (dimension FOR ORDINALITY, coordinate DOUBLE PATH '$')) AS needle
-                    ON needle.dimension = stored.dimension) AS score
+                (SELECT SUM(embedding_coordinates.coordinate * query_coordinates.coordinate)
+                        / NULLIF(SQRT(SUM(embedding_coordinates.coordinate * embedding_coordinates.coordinate)
+                            * SUM(query_coordinates.coordinate * query_coordinates.coordinate)), 0)
+                FROM JSON_TABLE(section_embeddings.vector, '$[*]' COLUMNS (dimension FOR ORDINALITY, coordinate DOUBLE PATH '$')) AS embedding_coordinates
+                JOIN JSON_TABLE(?, '$[*]' COLUMNS (dimension FOR ORDINALITY, coordinate DOUBLE PATH '$')) AS query_coordinates
+                    ON query_coordinates.dimension = embedding_coordinates.dimension) AS score
                 SQL,
             default => <<<'SQL'
                 (SELECT SUM(stored.value * needle.value)
