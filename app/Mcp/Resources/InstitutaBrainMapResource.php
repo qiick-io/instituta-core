@@ -31,8 +31,6 @@ class InstitutaBrainMapResource extends Resource
 
     public function handle(Request $request): Response
     {
-        $json = json_encode(['areas' => $this->map->areas($this->brain->perimeter())], JSON_UNESCAPED_SLASHES) ?: '{}';
-
-        return Response::text($json);
+        return $this->brain->resourceJson(['areas' => $this->map->areas($this->brain->perimeter())]);
     }
 }

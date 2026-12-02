@@ -7,12 +7,13 @@ namespace App\Mcp\Tools\Http;
 use App\Actions\ProposeBrainChangeAction;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
-use App\Enums\ProposalActionEnum;
 use App\Exceptions\ContractException;
+use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\BrainWriteGateService;
 use App\Services\ProposalQueryService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\Validator;
 use InvalidArgumentException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -20,9 +21,20 @@ use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
+/**
+ * Opens a reviewable proposal without applying changes to the brain.
+ */
 #[Name('instituta_propose')]
 #[Description('Open a brain write proposal (never a direct write). Requires brain:write and mcp.write_enabled. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit); a stale base is refused.')]
+#[IsReadOnly(false)]
+#[IsDestructive(false)]
+#[IsIdempotent(false)]
+#[IsOpenWorld(false)]
 class InstitutaProposeTool extends Tool
 {
     public function __construct(
@@ -49,6 +61,23 @@ class InstitutaProposeTool extends Tool
         ];
     }
 
+    public function outputSchema(JsonSchema $schema): array
+    {
+        return [
+            'id' => $schema->string()->required(),
+            'status' => $schema->string()->enum(['open'])->required(),
+            'action' => $schema->string()->enum(['create', 'update', 'delete'])->required(),
+            'stable_key' => $schema->string()->required(),
+            'title' => $schema->string()->required(),
+            'path' => $schema->string()->required(),
+            'trust' => $schema->string()->enum(['untrusted'])->required(),
+            'source_id' => $schema->string()->nullable()->required(),
+            'base_content_hash' => $schema->string()->nullable()->required(),
+            'section_anchor' => $schema->string()->nullable()->required(),
+            'overlapping_open_proposals' => $schema->array()->items($schema->string())->required(),
+        ];
+    }
+
     public function handle(Request $request): Response|ResponseFactory
     {
         $refusal = $this->writeGate->refusal($this->brain->apiKey(), $this->brain->perimeter(), 'mcp');
@@ -56,22 +85,23 @@ class InstitutaProposeTool extends Tool
             return Response::error($refusal->errorCode->mcpText($refusal->getMessage()));
         }
 
-        $action = (string) $request->get('action');
-        if (ProposalActionEnum::tryFrom($action) === null) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('action must be create, update, or delete.'));
+        $validator = Validator::make($request->all(), (new ProposeBrainChangeRequest)->rules());
+
+        if ($validator->fails()) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText($validator->errors()->first()));
         }
 
         try {
             $proposal = $this->propose->execute(
                 $this->brain->perimeter(),
                 $this->brain->apiKey(),
-                ProposeBrainChangeData::fromInput($request->all()),
+                ProposeBrainChangeData::fromInput($validator->validated()),
                 'mcp',
             );
         } catch (InvalidArgumentException $exception) {
             return Response::error(ContractException::codeOf($exception)->mcpText($exception->getMessage()));
         }
 
-        return Response::structured($this->queries->toProposedSummary($proposal));
+        return Response::structured($this->queries->toProposedSummary($this->brain->perimeter(), $proposal));
     }
 }

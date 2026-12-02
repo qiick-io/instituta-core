@@ -14,13 +14,22 @@ use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use RuntimeException;
 use Throwable;
 
+/**
+ * Searches indexed sections and preserves the caller's access perimeter in every mode.
+ */
 #[Name('instituta_search')]
-#[Description('Full-text search of the brain in your perimeter. Each hit is a matching section (anchor, heading, snippet, citation), at most two per item: open it with instituta_get_section. No full bodies. By default it matches any of the words and, when embeddings are on, also by meaning (hybrid); the answer\'s mode says which ran.')]
+#[Description('Full-text search of the brain in your perimeter. Each hit is a matching section (anchor, heading, snippet, citation), at most two per item: open it with instituta_read. No full bodies. By default it matches any of the words and, when embeddings are on, also by meaning (hybrid); the answer\'s mode says which ran.')]
 #[IsReadOnly]
+#[IsDestructive(false)]
+#[IsIdempotent]
+#[IsOpenWorld]
 class InstitutaSearchTool extends Tool
 {
     public function __construct(private readonly HttpBrainContext $brain) {}
@@ -37,8 +46,28 @@ class InstitutaSearchTool extends Tool
         ];
     }
 
+    public function outputSchema(JsonSchema $schema): array
+    {
+        return [
+            'mode' => $schema->string()->enum(['keyword', 'hybrid', 'semantic'])->required(),
+            'results' => $schema->array()->items($schema->object([
+                'id' => $schema->string()->required(),
+                'anchor' => $schema->string()->nullable()->required(),
+                'heading' => $schema->string()->nullable()->required(),
+                'snippet' => $schema->string()->required(),
+                'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
+                'citation' => $schema->object()->required(),
+                'score' => $schema->number()->required(),
+            ]))->required(),
+            ...$this->brain->freezeOutputSchema($schema),
+        ];
+    }
+
     public function handle(Request $request): Response|ResponseFactory
     {
+        $query = $request->get('q');
+        $area = $request->get('area');
+        $mode = $request->get('mode') ?? HybridSearchService::MODE_HYBRID;
         $limit = $request->get('limit');
         $productId = $request->get('product_id');
 
@@ -46,16 +75,26 @@ class InstitutaSearchTool extends Tool
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('product_id must be a string.'));
         }
 
+        if (! is_string($query) || trim($query) === '' || ($area !== null && ! is_string($area))) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send a search query and optional area as strings.'));
+        }
+
+        if (! in_array($mode, [HybridSearchService::MODE_HYBRID, HybridSearchService::MODE_KEYWORD, HybridSearchService::MODE_SEMANTIC], true)) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('mode must be hybrid, keyword, or semantic.'));
+        }
+
+        if ($mode === HybridSearchService::MODE_SEMANTIC && ! HybridSearchService::isSemanticAvailable()) {
+            return Response::error(ContractErrorCodeEnum::EmbeddingsDisabled->mcpText('Embeddings are disabled on this install.'));
+        }
+
         try {
             return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->brain->contract()->search(
                 $this->brain->perimeter(),
                 $this->brain->apiKey(),
-                (string) $request->get('q'),
-                $request->get('area'),
+                $query,
+                $area,
                 is_numeric($limit) ? (int) $limit : 20,
-                in_array($request->get('mode'), [HybridSearchService::MODE_KEYWORD, HybridSearchService::MODE_SEMANTIC], true)
-                    ? (string) $request->get('mode')
-                    : HybridSearchService::MODE_HYBRID,
+                $mode,
                 $productId,
                 $snapshot,
             ));

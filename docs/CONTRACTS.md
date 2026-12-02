@@ -98,46 +98,43 @@ When a scope is frozen, every contract call for that scope answers from the pinn
 
 ## 3. Operations
 
-| Operation | MCP tool | REST | Artisan (`instituta:read`) |
+| Operation | HTTP MCP | REST | Artisan (`instituta:read`) |
 |---|---|---|---|
-| Who am I / scopes | `instituta_scopes` | `GET /scopes` | (N/A locally; implied single owner) |
-| List | `instituta_list` | `GET /items` | `list` |
+| Who am I / scope | `instituta://me` | `GET /scopes` | — |
+| List | `instituta://items/page/{cursor}` | `GET /items` | `list` |
 | Context pack | `instituta_context` | `GET /context` | — |
 | Search | `instituta_search` | `GET /search` | `search` |
 | Changes since | `instituta_changes` | `GET /changes` | — |
-| Outline | `instituta_outline` | `GET /items/{id}/outline` | `outline` |
-| Get by id | `instituta_get` | `GET /items/{id}` | `get` |
-| Get by section | `instituta_get_section` | `GET /items/{id}/sections/{anchor}` | `get` + section |
-| Several sections | `instituta_get_sections` | `POST /sections` | — |
-| Table rows | `instituta_table` | `GET /items/{id}/tables/{key}` | (via get / table) |
-| Resolved view | `instituta_resolve` | `GET /products/{id}/resolved` | `resolve` |
-| Graph neighbours | `instituta_graph` | `GET /items/{id}/neighbours` | `graph` |
-| Similar sections | `instituta_similar` | `GET /similar` | — (needs embeddings) |
+| Outline | `instituta://items/{reference}/outline` | `GET /items/{id}/outline` | `outline` |
+| Whole item | `instituta_read` with `id` | `GET /items/{id}` | `get` |
+| One section | `instituta_read` with `id` and `anchor` | `GET /items/{id}/sections/{anchor}` | `get` + section |
+| Several sections | `instituta_read` with `sections` | `POST /sections` | — |
+| Table rows | `instituta://items/{reference}/tables/{table_key}` | `GET /items/{id}/tables/{key}` | `get` / `table` |
+| Resolved view | `instituta://products/{product_id}/resolved` | `GET /products/{id}/resolved` | `resolve` |
+| Graph neighbours | `instituta://items/{reference}/graph/{depth}` | `GET /items/{id}/neighbours` | `graph` |
+| Similar sections | `instituta_search` with `mode: semantic` | `GET /similar` | — |
 | Validate tree | — | — | `validate` |
 | Propose write | `instituta_propose` | `POST /proposals` | — |
-| List proposals | `instituta_list_proposals` | `GET /proposals` | — |
-| Update proposal | `instituta_update_proposal` | `PATCH /proposals/{id}` | — |
-| Report a gap | `instituta_report_gap` | `POST /gaps` | — |
-| Brain health (owners) | `instituta_health` | `GET /health/brain` | `validate` (one folder) |
+| List proposals | `instituta://proposals/page/{cursor}` | `GET /proposals` | — |
+| Update proposal status | — | `PATCH /proposals/{id}` | — |
+| Report a gap | `instituta_feedback` | `POST /gaps` | — |
+| Brain health (owners) | `instituta://health` | `GET /health/brain` | `validate` (one folder) |
 
 OpenAPI 3.1 lives at `resources/openapi/instituta-v1.yaml` and is served at `GET /api/v1/openapi.json` with a route-coverage test.
 
-**MCP prompts and resources** (HTTP server, #202). They package reads the tools already offer; they add no data an agent could not read itself.
+The six HTTP MCP tools advertise JSON output schemas and operation hints. The four read tools are read-only and idempotent. Proposals and feedback create review records, so clients should ask before calling either. Proposal decisions are unavailable over MCP.
 
-| Kind | Name | Content |
-|---|---|---|
-| Prompt | `instituta_product_context` (`product_id`, `area?`) | The product's resolved view plus how to read deeper and how to propose changes |
-| Prompt | `instituta_propose_change` (`item`, `goal?`) | The item's sections with markdown and `section_hash`, `content_hash`, and the proposal steps |
-| Resource | `instituta://brain/map` | Areas of the perimeter with item counts (empty areas are gaps) |
-| Resource template | `instituta://products/{product_id}/resolved` | The resolved view of one product, as `instituta_resolve` |
+Read the discovery map at `instituta://map`. The catalog and proposal page templates take `first` and then the returned `next_cursor`. Encode each item reference or table key as a URI path segment. Resource views use the active freeze when one applies. REST supports additional filters and historical selectors for these views.
 
-The local stdio server (`instituta:mcp`) offers the same reads as HTTP for one folder (`instituta_get_section`, `instituta_get_sections` and `instituta_table` included); writes, `instituta_similar`, prompts and resources are HTTP only.
+Two optional HTTP MCP prompts guide common tasks. `instituta_product_context` takes `product_id` and optional `area`. `instituta_propose_change` takes `item` and optional `goal`, and returns sections with markdown, trust flags and base hashes for human-reviewed proposals.
 
-### 3.1 `instituta_scopes` / `GET /scopes`
+The local stdio server (`instituta:mcp`) reads a single folder under the local process's filesystem permissions. Its offline tools retain their existing names (`instituta_scopes`, `instituta_list`, `instituta_search`, `instituta_get`, `instituta_get_section`, `instituta_get_sections`, `instituta_table`, `instituta_outline`, `instituta_resolve` and `instituta_graph`).
+
+### 3.1 Identity resource / `GET /scopes`
 
 **Returns:** principal, resolved perimeter, list of visible scopes the caller may switch to (within grants).
 
-### 3.2 `instituta_list` / `GET /items`
+### 3.2 Catalog resource / `GET /items`
 
 **Query:** `scope` (required), `area`, `type`, `cursor`, `limit` (default 25, max 100).
 
@@ -154,7 +151,7 @@ The first call for a task (#224): the context to work from, in one call instead 
 - `rules`: active, applicable statements from authoritative sources, ordered by severity within the budget. A rule has `item`, `severity`, `statement`, `effective_date`, `trust` and citation.
 - `resolved`: with `product_id`, the product's resolved active entries as one-liners (`resolution_key`, `title`, `summary`, `status`, citation);
 - `sections`: the most relevant sections (hybrid search as §3.3, active entries first), already read: `markdown`, `anchor`, `heading`, `status`, `superseded_by`, `token_estimate`, citation;
-- `omitted`: what did not fit (`kind` `section` with `item` and `anchor`, or `resolved_entry` with its key and path, each with its `token_estimate`), to fetch with `get_sections` when needed;
+- `omitted`: what did not fit (`kind` `section` with `item` and `anchor`, or `resolved_entry` with its key and path, each with its `token_estimate`), to fetch in a batch with `instituta_read` when needed;
 - `token_estimate` (what the pack holds), `budget` and `mode`.
 - `snapshot` and `session` when a vault snapshot is available. The session handle is minted by the server and bound to the calling API key and scope.
 
@@ -162,7 +159,7 @@ With `product_id`, section search uses the product and its inherited layers insi
 
 Perimeter, freeze and audit rules as for every read (one audit row with the items included and the tokens returned). HTTP MCP, REST and the assistant (its first tool); not on the local stdio server, which has no hybrid search.
 
-Use the returned `session` to read the same snapshot, or supply `as_of` with a vault label (`instituta@vN`) or ISO 8601 timestamp with timezone. The selectors are mutually exclusive. HTTP MCP and REST accept them for context, list, search, item, outline, section, batch sections, table, resolved product and graph reads. REST takes them in the query string, or in the JSON body for batch sections. An active freeze takes precedence. Historical search uses keyword matching over the pinned revisions. Access is checked on each call against both the revision and the current item. Content withdrawn from the live index or erased from its source is unavailable. Historical citations include `revision_id`.
+Use the returned `session` to read the same snapshot, or supply `as_of` with a vault label (`instituta@vN`) or ISO 8601 timestamp with timezone. The selectors are mutually exclusive. HTTP MCP accepts them for context, search and read. REST also accepts them for list, outline, table, resolved product and graph reads. REST takes them in the query string, or in the JSON body for batch sections. An active freeze takes precedence. Historical search uses keyword matching over the pinned revisions. Access is checked on each call against both the revision and the current item. Content withdrawn from the live index or erased from its source is unavailable. Historical citations include `revision_id`.
 
 Agent sessions expire after 30 days by default. Vault memberships are retained for 90 days by default. The daily `instituta:prune-vault-history` command also keeps the latest snapshot per organisation and any version held by an active freeze or live session. Pruned labels remain usable as change-feed boundaries.
 
@@ -186,11 +183,11 @@ For agents that keep a memory of the brain (instructions, caches): what changed 
 
 Backed by the sync, which records per item what it created, changed or removed (unchanged files record nothing). Perimeter and audit as every read. HTTP MCP and REST only.
 
-### 3.4 `instituta_outline` / `GET /items/{id}/outline`
+### 3.4 Outline resource / `GET /items/{id}/outline`
 
 **Returns:** section anchors, headings, levels, block types. **No bodies.**
 
-### 3.5 `instituta_get` / `GET /items/{id}`
+### 3.5 `instituta_read` / `GET /items/{id}`
 
 Use the item UUID, stable key, path, old-path alias, or canonical `instituta://items/<source-uuid>/<percent-encoded-stable-key>` URI. In REST, pass a reference containing slashes as `?reference=…` on an item endpoint with the item UUID in the path. For batch sections, pass the reference directly in `item`.
 
@@ -200,23 +197,23 @@ The current path wins over an alias. If several aliases share a path, the most r
 
 Each section also carries its source `markdown` (heading line included) and its `section_hash` (sha256 of that markdown). Writers edit from `markdown`, never from the plain-text `body`, and send `origin.content_hash` or `section_hash` back as the base of a proposal (§3.10).
 
-### 3.6 `instituta_get_section` / `GET /items/{id}/sections/{anchor}`
+### 3.6 `instituta_read` with an anchor / `GET /items/{id}/sections/{anchor}`
 
 **Returns:** that section only (blocks, `markdown`, `section_hash`, the item's `content_hash`, citation).
 
-#### 3.6.1 `instituta_get_sections` / `POST /sections`
+#### 3.6.1 `instituta_read` with a batch / `POST /sections`
 
 **Body:** `sections`: a list of 1 to 20 `{item, anchor}` (item: id, stable_key or path), for a caller that already knows what it needs (from search hits or an outline).
 
 **Returns:** `sections`, one entry per request in the same order: `{item, anchor, section}` with `section` as §3.6 returns it, or `{item, anchor, error: "not_found"}` when the item or anchor is missing or outside the perimeter. One missing entry never fails the call. Same perimeter, freeze and audit rules as §3.6 (one audit row per call).
 
-### 3.7 `instituta_table` / `GET /items/{id}/tables/{key}`
+### 3.7 Table resource / `GET /items/{id}/tables/{key}`
 
 **Query:** optional `filter` (exact match on column values; details in implementation).
 
 **Returns:** structured rows for `table_key`.
 
-### 3.8 `instituta_resolve` / `GET /products/{id}/resolved`
+### 3.8 Resolved product resource / `GET /products/{id}/resolved`
 
 **Query:** optional `area`.
 
@@ -226,7 +223,7 @@ Each section also carries its source `markdown` (heading line included) and its 
 
 
 **Validity (#218).** Within the same trust level, a draft, deprecated or superseded entry cannot replace an active entry with the same key unless `include_inactive=true`. Every entry carries its `status` and dates.
-### 3.9 `instituta_graph` / `GET /items/{id}/neighbours`
+### 3.9 Graph resource / `GET /items/{id}/neighbours`
 
 **Query:** `depth` (default 1, max 2 in the MVP).
 
@@ -265,7 +262,7 @@ Requires `brain:write` and the surface write kill switch. Opens a proposal; neve
 
 **Returns:** proposal summary (id, status, action, stable_key, title, path, area, section_anchor, base_content_hash, scope, timestamps) plus `overlapping_open_proposals`: the ids of other open proposals that change the same item (whole file) or the same section. **Never returns `body`.**
 
-### 3.11 `instituta_list_proposals` / `GET /proposals`
+### 3.11 Proposals resource / `GET /proposals`
 
 Requires `brain:write` and the surface write kill switch.
 
@@ -273,7 +270,7 @@ Requires `brain:write` and the surface write kill switch.
 
 **Returns:** `{ "proposals": [ …summaries ] }` inside the perimeter. **No bodies.**
 
-### 3.12 `instituta_update_proposal` / `PATCH /proposals/{id}`
+### 3.12 `PATCH /proposals/{id}`
 
 Requires `brain:write` and the surface write kill switch. Accepts or rejects an **open** proposal in the perimeter.
 
@@ -289,7 +286,7 @@ Requires `brain:write` and the surface write kill switch. Accepts or rejects an 
 
 A refused accept returns `422` (REST) or a tool error (MCP) with the reason, and the proposal stays `open`.
 
-### 3.13 `instituta_report_gap` / `POST /gaps`
+### 3.13 `instituta_feedback` / `POST /gaps`
 
 For an agent that finds something missing or wrong but cannot write the fix (#229).
 
@@ -299,7 +296,7 @@ For an agent that finds something missing or wrong but cannot write the fix (#22
 
 **Returns:** `201` with the report's `id`, `kind`, `status` (`open`), `summary` and `related`.
 
-### 3.14 `instituta_health` / `GET /health/brain`
+### 3.14 Health resource / `GET /health/brain`
 
 What the last syncs left wrong in the perimeter (#231), for **owner** keys (others: `forbidden`). Read from the index the syncs wrote, so it always matches the latest sync.
 

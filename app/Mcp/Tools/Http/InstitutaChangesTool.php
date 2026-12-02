@@ -15,6 +15,9 @@ use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /**
@@ -23,6 +26,9 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 #[Name('instituta_changes')]
 #[Description('What changed in the brain since a date-time (ISO 8601) or a vault version label (instituta@vN): items created, updated (with changed_sections, the anchors whose content changed) and removed, oldest first, each with status, superseded_by and citation. Use it to refresh what you remember instead of re-reading everything; follow next_cursor for more.')]
 #[IsReadOnly]
+#[IsDestructive(false)]
+#[IsIdempotent]
+#[IsOpenWorld(false)]
 class InstitutaChangesTool extends Tool
 {
     public function __construct(private readonly HttpBrainContext $brain) {}
@@ -34,6 +40,24 @@ class InstitutaChangesTool extends Tool
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'cursor' => $schema->string()->description('next_cursor from the previous page')->nullable(),
             'limit' => $schema->integer()->description('Max changes (default 50, max 200)')->nullable(),
+        ];
+    }
+
+    public function outputSchema(JsonSchema $schema): array
+    {
+        return [
+            'since' => $schema->string()->required(),
+            'changes' => $schema->array()->items($schema->object([
+                'kind' => $schema->string()->enum(['created', 'updated', 'moved', 'removed'])->required(),
+                'item' => $schema->string()->required(),
+                'stable_key' => $schema->string()->required(),
+                'changed_sections' => $schema->array()->items($schema->string())->nullable()->required(),
+                'changed_at' => $schema->string()->required(),
+                'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
+                'citation' => $schema->object()->required(),
+            ]))->required(),
+            'next_cursor' => $schema->string()->nullable()->required(),
+            ...$this->brain->freezeOutputSchema($schema),
         ];
     }
 

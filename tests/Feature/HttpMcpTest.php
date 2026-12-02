@@ -6,16 +6,15 @@ use App\Actions\CreateApiKeyAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Mcp\Resources\InstitutaCatalogResource;
+use App\Mcp\Resources\InstitutaIdentityResource;
+use App\Mcp\Resources\InstitutaItemGraphResource;
+use App\Mcp\Resources\InstitutaItemOutlineResource;
+use App\Mcp\Resources\InstitutaItemTableResource;
+use App\Mcp\Resources\InstitutaResolvedProductResource;
 use App\Mcp\Servers\HttpBrainServer;
-use App\Mcp\Tools\Http\InstitutaGetSectionTool;
-use App\Mcp\Tools\Http\InstitutaGetTool;
-use App\Mcp\Tools\Http\InstitutaGraphTool;
-use App\Mcp\Tools\Http\InstitutaListTool;
-use App\Mcp\Tools\Http\InstitutaOutlineTool;
-use App\Mcp\Tools\Http\InstitutaResolveTool;
-use App\Mcp\Tools\Http\InstitutaScopesTool;
+use App\Mcp\Tools\Http\InstitutaReadTool;
 use App\Mcp\Tools\Http\InstitutaSearchTool;
-use App\Mcp\Tools\Http\InstitutaTableTool;
 use App\Models\Company;
 use App\Models\ContextFreeze;
 use App\Models\ContractCall;
@@ -150,13 +149,10 @@ it('lists only items inside the key perimeter and audits the call', function ():
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
-    HttpBrainServer::tool(InstitutaListTool::class)
+    HttpBrainServer::resource(InstitutaCatalogResource::class, ['cursor' => 'first'])
         ->assertOk()
-        ->assertStructuredContent(function (AssertableJson $json) use ($itemA, $itemB): void {
-            $ids = collect($json->toArray()['items'] ?? [])->pluck('id')->all();
-            expect($ids)->toContain($itemA->id)->and($ids)->not->toContain($itemB->id);
-            $json->etc();
-        });
+        ->assertSee($itemA->id)
+        ->assertDontSee($itemB->id);
 
     expect(ContractCall::query()->where('tool_or_endpoint', 'instituta_list')->count())->toBe(1);
 });
@@ -179,7 +175,7 @@ it('returns null for a cross-tenant get instead of leaking existence', function 
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
-    HttpBrainServer::tool(InstitutaGetTool::class, ['id' => $foreign->id])
+    HttpBrainServer::tool(InstitutaReadTool::class, ['id' => $foreign->id])
         ->assertOk()
         ->assertStructuredContent(fn (AssertableJson $json) => $json->where('item', null)->etc());
 });
@@ -228,15 +224,10 @@ it('honours an active freeze by serving only pinned commits', function (): void 
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
-    HttpBrainServer::tool(InstitutaListTool::class)
+    HttpBrainServer::resource(InstitutaCatalogResource::class, ['cursor' => 'first'])
         ->assertOk()
-        ->assertStructuredContent(function (AssertableJson $json) use ($pinned, $vault): void {
-            $payload = $json->toArray();
-            expect(collect($payload['items'])->pluck('id')->all())->toBe([$pinned->id])
-                ->and($payload['frozen'])->toBeTrue()
-                ->and($payload['vault_version_id'])->toBe($vault->id);
-            $json->etc();
-        });
+        ->assertSee([$pinned->id, '"frozen":true', $vault->id])
+        ->assertDontSee('rules/newer');
 });
 
 it('searches inside the perimeter over HTTP MCP', function (): void {
@@ -286,13 +277,9 @@ it('exposes scopes for the authenticated key', function (): void {
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
-    HttpBrainServer::tool(InstitutaScopesTool::class)
+    HttpBrainServer::resource(InstitutaIdentityResource::class)
         ->assertOk()
-        ->assertStructuredContent(function (AssertableJson $json) use ($seed): void {
-            $json->where('perimeter.scope_id', $seed['org']->id)
-                ->where('principal.id', $seed['principal']->id)
-                ->etc();
-        });
+        ->assertSee(['"scope_type":"organisation"', $seed['org']->id, $seed['principal']->id]);
 });
 
 it('returns a section when present', function (): void {
@@ -324,7 +311,7 @@ it('returns a section when present', function (): void {
     request()->attributes->set('instituta.perimeter', $perimeter);
 
     HttpBrainServer::tool(
-        InstitutaGetSectionTool::class,
+        InstitutaReadTool::class,
         ['id' => $item->id, 'anchor' => 'overview'],
     )
         ->assertOk()
@@ -412,7 +399,7 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
     request()->attributes->set('instituta.api_key', $seed['key']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
-    HttpBrainServer::tool(InstitutaGetTool::class, ['id' => $item->id])
+    HttpBrainServer::tool(InstitutaReadTool::class, ['id' => $item->id])
         ->assertOk()
         ->assertStructuredContent(fn (AssertableJson $json) => $json
             ->where('item.id', $item->id)
@@ -420,41 +407,51 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
             ->has('item.tables')
             ->etc());
 
-    HttpBrainServer::tool(InstitutaOutlineTool::class, ['id' => $item->stable_key])
+    HttpBrainServer::resource(InstitutaItemOutlineResource::class, ['reference' => rawurlencode($item->stable_key)])
         ->assertOk()
-        ->assertStructuredContent(fn (AssertableJson $json) => $json
-            ->where('outline.stable_key', 'rules/full')
-            ->has('outline.sections')
-            ->etc());
+        ->assertSee(['"stable_key":"rules/full"', '"anchor":"body"']);
 
-    HttpBrainServer::tool(InstitutaTableTool::class, [
-        'id' => $item->id,
+    HttpBrainServer::resource(InstitutaItemTableResource::class, [
+        'reference' => $item->id,
         'table_key' => 'tokens',
-        'filter' => ['name' => 'primary'],
     ])
         ->assertOk()
-        ->assertStructuredContent(function (AssertableJson $json): void {
-            $rows = $json->toArray()['table']['rows'] ?? [];
-            expect($rows)->toHaveCount(1)
-                ->and($rows[0]['value'])->toBe('#0F766E');
-            $json->etc();
-        });
+        ->assertSee(['"table_key":"tokens"', '#0F766E', '#94A3B8']);
 
-    HttpBrainServer::tool(InstitutaResolveTool::class, ['product_id' => $seed['product']->id])
+    HttpBrainServer::resource(InstitutaResolvedProductResource::class, ['product_id' => $seed['product']->id])
         ->assertOk()
-        ->assertStructuredContent(function (AssertableJson $json): void {
-            $keys = collect($json->toArray()['entries'] ?? [])->pluck('resolution_key')->all();
-            expect($keys)->toContain('theme.primary');
-            $json->etc();
-        });
+        ->assertSee('"resolution_key":"theme.primary"');
 
-    HttpBrainServer::tool(InstitutaGraphTool::class, ['id' => $item->id, 'depth' => 1])
+    HttpBrainServer::resource(InstitutaItemGraphResource::class, ['reference' => $item->id, 'depth' => '1'])
         ->assertOk()
-        ->assertStructuredContent(function (AssertableJson $json) use ($item, $neighbour): void {
-            $ids = collect($json->toArray()['nodes'] ?? [])->pluck('id')->all();
-            expect($ids)->toContain($item->id)->and($ids)->toContain($neighbour->id);
-            $json->etc();
-        });
+        ->assertSee([$item->id, $neighbour->id, 'links_to']);
+});
+
+it('advertises exactly six tools with structured output and operation hints', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+
+    $tools = $this->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list',
+    ], [
+        ...mcpHeaders(), 'Authorization' => 'Bearer '.$seed['plain'],
+    ])->assertOk()->json('result.tools');
+
+    expect(array_column($tools, 'name'))->toBe([
+        'instituta_context', 'instituta_search', 'instituta_read', 'instituta_changes',
+        'instituta_propose', 'instituta_feedback',
+    ]);
+
+    foreach ($tools as $tool) {
+        $isReadOnly = in_array($tool['name'], ['instituta_context', 'instituta_search', 'instituta_read', 'instituta_changes'], true);
+        $isOpenWorld = in_array($tool['name'], ['instituta_context', 'instituta_search'], true);
+        expect($tool['outputSchema']['type'])->toBe('object')
+            ->and($tool['outputSchema']['properties'])->not->toBeEmpty()
+            ->and($tool['annotations']['readOnlyHint'])->toBe($isReadOnly)
+            ->and($tool['annotations']['idempotentHint'])->toBe($isReadOnly)
+            ->and($tool['annotations']['destructiveHint'])->toBeFalse()
+            ->and($tool['annotations']['openWorldHint'])->toBe($isOpenWorld);
+    }
 });
 
 it('authenticates a valid bearer key over HTTP MCP', function (): void {

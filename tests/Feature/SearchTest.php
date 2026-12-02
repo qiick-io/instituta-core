@@ -14,7 +14,6 @@ use App\Mcp\Prompts\InstitutaProductContextPrompt;
 use App\Mcp\Resources\InstitutaResolvedProductResource;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaContextTool;
-use App\Mcp\Tools\Http\InstitutaResolveTool;
 use App\Mcp\Tools\Http\InstitutaSearchTool;
 use App\Models\ApiKey;
 use App\Models\Company;
@@ -180,10 +179,6 @@ it('limits MCP search, context and product resolution to the requested product',
             ->where('sections.0.item', $seed['selectedItem']->id)
             ->where('omitted', [])
             ->etc());
-    HttpBrainServer::tool(InstitutaResolveTool::class, $productArguments)
-        ->assertOk()
-        ->assertSee(['rules.selected'])
-        ->assertDontSee(['rules.sibling']);
     HttpBrainServer::resource(InstitutaResolvedProductResource::class, $productArguments)
         ->assertOk()
         ->assertSee(['rules.selected'])

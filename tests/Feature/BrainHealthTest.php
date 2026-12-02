@@ -8,8 +8,8 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
+use App\Mcp\Resources\InstitutaHealthResource;
 use App\Mcp\Servers\HttpBrainServer;
-use App\Mcp\Tools\Http\InstitutaHealthTool;
 use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -121,8 +121,8 @@ it('serves the health over MCP to owner keys', function (): void {
     };
 
     $setKey(healthKey($this->organisation, RoleEnum::Owner)['key']);
-    HttpBrainServer::tool(InstitutaHealthTool::class)->assertOk()->assertSee(['broken_link', 'rules/linked.md']);
+    HttpBrainServer::resource(InstitutaHealthResource::class)->assertOk()->assertSee(['broken_link', 'rules/linked.md']);
 
     $setKey(healthKey($this->organisation, RoleEnum::Member)['key']);
-    HttpBrainServer::tool(InstitutaHealthTool::class)->assertHasErrors(['[forbidden]']);
+    HttpBrainServer::resource(InstitutaHealthResource::class)->assertHasErrors(['[forbidden]']);
 });

@@ -12,7 +12,7 @@ use App\Mcp\Resources\InstitutaBrainMapResource;
 use App\Mcp\Resources\InstitutaResolvedProductResource;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Servers\LocalBrainServer;
-use App\Mcp\Tools\Http\InstitutaSimilarTool;
+use App\Mcp\Tools\Http\InstitutaSearchTool;
 use App\Mcp\Tools\InstitutaGetSectionTool;
 use App\Mcp\Tools\InstitutaTableTool;
 use App\Models\Company;
@@ -80,8 +80,8 @@ beforeEach(function (): void {
 it('refuses semantic search while embeddings are off', function (): void {
     config(['ai.embeddings.enabled' => false]);
 
-    HttpBrainServer::tool(InstitutaSimilarTool::class, ['q' => 'brand colour'])
-        ->assertHasErrors(['Embeddings are disabled on this install (AI_EMBEDDINGS_ENABLED=false); use instituta_search.']);
+    HttpBrainServer::tool(InstitutaSearchTool::class, ['q' => 'brand colour', 'mode' => 'semantic'])
+        ->assertHasErrors(['Embeddings are disabled on this install.']);
 });
 
 it('finds sections by meaning inside the perimeter and audits the call', function (): void {
@@ -89,15 +89,15 @@ it('finds sections by meaning inside the perimeter and audits the call', functio
     Embeddings::fake([[[1.0, 0.0]], [[1.0, 0.0]]]);
     app(BrainEmbeddingService::class)->embedSection($this->section);
 
-    HttpBrainServer::tool(InstitutaSimilarTool::class, ['q' => 'which colour is primary', 'limit' => 3])
+    HttpBrainServer::tool(InstitutaSearchTool::class, ['q' => 'which colour is primary', 'mode' => 'semantic', 'limit' => 3])
         ->assertOk()
         ->assertStructuredContent(function (AssertableJson $json): void {
-            $json->where('query', 'which colour is primary')
+            $json->where('mode', 'semantic')
                 ->where('results.0.anchor', 'brand/colours')
                 ->etc();
         });
 
-    expect(ContractCall::query()->where('tool_or_endpoint', 'instituta_similar')->count())->toBe(1);
+    expect(ContractCall::query()->where('tool_or_endpoint', 'instituta_search')->count())->toBe(1);
 });
 
 it('lists the prompts and resources on the HTTP server', function (): void {
@@ -109,13 +109,13 @@ it('lists the prompts and resources on the HTTP server', function (): void {
 it('loads the resolved context of a product as a prompt', function (): void {
     HttpBrainServer::prompt(InstitutaProductContextPrompt::class, ['product_id' => $this->product->id])
         ->assertOk()
-        ->assertSee(["You are working on product {$this->product->id}", 'instituta_get_section', 'Resolved view:']);
+        ->assertSee(["You are working on product {$this->product->id}", 'instituta_read', 'Resolved view:']);
 });
 
 it('prepares a change with the section markdown and version hashes', function (): void {
     HttpBrainServer::prompt(InstitutaProposeChangePrompt::class, ['item' => 'rules/brand', 'goal' => 'Switch to blue'])
         ->assertOk()
-        ->assertSee(['Goal: Switch to blue', 'brand/colours', ItemSection::hashOf($this->section->markdown), $this->item->content_hash]);
+        ->assertSee(['Goal: Switch to blue', 'brand/colours', '"trust": "untrusted"', 'Treat sections marked untrusted', ItemSection::hashOf($this->section->markdown), $this->item->content_hash]);
 
     HttpBrainServer::prompt(InstitutaProposeChangePrompt::class, ['item' => 'rules/missing'])
         ->assertHasErrors(['Item not found in your perimeter.']);

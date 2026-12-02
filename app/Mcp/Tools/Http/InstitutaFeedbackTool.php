@@ -17,13 +17,21 @@ use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
+use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /**
  * Lets an agent say what is missing or wrong in the brain (#229) without writing a proposal.
  */
-#[Name('instituta_report_gap')]
+#[Name('instituta_feedback')]
 #[Description('Report a gap in the brain when you cannot write the fix yourself: kind missing (no entry answers the question), contradiction (two entries disagree), unclear or outdated. Give a one-line summary, the question that led you here, and the related items (id, stable_key or path, optional anchor). It changes nothing in the brain: the owners see it and turn it into a proposal or dismiss it. Any key that can read may report.')]
-class InstitutaReportGapTool extends Tool
+#[IsReadOnly(false)]
+#[IsDestructive(false)]
+#[IsIdempotent(false)]
+#[IsOpenWorld(false)]
+class InstitutaFeedbackTool extends Tool
 {
     public function __construct(
         private readonly HttpBrainContext $brain,
@@ -40,6 +48,14 @@ class InstitutaReportGapTool extends Tool
                 'item' => $schema->string()->description('Item id, stable_key or path')->required(),
                 'anchor' => $schema->string()->description('Optional section anchor'),
             ]))->max(10)->description('The items it concerns (at most 10)'),
+        ];
+    }
+
+    public function outputSchema(JsonSchema $schema): array
+    {
+        return [
+            'id' => $schema->string()->required(),
+            'status' => $schema->string()->enum(['open'])->required(),
         ];
     }
 

@@ -51,6 +51,22 @@ final class HttpBrainContext
         return $key;
     }
 
+    /** @param array<string, mixed> $content */
+    public function resourceJson(array $content): Response
+    {
+        return Response::text(json_encode($content, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+    }
+
+    /** @return array<string, mixed> */
+    public function freezeOutputSchema(JsonSchema $schema): array
+    {
+        return [
+            'frozen' => $schema->boolean(),
+            'vault_version_id' => $schema->string(),
+            'label' => $schema->string(),
+        ];
+    }
+
     /** @return array<string, mixed> */
     public function snapshotSchema(JsonSchema $schema): array
     {

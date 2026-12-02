@@ -88,7 +88,7 @@ final class ProposalQueryService
     {
         return array_values(
             $this->modelsInPerimeter($perimeter, $status)
-                ->map(fn (Proposal $proposal): array => $this->toUiRow($proposal, includeBody: false))
+                ->map(fn (Proposal $proposal): array => $this->toUiRow($perimeter, $proposal, includeBody: false))
                 ->all(),
         );
     }
@@ -130,7 +130,7 @@ final class ProposalQueryService
             return null;
         }
 
-        return $this->toUiRow($proposal, includeBody: true);
+        return $this->toUiRow($perimeter, $proposal, includeBody: true);
     }
 
     /**
@@ -168,22 +168,23 @@ final class ProposalQueryService
      *
      * @return array<string, mixed>
      */
-    public function toProposedSummary(Proposal $proposal): array
+    public function toProposedSummary(PerimeterData $perimeter, Proposal $proposal): array
     {
         return [
             ...$this->toSummary($proposal),
-            'overlapping_open_proposals' => $this->overlappingOpenProposalIds($proposal),
+            'overlapping_open_proposals' => $this->overlappingOpenProposalIds($perimeter, $proposal),
         ];
     }
 
     /**
      * @return list<string>
      */
-    public function overlappingOpenProposalIds(Proposal $proposal): array
+    public function overlappingOpenProposalIds(PerimeterData $perimeter, Proposal $proposal): array
     {
         /** @var list<string> $ids */
-        $ids = Proposal::query()
+        $ids = Proposal::query()->visibleIn($perimeter)
             ->where('organisation_id', $proposal->organisation_id)
+            ->where('source_id', $proposal->source_id)
             ->where('stable_key', $proposal->stable_key)
             ->where('status', ProposalStatusEnum::Open)
             ->whereKeyNot($proposal->id)
@@ -202,7 +203,7 @@ final class ProposalQueryService
      *
      * @return array<string, mixed>
      */
-    public function toUiRow(Proposal $proposal, bool $includeBody): array
+    public function toUiRow(PerimeterData $perimeter, Proposal $proposal, bool $includeBody): array
     {
         $row = [
             'id' => $proposal->id,
@@ -236,7 +237,7 @@ final class ProposalQueryService
                 'type' => $proposal->proposedByPrincipal?->type->value,
                 'key_name' => $proposal->apiKey?->name,
             ];
-            $row['overlapping_open_proposals'] = $this->overlappingOpenProposalIds($proposal);
+            $row['overlapping_open_proposals'] = $this->overlappingOpenProposalIds($perimeter, $proposal);
         }
 
         return $row;

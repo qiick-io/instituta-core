@@ -11,16 +11,14 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Jobs\MaterialiseProposalJob;
-use App\Mcp\Servers\HttpBrainServer;
-use App\Mcp\Tools\Http\InstitutaUpdateProposalTool;
 use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\User;
-use App\Services\BrainRequestScopeService;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
+use Laravel\Mcp\Enums\ProtocolVersion;
 
 /**
  * Accepting a write proposal is a human decision (#197).
@@ -91,7 +89,7 @@ function decideOverRest(string $proposalId, string $plainKey, string $status): T
     return test()->patchJson('/api/v1/proposals/'.$proposalId, ['status' => $status], ['Authorization' => 'Bearer '.$plainKey]);
 }
 
-it('refuses a key accepting the proposal it opened, over REST and MCP', function (): void {
+it('refuses self-acceptance over REST and keeps decisions off MCP', function (): void {
     $agent = acceptanceKey($this->organisation, PrincipalTypeEnum::Agent);
     config(['instituta.proposals.agents_can_accept' => true]);
     $proposalId = openProposalWith($agent['plain']);
@@ -101,11 +99,20 @@ it('refuses a key accepting the proposal it opened, over REST and MCP', function
         ->assertJsonPath('message', 'A proposal cannot be accepted by the key or principal that opened it.')
         ->assertJsonPath('error', 'self_accept_refused');
 
-    request()->attributes->set('instituta.api_key', $agent['key']->fresh('principal'));
-    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($agent['key']->fresh('principal')));
-
-    HttpBrainServer::tool(InstitutaUpdateProposalTool::class, ['id' => $proposalId, 'status' => 'accepted'])
-        ->assertHasErrors(['[self_accept_refused] A proposal cannot be accepted by the key or principal that opened it.']);
+    $otherAgent = acceptanceKey($this->organisation, PrincipalTypeEnum::Agent);
+    $this->postJson('/mcp', [
+        'jsonrpc' => '2.0',
+        'id' => 1,
+        'method' => 'tools/call',
+        'params' => [
+            'name' => 'instituta_update_proposal',
+            'arguments' => ['id' => $proposalId, 'status' => 'accepted'],
+        ],
+    ], [
+        'Authorization' => 'Bearer '.$otherAgent['plain'],
+        'Accept' => 'application/json, text/event-stream',
+        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
+    ])->assertBadRequest()->assertJsonPath('error.code', -32602);
 
     expect(Proposal::query()->findOrFail($proposalId)->status)->toBe(ProposalStatusEnum::Open);
     Queue::assertNotPushed(MaterialiseProposalJob::class);

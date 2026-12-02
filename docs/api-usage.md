@@ -23,11 +23,11 @@ Proposal bodies are not echoed in list responses or activity logs.
 
 Enable with `instituta.mcp.enabled`. Same perimeter as REST. The server's instructions tell agents how to read progressively.
 
-- **Tools:** `instituta_scopes`, `instituta_list`, `instituta_search`, `instituta_similar` (by meaning, when `AI_EMBEDDINGS_ENABLED=true`), `instituta_outline`, `instituta_get`, `instituta_get_section`, `instituta_table`, `instituta_resolve`, `instituta_graph`; with `brain:write` and `INSTITUTA_MCP_WRITE_ENABLED=true`, `instituta_propose`, `instituta_list_proposals`, `instituta_update_proposal`.
-- **Prompts:** `instituta_product_context` (load the rules that apply to a product) and `instituta_propose_change` (prepare a conflict-safe change to an item).
-- **Resources:** `instituta://brain/map` and `instituta://products/{product_id}/resolved`.
+- **Tools:** `instituta_context` starts a task, `instituta_search` finds sections, `instituta_read` opens exact items or batches of sections, and `instituta_changes` refreshes them. `instituta_propose` requires `brain:write` and `INSTITUTA_MCP_WRITE_ENABLED=true`. `instituta_feedback` files a gap report with read access.
+- **Resources:** start with `instituta://map`, `instituta://me` or the resolved product template `instituta://products/{product_id}/resolved`. The operation table lists the other views. See [Contracts](CONTRACTS.md#3-operations).
+- **Prompts:** `instituta_product_context` and `instituta_propose_change` guide a product task and a human-reviewed proposal.
 
-Local stdio: `php artisan instituta:mcp --path=<folder>` serves the same reads over one folder, without writes, embeddings, prompts or resources.
+Local stdio (`php artisan instituta:mcp --path=<folder>`) serves its existing offline tools for a single folder.
 
 ## Artisan
 
