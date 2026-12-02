@@ -35,7 +35,7 @@ Remote clients may connect using OAuth 2.1 with PKCE S256 and RFC 8707 resource 
 
 The consent screen offers the active brain scope. It defaults to `brain:read`. Users may grant proposal access when MCP writes are enabled and their current scope permits it. The connection is limited to Internal visibility or the user's lower ceiling. Grant removal takes effect on the next request. Signed-in users can list and revoke grants through the connected-app settings endpoints.
 
-CI can use a Bearer API key with a future expiry. Existing dates are preserved on rotation. OAuth access tokens are accepted at MCP only.
+CI can use a Bearer API key with a future expiry at most 365 days from issuance. Set `INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS` to enforce a shorter lifetime. Rotation preserves the original expiry. OAuth access tokens are accepted at MCP only. Proposal acceptance and rejection take place outside MCP.
 
 ## Artisan
 

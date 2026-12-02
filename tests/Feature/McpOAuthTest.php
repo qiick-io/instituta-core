@@ -56,6 +56,65 @@ it('requires a dated CI API key on MCP and keeps REST key lifetime compatibility
     $this->getJson('/.well-known/oauth-protected-resource/mcp')->assertNotFound();
 });
 
+it('limits the original lifetime of MCP API keys and lets operators lower it', function (): void {
+    $this->freezeSecond();
+    $issuedAt = now();
+    config(['instituta.mcp.enabled' => true]);
+    $organisation = Organisation::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
+    $issued = app(CreateApiKeyAction::class)->execute(
+        $principal, 'CI', ScopeTypeEnum::Organisation, $organisation->id, RoleEnum::Owner, VisibilityEnum::Restricted,
+        expiresAt: now()->addYears(100),
+    );
+    $request = mcpOAuthCall('tools/list', []);
+    $headers = oauthMcpHeaders($issued['plain']);
+
+    $this->postJson('/mcp', $request, $headers)->assertUnauthorized()->assertJsonPath('error.data.error', 'unauthenticated');
+    $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$issued['plain']])->assertOk();
+
+    $issued['key']->forceFill(['expires_at' => now()->addDays(365)])->save();
+    $this->postJson('/mcp', $request, $headers)->assertOk();
+
+    config(['instituta.mcp.api_key_max_lifetime_days' => 30]);
+    $this->travelTo($issuedAt->addDays(340));
+    $this->postJson('/mcp', $request, $headers)->assertUnauthorized()->assertJsonPath('error.data.error', 'unauthenticated');
+
+    $this->travelTo($issuedAt);
+    $issued['key']->forceFill(['expires_at' => $issuedAt->addDays(30)])->save();
+    $this->postJson('/mcp', $request, $headers)->assertOk();
+});
+
+it('preserves API-key contract errors and the discovery challenge when OAuth is enabled', function (): void {
+    config([
+        'app.url' => 'https://brain.example.com',
+        'instituta.mcp.enabled' => true,
+        'instituta.mcp.oauth_allowed' => true,
+        'mcp-oauth.enabled' => true,
+    ]);
+    $organisation = Organisation::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
+    $issued = app(CreateApiKeyAction::class)->execute(
+        $principal, 'CI', ScopeTypeEnum::Organisation, $organisation->id, RoleEnum::Owner, VisibilityEnum::Restricted,
+        expiresAt: now()->addDay(),
+    );
+    $request = mcpOAuthCall('tools/list', []);
+    $headers = oauthMcpHeaders($issued['plain']);
+    $metadata = 'https://brain.example.com/.well-known/oauth-protected-resource/mcp';
+
+    $issued['key']->forceFill(['scopes' => []])->save();
+    $this->postJson('/mcp', $request, $headers)->assertForbidden()
+        ->assertJsonPath('error.data.error', 'ability_missing')
+        ->assertJsonPath('error.data.oauth_error', 'insufficient_scope')
+        ->assertJsonPath('error.data.scope', 'brain:read')
+        ->assertHeader('WWW-Authenticate', 'Bearer realm="mcp", error="insufficient_scope", scope="brain:read", resource_metadata="'.$metadata.'"');
+
+    $issued['key']->forceFill(['revoked_at' => now()])->save();
+    $this->postJson('/mcp', $request, $headers)->assertUnauthorized()
+        ->assertJsonPath('error.data.error', 'unauthenticated')
+        ->assertJsonPath('error.data.oauth_error', 'invalid_token')
+        ->assertHeader('WWW-Authenticate', 'Bearer realm="mcp", error="invalid_token", resource_metadata="'.$metadata.'"');
+});
+
 it('binds a CIMD PKCE token to the MCP audience and the live human perimeter', function (): void {
     $signingKey = openssl_pkey_new(['private_key_bits' => 2048]);
     expect($signingKey)->not->toBeFalse();

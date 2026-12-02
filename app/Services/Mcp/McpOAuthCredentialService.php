@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Mcp;
 
 use App\Enums\ApiKeyScopeEnum;
+use App\Exceptions\McpApiKeyAuthenticationException;
 use App\Http\Middleware\AuthenticateApiKeyMiddleware;
 use App\Models\ApiKey;
 use App\Services\ApiKeyIssuerService;
@@ -18,7 +19,6 @@ use Qiick\McpOAuth\Data\AuthorizationDecisionData;
 use Qiick\McpOAuth\Data\GrantOperationData;
 use Qiick\McpOAuth\Data\GrantRecordData;
 use Symfony\Component\HttpFoundation\Response;
-use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * Binds the package-verified grant to the brain request and its ordinary credential ceiling.
@@ -44,7 +44,7 @@ final readonly class McpOAuthCredentialService implements ApiKeyAuthenticatorCon
         $key = $request->attributes->get('instituta.api_key');
 
         if (! $key instanceof ApiKey) {
-            throw new HttpException($response->getStatusCode(), 'API key authentication failed.', headers: $response->headers->all());
+            throw new McpApiKeyAuthenticationException($response);
         }
 
         return $key;

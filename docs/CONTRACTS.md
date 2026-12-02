@@ -8,7 +8,7 @@ Everything is scoped by the caller's **perimeter**. Nothing accepts a scope wide
 
 | Surface | Transport | Auth |
 |---|---|---|
-| MCP (HTTP) | Laravel MCP over HTTP | OAuth 2.1 bearer token or API key with a future expiry |
+| MCP (HTTP) | Laravel MCP over HTTP | OAuth 2.1 bearer token or API key with a future expiry within the configured maximum lifetime |
 | MCP (stdio) | `php artisan instituta:mcp --path=<repo>` | Single-owner local perimeter (no multi-tenant DB) |
 | REST | `/api/v1/…` | Bearer API keys |
 | Artisan reader | `php artisan instituta:read --path=<repo> …` | Local folder; no key |
@@ -286,7 +286,7 @@ Requires `brain:write` and the surface write kill switch. Accepts or rejects an 
 - Keys of `agent` and `service` principals may reject but not accept, unless the install sets `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS=true`.
 - A person deciding in the web UI may accept any open proposal in their perimeter (guests excepted).
 
-A refused accept returns `422` (REST) or a tool error (MCP) with the reason, and the proposal stays `open`.
+A refused accept returns `422` with the reason, and the proposal stays `open`.
 
 ### 3.13 `instituta_feedback` / `POST /gaps`
 

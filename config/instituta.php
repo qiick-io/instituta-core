@@ -16,6 +16,7 @@ return [
     */
 
     'mcp' => [
+        'api_key_max_lifetime_days' => (int) env('INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS', 365),
         'oauth_allowed' => env('INSTITUTA_MCP_OAUTH_ALLOWED', false),
         'enabled' => (bool) env('INSTITUTA_MCP_ENABLED', false),
         'write_enabled' => (bool) env('INSTITUTA_MCP_WRITE_ENABLED', false),
@@ -42,8 +43,8 @@ return [
     |--------------------------------------------------------------------------
     |
     | Accepting a write proposal is a human decision. Off by default: agent and
-    | service keys may reject but never accept. A key can never accept a proposal
-    | it (or its principal) opened, whatever this says.
+    | service keys may reject over REST. REST keys can never accept a proposal
+    | they or their principals opened. Decisions are unavailable over MCP.
     |
     */
 
