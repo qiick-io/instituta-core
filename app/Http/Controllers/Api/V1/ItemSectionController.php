@@ -26,8 +26,9 @@ final class ItemSectionController extends Controller
         $section = $this->contract->getSection(
             $this->perimeter($request),
             $this->apiKey($request),
-            $id,
+            $this->itemReference($request, $id),
             $anchor,
+            $this->snapshot($request),
         );
 
         if ($section === null) {

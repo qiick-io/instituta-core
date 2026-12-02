@@ -28,8 +28,9 @@ final class ItemNeighboursController extends Controller
             $this->contract->graph(
                 $this->perimeter($request),
                 $this->apiKey($request),
-                $id,
+                $this->itemReference($request, $id),
                 isset($validated['depth']) ? (int) $validated['depth'] : 1,
+                $this->snapshot($request),
             ),
         ))->response();
     }

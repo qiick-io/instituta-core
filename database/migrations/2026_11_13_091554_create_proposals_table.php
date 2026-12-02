@@ -41,6 +41,7 @@ return new class extends Migration
             $table->string('remote_branch')->nullable();
             $table->string('remote_pr_url')->nullable();
             $table->string('materialised_commit')->nullable();
+            $table->foreignUuid('item_revision_id')->nullable()->index()->constrained('item_revisions')->nullOnDelete();
             $table->timestamp('materialised_at')->nullable();
             $table->timestamp('merged_at')->nullable();
             $table->text('materialisation_error')->nullable();

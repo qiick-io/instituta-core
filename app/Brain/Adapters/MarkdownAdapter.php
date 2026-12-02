@@ -79,7 +79,8 @@ class MarkdownAdapter implements BrainAdapterContract
         $summary = $this->stringField($frontmatter, 'summary')
             ?? $this->structureParser->firstParagraphSummary($body);
 
-        $stableKey = $this->stringField($frontmatter, 'permalink')
+        $stableKey = $this->stringField($frontmatter, 'stable_key')
+            ?? $this->stringField($frontmatter, 'permalink')
             ?? $this->stringField($frontmatter, 'key')
             ?? $this->defaultStableKey($relativePath);
 

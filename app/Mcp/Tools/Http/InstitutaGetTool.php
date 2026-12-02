@@ -24,22 +24,18 @@ class InstitutaGetTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->brain->snapshotSchema($schema),
             'id' => $schema->string()->description('Item id, stable_key, or path')->required(),
         ];
     }
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        $item = $this->brain->contract()->get(
+        return $this->brain->readSnapshot($request, fn ($snapshot): array => ['item' => $this->brain->contract()->get(
             $this->brain->perimeter(),
             $this->brain->apiKey(),
             (string) $request->get('id'),
-        );
-
-        if ($item === null) {
-            return Response::structured(['item' => null]);
-        }
-
-        return Response::structured(['item' => $item]);
+            $snapshot,
+        )]);
     }
 }

@@ -9,7 +9,12 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaChangesTool;
+use App\Mcp\Tools\Http\InstitutaGetTool;
+use App\Models\AgentSession;
+use App\Models\ContextFreeze;
+use App\Models\Item;
 use App\Models\ItemChange;
+use App\Models\ItemRevision;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
@@ -18,6 +23,7 @@ use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 
 /**
@@ -47,7 +53,7 @@ beforeEach(function (): void {
         scopeType: ScopeTypeEnum::Organisation,
         scopeId: $this->organisation->id,
         role: RoleEnum::Owner,
-        maxVisibility: VisibilityEnum::Restricted,
+        maxVisibility: VisibilityEnum::Internal,
     );
     $this->headers = ['Authorization' => 'Bearer '.$created['plain']];
     $this->key = $created['key'];
@@ -99,11 +105,156 @@ it('lists the items created, updated and removed since the previous sync', funct
 
 it('records nothing when a forced sync finds nothing new', function (): void {
     $before = ItemChange::query()->count();
+    $revisions = ItemRevision::query()->count();
 
     Carbon::setTestNow('2026-11-16 12:00:00');
     app(SourceSyncService::class)->sync($this->source->fresh());
 
-    expect(ItemChange::query()->count())->toBe($before);
+    expect(ItemChange::query()->count())->toBe($before)
+        ->and(ItemRevision::query()->count())->toBe($revisions);
+});
+
+it('keeps keyed items, citations and old-path aliases through a move in the same second', function (): void {
+    File::put($this->brainPath.'/rules/keyed.md', "---\nstable_key: brand.guidelines\n---\n\n# Guidelines\n\nUse teal.\n");
+    app(SourceSyncService::class)->sync($this->source->fresh());
+    $item = Item::query()->where('source_id', $this->source->id)->where('stable_key', 'brand.guidelines')->sole();
+    $uri = $item->citation()['uri'];
+    $path = $this->brainPath.'/rules/';
+
+    File::move($path.'keyed.md', $path.'renamed.md');
+    app(SourceSyncService::class)->sync($this->source->fresh());
+
+    expect($item->fresh()->path)->toBe('rules/renamed.md');
+    foreach ([$uri, 'rules/keyed.md'] as $reference) {
+        $this->getJson('/api/v1/items/'.$item->id.'?'.http_build_query(['reference' => $reference]), $this->headers)
+            ->assertOk()->assertJsonPath('id', $item->id)->assertJsonPath('citation.uri', $uri);
+    }
+
+    $this->getJson('/api/v1/changes?scope='.$this->organisation->id.'&since=instituta@v2', $this->headers)
+        ->assertOk()->assertJsonCount(1, 'changes')->assertJsonPath('changes.0.kind', 'moved')
+        ->assertJsonPath('changes.0.previous_path', 'rules/keyed.md')->assertJsonPath('changes.0.citation.uri', $uri);
+});
+
+it('retains the original fallback key for an exact keyless move and subsequent edits', function (): void {
+    $item = Item::query()->where('source_id', $this->source->id)->where('stable_key', 'rules/brand')->sole();
+    $moved = $this->brainPath.'/rules/moved.md';
+    File::move($this->brainPath.'/rules/brand.md', $moved);
+    app(SourceSyncService::class)->sync($this->source->fresh());
+
+    expect($item->fresh()->path)->toBe('rules/moved.md');
+    File::append($moved, "\nRevise the brand statement.\n");
+    app(SourceSyncService::class)->sync($this->source->fresh());
+
+    $this->getJson('/api/v1/items/'.$item->id, $this->headers)->assertOk()
+        ->assertJsonPath('stable_key', 'rules/brand')->assertSee('Revise the brand statement.');
+});
+
+it('pins old sections and their provenance across syncs, checks the credential and reauthorizes the item', function (): void {
+    $item = Item::query()->where('source_id', $this->source->id)->where('stable_key', 'rules/brand')->sole();
+    $session = $this->getJson('/api/v1/context?scope='.$this->organisation->id.'&q=teal', $this->headers)
+        ->assertOk()->assertJsonPath('snapshot', 'instituta@v1')->json('session');
+    changeTheBrain();
+
+    $this->getJson('/api/v1/items/'.$item->id, $this->headers)->assertOk()->assertSee('Primary: blue.');
+    foreach ([['session' => $session], ['as_of' => '2026-11-16T10:30:00Z']] as $selector) {
+        $this->getJson('/api/v1/items/'.$item->id.'?'.http_build_query($selector), $this->headers)
+            ->assertOk()->assertSee('Primary: teal.')->assertDontSee('Primary: blue.')->assertJsonStructure(['citation' => ['uri', 'revision_id']]);
+    }
+
+    $this->postJson('/api/v1/sections', ['session' => $session, 'sections' => [['item' => $item->citation()['uri'], 'anchor' => 'brand/colours']]], $this->headers)
+        ->assertOk()->assertJsonPath('sections.0.section.body', "## Colours\nPrimary: teal.");
+
+    $this->getJson('/api/v1/context?'.http_build_query(['scope' => $this->organisation->id, 'q' => 'teal', 'session' => $session]), $this->headers)
+        ->assertOk()->assertJsonPath('snapshot', 'instituta@v1')->assertSee('Primary: teal.')->assertDontSee('Primary: blue.');
+
+    $secondKey = app(CreateApiKeyAction::class)->execute(
+        principal: $this->key->principal,
+        name: 'another credential',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $this->organisation->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Restricted,
+    );
+    $this->getJson('/api/v1/items/'.$item->id.'?session='.$session, ['Authorization' => 'Bearer '.$secondKey['plain']])
+        ->assertNotFound()->assertJsonPath('error', 'not_found');
+    $this->getJson('/api/v1/items/'.$item->id.'?session=forged', $this->headers)
+        ->assertUnprocessable()->assertJsonPath('error', 'validation_failed');
+
+    request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal')));
+    HttpBrainServer::tool(InstitutaGetTool::class, ['id' => $item->id, 'as_of' => 'instituta@v1'])
+        ->assertOk()->assertSee('Primary: teal.');
+
+    $item->fresh()->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
+    $this->getJson('/api/v1/items/'.$item->id.'?session='.$session, $this->headers)->assertNotFound();
+});
+
+it('serves a freeze from a published revision and rolls back an invalid source publication', function (): void {
+    $first = VaultVersion::query()->where('organisation_id', $this->organisation->id)->sole();
+    $item = Item::query()->where('source_id', $this->source->id)->where('stable_key', 'rules/brand')->sole();
+    changeTheBrain();
+
+    ContextFreeze::factory()->create([
+        'organisation_id' => $this->organisation->id,
+        'vault_version_id' => $first->id,
+        'frozen_by_principal_id' => $this->key->owner_principal_id,
+    ]);
+    $this->getJson('/api/v1/items/'.$item->id.'?as_of=instituta@v2', $this->headers)
+        ->assertOk()->assertJsonPath('label', $first->label)->assertSee('Primary: teal.');
+
+    File::put($this->brainPath.'/rules/collision.md', "---\nstable_key: rules/brand\n---\n\nDuplicate.");
+    $report = app(SourceSyncService::class)->sync($this->source->fresh());
+
+    expect($report['reason'])->toBe('sync_failed')
+        ->and(VaultVersion::query()->where('organisation_id', $this->organisation->id)->count())->toBe(2)
+        ->and($item->fresh()->path)->toBe('rules/brand.md');
+});
+
+it('carries unchanged sources into the next snapshot without rewriting their revisions', function (): void {
+    $item = Item::query()->where('source_id', $this->source->id)->where('stable_key', 'rules/brand')->sole();
+    $revision = ItemRevision::query()->where('item_id', $item->id)->sole();
+    $secondSource = app(SourceRegistryService::class)->add($this->organisation, 'Second source', SourceProviderEnum::Local, localPath: $this->brainPath, ref: null, isShared: true);
+    app(SourceSyncService::class)->sync($secondSource->fresh());
+
+    $this->getJson('/api/v1/items/'.$item->id.'?as_of=instituta@v2', $this->headers)
+        ->assertOk()->assertJsonPath('citation.revision_id', $revision->id);
+    expect(ItemRevision::query()->where('item_id', $item->id)->count())->toBe(1);
+});
+
+it('expires sessions and prunes old memberships while preserving a freeze, a live session and the latest snapshot', function (): void {
+    $initial = VaultVersion::query()->where('organisation_id', $this->organisation->id)->sole();
+    $sync = app(SourceSyncService::class);
+
+    for ($publication = 0; $publication < 3; $publication++) {
+        $sync->sync($this->source->fresh());
+    }
+
+    $versions = VaultVersion::query()->where('organisation_id', $this->organisation->id)->orderBy('sequence')->get();
+    $oldSession = AgentSession::factory()->create(['api_key_id' => $this->key->id, 'vault_version_id' => $initial->id]);
+    Carbon::setTestNow('2027-03-16 10:00:00');
+
+    $this->getJson('/api/v1/items/brand?session='.$oldSession->id, $this->headers)->assertNotFound();
+    AgentSession::factory()->create(['api_key_id' => $this->key->id, 'vault_version_id' => $versions[2]->id]);
+    ContextFreeze::factory()->create([
+        'organisation_id' => $this->organisation->id,
+        'vault_version_id' => $versions[1]->id,
+        'frozen_by_principal_id' => $this->key->owner_principal_id,
+    ]);
+
+    $this->artisan('instituta:prune-vault-history', ['--dry-run' => true])
+        ->expectsOutput('Would prune 1 sessions and 1 snapshots.')->assertSuccessful();
+    expect($oldSession->fresh())->not->toBeNull()->and($initial->fresh()->pruned_at)->toBeNull();
+
+    $this->artisan('instituta:prune-vault-history')->expectsOutput('Pruned 1 sessions and 1 snapshots.')->assertSuccessful();
+    expect($oldSession->fresh())->toBeNull()->and($initial->fresh()->pruned_at)->not->toBeNull();
+    expect(DB::table('vault_version_items')->where('vault_version_id', $initial->id)->exists())->toBeFalse();
+
+    foreach ($versions->skip(1) as $retained) {
+        expect(DB::table('vault_version_items')->where('vault_version_id', $retained->id)->exists())->toBeTrue();
+    }
+
+    $this->getJson('/api/v1/items/brand?as_of=instituta@v1', $this->headers)->assertNotFound();
+    $this->artisan('instituta:prune-vault-history')->expectsOutput('Pruned 0 sessions and 0 snapshots.')->assertSuccessful();
 });
 
 it('pages the feed and never shows another tenant\'s changes', function (): void {

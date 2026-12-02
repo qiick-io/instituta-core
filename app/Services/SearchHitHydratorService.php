@@ -31,7 +31,7 @@ final class SearchHitHydratorService
      *     token_estimate: int,
      *     snippet: string,
      *     score: float,
-     *     citation: array{source: string, path: string, section: string|null, commit: string|null}
+     *     citation: array{source: string, path: string, section: string|null, commit: string|null, uri: string, revision_id?: string}
      * }>
      */
     public function hydrate(PerimeterData $perimeter, array $matches, int $limit): array
@@ -89,12 +89,7 @@ final class SearchHitHydratorService
                 'token_estimate' => $section->token_estimate,
                 'snippet' => $match['snippet'],
                 'score' => round($match['score'], 6),
-                'citation' => [
-                    'source' => $item->source_id,
-                    'path' => $item->path,
-                    'section' => $section->anchor,
-                    'commit' => $item->commit,
-                ],
+                'citation' => $item->citation($section->anchor),
             ];
         }
 

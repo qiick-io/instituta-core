@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mcp\Tools\Http;
 
 use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractException;
 use App\Mcp\Support\HttpBrainContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -25,6 +26,7 @@ class InstitutaResolveTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->brain->snapshotSchema($schema),
             'product_id' => $schema->string()->description('Product UUID')->required(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'include_inactive' => $schema->boolean()->description('Also let draft, deprecated and superseded entries win (default false: they show only when no active entry exists)')->nullable(),
@@ -33,16 +35,13 @@ class InstitutaResolveTool extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        $resolved = $this->brain->contract()->resolve(
+        return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->brain->contract()->resolve(
             $this->brain->perimeter(),
             $this->brain->apiKey(),
             (string) $request->get('product_id'),
             $request->get('area'),
             (bool) $request->get('include_inactive', false),
-        );
-
-        return $resolved === null
-            ? Response::error(ContractErrorCodeEnum::NotFound->mcpText('Product not found.'))
-            : Response::structured($resolved);
+            $snapshot,
+        ) ?? throw new ContractException(ContractErrorCodeEnum::NotFound, 'Product not found.'));
     }
 }

@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\Concerns\AppliesPerimeterScopeTrait;
+use App\Models\Concerns\MatchesItemReferenceTrait;
 use Database\Factories\ItemFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
@@ -16,12 +17,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Str;
 
 /**
  * Indexed brain document carrying denormalised scope columns for isolation.
  *
  * @property string $id
+ * @property string|null $revision_id Present only on the historical read projection.
  * @property string $organisation_id
  * @property string|null $company_id
  * @property string|null $product_id
@@ -35,6 +36,7 @@ use Illuminate\Support\Str;
  * @property VisibilityEnum $visibility
  * @property string|null $commit
  * @property string $content_hash
+ * @property string|null $identity_hash Keyless documents use a path-independent exact-match hash.
  * @property int $token_estimate
  * @property array<string, mixed>|null $frontmatter
  * @property ItemStatusEnum $status
@@ -60,6 +62,7 @@ use Illuminate\Support\Str;
     'visibility',
     'commit',
     'content_hash',
+    'identity_hash',
     'token_estimate',
     'frontmatter',
     'status',
@@ -72,7 +75,27 @@ use Illuminate\Support\Str;
 class Item extends Model
 {
     /** @use HasFactory<ItemFactory> */
-    use AppliesPerimeterScopeTrait, HasFactory, HasUuids;
+    use AppliesPerimeterScopeTrait, HasFactory, HasUuids, MatchesItemReferenceTrait;
+
+    public static function canonicalUri(string $sourceId, string $stableKey): string
+    {
+        return 'instituta://items/'.$sourceId.'/'.rawurlencode($stableKey);
+    }
+
+    /** @return array{source: string, path: string, section: string|null, commit: string|null, uri: string, revision_id?: string} */
+    public function citation(?string $anchor = null): array
+    {
+        $revisionId = $this->getAttributes()['revision_id'] ?? null;
+
+        return [
+            'source' => $this->source_id,
+            'path' => $this->path,
+            'section' => $anchor,
+            'commit' => $this->commit,
+            'uri' => self::canonicalUri($this->source_id, $this->stable_key),
+            ...(is_string($revisionId) ? ['revision_id' => $revisionId] : []),
+        ];
+    }
 
     /**
      * @return array<string, string>
@@ -152,61 +175,6 @@ class Item extends Model
     public function inboundLinks(): HasMany
     {
         return $this->hasMany(ItemLink::class, 'to_item_id');
-    }
-
-    /**
-     * The items a reference names (an id, a stable key or a path), best match first, so `first()`
-     * is the item the reference means (#328).
-     *
-     * Several items in one perimeter can share a stable key or path: the organisation's rule and the
-     * client or product overrides of it (`rules/coding`). The exact id wins; then the item of the
-     * widest scope (organisation, then company, then product), so an organisation key reads the
-     * organisation's own rule and a company key the company's own rule, never one product's
-     * override. The path and id make the order total, so the same call always reads the same item.
-     *
-     * @param  Builder<static>  $query
-     * @return Builder<static>
-     */
-    public function scopeMatchingReference(Builder $query, string $reference): Builder
-    {
-        // PostgreSQL (and MySQL uuid columns) reject non-UUID binds on id; only compare id when the
-        // reference is a UUID, otherwise match stable_key / path alone.
-        $isUuid = Str::isUuid($reference);
-
-        return $query
-            ->where(function (Builder $builder) use ($reference, $isUuid): void {
-                if ($isUuid) {
-                    $builder->whereKey($reference)
-                        ->orWhere($builder->qualifyColumn('stable_key'), $reference)
-                        ->orWhere($builder->qualifyColumn('path'), $reference);
-
-                    return;
-                }
-
-                $builder->where($builder->qualifyColumn('stable_key'), $reference)
-                    ->orWhere($builder->qualifyColumn('path'), $reference);
-            })
-            ->when(
-                $isUuid,
-                fn (Builder $ordered): Builder => $ordered->orderByRaw('CASE WHEN items.id = ? THEN 0 ELSE 1 END', [$reference]),
-            )
-            ->widestScopeFirst();
-    }
-
-    /**
-     * Orders items from the widest scope to the narrowest (organisation, company, product), then by
-     * path and id, so a lookup by a key several scopes share is deterministic (#328).
-     *
-     * @param  Builder<static>  $query
-     * @return Builder<static>
-     */
-    public function scopeWidestScopeFirst(Builder $query): Builder
-    {
-        return $query
-            ->orderByRaw('CASE WHEN items.product_id IS NULL THEN 0 ELSE 1 END')
-            ->orderByRaw('CASE WHEN items.company_id IS NULL THEN 0 ELSE 1 END')
-            ->orderBy($query->qualifyColumn('path'))
-            ->orderBy($query->qualifyColumn('id'));
     }
 
     /**

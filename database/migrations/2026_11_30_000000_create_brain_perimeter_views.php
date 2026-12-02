@@ -19,7 +19,9 @@ return new class extends Migration
             : "'{$table}:' || CAST({$column} AS text)";
 
         $items = $keyFor('items');
+        $aliases = $keyFor('item_aliases');
         $changes = $keyFor('item_changes');
+        $revisions = $keyFor('item_revisions');
         $proposals = $keyFor('proposals', 'proposals.id');
         $sources = $keyFor('sources');
         $gaps = $keyFor('gap_reports');
@@ -34,7 +36,11 @@ return new class extends Migration
             SELECT {$items} AS record_key, id AS record_id, 'items' AS record_type, organisation_id, company_id, product_id,
                 path, area, visibility FROM items
             UNION ALL
+            SELECT {$aliases}, id, 'item_aliases', organisation_id, company_id, product_id, path, area, visibility FROM item_aliases
+            UNION ALL
             SELECT {$changes}, id, 'item_changes', organisation_id, company_id, product_id, path, area, visibility FROM item_changes
+            UNION ALL
+            SELECT {$revisions}, id, 'item_revisions', organisation_id, company_id, product_id, path, area, visibility FROM item_revisions
             UNION ALL
             SELECT {$proposals}, proposals.id, 'proposals', proposals.organisation_id, proposals.company_id, proposals.product_id,
                 proposals.path, COALESCE(proposals.area, base_item.area), COALESCE(base_item.visibility, 'internal')
@@ -70,7 +76,7 @@ return new class extends Migration
             FROM products INNER JOIN companies ON companies.id = products.company_id
             INNER JOIN brain_perimeter_records records ON records.organisation_id = companies.organisation_id AND records.product_id IS NULL
                 AND (records.company_id = companies.id OR records.company_id IS NULL)
-            WHERE products.inherits_from_parent = TRUE AND records.record_type IN ('items', 'item_changes', 'proposals')
+            WHERE products.inherits_from_parent = TRUE AND records.record_type IN ('items', 'item_aliases', 'item_changes', 'item_revisions', 'proposals')
             SQL);
     }
 

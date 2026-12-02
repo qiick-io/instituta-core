@@ -24,22 +24,18 @@ class InstitutaOutlineTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->brain->snapshotSchema($schema),
             'id' => $schema->string()->description('Item id, stable_key, or path')->required(),
         ];
     }
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        $outline = $this->brain->contract()->outline(
+        return $this->brain->readSnapshot($request, fn ($snapshot): array => ['outline' => $this->brain->contract()->outline(
             $this->brain->perimeter(),
             $this->brain->apiKey(),
             (string) $request->get('id'),
-        );
-
-        if ($outline === null) {
-            return Response::structured(['outline' => null]);
-        }
-
-        return Response::structured(['outline' => $outline]);
+            $snapshot,
+        )]);
     }
 }
