@@ -50,6 +50,13 @@ Reads and writes are organisation-scoped (grants + API key perimeter). A configu
 
 Only an instance super-admin can register or retarget a server-side local source. Configure `INSTITUTA_LOCAL_SOURCE_ROOT` to a dedicated directory and grant the server read access to it. Registration and sync resolve source paths inside that directory. The server's private storage is excluded. Sync and proposal materialisation verify local paths and opened files while copying them into private workspaces. A changed path or symbolic link aborts the copy. Hard-linked files are skipped and logged. Git providers require explicit network URLs. Use `ssh://user@host/path` for SSH remotes. For CLI registration, provide `INSTITUTA_API_KEY` from an instance super-admin with unrestricted owner access to the target organisation. To seed the demo agency, set the import directory to the absolute path of `database/demo` before running the seeder.
 
+
+## Section embeddings
+
+Each section stores one vector per embedding model version. Set a new model version when changing dimensions or switching provider models. Run `php artisan instituta:embed` to fill missing or outdated vectors for the active model.
+
+For native PostgreSQL vectors, install pgvector on the database server and have a database administrator run `CREATE EXTENSION vector` **before** the initial Instituta migration. The migration uses an unconstrained-dimension `vector` column, so different model versions can use different dimensions. A database without the extension uses the JSON column layout from install time. SQLite, MySQL and the PostgreSQL JSON layout compute exact cosine scores in SQL. The current item perimeter and section fingerprint are part of the same ranking query on every engine.
+
 ## Related
 
 - [Installation](installation.md)

@@ -43,9 +43,10 @@ it('creates folded columns on a fresh migrate', function (): void {
     expect(Schema::hasColumns('item_sections', [
         'markdown',
         'token_estimate',
-        'embedding_vector',
-        'embedding_content_hash',
+        'embedding_input_hash',
     ]))->toBeTrue();
+    expect(Schema::hasColumn('item_sections', 'embedding_vector'))->toBeFalse();
+    expect(Schema::hasColumns('section_embeddings', ['item_section_id', 'embedding_model_id', 'content_hash', 'vector', 'embedded_at']))->toBeTrue();
     expect(Schema::hasColumns('resource_grants', ['constraints', 'effect', 'user_group_id']))->toBeTrue();
     expect(Schema::hasColumns('resource_grant_terms', ['constraint_name', 'branch', 'operand_type']))->toBeTrue();
     expect(Schema::hasColumns('api_keys', ['organisation_id', 'ceiling_principal_id', 'ceiling_version']))->toBeTrue();

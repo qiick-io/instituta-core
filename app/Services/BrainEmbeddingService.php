@@ -6,36 +6,42 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Models\EmbeddingVersion;
+use App\Models\Item;
 use App\Models\ItemSection;
+use App\Models\SectionEmbedding;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Ai\Embeddings;
 use RuntimeException;
 
 /**
- * Embed item sections and rank neighbours inside one perimeter (#65).
- * Off by default; uses laravel/ai with Embeddings::fake() in tests.
+ * Embeds live sections per model and asks the database to rank only authorized vectors.
  */
 final class BrainEmbeddingService
 {
-    /**
-     * Resolve or create the active EmbeddingVersion from config.
-     */
+    /** Resolve the configured model version and its fixed vector dimensions. */
     public function activeModel(): EmbeddingVersion
     {
         $name = (string) config('ai.embeddings.model_name', 'local-embedding');
         $version = (string) config('ai.embeddings.model_version', '1');
         $dimensions = (int) config('ai.embeddings.dimensions', 8);
 
-        return EmbeddingVersion::query()->firstOrCreate(
+        $model = EmbeddingVersion::query()->firstOrCreate(
             ['name' => $name, 'version' => $version],
             ['dimensions' => $dimensions],
         );
+
+        if ($model->dimensions !== $dimensions) {
+            throw new RuntimeException('Increment the embedding model version when changing its dimensions.');
+        }
+
+        return $model;
     }
 
     /**
-     * Generate and persist an embedding for one section when embeddings are enabled.
-     *
-     * @throws RuntimeException when the provider returns an empty vector
+     * Sends section text to the configured provider and stores its vector only if the
+     * source text is still current when the response arrives.
      */
     public function embedSection(ItemSection $section): ItemSection
     {
@@ -43,186 +49,160 @@ final class BrainEmbeddingService
             return $section;
         }
 
-        $payload = $this->sectionPayload($section);
+        $payload = $section->embeddingText();
         $hash = hash('sha256', $payload);
         $model = $this->activeModel();
 
-        if (
-            $section->embedding_content_hash === $hash
-            && $section->embedding_model_id === $model->id
-            && is_array($section->embedding_vector)
-            && $section->embedding_vector !== []
-        ) {
+        if ($section->embeddings()->where('embedding_model_id', $model->id)->where('content_hash', $hash)->exists()) {
             return $section;
         }
 
-        $providerModel = (string) config(
-            'ai.providers.'.config('ai.default_for_embeddings').'.models.embeddings.default',
-            $model->name,
-        );
+        $vector = $this->generate($payload, $model);
 
-        $response = Embeddings::for([$payload])
-            ->dimensions($model->dimensions)
-            ->generate(model: $providerModel);
-
-        $vector = $response->first();
-
-        if ($vector === []) {
-            throw new RuntimeException('Embedding response missing vector.');
+        if ($vector === null) {
+            throw new RuntimeException('The embedding provider returned an invalid vector.');
         }
 
-        $floats = array_map(
-            static fn (mixed $value): float => (float) $value,
-            $vector,
-        );
+        return DB::transaction(function () use ($section, $hash, $model, $vector): ItemSection {
+            $current = ItemSection::query()->lockForUpdate()->find($section->id);
 
-        $section->forceFill([
-            'embedding_vector' => $floats,
-            'embedding_content_hash' => $hash,
-            'embedding_model_id' => $model->id,
-            'embedded_at' => now(),
-        ])->save();
+            if ($current === null || $current->embedding_input_hash !== $hash) {
+                return $section;
+            }
 
-        return $section->refresh();
+            $current->embeddings()->updateOrCreate(
+                ['embedding_model_id' => $model->id],
+                ['vector' => $vector, 'content_hash' => $hash, 'embedded_at' => now()],
+            );
+
+            return $current;
+        }, attempts: 3);
     }
 
     /**
-     * Cosine-ranked sections inside the perimeter (embedded rows only).
+     * Cosine-ranked sections from the active model. The same SQL query selects candidates,
+     * rechecks authorization, orders by score and applies the limit.
      *
      * @param  list<string>|null  $allowedItemIds  Extra item restrictions from the search query.
      * @return list<array{section_id: string, item_id: string, anchor: string, heading: string, score: float}>
      */
-    public function similar(
-        PerimeterData $perimeter,
-        string $query,
-        int $limit = 10,
-        ?array $allowedItemIds = null,
-    ): array {
+    public function similar(PerimeterData $perimeter, string $query, int $limit = 10, ?array $allowedItemIds = null): array
+    {
         if ($allowedItemIds === [] || ! config('ai.embeddings.enabled')) {
             return [];
         }
 
-        $limit = max(1, min(50, $limit));
         $model = $this->activeModel();
+        $vector = $this->generate($query, $model);
 
-        $providerModel = (string) config(
-            'ai.providers.'.config('ai.default_for_embeddings').'.models.embeddings.default',
-            $model->name,
-        );
-
-        $response = Embeddings::for([$query])
-            ->dimensions($model->dimensions)
-            ->generate(model: $providerModel);
-
-        $queryVector = $response->first();
-
-        if ($queryVector === []) {
+        if ($vector === null) {
             return [];
         }
 
-        $queryFloats = array_map(
-            static fn (mixed $value): float => (float) $value,
-            $queryVector,
-        );
-
-        $candidates = ItemSection::query()
-            ->whereNotNull('embedding_vector')
-            ->where('embedding_model_id', $model->id)
-            ->whereHas('item', static function ($builder) use ($perimeter): void {
-                $builder->withinPerimeter($perimeter);
-            });
+        $items = Item::query()->withinPerimeter($perimeter)->select('id');
 
         if ($allowedItemIds !== null) {
-            $candidates->whereIn('item_id', $allowedItemIds);
+            $items->whereIn('id', $allowedItemIds);
         }
 
-        $ranked = [];
+        $score = $this->scoreExpression();
+        $ranked = SectionEmbedding::query()->useWritePdo()
+            ->join('item_sections', 'item_sections.id', '=', 'section_embeddings.item_section_id')
+            ->whereIn('item_sections.item_id', $items)
+            ->where('section_embeddings.embedding_model_id', $model->id)
+            ->whereColumn('section_embeddings.content_hash', 'item_sections.embedding_input_hash')
+            ->select(['item_sections.id as section_id', 'item_sections.item_id', 'item_sections.anchor', 'item_sections.heading'])
+            ->selectRaw($score, [json_encode($vector, JSON_THROW_ON_ERROR)])
+            ->orderByDesc('score')->orderBy('item_sections.id')
+            ->limit(max(1, min(50, $limit)))->toBase()->get();
 
-        foreach ($candidates->get() as $section) {
-            $vector = $section->embedding_vector;
+        $results = [];
 
-            if (! is_array($vector) || $vector === []) {
-                continue;
-            }
-
-            $score = $this->cosineSimilarity($queryFloats, array_map(
-                static fn (mixed $value): float => (float) $value,
-                $vector,
-            ));
-
-            $ranked[] = [
-                'section_id' => $section->id,
-                'item_id' => $section->item_id,
-                'anchor' => $section->anchor,
-                'heading' => $section->heading,
-                'score' => $score,
+        foreach ($ranked as $match) {
+            $results[] = [
+                'section_id' => (string) $match->section_id,
+                'item_id' => (string) $match->item_id,
+                'anchor' => (string) $match->anchor,
+                'heading' => (string) $match->heading,
+                'score' => (float) $match->score,
             ];
         }
 
-        usort(
-            $ranked,
-            static fn (array $left, array $right): int => $right['score'] <=> $left['score'],
-        );
-
-        return array_slice($ranked, 0, $limit);
+        return $results;
     }
 
     /**
-     * Sections that need (re)embedding for the active model version.
+     * Sections with a missing or outdated vector for the active model.
      *
      * @return Collection<int, ItemSection>
      */
     public function sectionsNeedingEmbed(?string $sectionId = null): Collection
     {
-        $model = $this->activeModel();
         $query = ItemSection::query()->orderBy('id');
 
         if ($sectionId !== null && $sectionId !== '') {
-            $query->where('id', $sectionId);
-        } else {
-            $query->where(function ($builder) use ($model): void {
-                $builder->whereNull('embedding_vector')
-                    ->orWhereNull('embedding_model_id')
-                    ->orWhere('embedding_model_id', '!=', $model->id);
-            });
+            return $query->whereKey($sectionId)->get();
         }
 
-        return $query->get();
+        $model = $this->activeModel();
+
+        return $query->whereDoesntHave('embeddings', static fn ($embeddings) => $embeddings
+            ->where('embedding_model_id', $model->id)
+            ->whereColumn('section_embeddings.content_hash', 'item_sections.embedding_input_hash'))
+            ->get();
     }
 
-    private function sectionPayload(ItemSection $section): string
+    /** @return list<float>|null */
+    private function generate(string $text, EmbeddingVersion $model): ?array
     {
-        return trim($section->heading."\n\n".$section->body);
+        $providerModel = (string) config(
+            'ai.providers.'.config('ai.default_for_embeddings').'.models.embeddings.default',
+            $model->name,
+        );
+        $response = Embeddings::for([$text])->dimensions($model->dimensions)->generate(model: $providerModel);
+        $vector = array_map(static fn (mixed $value): float => (float) $value, array_values($response->first()));
+        $norm = array_sum(array_map(static fn (float $coordinate): float => $coordinate ** 2, $vector));
+
+        if (count($vector) !== $model->dimensions || $norm <= 0.0 || ! is_finite($norm)) {
+            return null;
+        }
+
+        return $vector;
     }
 
     /**
-     * @param  array<int, float>  $left
-     * @param  array<int, float>  $right
+     * Exact cosine scoring, including the portable table layout when pgvector was
+     * unavailable during installation. A future index must preserve permission-filtered recall.
+     *
+     * @return literal-string
      */
-    private function cosineSimilarity(array $left, array $right): float
+    private function scoreExpression(): string
     {
-        $leftValues = array_values($left);
-        $rightValues = array_values($right);
-        $size = min(count($leftValues), count($rightValues));
-
-        if ($size === 0) {
-            return 0.0;
-        }
-
-        $dot = 0.0;
-        $leftNorm = 0.0;
-        $rightNorm = 0.0;
-
-        for ($index = 0; $index < $size; $index++) {
-            $dot += $leftValues[$index] * $rightValues[$index];
-            $leftNorm += $leftValues[$index] ** 2;
-            $rightNorm += $rightValues[$index] ** 2;
-        }
-
-        if ($leftNorm <= 0.0 || $rightNorm <= 0.0) {
-            return 0.0;
-        }
-
-        return $dot / (sqrt($leftNorm) * sqrt($rightNorm));
+        return match (DB::connection()->getDriverName()) {
+            'pgsql' => Schema::getColumnType('section_embeddings', 'vector') === 'vector'
+                ? '1 - (section_embeddings.vector <=> CAST(? AS vector)) AS score'
+                : <<<'SQL'
+                    (SELECT SUM(stored.coordinate::double precision * needle.coordinate::double precision)
+                            / NULLIF(SQRT(SUM(stored.coordinate::double precision ^ 2)
+                                * SUM(needle.coordinate::double precision ^ 2)), 0)
+                    FROM jsonb_array_elements_text(section_embeddings.vector) WITH ORDINALITY AS stored(coordinate, dimension)
+                    JOIN jsonb_array_elements_text(CAST(? AS jsonb)) WITH ORDINALITY AS needle(coordinate, dimension)
+                        ON needle.dimension = stored.dimension) AS score
+                    SQL,
+            'mysql', 'mariadb' => <<<'SQL'
+                (SELECT SUM(stored.coordinate * needle.coordinate)
+                        / NULLIF(SQRT(SUM(stored.coordinate * stored.coordinate)
+                            * SUM(needle.coordinate * needle.coordinate)), 0)
+                FROM JSON_TABLE(section_embeddings.vector, '$[*]' COLUMNS (dimension FOR ORDINALITY, coordinate DOUBLE PATH '$')) AS stored
+                JOIN JSON_TABLE(?, '$[*]' COLUMNS (dimension FOR ORDINALITY, coordinate DOUBLE PATH '$')) AS needle
+                    ON needle.dimension = stored.dimension) AS score
+                SQL,
+            default => <<<'SQL'
+                (SELECT SUM(stored.value * needle.value)
+                        / NULLIF(SQRT(SUM(stored.value * stored.value) * SUM(needle.value * needle.value)), 0)
+                FROM json_each(section_embeddings.vector) AS stored
+                JOIN json_each(?) AS needle ON needle.key = stored.key) AS score
+                SQL,
+        };
     }
 }

@@ -105,7 +105,7 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:17
+        image: pgvector/pgvector:0.8.7-pg17@sha256:b513c48566e4777cd3370451400000c78eda6a08131d68f4c31d4a76f27bd8fd
         env:
           POSTGRES_USER: instituta
           POSTGRES_PASSWORD: secret
@@ -145,7 +145,9 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan migrate --force --no-interaction
+        run: |
+          PGPASSWORD="$DB_PASSWORD" psql -v ON_ERROR_STOP=1 -h "$DB_HOST" -U "$DB_USERNAME" -d "$DB_DATABASE" -c 'CREATE EXTENSION vector'
+          php artisan migrate --force --no-interaction
 
       - name: Pest perimeter, search and conversation scope on PostgreSQL
         env:
@@ -155,7 +157,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php
+        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/EmbeddingsTest.php
 
   mysql-search:
     name: MySQL 8.4 search
@@ -204,4 +206,4 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php
+        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/EmbeddingsTest.php

@@ -41,10 +41,10 @@ class EmbeddingVersion extends Model
     }
 
     /**
-     * @return HasMany<ItemSection, $this>
+     * @return HasMany<SectionEmbedding, $this>
      */
-    public function itemSections(): HasMany
+    public function sectionEmbeddings(): HasMany
     {
-        return $this->hasMany(ItemSection::class, 'embedding_model_id');
+        return $this->hasMany(SectionEmbedding::class, 'embedding_model_id');
     }
 }

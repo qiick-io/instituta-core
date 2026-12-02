@@ -7,9 +7,15 @@ namespace App\Observers;
 use App\Models\ItemSection;
 use App\Services\SearchIndexWriterService;
 
+/** Keeps the text index and embedding fingerprint up to date for live sections. */
 final class ItemSectionObserver
 {
     public function __construct(private readonly SearchIndexWriterService $writer) {}
+
+    public function saving(ItemSection $section): void
+    {
+        $section->embedding_input_hash = hash('sha256', $section->embeddingText());
+    }
 
     public function saved(ItemSection $section): void
     {

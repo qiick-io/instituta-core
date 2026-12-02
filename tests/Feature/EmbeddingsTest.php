@@ -17,8 +17,10 @@ use App\Models\Source;
 use App\Services\BrainEmbeddingService;
 use App\Services\BrainRequestScopeService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Schema;
 use Laravel\Ai\Embeddings;
 
 function embeddingsSeed(): array
@@ -93,7 +95,7 @@ it('no-ops embed when embeddings are disabled', function (): void {
 
     app(BrainEmbeddingService::class)->embedSection($section);
 
-    expect($section->fresh()->embedding_vector)->toBeNull();
+    expect($section->embeddings()->exists())->toBeFalse();
 });
 
 it('stores an embedding vector and model version on success', function (): void {
@@ -111,12 +113,17 @@ it('stores an embedding vector and model version on success', function (): void 
     $seed = embeddingsSeed();
     $section = embeddingsSection($seed, 'Brand', 'Calm teal voice');
 
-    $embedded = app(BrainEmbeddingService::class)->embedSection($section);
+    app(BrainEmbeddingService::class)->embedSection($section);
+    $embedded = $section->embeddings()->sole();
 
-    expect($embedded->embedding_vector)->toEqual([0.25, 0.5, 0.75, 1.0])
+    expect($embedded->vector)->toEqual([0.25, 0.5, 0.75, 1.0])
         ->and($embedded->embedding_model_id)->not->toBeNull()
-        ->and($embedded->embedding_content_hash)->not->toBeEmpty()
+        ->and($embedded->content_hash)->toBe($section->embedding_input_hash)
         ->and($embedded->embedded_at)->not->toBeNull();
+
+    if (DB::connection()->getDriverName() === 'pgsql' && DB::table('pg_extension')->where('extname', 'vector')->exists()) {
+        expect(Schema::getColumnType('section_embeddings', 'vector'))->toBe('vector');
+    }
 });
 
 it('re-embeds when the active model version changes', function (): void {
@@ -140,9 +147,11 @@ it('re-embeds when the active model version changes', function (): void {
     config(['ai.embeddings.model_version' => '2']);
     $service->embedSection($section->fresh());
 
-    $fresh = $section->fresh();
-    expect($fresh->embedding_vector)->toEqual([0.0, 1.0])
-        ->and($fresh->embeddingVersion?->version)->toBe('2');
+    $byVersion = $section->embeddings()->with('modelVersion')->get()
+        ->keyBy(fn ($embedding): string => $embedding->modelVersion->version);
+    expect($byVersion)->toHaveCount(2)
+        ->and($byVersion['1']->vector)->toEqual([1.0, 0.0])
+        ->and($byVersion['2']->vector)->toEqual([0.0, 1.0]);
 });
 
 it('ranks similar sections inside the perimeter and skips other orgs', function (): void {
@@ -152,9 +161,9 @@ it('ranks similar sections inside the perimeter and skips other orgs', function 
     ]);
 
     Embeddings::fake([
-        [[1.0, 0.0]],
         [[0.9, 0.1]],
         [[0.0, 1.0]],
+        [[1.0, 0.0]],
         [[1.0, 0.0]],
     ]);
 
@@ -182,7 +191,7 @@ it('ranks similar sections inside the perimeter and skips other orgs', function 
 
     request()->attributes->set('instituta.api_key', $seed['key']);
     $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
-    $results = $service->similar($perimeter, 'brand voice', 5);
+    $results = $service->similar($perimeter, 'brand voice', 1);
 
     expect($results)->not->toBeEmpty()
         ->and(collect($results)->pluck('section_id')->all())->toContain($near->id)
@@ -240,7 +249,7 @@ it('reports provider failures from the job without writing a vector', function (
 
     (new EmbedItemSectionJob($section->id))->handle(app(BrainEmbeddingService::class));
 
-    expect($section->fresh()->embedding_vector)->toBeNull();
+    expect($section->embeddings()->exists())->toBeFalse();
     Exceptions::assertReported(RuntimeException::class);
 });
 
@@ -274,5 +283,40 @@ it('instituta:embed warns when disabled and embeds when enabled', function (): v
     $this->artisan('instituta:embed', ['--section' => $section->id])
         ->assertSuccessful();
 
-    expect($section->fresh()->embedding_vector)->toEqual([0.5, 0.5]);
+    expect($section->embeddings()->sole()->vector)->toEqual([0.5, 0.5]);
+});
+
+it('does not rank a stale embedding while a section is awaiting a new vector', function (): void {
+    config(['ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
+    Embeddings::fake([[[1.0, 0.0]], [[1.0, 0.0]], [[0.0, 1.0]], [[0.0, 1.0]]]);
+
+    $seed = embeddingsSeed();
+    $section = embeddingsSection($seed, 'Current rule', 'Original content');
+    $service = app(BrainEmbeddingService::class);
+    $service->embedSection($section);
+    $section->update(['body' => 'Changed content']);
+
+    request()->attributes->set('instituta.api_key', $seed['key']);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
+
+    expect($service->similar($perimeter, 'Original content'))->toBeEmpty()
+        ->and($service->sectionsNeedingEmbed()->modelKeys())->toContain($section->id);
+
+    $service->embedSection($section);
+    expect($service->similar($perimeter, 'Changed content')[0]['section_id'])->toBe($section->id);
+});
+
+it('discards an embedding completed after the source text changed', function (): void {
+    config(['ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
+    $section = embeddingsSection(embeddingsSeed(), 'Concurrent rule', 'Original content');
+
+    Embeddings::fake(function () use ($section): array {
+        $section->fresh()->update(['body' => 'Changed during embed']);
+
+        return [[1.0, 0.0]];
+    });
+
+    app(BrainEmbeddingService::class)->embedSection($section);
+
+    expect($section->embeddings()->exists())->toBeFalse();
 });

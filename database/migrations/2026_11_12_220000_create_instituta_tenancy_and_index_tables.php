@@ -250,15 +250,30 @@ return new class extends Migration
             $table->text('markdown')->nullable();
             $table->unsignedInteger('token_estimate')->default(0);
             $table->json('blocks')->nullable();
-            $table->foreignUuid('embedding_model_id')->nullable()->index()->constrained('embedding_models')->nullOnDelete();
-            $table->timestamp('embedded_at')->nullable();
-            // ponytail: JSON scan is O(n) per query; upgrade path = pgvector + ANN when volume needs it.
-            $table->json('embedding_vector')->nullable();
-            $table->string('embedding_content_hash')->nullable();
+            $table->string('embedding_input_hash', 64);
             $table->timestamps();
 
             $table->unique(['item_id', 'anchor']);
             $table->index(['organisation_id', 'company_id', 'product_id']);
+        });
+
+        $hasNativeVector = $connection->getDriverName() === 'pgsql'
+            && $connection->table('pg_extension')->where('extname', 'vector')->exists();
+
+        Schema::create('section_embeddings', function (Blueprint $table) use ($hasNativeVector): void {
+            $table->uuid('id')->primary();
+            $table->foreignUuid('item_section_id')->constrained('item_sections')->cascadeOnDelete();
+            $table->foreignUuid('embedding_model_id')->index()->constrained('embedding_models')->cascadeOnDelete();
+            $table->string('content_hash', 64);
+
+            if ($hasNativeVector) {
+                $table->vector('vector');
+            } else {
+                $table->jsonb('vector');
+            }
+
+            $table->dateTime('embedded_at');
+            $table->unique(['item_section_id', 'embedding_model_id']);
         });
 
         $this->createSearchIndexes();
@@ -436,6 +451,7 @@ return new class extends Migration
         Schema::dropIfExists('item_links');
         Schema::dropIfExists('structured_rows');
         Schema::dropIfExists('structured_tables');
+        Schema::dropIfExists('section_embeddings');
         Schema::dropIfExists('item_sections');
         Schema::dropIfExists('items');
         Schema::dropIfExists('source_references');

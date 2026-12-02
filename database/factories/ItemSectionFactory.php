@@ -36,8 +36,6 @@ class ItemSectionFactory extends Factory
             'blocks' => [
                 ['type' => 'text', 'text' => fake()->paragraph()],
             ],
-            'embedding_model_id' => null,
-            'embedded_at' => null,
         ];
     }
 }
