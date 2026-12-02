@@ -30,6 +30,7 @@ final class SearchHitHydratorService
      *     heading: string|null,
      *     token_estimate: int,
      *     snippet: string,
+     *     trust: string,
      *     score: float,
      *     citation: array{source: string, path: string, section: string|null, commit: string|null, uri: string, revision_id?: string}
      * }>
@@ -88,6 +89,7 @@ final class SearchHitHydratorService
                 'heading' => $section->heading,
                 'token_estimate' => $section->token_estimate,
                 'snippet' => $match['snippet'],
+                'trust' => app(SourceTrustService::class)->forItem($item),
                 'score' => round($match['score'], 6),
                 'citation' => $item->citation($section->anchor),
             ];

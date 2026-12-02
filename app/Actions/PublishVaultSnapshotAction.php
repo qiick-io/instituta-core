@@ -75,14 +75,14 @@ final class PublishVaultSnapshotAction
                 ...Arr::only($table->getAttributes(), ['table_key', 'columns', 'position']),
                 'rows' => $table->rows->sortBy('position')->values()->map(static fn (StructuredRow $row): array => Arr::only($row->getAttributes(), ['values', 'position']))->all(),
             ])->all(),
-            'links' => $item->outboundLinks->sortBy(['target', 'relation', 'to_item_id'])->values()->map(static fn (ItemLink $link): array => Arr::only($link->getAttributes(), ['from_item_id', 'to_item_id', 'target', 'relation']))->all(),
+            'links' => $item->outboundLinks->sortBy(['target', 'relation', 'to_item_id'])->values()->map(static fn (ItemLink $link): array => Arr::only($link->getAttributes(), ['from_item_id', 'to_item_id', 'target', 'relation', 'origin']))->all(),
         ];
 
         return ItemRevision::query()->firstOrCreate([
             'item_id' => $item->id,
             'revision_hash' => hash('sha256', json_encode($metadata, JSON_THROW_ON_ERROR)),
         ], [
-            ...Arr::only($item->getAttributes(), ['source_id', 'organisation_id', 'company_id', 'product_id', 'stable_key', 'path', 'area', 'visibility', 'type', 'resolution_key']),
+            ...Arr::only($item->getAttributes(), ['source_id', 'organisation_id', 'company_id', 'product_id', 'stable_key', 'path', 'area', 'visibility', 'type', 'resolution_key', 'trust_level', 'severity']),
             'metadata' => $metadata,
             'created_at' => now(),
         ]);

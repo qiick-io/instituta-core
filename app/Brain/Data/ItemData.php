@@ -36,6 +36,7 @@ final readonly class ItemData
         public array $tables = [],
         public array $edges = [],
         public string $body = '',
+        public ?RuleApplicabilityData $applicability = null,
     ) {}
 
     /**

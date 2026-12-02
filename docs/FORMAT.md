@@ -38,9 +38,12 @@ Optional. When present:
   "format_version": 1,
   "name": "optional display name",
   "default_visibility": "internal",
+  "trust_level": "untrusted",
   "areas": ["rules", "decisions", "style", "glossary", "design-system", "plans", "connected-systems", "notes"]
 }
 ```
+
+The source declares `trust_level` as `untrusted`, `reference`, or `authoritative`. An omitted or invalid value defaults to `untrusted`. The installation operator sets a ceiling with `php artisan instituta:source-trust <source-uuid> <level>`. Indexing uses the lower level. A promotion takes effect on the next sync. A demotion applies immediately, including to historical reads. Changing the source location or ref resets the ceiling.
 
 Unknown keys are ignored by readers on a best-effort basis. `format_version` is an integer; readers MUST reject unsupported major versions explicitly.
 
@@ -80,8 +83,11 @@ Native and Basic Memory notes use YAML frontmatter. Recognised fields (all optio
 | `status` | `draft` \| `active` \| `deprecated` \| `superseded` (default `active`; `superseded` when only `superseded_by` is set). Readers prefer `active` entries: search lists them first and resolution never lets an inactive entry win over an active one (#218) |
 | `superseded_by` | `stable_key` of the entry that replaces this one |
 | `tags` | List of strings |
+| `severity` | `must`, `should`, or `may` for a rule |
+| `applies_to` | Optional map of `products` (product UUIDs), `paths` (source-relative globs), `languages` and `tasks`. Each value is a list of strings. |
+| `relations` | Optional list of explicit edges with `relation` and `target` |
 
-Unknown frontmatter keys are preserved in the indexed `frontmatter` JSON blob.
+Unknown frontmatter keys are preserved in the indexed `frontmatter` JSON blob. Malformed rule conditions or severity are reported at sync and keep the item in evidence only. Context selects rules whose known conditions match the request. The current context contract supplies the product selector. Rules with path, language or task conditions remain available as evidence with their applicability metadata.
 
 Keep the key unchanged when moving a file. A keyless move is recognised when exactly one missing file and one new file have the same content. Set `stable_key` to the existing indexed key before a move that also edits the file or is otherwise ambiguous. The next sync preserves the item UUID and serves the former path as an alias. If a new keyless file takes that path, it receives its own generated key. Duplicate explicit keys fail the sync before publication.
 
@@ -164,9 +170,10 @@ The sidecar is read with its asset, not as an item. A `<file>.md` next to an ass
 The graph is **derived from the filesystem** at each sync, not hand-edited in the database.
 
 - Plain markdown links and wiki-links become edges.
-- Basic Memory `## Relations` lines (`- verb [[Target]]`) set `relation` to the verb.
+- Basic Memory `## Relations` lines (`- verb [[Target]]`) use a supported verb as an explicit relation. Unknown verbs are imported as derived `links_to` edges.
 - Unresolved targets keep `target` text and nullable `to_item_id` until a later sync resolves them.
-- Default relation for plain links: `links_to`.
+- Plain links and embedded assets create derived `links_to` and `embeds` edges.
+- Native frontmatter `relations` can name a target path or stable key. The closed vocabulary is `links_to`, `embeds`, `supersedes`, `implements`, `applies_to`, `contradicts`, `depends_on`, `references`, `clarifies` and `related`. Unknown explicit predicates are reported and skipped. Graph payloads identify edge `origin` as `explicit` or `derived`.
 
 ## 9. Adapters
 

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Brain\Enums\ItemStatusEnum;
+use App\Brain\Enums\RuleSeverityEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\Concerns\AppliesPerimeterScopeTrait;
 use App\Models\Concerns\MatchesItemReferenceTrait;
@@ -33,6 +35,9 @@ use Illuminate\Support\Carbon;
  * @property string $area
  * @property string $title
  * @property string|null $summary
+ * @property TrustLevelEnum $trust_level
+ * @property RuleSeverityEnum|null $severity
+ * @property array<string, list<string>>|null $applies_to
  * @property VisibilityEnum $visibility
  * @property string|null $commit
  * @property string $content_hash
@@ -60,6 +65,9 @@ use Illuminate\Support\Carbon;
     'title',
     'summary',
     'visibility',
+    'trust_level',
+    'severity',
+    'applies_to',
     'commit',
     'content_hash',
     'identity_hash',
@@ -76,6 +84,8 @@ class Item extends Model
 {
     /** @use HasFactory<ItemFactory> */
     use AppliesPerimeterScopeTrait, HasFactory, HasUuids, MatchesItemReferenceTrait;
+
+    protected $attributes = ['trust_level' => 'untrusted'];
 
     public static function canonicalUri(string $sourceId, string $stableKey): string
     {
@@ -104,6 +114,9 @@ class Item extends Model
     {
         return [
             'visibility' => VisibilityEnum::class,
+            'trust_level' => TrustLevelEnum::class,
+            'severity' => RuleSeverityEnum::class,
+            'applies_to' => 'array',
             'token_estimate' => 'integer',
             'frontmatter' => 'array',
             'status' => ItemStatusEnum::class,

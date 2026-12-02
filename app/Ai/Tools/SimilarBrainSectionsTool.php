@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Ai\Tools;
 
 use App\Services\BrainEmbeddingService;
+use App\Services\SourceTrustService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Ai\Contracts\Tool;
 use Laravel\Ai\Tools\Request;
@@ -23,9 +24,9 @@ final class SimilarBrainSectionsTool implements Tool
 
     public function handle(Request $request): string
     {
-        return $this->json([
-            'results' => app(BrainEmbeddingService::class)->similar($this->perimeter, (string) ($request['q'] ?? ''), 8),
-        ]);
+        $matches = app(BrainEmbeddingService::class)->similar($this->perimeter, (string) ($request['q'] ?? ''), 8);
+
+        return $this->json(['results' => app(SourceTrustService::class)->forSimilarityHits($this->perimeter, $matches)]);
     }
 
     public function schema(JsonSchema $schema): array

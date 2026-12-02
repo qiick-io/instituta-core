@@ -366,6 +366,25 @@ paths:
                                         type: integer
                                     token_estimate:
                                         type: integer
+                                    rules:
+                                        type: array
+                                        items:
+                                            type: object
+                                            properties:
+                                                item:
+                                                    type: string
+                                                    format: uuid
+                                                severity:
+                                                    $ref: '#/components/schemas/RuleSeverity'
+                                                statement:
+                                                    type: string
+                                                effective_date:
+                                                    type: ['string', 'null']
+                                                    format: date
+                                                trust:
+                                                    const: authoritative
+                                                citation:
+                                                    $ref: '#/components/schemas/Citation'
                                     resolved:
                                         type: array
                                         items:
@@ -975,6 +994,12 @@ components:
                             request_failed,
                         ]
             required: [message, code]
+        Trust:
+            type: string
+            enum: [authoritative, untrusted]
+        RuleSeverity:
+            type: string
+            enum: [must, should, may]
         Citation:
             type: object
             properties:
@@ -1007,6 +1032,18 @@ components:
                     type: string
                 type:
                     type: string
+                trust:
+                    $ref: '#/components/schemas/Trust'
+                severity:
+                    anyOf:
+                        - $ref: '#/components/schemas/RuleSeverity'
+                        - type: 'null'
+                applies_to:
+                    type: object
+                    additionalProperties:
+                        type: array
+                        items:
+                            type: string
                 visibility:
                     type: string
                     enum: [public, internal, restricted]

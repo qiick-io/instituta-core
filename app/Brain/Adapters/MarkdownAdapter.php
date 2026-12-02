@@ -7,13 +7,18 @@ namespace App\Brain\Adapters;
 use App\Brain\Contracts\BrainAdapterContract;
 use App\Brain\Data\CitationData;
 use App\Brain\Data\ItemData;
+use App\Brain\Data\LinkEdgeData;
 use App\Brain\Data\ManifestData;
 use App\Brain\Data\ReadRequestData;
+use App\Brain\Data\RuleApplicabilityData;
 use App\Brain\Data\ValidationIssueData;
+use App\Brain\Enums\ItemRelationEnum;
+use App\Brain\Enums\ItemRelationOriginEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Support\FrontmatterParser;
 use App\Brain\Support\MarkdownStructureParser;
 use App\Brain\Support\PathHelper;
+use InvalidArgumentException;
 
 class MarkdownAdapter implements BrainAdapterContract
 {
@@ -96,6 +101,15 @@ class MarkdownAdapter implements BrainAdapterContract
             }
         }
 
+        try {
+            $applicability = RuleApplicabilityData::fromFrontmatter($frontmatter);
+        } catch (InvalidArgumentException $exception) {
+            $applicability = null;
+            $issues[] = new ValidationIssueData($relativePath, 'invalid_rule_applicability', $exception->getMessage());
+        }
+
+        $explicitLinks = $this->explicitLinks($relativePath, $frontmatter['relations'] ?? [], $issues);
+
         $item = new ItemData(
             path: $relativePath,
             stableKey: $stableKey,
@@ -119,8 +133,9 @@ class MarkdownAdapter implements BrainAdapterContract
             frontmatter: $frontmatter,
             sections: $structure['sections'],
             tables: [],
-            edges: $structure['edges'],
+            edges: [...$explicitLinks, ...$structure['edges']],
             body: $body,
+            applicability: $applicability,
         );
 
         return [
@@ -128,6 +143,37 @@ class MarkdownAdapter implements BrainAdapterContract
             'skipped' => [],
             'issues' => $issues,
         ];
+    }
+
+    /**
+     * @param  list<ValidationIssueData>  $issues
+     * @return list<LinkEdgeData>
+     */
+    private function explicitLinks(string $path, mixed $rawRelations, array &$issues): array
+    {
+        if (! is_array($rawRelations) || ! array_is_list($rawRelations)) {
+            $issues[] = new ValidationIssueData($path, 'invalid_relation', 'relations must be a list of relation and target objects.');
+
+            return [];
+        }
+
+        $links = [];
+
+        foreach ($rawRelations as $rawRelation) {
+            $verb = is_array($rawRelation) ? ($rawRelation['relation'] ?? null) : null;
+            $relation = is_string($verb) ? ItemRelationEnum::tryFrom($verb) : null;
+            $target = is_array($rawRelation) ? ($rawRelation['target'] ?? null) : null;
+
+            if ($relation === null || ! is_string($target) || trim($target) === '' || strlen($target) > 255) {
+                $issues[] = new ValidationIssueData($path, 'invalid_relation', 'Provide a known relation and a non-empty item reference.');
+
+                continue;
+            }
+
+            $links[] = new LinkEdgeData($path, trim($target), $relation->value, origin: ItemRelationOriginEnum::Explicit);
+        }
+
+        return $links;
     }
 
     /**

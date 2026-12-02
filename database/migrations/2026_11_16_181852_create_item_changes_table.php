@@ -31,6 +31,7 @@ return new class extends Migration
             $table->string('title');
             $table->string('area');
             $table->string('visibility');
+            $table->string('trust_level', 16)->default('untrusted');
             $table->string('status', 16);
             $table->string('superseded_by')->nullable();
             $table->string('commit')->nullable();

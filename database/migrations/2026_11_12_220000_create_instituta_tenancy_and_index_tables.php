@@ -173,6 +173,8 @@ return new class extends Migration
             $table->string('path')->nullable();
             $table->string('adapter');
             $table->string('default_visibility');
+            $table->string('trust_level', 16)->default('untrusted');
+            $table->string('maximum_trust_level', 16)->default('untrusted');
             $table->boolean('is_shared')->default(false);
             $table->string('last_synced_commit')->nullable();
             $table->string('sync_status')->default('idle');
@@ -222,6 +224,9 @@ return new class extends Migration
             $table->string('title');
             $table->text('summary')->nullable();
             $table->string('visibility');
+            $table->string('trust_level', 16)->default('untrusted');
+            $table->string('severity', 8)->nullable();
+            $table->json('applies_to')->nullable();
             $table->string('status', 16)->default('active')->index();
             $table->string('superseded_by')->nullable();
             $table->string('commit')->nullable();
@@ -335,7 +340,8 @@ return new class extends Migration
             $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->nullOnDelete();
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
             $table->string('target');
-            $table->string('relation');
+            $table->enum('relation', ['links_to', 'embeds', 'supersedes', 'implements', 'applies_to', 'contradicts', 'depends_on', 'references', 'clarifies', 'related']);
+            $table->enum('origin', ['explicit', 'derived'])->default('derived');
             $table->timestamps();
 
             $table->index(['from_item_id', 'relation']);
@@ -372,6 +378,8 @@ return new class extends Migration
             $table->string('path');
             $table->string('area');
             $table->string('visibility');
+            $table->string('trust_level', 16)->default('untrusted');
+            $table->string('severity', 8)->nullable();
             $table->string('revision_hash', 64);
             $table->string('type');
             $table->string('resolution_key')->nullable();

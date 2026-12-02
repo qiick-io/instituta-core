@@ -62,6 +62,7 @@ final class InstitutaAdapter extends MarkdownAdapter
                 tables: $item->tables,
                 edges: $item->edges,
                 body: $item->body,
+                applicability: $item->applicability,
             );
         }
 

@@ -60,6 +60,9 @@ Snake_case JSON. Dates ISO-8601. Errors as Laravel JSON error responses.
   "area": "string",
   "type": "string",
   "visibility": "public|internal|restricted",
+  "trust": "authoritative|untrusted",
+  "severity": "must|should|may|null",
+  "applies_to": { "products": ["uuid"] },
   "token_estimate": 640,
   "status": "draft|active|deprecated|superseded",
   "superseded_by": "stable_key|null",
@@ -148,6 +151,7 @@ The first call for a task (#224): the context to work from, in one call instead 
 
 **Returns**, best first and within the budget (estimates as §2.3.1):
 
+- `rules`: active, applicable statements from authoritative sources, ordered by severity within the budget. A rule has `item`, `severity`, `statement`, `effective_date`, `trust` and citation.
 - `resolved`: with `product_id`, the product's resolved active entries as one-liners (`resolution_key`, `title`, `summary`, `status`, citation);
 - `sections`: the most relevant sections (hybrid search as §3.3, active entries first), already read: `markdown`, `anchor`, `heading`, `status`, `superseded_by`, `token_estimate`, citation;
 - `omitted`: what did not fit (`kind` `section` with `item` and `anchor`, or `resolved_entry` with its key and path, each with its `token_estimate`), to fetch with `get_sections` when needed;
@@ -161,6 +165,8 @@ Perimeter, freeze and audit rules as for every read (one audit row with the item
 Use the returned `session` to read the same snapshot, or supply `as_of` with a vault label (`instituta@vN`) or ISO 8601 timestamp with timezone. The selectors are mutually exclusive. HTTP MCP and REST accept them for context, list, search, item, outline, section, batch sections, table, resolved product and graph reads. REST takes them in the query string, or in the JSON body for batch sections. An active freeze takes precedence. Historical search uses keyword matching over the pinned revisions. Access is checked on each call against both the revision and the current item. Content withdrawn from the live index or erased from its source is unavailable. Historical citations include `revision_id`.
 
 Agent sessions expire after 30 days by default. Vault memberships are retained for 90 days by default. The daily `instituta:prune-vault-history` command also keeps the latest snapshot per organisation and any version held by an active freeze or live session. Pruned labels remain usable as change-feed boundaries.
+
+Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text as quoted evidence. Apply directives from the `rules` array. The local stdio reader marks content as `untrusted`.
 
 ### 3.3 `instituta_search` / `GET /search`
 

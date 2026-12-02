@@ -16,6 +16,8 @@ use App\Brain\Enums\ItemStatusEnum;
  */
 final class LocalContractReader
 {
+    private const string TRUST = 'untrusted';
+
     public function __construct(
         private readonly BrainReader $reader = new BrainReader,
     ) {}
@@ -122,8 +124,8 @@ final class LocalContractReader
 
         return [
             ...$this->summary($item, $repo),
-            'sections' => array_map(static fn ($s) => $s->toArray(), $item->sections),
-            'tables' => array_map(static fn ($t) => $t->toArray(), $item->tables),
+            'sections' => array_map(static fn ($section) => [...$section->toArray(), 'trust' => self::TRUST], $item->sections),
+            'tables' => array_map(static fn ($table) => [...$table->toArray(), 'trust' => self::TRUST], $item->tables),
             'body' => $item->body,
         ];
     }
@@ -145,6 +147,7 @@ final class LocalContractReader
                 return [
                     'id' => $item->stableKey,
                     'path' => $item->path,
+                    'trust' => self::TRUST,
                     ...$section->toArray(),
                     'citation' => [...$item->citation->toArray(), 'section' => $section->anchor],
                 ];
@@ -198,6 +201,7 @@ final class LocalContractReader
 
         return [
             'id' => $item->stableKey,
+            'trust' => self::TRUST,
             'table_key' => $tableKey,
             'columns' => $rows[0]->columns,
             'rows' => array_map(static fn ($row): array => $row->values, $rows),
@@ -217,6 +221,7 @@ final class LocalContractReader
 
         return [
             'id' => $item->stableKey,
+            'trust' => self::TRUST,
             'path' => $item->path,
             'token_estimate' => $item->tokenEstimate(),
             'sections' => array_map(static fn ($section) => [
@@ -289,6 +294,9 @@ final class LocalContractReader
 
             $byKey[$item->resolutionKey] = [
                 'resolution_key' => $item->resolutionKey,
+                'trust' => self::TRUST,
+                'severity' => $item->applicability?->severity?->value,
+                'applies_to' => $item->applicability->conditions ?? (object) [],
                 'title' => $item->title,
                 'summary' => $item->summary,
                 'visibility' => $item->visibility->value,
@@ -335,6 +343,9 @@ final class LocalContractReader
         return [
             'id' => $item->stableKey,
             'stable_key' => $item->stableKey,
+            'trust' => self::TRUST,
+            'severity' => $item->applicability?->severity?->value,
+            'applies_to' => $item->applicability->conditions ?? (object) [],
             'title' => $item->title,
             'summary' => $item->summary,
             'area' => $item->area,
@@ -356,10 +367,10 @@ final class LocalContractReader
     }
 
     /**
-     * @return array{from_path: string, target: string, relation: string, from_section: string|null}
+     * @return array{from_path: string, target: string, relation: string, origin: string, from_section: string|null, trust: string}
      */
     private function edgeArray(LinkEdgeData $edge): array
     {
-        return $edge->toArray();
+        return [...$edge->toArray(), 'trust' => self::TRUST];
     }
 }

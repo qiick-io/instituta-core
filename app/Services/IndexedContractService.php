@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Contracts\SearchIndexContract;
 use App\Enums\ContractErrorCodeEnum;
@@ -230,6 +231,9 @@ final class IndexedContractService
         $sections = [];
         $omitted = [];
 
+        $rules = $this->contextRules($perimeter, $area, $productId, $snapshot, $budget, $tokensUsed);
+        $includedItemIds = array_column($rules, 'item');
+
         $productEntries = $productId !== null
             ? ($this->resolvedEntries($perimeter, $productId, $area, false, $snapshot) ?? [])
             : [];
@@ -240,12 +244,13 @@ final class IndexedContractService
                 'title' => $productEntry['title'],
                 'summary' => $productEntry['summary'],
                 'status' => $productEntry['status'],
+                'trust' => $productEntry['trust'],
                 'citation' => $productEntry['citation'],
             ];
             $cost = TokenEstimator::forText((string) json_encode($oneLiner));
 
             if ($tokensUsed + $cost > $budget) {
-                $omitted[] = ['kind' => 'resolved_entry', 'resolution_key' => $productEntry['resolution_key'], 'path' => $productEntry['origin']['path'], 'token_estimate' => $cost];
+                $omitted[] = ['kind' => 'resolved_entry', 'trust' => $productEntry['trust'], 'resolution_key' => $productEntry['resolution_key'], 'path' => $productEntry['origin']['path'], 'token_estimate' => $cost];
 
                 continue;
             }
@@ -277,7 +282,7 @@ final class IndexedContractService
             }
 
             if ($tokensUsed + $section->token_estimate > $budget) {
-                $omitted[] = ['kind' => 'section', 'item' => $item->id, 'anchor' => $anchor, 'title' => $item->title, 'token_estimate' => $section->token_estimate];
+                $omitted[] = ['kind' => 'section', 'trust' => $this->trust($item), 'item' => $item->id, 'anchor' => $anchor, 'title' => $item->title, 'token_estimate' => $section->token_estimate];
 
                 continue;
             }
@@ -291,6 +296,7 @@ final class IndexedContractService
                 'anchor' => $section->anchor,
                 'heading' => $section->heading,
                 'markdown' => $section->markdown ?? $section->body,
+                'trust' => $this->trust($item),
                 'status' => $item->status->value,
                 'superseded_by' => $item->superseded_by,
                 'token_estimate' => $section->token_estimate,
@@ -306,11 +312,90 @@ final class IndexedContractService
             'mode' => $modeUsed,
             'budget' => $budget,
             'token_estimate' => $tokensUsed,
+            'rules' => $rules,
             'resolved' => $resolvedEntries,
             'sections' => $sections,
             'omitted' => $omitted,
             ...$this->freezeMeta($perimeter),
         ];
+    }
+
+    /**
+     * Authoritative statements with conditions known to this context call. The other
+     * applicability axes remain available on the evidence until the client supplies them.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function contextRules(PerimeterData $perimeter, ?string $area, ?string $productId, ?VaultVersion $snapshot, int $budget, int &$tokensUsed): array
+    {
+        $items = $this->searchItemsQuery($perimeter, $area, $productId, $snapshot)
+            ->where('trust_level', TrustLevelEnum::Authoritative->value)->whereNotNull('severity')
+            ->where(fn (Builder $rules) => $rules->where('area', 'rules')->orWhere('type', 'rule'))
+            ->orderByRaw('CASE WHEN product_id IS NOT NULL THEN 0 WHEN company_id IS NOT NULL THEN 1 ELSE 2 END')
+            ->orderBy('path')->orderBy('id');
+
+        if ($productId === null) {
+            $this->applyResolutionLayer($items, ['scope_type' => $perimeter->scopeType->value, 'scope_id' => $perimeter->scopeId]);
+        }
+
+        $effectiveAt = $snapshot->created_at ?? now();
+        $rules = [];
+        $claimedKeys = [];
+
+        foreach ($items->lazy(100) as $record) {
+            $item = $this->readItem($record);
+            $conditions = $item->applies_to ?? [];
+            $products = $conditions['products'] ?? [];
+
+            if (! $item->status->isCurrent() || $item->effective_date?->greaterThan($effectiveAt)
+                || array_diff_key($conditions, ['products' => true]) !== []
+                || ($products !== [] && ! in_array($productId, $products, true))) {
+                continue;
+            }
+
+            $trust = $this->trust($item);
+
+            $resolutionKey = $item->resolution_key;
+
+            if ($trust !== TrustLevelEnum::Authoritative->value || ($resolutionKey !== null && isset($claimedKeys[$resolutionKey]))) {
+                continue;
+            }
+
+            if ($resolutionKey !== null) {
+                $claimedKeys[$resolutionKey] = true;
+            }
+
+            $rules[] = [
+                'item' => $item->id,
+                'severity' => $item->severity?->value,
+                'statement' => $item->summary ?? $item->title,
+                'trust' => $trust,
+                'effective_date' => $item->effective_date?->toDateString(),
+                'citation' => $item->citation(),
+            ];
+        }
+
+        $rank = ['must' => 0, 'should' => 1, 'may' => 2];
+        usort($rules, static fn (array $left, array $right): int => ($rank[$left['severity']] ?? 3) <=> ($rank[$right['severity']] ?? 3));
+        $included = [];
+
+        foreach ($rules as $rule) {
+            $cost = TokenEstimator::forText((string) json_encode($rule));
+
+            if ($tokensUsed + $cost > $budget) {
+                continue;
+            }
+
+            $tokensUsed += $cost;
+            $included[] = $rule;
+        }
+
+        return $included;
+    }
+
+    private function trust(Item $item): string
+    {
+        return app(SourceTrustService::class)->forItem($item);
     }
 
     /**
@@ -387,6 +472,7 @@ final class IndexedContractService
                 'item' => $change->item_id,
                 'stable_key' => $change->stable_key,
                 'previous_path' => $change->getAttribute('visible_previous_path'),
+                'trust' => app(SourceTrustService::class)->flag($change->source_id, $change->trust_level),
                 'title' => $change->title,
                 'area' => $change->area,
                 'status' => $change->status->value,
@@ -488,6 +574,7 @@ final class IndexedContractService
                     'heading' => $section->heading,
                     'token_estimate' => $section->token_estimate,
                     'snippet' => mb_substr(trim($section->body), 0, 160),
+                    'trust' => $this->trust($item),
                     'score' => $score,
                     'citation' => $item->citation($section->anchor),
                 ];
@@ -555,6 +642,7 @@ final class IndexedContractService
         }
 
         $item->loadMissing(['sections', 'structuredTables.rows']);
+        $trust = $this->trust($item);
 
         $payload = [
             ...$this->summary($item, $perimeter),
@@ -565,6 +653,7 @@ final class IndexedContractService
                 ->map(static fn (ItemSection $section): array => [
                     'anchor' => $section->anchor,
                     'heading' => $section->heading,
+                    'trust' => $trust,
                     'level' => $section->level,
                     'position' => $section->position,
                     'body' => $section->body,
@@ -579,6 +668,7 @@ final class IndexedContractService
                 ->values()
                 ->map(static fn (StructuredTable $table): array => [
                     'table_key' => $table->table_key,
+                    'trust' => $trust,
                     'columns' => $table->columns,
                     'rows' => $table->rows->sortBy('position')->values()->map(
                         static fn ($row): array => $row->values,
@@ -665,6 +755,7 @@ final class IndexedContractService
         return [
             'id' => $item->id,
             'stable_key' => $item->stable_key,
+            'trust' => $this->trust($item),
             'anchor' => $section->anchor,
             'heading' => $section->heading,
             'level' => $section->level,
@@ -725,6 +816,7 @@ final class IndexedContractService
         return [
             'id' => $item->id,
             'table_key' => $table->table_key,
+            'trust' => $this->trust($item),
             'columns' => $table->columns,
             'rows' => $rows->map(static fn ($row): array => $row->values)->all(),
             'citation' => $item->citation(),
@@ -751,6 +843,7 @@ final class IndexedContractService
         return [
             'id' => $item->id,
             'stable_key' => $item->stable_key,
+            'trust' => $this->trust($item),
             'path' => $item->path,
             'token_estimate' => $item->token_estimate,
             'sections' => $sections->map(static fn (ItemSection $section): array => [
@@ -849,6 +942,9 @@ final class IndexedContractService
 
                 $resolved[$key] = [
                     'resolution_key' => (string) $item->resolution_key,
+                    'trust' => $this->trust($item),
+                    'severity' => $item->severity?->value,
+                    'applies_to' => $item->applies_to ?: (object) [],
                     'title' => $item->title,
                     'summary' => $item->summary,
                     'visibility' => $item->visibility->value,
@@ -894,6 +990,7 @@ final class IndexedContractService
             $item->id => [
                 'id' => $item->id,
                 'title' => $item->title,
+                'trust' => $this->trust($item),
                 'area' => $item->area,
             ],
         ];
@@ -920,12 +1017,15 @@ final class IndexedContractService
                 $nodes[$neighbour->id] = [
                     'id' => $neighbour->id,
                     'title' => $neighbour->title,
+                    'trust' => $this->trust($neighbour),
                     'area' => $neighbour->area,
                 ];
                 $edges[] = [
                     'from' => $link->from_item_id,
                     'to' => $neighbour->id,
                     'relation' => $link->relation,
+                    'origin' => $link->origin,
+                    'trust' => $nodes[$link->from_item_id]['trust'],
                 ];
                 $next[$neighbour->id] = $neighbour;
             }
@@ -1123,6 +1223,9 @@ final class IndexedContractService
             'id' => $item->id,
             'stable_key' => $item->stable_key,
             'title' => $item->title,
+            'trust' => $this->trust($item),
+            'severity' => $item->severity?->value,
+            'applies_to' => $item->applies_to ?: (object) [],
             'summary' => $item->summary,
             'area' => $item->area,
             'type' => $item->type,

@@ -23,6 +23,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $product_id
  * @property string $target
  * @property string $relation
+ * @property string $origin
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -34,6 +35,7 @@ use Illuminate\Support\Carbon;
     'product_id',
     'target',
     'relation',
+    'origin',
 ])]
 class ItemLink extends Model
 {

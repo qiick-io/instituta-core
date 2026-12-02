@@ -8,6 +8,7 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\BrainEmbeddingService;
 use App\Services\ContractAuditService;
+use App\Services\SourceTrustService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -58,6 +59,8 @@ class InstitutaSimilarTool extends Tool
         $limit = max(1, min(self::MAX_LIMIT, (int) ($request->get('limit') ?? self::DEFAULT_LIMIT)));
         $perimeter = $this->brain->perimeter();
         $results = $this->embeddings->similar($perimeter, $query, $limit);
+
+        $results = app(SourceTrustService::class)->forSimilarityHits($perimeter, $results);
 
         $this->audit->record(
             'instituta_similar',
