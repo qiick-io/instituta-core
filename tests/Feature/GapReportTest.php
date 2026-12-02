@@ -11,7 +11,7 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
-use App\Mcp\Tools\Http\InstitutaReportGapTool;
+use App\Mcp\Tools\Http\InstitutaFeedbackTool;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\Organisation;
@@ -168,15 +168,15 @@ it('reports a gap over MCP', function (): void {
     request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
     request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal')));
 
-    HttpBrainServer::tool(InstitutaReportGapTool::class, ['kind' => 'missing', 'summary' => 'No rule on commit messages', 'related' => [['item' => 'rules/coding']]])
+    HttpBrainServer::tool(InstitutaFeedbackTool::class, ['kind' => 'missing', 'summary' => 'No rule on commit messages', 'related' => [['item' => 'rules/coding']]])
         ->assertOk()
         ->assertSee('open');
 
-    HttpBrainServer::tool(InstitutaReportGapTool::class, ['kind' => 'missing', 'summary' => 'x', 'related' => [['item' => $this->otherTenantItemId]]])
+    HttpBrainServer::tool(InstitutaFeedbackTool::class, ['kind' => 'missing', 'summary' => 'x', 'related' => [['item' => $this->otherTenantItemId]]])
         ->assertHasErrors(['[not_found]']);
-    HttpBrainServer::tool(InstitutaReportGapTool::class, ['kind' => 'rant', 'summary' => 'x'])
+    HttpBrainServer::tool(InstitutaFeedbackTool::class, ['kind' => 'rant', 'summary' => 'x'])
         ->assertHasErrors(['[validation_failed]']);
-    HttpBrainServer::tool(InstitutaReportGapTool::class, ['kind' => 'missing', 'summary' => 'x', 'related' => ['not an object']])
+    HttpBrainServer::tool(InstitutaFeedbackTool::class, ['kind' => 'missing', 'summary' => 'x', 'related' => ['not an object']])
         ->assertHasErrors(['[validation_failed]']);
 
     expect(GapReport::query()->where('kind', 'missing')->count())->toBe(1);

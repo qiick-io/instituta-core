@@ -14,6 +14,9 @@ use Laravel\Mcp\ResponseFactory;
 use Laravel\Mcp\Server\Attributes\Description;
 use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Tool;
+use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
+use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
+use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 use RuntimeException;
 
@@ -22,8 +25,11 @@ use RuntimeException;
  * section reads.
  */
 #[Name('instituta_context')]
-#[Description('Start here for a task: one call returns context within a token budget. product_id narrows the search to that product and adds its resolved entries first. Relevant sections include markdown, anchor, status, citation and token_estimate. omitted lists what did not fit: fetch it with instituta_get_sections.')]
+#[Description('Start here for a task: one call returns context within a token budget. product_id narrows the search to that product and adds its resolved entries first. Relevant sections include markdown, anchor, status, citation and token_estimate. omitted lists what did not fit: fetch it with instituta_read.')]
 #[IsReadOnly]
+#[IsDestructive(false)]
+#[IsIdempotent]
+#[IsOpenWorld]
 class InstitutaContextTool extends Tool
 {
     public function __construct(private readonly HttpBrainContext $brain) {}
@@ -39,11 +45,42 @@ class InstitutaContextTool extends Tool
         ];
     }
 
+    public function outputSchema(JsonSchema $schema): array
+    {
+        return [
+            'q' => $schema->string()->required(),
+            'product_id' => $schema->string()->nullable()->required(),
+            'mode' => $schema->string()->enum(['keyword', 'hybrid', 'semantic'])->required(),
+            'budget' => $schema->integer()->required(),
+            'token_estimate' => $schema->integer()->required(),
+            'rules' => $schema->array()->items($schema->object([
+                'item' => $schema->string()->required(),
+                'severity' => $schema->string()->enum(['must', 'should', 'may'])->required(),
+                'statement' => $schema->string()->required(),
+                'trust' => $schema->string()->enum(['authoritative'])->required(),
+                'effective_date' => $schema->string()->nullable()->required(),
+                'citation' => $schema->object()->required(),
+            ]))->required(),
+            'resolved' => $schema->array()->items($schema->object())->required(),
+            'sections' => $schema->array()->items($schema->object([
+                'item' => $schema->string()->required(),
+                'anchor' => $schema->string()->required(),
+                'markdown' => $schema->string()->required(),
+                'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
+                'citation' => $schema->object()->required(),
+            ]))->required(),
+            'omitted' => $schema->array()->items($schema->object())->required(),
+            'snapshot' => $schema->string(),
+            'session' => $schema->string(),
+            ...$this->brain->freezeOutputSchema($schema),
+        ];
+    }
+
     public function handle(Request $request): Response|ResponseFactory
     {
-        $q = $request->get('q');
+        $query = $request->get('q');
 
-        if (! is_string($q) || trim($q) === '') {
+        if (! is_string($query) || trim($query) === '') {
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('q is required.'));
         }
 
@@ -59,7 +96,7 @@ class InstitutaContextTool extends Tool
             return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->brain->contract()->context(
                 $this->brain->perimeter(),
                 $this->brain->apiKey(),
-                $q,
+                $query,
                 $productId,
                 is_string($area) && $area !== '' ? $area : null,
                 is_numeric($budget) ? (int) $budget : IndexedContractService::CONTEXT_DEFAULT_BUDGET,

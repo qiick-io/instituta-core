@@ -13,9 +13,9 @@ use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\RoleEnum;
 use App\Enums\SourceProviderEnum;
+use App\Mcp\Resources\InstitutaItemGraphResource;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaContextTool;
-use App\Mcp\Tools\Http\InstitutaGraphTool;
 use App\Mcp\Tools\Http\InstitutaSearchTool;
 use App\Models\ApiKey;
 use App\Models\Company;
@@ -198,12 +198,10 @@ it('keeps the graph, its preview card and the neighbours inside the areas', func
     $this->getJson('/api/v1/items/'.$this->hiddenItem->id.'/neighbours', $this->apiHeaders)->assertOk()->assertJsonPath('nodes', []);
 
     actAsDeveloperKeyOverMcp();
-    HttpBrainServer::tool(InstitutaGraphTool::class, ['id' => $this->visibleItem->id, 'depth' => 2])
+    HttpBrainServer::resource(InstitutaItemGraphResource::class, ['reference' => $this->visibleItem->id, 'depth' => '2'])
         ->assertOk()
-        ->assertStructuredContent(function (AssertableJson $json): void {
-            assertNothingOfTheHiddenItem($json->toArray());
-            $json->etc();
-        });
+        ->assertSee($this->visibleItem->id)
+        ->assertDontSee([$this->hiddenItem->id, $this->hiddenItem->path, $this->hiddenItem->title]);
 });
 
 it('keeps the resolved view inside the areas, in the UI and over REST', function (): void {

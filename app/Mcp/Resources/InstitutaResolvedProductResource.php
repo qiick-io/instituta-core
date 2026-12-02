@@ -16,8 +16,7 @@ use Laravel\Mcp\Server\Resource;
 use Laravel\Mcp\Support\UriTemplate;
 
 /**
- * The resolved view of one product as an attachable resource (#202), the same content as the
- * instituta_resolve tool and `GET /products/{id}/resolved`.
+ * The product view and REST resolution share the same access and precedence rules.
  */
 #[Name('resolved-product')]
 #[MimeType('application/json')]
@@ -42,6 +41,6 @@ class InstitutaResolvedProductResource extends Resource implements HasUriTemplat
 
         return $resolved === null
             ? Response::error(ContractErrorCodeEnum::NotFound->mcpText('Product not found.'))
-            : Response::text(json_encode($resolved, JSON_UNESCAPED_SLASHES) ?: '{}');
+            : $this->brain->resourceJson($resolved);
     }
 }

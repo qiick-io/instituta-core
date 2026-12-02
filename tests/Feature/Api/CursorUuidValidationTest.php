@@ -7,10 +7,10 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
+use App\Mcp\Resources\InstitutaCatalogResource;
+use App\Mcp\Resources\InstitutaProposalsResource;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaChangesTool;
-use App\Mcp\Tools\Http\InstitutaListProposalsTool;
-use App\Mcp\Tools\Http\InstitutaListTool;
 use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -90,8 +90,8 @@ it('rejects a tampered cursor on the MCP list proposals tool', function (): void
     request()->attributes->set('instituta.api_key', $seed['key']->fresh('principal'));
     request()->attributes->set('instituta.perimeter', $perimeter);
 
-    HttpBrainServer::tool(InstitutaListProposalsTool::class, ['cursor' => 'not-a-uuid'])
-        ->assertHasErrors(['cursor must be a valid UUID.']);
+    HttpBrainServer::resource(InstitutaProposalsResource::class, ['cursor' => 'not-a-uuid'])
+        ->assertHasErrors(['cursor must be first or a valid UUID.']);
 });
 
 it('rejects a tampered cursor on the MCP list tool', function (): void {
@@ -102,8 +102,8 @@ it('rejects a tampered cursor on the MCP list tool', function (): void {
     request()->attributes->set('instituta.api_key', $seed['key']->fresh('principal'));
     request()->attributes->set('instituta.perimeter', $perimeter);
 
-    HttpBrainServer::tool(InstitutaListTool::class, ['cursor' => 'not-a-uuid'])
-        ->assertHasErrors(['cursor must be a valid UUID.']);
+    HttpBrainServer::resource(InstitutaCatalogResource::class, ['cursor' => 'not-a-uuid'])
+        ->assertHasErrors(['cursor must be first or a valid UUID.']);
 });
 
 it('rejects a tampered cursor on the MCP changes tool', function (): void {

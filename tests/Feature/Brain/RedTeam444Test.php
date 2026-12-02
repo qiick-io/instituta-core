@@ -9,8 +9,8 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Data\CreateBrainApiKeyData;
+use App\Mcp\Resources\InstitutaResolvedProductResource;
 use App\Mcp\Servers\HttpBrainServer;
-use App\Mcp\Tools\Http\InstitutaResolveTool;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\Organisation;
@@ -140,7 +140,7 @@ it('refuses to resolve another client\'s product over REST and MCP', function ()
 
     request()->attributes->set('instituta.api_key', $issued['key']);
     request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($issued['key']));
-    HttpBrainServer::tool(InstitutaResolveTool::class, ['product_id' => $otherProduct->id])
+    HttpBrainServer::resource(InstitutaResolvedProductResource::class, ['product_id' => $otherProduct->id])
         ->assertHasErrors(['[not_found] Product not found.']);
 });
 

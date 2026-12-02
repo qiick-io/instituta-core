@@ -63,7 +63,7 @@ final readonly class ReportGapAction
             'api_key_id' => $apiKey?->id,
         ]);
 
-        $this->audit->record($surface === 'mcp' ? 'instituta_report_gap' : 'POST /gaps', $perimeter, $apiKey, array_column($related, 'item'));
+        $this->audit->record($surface === 'mcp' ? 'instituta_feedback' : 'POST /gaps', $perimeter, $apiKey, array_column($related, 'item'));
 
         $apiKey?->loadMissing('principal.user');
         $causer = $apiKey?->principal?->user;

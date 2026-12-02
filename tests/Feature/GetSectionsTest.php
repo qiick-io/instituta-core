@@ -9,7 +9,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Servers\LocalBrainServer;
-use App\Mcp\Tools\Http\InstitutaGetSectionsTool;
+use App\Mcp\Tools\Http\InstitutaReadTool;
 use App\Mcp\Tools\InstitutaGetSectionsTool as LocalGetSectionsTool;
 use App\Models\ContractCall;
 use App\Models\Item;
@@ -91,12 +91,12 @@ it('reads several sections over HTTP MCP and the local stdio server', function (
     request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
     request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal')));
 
-    HttpBrainServer::tool(InstitutaGetSectionsTool::class, ['sections' => [
+    HttpBrainServer::tool(InstitutaReadTool::class, ['sections' => [
         ['item' => 'rules/brand', 'anchor' => 'brand/colours'],
         ['item' => $this->otherTenantItemId, 'anchor' => 'brand/colours'],
     ]])->assertOk()->assertSee(['Primary: teal.', 'not_found']);
 
-    HttpBrainServer::tool(InstitutaGetSectionsTool::class, ['sections' => []])
+    HttpBrainServer::tool(InstitutaReadTool::class, ['sections' => []])
         ->assertHasErrors(['[validation_failed]']);
 
     putenv('INSTITUTA_BRAIN_PATH='.base_path('tests/Unit/Brain/Fixtures/native'));

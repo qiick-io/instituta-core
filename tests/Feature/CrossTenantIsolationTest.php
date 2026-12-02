@@ -13,10 +13,12 @@ use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ItemChangeKindEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Mcp\Resources\InstitutaCatalogResource;
+use App\Mcp\Resources\InstitutaItemGraphResource;
 use App\Mcp\Servers\HttpBrainServer;
-use App\Mcp\Tools\Http\InstitutaGetTool;
-use App\Mcp\Tools\Http\InstitutaGraphTool;
-use App\Mcp\Tools\Http\InstitutaListTool;
+use App\Mcp\Tools\Http\InstitutaFeedbackTool;
+use App\Mcp\Tools\Http\InstitutaProposeTool;
+use App\Mcp\Tools\Http\InstitutaReadTool;
 use App\Models\Company;
 use App\Models\GapReport;
 use App\Models\Item;
@@ -247,6 +249,12 @@ it('runs indexed listing conformance against the two-organisation agency', funct
         ...$headers, 'Accept' => 'application/json, text/event-stream',
         'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
     ])->assertOk()->json('result.structuredContent');
+    $readResource = fn (string $uri): array => json_decode($this->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'resources/read', 'params' => ['uri' => $uri],
+    ], [
+        ...$headers, 'Accept' => 'application/json, text/event-stream',
+        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
+    ])->assertOk()->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
     $exportPath = storage_path('framework/testing/access-export-'.uniqid());
 
     $adapters = [
@@ -272,16 +280,20 @@ it('runs indexed listing conformance against the two-organisation agency', funct
         'rest-health' => fn (): array => ['items' => array_column($api('health/brain')['issues'], 'item')],
         'rest-context' => fn (): array => ['items' => array_values(array_unique(array_column($api('context?q=brand')['sections'], 'item')))],
         'rest-resolve' => fn (): array => ['titles' => array_column($api('products/'.$product->id.'/resolved')['entries'], 'title')],
-        'mcp-list' => fn (): array => ['items' => array_column($mcp('instituta_list')['items'], 'id')],
-        'mcp-scopes' => fn (): array => ['scopes' => array_column($mcp('instituta_scopes')['scopes'], 'scope_id')],
-        'mcp-proposals' => fn (): array => ['proposals' => array_column($mcp('instituta_list_proposals')['proposals'], 'id')],
+        'mcp-catalog' => fn (): array => ['items' => array_column($readResource('instituta://items/page/first')['items'], 'id')],
+        'mcp-map' => fn (): array => ['count' => array_sum(array_column($readResource('instituta://map')['areas'], 'count'))],
+        'mcp-outline' => fn (): array => ['anchors' => array_column($readResource('instituta://items/'.$item->id.'/outline')['sections'], 'anchor')],
+        'mcp-table' => fn (): array => ['table_key' => $readResource('instituta://items/'.$item->id.'/tables/'.rawurlencode($table->table_key))['table_key']],
+        'mcp-read' => fn (): array => ['titles' => [$mcp('instituta_read', ['id' => $item->stable_key])['item']['title']]],
+        'mcp-scopes' => fn (): array => ['scopes' => array_column($readResource('instituta://me')['scopes'], 'scope_id')],
+        'mcp-proposals' => fn (): array => ['proposals' => array_column($readResource('instituta://proposals/page/first')['proposals'], 'id')],
         'mcp-changes' => fn (): array => ['items' => array_column($mcp('instituta_changes', ['since' => '2026-11-01T00:00:00Z'])['changes'], 'item')],
-        'mcp-graph' => fn (): array => ['items' => array_column($mcp('instituta_graph', ['id' => $item->id])['nodes'], 'id')],
+        'mcp-graph' => fn (): array => ['items' => array_column($readResource('instituta://items/'.$item->id.'/graph/1')['nodes'], 'id')],
         'mcp-search' => fn (): array => ['items' => array_values(array_unique(array_column($mcp('instituta_search', ['q' => 'brand'])['results'], 'id')))],
-        'mcp-similar' => fn (): array => ['sections' => array_column($mcp('instituta_similar', ['q' => 'brand'])['results'], 'section_id')],
-        'mcp-health' => fn (): array => ['items' => array_column($mcp('instituta_health')['issues'], 'item')],
+        'mcp-similar' => fn (): array => ['anchors' => array_column($mcp('instituta_search', ['q' => 'brand', 'mode' => 'semantic'])['results'], 'anchor')],
+        'mcp-health' => fn (): array => ['items' => array_column($readResource('instituta://health')['issues'], 'item')],
         'mcp-context' => fn (): array => ['items' => array_values(array_unique(array_column($mcp('instituta_context', ['q' => 'brand'])['sections'], 'item')))],
-        'mcp-resolve' => fn (): array => ['titles' => array_column($mcp('instituta_resolve', ['product_id' => $product->id])['entries'], 'title')],
+        'mcp-resolve' => fn (): array => ['titles' => array_column($readResource('instituta://products/'.$product->id.'/resolved')['entries'], 'title')],
         'cli-export' => function () use ($company, $exportPath, $seed): array {
             putenv('INSTITUTA_API_KEY='.$seed['plainA']);
             try {
@@ -308,10 +320,11 @@ it('runs indexed listing conformance against the two-organisation agency', funct
         'rest-scopes' => ['scopes' => [$seed['orgA']->id]], 'rest-proposals' => ['proposals' => [$proposal->id]],
         'rest-changes' => $oneItem, 'rest-graph' => $oneItem,
         'rest-similar' => ['sections' => [$section->id]], 'rest-health' => $oneItem,
-        'mcp-list' => $oneItem, 'mcp-search' => $oneItem, 'mcp-context' => $oneItem, 'mcp-resolve' => $oneTitle,
+        'mcp-catalog' => $oneItem, 'mcp-map' => ['count' => 1], 'mcp-outline' => ['anchors' => ['body']],
+        'mcp-table' => ['table_key' => $table->table_key], 'mcp-read' => $oneTitle, 'mcp-search' => $oneItem, 'mcp-context' => $oneItem, 'mcp-resolve' => $oneTitle,
         'mcp-scopes' => ['scopes' => [$seed['orgA']->id]], 'mcp-proposals' => ['proposals' => [$proposal->id]],
         'mcp-changes' => $oneItem, 'mcp-graph' => $oneItem,
-        'mcp-similar' => ['sections' => [$section->id]], 'mcp-health' => $oneItem,
+        'mcp-similar' => ['anchors' => ['body']], 'mcp-health' => $oneItem,
         'cli-export' => $oneItem,
     ];
 
@@ -323,6 +336,65 @@ it('runs indexed listing conformance against the two-organisation agency', funct
             app(BrainEmbeddingService::class)->embedSection($section);
             $addListingRows($hidden, $seed['principalB']);
         },
+    );
+});
+
+it('does not disclose overlapping proposals outside the credential perimeter', function (): void {
+    config(['instituta.mcp.enabled' => true, 'instituta.mcp.write_enabled' => true]);
+    $seed = isolationSeed();
+    $item = $seed['itemA'];
+    $key = app(CreateApiKeyAction::class)->execute(
+        $seed['principalA'], 'Rules only', ScopeTypeEnum::Organisation, $seed['orgA']->id,
+        RoleEnum::Owner, VisibilityEnum::Restricted, areas: ['rules'],
+        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
+    )['key']->fresh('principal');
+
+    request()->attributes->set('instituta.api_key', $key);
+    request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($key));
+
+    $proposalAttributes = [
+        'organisation_id' => $seed['orgA']->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $seed['orgA']->id,
+        'source_id' => $item->source_id,
+        'stable_key' => $item->stable_key,
+        'proposed_by_principal_id' => $seed['principalA']->id,
+        'status' => ProposalStatusEnum::Open,
+    ];
+    $visible = Proposal::factory()->create([...$proposalAttributes, 'area' => 'rules', 'path' => $item->path]);
+    $propose = function () use ($item): array {
+        $overlaps = [];
+
+        HttpBrainServer::tool(InstitutaProposeTool::class, [
+            'action' => 'update',
+            'stable_key' => $item->stable_key,
+            'title' => 'Clarify the brand rule',
+            'path' => $item->path,
+            'body' => '# Updated rule',
+            'base_content_hash' => $item->content_hash,
+        ])->assertOk()->assertStructuredContent(function (AssertableJson $response) use (&$overlaps): void {
+            $overlaps = $response->toArray()['overlapping_open_proposals'];
+            $response->etc();
+        });
+
+        Proposal::query()->where('title', 'Clarify the brand rule')->delete();
+
+        return ['overlaps' => $overlaps];
+    };
+    $feedback = function () use ($seed): array {
+        HttpBrainServer::tool(InstitutaFeedbackTool::class, [
+            'kind' => 'missing', 'summary' => 'Looked up a missing rule',
+            'related' => [['item' => $seed['itemB']->id]],
+        ])->assertHasErrors(['[not_found]']);
+
+        return ['reports_created' => GapReport::query()->count()];
+    };
+
+    app(PerimeterConformanceService::class)->assertHiddenRowsAreUnobservable(
+        ['mcp-propose', 'mcp-feedback'],
+        ['mcp-propose' => $propose, 'mcp-feedback' => $feedback],
+        ['mcp-propose' => ['overlaps' => [$visible->id]], 'mcp-feedback' => ['reports_created' => 0]],
+        fn () => Proposal::factory()->create([...$proposalAttributes, 'area' => 'private', 'path' => 'private/rule.md']),
     );
 });
 
@@ -379,16 +451,12 @@ it('keeps MCP list and get inside the API key perimeter', function (): void {
     request()->attributes->set('instituta.api_key', $seed['keyA']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
-    HttpBrainServer::tool(InstitutaListTool::class)
+    HttpBrainServer::resource(InstitutaCatalogResource::class, ['cursor' => 'first'])
         ->assertOk()
-        ->assertStructuredContent(function (AssertableJson $json) use ($seed): void {
-            $ids = collect($json->toArray()['items'] ?? [])->pluck('id')->all();
-            expect($ids)->toContain($seed['itemA']->id)
-                ->and($ids)->not->toContain($seed['itemB']->id);
-            $json->etc();
-        });
+        ->assertSee($seed['itemA']->id)
+        ->assertDontSee($seed['itemB']->id);
 
-    HttpBrainServer::tool(InstitutaGetTool::class, ['id' => $seed['itemB']->id])
+    HttpBrainServer::tool(InstitutaReadTool::class, ['id' => $seed['itemB']->id])
         ->assertOk()
         ->assertStructuredContent(fn (AssertableJson $json) => $json->where('item', null)->etc());
 });
@@ -502,15 +570,10 @@ it('keeps graph neighbours inside the API key perimeter', function (): void {
     request()->attributes->set('instituta.api_key', $seed['keyA']);
     request()->attributes->set('instituta.perimeter', $perimeter);
 
-    HttpBrainServer::tool(InstitutaGraphTool::class, ['id' => $seed['itemA']->id, 'depth' => 1])
+    HttpBrainServer::resource(InstitutaItemGraphResource::class, ['reference' => $seed['itemA']->id, 'depth' => '1'])
         ->assertOk()
-        ->assertStructuredContent(function (AssertableJson $json) use ($seed, $neighbourA): void {
-            $ids = collect($json->toArray()['nodes'] ?? [])->pluck('id')->all();
-            expect($ids)->toContain($seed['itemA']->id)
-                ->and($ids)->toContain($neighbourA->id)
-                ->and($ids)->not->toContain($seed['itemB']->id);
-            $json->etc();
-        });
+        ->assertSee([$seed['itemA']->id, $neighbourA->id])
+        ->assertDontSee($seed['itemB']->id);
 });
 
 it('keeps the graph UI inside the session perimeter', function (): void {

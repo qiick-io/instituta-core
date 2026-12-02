@@ -9,7 +9,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaChangesTool;
-use App\Mcp\Tools\Http\InstitutaGetTool;
+use App\Mcp\Tools\Http\InstitutaReadTool;
 use App\Models\AgentSession;
 use App\Models\ContextFreeze;
 use App\Models\Item;
@@ -182,7 +182,7 @@ it('pins old sections and their provenance across syncs, checks the credential a
 
     request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));
     request()->attributes->set('instituta.perimeter', app(BrainRequestScopeService::class)->fromApiKey($this->key->fresh('principal')));
-    HttpBrainServer::tool(InstitutaGetTool::class, ['id' => $item->id, 'as_of' => 'instituta@v1'])
+    HttpBrainServer::tool(InstitutaReadTool::class, ['id' => $item->id, 'as_of' => 'instituta@v1'])
         ->assertOk()->assertSee('Primary: teal.');
 
     $item->fresh()->forceFill(['visibility' => VisibilityEnum::Restricted])->save();

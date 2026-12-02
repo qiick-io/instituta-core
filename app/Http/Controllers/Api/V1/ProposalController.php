@@ -56,9 +56,11 @@ final class ProposalController extends Controller
 
     public function store(ProposeBrainChangeRequest $request): JsonResponse
     {
+        $perimeter = $this->perimeter($request);
+
         try {
             $proposal = $this->propose->execute(
-                $this->perimeter($request),
+                $perimeter,
                 $this->apiKey($request),
                 ProposeBrainChangeData::fromInput($request->validated()),
                 'api',
@@ -72,7 +74,7 @@ final class ProposalController extends Controller
                 ->setStatusCode(422);
         }
 
-        return (new ProposalSummaryResource($this->queries->toProposedSummary($proposal)))
+        return (new ProposalSummaryResource($this->queries->toProposedSummary($perimeter, $proposal)))
             ->response()
             ->setStatusCode(201);
     }
