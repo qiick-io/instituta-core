@@ -4,26 +4,29 @@ declare(strict_types=1);
 
 namespace App\Services\Ai;
 
+use App\Ai\Storage\OrganisationScopedConversationStore;
 use App\Models\User;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Laravel\Ai\Models\Conversation;
 use Laravel\Ai\Models\ConversationMessage;
 
 /**
  * The signed-in user's assistant conversations (#203). A conversation is only ever found for
- * its own participant, so another user's id answers "not found".
+ * its own participant inside the organisation in scope (#439), so another user's id, or the
+ * user's own conversation from another organisation, answers "not found"; so does one without
+ * a context row, and every conversation while no organisation is in scope.
  */
 final class AiConversationService
 {
     private const int LIST_LIMIT = 50;
 
+    public function __construct(private readonly AiConversationScopeService $scope) {}
+
     public function findOwned(User $user, string $conversationId): ?Conversation
     {
-        return Conversation::query()
-            ->whereKey($conversationId)
-            ->where('participant_type', $user->getMorphClass())
-            ->where('participant_id', $user->getKey())
-            ->first();
+        return $this->ownedInScope($user)?->whereKey($conversationId)->first();
     }
 
     /**
@@ -33,9 +36,13 @@ final class AiConversationService
      */
     public function listFor(User $user): array
     {
-        $conversations = Conversation::query()
-            ->where('participant_type', $user->getMorphClass())
-            ->where('participant_id', $user->getKey())
+        $query = $this->ownedInScope($user);
+
+        if ($query === null) {
+            return [];
+        }
+
+        $conversations = $query
             ->orderByDesc('updated_at')
             ->limit(self::LIST_LIMIT)
             ->get();
@@ -91,6 +98,28 @@ final class AiConversationService
     {
         ConversationMessage::query()->where('conversation_id', $conversation->getKey())->delete();
         $conversation->delete();
+    }
+
+    /**
+     * The user's conversations in the organisation in scope, or null when none is in scope.
+     *
+     * @return Builder<Conversation>|null
+     */
+    private function ownedInScope(User $user): ?Builder
+    {
+        $organisationId = $this->scope->organisationId();
+
+        if ($organisationId === null) {
+            return null;
+        }
+
+        return Conversation::query()
+            ->where('participant_type', $user->getMorphClass())
+            ->where('participant_id', $user->getKey())
+            ->whereIn('id', fn (QueryBuilder $contexts) => $contexts
+                ->select('conversation_id')
+                ->from(OrganisationScopedConversationStore::CONTEXTS_TABLE)
+                ->where('organisation_id', $organisationId));
     }
 
     private function isoDate(mixed $value): ?string
