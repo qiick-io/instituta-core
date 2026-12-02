@@ -1,0 +1,365 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Models\ApiKey;
+use App\Models\Principal;
+use App\Models\User;
+use App\Services\Ai\AiConversationExportService;
+use DateTimeInterface;
+use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+use stdClass;
+
+/**
+ * Instituta's export orchestrator (fleet F37, GDPR Art. 15 access and Art. 20 portability): the
+ * read-only twin of DeleteUserAction.
+ *
+ * Instituta uses no qiick package that stores personal data (`qiick/laravel-outbound` keeps no
+ * table and ships no exporter; keys, principals and the activity log are Instituta's own), so the
+ * document holds one package, `instituta`, with every store named by its table. Each store is
+ * marked `provided` (portable) or `observed` (access only), and a row may override the basis.
+ *
+ * A person is one user with one principal per organisation: every organisation is included, and in
+ * each one what the person's principals (and the agents they own) created is exported in full.
+ * Records of other people the person only acted on (a gap report they decided, a key they created
+ * for someone else, an activity entry about them) are references: which record, what, when.
+ *
+ * Fail closed: any store that throws aborts the whole export and nothing is audited, so a partial
+ * document is never handed out as complete. Nothing is written but the audit entry and the cache
+ * is never read. Secrets the person set are presence rows (`value: null, secret: true`); internal
+ * digests (API key hashes, reset tokens, session ids and payloads, passkey credentials) are left out.
+ *
+ * @phpstan-type ExportRow array<string, scalar|null>
+ * @phpstan-type ExportStore array{basis: 'provided'|'observed', rows: list<ExportRow>}
+ * @phpstan-type ExportDocument array{product: string, exported_at: string, packages: array{instituta: array<string, ExportStore>}}
+ */
+final class PersonalDataExportService
+{
+    private const string PROVIDED = 'provided';
+
+    private const string OBSERVED = 'observed';
+
+    public function __construct(
+        private AiConversationExportService $aiConversationExport,
+        private ActivityEventLoggerService $activityEvents,
+    ) {}
+
+    /**
+     * The whole document, audited once: who asked and through which surface, never the content.
+     *
+     * @param  'profile'|'cli'  $surface
+     * @return ExportDocument
+     *
+     * @side-effect Writes one `personal_data.exported` activity entry once the document is complete.
+     */
+    public function export(User $user, string $surface, ?User $requestedBy = null): array
+    {
+        $document = $this->document($user);
+
+        $this->activityEvents->log('auth', 'personal_data.exported', 'Personal data exported', $user, $requestedBy, ['surface' => $surface]);
+
+        return $document;
+    }
+
+    /**
+     * @return ExportDocument
+     */
+    private function document(User $user): array
+    {
+        // Every column, whatever the caller loaded.
+        $user = User::query()->whereKey($user->getKey())->firstOrFail();
+
+        return [
+            'product' => 'instituta',
+            'exported_at' => now()->utc()->toRfc3339String(),
+            'packages' => [
+                'instituta' => $this->productData($user),
+            ],
+        ];
+    }
+
+    /**
+     * @return array<string, ExportStore>
+     */
+    private function productData(User $user): array
+    {
+        $personPrincipalIds = DB::table('principals')->where('user_id', $user->id)->pluck('id');
+        $principalIds = DB::table('principals')
+            ->whereIn('id', $personPrincipalIds)
+            ->orWhereIn('owner_principal_id', $personPrincipalIds)
+            ->pluck('id');
+        $apiKeyIds = DB::table('api_keys')->whereIn('owner_principal_id', $principalIds)->pluck('id');
+
+        return [
+            'users' => $this->store(self::OBSERVED, $this->userRows($user)),
+            'sessions' => $this->store(self::OBSERVED, DB::table('sessions')->where('user_id', $user->id)->orderBy('last_activity')->get()
+                ->map(fn (object $session): array => [
+                    'ip_address' => $session->ip_address,
+                    'user_agent' => $session->user_agent,
+                    'last_activity_at' => $this->instant(Carbon::createFromTimestampUTC((int) $session->last_activity)),
+                ])->all()),
+            // The token is a digest: only that a reset is pending.
+            'password_reset_tokens' => $this->store(self::OBSERVED, DB::table('password_reset_tokens')->where('email', $user->email)->get()
+                ->map(fn (object $token): array => ['created_at' => $this->instant($token->created_at)])->all()),
+            // The credential is the authenticator's key material: the name and the stamps only.
+            'passkeys' => $this->store(self::PROVIDED, DB::table('passkeys')->where('user_id', $user->id)->orderBy('id')->get()
+                ->map(fn (object $passkey): array => [
+                    'name' => $passkey->name,
+                    'created_at' => $this->instant($passkey->created_at),
+                    'last_used_at' => $this->instant($passkey->last_used_at),
+                ])->all()),
+            'notifications' => $this->store(self::OBSERVED, DB::table('notifications')->where('notifiable_type', $user->getMorphClass())->where('notifiable_id', $user->id)->orderBy('created_at')->get()
+                ->map(fn (object $notification): array => [
+                    'type' => class_basename((string) $notification->type),
+                    'data' => $notification->data,
+                    'read_at' => $this->instant($notification->read_at),
+                    'created_at' => $this->instant($notification->created_at),
+                ])->all()),
+            'roles' => $this->store(self::OBSERVED, DB::table('model_has_roles')->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
+                ->where('model_has_roles.model_type', $user->getMorphClass())->where('model_has_roles.model_id', $user->id)
+                ->orderBy('model_has_roles.organisation_id')->orderBy('roles.name')
+                ->get(['model_has_roles.organisation_id', 'roles.name'])
+                ->map(fn (object $role): array => ['organisation_id' => $role->organisation_id, 'role' => $role->name])->all()),
+            'user_group_user' => $this->store(self::OBSERVED, DB::table('user_group_user')->join('user_groups', 'user_groups.id', '=', 'user_group_user.user_group_id')
+                ->where('user_group_user.user_id', $user->id)->orderBy('user_groups.name')
+                ->get(['user_groups.organisation_id', 'user_groups.name', 'user_group_user.created_at'])
+                ->map(fn (object $membership): array => ['organisation_id' => $membership->organisation_id, 'group' => $membership->name, 'created_at' => $this->instant($membership->created_at)])->all()),
+            'principals' => $this->store(self::OBSERVED, DB::table('principals')->whereIn('id', $principalIds)->orderBy('created_at')->orderBy('id')->get()
+                ->map(fn (object $principal): array => [
+                    'id' => $principal->id,
+                    'organisation_id' => $principal->organisation_id,
+                    'type' => $principal->type,
+                    'owner_principal_id' => $principal->owner_principal_id,
+                    'name' => $principal->name,
+                    'expires_at' => $this->instant($principal->expires_at),
+                    'deactivated_at' => $this->instant($principal->deactivated_at),
+                    'created_at' => $this->instant($principal->created_at),
+                ])->all()),
+            'grants' => $this->store(self::OBSERVED, DB::table('grants')->whereIn('principal_id', $principalIds)->orderBy('created_at')->orderBy('id')->get()
+                ->map(fn (object $grant): array => [
+                    'principal_id' => $grant->principal_id,
+                    'scope_type' => $grant->scope_type,
+                    'scope_id' => $grant->scope_id,
+                    'role' => $grant->role,
+                    'max_visibility' => $grant->max_visibility,
+                    'areas' => $grant->areas,
+                    'path_prefixes' => $grant->path_prefixes,
+                    'expires_at' => $this->instant($grant->expires_at),
+                ])->all()),
+            // The key itself is never stored; its hash and the previous one are digests and stay out.
+            'api_keys' => $this->store(self::OBSERVED, [
+                ...DB::table('api_keys')->whereIn('id', $apiKeyIds)->orderBy('created_at')->orderBy('id')->get()
+                    ->map(fn (object $key): array => [
+                        'basis' => self::PROVIDED,
+                        'id' => $key->id,
+                        'owner_principal_id' => $key->owner_principal_id,
+                        'name' => $key->name,
+                        'key_prefix' => $key->key_prefix,
+                        'scope_type' => $key->scope_type,
+                        'scope_id' => $key->scope_id,
+                        'role' => $key->role,
+                        'max_visibility' => $key->max_visibility,
+                        'areas' => $key->areas,
+                        'path_prefixes' => $key->path_prefixes,
+                        'scopes' => $key->scopes,
+                        'ip_allowlist' => $key->ip_allowlist,
+                        'expires_at' => $this->instant($key->expires_at),
+                        'last_used_at' => $this->instant($key->last_used_at),
+                        'last_used_ip' => $key->last_used_ip,
+                        'revoked_at' => $this->instant($key->revoked_at),
+                        'created_at' => $this->instant($key->created_at),
+                    ])->all(),
+                // Keys the person issued for someone else's principal.
+                ...$this->references(DB::table('api_keys')->join('principals', 'principals.id', '=', 'api_keys.owner_principal_id')
+                    ->where('api_keys.created_by', $user->id)->whereNotIn('api_keys.id', $apiKeyIds)
+                    ->get(['api_keys.id', 'principals.organisation_id', 'api_keys.created_at as at']), 'api_keys', 'created'),
+            ]),
+            'proposals' => $this->store(self::PROVIDED, DB::table('proposals')->whereIn('proposed_by_principal_id', $principalIds)->orderBy('created_at')->orderBy('id')->get()
+                ->map(fn (object $proposal): array => [
+                    'id' => $proposal->id,
+                    'organisation_id' => $proposal->organisation_id,
+                    'scope_type' => $proposal->scope_type,
+                    'scope_id' => $proposal->scope_id,
+                    'action' => $proposal->action,
+                    'status' => $proposal->status,
+                    'title' => $proposal->title,
+                    'path' => $proposal->path,
+                    'area' => $proposal->area,
+                    'body' => $proposal->body,
+                    'frontmatter_changes' => $proposal->frontmatter_changes,
+                    'decision_note' => $proposal->decision_note,
+                    'remote_pr_url' => $proposal->remote_pr_url,
+                    'created_at' => $this->instant($proposal->created_at),
+                    'updated_at' => $this->instant($proposal->updated_at),
+                ])->all()),
+            'gap_reports' => $this->store(self::PROVIDED, [
+                ...DB::table('gap_reports')->whereIn('reported_by_principal_id', $principalIds)->orderBy('created_at')->orderBy('id')->get()
+                    ->map(fn (object $report): array => [
+                        'id' => $report->id,
+                        'organisation_id' => $report->organisation_id,
+                        'scope_type' => $report->scope_type,
+                        'scope_id' => $report->scope_id,
+                        'kind' => $report->kind,
+                        'status' => $report->status,
+                        'summary' => $report->summary,
+                        'question' => $report->question,
+                        'decided_at' => $this->instant($report->decided_at),
+                        'created_at' => $this->instant($report->created_at),
+                    ])->all(),
+                // Someone else's report the person decided: a reference, not the report.
+                ...array_map(fn (array $row): array => ['basis' => self::OBSERVED, ...$row], $this->references(DB::table('gap_reports')
+                    ->where('decided_by_user_id', $user->id)->whereNotIn('reported_by_principal_id', $principalIds)
+                    ->get(['id', 'organisation_id', 'decided_at as at']), 'gap_reports', 'decided')),
+            ]),
+            'context_freezes' => $this->store(self::PROVIDED, DB::table('context_freezes')->whereIn('frozen_by_principal_id', $principalIds)->orderBy('frozen_at')->orderBy('id')->get()
+                ->map(fn (object $freeze): array => [
+                    'id' => $freeze->id,
+                    'organisation_id' => $freeze->organisation_id,
+                    'reason' => $freeze->reason,
+                    'frozen_at' => $this->instant($freeze->frozen_at),
+                    'lifted_at' => $this->instant($freeze->lifted_at),
+                ])->all()),
+            // What the person's principals and keys asked the brain: the call, never the answer.
+            'contract_calls' => $this->store(self::OBSERVED, DB::table('contract_calls')
+                ->where(fn ($query) => $query->whereIn('principal_id', $principalIds)->orWhereIn('api_key_id', $apiKeyIds))
+                ->orderBy('called_at')->orderBy('id')->get()
+                ->map(fn (object $call): array => [
+                    'principal_id' => $call->principal_id,
+                    'api_key_id' => $call->api_key_id,
+                    'organisation_id' => $call->organisation_id,
+                    'tool_or_endpoint' => $call->tool_or_endpoint,
+                    'scope_type' => $call->scope_type,
+                    'scope_id' => $call->scope_id,
+                    'token_estimate' => $call->token_estimate === null ? null : (int) $call->token_estimate,
+                    'called_at' => $this->instant($call->called_at),
+                ])->all()),
+            'activity_log' => $this->store(self::OBSERVED, $this->activityRows($user, $principalIds, $apiKeyIds)),
+            ...$this->aiConversationExport->export($user),
+        ];
+    }
+
+    /**
+     * The profile the person set (portable), what Instituta recorded about it, and presence rows
+     * for the password and two-factor setup: never their hashes, secrets or recovery codes.
+     *
+     * @return list<ExportRow>
+     */
+    private function userRows(User $user): array
+    {
+        $rows = [
+            [
+                'basis' => self::PROVIDED,
+                'first_name' => $user->first_name,
+                'last_name' => $user->last_name,
+                'email' => $user->email,
+                'username' => $user->username,
+                'locale' => $user->locale,
+                'timezone' => $user->timezone,
+                'notification_sound_enabled' => (bool) $user->getRawOriginal('notification_sound_enabled'),
+            ],
+            [
+                'basis' => self::OBSERVED,
+                'public_id' => $user->public_id,
+                'is_active' => (bool) $user->getRawOriginal('is_active'),
+                'email_verified_at' => $this->instant($user->getRawOriginal('email_verified_at')),
+                'last_login_at' => $this->instant($user->getRawOriginal('last_login_at')),
+                'last_login_ip' => $user->last_login_ip,
+                'two_factor_confirmed_at' => $this->instant($user->getRawOriginal('two_factor_confirmed_at')),
+                'created_at' => $this->instant($user->getRawOriginal('created_at')),
+                'updated_at' => $this->instant($user->getRawOriginal('updated_at')),
+            ],
+        ];
+
+        // Presence only: the raw column is checked, never decrypted.
+        foreach (['password', 'two_factor_secret', 'two_factor_recovery_codes'] as $secretColumn) {
+            if ($user->getRawOriginal($secretColumn) !== null) {
+                $rows[] = ['basis' => self::PROVIDED, 'field' => $secretColumn, 'value' => null, 'secret' => true];
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
+     * What the person did and what was done to their account, as references: the event and the
+     * record, never the properties, which can hold other people's data. Failed sign-ins under the
+     * person's email or username are anonymous rows whose typed identifier is the only link, so
+     * only when and that it failed.
+     *
+     * @param  Collection<int, mixed>  $principalIds
+     * @param  Collection<int, mixed>  $apiKeyIds
+     * @return list<ExportRow>
+     */
+    private function activityRows(User $user, Collection $principalIds, Collection $apiKeyIds): array
+    {
+        $userType = $user->getMorphClass();
+        $loginIdentifiers = array_map(mb_strtolower(...), array_filter([$user->email, $user->username], is_string(...)));
+
+        $entries = DB::table('activity_log')
+            ->where(fn ($query) => $query
+                ->where(fn ($inner) => $inner->where('causer_type', $userType)->where('causer_id', (string) $user->id))
+                ->orWhere(fn ($inner) => $inner->where('subject_type', $userType)->where('subject_id', (string) $user->id))
+                ->orWhere(fn ($inner) => $inner->where('subject_type', (new Principal)->getMorphClass())->whereIn('subject_id', $principalIds))
+                ->orWhere(fn ($inner) => $inner->where('subject_type', (new ApiKey)->getMorphClass())->whereIn('subject_id', $apiKeyIds)))
+            ->orderBy('created_at')->orderBy('id')
+            ->get(['log_name', 'event', 'description', 'subject_type', 'subject_id', 'causer_type', 'causer_id', 'created_at'])
+            ->map(fn (object $activity): array => [
+                'log_name' => $activity->log_name,
+                'event' => $activity->event,
+                'description' => $activity->description,
+                'subject_type' => $activity->subject_type === null ? null : class_basename((string) $activity->subject_type),
+                'subject_id' => $activity->subject_id === null ? null : (string) $activity->subject_id,
+                'caused_by_you' => $activity->causer_type === $userType && (string) $activity->causer_id === (string) $user->id,
+                'at' => $this->instant($activity->created_at),
+            ]);
+
+        $failedSignIns = DB::table('activity_log')->where('event', 'failed')->whereNull('causer_id')->orderBy('created_at')->get(['properties', 'created_at'])
+            ->filter(function (object $activity) use ($loginIdentifiers): bool {
+                $identifier = json_decode((string) $activity->properties, true)['identifier'] ?? null;
+
+                return is_string($identifier) && in_array(mb_strtolower($identifier), $loginIdentifiers, true);
+            })
+            ->map(fn (object $activity): array => ['log_name' => 'auth', 'event' => 'failed', 'at' => $this->instant($activity->created_at)]);
+
+        return [...$entries->all(), ...$failedSignIns->values()->all()];
+    }
+
+    /**
+     * @param  Collection<int, stdClass>  $records  each with `id`, `organisation_id` and `at`
+     * @return list<ExportRow>
+     */
+    private function references(Collection $records, string $type, string $action): array
+    {
+        return array_values($records->map(fn (stdClass $record): array => [
+            'type' => $type,
+            'id' => (string) $record->id,
+            'organisation_id' => $record->organisation_id,
+            'action' => $action,
+            'at' => $this->instant($record->at),
+        ])->all());
+    }
+
+    /**
+     * @param  'provided'|'observed'  $basis
+     * @param  array<array-key, ExportRow>  $rows
+     * @return ExportStore
+     */
+    private function store(string $basis, array $rows): array
+    {
+        return ['basis' => $basis, 'rows' => array_values($rows)];
+    }
+
+    /** Stored timestamps are UTC (the app timezone); RFC 3339 UTC out. */
+    private function instant(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        return ($value instanceof DateTimeInterface ? Carbon::instance($value) : Carbon::parse((string) $value, 'UTC'))->utc()->toRfc3339String();
+    }
+}

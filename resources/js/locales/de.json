@@ -341,6 +341,11 @@
             "loginLockoutMinutes": "Sperrdauer (Minuten)",
             "loginLockoutMinutesDescription": "Wie lange ein gesperrtes Konto warten muss, bevor es erneut versuchen darf."
         },
+        "exportData": {
+            "title": "Meine Daten exportieren",
+            "description": "Laden Sie alles, was Instituta über Sie speichert, als JSON-Datei herunter. Zuerst werden Sie nach Ihrem Passwort gefragt.",
+            "button": "Meine Daten herunterladen"
+        },
         "notificationSounds": {
             "title": "Benachrichtigungstöne",
             "description": "Optionaler Ton, wenn eine Benachrichtigung eintrifft, während Sie angemeldet sind.",

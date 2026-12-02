@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import NotificationPreferencesController from '@/actions/App/Http/Controllers/Settings/NotificationPreferencesController';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 import DeleteUser from '@/components/delete-user';
+import ExportPersonalData from '@/components/export-personal-data';
 import Heading from '@/components/heading';
 import { SettingsFormActions } from '@/components/settings-form-actions';
 import { Alert, AlertTitle } from '@/components/ui/alert';
@@ -492,6 +493,10 @@ export default function Profile({
                             )}
                         </Form>
                     </div>
+
+                    <Separator />
+
+                    <ExportPersonalData />
 
                     <Separator />
 
