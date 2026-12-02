@@ -68,6 +68,7 @@ function seedOwnerKey(): array
         scopeId: $org->id,
         role: RoleEnum::Owner,
         maxVisibility: VisibilityEnum::Restricted,
+        expiresAt: now()->addDay(),
     );
 
     return [

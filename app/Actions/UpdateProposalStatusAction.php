@@ -30,11 +30,9 @@ use Qiick\Access\SuperAdminMutex;
  *
  * Accept queues git / GitHub PR materialisation (#53); never writes the index here.
  *
- * Accepting is a human decision (#197). A decision made with an API key (MCP or REST) is
- * refused when the key opened the proposal, when the key's principal opened it, or when the
- * key belongs to an agent or service principal (unless `instituta.proposals.agents_can_accept`
- * is on). A signed-in person deciding in the web UI is the human in the loop. Rejecting stays
- * open to everyone who may decide, so a caller can always withdraw its own proposal.
+ * MCP credentials cannot decide proposals. REST keys cannot accept proposals they or their
+ * principals opened. Agent and service keys can accept over REST only when the install allows
+ * it. Signed-in reviewers can decide in the web UI.
  *
  * @side-effect Updates Proposal status, audits the attempt, logs accepted/rejected (no body), may dispatch MaterialiseProposalJob.
  */
@@ -53,6 +51,10 @@ final class UpdateProposalStatusAction
         string $surface,
         ?User $actor = null,
     ): Proposal {
+        if ($surface === 'mcp') {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a human review surface.');
+        }
+
         if ($perimeter->role === RoleEnum::Guest) {
             throw new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guests cannot accept or reject proposals.');
         }

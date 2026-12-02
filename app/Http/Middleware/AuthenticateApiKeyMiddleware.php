@@ -59,6 +59,19 @@ final class AuthenticateApiKeyMiddleware
             return $this->invalidToken($request, 'API key has been revoked.');
         }
 
+        if ($request->is('mcp')) {
+            if ($key->expires_at === null) {
+                return $this->invalidToken($request, 'MCP API keys require an expiry.');
+            }
+
+            $maxLifetimeDays = min(365, max(1, (int) config('instituta.mcp.api_key_max_lifetime_days', 365)));
+
+            // A long-lived key must stay ineligible even when its expiry is approaching.
+            if ($key->created_at === null || $key->expires_at->gt($key->created_at->toImmutable()->addDays($maxLifetimeDays))) {
+                return $this->invalidToken($request, 'MCP API key exceeds the maximum lifetime of '.$maxLifetimeDays.' days.');
+            }
+        }
+
         if ($key->expires_at !== null && $key->expires_at->isPast()) {
             return $this->invalidToken($request, 'API key has expired.');
         }
@@ -241,7 +254,7 @@ final class AuthenticateApiKeyMiddleware
             $data['scope'] = $scope;
         }
 
-        return response()->json([
+        $response = response()->json([
             'jsonrpc' => '2.0',
             'error' => [
                 'code' => $jsonRpcCode,
@@ -249,5 +262,17 @@ final class AuthenticateApiKeyMiddleware
                 'data' => $data,
             ],
         ], $status);
+
+        if ($rfcError !== null) {
+            $challenge = 'Bearer error="'.$rfcError.'"';
+
+            if ($scope !== null) {
+                $challenge .= ', scope="'.$scope.'"';
+            }
+
+            $response->headers->set('WWW-Authenticate', $challenge);
+        }
+
+        return $response;
     }
 }

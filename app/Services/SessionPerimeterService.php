@@ -249,7 +249,8 @@ final class SessionPerimeterService
         };
     }
 
-    private function labelFor(PerimeterData $perimeter): string
+    /** Human-readable name of an already authorized scope. */
+    public function labelFor(PerimeterData $perimeter): string
     {
         return match ($perimeter->scopeType) {
             ScopeTypeEnum::Organisation => (string) (Organisation::query()->whereKey($perimeter->scopeId)->value('name') ?? $perimeter->scopeId),

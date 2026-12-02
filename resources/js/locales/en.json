@@ -1,4 +1,19 @@
 {
+    "oauth": {
+        "authorize": {
+            "title": "Connect an MCP client",
+            "client": "{{name}} will return you to {{host}}.",
+            "claimedName": "The client supplied this name. Check the return host before connecting.",
+            "operator": "Operated by {{name}}.",
+            "loopback": "The approval returns to a program on this computer.",
+            "access": "Brain access",
+            "read": "The client can read this scope up to Internal visibility.",
+            "propose": "Allow the client to open proposals for human review",
+            "unavailable": "Your current brain scope is unavailable.",
+            "deny": "Deny",
+            "approve": "Connect"
+        }
+    },
     "a11y": {
         "breadcrumb": "Breadcrumb",
         "close": "Close",

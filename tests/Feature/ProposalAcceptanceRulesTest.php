@@ -4,21 +4,29 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\UpdateProposalStatusAction;
 use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\UpdateProposalStatusData;
 use App\Enums\ApiKeyScopeEnum;
+use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Exceptions\ContractException;
 use App\Jobs\MaterialiseProposalJob;
 use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Services\BrainRequestScopeService;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Qiick\Access\Data\ActorContextData;
+use Qiick\Access\Enums\ActorKindEnum;
+use Qiick\Access\Laravel\AccessContext;
 
 /**
  * Accepting a write proposal is a human decision (#197).
@@ -65,6 +73,7 @@ function acceptanceKey(Organisation $organisation, PrincipalTypeEnum $type): arr
         role: RoleEnum::Owner,
         maxVisibility: VisibilityEnum::Restricted,
         scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
+        expiresAt: now()->addDay(),
     );
 
     return ['principal' => $principal, 'key' => $created['key'], 'plain' => $created['plain']];
@@ -133,6 +142,31 @@ it('refuses another key of the same principal accepting its proposal', function 
 
     decideOverRest($proposalId, $secondKey['plain'], 'accepted')->assertUnprocessable();
 });
+
+it('refuses MCP proposal decisions even when the CI key may decide over REST', function (ProposalStatusEnum $status): void {
+    config(['instituta.proposals.agents_can_accept' => true]);
+    $author = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
+    $reviewer = acceptanceKey($this->organisation, PrincipalTypeEnum::Agent);
+    $proposalId = openProposalWith($author['plain']);
+    $proposal = Proposal::query()->findOrFail($proposalId);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($reviewer['key']);
+
+    $context = app(AccessContext::class);
+    $context->push(new ActorContextData(ActorKindEnum::ApiKey, null, $reviewer['key']->id));
+
+    try {
+        expect(fn () => app(UpdateProposalStatusAction::class)->execute(
+            $perimeter, $reviewer['key'], $proposal, new UpdateProposalStatusData($status), 'mcp',
+        ))->toThrow(fn (ContractException $exception) => expect($exception->errorCode)->toBe(ContractErrorCodeEnum::Forbidden));
+    } finally {
+        $context->pop();
+    }
+
+    expect($proposal->refresh()->status)->toBe(ProposalStatusEnum::Open);
+    Queue::assertNotPushed(MaterialiseProposalJob::class);
+    decideOverRest($proposalId, $reviewer['plain'], $status->value)
+        ->assertOk()->assertJsonPath('status', $status->value);
+})->with([ProposalStatusEnum::Accepted, ProposalStatusEnum::Rejected]);
 
 it('refuses agent and service keys accepting by default but lets them reject', function (PrincipalTypeEnum $type): void {
     $author = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);

@@ -107,7 +107,7 @@ it('exports the person\'s data in every organisation in the F37 shape', function
 
     expect($document['product'])->toBe('instituta')
         ->and($document['exported_at'])->toMatch('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/')
-        ->and(array_keys($document['packages']))->toBe(['instituta']);
+        ->and(array_keys($document['packages']))->toBe(['instituta', 'qiick/laravel-mcp-oauth']);
 
     foreach ($document['packages']['instituta'] as $store) {
         expect($store['basis'])->toBeIn(['provided', 'observed'])

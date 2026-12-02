@@ -13,16 +13,15 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Export\AccessExporter;
+use Qiick\McpOAuth\Export\McpOAuthExporter;
 use stdClass;
 
 /**
  * Instituta's export orchestrator (fleet F37, GDPR Art. 15 access and Art. 20 portability): the
  * read-only twin of DeleteUserAction.
  *
- * Instituta uses no qiick package that stores personal data (`qiick/laravel-outbound` keeps no
- * table and ships no exporter; keys, principals and the activity log are Instituta's own), so the
- * document holds one package, `instituta`, with every store named by its table. Each store is
- * marked `provided` (portable) or `observed` (access only), and a row may override the basis.
+ * The product and OAuth package name the stores they own. Each store is marked
+ * `provided` (portable) or `observed` (access only), and a row may override the basis.
  *
  * A person is one user with one principal per organisation: every organisation is included, and in
  * each one what the person's principals (and the agents they own) created is exported in full.
@@ -36,7 +35,7 @@ use stdClass;
  *
  * @phpstan-type ExportRow array<string, scalar|null>
  * @phpstan-type ExportStore array{basis: 'provided'|'observed', rows: list<ExportRow>}
- * @phpstan-type ExportDocument array{product: string, exported_at: string, packages: array{instituta: array<string, ExportStore>}}
+ * @phpstan-type ExportDocument array{product: string, exported_at: string, packages: array<string, array<string, ExportStore>>}
  */
 final class PersonalDataExportService
 {
@@ -79,6 +78,7 @@ final class PersonalDataExportService
             'exported_at' => now()->utc()->toRfc3339String(),
             'packages' => [
                 'instituta' => $this->productData($user),
+                'qiick/laravel-mcp-oauth' => app(McpOAuthExporter::class)->export((string) $user->id, $user->public_id),
             ],
         ];
     }

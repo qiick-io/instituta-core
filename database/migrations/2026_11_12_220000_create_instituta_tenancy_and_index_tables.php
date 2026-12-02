@@ -145,6 +145,10 @@ return new class extends Migration
 
             $table->index(['scope_type', 'scope_id']);
             $table->index('revoked_at');
+            // OAuth grants share the credential ceiling and audit/session identifier.
+            $table->uuid('oauth_client_id')->nullable()->index();
+            $table->json('oauth_resource_scopes')->nullable();
+            $table->string('oauth_revocation_reason', 32)->nullable();
         });
 
         Schema::create('embedding_models', function (Blueprint $table): void {
