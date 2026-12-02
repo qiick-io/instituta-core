@@ -16,7 +16,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
- * Agent session pinned to a vault version; invalidated when the vault moves on.
+ * Server-issued, credential-bound handle for a published vault version.
  *
  * @property string $id
  * @property string $api_key_id

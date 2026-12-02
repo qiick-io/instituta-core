@@ -1,0 +1,74 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models\Concerns;
+
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
+
+/** Reference resolution shared by live items and immutable revisions. */
+trait MatchesItemReferenceTrait
+{
+    /**
+     * The items a reference names (an id, a stable key or a path), best match first, so `first()`
+     * is the item the reference means (#328).
+     *
+     * Several items in one perimeter can share a stable key or path: the organisation's rule and the
+     * client or product overrides of it (`rules/coding`). The exact id wins; then the item of the
+     * widest scope (organisation, then company, then product), so an organisation key reads the
+     * organisation's own rule and a company key the company's own rule, never one product's
+     * override. The path and id make the order total, so the same call always reads the same item.
+     *
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeMatchingReference(Builder $query, string $reference, string $identityColumn = 'id'): Builder
+    {
+        if (preg_match('~^instituta://items/([^/]+)/([^/]+)$~D', $reference, $parts) === 1 && Str::isUuid($parts[1])) {
+            return $query->where('source_id', $parts[1])->where('stable_key', rawurldecode($parts[2]));
+        }
+
+        // PostgreSQL (and MySQL uuid columns) reject non-UUID binds on id; only compare id when the
+        // reference is a UUID, otherwise match stable_key / path alone.
+        $isUuid = Str::isUuid($reference);
+        $qualifiedIdentity = $query->qualifyColumn($identityColumn);
+
+        return $query
+            ->where(function (Builder $builder) use ($reference, $isUuid, $qualifiedIdentity): void {
+                $builder->where($builder->qualifyColumn('stable_key'), $reference)
+                    ->orWhere($builder->qualifyColumn('path'), $reference)
+                    ->orWhereExists(fn ($aliases) => $aliases->from('item_aliases')
+                        ->whereColumn('item_aliases.item_id', $qualifiedIdentity)->where('item_aliases.path', $reference));
+
+                if ($isUuid) {
+                    $builder->orWhere($qualifiedIdentity, $reference);
+                }
+            })
+            ->when(
+                $isUuid,
+                fn (Builder $ordered): Builder => $ordered->orderByRaw(
+                    $identityColumn === 'id' ? 'CASE WHEN id = ? THEN 0 ELSE 1 END' : 'CASE WHEN item_id = ? THEN 0 ELSE 1 END',
+                    [$reference],
+                ),
+            )
+            ->orderByRaw('CASE WHEN path = ? OR stable_key = ? THEN 0 ELSE 1 END', [$reference, $reference])
+            ->widestScopeFirst($identityColumn);
+    }
+
+    /**
+     * Orders items from the widest scope to the narrowest (organisation, company, product), then by
+     * path and id, so a lookup by a key several scopes share is deterministic (#328).
+     *
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeWidestScopeFirst(Builder $query, string $identityColumn = 'id'): Builder
+    {
+        return $query
+            ->orderByRaw('CASE WHEN product_id IS NULL THEN 0 ELSE 1 END')
+            ->orderByRaw('CASE WHEN company_id IS NULL THEN 0 ELSE 1 END')
+            ->orderBy($query->qualifyColumn('path'))
+            ->orderBy($query->qualifyColumn($identityColumn));
+    }
+}

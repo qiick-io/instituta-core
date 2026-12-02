@@ -41,6 +41,7 @@ final class ItemController extends Controller
                 $validated['type'] ?? null,
                 $validated['cursor'] ?? null,
                 isset($validated['limit']) ? (int) $validated['limit'] : 25,
+                $this->snapshot($request),
             ),
         ))->response();
     }
@@ -50,7 +51,8 @@ final class ItemController extends Controller
         $item = $this->contract->get(
             $this->perimeter($request),
             $this->apiKey($request),
-            $id,
+            $this->itemReference($request, $id),
+            $this->snapshot($request),
         );
 
         if ($item === null) {

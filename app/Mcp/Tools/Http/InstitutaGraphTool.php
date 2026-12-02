@@ -24,6 +24,7 @@ class InstitutaGraphTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
+            ...$this->brain->snapshotSchema($schema),
             'id' => $schema->string()->description('Item id, stable_key, or path')->required(),
             'depth' => $schema->integer()->description('Depth (default 1, max 2)')->nullable(),
         ];
@@ -33,13 +34,12 @@ class InstitutaGraphTool extends Tool
     {
         $depth = $request->get('depth');
 
-        return Response::structured(
-            $this->brain->contract()->graph(
-                $this->brain->perimeter(),
-                $this->brain->apiKey(),
-                (string) $request->get('id'),
-                is_numeric($depth) ? (int) $depth : 1,
-            ),
-        );
+        return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->brain->contract()->graph(
+            $this->brain->perimeter(),
+            $this->brain->apiKey(),
+            (string) $request->get('id'),
+            is_numeric($depth) ? (int) $depth : 1,
+            $snapshot,
+        ));
     }
 }

@@ -27,6 +27,7 @@ final class SectionBatchController extends Controller
             $this->perimeter($request),
             $this->apiKey($request),
             $request->requestedSections(),
+            $this->snapshot($request),
         )))->response();
     }
 }

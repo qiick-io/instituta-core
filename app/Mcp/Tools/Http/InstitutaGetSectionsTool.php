@@ -30,7 +30,7 @@ class InstitutaGetSectionsTool extends Tool
 
     public function schema(JsonSchema $schema): array
     {
-        return $this->requestedSectionsSchema($schema);
+        return [...$this->requestedSectionsSchema($schema), ...$this->brain->snapshotSchema($schema)];
     }
 
     public function handle(Request $request): Response|ResponseFactory
@@ -41,10 +41,11 @@ class InstitutaGetSectionsTool extends Tool
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText(self::INVALID_SECTIONS_MESSAGE));
         }
 
-        return Response::structured($this->brain->contract()->getSections(
+        return $this->brain->readSnapshot($request, fn ($snapshot): array => $this->brain->contract()->getSections(
             $this->brain->perimeter(),
             $this->brain->apiKey(),
             $requestedSections,
+            $snapshot,
         ));
     }
 }

@@ -53,7 +53,7 @@ An **item** is one addressable unit of knowledge (usually one markdown file, or 
 | Field | Rule |
 |---|---|
 | `path` | Path inside the source, POSIX, no leading slash |
-| `stable_key` | Frontmatter `permalink` or `key` if set; otherwise the path without extension |
+| `stable_key` | Unique within a source. Uses `stable_key`, `permalink`, or `key` frontmatter in that order. Defaults to the path without extension for markdown. |
 | `type` | See §4.3 |
 | `area` | See §4.4 |
 | `title` | Frontmatter `title`, else first heading, else filename |
@@ -69,7 +69,7 @@ Native and Basic Memory notes use YAML frontmatter. Recognised fields (all optio
 |---|---|
 | `title` | Display title |
 | `summary` | Short summary for lists |
-| `permalink` / `key` | Stable id (`stable_key`) |
+| `stable_key` / `permalink` / `key` | Stable item key for citations and path aliases |
 | `type` | Item type |
 | `area` | Area |
 | `visibility` | Visibility level |
@@ -82,6 +82,8 @@ Native and Basic Memory notes use YAML frontmatter. Recognised fields (all optio
 | `tags` | List of strings |
 
 Unknown frontmatter keys are preserved in the indexed `frontmatter` JSON blob.
+
+Keep the key unchanged when moving a file. A keyless move is recognised when exactly one missing file and one new file have the same content. Set `stable_key` to the existing indexed key before a move that also edits the file or is otherwise ambiguous. The next sync preserves the item UUID and serves the former path as an alias. Duplicate keys fail the sync before publication.
 
 **Three dates are separate.** Knowledge items never collapse decision / effective / review into one due date. Instituta is not a Gantt: no tickets, assignees, or progress bars in the format.
 

@@ -11,5 +11,6 @@ enum ItemChangeKindEnum: string
 {
     case Created = 'created';
     case Updated = 'updated';
+    case Moved = 'moved';
     case Removed = 'removed';
 }

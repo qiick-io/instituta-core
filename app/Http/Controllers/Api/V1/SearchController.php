@@ -44,6 +44,7 @@ final class SearchController extends Controller
                     isset($validated['limit']) ? (int) $validated['limit'] : 20,
                     $validated['mode'] ?? HybridSearchService::MODE_HYBRID,
                     $validated['product_id'] ?? null,
+                    $this->snapshot($request),
                 ),
             ))->response();
         } catch (RuntimeException $exception) {

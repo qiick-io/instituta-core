@@ -25,6 +25,8 @@ return new class extends Migration
             $table->uuid('item_id');
             $table->string('kind', 16);
             $table->string('stable_key');
+            $table->string('previous_path')->nullable();
+            $table->foreignUuid('vault_version_id')->nullable()->index()->constrained('vault_versions')->cascadeOnDelete();
             $table->string('path');
             $table->string('title');
             $table->string('area');

@@ -5,8 +5,16 @@ declare(strict_types=1);
 namespace App\Mcp\Support;
 
 use App\Brain\Data\PerimeterData;
+use App\Exceptions\ContractException;
 use App\Models\ApiKey;
+use App\Models\VaultVersion;
 use App\Services\IndexedContractService;
+use App\Services\VaultSnapshotService;
+use Closure;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Request;
+use Laravel\Mcp\Response;
+use Laravel\Mcp\ResponseFactory;
 use RuntimeException;
 
 /**
@@ -41,5 +49,26 @@ final class HttpBrainContext
         }
 
         return $key;
+    }
+
+    /** @return array<string, mixed> */
+    public function snapshotSchema(JsonSchema $schema): array
+    {
+        return [
+            'session' => $schema->string()->description('Session handle returned by instituta_context')->nullable(),
+            'as_of' => $schema->string()->description('Vault label or ISO 8601 timestamp. Exclusive with session.')->nullable(),
+        ];
+    }
+
+    /** @param Closure(?VaultVersion): array<string, mixed> $read */
+    public function readSnapshot(Request $request, Closure $read): Response|ResponseFactory
+    {
+        try {
+            $snapshot = app(VaultSnapshotService::class)->select($this->perimeter(), $this->apiKey(), $request->get('session'), $request->get('as_of'));
+
+            return Response::structured($read($snapshot));
+        } catch (ContractException $exception) {
+            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+        }
     }
 }

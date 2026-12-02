@@ -30,9 +30,10 @@ final class ItemTableController extends Controller
         $table = $this->contract->table(
             $this->perimeter($request),
             $this->apiKey($request),
-            $id,
+            $this->itemReference($request, $id),
             $key,
             $filter,
+            $this->snapshot($request),
         );
 
         if ($table === null) {

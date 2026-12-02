@@ -26,6 +26,7 @@ use Illuminate\Support\Carbon;
  * @property ItemChangeKindEnum $kind
  * @property string $stable_key
  * @property string $path
+ * @property string|null $previous_path
  * @property string $title
  * @property string $area
  * @property VisibilityEnum $visibility
@@ -44,6 +45,8 @@ use Illuminate\Support\Carbon;
     'kind',
     'stable_key',
     'path',
+    'previous_path',
+    'vault_version_id',
     'title',
     'area',
     'visibility',
