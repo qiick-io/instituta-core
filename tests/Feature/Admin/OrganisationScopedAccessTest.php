@@ -13,6 +13,7 @@ use App\Models\UserGroup;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
@@ -229,10 +230,9 @@ it('leaves global role definitions to the instance super-admin and creates an ad
 it('neither shows nor grants another organisation\'s role attached to a group', function (): void {
     $setup = twoOrganisations();
     $setup['roleB']->givePermissionTo(PermissionEnum::CanDeleteUsers->value);
-    writeGroupFixture($setup['groupA'], function () use ($setup): void {
-        $setup['groupA']->roles()->attach($setup['roleB']->id);
-        $setup['groupA']->users()->attach($setup['readerA']->id);
-    });
+    // Simulate a pre-existing malformed pivot. Guarded writes refuse this assignment.
+    DB::table('user_group_role')->insert(['user_group_id' => $setup['groupA']->id, 'role_id' => $setup['roleB']->id]);
+    writeGroupFixture($setup['groupA'], fn () => $setup['groupA']->users()->attach($setup['readerA']->id));
 
     $row = collect($this->actingAs($setup['adminA'])->getJson(route('groups.index'))->json('data'))->firstWhere('name', 'A team');
     expect(array_column($row['roles'], 'name'))->toBe([]);

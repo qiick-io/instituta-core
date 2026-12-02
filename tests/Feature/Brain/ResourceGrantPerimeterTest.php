@@ -122,7 +122,8 @@ it('allows product inheritance for reads while keeping writes in the selected la
     $parentSource = Source::factory()->create(['organisation_id' => $organisation->id]);
     $parent = Item::factory()->create(['source_id' => $parentSource->id, 'visibility' => VisibilityEnum::Internal]);
     $productSource = Source::factory()->create(['organisation_id' => $organisation->id, 'company_id' => $company->id, 'product_id' => $product->id]);
-    $local = Item::factory()->create(['source_id' => $productSource->id, 'visibility' => VisibilityEnum::Internal]);
+    $local = Item::factory()->create(['source_id' => $productSource->id, 'company_id' => $company->id, 'product_id' => $product->id,
+        'visibility' => VisibilityEnum::Internal]);
     $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Product, $product->id);
 
     expect(Item::query()->withinPerimeter($perimeter)->pluck('id')->all())->toEqualCanonicalizing([$parent->id, $local->id]);

@@ -4585,12 +4585,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-access.git",
-                "reference": "8d6ac373533aa9c1b29b4a66a12fd86460659747"
+                "reference": "2b5903c6dafb1635b518b6708a8d35cb0225b30c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-access/zipball/8d6ac373533aa9c1b29b4a66a12fd86460659747",
-                "reference": "8d6ac373533aa9c1b29b4a66a12fd86460659747",
+                "url": "https://api.github.com/repos/qiick-io/laravel-access/zipball/2b5903c6dafb1635b518b6708a8d35cb0225b30c",
+                "reference": "2b5903c6dafb1635b518b6708a8d35cb0225b30c",
                 "shasum": ""
             },
             "require": {
@@ -4649,8 +4649,8 @@
                 "issues": "https://github.com/qiick-io/laravel-access/issues",
                 "source": "https://github.com/qiick-io/laravel-access"
             },
-            "time": "2026-12-02T11:02:29+00:00",
-            "published-time": "2026-12-02T11:02:35+00:00"
+            "time": "2026-12-02T12:31:39+00:00",
+            "published-time": "2026-12-02T12:31:45+00:00"
         },
         {
             "name": "qiick/laravel-api-keys",
