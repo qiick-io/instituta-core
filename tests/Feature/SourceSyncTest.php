@@ -95,6 +95,51 @@ it('syncs a local source and indexes fixture items', function (): void {
         ->and($source->last_sync_report)->toHaveKeys(['items_upserted', 'skipped', 'issues', 'commit']);
 });
 
+it('refuses a local directory that changes between workspace selection and reading', function (): void {
+    $workspace = storage_path('framework/testing/local-read-change-'.uniqid());
+    $sourceDirectory = $workspace.'/brain';
+    File::copyDirectory(base_path('tests/Unit/Brain/Fixtures/native'), $sourceDirectory);
+    File::ensureDirectoryExists($sourceDirectory.'/.git');
+    File::ensureDirectoryExists($workspace.'/replacement');
+    $organisation = Organisation::factory()->create();
+    $source = app(SourceRegistryService::class)->add($organisation, 'Local workspace', SourceProviderEnum::Local, localPath: $sourceDirectory);
+    $snapshotParent = storage_path('app/instituta/snapshots');
+    $snapshotsBefore = File::isDirectory($snapshotParent) ? File::directories($snapshotParent) : [];
+
+    try {
+        Process::fake(function () use ($workspace, $sourceDirectory) {
+            rename($sourceDirectory, $workspace.'/previous');
+            rename($workspace.'/replacement', $sourceDirectory);
+
+            return Process::result(output: "fixture\n");
+        });
+
+        $report = app(SourceSyncService::class)->sync($source);
+
+        expect($report)->toMatchArray([
+            'reason' => 'sync_failed',
+            'message' => 'Local source changed while it was being read.',
+            'items_upserted' => 0,
+        ]);
+        expect(Item::query()->where('source_id', $source->id)->exists())->toBeFalse();
+        expect(File::isDirectory($snapshotParent) ? File::directories($snapshotParent) : [])->toBe($snapshotsBefore);
+    } finally {
+        File::deleteDirectory($workspace);
+    }
+});
+
+it('requires an explicit URL for an SSH Git remote', function (string $scpRemote): void {
+    $organisation = Organisation::factory()->create();
+    $registry = app(SourceRegistryService::class);
+
+    expect(fn () => $registry->add($organisation, 'SSH repository', SourceProviderEnum::Git, remoteUrl: $scpRemote))
+        ->toThrow(InvalidArgumentException::class, 'Git and GitHub sources require a network remote URL.');
+
+    $source = $registry->add($organisation, 'SSH repository', SourceProviderEnum::Git, remoteUrl: 'ssh://git@example.test/brain.git');
+
+    expect($source->remote_url)->toBe('ssh://git@example.test/brain.git');
+})->with(['git@example.test:brain.git', 'localhost:/brain.git']);
+
 it('mirrors a git source with Process::fake and indexes from the mirror', function (): void {
     $organisation = Organisation::factory()->create();
 

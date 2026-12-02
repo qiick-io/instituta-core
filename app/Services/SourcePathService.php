@@ -4,17 +4,37 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use FilesystemIterator;
+use Illuminate\Support\Facades\File;
 use InvalidArgumentException;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
+use RuntimeException;
+use Throwable;
 
-/** Keeps indexed source reads inside an approved import directory or the source's Git workspace. */
+/**
+ * Keeps indexed source reads inside an approved import directory or the source's Git workspace.
+ *
+ * @phpstan-type SourcePathState array{dev: int, ino: int, mode: int, size: int, mtime: int, ctime: int}
+ */
 final class SourcePathService
 {
-    public function root(?string $path): string
+    private const int FILE_TYPE_MASK = 0170000;
+
+    private const int DIRECTORY = 0040000;
+
+    private const int REGULAR_FILE = 0100000;
+
+    private const string SOURCE_CHANGED = 'Local source changed while it was being read.';
+
+    public function root(?string $path, bool $shouldRequireCanonical = false): string
     {
         $directory = $this->realDirectory($path);
         $privateStorage = realpath(storage_path('app/instituta')) ?: storage_path('app/instituta');
+
+        if ($shouldRequireCanonical && $directory !== $path) {
+            throw new InvalidArgumentException(self::SOURCE_CHANGED);
+        }
 
         if ($directory !== null && ! $this->isWithin($directory, $privateStorage) && ! $this->isWithin($privateStorage, $directory)) {
             foreach ((array) config('instituta.ingest.local_source_roots', []) as $root) {
@@ -50,14 +70,147 @@ final class SourcePathService
 
         $scheme = parse_url($remote, PHP_URL_SCHEME);
         $host = parse_url($remote, PHP_URL_HOST);
-        $isNetworkUrl = is_string($scheme) && in_array(strtolower($scheme), ['http', 'https', 'ssh', 'git'], true) && is_string($host) && $host !== '';
-        $isScpRemote = ! str_contains($remote, '://') && ! str_contains($remote, '\\') && ! str_starts_with(strtolower($remote), 'file:')
-            && preg_match('/\A(?:[\w.-]+@)?(?:[\w][\w.-]*|\[[0-9a-f:]+\]):[^:]+\z/i', $remote) === 1
-            && (DIRECTORY_SEPARATOR !== '\\' || preg_match('/\A[a-z]:/i', $remote) !== 1);
+        $isNetworkUrl = is_string($scheme) && in_array(strtolower($scheme), ['http', 'https', 'ssh', 'git'], true)
+            && str_starts_with($remote, $scheme.'://') && is_string($host) && $host !== '';
 
-        if (! $isNetworkUrl && ! $isScpRemote) {
+        if (! $isNetworkUrl) {
             throw new InvalidArgumentException('Git and GitHub sources require a network remote URL.');
         }
+    }
+
+    /** @return SourcePathState */
+    public function directoryState(string $directory): array
+    {
+        $state = $this->pathState($directory);
+
+        if (($state['mode'] & self::FILE_TYPE_MASK) !== self::DIRECTORY) {
+            throw new InvalidArgumentException(self::SOURCE_CHANGED);
+        }
+
+        return $state;
+    }
+
+    /**
+     * Copies a local tree to a private workspace so downstream readers never reopen the mutable source.
+     *
+     * @param  SourcePathState  $expectedDirectory
+     */
+    public function copyLocalTree(string $directory, string $destination, array $expectedDirectory, bool $shouldIncludeGit = true): void
+    {
+        if ($this->directoryState($directory) !== $expectedDirectory) {
+            throw new InvalidArgumentException(self::SOURCE_CHANGED);
+        }
+
+        if (! @mkdir($destination, 0700, true)) {
+            throw new RuntimeException('Could not create a private source workspace.');
+        }
+
+        try {
+            $this->copyDirectoryEntries($directory, $destination, $expectedDirectory, $shouldIncludeGit);
+        } catch (Throwable $exception) {
+            File::deleteDirectory($destination);
+
+            throw $exception;
+        }
+    }
+
+    /** @param SourcePathState $expectedDirectory */
+    private function copyDirectoryEntries(string $directory, string $destination, array $expectedDirectory, bool $shouldIncludeGit): void
+    {
+        $entries = new FilesystemIterator($directory, FilesystemIterator::SKIP_DOTS);
+
+        if ($this->directoryState($directory) !== $expectedDirectory) {
+            throw new InvalidArgumentException(self::SOURCE_CHANGED);
+        }
+
+        foreach ($entries as $entry) {
+            $origin = $entry->getPathname();
+            $name = $entry->getFilename();
+            $target = $destination.DIRECTORY_SEPARATOR.$name;
+            $state = $this->pathState($origin);
+
+            if (($state['mode'] & self::FILE_TYPE_MASK) === self::DIRECTORY) {
+                if ($shouldIncludeGit || $name !== '.git') {
+                    $this->copyLocalTree($origin, $target, $state, $shouldIncludeGit);
+                }
+            } else {
+                $this->copyLocalFile($origin, $target, $state);
+            }
+        }
+
+        if ($this->directoryState($directory) !== $expectedDirectory) {
+            throw new InvalidArgumentException(self::SOURCE_CHANGED);
+        }
+    }
+
+    /** @param SourcePathState $expectedFile */
+    private function copyLocalFile(string $origin, string $target, array $expectedFile): void
+    {
+        if (($expectedFile['mode'] & self::FILE_TYPE_MASK) !== self::REGULAR_FILE) {
+            throw new InvalidArgumentException('Indexed local sources must contain regular files and directories.');
+        }
+
+        $source = @fopen($origin, 'rb');
+        if ($source === false) {
+            throw new InvalidArgumentException(self::SOURCE_CHANGED);
+        }
+
+        try {
+            // Validate the opened handle before consuming bytes, then read through that same handle.
+            $opened = fstat($source);
+            if ($opened === false || $this->statState($opened) !== $expectedFile || $this->pathState($origin) !== $expectedFile) {
+                throw new InvalidArgumentException(self::SOURCE_CHANGED);
+            }
+
+            $destination = @fopen($target, 'xb');
+            if ($destination === false) {
+                throw new RuntimeException('Could not write a private source workspace.');
+            }
+
+            try {
+                $bytes = stream_copy_to_stream($source, $destination);
+            } finally {
+                fclose($destination);
+            }
+
+            if ($bytes !== $expectedFile['size'] || $this->pathState($origin) !== $expectedFile) {
+                throw new InvalidArgumentException(self::SOURCE_CHANGED);
+            }
+        } finally {
+            fclose($source);
+        }
+    }
+
+    /** @return SourcePathState */
+    private function pathState(string $path): array
+    {
+        clearstatcache(true);
+        $before = @lstat($path);
+        clearstatcache(true);
+        $resolved = realpath($path);
+        $stat = @lstat($path);
+
+        if ($resolved !== $path || $before === false || $stat === false || $this->statState($before) !== $this->statState($stat)) {
+            throw new InvalidArgumentException(self::SOURCE_CHANGED);
+        }
+
+        return $this->statState($stat);
+    }
+
+    /**
+     * @param  SourcePathState  $stat
+     * @return SourcePathState
+     */
+    private function statState(array $stat): array
+    {
+        return [
+            'dev' => $stat['dev'],
+            'ino' => $stat['ino'],
+            'mode' => $stat['mode'],
+            'size' => $stat['size'],
+            'mtime' => $stat['mtime'],
+            'ctime' => $stat['ctime'],
+        ];
     }
 
     /** Refuses nested links before a reader or workspace copy can open them. */

@@ -33,7 +33,9 @@ use App\Models\VaultVersion;
 use App\Notifications\SyncFailedNotification;
 use App\Notifications\SyncFinishedNotification;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Throwable;
 
@@ -45,6 +47,8 @@ use Throwable;
  * Scheduled and webhook syncs pass `$isForced = false`: when the source is still at the
  * indexed commit they stop after the fetch (#199). After a successful sync, materialised
  * proposals whose change is now in the source are marked merged.
+ *
+ * @phpstan-import-type SourcePathState from SourcePathService
  */
 final class SourceSyncService
 {
@@ -67,6 +71,7 @@ final class SourceSyncService
     {
         $statusBeforeSync = $source->sync_status;
         $this->sectionsToEmbed = [];
+        $snapshot = null;
 
         $source->forceFill([
             'sync_status' => SyncStatusEnum::Syncing,
@@ -88,7 +93,8 @@ final class SourceSyncService
                 ]);
             }
 
-            [$readRoot, $commit, $versions] = $this->prepareWorkspace($source);
+            $workspace = $this->prepareWorkspace($source);
+            [$readRoot, $commit, $versions] = $workspace;
 
             if (! $isForced && $this->isUnchanged($source, $commit, $statusBeforeSync)) {
                 return $this->skipUnchanged($source, $commit);
@@ -113,15 +119,23 @@ final class SourceSyncService
                 ]);
             }
 
-            app(SourcePathService::class)->assertNoSymlinks($readRoot);
+            $paths = app(SourcePathService::class);
+            if (isset($workspace[3])) {
+                $snapshotPath = storage_path('app/instituta/snapshots/'.Str::uuid7());
+                $paths->copyLocalTree($readRoot, $snapshotPath, $workspace[3], shouldIncludeGit: false);
+                $snapshot = $snapshotPath;
+            } else {
+                $paths->assertNoSymlinks($readRoot);
+            }
+
             $repo = $this->reader->read(new ReadRequestData(
-                path: $readRoot,
+                path: $snapshot ?? $readRoot,
                 source: $source->name,
                 commit: $commit,
                 denylist: $this->denylist->tokens(),
             ));
 
-            $report = DB::transaction(function () use ($source, $repo, $commit, $versions): array {
+            $report = DB::transaction(function () use ($source, $repo, $commit, $versions, $readRoot, $snapshot): array {
                 $counts = $this->upsertIndex($source, $repo, $commit);
                 $versionCount = $this->upsertVersions($source, $versions, $commit);
                 $this->recordVaultVersion($source, $commit);
@@ -140,7 +154,7 @@ final class SourceSyncService
                     ),
                     'versions_upserted' => $versionCount,
                     'commit' => $commit,
-                    'read_path' => $repo->path,
+                    'read_path' => $snapshot === null ? $repo->path : $readRoot,
                 ];
             });
 
@@ -202,6 +216,10 @@ final class SourceSyncService
                 'issues' => [],
                 'versions_upserted' => 0,
             ]);
+        } finally {
+            if ($snapshot !== null) {
+                File::deleteDirectory($snapshot);
+            }
         }
     }
 
@@ -287,7 +305,7 @@ final class SourceSyncService
     }
 
     /**
-     * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>}
+     * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>, 3?: SourcePathState}
      */
     private function prepareWorkspace(Source $source): array
     {
@@ -298,19 +316,25 @@ final class SourceSyncService
     }
 
     /**
-     * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>}
+     * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>, 3: SourcePathState}
      */
     private function prepareLocal(Source $source): array
     {
         $paths = app(SourcePathService::class);
-        $root = $paths->root($source->local_path);
+        $root = $paths->root($source->local_path, shouldRequireCanonical: true);
+        $rootState = $paths->directoryState($root);
         $content = $paths->subdirectory($root, $source->path);
+        $contentState = $paths->directoryState($content);
         $this->denylist->assertAllowed($source->name, null, $content);
 
         $commit = $this->resolveLocalCommit($root);
         $versions = [['label' => 'HEAD', 'commit' => $commit]];
 
-        return [$content, $commit, $versions];
+        if ($paths->directoryState($root) !== $rootState) {
+            throw new RuntimeException('Local source changed while it was being read.');
+        }
+
+        return [$content, $commit, $versions, $contentState];
     }
 
     /**
