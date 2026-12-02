@@ -295,7 +295,6 @@ final class LocalContractReader
             $byKey[$item->resolutionKey] = [
                 'resolution_key' => $item->resolutionKey,
                 'trust' => self::TRUST,
-                'severity' => $item->applicability?->severity?->value,
                 'applies_to' => $item->applicability->conditions ?? (object) [],
                 'title' => $item->title,
                 'summary' => $item->summary,
@@ -344,7 +343,6 @@ final class LocalContractReader
             'id' => $item->stableKey,
             'stable_key' => $item->stableKey,
             'trust' => self::TRUST,
-            'severity' => $item->applicability?->severity?->value,
             'applies_to' => $item->applicability->conditions ?? (object) [],
             'title' => $item->title,
             'summary' => $item->summary,

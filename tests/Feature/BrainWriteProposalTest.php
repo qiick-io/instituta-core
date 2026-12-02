@@ -136,6 +136,7 @@ it('creates lists and accepts proposals without exposing body in responses or au
     $create->assertCreated()
         ->assertJsonPath('status', 'open')
         ->assertJsonPath('stable_key', 'rules/coding')
+        ->assertJsonPath('trust', 'untrusted')
         ->assertJsonMissingPath('body');
 
     $proposalId = $create->json('id');
@@ -147,6 +148,7 @@ it('creates lists and accepts proposals without exposing body in responses or au
     $this->getJson('/api/v1/proposals', writeAuth($seed))
         ->assertOk()
         ->assertJsonCount(1, 'proposals')
+        ->assertJsonPath('proposals.0.trust', 'untrusted')
         ->assertJsonMissingPath('proposals.0.body');
 
     // A key never accepts its own proposal (#197): a second person of the organisation decides.

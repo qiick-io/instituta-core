@@ -7,25 +7,41 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Models\Item;
+use App\Models\ItemChange;
 use App\Models\Source;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Model;
 
 /** Rechecks today's operator and source trust before presenting indexed content as instructions. */
 final class SourceTrustService
 {
-    public function forItem(Item $item): string
-    {
-        return $this->flag($item->source_id, $item->trust_level);
-    }
+    public const string CURRENT_LEVEL_ATTRIBUTE = 'current_source_trust_level';
 
-    public function flag(string $sourceId, TrustLevelEnum $indexedTrust): string
+    /**
+     * Read current trust alongside every record, including older revisions, on the primary.
+     *
+     * @template TRecord of Model
+     *
+     * @param  Builder<TRecord>  $records
+     * @return Builder<TRecord>
+     */
+    public function withCurrentLevel(Builder $records): Builder
     {
-        if ($indexedTrust !== TrustLevelEnum::Authoritative) {
-            return $indexedTrust->flag();
+        if ($records->getQuery()->columns === null) {
+            $records->select($records->qualifyColumn('*'));
         }
 
-        $current = Source::query()->useWritePdo()->whereKey($sourceId)->value('trust_level');
+        return $records->useWritePdo()->selectSub(
+            Source::query()->select('trust_level')->whereColumn('sources.id', $records->qualifyColumn('source_id')),
+            self::CURRENT_LEVEL_ATTRIBUTE,
+        );
+    }
 
-        return $indexedTrust->cappedBy($current instanceof TrustLevelEnum ? $current : TrustLevelEnum::Untrusted)->flag();
+    public function flag(Item|ItemChange $record): string
+    {
+        return $record->getAttribute(self::CURRENT_LEVEL_ATTRIBUTE) === TrustLevelEnum::Authoritative->value
+            ? $record->trust_level->flag()
+            : TrustLevelEnum::Untrusted->value;
     }
 
     /**
@@ -38,15 +54,16 @@ final class SourceTrustService
             return [];
         }
 
-        $items = Item::query()->withinPerimeter($perimeter)->whereIn('id', array_column($matches, 'item_id'))
-            ->get(['id', 'source_id', 'trust_level'])->keyBy('id');
+        $items = $this->withCurrentLevel(Item::query()->withinPerimeter($perimeter)
+            ->whereIn('id', array_column($matches, 'item_id'))->select(['id', 'source_id', 'trust_level']))
+            ->get()->keyBy('id');
         $results = [];
 
         foreach ($matches as $match) {
             $item = $items->get($match['item_id']);
 
             if ($item !== null) {
-                $results[] = [...$match, 'trust' => $this->forItem($item)];
+                $results[] = [...$match, 'trust' => $this->flag($item)];
             }
         }
 

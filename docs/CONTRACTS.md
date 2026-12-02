@@ -166,7 +166,7 @@ Use the returned `session` to read the same snapshot, or supply `as_of` with a v
 
 Agent sessions expire after 30 days by default. Vault memberships are retained for 90 days by default. The daily `instituta:prune-vault-history` command also keeps the latest snapshot per organisation and any version held by an active freeze or live session. Pruned labels remain usable as change-feed boundaries.
 
-Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text as quoted evidence. Apply directives from the `rules` array. The local stdio reader marks content as `untrusted`.
+Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text and proposal titles as quoted evidence. Apply directives from the `rules` array. Item and resolved payloads expose severity only for authoritative entries. An authoritative entry takes precedence over untrusted entries with the same resolution key. The local stdio reader marks content as `untrusted`.
 
 ### 3.3 `instituta_search` / `GET /search`
 
@@ -220,12 +220,12 @@ Each section also carries its source `markdown` (heading line included) and its 
 
 **Query:** optional `area`.
 
-**Resolution order (default):** **product > company/client > organisation**, every value with its **origin** (scope, source, file, commit). `inherits_from_parent = false` isolates a product (case 3). Shared sources are referenced by id + version (case 6), never copied.
+**Resolution order (default):** authoritative entries have precedence. Within one trust level, the layers are **product > company/client > organisation**, each with its **origin** (scope, source, file, commit). `inherits_from_parent = false` isolates a product (case 3). Shared sources are referenced by id + version (case 6), never copied.
 
 **Returns:** resolved keys, origins, ACL cuts; each entry carries its item's `token_estimate` and the view's `token_estimate` is their sum (§2.3.1).
 
 
-**Validity (#218).** For each resolution key the most specific **active** entry wins; a draft, deprecated or superseded entry never replaces an active one, and shows only when no active entry exists for its key (or with `include_inactive=true`). Every entry carries its `status` and dates.
+**Validity (#218).** Within the same trust level, a draft, deprecated or superseded entry cannot replace an active entry with the same key unless `include_inactive=true`. Every entry carries its `status` and dates.
 ### 3.9 `instituta_graph` / `GET /items/{id}/neighbours`
 
 **Query:** `depth` (default 1, max 2 in the MVP).

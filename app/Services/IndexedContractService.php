@@ -118,7 +118,7 @@ final class IndexedContractService
         $items = $query->limit($limit + 1)->get()->map($this->readItem(...));
         $hasMore = $items->count() > $limit;
         $page = $items->take($limit);
-        $summaries = $page->map(fn (Item $item): array => $this->summary($item, $perimeter))->values()->all();
+        $summaries = $page->map($this->summary(...))->values()->all();
 
         /** @var list<string> $itemIds */
         $itemIds = array_values($page->pluck('id')->all());
@@ -393,9 +393,14 @@ final class IndexedContractService
         return $included;
     }
 
-    private function trust(Item $item): string
+    private function sourceTrust(): SourceTrustService
     {
-        return app(SourceTrustService::class)->forItem($item);
+        return app(SourceTrustService::class);
+    }
+
+    private function trust(Item|ItemChange $item): string
+    {
+        return $this->sourceTrust()->flag($item);
     }
 
     /**
@@ -456,7 +461,7 @@ final class IndexedContractService
             $query->where('id', '>', $cursor);
         }
 
-        $changes = $query->limit($limit + 1)->get();
+        $changes = $this->sourceTrust()->withCurrentLevel($query)->limit($limit + 1)->get();
         $hasMore = $changes->count() > $limit;
         $page = $changes->take($limit)->values();
 
@@ -467,12 +472,12 @@ final class IndexedContractService
 
         return [
             'since' => $since,
-            'changes' => $page->map(static fn (ItemChange $change): array => [
+            'changes' => $page->map(fn (ItemChange $change): array => [
                 'kind' => $change->kind->value,
                 'item' => $change->item_id,
                 'stable_key' => $change->stable_key,
                 'previous_path' => $change->getAttribute('visible_previous_path'),
-                'trust' => app(SourceTrustService::class)->flag($change->source_id, $change->trust_level),
+                'trust' => $this->trust($change),
                 'title' => $change->title,
                 'area' => $change->area,
                 'status' => $change->status->value,
@@ -602,7 +607,7 @@ final class IndexedContractService
         $limit = max(1, min(50, $limit));
 
         /** @var list<string> $allowedIds */
-        $allowedIds = $items->pluck('id')->all();
+        $allowedIds = $items->select('id')->pluck('id')->all();
 
         $isSemanticAvailable = HybridSearchService::isSemanticAvailable();
         $modeUsed = match (true) {
@@ -642,11 +647,17 @@ final class IndexedContractService
         }
 
         $item->loadMissing(['sections', 'structuredTables.rows']);
-        $trust = $this->trust($item);
+        $summary = $this->summary($item);
+        $trust = $summary['trust'];
+        $frontmatter = $item->frontmatter ?? [];
+
+        if ($trust !== TrustLevelEnum::Authoritative->value) {
+            unset($frontmatter['severity']);
+        }
 
         $payload = [
-            ...$this->summary($item, $perimeter),
-            'frontmatter' => $item->frontmatter ?? (object) [],
+            ...$summary,
+            'frontmatter' => $frontmatter ?: (object) [],
             'sections' => $item->sections
                 ->sortBy('position')
                 ->values()
@@ -915,10 +926,10 @@ final class IndexedContractService
         /** @var array<string, array<string, mixed>> $resolved */
         $resolved = [];
 
-        // Organisation → company → product so product wins on the same resolution_key.
+        // Within the same trust tier the more specific layer can replace an inherited entry.
         foreach (array_reverse($layers) as $layer) {
             $query = ($snapshot === null
-                ? $this->applyFreezeFilter(Item::query()->withinPerimeter($perimeter), $perimeter)
+                ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(Item::query()->withinPerimeter($perimeter), $perimeter))
                 : $this->snapshots()->revisions($perimeter, $snapshot))
                 ->where('organisation_id', $company->organisation_id)
                 ->whereNotNull('resolution_key')
@@ -933,17 +944,23 @@ final class IndexedContractService
             foreach ($query->orderBy('path')->orderBy('id')->get() as $record) {
                 $item = $this->readItem($record);
                 $key = (string) $item->resolution_key;
-                $isCurrent = $item->status->isCurrent();
+                $trust = $this->trust($item);
+                $isAuthoritative = $trust === TrustLevelEnum::Authoritative->value;
+                $previous = $resolved[$key] ?? null;
 
-                // A more specific inactive entry never replaces an active one (#218).
-                if (! $isCurrent && ! $includeInactive && ($resolved[$key]['status'] ?? null) === ItemStatusEnum::Active->value) {
+                if (! $isAuthoritative && ($previous['trust'] ?? null) === TrustLevelEnum::Authoritative->value) {
+                    continue;
+                }
+
+                if ($trust === ($previous['trust'] ?? null) && ! $includeInactive && ! $item->status->isCurrent()
+                    && $previous['status'] === ItemStatusEnum::Active->value) {
                     continue;
                 }
 
                 $resolved[$key] = [
-                    'resolution_key' => (string) $item->resolution_key,
-                    'trust' => $this->trust($item),
-                    'severity' => $item->severity?->value,
+                    'resolution_key' => $key,
+                    'trust' => $trust,
+                    ...($isAuthoritative ? ['severity' => $item->severity?->value] : []),
                     'applies_to' => $item->applies_to ?: (object) [],
                     'title' => $item->title,
                     'summary' => $item->summary,
@@ -1062,11 +1079,10 @@ final class IndexedContractService
     /** @return Builder<Item> */
     private function liveItems(PerimeterData $perimeter): Builder
     {
-        return $this->applyFreezeFilter(
-            Item::query()->withinPerimeter($perimeter)
-                ->when($perimeter->scopeType === ScopeTypeEnum::Product, fn (Builder $items) => $items->where('product_id', $perimeter->scopeId)),
-            $perimeter,
-        );
+        $items = Item::query()->withinPerimeter($perimeter)
+            ->when($perimeter->scopeType === ScopeTypeEnum::Product, fn (Builder $items) => $items->where('product_id', $perimeter->scopeId));
+
+        return $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter($items, $perimeter));
     }
 
     /** @return Builder<Item>|Builder<ItemRevision> */
@@ -1215,16 +1231,16 @@ final class IndexedContractService
     /**
      * @return array<string, mixed>
      */
-    private function summary(Item $item, PerimeterData $perimeter): array
+    private function summary(Item $item): array
     {
-        unset($perimeter);
+        $trust = $this->trust($item);
 
         return [
             'id' => $item->id,
             'stable_key' => $item->stable_key,
             'title' => $item->title,
-            'trust' => $this->trust($item),
-            'severity' => $item->severity?->value,
+            'trust' => $trust,
+            ...($trust === TrustLevelEnum::Authoritative->value ? ['severity' => $item->severity?->value] : []),
             'applies_to' => $item->applies_to ?: (object) [],
             'summary' => $item->summary,
             'area' => $item->area,

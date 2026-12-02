@@ -1172,6 +1172,9 @@ components:
                     type: string
                 title:
                     type: string
+                trust:
+                    $ref: '#/components/schemas/Trust'
+                    description: Proposal text is untrusted reference material.
                 path:
                     type: string
                 area:

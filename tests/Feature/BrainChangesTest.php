@@ -358,7 +358,8 @@ it('requires both operator approval and a source declaration to put content in r
     $this->artisan('instituta:source-trust', ['source' => $this->source->id, 'level' => 'reference'])->assertSuccessful();
     $this->getJson($context.'&session='.$pinned, $this->headers)->assertOk()
         ->assertJsonCount(0, 'rules')->assertJsonPath('sections.0.trust', 'untrusted');
-    $this->getJson('/api/v1/items/'.$item->id.'?session='.$pinned, $this->headers)->assertOk()->assertJsonPath('trust', 'untrusted');
+    $this->getJson('/api/v1/items/'.$item->id.'?session='.$pinned, $this->headers)->assertOk()
+        ->assertJsonPath('trust', 'untrusted')->assertJsonMissingPath('severity')->assertJsonMissingPath('frontmatter.severity');
 });
 
 it('preserves relation provenance and keeps unknown predicates out of the graph', function (): void {

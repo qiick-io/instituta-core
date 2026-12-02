@@ -58,7 +58,9 @@ final class SearchHitHydratorService
             return [];
         }
 
-        $items = Item::query()->withinPerimeter($perimeter)->whereIn('id', array_column($kept, 'item_id'))->get()->keyBy('id');
+        $trust = app(SourceTrustService::class);
+        $items = $trust->withCurrentLevel(Item::query()->withinPerimeter($perimeter)->whereIn('id', array_column($kept, 'item_id')))
+            ->get()->keyBy('id');
         $sections = ItemSection::query()->useWritePdo()->whereIn('item_id', $items->modelKeys())
             ->whereIn('id', array_column($kept, 'section_id'))
             ->get(['id', 'item_id', 'anchor', 'heading', 'token_estimate'])
@@ -89,7 +91,7 @@ final class SearchHitHydratorService
                 'heading' => $section->heading,
                 'token_estimate' => $section->token_estimate,
                 'snippet' => $match['snippet'],
-                'trust' => app(SourceTrustService::class)->forItem($item),
+                'trust' => $trust->flag($item),
                 'score' => round($match['score'], 6),
                 'citation' => $item->citation($section->anchor),
             ];

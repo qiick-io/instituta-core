@@ -87,10 +87,12 @@ final readonly class VaultSnapshotService
     /** @return Builder<ItemRevision> */
     public function revisions(PerimeterData $perimeter, VaultVersion $vault): Builder
     {
-        return ItemRevision::query()->withinPerimeter($perimeter)
+        $revisions = ItemRevision::query()->withinPerimeter($perimeter)
             ->whereIn('id', $vault->getConnection()->table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'))
             // A move into a private path, a classification change, or removal must hide older content too.
             ->whereIn('item_id', Item::query()->withinPerimeter($perimeter)->select('id'));
+
+        return app(SourceTrustService::class)->withCurrentLevel($revisions);
     }
 
     public function find(PerimeterData $perimeter, VaultVersion $vault, string $reference, bool $isProductLayerOnly): ?Item
@@ -109,7 +111,11 @@ final readonly class VaultSnapshotService
     public function item(ItemRevision $revision): Item
     {
         $metadata = $revision->metadata;
-        $item = (new Item)->newFromBuilder([...$metadata['item'], 'revision_id' => $revision->id]);
+        $item = (new Item)->newFromBuilder([
+            ...$metadata['item'],
+            'revision_id' => $revision->id,
+            SourceTrustService::CURRENT_LEVEL_ATTRIBUTE => $revision->getAttribute(SourceTrustService::CURRENT_LEVEL_ATTRIBUTE),
+        ]);
 
         $item->setRelation('sections', ItemSection::hydrate($metadata['sections']));
         $item->setRelation('outboundLinks', ItemLink::hydrate($metadata['links']));
