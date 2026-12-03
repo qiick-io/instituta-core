@@ -52,7 +52,9 @@ class DeleteUserAction
     public function execute(User $user): void
     {
         $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user): void {
-            $user = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+            $lockedUser = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
+            // Logout still holds the original model and must see its anonymised attributes.
+            $user->setRawAttributes($lockedUser->getAttributes(), sync: true);
             $originalEmail = $user->email;
             $publicId = $user->public_id;
             $databaseKey = (string) $user->getKey();
