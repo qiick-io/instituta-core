@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Api;
 
+use App\Http\Requests\Concerns\RejectsControlCharactersTrait;
 use Illuminate\Foundation\Http\FormRequest;
 
 /**
@@ -11,6 +12,8 @@ use Illuminate\Foundation\Http\FormRequest;
  */
 final class ListItemsRequest extends FormRequest
 {
+    use RejectsControlCharactersTrait;
+
     public function authorize(): bool
     {
         return true;
