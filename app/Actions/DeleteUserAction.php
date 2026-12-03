@@ -12,9 +12,8 @@ use App\Services\Authorization\SuperAdminGuardService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
-use Laravel\Ai\Models\Conversation;
-use Laravel\Ai\Models\ConversationMessage;
 use Qiick\Access\Erasure\AccessEraser;
+use Qiick\AiConversations\Erasure\AiConversationsEraser;
 use Qiick\McpOAuth\Erasure\McpOAuthEraser;
 
 /**
@@ -42,6 +41,7 @@ class DeleteUserAction
         'two_factor_secret',
         'two_factor_recovery_codes',
         'remember_token',
+        'prompt',
     ];
 
     public function __construct(private SuperAdminGuardService $superAdminGuard) {}
@@ -52,6 +52,7 @@ class DeleteUserAction
     public function execute(User $user): void
     {
         $this->superAdminGuard->preventLosingLastSuperAdmin(function () use ($user): void {
+            $user = User::query()->whereKey($user->getKey())->lockForUpdate()->firstOrFail();
             $originalEmail = $user->email;
             $publicId = $user->public_id;
             $databaseKey = (string) $user->getKey();
@@ -66,6 +67,7 @@ class DeleteUserAction
             app(AccessEraser::class)->erase($databaseKey, $publicId, AccessEraser::ANONYMISE);
             $this->anonymiseApiKeys($principalIds, $publicId);
             $this->anonymiseActivity($databaseKey, $principalIds, $apiKeyIds);
+            app(AiConversationsEraser::class)->erase($databaseKey, $publicId, AiConversationsEraser::DELETE);
             $this->deletePersonalRows($user, $originalEmail);
             $this->anonymiseUser($user, $publicId);
 
@@ -127,25 +129,6 @@ class DeleteUserAction
             ->where('notifiable_type', User::class)
             ->where('notifiable_id', $user->id)
             ->delete();
-        $this->deleteAssistantConversations($user);
-    }
-
-    /**
-     * The assistant history in every organisation: messages, then conversations, whose context
-     * rows go with them through the cascade.
-     */
-    private function deleteAssistantConversations(User $user): void
-    {
-        $conversationIds = Conversation::query()
-            ->where('participant_type', $user->getMorphClass())
-            ->where('participant_id', $user->getKey())
-            ->pluck('id');
-
-        ConversationMessage::query()
-            ->whereIn('conversation_id', $conversationIds)
-            ->orWhere(fn ($builder) => $builder->where('participant_type', $user->getMorphClass())->where('participant_id', $user->getKey()))
-            ->delete();
-        Conversation::query()->whereIn('id', $conversationIds)->delete();
     }
 
     /**

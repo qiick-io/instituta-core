@@ -4,13 +4,11 @@ declare(strict_types=1);
 
 use App\Actions\DeleteUserAction;
 use App\Ai\Agents\AppAssistant;
-use App\Ai\Storage\OrganisationScopedConversationStore;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\RoleEnum as AppRoleEnum;
 use App\Models\Organisation;
 use App\Models\User;
-use App\Services\Ai\AiConversationExportService;
-use App\Services\Ai\AiConversationScopeService;
+use App\Policies\InstitutaConversationPolicy;
 use App\Services\SessionPerimeterService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
@@ -21,6 +19,8 @@ use Illuminate\Support\Str;
 use Laravel\Ai\Contracts\ConversationStore;
 use Laravel\Ai\Models\Conversation;
 use Laravel\Ai\Models\ConversationMessage;
+use Qiick\AiConversations\Export\ConversationExporterService;
+use Qiick\AiConversations\Models\ConversationContext;
 
 /**
  * Assistant conversations follow the organisation perimeter (#439): one user who is a member of
@@ -64,7 +64,7 @@ function storedConversation(User $user, ?Organisation $organisation, string $tit
     ]);
 
     if ($organisation !== null) {
-        DB::table(OrganisationScopedConversationStore::CONTEXTS_TABLE)->insert([
+        DB::table(ConversationContext::TABLE)->insert([
             'public_id' => (string) Str::uuid7(), 'conversation_id' => $conversationId, 'organisation_id' => $organisation->id,
             'schema_version' => 1, 'created_at' => now(), 'updated_at' => now(),
         ]);
@@ -79,7 +79,7 @@ it('records the organisation of a new conversation and keeps it out of the other
     ($this->inOrganisation)($this->organisationA)->post(route('ai.chat'), ['message' => 'Which colour is primary?'])->assertOk()->streamedContent();
 
     $conversationId = (string) Conversation::query()->sole()->getKey();
-    $context = DB::table(OrganisationScopedConversationStore::CONTEXTS_TABLE)->sole();
+    $context = DB::table(ConversationContext::TABLE)->sole();
     expect($context->conversation_id)->toBe($conversationId)
         ->and($context->organisation_id)->toBe($this->organisationA->id)
         ->and(Str::isUuid($context->public_id))->toBeTrue();
@@ -104,7 +104,7 @@ it('resumes a conversation in its own organisation', function (): void {
         ->streamedContent();
 
     expect(ConversationMessage::query()->where('conversation_id', $conversationId)->count())->toBe(3)
-        ->and(DB::table(OrganisationScopedConversationStore::CONTEXTS_TABLE)->count())->toBe(1);
+        ->and(DB::table(ConversationContext::TABLE)->count())->toBe(1);
 });
 
 it('denies a conversation that has no context row, even to its owner', function (): void {
@@ -133,7 +133,7 @@ it('scopes the SDK store itself to the organisation of the request', function ()
         $request->setLaravelSession(app('session.store'));
         $request->session()->put(SessionPerimeterService::SESSION_SCOPE_TYPE, ScopeTypeEnum::Organisation->value);
         $request->session()->put(SessionPerimeterService::SESSION_SCOPE_ID, $organisation->id);
-        app(AiConversationScopeService::class)->enterFromRequest($request);
+        app(InstitutaConversationPolicy::class)->enterFromRequest($request);
     };
 
     $enter($this->organisationB);
@@ -159,7 +159,7 @@ it('erases the conversations of every organisation with the user and keeps other
 
     expect(Conversation::query()->pluck('id')->all())->toBe([$othersConversation])
         ->and(ConversationMessage::query()->pluck('conversation_id')->all())->toBe([$othersConversation])
-        ->and(DB::table(OrganisationScopedConversationStore::CONTEXTS_TABLE)->pluck('conversation_id')->all())->toBe([$othersConversation]);
+        ->and(DB::table(ConversationContext::TABLE)->pluck('conversation_id')->all())->toBe([$othersConversation]);
 });
 
 it('exports the conversations of every organisation for the person', function (): void {
@@ -167,12 +167,21 @@ it('exports the conversations of every organisation for the person', function ()
     $conversationInB = storedConversation($this->user, $this->organisationB, 'In B');
     storedConversation(User::factory()->create(), $this->organisationA, 'Someone else');
 
-    $export = app(AiConversationExportService::class)->export($this->user);
+    $export = app(ConversationExporterService::class)->export($this->user);
 
-    expect(collect($export['agent_conversations']['rows'])->pluck('organisation_id', 'id')->all())->toEqual([
+    expect(collect($export[ConversationContext::TABLE]['rows'])->pluck('organisation_id', 'conversation_id')->all())->toEqual([
         $conversationInA => $this->organisationA->id,
         $conversationInB => $this->organisationB->id,
     ])
         ->and($export['agent_conversation_messages']['rows'])->toHaveCount(2)
         ->and($export['agent_conversation_messages']['rows'][0])->toMatchArray(['basis' => 'provided', 'role' => 'user', 'content' => 'Which colour is primary?']);
+});
+
+it('resolves a context public ID only inside the active organisation', function (): void {
+    $conversation = storedConversation($this->user, $this->organisationA);
+    $publicId = ConversationContext::query()->where('conversation_id', $conversation)->sole()->public_id;
+
+    ($this->inOrganisation)($this->organisationA)->getJson(route('ai.conversations.show', $publicId))
+        ->assertOk()->assertJsonPath('id', $conversation);
+    ($this->inOrganisation)($this->organisationB)->getJson(route('ai.conversations.show', $publicId))->assertNotFound();
 });

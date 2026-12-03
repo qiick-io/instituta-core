@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 use App\Ai\Agents\AppAssistant;
-use App\Ai\Storage\OrganisationScopedConversationStore;
 use App\Ai\Tools\OutlineBrainItemTool;
 use App\Ai\Tools\SearchBrainTool;
 use App\Brain\Enums\VisibilityEnum;
@@ -23,6 +22,7 @@ use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Laravel\Ai\Models\Conversation;
 use Laravel\Ai\Tools\Request as ToolRequest;
+use Qiick\AiConversations\Models\ConversationContext;
 
 /**
  * The in-app assistant backend (#203): off by default, permission and perimeter bound, daily
@@ -92,6 +92,7 @@ it('streams an answer, remembers the conversation and logs the prompt without th
     $answer = Activity::query()->where('log_name', 'ai')->where('event', 'ai_response')->sole();
     expect($prompt->properties['organisation_id'])->toBe($this->organisation->id)
         ->and($prompt->properties['surface'])->toBe('chat')
+        ->and(json_encode($prompt->properties))->not->toContain('Which colour is primary?')
         ->and(json_encode($answer->properties))->not->toContain('Teal is the primary');
 
     $conversationId = $this->actingAs($this->user)->getJson(route('ai.conversations.index'))->json('conversations.0.id');
@@ -127,7 +128,7 @@ it('keeps conversations private to their owner', function (): void {
         'participant_id' => $this->user->id,
         'title' => 'Brand questions',
     ]);
-    DB::table(OrganisationScopedConversationStore::CONTEXTS_TABLE)->insert([
+    DB::table(ConversationContext::TABLE)->insert([
         'public_id' => (string) Str::uuid7(),
         'conversation_id' => $conversationId,
         'organisation_id' => $this->organisation->id,

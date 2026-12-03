@@ -40,7 +40,7 @@ final class ProposalDraftService
         $response = (new ProposalDraftWriter((int) config('ai.drafts.max_tokens', 2000)))->prompt($prompt);
 
         [$organisationId] = $this->scopeColumns->columnsFor($perimeter);
-        $this->activity->prompt($user, $organisationId, $request, null, [
+        $this->activity->prompt($user, $organisationId, null, [
             'surface' => AiDailyBudgetService::SURFACE_DRAFT,
             'usage' => $response->usage->toArray(),
         ]);
