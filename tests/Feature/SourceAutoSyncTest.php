@@ -579,9 +579,8 @@ it('releases the Standard Webhook replay claim when dispatch fails', function ()
     Queue::assertPushed(SyncSourceJob::class, 1);
 });
 
-it('accepts Standard Webhooks when outbound.webhooks.allow_raw_legacy_secret is disabled', function (): void {
+it('accepts Standard Webhooks signed with the derived source key', function (): void {
     Queue::fake();
-    config(['outbound.webhooks.allow_raw_legacy_secret' => false]);
     $source = Source::factory()->create();
     $secret = app(SourceWebhookService::class)->rotateSecret($source);
     $payload = json_encode(['ref' => 'refs/heads/main'], JSON_THROW_ON_ERROR);
