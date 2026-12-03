@@ -95,6 +95,12 @@ class UpgradeCommand extends Command
             return self::FAILURE;
         }
 
+        if ($this->callSilently('ai-conversations:check') !== self::SUCCESS) {
+            $this->error('AI conversation validation failed. Run php artisan ai-conversations:check for details.');
+
+            return self::FAILURE;
+        }
+
         $this->call('queue:restart');
         $this->info('Automated subset done. The deploy pipeline rebuilds the configuration cache.');
 

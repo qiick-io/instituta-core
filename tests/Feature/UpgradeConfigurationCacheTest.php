@@ -104,6 +104,17 @@ it('runs the upgrade steps and queue:restart in a fresh worker without rebuildin
     Process::assertNotRan(fn (PendingProcess $process): bool => str_contains(implode(' ', (array) $process->command), 'config:cache'));
 });
 
+it('stops before restarting workers when the AI conversation check fails', function (): void {
+    Process::fake();
+    config(['ai.conversations.tables.conversations' => 'missing_upgrade_conversations']);
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])
+        ->expectsOutputToContain('Run php artisan ai-conversations:check for details.')
+        ->assertFailed();
+
+    expect(Cache::get('illuminate:queue:restart'))->toBeNull();
+});
+
 it('forwards the process APP_ENV target to config:clear', function (): void {
     $previous = withUpgradeEnvironment([
         UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE => '1',
