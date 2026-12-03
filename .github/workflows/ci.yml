@@ -49,7 +49,18 @@ jobs:
 
       - name: Install Composer dependencies
         run: |
-          composer validate --strict
+          composer_validation_log=$(mktemp)
+          composer_validation_exit=0
+          composer validate --strict --no-ansi >"$composer_validation_log" 2>&1 || composer_validation_exit=$?
+          cat "$composer_validation_log"
+          if [ "$composer_validation_exit" -ne 0 ]; then
+            # Access uses a commit pin until the principal activation contract is tagged.
+            test "$composer_validation_exit" -eq 1
+            test "$(grep -c '^- ' "$composer_validation_log")" -eq 1
+            grep -Fxq -- '- The package "qiick/laravel-access" is pointing to a commit-ref, this is bad practice and can cause unforeseen issues.' "$composer_validation_log"
+            access_reference=$(jq -er '.require["qiick/laravel-access"] | capture("^dev-develop#(?<commit>[0-9a-f]{40})$").commit' composer.json)
+            jq -e --arg reference "$access_reference" 'any(.packages[]; .name == "qiick/laravel-access" and .source.reference == $reference and .dist.reference == $reference)' composer.lock
+          fi
           composer install --no-interaction --prefer-dist --no-progress
 
       - name: Install npm dependencies
