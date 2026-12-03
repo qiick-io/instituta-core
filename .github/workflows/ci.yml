@@ -49,7 +49,15 @@ jobs:
 
       - name: Install Composer dependencies
         run: |
-          composer validate --strict
+          # Composer reports an immutable commit-ref as a warning. Keep every other validation failure blocking.
+          status=0
+          validation=$(composer validate --strict --no-ansi 2>&1) || status=$?
+          printf '%s\n' "$validation"
+          if [ "$status" -ne 0 ]; then
+            warnings=$(printf '%s\n' "$validation" | sed -n '/^# General warnings$/,$p' | tail -n +2)
+            test "$status" -eq 1
+            test "$warnings" = '- The package "qiick/laravel-ai-conversations" is pointing to a commit-ref, this is bad practice and can cause unforeseen issues.'
+          fi
           composer install --no-interaction --prefer-dist --no-progress
 
       - name: Install npm dependencies

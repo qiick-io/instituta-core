@@ -6,7 +6,7 @@ namespace App\Http\Controllers\Ai;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use App\Services\Ai\AiConversationScopeService;
+use App\Policies\InstitutaConversationPolicy;
 use App\Services\Ai\AiConversationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,7 +19,7 @@ final class AiConversationController extends Controller
 {
     public function __construct(
         private readonly AiConversationService $conversations,
-        private readonly AiConversationScopeService $conversationScope,
+        private readonly InstitutaConversationPolicy $conversationScope,
     ) {}
 
     public function index(Request $request): JsonResponse
@@ -29,22 +29,24 @@ final class AiConversationController extends Controller
 
     public function show(Request $request, string $conversation): JsonResponse
     {
-        $model = $this->conversations->findOwned($this->user($request), $conversation);
+        $user = $this->user($request);
+        $model = $this->conversations->findOwned($user, $conversation);
         abort_if($model === null, 404);
 
         return response()->json([
             'id' => (string) $model->getKey(),
             'title' => $this->conversations->titleOf($model),
-            'messages' => $this->conversations->messagesOf($model),
+            'messages' => $this->conversations->messagesOf($user, $model),
         ]);
     }
 
     public function destroy(Request $request, string $conversation): JsonResponse
     {
-        $model = $this->conversations->findOwned($this->user($request), $conversation);
+        $user = $this->user($request);
+        $model = $this->conversations->findOwned($user, $conversation);
         abort_if($model === null, 404);
 
-        $this->conversations->delete($model);
+        $this->conversations->delete($user, $conversation);
 
         return response()->json(['message' => __('Conversation deleted.')]);
     }

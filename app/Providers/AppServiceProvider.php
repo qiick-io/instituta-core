@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
-use App\Ai\Storage\OrganisationScopedConversationStore;
 use App\Contracts\SearchIndexContract;
 use App\Models\Activity;
 use App\Models\ApiKey;
@@ -16,13 +15,13 @@ use App\Models\User;
 use App\Models\UserGroup;
 use App\Observers\ItemObserver;
 use App\Observers\ItemSectionObserver;
+use App\Policies\InstitutaConversationPolicy;
 use App\Policies\PermissionPolicy;
 use App\Policies\RolePolicy;
 use App\Policies\SettingPolicy;
 use App\Policies\UserGroupPolicy;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ActivityOrganisationResolverService;
-use App\Services\Ai\AiConversationScopeService;
 use App\Services\Authorization\AccessSupportService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
@@ -37,7 +36,6 @@ use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
-use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
@@ -47,8 +45,6 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
-use Laravel\Ai\Contracts\ConversationStore;
-use Laravel\Ai\Storage\DatabaseConversationStore;
 use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
 use Laravel\Fortify\Events\TwoFactorAuthenticationEnabled;
 use Qiick\Access\Contracts\ActiveUsersContract;
@@ -62,6 +58,7 @@ use Qiick\Access\Contracts\TwoFactorPolicyContract;
 use Qiick\Access\Contracts\TwoFactorResponderContract;
 use Qiick\Access\Laravel\SpatieTeamContext;
 use Qiick\Access\Resources\ResourceRegistryService;
+use Qiick\AiConversations\Contracts\ConversationPolicyContract;
 use Spatie\Activitylog\Facades\Activity as ActivityFacade;
 use Spatie\Permission\Models\Permission;
 
@@ -89,11 +86,8 @@ class AppServiceProvider extends ServiceProvider
             $this->app->alias(AccessSupportService::class, $contract);
         }
 
-        // Assistant conversations follow the organisation in scope (#439): a per-request scope and
-        // the SDK store decorated, never forked.
-        $this->app->scoped(AiConversationScopeService::class);
-        // A store of another kind fails the type here: closed, never silently unscoped.
-        $this->app->extend(ConversationStore::class, fn (DatabaseConversationStore $store, Application $app): ConversationStore => new OrganisationScopedConversationStore($store, $app));
+        $this->app->scoped(InstitutaConversationPolicy::class);
+        $this->app->alias(InstitutaConversationPolicy::class, ConversationPolicyContract::class);
 
         $this->app->bind(SearchIndexContract::class, function (): SearchIndexContract {
             return match (DB::connection()->getDriverName()) {

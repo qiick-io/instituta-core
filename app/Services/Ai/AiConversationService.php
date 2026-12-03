@@ -4,13 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Ai;
 
-use App\Ai\Storage\OrganisationScopedConversationStore;
 use App\Models\User;
 use Carbon\CarbonInterface;
-use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Query\Builder as QueryBuilder;
 use Laravel\Ai\Models\Conversation;
 use Laravel\Ai\Models\ConversationMessage;
+use Qiick\AiConversations\Services\ConversationAccessService;
+use Qiick\AiConversations\Services\ConversationLifecycleService;
 
 /**
  * The signed-in user's assistant conversations (#203). A conversation is only ever found for
@@ -22,11 +21,14 @@ final class AiConversationService
 {
     private const int LIST_LIMIT = 50;
 
-    public function __construct(private readonly AiConversationScopeService $scope) {}
+    public function __construct(
+        private readonly ConversationAccessService $access,
+        private readonly ConversationLifecycleService $lifecycle,
+    ) {}
 
     public function findOwned(User $user, string $conversationId): ?Conversation
     {
-        return $this->ownedInScope($user)?->whereKey($conversationId)->first();
+        return $this->access->find($user, $conversationId);
     }
 
     /**
@@ -36,13 +38,7 @@ final class AiConversationService
      */
     public function listFor(User $user): array
     {
-        $query = $this->ownedInScope($user);
-
-        if ($query === null) {
-            return [];
-        }
-
-        $conversations = $query
+        $conversations = $this->access->visibleTo($user)
             ->orderByDesc('updated_at')
             ->limit(self::LIST_LIMIT)
             ->get();
@@ -71,10 +67,13 @@ final class AiConversationService
      *
      * @return list<array{id: string, role: string, content: string, steps: mixed, usage: mixed, created_at: string|null}>
      */
-    public function messagesOf(Conversation $conversation): array
+    public function messagesOf(User $user, Conversation $conversation): array
     {
         $messages = ConversationMessage::query()
-            ->where('conversation_id', $conversation->getKey())
+            ->useWritePdo()
+            ->whereIn('conversation_id', $this->access->visibleTo($user)->whereKey($conversation->getKey())->select('id'))
+            ->where('participant_id', $user->getKey())
+            ->where('participant_type', $user->getMorphClass())
             ->orderBy('created_at')
             ->orderBy('id')
             ->get();
@@ -94,32 +93,9 @@ final class AiConversationService
         return $rows;
     }
 
-    public function delete(Conversation $conversation): void
+    public function delete(User $user, string $conversationId): void
     {
-        ConversationMessage::query()->where('conversation_id', $conversation->getKey())->delete();
-        $conversation->delete();
-    }
-
-    /**
-     * The user's conversations in the organisation in scope, or null when none is in scope.
-     *
-     * @return Builder<Conversation>|null
-     */
-    private function ownedInScope(User $user): ?Builder
-    {
-        $organisationId = $this->scope->organisationId();
-
-        if ($organisationId === null) {
-            return null;
-        }
-
-        return Conversation::query()
-            ->where('participant_type', $user->getMorphClass())
-            ->where('participant_id', $user->getKey())
-            ->whereIn('id', fn (QueryBuilder $contexts) => $contexts
-                ->select('conversation_id')
-                ->from(OrganisationScopedConversationStore::CONTEXTS_TABLE)
-                ->where('organisation_id', $organisationId));
+        $this->lifecycle->deleteSelected($user, [$conversationId]);
     }
 
     private function isoDate(mixed $value): ?string

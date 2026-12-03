@@ -8,12 +8,15 @@ use App\Ai\Agents\AppAssistant;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Ai\SendAiChatMessageRequest;
 use App\Models\User;
+use App\Policies\InstitutaConversationPolicy;
 use App\Services\Ai\AiActivityLoggerService;
-use App\Services\Ai\AiConversationScopeService;
 use App\Services\Ai\AiConversationService;
 use App\Services\SessionPerimeterService;
+use Illuminate\Support\Facades\Log;
 use Laravel\Ai\Responses\StreamableAgentResponse;
 use Laravel\Ai\Responses\StreamedAgentResponse;
+use Qiick\AiConversations\Models\ConversationContext;
+use Qiick\AiConversations\Services\ConversationTurnService;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
@@ -32,7 +35,8 @@ final class AiChatController extends Controller
         private readonly SessionPerimeterService $sessions,
         private readonly AiConversationService $conversations,
         private readonly AiActivityLoggerService $activity,
-        private readonly AiConversationScopeService $conversationScope,
+        private readonly InstitutaConversationPolicy $conversationScope,
+        private readonly ConversationTurnService $turns,
     ) {}
 
     public function __invoke(SendAiChatMessageRequest $request): StreamedResponse
@@ -41,14 +45,16 @@ final class AiChatController extends Controller
         abort_unless($user instanceof User, 401);
 
         $perimeter = $this->sessions->requirePerimeter($request);
-        $organisationId = $this->conversationScope->enterFromRequest($request);
+        $organisationId = $this->conversationScope->enterFromRequest($request, $perimeter);
         abort_if($organisationId === null, Response::HTTP_NOT_FOUND);
 
         $validated = $request->validated();
         $conversationId = isset($validated['conversation_id']) && is_string($validated['conversation_id']) ? $validated['conversation_id'] : null;
 
         if ($conversationId !== null) {
-            abort_if($this->conversations->findOwned($user, $conversationId) === null, Response::HTTP_NOT_FOUND);
+            $conversation = $this->conversations->findOwned($user, $conversationId);
+            abort_if($conversation === null, Response::HTTP_NOT_FOUND);
+            $conversationId = (string) $conversation->getKey();
         }
 
         if (! app()->runningUnitTests()) {
@@ -57,8 +63,6 @@ final class AiChatController extends Controller
         }
 
         $message = (string) $validated['message'];
-        $this->activity->prompt($user, $organisationId, $message, $conversationId, ['surface' => 'chat']);
-
         $agent = new AppAssistant($perimeter);
         $conversationId !== null ? $agent->continue($conversationId, as: $user) : $agent->forUser($user);
 
@@ -66,22 +70,24 @@ final class AiChatController extends Controller
             $this->activity->response(
                 $user,
                 $organisationId,
-                trim((string) ($response->text ?? '')),
-                $response->conversationId,
+                $this->publicId($response->conversationId),
                 $response->meta->provider ?? null,
                 $response->meta->model ?? null,
             );
         });
 
-        return $this->streamResponse($stream);
+        // Include both provider attempts per step, retry delays and local tool work.
+        $leaseSeconds = $agent->maxSteps() * (2 * $agent->timeout() + 10) + 60;
+
+        return $this->streamResponse($stream, $user, $organisationId, $conversationId, $leaseSeconds);
     }
 
     /**
      * Emits the agent stream as SSE, closing with the conversation id and `[DONE]`.
      */
-    private function streamResponse(StreamableAgentResponse $stream): StreamedResponse
+    private function streamResponse(StreamableAgentResponse $stream, User $user, string $organisationId, ?string $conversationId, int $leaseSeconds): StreamedResponse
     {
-        return response()->stream(function () use ($stream): void {
+        return response()->stream(function () use ($stream, $user, $organisationId, $conversationId, $leaseSeconds): void {
             if (! app()->runningUnitTests()) {
                 while (ob_get_level() > 0) {
                     ob_end_flush();
@@ -101,9 +107,13 @@ final class AiChatController extends Controller
             };
 
             try {
-                foreach ($stream as $event) {
-                    $emit((string) $event);
-                }
+                $this->turns->run($user, $conversationId, $leaseSeconds, function () use ($stream, $user, $organisationId, $conversationId, $emit): void {
+                    $this->activity->prompt($user, $organisationId, $this->publicId($conversationId), ['surface' => 'chat']);
+
+                    foreach ($stream as $event) {
+                        $emit((string) $event);
+                    }
+                });
 
                 if ($stream->conversationId !== null) {
                     $emit(['type' => 'conversation', 'conversation_id' => $stream->conversationId]);
@@ -111,9 +121,9 @@ final class AiChatController extends Controller
 
                 $emit('[DONE]');
             } catch (Throwable $exception) {
-                report($exception);
+                Log::warning('Assistant stream stopped.', ['exception' => $exception::class]);
 
-                $emit(['type' => 'error', 'message' => __('The assistant stopped: :reason', ['reason' => $exception->getMessage()])]);
+                $emit(['type' => 'error', 'message' => __('The assistant stopped.')]);
                 $emit('[DONE]');
             }
         }, headers: [
@@ -122,5 +132,16 @@ final class AiChatController extends Controller
             'X-Accel-Buffering' => 'no',
             'Connection' => 'keep-alive',
         ]);
+    }
+
+    private function publicId(?string $conversationId): ?string
+    {
+        if ($conversationId === null) {
+            return null;
+        }
+
+        $publicId = ConversationContext::query()->useWritePdo()->where('conversation_id', $conversationId)->value('public_id');
+
+        return is_string($publicId) ? $publicId : null;
     }
 }

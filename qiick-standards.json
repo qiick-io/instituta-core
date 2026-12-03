@@ -67,6 +67,11 @@
             "reason": "Instituta's outbound HTTP calls still use Laravel Http/curl directly and do not yet route through the fleet SSRF pinning helper. Temporary security divergence; every call site is enumerated in https://github.com/qiick-io/instituta-core/issues/385.",
             "decision": "knowledge/decisions/2026-11-19-shared-packages-for-api-keys-and-outbound-http",
             "review_by": "2026-12-20"
+        },
+        "C34": {
+            "reason": "Keep the existing SDK migration intact and upgrade already migrated assistant context tables with one additive JSON column. FoldedCreateMigrationsTest allows this migration by exact filename.",
+            "decision": "https://github.com/qiick-io/instituta-core/pull/463",
+            "review_by": "2027-01-19"
         }
     }
 }

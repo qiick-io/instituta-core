@@ -7,12 +7,12 @@ namespace App\Services;
 use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Models\User;
-use App\Services\Ai\AiConversationExportService;
 use DateTimeInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Export\AccessExporter;
+use Qiick\AiConversations\Export\ConversationExporterService;
 use Qiick\McpOAuth\Export\McpOAuthExporter;
 use stdClass;
 
@@ -44,7 +44,7 @@ final class PersonalDataExportService
     private const string OBSERVED = 'observed';
 
     public function __construct(
-        private AiConversationExportService $aiConversationExport,
+        private ConversationExporterService $aiConversationExport,
         private ActivityEventLoggerService $activityEvents,
     ) {}
 

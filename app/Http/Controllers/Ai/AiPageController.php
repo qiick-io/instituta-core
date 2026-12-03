@@ -6,7 +6,7 @@ namespace App\Http\Controllers\Ai;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
-use App\Services\Ai\AiConversationScopeService;
+use App\Policies\InstitutaConversationPolicy;
 use App\Services\Ai\AiConversationService;
 use App\Services\Ai\AiDailyBudgetService;
 use App\Services\Ai\AiProviderStatusService;
@@ -25,7 +25,7 @@ final class AiPageController extends Controller
         AiProviderStatusService $providers,
         AiDailyBudgetService $dailyBudget,
         AiConversationService $conversations,
-        AiConversationScopeService $conversationScope,
+        InstitutaConversationPolicy $conversationScope,
     ): Response {
         $user = $request->user();
         abort_unless($user instanceof User, 401);
