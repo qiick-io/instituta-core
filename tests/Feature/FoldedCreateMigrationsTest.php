@@ -5,10 +5,10 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Before the first stable release, every add_/alter_ migration is folded into the create_
- * migration of its table (decision 2026-11-20). The .frozen baseline is removed.
+ * Before the first stable release, fold changes into create migrations. The assistant
+ * adoption preserves the existing SDK migration and upgrades already migrated installs.
  */
-it('has only create_ migrations and no frozen baseline', function (): void {
+it('keeps the migration history folded apart from the assistant context upgrade', function (): void {
     $migrationDirectory = database_path('migrations');
     $migrationFiles = collect(scandir($migrationDirectory) ?: [])
         ->filter(fn (string $name): bool => str_ends_with($name, '.php'))
@@ -17,7 +17,9 @@ it('has only create_ migrations and no frozen baseline', function (): void {
     expect($migrationFiles->filter(fn (string $name): bool => (bool) preg_match(
         '/_(add_|align_|alter_|reapply_|use_)/',
         $name,
-    )))->toBeEmpty();
+    ))->values()->all())->toBe([
+        '2026_12_03_180000_add_metadata_to_agent_conversation_contexts_table.php',
+    ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
 });
@@ -32,6 +34,7 @@ it('creates folded columns on a fresh migrate', function (): void {
         'two_factor_secret',
     ]))->toBeTrue();
 
+    expect(Schema::hasColumn('agent_conversation_contexts', 'metadata'))->toBeTrue();
     expect(Schema::hasColumns('companies', ['logo_path']))->toBeTrue();
     expect(Schema::hasColumns('products', ['logo_path']))->toBeTrue();
     expect(Schema::hasColumns('sources', [
