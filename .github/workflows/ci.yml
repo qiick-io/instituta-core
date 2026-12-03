@@ -48,15 +48,22 @@ jobs:
           cache: npm
 
       - name: Install Composer dependencies
+        shell: bash
         run: |
-          # Composer reports an immutable commit-ref as a warning. Keep every other validation failure blocking.
+          # Accept the expected warnings only when the explicit pins match the lock.
           status=0
           validation=$(composer validate --strict --no-ansi 2>&1) || status=$?
           printf '%s\n' "$validation"
           if [ "$status" -ne 0 ]; then
-            warnings=$(printf '%s\n' "$validation" | sed -n '/^# General warnings$/,$p' | tail -n +2)
             test "$status" -eq 1
-            test "$warnings" = '- The package "qiick/laravel-ai-conversations" is pointing to a commit-ref, this is bad practice and can cause unforeseen issues.'
+            warnings=$(printf '%s\n' "$validation" | grep '^- ')
+            pin_warning='^- The package "(qiick/laravel-access|qiick/laravel-ai-conversations)" is pointing to a commit-ref, this is bad practice and can cause unforeseen issues\.$'
+            while IFS= read -r warning; do
+              [[ "$warning" =~ $pin_warning ]]
+              package="${BASH_REMATCH[1]}"
+              reference=$(jq -er --arg package "$package" '.require[$package] | capture("^dev-develop#(?<commit>[0-9a-f]{40})( as .+)?$").commit' composer.json)
+              jq -e --arg package "$package" --arg reference "$reference" 'any(.packages[]; .name == $package and .source.reference == $reference and .dist.reference == $reference)' composer.lock
+            done <<< "$warnings"
           fi
           composer install --no-interaction --prefer-dist --no-progress
 
