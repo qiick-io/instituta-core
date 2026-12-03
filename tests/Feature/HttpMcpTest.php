@@ -3,10 +3,11 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
-use App\Mcp\Resources\InstitutaCatalogResource;
+use App\Enums\ApiKeyScopeEnum;
 use App\Mcp\Resources\InstitutaIdentityResource;
 use App\Mcp\Resources\InstitutaItemGraphResource;
 use App\Mcp\Resources\InstitutaItemOutlineResource;
@@ -24,12 +25,14 @@ use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\StructuredRow;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
 use App\Services\BrainRequestScopeService;
 use Illuminate\Testing\Fluent\AssertableJson;
+use Illuminate\Testing\TestResponse;
 use Laravel\Mcp\Enums\ProtocolVersion;
 
 function mcpHeaders(): array
@@ -40,6 +43,14 @@ function mcpHeaders(): array
         'Content-Type' => 'application/json',
         'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
     ];
+}
+
+/** @param array<string, mixed> $parameters */
+function mcpHttpCall(string $plainKey, string $method, array $parameters): TestResponse
+{
+    return test()->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters,
+    ], [...mcpHeaders(), 'Authorization' => 'Bearer '.$plainKey]);
 }
 
 function seedOwnerKey(): array
@@ -119,6 +130,69 @@ it('returns 401 without a bearer key when MCP is enabled', function (): void {
     ], $headers)->assertUnauthorized()->assertJsonPath('error.data.error', 'unauthenticated');
 });
 
+it('filters catalog pages and still resolves the outline of an item named page', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $draftRules = Item::factory()->state([
+        'source_id' => $seed['source']->id,
+        'area' => 'rules',
+        'type' => 'rule',
+        'status' => ItemStatusEnum::Draft,
+    ]);
+    $matchingItems = $draftRules->count(2)->create()->sortBy('id')->values();
+    $draftRules->create(['area' => 'style']);
+    $draftRules->create(['type' => 'guide']);
+    $outlineItem = $draftRules->create(['stable_key' => 'page', 'status' => ItemStatusEnum::Active]);
+    ItemSection::factory()->create(['item_id' => $outlineItem->id, 'heading' => 'Page outline']);
+
+    $call = fn (string $method, array $parameters): TestResponse => mcpHttpCall($seed['plain'], $method, $parameters);
+    $templates = $call('resources/templates/list', [])->assertOk()->json('result.resourceTemplates');
+    expect(array_column($templates, 'uriTemplate'))->toContain('instituta://catalog/page/{cursor}{?area,type,status,limit}');
+
+    $filters = '?area=rules&type=rule&status=draft&limit=1';
+    $page = json_decode($call('resources/read', ['uri' => 'instituta://catalog/page/first'.$filters])
+        ->assertOk()->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
+    expect(array_column($page['items'], 'id'))->toBe([$matchingItems[0]->id])
+        ->and($page['next_cursor'])->toBe($matchingItems[0]->id);
+
+    $next = json_decode($call('resources/read', ['uri' => 'instituta://catalog/page/'.$page['next_cursor'].$filters])
+        ->assertOk()->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
+    expect(array_column($next['items'], 'id'))->toBe([$matchingItems[1]->id])
+        ->and($next['next_cursor'])->toBeNull();
+
+    $outline = json_decode($call('resources/read', ['uri' => 'instituta://items/page/outline'])
+        ->assertOk()->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
+    expect(array_column($outline['sections'], 'heading'))->toBe(['Page outline']);
+});
+
+it('filters proposal pages by status and limit inside the write perimeter', function (): void {
+    config(['instituta.mcp.enabled' => true, 'instituta.mcp.write_enabled' => true]);
+    $seed = seedOwnerKey();
+    $writeKey = app(CreateApiKeyAction::class)->execute(
+        $seed['principal'], 'Proposal browse', ScopeTypeEnum::Organisation, $seed['org']->id, RoleEnum::Owner, VisibilityEnum::Restricted,
+        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value], expiresAt: now()->addDay(),
+    );
+    $factory = Proposal::factory()->state(['proposed_by_principal_id' => $seed['principal']->id]);
+    $factory->create();
+    $accepted = $factory->accepted()->count(2)->create()->sortBy('id')->values();
+    Proposal::factory()->accepted()->create();
+
+    $read = fn (string $uri): TestResponse => mcpHttpCall($writeKey['plain'], 'resources/read', ['uri' => $uri]);
+    $filters = '?status=accepted&limit=1';
+    $page = json_decode($read('instituta://proposals/page/first'.$filters)->assertOk()
+        ->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
+    expect(array_column($page['proposals'], 'id'))->toBe([$accepted[0]->id])
+        ->and($page['next_cursor'])->toBe($accepted[0]->id);
+
+    $next = json_decode($read('instituta://proposals/page/'.$page['next_cursor'].$filters)->assertOk()
+        ->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR);
+    expect(array_column($next['proposals'], 'id'))->toBe([$accepted[1]->id])
+        ->and($next['next_cursor'])->toBeNull();
+
+    $read('instituta://proposals/page/first?status=invalid')
+        ->assertBadRequest()->assertJsonPath('error.code', -32602);
+});
+
 it('lists only items inside the key perimeter and audits the call', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
@@ -146,11 +220,7 @@ it('lists only items inside the key perimeter and audits the call', function ():
         'stable_key' => 'rules/other',
     ]);
 
-    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
-    request()->attributes->set('instituta.api_key', $seed['key']);
-    request()->attributes->set('instituta.perimeter', $perimeter);
-
-    HttpBrainServer::resource(InstitutaCatalogResource::class, ['cursor' => 'first'])
+    mcpHttpCall($seed['plain'], 'resources/read', ['uri' => 'instituta://catalog/page/first'])
         ->assertOk()
         ->assertSee($itemA->id)
         ->assertDontSee($itemB->id);
@@ -221,14 +291,9 @@ it('honours an active freeze by serving only pinned commits', function (): void 
         'lifted_at' => null,
     ]);
 
-    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
-    request()->attributes->set('instituta.api_key', $seed['key']);
-    request()->attributes->set('instituta.perimeter', $perimeter);
-
-    HttpBrainServer::resource(InstitutaCatalogResource::class, ['cursor' => 'first'])
-        ->assertOk()
-        ->assertSee([$pinned->id, '"frozen":true', $vault->id])
-        ->assertDontSee('rules/newer');
+    $catalog = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => 'instituta://catalog/page/first?status=active'])
+        ->assertOk()->json('result.contents.0.text');
+    expect($catalog)->toContain($pinned->id, '"frozen":true', $vault->id)->not->toContain('rules/newer');
 });
 
 it('searches inside the perimeter over HTTP MCP', function (): void {

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mcp\Support;
 
 use App\Brain\Data\PerimeterData;
+use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\VaultVersion;
@@ -12,6 +13,9 @@ use App\Services\IndexedContractService;
 use App\Services\VaultSnapshotService;
 use Closure;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -55,6 +59,39 @@ final class HttpBrainContext
     public function resourceJson(array $content): Response
     {
         return Response::text(json_encode($content, JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Validates a resource page URI before passing its cursor and filters to the perimeter-scoped read.
+     *
+     * @param  array<string, list<string>>  $filterRules
+     * @param  Closure(?string, int, array<string, mixed>): array<string, mixed>  $read
+     */
+    public function readPage(Request $request, array $filterRules, Closure $read): Response
+    {
+        $cursor = $request->get('cursor');
+
+        if ($cursor !== 'first' && (! is_string($cursor) || ! Str::isUuid($cursor))) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('cursor must be first or a valid UUID.'));
+        }
+
+        $uri = $request->uri();
+        $query = $uri === null ? null : parse_url($uri, PHP_URL_QUERY);
+        parse_str(is_string($query) ? $query : '', $parameters);
+        $validator = Validator::make($parameters, [
+            ...$filterRules,
+            'limit' => ['integer', 'between:1,100'],
+        ]);
+
+        if ($validator->fails()) {
+            throw ValidationException::withMessages([
+                'uri' => ContractErrorCodeEnum::ValidationFailed->mcpText($validator->errors()->first()),
+            ]);
+        }
+
+        $filters = $validator->validated();
+
+        return $this->resourceJson($read($cursor === 'first' ? null : $cursor, (int) ($filters['limit'] ?? 25), $filters));
     }
 
     /** @return array<string, mixed> */

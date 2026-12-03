@@ -65,7 +65,12 @@ function globalSearchMemberOf(string $organisationId, array $attributes): User
  */
 function globalSearchSeed(): array
 {
-    $user = User::factory()->create();
+    $user = User::factory()->create([
+        'first_name' => 'Searcher',
+        'last_name' => 'Owner',
+        'username' => 'searcher',
+        'email' => 'searcher@example.com',
+    ]);
     $orgA = Organisation::factory()->create(['name' => 'Org A']);
     $orgB = Organisation::factory()->create(['name' => 'Org B']);
     $companyA = Company::factory()->create(['organisation_id' => $orgA->id]);

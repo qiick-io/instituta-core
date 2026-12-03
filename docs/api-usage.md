@@ -58,6 +58,19 @@ CI can use a Bearer API key with a future expiry at most 365 days from issuance.
 - **Residual replay note:** on the GitHub path, a holder of the source secret can still send a different signed body with a new delivery id. That is acceptable because sync ignores the webhook body, `SyncSourceJob` is unique per source for 600 seconds, the endpoint is throttled at 60 requests a minute per IP, and an unchanged source costs one `git fetch`.
 - **Responses:** `ping` answers 200 without syncing; unknown source or one without a secret answers 404; bad signature/timestamp 401; replay store failure or dispatch failure answers 503 fail closed. Signatures and payload secrets are not logged.
 
+## Agent Skills and project setup
+
+The HTTP MCP server advertises the Skills extension. Run `skills/list` to discover the rules and style playbooks your connection can see. `skills/get` returns the metadata, size and digest for a playbook. `resources/read` opens its `SKILL.md`. A playbook lists active authoritative references inside your perimeter and sends the agent to Instituta for current rules and citations.
+
+Install project configuration and a short pointer with the agent kit:
+
+```bash
+php artisan instituta:agent-kit /path/to/project --client=codex --url=https://brain.example.com/mcp
+php artisan instituta:agent-kit /path/to/project --client=claude --url=https://brain.example.com/mcp
+```
+
+Codex uses `.codex/config.toml` and `AGENTS.md`. Claude Code uses `.mcp.json` and `CLAUDE.md`. Use `--product=<uuid>` when the repository has a known Instituta product. The command keeps other project settings and instruction text. It writes config files with owner-only permissions and preserves stricter modes. Rerunning the Codex setup updates its managed block in place. If you already manage an Instituta entry yourself, edit the existing entry in your client configuration. Authenticate in the client after opening the project.
+
 ## Related
 
 - [Installation](installation.md)

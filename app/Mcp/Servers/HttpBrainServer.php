@@ -15,6 +15,8 @@ use App\Mcp\Resources\InstitutaItemOutlineResource;
 use App\Mcp\Resources\InstitutaItemTableResource;
 use App\Mcp\Resources\InstitutaProposalsResource;
 use App\Mcp\Resources\InstitutaResolvedProductResource;
+use App\Mcp\Skills\InstitutaAreaSkill;
+use App\Mcp\Support\HttpBrainContext;
 use App\Mcp\Tools\Http\InstitutaChangesTool;
 use App\Mcp\Tools\Http\InstitutaContextTool;
 use App\Mcp\Tools\Http\InstitutaFeedbackTool;
@@ -59,4 +61,13 @@ class HttpBrainServer extends Server
         InstitutaProductContextPrompt::class,
         InstitutaProposeChangePrompt::class,
     ];
+
+    protected function boot(): void
+    {
+        $brain = app(HttpBrainContext::class);
+        $this->skills = [
+            new InstitutaAreaSkill('rules', $brain),
+            new InstitutaAreaSkill('style', $brain),
+        ];
+    }
 }
