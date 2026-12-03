@@ -23,7 +23,6 @@ use Qiick\Access\Contracts\ResourceRoleDelegationContract;
 use Qiick\Access\Contracts\TeamContextContract;
 use Qiick\Access\Data\ResourceGrantData;
 use Qiick\Access\Groups\UserGroup;
-use Qiick\Access\Principals\Principal;
 use Qiick\Access\SuperAdminMutex;
 
 /** Holds authorized product provisioning and records package lifecycle writes in the activity log. */
@@ -144,7 +143,7 @@ final class BrainGrantGovernanceService implements ResourceGrantGovernanceContra
         $this->assertAssignableRoles($roleIds, $group->organisation_id);
     }
 
-    public function assertPrincipalActivation(Authenticatable $user, ?string $organisationId, ?Principal $principal): void
+    public function assertPrincipalActivation(Authenticatable $user, ?string $organisationId, ?string $principalPublicId): void
     {
         if (! $user instanceof User || $organisationId === null) {
             throw new AuthorizationException;
