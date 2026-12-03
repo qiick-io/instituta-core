@@ -22,7 +22,7 @@
         "laravel/wayfinder": "^0.1.14",
         "league/commonmark": "^2.10",
         "qiick/laravel-access": "dev-develop",
-        "qiick/laravel-ai-conversations": "dev-develop as 0.1.0-beta",
+        "qiick/laravel-ai-conversations": "dev-develop#769e3f97f4c5c13077f8bb43361b6a66c1301d25 as 0.1.0-beta",
         "qiick/laravel-api-keys": "dev-develop",
         "qiick/laravel-mcp-oauth": "dev-develop",
         "qiick/laravel-outbound": "dev-develop as 0.2.x-dev",
@@ -129,14 +129,5 @@
         }
     },
     "minimum-stability": "stable",
-    "prefer-stable": true,
-        "repositories": [
-            {
-                "type": "vcs",
-                "url": "https://github.com/qiick-io/laravel-ai-conversations.git",
-                "only": [
-                    "qiick/laravel-ai-conversations"
-                ]
-            }
-        ]
+    "prefer-stable": true
 }
