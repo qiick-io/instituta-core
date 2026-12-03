@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "d62d7ef76d98799a21a388082fa888d9",
+    "content-hash": "97f8481601004f41e86565efe24a8b7f",
     "packages": [
         {
             "name": "bacon/bacon-qr-code",
@@ -5472,6 +5472,93 @@
             },
             "time": "2026-12-02T12:31:39+00:00",
             "published-time": "2026-12-02T12:31:45+00:00"
+        },
+        {
+            "name": "qiick/laravel-ai-conversations",
+            "version": "dev-LucaGiardi20/init-laravel-ai-conversations",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/qiick-io/laravel-ai-conversations.git",
+                "reference": "a2e6f55d8424261b29e1109f442aa7394c7444e6"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/qiick-io/laravel-ai-conversations/zipball/a2e6f55d8424261b29e1109f442aa7394c7444e6",
+                "reference": "a2e6f55d8424261b29e1109f442aa7394c7444e6",
+                "shasum": ""
+            },
+            "require": {
+                "illuminate/console": "^12.0 || ^13.0",
+                "illuminate/contracts": "^12.0 || ^13.0",
+                "illuminate/database": "^12.0 || ^13.0",
+                "illuminate/support": "^12.0 || ^13.0",
+                "laravel/ai": "^1.4.2",
+                "php": "^8.4"
+            },
+            "require-dev": {
+                "larastan/larastan": "^3.3",
+                "laravel/pint": "^1.30",
+                "nunomaduro/collision": "^8.5",
+                "orchestra/testbench": "^10.0 || ^11.0",
+                "pestphp/pest": "^4.0",
+                "pestphp/pest-plugin-mutate": "^4.0",
+                "phpstan/phpstan": "^2.1",
+                "qiick/laravel-access": "dev-develop"
+            },
+            "suggest": {
+                "qiick/laravel-access": "Resolves the verified actor and their active organisation."
+            },
+            "type": "library",
+            "extra": {
+                "laravel": {
+                    "providers": [
+                        "Qiick\\AiConversations\\Laravel\\AiConversationsServiceProvider"
+                    ]
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Qiick\\AiConversations\\": "src/"
+                }
+            },
+            "autoload-dev": {
+                "psr-4": {
+                    "Qiick\\AiConversations\\Tests\\": "tests/"
+                }
+            },
+            "scripts": {
+                "test": [
+                    "pest"
+                ],
+                "lint": [
+                    "pint --test"
+                ],
+                "analyse": [
+                    "phpstan analyse --memory-limit=1G"
+                ]
+            },
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Qiick",
+                    "homepage": "https://qiick.io"
+                }
+            ],
+            "description": "Organisation-scoped conversation memory and privacy lifecycle for the Laravel AI SDK.",
+            "homepage": "https://github.com/qiick-io/laravel-ai-conversations",
+            "keywords": [
+                "ai",
+                "conversations",
+                "laravel",
+                "qiick"
+            ],
+            "support": {
+                "issues": "https://github.com/qiick-io/laravel-ai-conversations/issues",
+                "source": "https://github.com/qiick-io/laravel-ai-conversations"
+            },
+            "time": "2026-12-03T18:31:56+00:00"
         },
         {
             "name": "qiick/laravel-api-keys",
@@ -16113,6 +16200,12 @@
     ],
     "aliases": [
         {
+            "package": "qiick/laravel-ai-conversations",
+            "version": "dev-LucaGiardi20/init-laravel-ai-conversations",
+            "alias": "0.1.0-beta",
+            "alias_normalized": "0.1.0.0-beta"
+        },
+        {
             "package": "qiick/laravel-outbound",
             "version": "dev-develop",
             "alias": "0.2.x-dev",
@@ -16122,6 +16215,7 @@
     "minimum-stability": "stable",
     "stability-flags": {
         "qiick/laravel-access": 20,
+        "qiick/laravel-ai-conversations": 20,
         "qiick/laravel-api-keys": 20,
         "qiick/laravel-mcp-oauth": 20,
         "qiick/laravel-outbound": 20
