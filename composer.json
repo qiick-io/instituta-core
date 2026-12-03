@@ -21,7 +21,7 @@
         "laravel/tinker": "^3.0",
         "laravel/wayfinder": "^0.1.14",
         "league/commonmark": "^2.10",
-        "qiick/laravel-access": "dev-develop#2467b9eb1843aa68fbd019d2e2a5905b1ff39abc",
+        "qiick/laravel-access": "dev-develop#54c0a6a9530e566d1f078065db12fe36323dabb0",
         "qiick/laravel-api-keys": "dev-develop",
         "qiick/laravel-mcp-oauth": "dev-develop",
         "qiick/laravel-outbound": "dev-develop as 0.2.x-dev",
