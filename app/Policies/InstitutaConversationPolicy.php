@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
+use App\Brain\Data\PerimeterData;
 use App\Models\User;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SessionPerimeterService;
@@ -26,10 +27,10 @@ final class InstitutaConversationPolicy implements ConversationPolicyContract
         private readonly PerimeterScopeColumnsService $scopeColumns,
     ) {}
 
-    public function enterFromRequest(Request $request): ?string
+    public function enterFromRequest(Request $request, ?PerimeterData $perimeter = null): ?string
     {
         $this->request = $request;
-        $this->initialActor = $this->resolve($request);
+        $this->initialActor = $this->resolve($request, $perimeter);
 
         return $this->initialActor?->organisationId;
     }
@@ -55,7 +56,7 @@ final class InstitutaConversationPolicy implements ConversationPolicyContract
         }
     }
 
-    private function resolve(Request $request): ?ConversationActorData
+    private function resolve(Request $request, ?PerimeterData $perimeter = null): ?ConversationActorData
     {
         $user = $request->user();
         $verified = AccessContext::current();
@@ -66,7 +67,7 @@ final class InstitutaConversationPolicy implements ConversationPolicyContract
             return null;
         }
 
-        $perimeter = $this->sessions->optionalPerimeter($request);
+        $perimeter ??= $this->sessions->optionalPerimeter($request);
         $organisationId = $perimeter === null ? null : $this->scopeColumns->columnsFor($perimeter)[0];
 
         return $organisationId === null ? null : ConversationActorData::forParticipant($user, $organisationId);

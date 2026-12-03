@@ -45,7 +45,7 @@ final class AiChatController extends Controller
         abort_unless($user instanceof User, 401);
 
         $perimeter = $this->sessions->requirePerimeter($request);
-        $organisationId = $this->conversationScope->enterFromRequest($request);
+        $organisationId = $this->conversationScope->enterFromRequest($request, $perimeter);
         abort_if($organisationId === null, Response::HTTP_NOT_FOUND);
 
         $validated = $request->validated();
