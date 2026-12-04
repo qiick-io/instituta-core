@@ -30,6 +30,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Accessibility Conformance Report (VPAT® 2.5 INT) and known-issues register under `docs/accessibility/`, with WCAG 2.2 AA verification notes in `docs/accessibility.md` (live axe + keyboard/SR code review on `develop` at `d0955dbe`).
 - Remote MCP clients can connect using OAuth 2.1 with PKCE, client metadata discovery and 15-minute audience-bound access tokens (#336). OAuth grants intersect the live human perimeter. API keys used for MCP require a future expiry.
 
 - Source trust ceilings and flags in knowledge payloads (#450). Context emits rules from approved authoritative sources. Frontmatter validates rule applicability, severity and typed graph relations with edge provenance.
