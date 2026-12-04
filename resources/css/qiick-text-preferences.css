@@ -1,0 +1,12 @@
+@layer base {
+    /* A percentage keeps the browser's default text size as the baseline. */
+    html[data-larger-text] {
+        font-size: 125%;
+    }
+
+    html[data-verdana-font] {
+        --font-sans: Verdana, Arial, ui-sans-serif, system-ui, sans-serif;
+
+        font-family: var(--font-sans);
+    }
+}

@@ -85,7 +85,7 @@ Tables cover WCAG 2.0, 2.1, and 2.2 success criteria at Levels A and AA. Criteri
 | **1.3.4 Orientation** (2.1 and 2.2) | Supports | Layouts work in portrait and landscape. |
 | **1.3.5 Identify Input Purpose** (2.1 and 2.2) | Supports | Auth and profile inputs use appropriate autocomplete where applicable. |
 | **1.4.3 Contrast (Minimum)** | Supports | The current default Salvia Login and Explorer pass the axe contrast rule in light and dark. The historical dark failures could not be reproduced using the current default theme. The product also offers a high-contrast mode ([KI-02](./known-issues.md)). |
-| **1.4.4 Resize Text** | Supports | Browser zoom remains available. Appearance lets users enlarge text and select the locally bundled OpenDyslexic font ([KI-08](./known-issues.md)). |
+| **1.4.4 Resize Text** | Supports | Browser zoom remains available. Appearance lets users enlarge text and choose Verdana or a locally available fallback ([KI-08](./known-issues.md)). |
 | **1.4.5 Images of Text** | Supports | UI text is real text, not images of text. |
 | **1.4.10 Reflow** (2.1 and 2.2) | Supports | Shell layouts reflow; primary tasks usable at narrow widths in browser suites. |
 | **1.4.11 Non-text Contrast** (2.1 and 2.2) | Supports | Focus rings and control boundaries use contrast-checked theme tokens. |

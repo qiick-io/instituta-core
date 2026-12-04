@@ -18,6 +18,7 @@ import {
     DialogTitle,
 } from '@/components/ui/dialog';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
+import { useReturnFocus } from '@/hooks/use-return-focus';
 import {
     RESERVED_SHORTCUTS,
     isSingleKeyShortcut,
@@ -281,6 +282,7 @@ function ShortcutsHelpDialog({
 }: ShortcutsHelpDialogProps) {
     const { t } = useTranslation();
     const { registrations, isApplePlatform } = useShortcutsContext();
+    const returnFocus = useReturnFocus();
     const registrationsByGroup = useMemo(() => {
         const groups = new Map<string, ShortcutRegistration[]>();
         const seenKeys = new Set<string>();
@@ -310,7 +312,11 @@ function ShortcutsHelpDialog({
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="sm:max-w-md">
+            <DialogContent
+                className="sm:max-w-md"
+                onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+                onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+            >
                 <DialogHeader>
                     <DialogTitle>{t('shortcuts.title')}</DialogTitle>
                     <DialogDescription>

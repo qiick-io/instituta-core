@@ -7,7 +7,7 @@
     "oxlint": true,
     "app": true,
     "patterns": ["command-palette", "keyboard-shortcuts"],
-    "requiredItems": [],
+    "requiredItems": ["text-preferences"],
     "conformance": {
         "userModel": "App\\Models\\User",
         "publicIdColumn": "public_id",

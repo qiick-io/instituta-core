@@ -1,4 +1,5 @@
 import { Link } from '@inertiajs/react';
+import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -31,6 +32,8 @@ import { cn } from '@/lib/utils';
 type NotificationsDrawerProps = {
     open: boolean;
     onOpenChange: (open: boolean) => void;
+    /** A SheetTrigger, optionally wrapped in its sidebar menu. */
+    trigger?: ReactNode;
     source: NotificationsSource;
     onUnreadCountChange: (count: number) => void;
     /** Bumped by the bell when a notification arrives live, to reload the open list. */
@@ -52,6 +55,7 @@ const STRETCHED_LINK_CLASS =
 export function NotificationsDrawer({
     open,
     onOpenChange,
+    trigger,
     source,
     onUnreadCountChange,
     reloadToken = 0,
@@ -165,6 +169,7 @@ export function NotificationsDrawer({
 
     return (
         <Sheet open={open} onOpenChange={onOpenChange}>
+            {trigger}
             <SheetContent side="right" className="w-full sm:max-w-md">
                 <SheetHeader>
                     <SheetTitle>{t('notifications.title')}</SheetTitle>

@@ -74,10 +74,11 @@ export function PageLayout({
 
             <div
                 ref={scrollContent ? scrollRegionRef : undefined}
+                data-slot={scrollContent ? 'page-layout-scroll' : undefined}
                 className={cn(
                     'flex min-h-0 flex-1 flex-col',
                     scrollContent &&
-                        'overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+                        'overflow-y-auto focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
                 )}
             >
                 {children}

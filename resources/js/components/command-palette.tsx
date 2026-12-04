@@ -390,7 +390,10 @@ export function CommandPaletteTrigger({
                     type="button"
                     variant="ghost"
                     size="icon"
-                    onClick={onOpen}
+                    onClick={(event) => {
+                        event.currentTarget.focus({ preventScroll: true });
+                        onOpen();
+                    }}
                     aria-label={t('commandPalette.trigger')}
                     aria-haspopup="dialog"
                     className={cn('shrink-0', className)}

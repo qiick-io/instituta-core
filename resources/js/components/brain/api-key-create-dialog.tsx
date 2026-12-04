@@ -1,4 +1,5 @@
 import { useForm } from '@inertiajs/react';
+import { useReturnFocus } from '@/hooks/use-return-focus';
 import { KeyRound } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -68,6 +69,7 @@ export function ApiKeyCreateDialog({
     onOpenChange: (isOpen: boolean) => void;
     areaOptions: string[];
 }) {
+    const returnFocus = useReturnFocus();
     const { t } = useTranslation();
     const form = useForm<ApiKeyForm>({ ...EMPTY_API_KEY_FORM });
 
@@ -122,7 +124,11 @@ export function ApiKeyCreateDialog({
                 onOpenChange(isOpen);
             }}
         >
-            <DialogContent className="sm:max-w-2xl">
+            <DialogContent
+                onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+                onCloseAutoFocus={returnFocus.onCloseAutoFocus}
+                className="sm:max-w-2xl"
+            >
                 <DialogHeader>
                     <DialogTitle>{t('brain.keys.createTitle')}</DialogTitle>
                     <DialogDescription>

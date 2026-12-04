@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NotificationsDrawer } from '@/components/notifications/notifications-drawer';
 import { SidebarUnreadBadge } from '@/components/sidebar-unread-badge';
+import { SheetTrigger } from '@/components/ui/sheet';
 import {
     SidebarMenu,
     SidebarMenuButton,
@@ -157,32 +158,29 @@ export function NotificationsBell({
             : t('a11y.notifications');
 
     return (
-        <>
-            <SidebarMenu>
-                <SidebarMenuItem>
-                    <SidebarMenuButton
-                        type="button"
-                        tooltip={{ children: t('a11y.notifications') }}
-                        onClick={() => setIsDrawerOpen(true)}
-                        data-test="notifications-bell"
-                        aria-label={notificationsLabel}
-                        aria-expanded={isDrawerOpen}
-                        aria-haspopup="dialog"
-                    >
-                        <Bell aria-hidden="true" />
-                        <span>{t('a11y.notifications')}</span>
-                    </SidebarMenuButton>
-                    <SidebarUnreadBadge count={unreadCount} decorative />
-                </SidebarMenuItem>
-            </SidebarMenu>
-
-            <NotificationsDrawer
-                open={isDrawerOpen}
-                onOpenChange={setIsDrawerOpen}
-                source={source}
-                onUnreadCountChange={handleUnreadCountChange}
-                reloadToken={reloadToken}
-            />
-        </>
+        <NotificationsDrawer
+            open={isDrawerOpen}
+            onOpenChange={setIsDrawerOpen}
+            source={source}
+            onUnreadCountChange={handleUnreadCountChange}
+            reloadToken={reloadToken}
+            trigger={
+                <SidebarMenu>
+                    <SidebarMenuItem>
+                        <SheetTrigger asChild>
+                            <SidebarMenuButton
+                                tooltip={{ children: t('a11y.notifications') }}
+                                data-test="notifications-bell"
+                                aria-label={notificationsLabel}
+                            >
+                                <Bell aria-hidden="true" />
+                                <span>{t('a11y.notifications')}</span>
+                            </SidebarMenuButton>
+                        </SheetTrigger>
+                        <SidebarUnreadBadge count={unreadCount} decorative />
+                    </SidebarMenuItem>
+                </SidebarMenu>
+            }
+        />
     );
 }

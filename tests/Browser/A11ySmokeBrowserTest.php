@@ -247,14 +247,14 @@ it('makes overflowing dashboard and proposal content keyboard scrollable', funct
     }
 })->with(['light', 'dark']);
 
-it('names both editable hex fields and persists keyboard-selected reading preferences', function (string $mode): void {
+it('names both editable hex fields and preserves reading preferences and their keyboard focus order', function (string $mode): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()));
     $path = route('appearance.edit', absolute: false);
     $light = exactA11yRole('textbox', 'Primary (light)');
     $dark = exactA11yRole('textbox', 'Primary (dark)');
     $textSize = exactA11yRole('combobox', 'Text size');
-    $readingFont = exactA11yRole('combobox', 'Reading font');
+    $readingFont = exactA11yRole('combobox', 'Text font');
 
     $page = visitA11y($path, $mode)
         ->assertVisible($light)
@@ -265,35 +265,37 @@ it('names both editable hex fields and persists keyboard-selected reading prefer
         ->type($light, '#5c7650')
         ->keys($light, ['End', 'Backspace', '3'])
         ->assertValue($light, '#5c7653')
-        ->keys($textSize, 'Enter')
-        ->keys(exactA11yRole('option', 'Standard', isFocused: true), 'End')
-        ->keys(exactA11yRole('option', 'Largest', isFocused: true), 'Enter')
-        ->assertSeeIn($textSize, 'Largest')
-        ->assertVisible(exactA11yRole('combobox', 'Text size', isFocused: true))
-        ->keys($readingFont, 'Enter')
-        ->keys(exactA11yRole('option', 'Standard', isFocused: true), 'End')
-        ->keys(exactA11yRole('option', 'OpenDyslexic', isFocused: true), 'Enter')
-        ->assertSeeIn($readingFont, 'OpenDyslexic')
-        ->refresh()
-        ->assertSeeIn($textSize, 'Largest')
-        ->assertSeeIn($readingFont, 'OpenDyslexic')
+        ->assertValue($textSize, 'default')
+        ->assertValue($readingFont, 'default')
+        ->keys($textSize, 'Tab')
+        ->assertVisible(exactA11yRole('combobox', 'Text font', isFocused: true))
+        ->keys($readingFont, 'Shift+Tab')
+        ->assertVisible(exactA11yRole('combobox', 'Text size', isFocused: true));
+
+    // The pre-sync product stored the size and font under these same keys.
+    $page->script(<<<'JS'
+        () => {
+            localStorage.setItem('qiick.text-size', 'largest');
+            localStorage.setItem('qiick.reading-font', 'openDyslexic');
+        }
+        JS);
+    $page->refresh()
+        ->assertValue($textSize, 'larger')
+        ->assertValue($readingFont, 'verdana')
         ->assertScript('() => getComputedStyle(document.documentElement).fontSize === "20px"')
-        ->assertScript(<<<'JS'
-            async () => {
-                await document.fonts.ready;
-                return getComputedStyle(document.body).fontFamily.includes('OpenDyslexic 3')
-                    && Array.from(document.fonts).some((font) => font.family.includes('OpenDyslexic 3') && font.status === 'loaded');
-            }
-            JS)
+        ->assertScript('() => getComputedStyle(document.body).fontFamily.includes("Verdana") === true')
         ->assertNoAccessibilityIssues(1);
 
     $page->resize(320, 740)
         ->assertScript('() => document.documentElement.scrollWidth <= window.innerWidth')
-        ->keys($textSize, 'Enter')
-        ->keys(exactA11yRole('option', 'Largest', isFocused: true), 'Home')
-        ->keys(exactA11yRole('option', 'Standard', isFocused: true), 'Enter')
-        ->assertSeeIn($textSize, 'Standard')
-        ->assertNoAccessibilityIssues(1);
+        ->assertNoAccessibilityIssues(1)
+        ->select($textSize, 'default')
+        ->select($readingFont, 'default')
+        ->refresh()
+        ->assertValue($textSize, 'default')
+        ->assertValue($readingFont, 'default')
+        ->assertScript('() => document.documentElement.hasAttribute("data-larger-text") === false')
+        ->assertScript('() => document.documentElement.hasAttribute("data-verdana-font") === false');
 })->with(['light', 'dark']);
 
 it('returns from keyboard help, command palette, notifications and the disabled assistant composer', function (string $mode): void {
@@ -425,4 +427,24 @@ it('announces assistant status without announcing streaming fragments', function
     $page->assertSeeIn($status, 'Could not finish the answer.')
         ->assertEnabled($composer)
         ->assertNoAccessibilityIssues(1);
+})->with(['light', 'dark']);
+
+it('returns from the mobile sidebar to its keyboard opener', function (string $mode): void {
+    $this->actingAs(seededA11yOwner()['user']);
+    $toggle = exactA11yRole('button', 'Toggle sidebar');
+    $sidebar = exactA11yRole('dialog', 'Sidebar');
+
+    $page = visitA11y(route('dashboard', absolute: false), $mode)
+        ->resize(375, 740)
+        ->keys($toggle, 'Enter')
+        ->assertVisible($sidebar)
+        ->assertScript('() => document.activeElement?.closest(\'[data-mobile="true"]\') !== null');
+
+    // Escape dismisses the focused notification button's tooltip before the sidebar.
+    assertA11yAfterTransitions($page)
+        ->keys(':focus', 'Escape')
+        ->assertVisible($sidebar)
+        ->keys(':focus', 'Escape')
+        ->assertMissing($sidebar)
+        ->assertVisible(exactA11yRole('button', 'Toggle sidebar', isFocused: true));
 })->with(['light', 'dark']);
