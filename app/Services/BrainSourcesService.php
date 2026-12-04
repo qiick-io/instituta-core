@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
-use App\Brain\Enums\VisibilityEnum;
 use App\Models\Item;
 use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterQueryService;
@@ -32,7 +31,7 @@ final class BrainSourcesService
     public function list(PerimeterData $perimeter): array
     {
         $perimeters = app(BrainPerimeterQueryService::class);
-        $canReadReports = $perimeters->allowsLocation($perimeter, BrainResourceRegistryService::READ, null, '', VisibilityEnum::Restricted);
+        $canReadReports = $perimeters->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ);
         $directSources = $perimeters->restrict(Source::query(), $perimeter)->select('sources.id');
         $itemSources = Item::query()->withinPerimeter($perimeter)->select('source_id');
         $query = Source::query()->useWritePdo()->select('sources.*')

@@ -29,8 +29,12 @@ return new class extends Migration
         $companies = $keyFor('companies');
         $products = $keyFor('products', 'products.id');
         $apiKeys = $keyFor('api_keys', 'api_keys.id');
+        $organisationScope = $keyFor('scope-organisations');
+        $companyScope = $keyFor('scope-companies');
+        $productScope = $keyFor('scope-products', 'products.id');
 
         // Prefix record keys so two resource tables can safely use the same UUID.
+        // Separate scope rows let reads check restricted visibility without matching an area or path grant.
         DB::statement(<<<SQL
             CREATE VIEW brain_perimeter_records AS
             SELECT {$items} AS record_key, id AS record_id, 'items' AS record_type, organisation_id, company_id, product_id,
@@ -64,6 +68,13 @@ return new class extends Migration
                 FROM api_keys INNER JOIN principals ON principals.id = api_keys.owner_principal_id
                 LEFT JOIN products key_products ON api_keys.scope_type = 'product' AND key_products.id = api_keys.scope_id
                 LEFT JOIN companies key_companies ON api_keys.scope_type = 'company' AND key_companies.id = api_keys.scope_id
+            UNION ALL
+            SELECT {$organisationScope}, id, 'scope-organisations', id, NULL, NULL, '', NULL, 'restricted' FROM organisations
+            UNION ALL
+            SELECT {$companyScope}, id, 'scope-companies', organisation_id, id, NULL, '', NULL, 'restricted' FROM companies
+            UNION ALL
+            SELECT {$productScope}, products.id, 'scope-products', companies.organisation_id, companies.id, products.id, '', NULL, 'restricted'
+                FROM products INNER JOIN companies ON companies.id = products.company_id
             SQL);
 
         DB::statement(<<<'SQL'
