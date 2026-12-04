@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\ThemePresetEnum;
+use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
 use App\Services\SettingsRepositoryService;
@@ -19,12 +21,9 @@ beforeEach(function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
 });
 
-/**
- * Admin has can-manage-settings from RoleSeeder.
- */
-function settingsManager(): User
+function instanceSettingsSuperAdmin(): User
 {
-    return assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value);
+    return grantInstanceSuperAdmin(User::factory()->create());
 }
 
 /**
@@ -64,23 +63,24 @@ dataset('instance settings pages', [
 ]);
 
 dataset('instance settings writes', [
-    'general' => ['put', 'instance.update'],
-    'localization' => ['put', 'instance.localization.update'],
-    'authentication & security' => ['put', 'instance.security.update'],
-    'appearance' => ['put', 'appearance.update'],
+    'general' => 'instance.update',
+    'localization' => 'instance.localization.update',
+    'authentication & security' => 'instance.security.update',
+    'appearance' => 'appearance.update',
 ]);
 
-it('shows every instance settings page to managers', function (string $route, string $component): void {
-    $this->actingAs(settingsManager())->get(route($route))
+it('shows every instance settings page to the instance super-admin', function (string $route, string $component): void {
+    $this->actingAs(instanceSettingsSuperAdmin())->get(route($route))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page->component($component));
 })->with('instance settings pages');
 
-it('shows appearance with theme presets to managers', function (): void {
-    $this->actingAs(settingsManager())->get(route('appearance.edit'))
+it('shows appearance with theme presets to the instance super-admin', function (): void {
+    $this->actingAs(instanceSettingsSuperAdmin())->get(route('appearance.edit'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('settings/appearance')
+            ->where('auth.canManageSettings', true)
             ->where('appearance.theme_preset', 'salvia')
             ->has('appearance.theme_presets', count(ThemePresetEnum::cases())));
 });
@@ -121,7 +121,7 @@ it('keeps the colour values of the renamed presets', function (string $slug, str
 it('falls back to Salvia for a removed sibling preset', function (string $removedSlug): void {
     expect(app(ThemePresetService::class)->resolve($removedSlug, null, null)['themePreset'])->toBe('salvia');
 
-    $this->actingAs(settingsManager())
+    $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('appearance.update'), [
             'theme_preset' => $removedSlug,
             'project_color' => '',
@@ -131,38 +131,53 @@ it('falls back to Salvia for a removed sibling preset', function (string $remove
         ->assertSessionHasErrors(['theme_preset']);
 })->with(['teal', 'blue']);
 
-it('shows personal appearance without instance form to readers', function (): void {
-    $reader = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader->value);
+it('shows personal appearance without the instance form to organisation roles', function (RoleEnum $role): void {
+    $user = assignOrganisationRole(User::factory()->create(), $role);
 
-    $this->actingAs($reader)->get(route('appearance.edit'))
+    $this->actingAs($user)->get(route('appearance.edit'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('settings/appearance')
+            ->where('auth.canManageSettings', false)
             ->missing('appearance'));
-});
+})->with([RoleEnum::Admin, RoleEnum::Reader]);
 
-it('keeps every instance settings page from users without can-manage-settings', function (string $route): void {
-    $reader = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader->value);
+it('keeps every instance settings page from organisation roles', function (string $route, string $component, RoleEnum $role): void {
+    $user = assignOrganisationRole(User::factory()->create(), $role);
 
-    $this->actingAs($reader)->get(route($route))->assertForbidden();
-})->with('instance settings pages');
+    $this->actingAs($user)->get(route($route))->assertForbidden();
+})->with('instance settings pages')->with([RoleEnum::Admin, RoleEnum::Reader]);
 
-it('keeps every instance settings write from users without can-manage-settings', function (string $method, string $route): void {
-    $reader = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader->value);
+it('keeps every instance settings write from organisation roles', function (string $route, RoleEnum $role): void {
+    $payload = [...generalSettingsPayload(), ...securitySettingsPayload(), 'default_language' => 'de', 'default_appearance' => 'dark'];
 
-    $this->actingAs($reader)
-        ->{$method}(route($route), [...generalSettingsPayload(), ...securitySettingsPayload(), 'default_language' => 'de', 'default_appearance' => 'dark'])
-        ->assertForbidden();
+    $this->actingAs(assignOrganisationRole(User::factory()->create(), $role))
+        ->put(route($route), $payload)->assertForbidden();
+    $this->putJson(route($route), $payload)->assertForbidden();
 
     expect(Setting::query()->count())->toBe(0);
-})->with('instance settings writes');
+})->with('instance settings writes')->with([RoleEnum::Admin, RoleEnum::Reader]);
+
+it('requires instance authority for JSON writes even with a legacy settings permission', function (): void {
+    Role::findByName(RoleEnum::Admin->value)->givePermissionTo(PermissionEnum::CanManageSettings->value);
+    $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin);
+    app(SettingsRepositoryService::class)->save(['app_name' => 'Existing instance']);
+
+    $this->actingAs($admin)->putJson(route('instance.update'), generalSettingsPayload())->assertForbidden();
+    $this->get(route('appearance.edit'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('auth.canManageSettings', false)
+            ->missing('appearance'));
+
+    expect(app(SettingsRepositoryService::class)->appName())->toBe('Existing instance');
+});
 
 it('sends guests to the login page', function (string $route): void {
     $this->get(route($route))->assertRedirect(route('login'));
 })->with('instance settings pages');
 
 it('shows the defaults until a value is saved', function (): void {
-    $manager = settingsManager();
+    $manager = instanceSettingsSuperAdmin();
 
     $this->actingAs($manager)->get(route('instance.edit'))
         ->assertInertia(fn (Assert $page) => $page
@@ -179,7 +194,7 @@ it('shows the defaults until a value is saved', function (): void {
 });
 
 it('saves the general settings and the app uses them', function (): void {
-    $this->actingAs(settingsManager())
+    $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.update'), generalSettingsPayload())
         ->assertRedirect(route('instance.edit'))
         ->assertInertiaFlash('toast.type', 'success');
@@ -196,7 +211,7 @@ it('saves the general settings and the app uses them', function (): void {
 });
 
 it('validates the general settings', function (): void {
-    $this->actingAs(settingsManager())
+    $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.update'), generalSettingsPayload([
             'app_name' => str_repeat('a', 101),
             'description' => str_repeat('a', 1001),
@@ -206,7 +221,7 @@ it('validates the general settings', function (): void {
 });
 
 it('saves the authentication and security settings and the app uses them', function (): void {
-    $this->actingAs(settingsManager())
+    $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.security.update'), securitySettingsPayload())
         ->assertRedirect(route('instance.security.edit'))
         ->assertInertiaFlash('toast.type', 'success');
@@ -223,7 +238,7 @@ it('saves the authentication and security settings and the app uses them', funct
 });
 
 it('turns self-registration on from authentication and security settings', function (): void {
-    $this->actingAs(settingsManager())
+    $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.security.update'), securitySettingsPayload([
             'registration_enabled' => '1',
         ]))
@@ -241,7 +256,7 @@ it('keeps registration closed until enabled', function (): void {
 });
 
 it('validates the authentication and security settings', function (): void {
-    $this->actingAs(settingsManager())
+    $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.security.update'), securitySettingsPayload([
             'password_policy' => 'none',
             'login_max_attempts' => 0,
@@ -271,7 +286,7 @@ it('uses the saved login attempts for the login rate limit', function (): void {
 });
 
 it('sends users without 2FA to their security page when 2FA is required', function (): void {
-    $this->actingAs(settingsManager())
+    $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.security.update'), securitySettingsPayload(['two_factor_required' => '1']))
         ->assertRedirect(route('instance.security.edit'));
 
@@ -287,7 +302,7 @@ it('sends users without 2FA to their security page when 2FA is required', functi
 });
 
 it('saves the default language and uses it after the user and cookie choice', function (): void {
-    $this->actingAs(settingsManager())
+    $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.localization.update'), ['default_language' => 'de'])
         ->assertRedirect(route('instance.localization.edit'))
         ->assertInertiaFlash('toast.type', 'success');
@@ -304,13 +319,13 @@ it('saves the default language and uses it after the user and cookie choice', fu
 });
 
 it('validates the default language', function (): void {
-    $this->actingAs(settingsManager())
+    $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.localization.update'), ['default_language' => 'fr'])
         ->assertSessionHasErrors('default_language');
 });
 
 it('saves the default appearance and uses it when there is no appearance cookie', function (): void {
-    $this->actingAs(settingsManager())
+    $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('appearance.update'), ['default_appearance' => 'dark'])
         ->assertRedirect(route('appearance.edit'))
         ->assertInertiaFlash('toast.type', 'success');
@@ -325,7 +340,7 @@ it('saves the default appearance and uses it when there is no appearance cookie'
 });
 
 it('saves the theme preset and brand colours', function (): void {
-    $manager = settingsManager();
+    $manager = instanceSettingsSuperAdmin();
 
     $this->actingAs($manager)
         ->put(route('appearance.update'), [
@@ -351,7 +366,7 @@ it('saves the theme preset and brand colours', function (): void {
 });
 
 it('rejects an unknown theme preset and invalid brand colours', function (): void {
-    $this->actingAs(settingsManager())
+    $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('appearance.update'), [
             'theme_preset' => 'neon',
             'project_color' => 'red',

@@ -7,7 +7,6 @@ import { DataTable } from '@/components/admin/data-table';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
-import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
@@ -32,7 +31,7 @@ export default function AdminPermissionsIndex({
 }) {
     const { t } = useTranslation();
     const permissions = normalizePaginated(permissionsProp);
-    const { can } = useCan();
+    const { auth } = useCan();
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -84,7 +83,7 @@ export default function AdminPermissionsIndex({
         <AppLayout
             breadcrumbs={breadcrumbs}
             headerActions={
-                can(PermissionEnum.CanEditPermissions) ? (
+                auth.isSuperAdmin ? (
                     <HeaderIconButton
                         type="button"
                         variant="outline"

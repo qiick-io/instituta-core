@@ -17,7 +17,7 @@ use Inertia\Response;
 
 /**
  * Settings → Appearance: personal light/dark/system for everyone; theme preset and
- * instance default for managers (SettingPolicy). Branding file uploads deferred.
+ * instance default for instance super-admins (SettingPolicy).
  */
 final class AppearanceSettingsController extends Controller
 {

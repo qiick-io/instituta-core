@@ -26,11 +26,10 @@ it('serves the permissions page under settings', function (): void {
         ->and(route('permissions.sync', absolute: false))->toBe('/settings/permissions/sync');
 });
 
-it('lets a reader list permissions but not sync', function (): void {
-    // RoleSeeder grants can-show-permissions to reader.
+it('denies a reader access to the permissions inventory and sync', function (): void {
     $user = permissionsPageUser(RoleEnum::Reader);
 
-    $this->actingAs($user)->get(route('permissions.index'))->assertOk();
+    $this->actingAs($user)->get(route('permissions.index'))->assertForbidden();
     $this->actingAs($user)->post(route('permissions.sync'))->assertForbidden();
 });
 
@@ -59,9 +58,9 @@ it('lists every permission with the roles that hold it', function (): void {
             ->where('permissions.data', fn ($rows): bool => collect($rows)->pluck('name')->sort()->values()->all()
                 === collect(PermissionEnum::values())->sort()->values()->all())
             ->where('permissions.data', fn ($rows): bool => collect($rows)->firstWhere('name', PermissionEnum::CanShowUsers->value)['roles']
-                === [RoleEnum::Admin->value, RoleEnum::Reader->value, RoleEnum::SuperAdmin->value])
+                === [RoleEnum::Admin->value, RoleEnum::SuperAdmin->value])
             ->where('permissions.data', fn ($rows): bool => collect($rows)->firstWhere('name', PermissionEnum::CanManageSettings->value)['roles']
-                === [RoleEnum::Admin->value, RoleEnum::SuperAdmin->value]));
+                === [RoleEnum::SuperAdmin->value]));
 });
 
 it('syncs the permissions from the enum idempotently', function (): void {
@@ -85,14 +84,7 @@ it('syncs the permissions from the enum idempotently', function (): void {
             ->toBe(collect(PermissionEnum::values())->sort()->values()->all());
 
         $readerPermissions = Role::findByName(RoleEnum::Reader->value)->permissions->pluck('name')->sort()->values()->all();
-        expect($readerPermissions)->toBe(
-            collect(PermissionEnum::cases())
-                ->filter(fn (PermissionEnum $permission): bool => str_starts_with($permission->value, 'can-show-'))
-                ->map(fn (PermissionEnum $permission): string => $permission->value)
-                ->sort()
-                ->values()
-                ->all(),
-        );
+        expect($readerPermissions)->toBe([]);
 
         expect($custom->fresh()->permissions->pluck('name')->all())
             ->toBe([PermissionEnum::CanShowUsers->value]);

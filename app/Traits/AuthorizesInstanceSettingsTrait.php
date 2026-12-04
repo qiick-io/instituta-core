@@ -7,7 +7,7 @@ namespace App\Traits;
 use App\Models\Setting;
 
 /**
- * Shared authorization for the instance settings form requests (SettingPolicy: instance admins).
+ * Shared authorization for settings forms that require instance super-admin authority.
  */
 trait AuthorizesInstanceSettingsTrait
 {

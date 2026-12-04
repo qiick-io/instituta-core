@@ -29,8 +29,6 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import { PermissionEnum } from '@/enums/permission-enum';
-import { useCan } from '@/hooks/use-can';
 import { useTextDisplayPreferences } from '@/hooks/use-text-display-preferences';
 import { brandPassesAa } from '@/lib/brand-contrast';
 import { applyThemeCss, buildPreviewThemeCss } from '@/lib/theme-css';
@@ -109,8 +107,7 @@ function restoreThemeFromAppearance(
 
 /**
  * Settings → Appearance: personal light/dark/system for everyone; theme preset and
- * instance default for managers (`can-manage-settings`). Copied from Signaculum
- * without logo/favicon uploads.
+ * instance default for instance super-admins.
  */
 export default function Appearance({
     appearance,
@@ -126,10 +123,9 @@ export default function Appearance({
             },
         ],
     };
-    const { can } = useCan();
     const { preferences, updateTextPreferences } = useTextDisplayPreferences();
-    const { projectAppearance } = usePage().props;
-    const canManageSettings = can(PermissionEnum.CanManageSettings);
+    const { auth, projectAppearance } = usePage().props;
+    const { canManageSettings } = auth;
 
     const initialThemePreset = appearance?.theme_preset ?? 'salvia';
     const initialColor = appearance?.project_color ?? null;

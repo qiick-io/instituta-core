@@ -64,9 +64,14 @@ function listedEmails(mixed $testCase, User $actor): array
 it('lists only the members of the current organisation, inactive ones included', function (): void {
     $setup = twoOrganisations();
 
-    foreach ([$setup['adminA'], $setup['readerA']] as $actor) {
-        expect(listedEmails($this, $actor))->toBe(['ada@a.example', 'gia@a.example', 'ivo@a.example', 'rita@a.example']);
-    }
+    expect(listedEmails($this, $setup['adminA']))->toBe(['ada@a.example', 'gia@a.example', 'ivo@a.example', 'rita@a.example']);
+});
+
+it('denies a reader access to the group inventory', function (): void {
+    $reader = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader);
+
+    $this->actingAs($reader)->get(route('groups.index'))->assertForbidden();
+    $this->getJson(route('groups.index'))->assertForbidden();
 });
 
 it('shows every user to the instance super-admin', function (): void {
@@ -102,12 +107,12 @@ it('does not add another organisation\'s user to a group', function (): void {
 it('lists the global roles and the current organisation\'s, never another organisation\'s', function (): void {
     $setup = twoOrganisations();
 
-    $this->actingAs($setup['readerA'])->get(route('roles.index'))
+    $this->actingAs($setup['adminA'])->get(route('roles.index'))
         ->assertInertia(fn (Assert $page) => $page->where('roles.data', fn ($roles) => collect($roles)->pluck('name')->sort()->values()->all()
             === ['a-auditors', RoleEnum::Admin->value, RoleEnum::Reader->value, RoleEnum::SuperAdmin->value]));
 
-    $this->actingAs($setup['readerA'])->get(route('roles.edit', $setup['roleA']))->assertOk();
-    $this->actingAs($setup['readerA'])->get(route('roles.edit', $setup['roleB']))->assertForbidden();
+    $this->actingAs($setup['adminA'])->get(route('roles.edit', $setup['roleA']))->assertOk();
+    $this->actingAs($setup['adminA'])->get(route('roles.edit', $setup['roleB']))->assertForbidden();
     $this->actingAs($setup['adminA'])->put(route('roles.update', $setup['roleB']), ['name' => 'taken', 'permissions' => []])->assertForbidden();
     $this->actingAs($setup['adminA'])->delete(route('roles.destroy', $setup['roleB']))->assertForbidden();
 
@@ -151,7 +156,7 @@ it('shows on Permissions only the roles the admin may see', function (): void {
     $setup['roleA']->givePermissionTo(PermissionEnum::CanShowUsers->value);
     $setup['roleB']->givePermissionTo(PermissionEnum::CanShowUsers->value);
 
-    $this->actingAs($setup['readerA'])->get(route('permissions.index', ['per_page' => 100]))
+    $this->actingAs($setup['adminA'])->get(route('permissions.index', ['per_page' => 100]))
         ->assertInertia(fn (Assert $page) => $page->where('permissions.data', function ($permissions) {
             $roles = collect($permissions)->firstWhere('name', PermissionEnum::CanShowUsers->value)['roles'];
 
@@ -313,6 +318,7 @@ it('judges a group\'s roles by definition, not by a shared name', function (): v
 
 it('leaves the permissions sync to the instance super-admin', function (): void {
     $setup = twoOrganisations();
+    Role::findByName(RoleEnum::Admin->value)->givePermissionTo(PermissionEnum::CanEditPermissions->value);
 
     $this->actingAs($setup['adminA'])->post(route('permissions.sync'))->assertForbidden();
 
