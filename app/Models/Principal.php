@@ -19,10 +19,10 @@ use Illuminate\Support\Carbon;
 use Spatie\Activitylog\Support\LogOptions;
 
 /**
- * Actor bound to an organisation: person, agent or service.
+ * Person, agent or service with an organisation or instance boundary.
  *
  * @property string $id
- * @property string $organisation_id
+ * @property string|null $organisation_id
  * @property PrincipalTypeEnum $type
  * @property int|null $user_id
  * @property string|null $owner_principal_id

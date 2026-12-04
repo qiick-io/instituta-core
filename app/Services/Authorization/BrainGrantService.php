@@ -28,16 +28,22 @@ final readonly class BrainGrantService
     /** @return Collection<int, BrainGrantData> */
     public function availableFor(Principal $principal): Collection
     {
-        $grants = $this->active($principal->organisation_id);
-        $instant = now('UTC')->format('Y-m-d H:i:s');
+        $organisationId = $principal->organisation_id;
 
-        if ($this->subjects->chain(DB::connection(), $principal->id, $principal->organisation_id, $instant) === []) {
+        if ($organisationId === null) {
             return collect();
         }
 
-        $actor = new PerimeterActorData($principal->id, $principal->organisation_id, 'web');
+        $grants = $this->active($organisationId);
+        $instant = now('UTC')->format('Y-m-d H:i:s');
+
+        if ($this->subjects->chain(DB::connection(), $principal->id, $organisationId, $instant) === []) {
+            return collect();
+        }
+
+        $actor = new PerimeterActorData($principal->id, $organisationId, 'web');
         $this->subjects->apply($grants, $actor, $principal->id, $principal->user_id, $instant, 'grants');
-        $this->subjects->provenance($grants, $principal->id, $principal->organisation_id, 'grants');
+        $this->subjects->provenance($grants, $principal->id, $organisationId, 'grants');
 
         return $this->display($grants);
     }

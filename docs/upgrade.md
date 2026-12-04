@@ -10,11 +10,15 @@ php artisan instituta:upgrade --force
 
 That runs the clear-first configuration workflow from the fleet upgrade standard (F35): it clears any stale config cache, re-runs itself in a fresh process if one was present, then runs `migrate --force`, `instituta:sync-permissions`, `optimize:clear`, `access:check` and `queue:restart`. The deploy pipeline rebuilds the caches with `APP_ENV` exported in the process environment. Install Composer and npm dependencies before running the upgrade command.
 
-The pre-release access migration folds the shared group and principal columns, credential bindings and resource perimeter into the initial schema. Reset a disposable local database with `php artisan migrate:fresh --seed`. An existing beta installation that must preserve data needs a verified conversion before deploy. Issue new ceiling-bound credentials for that installation.
-
 Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (required when `APP_ENV=production`). See `php artisan instituta:upgrade --help`.
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
+
+## Recreate an earlier beta database
+
+The pre-release schema changes for principals and API keys are folded into their create migrations. The `access:check` and `api-keys:check` commands reject a database built with the earlier schema. After installing the new code and Composer dependencies, confirm that `.env` points to the disposable beta database, then run `php artisan migrate:fresh --seed`, `php artisan instituta:upgrade` and `php artisan api-keys:check`.
+
+Recreation deletes every table and all data in that database. Reimport sources, issue fresh API keys, and reconnect OAuth clients on the new installation. An installation that must keep its data needs a verified conversion before deploy.
 
 ## After upgrade
 

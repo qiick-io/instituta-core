@@ -22,6 +22,7 @@ final class RevokeApiKeyAction
 
         $key->forceFill([
             'revoked_at' => now(),
+            'previous_key_prefix' => null,
             'previous_key_hash' => null,
             'previous_key_valid_until' => null,
         ])->save();

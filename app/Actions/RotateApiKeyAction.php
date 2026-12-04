@@ -38,9 +38,11 @@ final class RotateApiKeyAction
         $graceHours = max(1, (int) config('api.key_rotation_grace_hours', 24));
 
         $key->forceFill([
+            'previous_key_prefix' => $key->key_prefix,
             'previous_key_hash' => $key->key_hash,
             'previous_key_valid_until' => now()->addHours($graceHours),
             'key_hash' => $secret['hash'],
+            'last_rotated_at' => now(),
         ])->save();
 
         $key->loadMissing('principal.user');
