@@ -5,23 +5,20 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Actions\CreateApiKeyAction;
-use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\ProvisionFirstOwnerAction;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Console\Concerns\ManagesDotEnvTrait;
-use App\Enums\CompanyKindEnum;
-use App\Models\Company;
+use App\Data\FirstOwnerData;
+use App\Data\ProvisionedFirstOwnerData;
 use App\Models\Organisation;
-use App\Models\Principal;
-use App\Models\User;
-use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\InitialSuperAdminPasswordService;
+use App\Services\SetupTokenService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Env;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -34,10 +31,13 @@ class InstallCommand extends Command
 {
     use ManagesDotEnvTrait;
 
+    public const string RUNTIME_CONFIGURATION_BINDING = 'instituta.install.has_runtime_configuration';
+
     protected $signature = 'instituta:install
-        {--force : Allow overwriting an existing .env / running when APP_ENV looks like production}
+        {--force : Allow overwriting an existing .env}
+        {--write-env : Allow .env writes on production or runtime-configured hosts}
         {--no-npm : Skip npm install / build}
-        {--no-owner : Skip owner bootstrap (org, company, user, principal, key)}
+        {--no-owner : Defer owner creation to the browser (the default)}
         {--app-name=Instituta : Application name written to APP_NAME}
         {--app-url=http://localhost : Application URL written to APP_URL}
         {--stack=minimal : Queue/cache profile: minimal (database) or redis}
@@ -46,13 +46,14 @@ class InstallCommand extends Command
         {--company-name=Own : Own company display name}
         {--owner-name=Owner : Owner user display name}
         {--owner-email=owner@instituta.local : Owner user e-mail}
-        {--owner-password= : Owner password (random if omitted; printed once)}';
+        {--owner-password= : Explicitly opt into legacy CLI owner bootstrap with this password}';
 
-    protected $description = 'First-run setup: write .env, migrate, bootstrap owner, optional npm build (CI: --no-interaction --force)';
+    protected $description = 'First-run setup: write .env, migrate and optionally build the frontend (CI: --no-interaction --force)';
 
     public function handle(
         CreateApiKeyAction $createApiKey,
-        GrantOrganisationAccessAction $grantOrganisationAccess,
+        ProvisionFirstOwnerAction $provisionOwner,
+        SetupTokenService $setupTokens,
         InitialSuperAdminPasswordService $passwordValidation,
     ): int {
         $force = (bool) $this->option('force');
@@ -64,8 +65,12 @@ class InstallCommand extends Command
             return self::FAILURE;
         }
 
-        if ($this->looksLikeProduction() && ! $force) {
-            $this->error('Refusing: APP_ENV looks like production. Pass --force if you really mean it.');
+        $envPath = base_path('.env');
+        // A checkout with no configuration falls back to the framework's production label.
+        $isConfiguredProduction = (File::exists($envPath) || app()->configurationIsCached()) && $this->looksLikeProduction();
+
+        if (! $this->option('write-env') && ($isConfiguredProduction || $this->hasManagedEnvironment())) {
+            $this->error('Refusing to write .env on a production or runtime-configured host without --write-env. Run php artisan instituta:setup-link to create the first owner.');
 
             return self::FAILURE;
         }
@@ -75,8 +80,6 @@ class InstallCommand extends Command
 
             return self::FAILURE;
         }
-
-        $envPath = base_path('.env');
 
         if (! File::exists($envPath) || $force) {
             File::copy(base_path('.env.example'), $envPath);
@@ -125,8 +128,9 @@ class InstallCommand extends Command
 
         $this->call('db:seed', ['--class' => RoleSeeder::class, '--force' => true]);
 
-        if (! $this->option('no-owner')) {
-            $boot = $this->bootstrapOwner($createApiKey, $grantOrganisationAccess, $passwordValidation);
+        if (! $this->option('no-owner') && filled($this->option('owner-password'))) {
+            $boot = $this->bootstrapOwner($createApiKey, $provisionOwner, $setupTokens, $passwordValidation);
+
             if ($boot !== self::SUCCESS) {
                 return $boot;
             }
@@ -160,6 +164,10 @@ class InstallCommand extends Command
 
         $this->info('Instituta install complete.');
 
+        if (! $setupTokens->isClosed()) {
+            $this->line('Run php artisan instituta:setup-link to create the first owner in the browser.');
+        }
+
         return self::SUCCESS;
     }
 
@@ -184,25 +192,11 @@ class InstallCommand extends Command
 
     private function bootstrapOwner(
         CreateApiKeyAction $createApiKey,
-        GrantOrganisationAccessAction $grantOrganisationAccess,
+        ProvisionFirstOwnerAction $provisionOwner,
+        SetupTokenService $setupTokens,
         InitialSuperAdminPasswordService $passwordValidation,
     ): int {
-        if (Organisation::query()->exists()) {
-            $this->warn('Organisation already exists; skipping owner bootstrap.');
-
-            return self::SUCCESS;
-        }
-
-        $orgName = (string) $this->option('org-name');
-        $orgSlug = (string) ($this->option('org-slug') ?: Str::slug($orgName));
-        $companyName = (string) $this->option('company-name');
-        $ownerName = (string) $this->option('owner-name');
-        $ownerEmail = (string) $this->option('owner-email');
-        $passwordOption = $this->option('owner-password');
-        $plainPassword = is_string($passwordOption) && $passwordOption !== ''
-            ? $passwordOption
-            : Str::password(20);
-
+        $plainPassword = (string) $this->option('owner-password');
         $reason = $passwordValidation->failureReason($plainPassword, app()->environment());
 
         if ($reason !== null) {
@@ -211,72 +205,64 @@ class InstallCommand extends Command
             return self::FAILURE;
         }
 
-        /** @var array{org: Organisation, company: Company, user: User, principal: Principal, plain: string} $created */
-        $created = DB::transaction(function () use (
-            $createApiKey,
-            $grantOrganisationAccess,
-            $orgName,
-            $orgSlug,
-            $companyName,
-            $ownerName,
-            $ownerEmail,
-            $plainPassword,
-        ): array {
-            $org = Organisation::query()->create([
-                'slug' => $orgSlug,
-                'name' => $orgName,
-            ]);
+        $organisationName = (string) $this->option('org-name');
+        $organisationSlug = (string) ($this->option('org-slug') ?: Str::slug($organisationName));
+        $ownerName = (string) $this->option('owner-name');
+        $ownerNameParts = preg_split('/\s+/', trim($ownerName), 2) ?: [];
+        $owner = new FirstOwnerData(
+            organisationName: $organisationName,
+            organisationSlug: $organisationSlug,
+            companyName: (string) $this->option('company-name'),
+            firstName: ($ownerNameParts[0] ?? '') !== '' ? $ownerNameParts[0] : 'Owner',
+            lastName: $ownerNameParts[1] ?? null,
+            email: (string) $this->option('owner-email'),
+            password: $plainPassword,
+        );
+        $plainKey = null;
+        $created = $setupTokens->claimFromInstaller(function () use ($provisionOwner, $createApiKey, $owner, &$plainKey): ?ProvisionedFirstOwnerData {
+            if (Organisation::query()->exists()) {
+                return null;
+            }
 
-            $company = Company::query()->create([
-                'organisation_id' => $org->id,
-                'slug' => Str::slug($companyName).'-own',
-                'name' => $companyName,
-                'kind' => CompanyKindEnum::Own,
-            ]);
-
-            $ownerNameParts = preg_split('/\s+/', trim($ownerName), 2) ?: [];
-            $ownerFirstName = ($ownerNameParts[0] ?? '') !== '' ? $ownerNameParts[0] : 'Owner';
-            $ownerLastName = $ownerNameParts[1] ?? null;
-
-            $user = User::query()->create([
-                'first_name' => $ownerFirstName,
-                'last_name' => $ownerLastName === '' ? null : $ownerLastName,
-                'email' => $ownerEmail,
-                'password' => Hash::make($plainPassword),
-            ]);
-            $user->forceFill(['email_verified_at' => now()])->save();
-
-            $principal = $grantOrganisationAccess->execute($user, $org, BrainRoleEnum::Owner);
-
-            app(InstanceSuperAdminGroupService::class)->grant($user);
-
-            $issued = $createApiKey->execute(
-                principal: $principal,
+            $created = $provisionOwner->execute($owner);
+            $plainKey = $createApiKey->execute(
+                principal: $created->principal,
                 name: 'owner',
                 scopeType: ScopeTypeEnum::Organisation,
-                scopeId: $org->id,
+                scopeId: $created->organisation->id,
                 role: BrainRoleEnum::Owner,
                 maxVisibility: VisibilityEnum::Restricted,
-            );
+            )['plain'];
 
-            return [
-                'org' => $org,
-                'company' => $company,
-                'user' => $user,
-                'principal' => $principal,
-                'plain' => $issued['plain'],
-            ];
+            return $created;
         });
 
-        $this->info('Owner bootstrap complete. Store these secrets; they will not be shown again.');
-        $this->line('organisation: '.$created['org']->id.' ('.$created['org']->slug.')');
-        $this->line('company: '.$created['company']->id);
-        $this->line('user: '.$created['user']->email);
+        if ($created === null) {
+            $this->warn('An account or organisation already exists. Skipping owner bootstrap.');
+
+            return self::SUCCESS;
+        }
+
+        $this->info('Owner bootstrap complete. Store these secrets. They will be shown once.');
+        $this->line('organisation: '.$created->organisation->id.' ('.$created->organisation->slug.')');
+        $this->line('company: '.$created->company->id);
+        $this->line('user: '.$created->user->email);
         $this->line('password: '.$plainPassword);
-        $this->line('principal: '.$created['principal']->id);
-        $this->line('api_key: '.$created['plain']);
+        $this->line('principal: '.$created->principal->id);
+        $this->line('api_key: '.$plainKey);
 
         return self::SUCCESS;
+    }
+
+    /** Detect hosting signals from the live environment even with a stale config cache. */
+    private function hasManagedEnvironment(): bool
+    {
+        $environment = Env::getRepository();
+
+        return (app()->bound(self::RUNTIME_CONFIGURATION_BINDING) && app(self::RUNTIME_CONFIGURATION_BINDING) === true)
+            || $environment->has('LARAVEL_CLOUD')
+            || strtolower($environment->get('APP_ENV') ?? '') === 'production'
+            || $this->option('env') === 'production';
     }
 
     /**

@@ -30,9 +30,10 @@ For a fresh install (once Packagist publish is allowed by the maintainer):
 composer create-project qiick/instituta-core
 cd instituta-core
 php artisan instituta:install
+php artisan instituta:setup-link
 ```
 
-`create-project` only copies `.env` and generates the app key. `instituta:install` writes `.env` (APP_NAME, APP_URL, `--stack=minimal|redis`), migrates SQLite by default, runs `instituta:sync-permissions` and seeds built-in roles, optionally builds the frontend, and bootstraps the first organisation / own company / owner user (super-admin) / principal / owner API key. Tenancy ACL stays on brain grants/roles; app admin UI uses Spatie `PermissionEnum` / `RoleEnum`. Non-interactive CI mode: `--no-interaction --force --no-npm`.
+`instituta:install` configures the app, migrates the database, seeds permissions and roles, and optionally builds the frontend. Open the one-time setup link to create the first organisation and owner in the browser. Create scoped API keys later under **Settings → API keys**. See [First run](docs/installation.md#first-run).
 
 Updates use the upgrade channel, never a second `create-project`:
 
@@ -50,7 +51,7 @@ php artisan instituta:create-user
 
 The first user defaults to `super-admin`, later users to `reader`. The user also gets a brain perimeter in an organisation (picked automatically when there is only one): the organisation's first person becomes its brain `owner`, later ones `member`. Pass `--first-name`, `--last-name`, `--email`, `--role`, `--organisation` (UUID or slug) and `--brain-role` (`owner`, `member`, `guest`) for non-interactive use; the password is always prompted. Users created from the Users admin page join the creating admin's organisation as members.
 
-The initial super admin comes from `INITIAL_SUPER_ADMIN_*` in `.env`. In `local` and `testing`, `db:seed` uses those values as before (`password` in `.env.example` — change it before seeding anything shared). In any other environment the seeder creates the admin only when `INITIAL_SUPER_ADMIN_PASSWORD` is explicitly set, is not `password` in any case, and passes the instance password policy (`Password::defaults()`); otherwise it skips with a warning naming the failed condition. Outside local/testing an existing user with that email is never modified. `instituta:install` (owner password) and `instituta:create-user` apply the same check through one shared validation service.
+When explicitly running `db:seed`, `INITIAL_SUPER_ADMIN_*` configures the optional seed account. Outside `local` and `testing`, the password must be explicitly set and pass the instance password policy. The seeder skips the initial account if those checks fail and leaves existing accounts untouched.
 
 Health probes (auth-free): `GET /health/live` (process up) and `GET /health/ready` (database, and redis when cache/queue/session/broadcasting use it; `503` when a check fails).
 

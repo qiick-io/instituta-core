@@ -19,7 +19,9 @@ use Symfony\Component\Console\Attribute\AsCommand;
 #[AsCommand(name: 'instituta:sync-permissions')]
 class SyncPermissionsCommand extends Command
 {
-    protected $signature = 'instituta:sync-permissions {--prune : Remove permissions that are no longer defined in PermissionEnum}';
+    protected $signature = 'instituta:sync-permissions
+        {--prune : Remove permissions that are no longer defined in PermissionEnum}
+        {--no-typescript : Sync only the database records}';
 
     protected $description = 'Sync PermissionEnum cases to the database and generate TypeScript enum';
 
@@ -56,7 +58,10 @@ class SyncPermissionsCommand extends Command
             $this->info(sprintf('Pruned %d stale permissions.', $deleted));
         }
 
-        $this->generateTypeScriptEnum();
+        if (! $this->option('no-typescript')) {
+            $this->generateTypeScriptEnum();
+        }
+
         app(PermissionRegistrar::class)->forgetCachedPermissions();
 
         return self::SUCCESS;

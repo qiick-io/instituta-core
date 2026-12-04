@@ -16,9 +16,10 @@ use Illuminate\Support\Facades\Artisan;
  */
 class SyncPermissionsAction
 {
-    public function execute(): void
+    /** A serving web replica can sync role and permission records without writing frontend files. */
+    public function execute(bool $shouldGenerateTypeScript = true): void
     {
-        Artisan::call('instituta:sync-permissions');
+        Artisan::call('instituta:sync-permissions', ['--no-typescript' => ! $shouldGenerateTypeScript]);
         (new RoleSeeder)->run();
     }
 }

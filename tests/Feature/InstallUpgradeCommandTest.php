@@ -2,10 +2,48 @@
 
 declare(strict_types=1);
 
+use App\Console\Commands\InstallCommand;
 use App\Models\User;
 use App\Services\InitialSuperAdminPasswordService;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+
+it('protects the live environment even when the installer is forced', function (string $deployment): void {
+    $envPath = base_path('.env');
+    $previousContents = File::exists($envPath) ? File::get($envPath) : null;
+    $previousEnvironment = $_SERVER['APP_ENV'] ?? null;
+    $previousCloud = getenv('LARAVEL_CLOUD');
+
+    try {
+        if ($deployment === 'production') {
+            $_SERVER['APP_ENV'] = 'production';
+        } elseif ($deployment === 'cloud') {
+            putenv('LARAVEL_CLOUD=1');
+        } else {
+            app()->instance(InstallCommand::RUNTIME_CONFIGURATION_BINDING, true);
+        }
+
+        $this->artisan('instituta:install', [
+            '--force' => true,
+            '--no-npm' => true,
+            '--owner-password' => 'A-random-Password42!',
+        ])
+            ->expectsOutputToContain('php artisan instituta:setup-link')
+            ->assertFailed();
+
+        expect(File::exists($envPath) ? File::get($envPath) : null)->toBe($previousContents);
+        $this->assertDatabaseCount('users', 0);
+        $this->assertDatabaseCount('organisations', 0);
+    } finally {
+        if ($previousEnvironment === null) {
+            unset($_SERVER['APP_ENV']);
+        } else {
+            $_SERVER['APP_ENV'] = $previousEnvironment;
+        }
+
+        putenv($previousCloud === false ? 'LARAVEL_CLOUD' : 'LARAVEL_CLOUD='.$previousCloud);
+    }
+})->with(['production', 'cloud', 'runtime configuration']);
 
 it('writes app name url and minimal stack from instituta:install', function (): void {
     $envBackup = null;
@@ -134,13 +172,13 @@ it('writes a non-empty APP_KEY when --force copies an empty key from .env.exampl
         $this->artisan('instituta:install', [
             '--force' => true,
             '--no-npm' => true,
-            '--no-owner' => true,
-        ])->assertSuccessful();
+        ])->expectsOutputToContain('php artisan instituta:setup-link')->assertSuccessful();
 
         $env = File::get($envPath);
 
         expect($env)->toMatch('/^APP_KEY=.+/m')
             ->and($env)->not->toMatch('/^APP_KEY=\s*$/m');
+        $this->assertDatabaseCount('users', 0);
     } finally {
         if ($envBackup === null) {
             File::delete($envPath);
