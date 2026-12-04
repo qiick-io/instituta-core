@@ -39,7 +39,7 @@ final class CreateClientCompanyAction
             'name' => $data->name,
             'slug' => $data->slug,
             'kind' => CompanyKindEnum::Client,
-            'logo_path' => $this->logos->update(null, $data->logo, false, 'companies'),
+            'logo_path' => $this->logos->update($organisationId, null, $data->logo, false, 'companies'),
         ]);
 
         $this->activity->clientCreated($company, $user);

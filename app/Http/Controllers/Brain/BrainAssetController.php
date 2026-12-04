@@ -11,8 +11,8 @@ use App\Services\BrainAssetStorageService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
-use Symfony\Component\HttpFoundation\BinaryFileResponse;
-use Symfony\Component\HttpFoundation\ResponseHeaderBag;
+use Symfony\Component\HttpFoundation\HeaderUtils;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
  * Serves the bytes of a brain asset (#311) to a person who can read it: the item must be inside
@@ -29,7 +29,7 @@ final class BrainAssetController extends Controller
         private readonly BrainAssetStorageService $assets,
     ) {}
 
-    public function __invoke(Request $request, string $item): BinaryFileResponse
+    public function __invoke(Request $request, string $item): StreamedResponse
     {
         $perimeter = $this->sessions->requirePerimeter($request);
 
@@ -41,14 +41,12 @@ final class BrainAssetController extends Controller
         $mime = $asset !== null ? AssetReader::mimeType($asset->path) : null;
         $sha256 = is_array($metadata) && is_string($metadata['sha256'] ?? null) ? $metadata['sha256'] : '';
 
-        abort_if($asset === null || $mime === null || ! $this->assets->has($sha256), 404);
+        abort_if($asset === null || $mime === null, 404);
 
         Gate::authorize('view', $asset);
 
         $headers = [
             'Content-Type' => $mime,
-            'X-Content-Type-Options' => 'nosniff',
-            'Cache-Control' => 'private, max-age=3600',
             'ETag' => '"'.$sha256.'"',
         ];
 
@@ -56,16 +54,16 @@ final class BrainAssetController extends Controller
             $headers['Content-Security-Policy'] = "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox";
         }
 
-        $response = new BinaryFileResponse($this->assets->absolutePath($sha256), 200, $headers);
-        $response->setContentDisposition(
+        $filename = str_replace('\\', '_', basename($asset->path));
+        $headers['Content-Disposition'] = HeaderUtils::makeDisposition(
             // Archives, fonts and Office files are always downloaded, never opened in the page (#315).
             $request->boolean('download') || AssetReader::isDownloadOnly($asset->path)
-                ? ResponseHeaderBag::DISPOSITION_ATTACHMENT
-                : ResponseHeaderBag::DISPOSITION_INLINE,
-            basename($asset->path),
-            preg_replace('/[^\x20-\x7e]/', '_', basename($asset->path)) ?? 'asset',
+                ? HeaderUtils::DISPOSITION_ATTACHMENT
+                : HeaderUtils::DISPOSITION_INLINE,
+            $filename,
+            preg_replace('/[^\x20-\x7e]|%/', '_', $filename) ?? 'asset',
         );
 
-        return $response;
+        return $this->assets->stream($asset->organisation_id, $sha256, $headers);
     }
 }

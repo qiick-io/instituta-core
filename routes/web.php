@@ -11,6 +11,7 @@ use App\Http\Controllers\Brain\BrainAssetController;
 use App\Http\Controllers\Brain\ClientCompanyFormController;
 use App\Http\Controllers\Brain\ClientEraseController;
 use App\Http\Controllers\Brain\ClientExportController;
+use App\Http\Controllers\Brain\ClientLogoController;
 use App\Http\Controllers\Brain\ClientProductFormController;
 use App\Http\Controllers\Brain\ClientProductsController;
 use App\Http\Controllers\Brain\ClientsController;
@@ -95,6 +96,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('clients', [ClientsController::class, 'index'])->name('clients.index');
     Route::get('clients/create', [ClientCompanyFormController::class, 'create'])->name('clients.create');
     Route::post('clients', [ClientsController::class, 'store'])->name('clients.store');
+    Route::get('clients/{company}/logo', [ClientLogoController::class, 'company'])->name('clients.logo');
     Route::get('clients/{company}/edit', [ClientCompanyFormController::class, 'edit'])->name('clients.edit');
     Route::put('clients/{company}', [ClientsController::class, 'update'])->name('clients.update');
     Route::get('clients/{company}/products', [ClientProductsController::class, 'index'])
@@ -105,6 +107,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('clients.products.store');
     Route::get('clients/{company}/products/{product}/edit', [ClientProductFormController::class, 'edit'])
         ->name('clients.products.edit');
+    Route::get('clients/{company}/products/{product}/logo', [ClientLogoController::class, 'product'])
+        ->scopeBindings()->name('clients.products.logo');
     Route::put('clients/{company}/products/{product}', [ClientProductsController::class, 'update'])
         ->name('clients.products.update');
     Route::post('clients/{company}/export', [ClientExportController::class, 'store'])

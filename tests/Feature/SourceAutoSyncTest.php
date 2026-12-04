@@ -81,7 +81,7 @@ it('gives remote sources the default sync interval and local ones none, unless t
 
     $github = $registry->add($organisation, 'Remote', SourceProviderEnum::Github, remoteUrl: 'https://github.com/example/brain');
     $local = $registry->add($organisation, 'Folder', SourceProviderEnum::Local, localPath: base_path('tests/Unit/Brain/Fixtures/native'));
-    $remoteOff = $registry->add($organisation, 'Remote off', SourceProviderEnum::Git, remoteUrl: 'https://example.com/brain.git', syncIntervalMinutes: 0);
+    $remoteOff = $registry->add($organisation, 'Remote off', SourceProviderEnum::Git, remoteUrl: 'https://github.com/example/brain.git', syncIntervalMinutes: 0);
 
     expect($github->sync_interval_minutes)->toBe(SourceRegistryService::DEFAULT_SYNC_INTERVAL_MINUTES)
         ->and($local->sync_interval_minutes)->toBeNull()

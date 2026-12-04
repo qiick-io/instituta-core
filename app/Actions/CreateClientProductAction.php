@@ -31,7 +31,7 @@ final class CreateClientProductAction
             'name' => $data->name,
             'slug' => $data->slug,
             'inherits_from_parent' => $data->inheritsFromParent,
-            'logo_path' => $this->logos->update(null, $data->logo, false, 'products'),
+            'logo_path' => $this->logos->update($company->organisation_id, null, $data->logo, false, 'products'),
         ]);
 
         $this->activity->productCreated($product, $company, $user);

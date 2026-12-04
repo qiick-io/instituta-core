@@ -3,6 +3,9 @@
 declare(strict_types=1);
 
 use App\Http\Middleware\SetSecurityHeadersMiddleware;
+use App\Models\User;
+use Illuminate\Foundation\Vite as ViteRenderer;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Vite;
 use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 
@@ -35,6 +38,57 @@ test('defense headers are set on web HTML responses', function (): void {
         ->and($response->headers->get('Content-Security-Policy'))->toContain("frame-ancestors 'none'");
 });
 
+test('one fresh response nonce covers every rendered script and the page cannot be cached', function (): void {
+    $hotFile = tempnam(sys_get_temp_dir(), 'instituta-vite-');
+    File::put($hotFile, 'https://vite.example.test:5173');
+    Vite::swap((new ViteRenderer)->useHotFile($hotFile));
+
+    try {
+        $nonces = [];
+
+        for ($requestIndex = 0; $requestIndex < 2; $requestIndex++) {
+            $response = $this->get('https://instituta.lucagiardi.com/login')->assertOk();
+            $policy = (string) $response->headers->get('Content-Security-Policy');
+            preg_match('/script-src ([^;]+)/', $policy, $directives);
+            preg_match("/'nonce-([a-zA-Z0-9]+)'/", $directives[1], $nonceMatch);
+            $nonce = $nonceMatch[1];
+
+            expect($directives[1])->toContain("'strict-dynamic'")
+                ->not->toContain("'unsafe-inline'", "'unsafe-eval'")
+                ->and($response->headers->get('Cache-Control'))->toContain('private', 'no-store');
+
+            preg_match_all('/<script\b[^>]*>/', (string) $response->getContent(), $tags);
+            expect(count($tags[0]))->toBeGreaterThan(2);
+
+            foreach ($tags[0] as $tag) {
+                expect($tag)->toContain('nonce="'.$nonce.'"');
+            }
+
+            $nonces[] = $nonce;
+        }
+
+        expect($nonces[0])->not->toBe($nonces[1]);
+    } finally {
+        File::delete($hotFile);
+    }
+});
+
+test('the default script policy requires a nonce without unsafe script fallbacks', function (): void {
+    $policy = (string) securityHeadersForWebPage()->get('Content-Security-Policy');
+    preg_match('/(?:^|; )script-src ([^;]+)/', $policy, $directives);
+
+    expect($directives[1])->toContain("'nonce-".Vite::cspNonce()."'", "'strict-dynamic'")
+        ->not->toContain("'unsafe-inline'", "'unsafe-eval'");
+});
+
+test('an Inertia error outside the web route group has a matching nonce and CSP', function (): void {
+    $this->actingAs(User::factory()->create());
+    $response = $this->get('/missing-page')->assertNotFound();
+    preg_match("/'nonce-([a-zA-Z0-9]+)'/", (string) $response->headers->get('Content-Security-Policy'), $nonceMatch);
+
+    expect($response->getContent())->toContain('<script nonce="'.$nonceMatch[1].'">');
+});
+
 test('defense headers are not applied to public API JSON', function (): void {
     $response = $this->getJson('/api/v1/openapi.json');
 
@@ -60,6 +114,14 @@ test('SECURITY_CSP override is returned verbatim', function (): void {
     config(['security.csp' => "  default-src 'none'  "]);
 
     expect(securityHeadersForWebPage()->get('Content-Security-Policy'))->toBe("default-src 'none'");
+});
+
+test('a configured CSP can include the response nonce', function (): void {
+    config(['security.csp' => "script-src 'nonce-{nonce}'; object-src 'none'"]);
+
+    $headers = securityHeadersForWebPage();
+
+    expect($headers->get('Content-Security-Policy'))->toBe("script-src 'nonce-".Vite::cspNonce()."'; object-src 'none'");
 });
 
 test('security headers can be disabled', function (): void {

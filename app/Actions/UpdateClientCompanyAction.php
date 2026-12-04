@@ -28,7 +28,7 @@ final class UpdateClientCompanyAction
         $company->fill([
             'name' => $data->name,
             'slug' => $data->slug,
-            'logo_path' => $this->logos->update($company->logo_path, $data->logo, $data->removeLogo, 'companies'),
+            'logo_path' => $this->logos->update($company->organisation_id, $company->logo_path, $data->logo, $data->removeLogo, 'companies'),
         ]);
 
         $changedKeys = array_keys($company->getDirty());

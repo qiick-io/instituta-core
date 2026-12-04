@@ -62,21 +62,9 @@ final class SourcePathService
         return $directory;
     }
 
-    /** A Git provider may only name a network remote. Local paths require the Local provider. */
     public function assertNetworkRemote(?string $remote): void
     {
-        if ($remote === null || $remote === '' || preg_match('/[\x00-\x20\x7f]/', $remote) === 1) {
-            throw new InvalidArgumentException('Git and GitHub sources require a network remote URL.');
-        }
-
-        $scheme = parse_url($remote, PHP_URL_SCHEME);
-        $host = parse_url($remote, PHP_URL_HOST);
-        $isNetworkUrl = is_string($scheme) && in_array(strtolower($scheme), ['http', 'https', 'ssh', 'git'], true)
-            && str_starts_with($remote, $scheme.'://') && is_string($host) && $host !== '';
-
-        if (! $isNetworkUrl) {
-            throw new InvalidArgumentException('Git and GitHub sources require a network remote URL.');
-        }
+        app(GitSourceSyncService::class)->validateRemote($remote);
     }
 
     /** @return SourcePathState */

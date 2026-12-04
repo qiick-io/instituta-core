@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use App\Http\Middleware\AddContractErrorCodeMiddleware;
 use App\Http\Middleware\EnsureTwoFactorIsEnabledMiddleware;
 use App\Http\Middleware\EnsureUserHasPermissionMiddleware;
@@ -36,7 +38,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
 
         // Global so unmatched API routes and rendered exceptions get their contract code too (#227).
-        $middleware->append(AddContractErrorCodeMiddleware::class);
+        $middleware->append([AddContractErrorCodeMiddleware::class, SetSecurityHeadersMiddleware::class]);
 
         $middleware->web(append: [
             // Before permission / Inertia shared props: Spatie team = current organisation.
@@ -46,8 +48,6 @@ return Application::configure(basePath: dirname(__DIR__))
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
             EnsureTwoFactorIsEnabledMiddleware::class,
-            // Last so defense headers apply to the final HTML (app-ui security-headers.md).
-            SetSecurityHeadersMiddleware::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
