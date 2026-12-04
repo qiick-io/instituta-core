@@ -4,16 +4,18 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
-use App\Enums\PermissionEnum;
 use App\Models\User;
+use App\Services\Authorization\EffectivePermissionResolverService;
 
 /**
- * Instance settings are edited with `can-manage-settings` (synced from PermissionEnum).
+ * Shared branding and defaults require instance authority because they affect every organisation.
  */
 class SettingPolicy
 {
+    public function __construct(private EffectivePermissionResolverService $permissions) {}
+
     public function update(User $user): bool
     {
-        return $user->can(PermissionEnum::CanManageSettings->value);
+        return $this->permissions->isSuperAdmin($user);
     }
 }

@@ -70,9 +70,13 @@ test('instituta:upgrade grants new permissions to admin without restoring revoke
     $this->seed(RoleSeeder::class);
 
     Permission::query()
-        ->where('name', PermissionEnum::CanManageSettings->value)
+        ->whereIn('name', [PermissionEnum::CanCreateUsers->value, PermissionEnum::CanManageSettings->value])
         ->delete();
-    Role::findByName(RoleEnum::Admin->value)->revokePermissionTo(PermissionEnum::CanDeleteUsers->value);
+    $admin = Role::findByName(RoleEnum::Admin->value);
+    $admin->revokePermissionTo(PermissionEnum::CanDeleteUsers->value);
+    $admin->givePermissionTo(PermissionEnum::CanEditPermissions->value);
+    $reader = Role::findByName(RoleEnum::Reader->value);
+    $reader->givePermissionTo(PermissionEnum::CanShowUsers->value);
     app(PermissionRegistrar::class)->forgetCachedPermissions();
     Process::fake();
 
@@ -80,7 +84,9 @@ test('instituta:upgrade grants new permissions to admin without restoring revoke
 
     $admin = Role::findByName(RoleEnum::Admin->value);
 
-    expect($admin->hasPermissionTo(PermissionEnum::CanManageSettings->value))->toBeTrue()
+    expect($admin->hasPermissionTo(PermissionEnum::CanCreateUsers->value))->toBeTrue()
         ->and($admin->hasPermissionTo(PermissionEnum::CanDeleteUsers->value))->toBeFalse()
-        ->and(Role::findByName(RoleEnum::Reader->value)->hasPermissionTo(PermissionEnum::CanManageSettings->value))->toBeFalse();
+        ->and($admin->hasPermissionTo(PermissionEnum::CanManageSettings->value))->toBeFalse()
+        ->and($admin->hasPermissionTo(PermissionEnum::CanEditPermissions->value))->toBeFalse()
+        ->and($reader->fresh()->getPermissionNames()->all())->toBe([]);
 });

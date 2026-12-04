@@ -29,7 +29,7 @@ export type SettingsNavGroup = {
  */
 export function useSettingsNavGroups(): SettingsNavGroup[] {
     const { t } = useTranslation();
-    const { can } = useCan();
+    const { can, auth } = useCan();
 
     const accountNavItems: NavItem[] = [
         {
@@ -59,7 +59,7 @@ export function useSettingsNavGroups(): SettingsNavGroup[] {
         },
     ];
 
-    const instanceNavItems: NavItem[] = can(PermissionEnum.CanManageSettings)
+    const instanceNavItems: NavItem[] = auth.canManageSettings
         ? [
               {
                   title: t('settings.layout.general'),

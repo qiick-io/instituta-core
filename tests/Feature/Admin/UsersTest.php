@@ -48,12 +48,13 @@ function userPayload(array $overrides = []): array
     ];
 }
 
-it('lets a reader list users but not write', function (): void {
-    // RoleSeeder grants every `can-show-*` to reader, including can-show-users.
+it('denies a reader access to the user inventory and writes', function (): void {
     $reader = managedUser();
     $other = managedUser();
 
-    $this->actingAs($reader)->get(route('users.index'))->assertOk();
+    $this->actingAs($reader)->get(route('users.index'))->assertForbidden();
+    $this->getJson(route('users.index'))->assertForbidden();
+    $this->getJson(route('users.assignable-roles'))->assertForbidden();
     $this->actingAs($reader)->post(route('users.store'), userPayload())->assertForbidden();
     $this->actingAs($reader)->put(route('users.update', $other), userPayload())->assertForbidden();
     $this->actingAs($reader)->delete(route('users.destroy', $other))->assertForbidden();

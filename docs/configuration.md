@@ -11,6 +11,16 @@ Environment lives in `.env` (never commit secrets). Defaults favour SQLite + dat
 | `APP_KEY` | Encryption key (`php artisan key:generate` if empty) |
 | `APP_ENV` / `APP_DEBUG` | `local` / `true` in dev; `production` / `false` in prod |
 
+### Built-in web roles
+
+| Role | Access |
+| ---- | ------ |
+| `super-admin` | Administers the instance, including its name, branding, localisation defaults, authentication and security settings, and permission synchronisation. |
+| `admin` | Administers users, groups and custom roles within the current organisation through the laravel-access perimeter. Can consult the permission catalogue and see its organisation's and shared role definitions. |
+| `reader` | Uses personal settings and reads brain content allowed by their brain grants. Administrative inventories for users, groups, roles and permissions require an additional role with the relevant permission. |
+
+Web roles govern administration. Brain grants independently govern access to organisation, company and product content, including owner-only actions. The instance settings policy requires a super-admin web session for both pages and direct submissions. The public REST API exposes brain operations.
+
 ## Database and stack
 
 | Variable | Notes |

@@ -9,10 +9,8 @@ use App\Models\User;
 use App\Services\Authorization\EffectivePermissionResolverService;
 
 /**
- * Permissions come from PermissionEnum, so they are only listed and re-synced, with
- * `can-show-permissions` / `can-edit-permissions`.
- *
- * Copied from excubia-app.
+ * The catalogue is readable with `can-show-permissions`. Synchronising it changes
+ * the shared definitions and requires instance authority.
  */
 class PermissionPolicy
 {
@@ -27,7 +25,6 @@ class PermissionPolicy
      */
     public function sync(User $user): bool
     {
-        return $user->can(PermissionEnum::CanEditPermissions->value)
-            && app(EffectivePermissionResolverService::class)->isSuperAdmin($user);
+        return app(EffectivePermissionResolverService::class)->isSuperAdmin($user);
     }
 }
