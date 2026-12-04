@@ -38,7 +38,7 @@ final class UpdateClientProductAction
             'name' => $data->name,
             'slug' => $data->slug,
             'inherits_from_parent' => $data->inheritsFromParent,
-            'logo_path' => $this->logos->update($product->logo_path, $data->logo, $data->removeLogo, 'products'),
+            'logo_path' => $this->logos->update($company->organisation_id, $product->logo_path, $data->logo, $data->removeLogo, 'products'),
         ]);
 
         $changedKeys = array_keys($product->getDirty());

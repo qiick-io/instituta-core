@@ -23,33 +23,39 @@ final class LogoStorageService
      *
      * @param  'companies'|'products'  $folder
      */
-    public function update(?string $currentPath, ?UploadedFile $upload, bool $shouldRemove, string $folder): ?string
+    public function update(string $organisationId, ?string $currentPath, ?UploadedFile $upload, bool $shouldRemove, string $folder): ?string
     {
         if ($upload === null && ! $shouldRemove) {
             return $currentPath;
         }
 
         if ($upload === null) {
-            $this->delete($currentPath);
+            $this->delete($organisationId, $currentPath, $folder);
 
             return null;
         }
 
-        $storedPath = $upload->store('logos/'.$folder, ['disk' => $this->files->diskName(), 'visibility' => 'private']);
+        $prefix = 'logos/'.$folder.'/';
+        $filename = $upload->hashName();
+        $path = $prefix.$filename;
+        $objectPath = $this->files->scopedPath($organisationId, $path, $prefix);
+        $storedPath = $this->files->disk()->putFileAs(dirname($objectPath), $upload, $filename, ['visibility' => 'private']);
 
         if ($storedPath === false) {
             throw new RuntimeException('Could not store the private logo.');
         }
 
-        $this->delete($currentPath);
+        $this->delete($organisationId, $currentPath, $folder);
 
-        return $storedPath;
+        return $path;
     }
 
-    public function delete(?string $path): void
+    /** @param 'companies'|'products' $folder */
+    public function delete(string $organisationId, ?string $path, string $folder): void
     {
         if ($path !== null && $path !== '') {
-            $this->files->disk()->delete($path);
+            $objectPath = $this->files->scopedPath($organisationId, $path, 'logos/'.$folder.'/');
+            $this->files->disk()->delete($objectPath);
         }
     }
 
@@ -64,7 +70,8 @@ final class LogoStorageService
             : route('clients.products.logo', ['company' => $record->company_id, 'product' => $record], absolute: false);
     }
 
-    public function stream(?string $path): StreamedResponse
+    /** @param 'companies'|'products' $folder */
+    public function stream(string $organisationId, ?string $path, string $folder): StreamedResponse
     {
         abort_if($path === null, 404);
 
@@ -75,6 +82,6 @@ final class LogoStorageService
             default => abort(404),
         };
 
-        return $this->files->stream($path, ['Content-Type' => $mime]);
+        return $this->files->stream($organisationId, $path, 'logos/'.$folder.'/', ['Content-Type' => $mime]);
     }
 }

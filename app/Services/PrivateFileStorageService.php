@@ -7,6 +7,8 @@ namespace App\Services;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use League\Flysystem\Local\LocalFilesystemAdapter;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
 
@@ -29,10 +31,38 @@ final class PrivateFileStorageService
         return Storage::disk($this->diskName());
     }
 
-    /** @param array<string, string> $headers */
-    public function stream(string $path, array $headers): StreamedResponse
+    /**
+     * Builds the object key from an authorised organisation and a canonical, relative file path.
+     * Rejects segments that a filesystem adapter could reinterpret before it reads or writes.
+     */
+    public function scopedPath(string $organisationId, string $path, string $prefix): string
     {
-        $stream = $this->disk()->readStream($path);
+        abort_unless(Str::isUuid($organisationId)
+            && in_array($prefix, ['brain-assets/', 'logos/companies/', 'logos/products/'], true)
+            && str_starts_with($path, $prefix)
+            && ! str_contains($path, '\\')
+            && preg_match('/[\x00-\x1f\x7f:]/', $path) === 0
+            && array_intersect(['', '.', '..'], explode('/', $path)) === [], 404);
+
+        return $this->organisationPrefix($organisationId).$path;
+    }
+
+    /** @param array<string, string> $headers */
+    public function stream(string $organisationId, string $path, string $prefix, array $headers): StreamedResponse
+    {
+        $objectPath = $this->scopedPath($organisationId, $path, $prefix);
+        $disk = $this->disk();
+
+        if ($disk->getAdapter() instanceof LocalFilesystemAdapter) {
+            // A local symlink must not turn a valid object key into a read from another prefix.
+            $root = realpath($disk->path(''));
+            $resolvedPath = realpath($disk->path($objectPath));
+            $scopedPrefix = str_replace('/', DIRECTORY_SEPARATOR, $this->organisationPrefix($organisationId).$prefix);
+            abort_unless($root !== false && $resolvedPath !== false
+                && str_starts_with($resolvedPath, rtrim($root, DIRECTORY_SEPARATOR).DIRECTORY_SEPARATOR.$scopedPrefix), 404);
+        }
+
+        $stream = $disk->readStream($objectPath);
         abort_unless(is_resource($stream), 404);
 
         return response()->stream(static function () use ($stream): void {
@@ -42,5 +72,10 @@ final class PrivateFileStorageService
                 fclose($stream);
             }
         }, 200, $headers + ['Cache-Control' => 'private, no-store', 'X-Content-Type-Options' => 'nosniff']);
+    }
+
+    private function organisationPrefix(string $organisationId): string
+    {
+        return 'organisations/'.strtolower($organisationId).'/';
     }
 }

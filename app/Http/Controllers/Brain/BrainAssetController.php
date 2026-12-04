@@ -64,6 +64,6 @@ final class BrainAssetController extends Controller
             preg_replace('/[^\x20-\x7e]|%/', '_', $filename) ?? 'asset',
         );
 
-        return $this->assets->stream($sha256, $headers);
+        return $this->assets->stream($asset->organisation_id, $sha256, $headers);
     }
 }

@@ -116,11 +116,11 @@ final class ClientErasureService
 
             // Logos (#257) are the client's data too.
             $logos = app(LogoStorageService::class);
-            $logos->delete($company->logo_path);
+            $logos->delete($company->organisation_id, $company->logo_path, 'companies');
             $company->forceFill(['logo_path' => null])->save();
 
             foreach (Product::query()->whereIn('id', $productIds)->whereNotNull('logo_path')->get() as $product) {
-                $logos->delete($product->logo_path);
+                $logos->delete($company->organisation_id, $product->logo_path, 'products');
                 $product->forceFill(['logo_path' => null])->save();
             }
 

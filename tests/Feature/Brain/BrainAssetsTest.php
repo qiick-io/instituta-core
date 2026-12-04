@@ -74,7 +74,7 @@ it('syncs images as asset items and keeps a copy of their bytes', function (): v
 
     expect($this->logo->type)->toBe('image')
         ->and($this->logo->area)->toBe('style')
-        ->and(Storage::disk('private-test')->exists('brain-assets/'.substr($sha256, 0, 2).'/'.$sha256))->toBeTrue();
+        ->and(Storage::disk('private-test')->exists('organisations/'.$this->organisation->id.'/brain-assets/'.substr($sha256, 0, 2).'/'.$sha256))->toBeTrue();
 });
 
 it('refuses private file storage that could fall back to a public disk', function (string $disk): void {

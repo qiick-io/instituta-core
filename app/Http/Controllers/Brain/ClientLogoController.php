@@ -27,7 +27,7 @@ final class ClientLogoController extends Controller
         Gate::authorize('view', $company);
         abort_unless($this->clients->visibleClients($user, $company->organisation_id)->whereKey($company->id)->exists(), 404);
 
-        return $this->logos->stream($company->logo_path);
+        return $this->logos->stream($company->organisation_id, $company->logo_path, 'companies');
     }
 
     public function product(Request $request, Company $company, Product $product, BrainPerimeterQueryService $perimeters): StreamedResponse
@@ -39,6 +39,6 @@ final class ClientLogoController extends Controller
         abort_if($perimeter === null, 404);
         abort_unless($perimeters->restrict(Product::query(), $perimeter)->whereKey($product->id)->exists(), 404);
 
-        return $this->logos->stream($product->logo_path);
+        return $this->logos->stream($company->organisation_id, $product->logo_path, 'products');
     }
 }

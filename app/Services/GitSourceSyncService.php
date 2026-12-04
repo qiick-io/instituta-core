@@ -211,6 +211,7 @@ final class GitSourceSyncService
             'GIT_CONFIG_GLOBAL' => '/dev/null',
             'GIT_TERMINAL_PROMPT' => '0',
             'GIT_ALLOW_PROTOCOL' => 'https',
+            'GIT_LFS_SKIP_SMUDGE' => '1',
             'GIT_NO_LAZY_FETCH' => '1',
         ]);
     }

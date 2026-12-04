@@ -73,6 +73,14 @@ test('one fresh response nonce covers every rendered script and the page cannot 
     }
 });
 
+test('the default script policy requires a nonce without unsafe script fallbacks', function (): void {
+    $policy = (string) securityHeadersForWebPage()->get('Content-Security-Policy');
+    preg_match('/(?:^|; )script-src ([^;]+)/', $policy, $directives);
+
+    expect($directives[1])->toContain("'nonce-".Vite::cspNonce()."'", "'strict-dynamic'")
+        ->not->toContain("'unsafe-inline'", "'unsafe-eval'");
+});
+
 test('an Inertia error outside the web route group has a matching nonce and CSP', function (): void {
     $this->actingAs(User::factory()->create());
     $response = $this->get('/missing-page')->assertNotFound();

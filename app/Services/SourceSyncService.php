@@ -160,7 +160,7 @@ final class SourceSyncService
 
             foreach ($repo->items as $item) {
                 if ($item->adapter === 'asset') {
-                    $this->assets->store(rtrim($repo->path, '/').'/'.$item->path, $this->assetHash($item));
+                    $this->assets->store($source->organisation_id, rtrim($repo->path, '/').'/'.$item->path, $this->assetHash($item));
                 }
             }
 

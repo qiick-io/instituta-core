@@ -170,7 +170,7 @@ it('allows only registered HTTPS Git repo addresses', function (string $remote):
     'https://user:secret@github.com/brain.git', 'https://github.com/brain.git?query=yes',
 ]);
 
-it('mirrors a git source with Process::fake and indexes from the mirror', function (): void {
+it('indexes a Git mirror with sanitised Git config and proxy variables and LFS smudge disabled for every child', function (): void {
     $organisation = Organisation::factory()->create();
     config(['instituta.ingest.git_allowed_hosts' => 'example.test:8443']);
     $resolver = Mockery::mock(HostResolverContract::class);
@@ -216,7 +216,18 @@ it('mirrors a git source with Process::fake and indexes from the mirror', functi
         return Process::result();
     });
 
-    $report = app(SourceSyncService::class)->sync($source->fresh());
+    $previousGitConfig = getenv('GIT_CONFIG_COUNT');
+    $previousProxy = getenv('HTTPS_PROXY');
+    putenv('GIT_CONFIG_COUNT=1');
+    putenv('HTTPS_PROXY=https://proxy.example.test');
+
+    try {
+        $report = app(SourceSyncService::class)->sync($source->fresh());
+    } finally {
+        putenv($previousGitConfig === false ? 'GIT_CONFIG_COUNT' : 'GIT_CONFIG_COUNT='.$previousGitConfig);
+        putenv($previousProxy === false ? 'HTTPS_PROXY' : 'HTTPS_PROXY='.$previousProxy);
+        File::deleteDirectory($mirror);
+    }
 
     $source->refresh();
 
@@ -232,6 +243,10 @@ it('mirrors a git source with Process::fake and indexes from the mirror', functi
             && $process->environment['GIT_ALLOW_PROTOCOL'] === 'https'
             && $process->timeout === 120;
     });
+
+    Process::assertDidntRun(fn (PendingProcess $process): bool => ($process->environment['GIT_CONFIG_COUNT'] ?? null) !== false
+        || ($process->environment['HTTPS_PROXY'] ?? null) !== false
+        || ($process->environment['GIT_LFS_SKIP_SMUDGE'] ?? null) !== '1');
 
     expect($source->sync_status)->toBe(SyncStatusEnum::Ok)
         ->and($source->last_synced_commit)->toBe('abcdef0123456789abcdef0123456789abcdef01')

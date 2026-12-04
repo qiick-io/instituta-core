@@ -306,13 +306,14 @@ it('stores, replaces and removes a client logo, and refuses svg', function (): v
         ->assertRedirect(route('clients.index'));
 
     $client = Company::query()->where('slug', 'logo-co')->sole();
-    $firstLogo = $client->logo_path;
-    Storage::disk('local')->assertExists((string) $firstLogo);
+    $organisationPrefix = 'organisations/'.$org->id.'/';
+    $firstLogo = $organisationPrefix.$client->logo_path;
+    Storage::disk('local')->assertExists($firstLogo);
 
     $logoRoute = route('clients.logo', $client);
     $this->get($logoRoute)->assertOk()->assertHeader('Content-Type', 'image/png')
-        ->assertStreamedContent(Storage::disk('local')->get((string) $firstLogo));
-    $this->get('/storage/'.$firstLogo)->assertForbidden();
+        ->assertStreamedContent(Storage::disk('local')->get($firstLogo));
+    $this->getJson('/storage/'.$firstLogo)->assertNotFound();
     $this->actingAs(User::factory()->create())->get($logoRoute)->assertForbidden();
 
     $this->actingAs($user)
@@ -329,8 +330,8 @@ it('stores, replaces and removes a client logo, and refuses svg', function (): v
         ->assertRedirect(route('clients.index'));
 
     $client->refresh();
-    Storage::disk('local')->assertMissing((string) $firstLogo);
-    Storage::disk('local')->assertExists((string) $client->logo_path);
+    Storage::disk('local')->assertMissing($firstLogo);
+    Storage::disk('local')->assertExists($organisationPrefix.$client->logo_path);
 
     $this->actingAs($user)
         ->post(route('clients.update', $client), [

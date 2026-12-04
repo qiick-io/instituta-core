@@ -275,14 +275,15 @@ it('stores a product logo and lists it', function (): void {
         ->assertRedirect(route('clients.products.index', $client));
 
     $product = Product::query()->where('slug', 'logo-app')->sole();
-    Storage::disk('private-test')->assertExists((string) $product->logo_path);
+    $logoPath = 'organisations/'.$org->id.'/'.$product->logo_path;
+    Storage::disk('private-test')->assertExists($logoPath);
 
     $this->actingAs($user)
         ->get(route('clients.products.index', $client))
         ->assertInertia(fn ($page) => $page->where('products.0.logo_url', route('clients.products.logo', [$client, $product], absolute: false)));
 
     $this->get(route('clients.products.logo', [$client, $product]))->assertOk()->assertHeader('Content-Type', 'image/jpeg')
-        ->assertStreamedContent(Storage::disk('private-test')->get((string) $product->logo_path));
+        ->assertStreamedContent(Storage::disk('private-test')->get($logoPath));
     $otherClient = Company::factory()->client()->create(['organisation_id' => $org->id]);
     $this->get(route('clients.products.logo', [$otherClient, $product]))->assertNotFound();
 });

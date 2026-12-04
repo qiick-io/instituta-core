@@ -69,9 +69,10 @@ it('erases client A content and keys without touching client B or own company', 
     ]);
 
     Storage::fake('local');
-    Storage::disk('local')->put('logos/companies/a.png', 'logo');
-    Storage::disk('local')->put('logos/products/a.png', 'logo');
-    Storage::disk('local')->put('logos/companies/b.png', 'logo');
+    $organisationPrefix = 'organisations/'.$org->id.'/';
+    Storage::disk('local')->put($organisationPrefix.'logos/companies/a.png', 'logo');
+    Storage::disk('local')->put($organisationPrefix.'logos/products/a.png', 'logo');
+    Storage::disk('local')->put($organisationPrefix.'logos/companies/b.png', 'logo');
     $clientA->forceFill(['logo_path' => 'logos/companies/a.png'])->save();
     $clientB->forceFill(['logo_path' => 'logos/companies/b.png'])->save();
 
@@ -200,9 +201,9 @@ it('erases client A content and keys without touching client B or own company', 
         ->and($productA->fresh()?->logo_path)->toBeNull()
         ->and($clientB->fresh()?->logo_path)->toBe('logos/companies/b.png');
 
-    Storage::disk('local')->assertMissing('logos/companies/a.png');
-    Storage::disk('local')->assertMissing('logos/products/a.png');
-    Storage::disk('local')->assertExists('logos/companies/b.png');
+    Storage::disk('local')->assertMissing($organisationPrefix.'logos/companies/a.png');
+    Storage::disk('local')->assertMissing($organisationPrefix.'logos/products/a.png');
+    Storage::disk('local')->assertExists($organisationPrefix.'logos/companies/b.png');
 
     $keyA->refresh();
     $keyB->refresh();
