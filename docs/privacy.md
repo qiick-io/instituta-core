@@ -4,6 +4,8 @@ What personal data Instituta stores, why, for how long, where it goes, and how a
 copy of it (fleet conventions F29 and F37). Instituta sends no telemetry. The brain it indexes
 (brand, rules, plans) is company knowledge, not data about people, except where noted below.
 
+For the cookies, browser-storage keys and third-party origins the browser contacts, see [browser-storage-and-third-parties.md](privacy/browser-storage-and-third-parties.md).
+
 ## Personal data
 
 | Table and columns                                                                                                                                   | What and why                                                                   | Kept until                                                     |
