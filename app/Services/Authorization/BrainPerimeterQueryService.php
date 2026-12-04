@@ -78,6 +78,19 @@ final readonly class BrainPerimeterQueryService
         return $request;
     }
 
+    /** Checks whether one grant covers the whole scope, including restricted visibility. */
+    public function allowsUnrestrictedScope(PerimeterData $perimeter, string $action): bool
+    {
+        $request = $this->request($perimeter, $action);
+
+        if ($request === null) {
+            return false;
+        }
+
+        return $this->evaluator->constraintFor($request)->query()->useWritePdo()
+            ->where('record_key', 'scope-'.$this->scopeRecordKey($perimeter))->exists();
+    }
+
     /** Checks proposed attributes in the writer's transaction against the registered scope. */
     public function allowsLocation(PerimeterData $perimeter, string $action, ?string $area, string $path, VisibilityEnum $visibility, ?string $sourceId = null): bool
     {
@@ -87,13 +100,7 @@ final readonly class BrainPerimeterQueryService
             return false;
         }
 
-        $table = match ($perimeter->scopeType) {
-            ScopeTypeEnum::Organisation => 'organisations',
-            ScopeTypeEnum::Company => 'companies',
-            ScopeTypeEnum::Product => 'products',
-        };
-        $scopeRecord = $table.':'.$perimeter->scopeId;
-        $candidate = DB::table('brain_perimeter_records')->where('record_key', $scopeRecord)
+        $candidate = DB::table('brain_perimeter_records')->where('record_key', $this->scopeRecordKey($perimeter))
             ->select(['record_key', 'organisation_id', 'company_id', 'product_id'])
             ->selectRaw('? as area, ? as path, ? as visibility', [$area, $path, $visibility->value]);
 
@@ -105,5 +112,16 @@ final readonly class BrainPerimeterQueryService
         }
 
         return $this->evaluator->allowsProspective($request, $candidate);
+    }
+
+    private function scopeRecordKey(PerimeterData $perimeter): string
+    {
+        $table = match ($perimeter->scopeType) {
+            ScopeTypeEnum::Organisation => 'organisations',
+            ScopeTypeEnum::Company => 'companies',
+            ScopeTypeEnum::Product => 'products',
+        };
+
+        return $table.':'.$perimeter->scopeId;
     }
 }

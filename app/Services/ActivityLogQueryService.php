@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Brain\Enums\VisibilityEnum;
 use App\Models\Activity;
 use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
@@ -37,8 +36,8 @@ final class ActivityLogQueryService
 
         $perimeter = $clients->ownerPerimeter($user, $organisationId);
 
-        return $perimeter !== null && app(BrainPerimeterQueryService::class)->allowsLocation(
-            $perimeter, BrainResourceRegistryService::MANAGE, null, '', VisibilityEnum::Restricted,
+        return $perimeter !== null && app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope(
+            $perimeter, BrainResourceRegistryService::MANAGE,
         ) ? $organisationId : null;
     }
 

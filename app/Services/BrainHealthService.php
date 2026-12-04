@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
-use App\Brain\Enums\VisibilityEnum;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\Source;
@@ -41,8 +40,8 @@ final class BrainHealthService
     public function check(PerimeterData $perimeter): array
     {
         $items = Item::query()->withinPerimeter($perimeter)->get();
-        $canReadReports = app(BrainPerimeterQueryService::class)->allowsLocation(
-            $perimeter, BrainResourceRegistryService::READ, null, '', VisibilityEnum::Restricted,
+        $canReadReports = app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope(
+            $perimeter, BrainResourceRegistryService::READ,
         );
 
         $issues = [
