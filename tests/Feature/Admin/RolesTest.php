@@ -26,12 +26,12 @@ it('serves the role pages under settings', function (): void {
         ->and(route('roles.create', absolute: false))->toBe('/settings/roles/create');
 });
 
-it('lets a reader list roles but not write', function (): void {
-    // RoleSeeder grants can-show-roles to reader.
+it('denies a reader access to the role inventory and writes', function (): void {
     $user = userWithRole(RoleEnum::Reader);
     $custom = Role::query()->create(['name' => 'auditor', 'guard_name' => 'web', 'organisation_id' => null]);
 
-    $this->actingAs($user)->get(route('roles.index'))->assertOk();
+    $this->actingAs($user)->get(route('roles.index'))->assertForbidden();
+    $this->actingAs($user)->get(route('roles.edit', Role::findByName(RoleEnum::Admin->value)))->assertForbidden();
     $this->actingAs($user)->get(route('roles.create'))->assertForbidden();
     $this->actingAs($user)->post(route('roles.store'), ['name' => 'x', 'permissions' => []])->assertForbidden();
     $this->actingAs($user)->put(route('roles.update', $custom), ['name' => 'x', 'permissions' => []])->assertForbidden();

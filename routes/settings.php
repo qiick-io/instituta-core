@@ -60,10 +60,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware(RequirePassword::class)
         ->name('sessions.destroy');
 
-    // Personal appearance for everyone; instance theme form on the same page for managers.
+    // Personal appearance for everyone; the instance theme form is for super-admins.
     Route::get('settings/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance.edit');
 
-    // Instance settings for managers (SettingPolicy / can-manage-settings).
+    // Instance settings require super-admin authority through SettingPolicy.
     Route::middleware('can:update,'.Setting::class)->group(function () {
         Route::get('settings/instance', [InstanceSettingsController::class, 'edit'])->name('instance.edit');
         Route::put('settings/instance', [InstanceSettingsController::class, 'update'])->name('instance.update');

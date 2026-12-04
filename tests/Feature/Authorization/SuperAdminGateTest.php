@@ -33,7 +33,8 @@ test('super admin bypasses gate permission checks', function (): void {
 
 test('admin is allowed only for granted permissions via Spatie gate checks', function (): void {
     expect(Gate::forUser($this->admin)->allows(PermissionEnum::CanShowUsers->value))->toBeTrue()
-        ->and(Gate::forUser($this->reader)->allows(PermissionEnum::CanShowUsers->value))->toBeTrue()
+        ->and(Gate::forUser($this->admin)->allows(PermissionEnum::CanManageSettings->value))->toBeFalse()
+        ->and(Gate::forUser($this->reader)->allows(PermissionEnum::CanShowUsers->value))->toBeFalse()
         ->and(Gate::forUser($this->reader)->allows(PermissionEnum::CanDeleteUsers->value))->toBeFalse();
 });
 
@@ -59,6 +60,5 @@ test('inertia shares auth.permissions for the signed-in user', function (): void
         ->assertInertia(fn (Assert $page) => $page
             ->where('auth.isSuperAdmin', false)
             ->where('auth.roleNames', [RoleEnum::Reader->value])
-            ->where('auth.permissions', fn ($permissions): bool => collect($permissions)->contains(PermissionEnum::CanShowUsers->value)
-                && ! collect($permissions)->contains(PermissionEnum::CanDeleteUsers->value)));
+            ->where('auth.permissions', []));
 });

@@ -14,7 +14,7 @@ use Spatie\Permission\PermissionRegistrar;
 /**
  * Seed default application roles and attach permissions.
  *
- * Super-admin and admin receive every permission; reader receives only `can-show-*`.
+ * Admin receives organisation-level permissions. Readers rely on brain grants for content access.
  */
 class RoleSeeder extends Seeder
 {
@@ -50,13 +50,7 @@ class RoleSeeder extends Seeder
         $allPermissions = Permission::query()->where('guard_name', $guard)->pluck('name');
 
         $superAdmin->syncPermissions($allPermissions);
-        $admin->syncPermissions($allPermissions);
-
-        $readerPermissions = collect(PermissionEnum::cases())
-            ->filter(fn (PermissionEnum $permission): bool => str_starts_with($permission->value, 'can-show-'))
-            ->map(fn (PermissionEnum $permission): string => $permission->value)
-            ->all();
-
-        $reader->syncPermissions($readerPermissions);
+        $admin->syncPermissions($allPermissions->diff(PermissionEnum::instanceOnlyValues()));
+        $reader->syncPermissions([]);
     }
 }

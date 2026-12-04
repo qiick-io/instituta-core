@@ -51,6 +51,16 @@ enum PermissionEnum: string
     }
 
     /**
+     * Permissions for changes that affect every organisation on the instance.
+     *
+     * @return list<string>
+     */
+    public static function instanceOnlyValues(): array
+    {
+        return [self::CanManageSettings->value, self::CanEditPermissions->value];
+    }
+
+    /**
      * The resource a permission belongs to, for the role form sections
      * (`can-create-users` → `users`, `can-manage-settings` → `settings`).
      */

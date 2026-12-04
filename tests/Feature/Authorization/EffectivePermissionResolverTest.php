@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Enums\PermissionEnum;
-use App\Enums\RoleEnum;
 use App\Models\Organisation;
 use App\Models\Role;
 use App\Models\User;
@@ -49,7 +48,9 @@ test('the resolver unites direct roles and group roles', function (): void {
 test('a permission inherited through a group passes the gate, the route middleware and the shared props', function (): void {
     $organisation = Organisation::factory()->create();
     $group = UserGroup::factory()->create(['organisation_id' => $organisation->id]);
-    writeGroupFixture($group, fn () => $group->roles()->attach(Role::findByName(RoleEnum::Reader->value)));
+    $role = Role::query()->create(['name' => 'user-auditor', 'guard_name' => 'web', 'organisation_id' => $organisation->id]);
+    $role->givePermissionTo(PermissionEnum::CanShowUsers->value);
+    writeGroupFixture($group, fn () => $group->roles()->attach($role));
 
     $user = User::factory()->create();
     writeGroupFixture($group, fn () => $group->members()->attach($user->id));
@@ -63,7 +64,7 @@ test('a permission inherited through a group passes the gate, the route middlewa
     $this->withoutVite()->actingAs($user)->get(route('users.index'))->assertOk();
     $this->actingAs($user)->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page
-            ->where('auth.roleNames', [RoleEnum::Reader->value])
+            ->where('auth.roleNames', ['user-auditor'])
             ->where('auth.permissions', fn ($permissions): bool => collect($permissions)->contains(PermissionEnum::CanShowUsers->value)));
 });
 
