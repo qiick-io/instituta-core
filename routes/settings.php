@@ -1,7 +1,10 @@
 <?php
 
+declare(strict_types=1);
+
 use App\Http\Controllers\Settings\AppearanceSettingsController;
 use App\Http\Controllers\Settings\BrowserSessionController;
+use App\Http\Controllers\Settings\ConnectedAppsController;
 use App\Http\Controllers\Settings\InstanceLocalizationSettingsController;
 use App\Http\Controllers\Settings\InstanceSecuritySettingsController;
 use App\Http\Controllers\Settings\InstanceSettingsController;
@@ -13,6 +16,7 @@ use App\Http\Controllers\Settings\SecurityController;
 use App\Models\Setting;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
+use Qiick\McpOAuth\McpOAuthSettingsRoutes;
 
 Route::middleware(['auth'])->group(function () {
     Route::redirect('settings', '/settings/profile');
@@ -27,6 +31,10 @@ Route::middleware(['auth'])->group(function () {
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {
+    // Keep the package's revoke route and serve its list in the product's settings shell.
+    McpOAuthSettingsRoutes::register();
+    Route::get('settings/connected-apps', ConnectedAppsController::class)->name('mcp-oauth.connected-apps.index');
+
     Route::delete('settings/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
     // The file holds everything Instituta knows about the person: password again, and few per hour (as Excubia).

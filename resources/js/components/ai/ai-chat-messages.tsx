@@ -6,7 +6,7 @@ import {
 import type { AiToolCallDescriber } from '@/components/ai/ai-answer-parts';
 import { Bubble, BubbleContent } from '@/components/ui/bubble';
 import { Message, MessageContent } from '@/components/ui/message';
-import type { AiChatMessage } from '@/hooks/use-ai-chat';
+import type { AiChatMessage, AiTurnStatus } from '@/hooks/use-ai-chat';
 
 const BRAIN_TOOL_KEYS: Record<string, string> = {
     BrainContextTool: 'context',
@@ -45,6 +45,27 @@ const describeBrainToolCall: AiToolCallDescriber = (call, t) => {
     };
 };
 
+/** Announces each stage once while streaming text stays in the readable thread. */
+export function AiChatStatus({ status }: { status: AiTurnStatus }) {
+    const { t } = useTranslation();
+    const announcements = {
+        idle: '',
+        thinking: t('assistant.thinking'),
+        complete: t('assistant.answerReady'),
+        error: t('assistant.answerFailed'),
+    };
+
+    return (
+        <div
+            role="status"
+            aria-label={t('assistant.responseStatus')}
+            className="sr-only"
+        >
+            {announcements[status]}
+        </div>
+    );
+}
+
 /**
  * The thread of an assistant conversation (#203), shaped after externa-core's AiChatMessages:
  * the user's prompts in muted bubbles aligned to the end, answers full width as a ghost bubble
@@ -60,7 +81,7 @@ export function AiChatMessages({
     const { t } = useTranslation();
 
     return (
-        <div className="flex flex-col gap-4" aria-live="polite">
+        <div className="flex flex-col gap-4">
             {messages.map((message, index) => {
                 const isUser = message.role === 'user';
                 const isLastStreaming =

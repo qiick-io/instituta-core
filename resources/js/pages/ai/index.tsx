@@ -3,7 +3,7 @@ import { Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
-import { AiChatMessages } from '@/components/ai/ai-chat-messages';
+import { AiChatMessages, AiChatStatus } from '@/components/ai/ai-chat-messages';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
 import {
     ChatComposer,
@@ -146,6 +146,7 @@ export default function AssistantPage({
                             />
                         }
                     >
+                        <AiChatStatus status={chat.turnStatus} />
                         {!isUsable ? (
                             <AssistantEmptyState
                                 title={t('assistant.offTitle')}

@@ -1,11 +1,13 @@
-import { Maximize2 } from 'lucide-react';
+import { Maximize2, X } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
+import { Button } from '@/components/ui/button';
 import {
     Drawer,
     DrawerBody,
+    DrawerClose,
     DrawerContent,
     DrawerDescription,
     DrawerFooter,
@@ -76,7 +78,7 @@ type AssistantPanelProps = {
  * Assistant side panel (externa-core `ai-assistant-panel.tsx`): a right-side
  * drawer with the same thread and composer as the Assistant page, on every
  * other page. ⌘J / Ctrl+J and {@link toggleAssistantPanel} toggle it; there is
- * no floating button. Opening lands focus in the composer.
+ * no floating button. Opening focuses the composer or Close when the composer is disabled.
  */
 export function AssistantPanel({
     open,
@@ -148,20 +150,22 @@ export function AssistantPanel({
         <Drawer open={open} onOpenChange={onOpenChange} direction="right">
             <DrawerContent
                 onOpenAutoFocus={(event) => {
-                    // Land in the composer (⌘J then type), never on the header button;
-                    // with the composer disabled focus stays on the panel itself.
                     const panel = event.currentTarget;
 
                     if (!(panel instanceof HTMLElement)) {
                         return;
                     }
 
-                    event.preventDefault();
-                    (
+                    const focusTarget =
+                        panel.querySelector<HTMLElement>('textarea:enabled') ??
                         panel.querySelector<HTMLElement>(
-                            'textarea:not([disabled])',
-                        ) ?? panel
-                    ).focus();
+                            '[data-slot="drawer-close"]',
+                        );
+
+                    if (focusTarget) {
+                        event.preventDefault();
+                        focusTarget.focus();
+                    }
                 }}
             >
                 <DrawerHeader className="flex-row items-start justify-between gap-2">
@@ -171,20 +175,32 @@ export function AssistantPanel({
                             {description ?? t('ai.fabDescription')}
                         </DrawerDescription>
                     </div>
-                    {onOpenFullPage ? (
-                        <HeaderIconButton
-                            type="button"
-                            variant="ghost"
-                            label={t('ai.openFullPage')}
-                            data-testid="ai-panel-full-page"
-                            onClick={() => {
-                                onOpenChange(false);
-                                onOpenFullPage();
-                            }}
-                        >
-                            <Maximize2 className="size-4" />
-                        </HeaderIconButton>
-                    ) : null}
+                    <div className="flex shrink-0 gap-1">
+                        {onOpenFullPage ? (
+                            <HeaderIconButton
+                                type="button"
+                                variant="ghost"
+                                label={t('ai.openFullPage')}
+                                data-testid="ai-panel-full-page"
+                                onClick={() => {
+                                    onOpenChange(false);
+                                    onOpenFullPage();
+                                }}
+                            >
+                                <Maximize2 className="size-4" />
+                            </HeaderIconButton>
+                        ) : null}
+                        <DrawerClose asChild>
+                            <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon"
+                                aria-label={t('a11y.close')}
+                            >
+                                <X className="size-4" aria-hidden="true" />
+                            </Button>
+                        </DrawerClose>
+                    </div>
                 </DrawerHeader>
 
                 <DrawerBody className="gap-3">{children}</DrawerBody>

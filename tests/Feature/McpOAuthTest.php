@@ -16,6 +16,7 @@ use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\Fluent\AssertableJson;
+use Inertia\Testing\AssertableInertia;
 use Laravel\Mcp\Enums\ProtocolVersion;
 use Qiick\Access\Testing\PerimeterConformanceService;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
@@ -222,6 +223,17 @@ it('binds a CIMD PKCE token to the MCP audience and the live human perimeter', f
     );
     $this->getJson('/api/v1/scopes', $tokenHeaders)->assertUnauthorized();
 
+    $connectedApps = route('mcp-oauth.connected-apps.index');
+    $this->getJson($connectedApps)->assertOk()
+        ->assertJsonPath('connectedApps.0.id', (string) $credential->id);
+    $this->get($connectedApps, ['Accept' => '*/*'])
+        ->assertJsonPath('connectedApps.0.id', (string) $credential->id);
+    $this->get($connectedApps, ['Accept' => 'text/html'])
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('settings/connected-apps')
+            ->where('connectedApps.0.id', (string) $credential->id));
+
     $this->deleteJson('/settings/connected-apps/'.$credential->id)->assertNoContent();
+    $this->getJson($connectedApps)->assertExactJson(['connectedApps' => []]);
     $this->postJson('/mcp', mcpOAuthCall('tools/list', []), $tokenHeaders)->assertUnauthorized();
 });

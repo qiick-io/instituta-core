@@ -6,6 +6,7 @@ import { edit as editAppearance } from '@/routes/appearance';
 import { edit as editInstance } from '@/routes/instance';
 import { edit as editLocalization } from '@/routes/instance/localization';
 import { edit as editInstanceSecurity } from '@/routes/instance/security';
+import connectedApps from '@/routes/mcp-oauth/connected-apps';
 import permissions from '@/routes/permissions';
 import { edit } from '@/routes/profile';
 import { index as repositoriesIndex } from '@/routes/repositories';
@@ -49,6 +50,11 @@ export function useSettingsNavGroups(): SettingsNavGroup[] {
         {
             title: t('settings.layout.appearance'),
             href: editAppearance(),
+            icon: null,
+        },
+        {
+            title: t('settings.connectedApps.title'),
+            href: connectedApps.index(),
             icon: null,
         },
     ];

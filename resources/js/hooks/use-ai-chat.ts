@@ -18,6 +18,8 @@ export type AiChatMessage = {
     isError: boolean;
 };
 
+export type AiTurnStatus = 'idle' | 'thinking' | 'complete' | 'error';
+
 let localMessageCounter = 0;
 
 function localId(): string {
@@ -37,6 +39,7 @@ export function useAiChat(
     const [messages, setMessages] = useState<AiChatMessage[]>([]);
     const [conversationId, setConversationId] = useState<string | null>(null);
     const [isStreaming, setIsStreaming] = useState(false);
+    const [turnStatus, setTurnStatus] = useState<AiTurnStatus>('idle');
     const abortRef = useRef<AbortController | null>(null);
     const onStartedRef = useRef(options.onConversationStarted);
     onStartedRef.current = options.onConversationStarted;
@@ -82,10 +85,13 @@ export function useAiChat(
                 },
             ]);
             setIsStreaming(true);
-            abortRef.current = new AbortController();
+            setTurnStatus('thinking');
+            const controller = new AbortController();
+            abortRef.current = controller;
+            let hasError = false;
 
             await streamAiChat(question, conversationId, {
-                signal: abortRef.current.signal,
+                signal: controller.signal,
                 onToken: (token) =>
                     updateAnswer(answerId, (message) => ({
                         ...message,
@@ -137,20 +143,27 @@ export function useAiChat(
                         return id;
                     });
                 },
-                onError: (error) =>
+                onError: (error) => {
+                    hasError = true;
                     updateAnswer(answerId, (message) => ({
                         ...message,
                         content: error.message,
                         parts: [],
                         isError: true,
-                    })),
+                    }));
+                },
             });
+
+            if (controller.signal.aborted) {
+                return;
+            }
 
             updateAnswer(answerId, (message) => ({
                 ...message,
                 parts: closeReasoning(message.parts, Date.now()),
             }));
             setIsStreaming(false);
+            setTurnStatus(hasError ? 'error' : 'complete');
         },
         [conversationId, isStreaming, updateAnswer],
     );
@@ -160,11 +173,13 @@ export function useAiChat(
         setMessages([]);
         setConversationId(null);
         setIsStreaming(false);
+        setTurnStatus('idle');
     }, []);
 
     const open = useCallback(async (id: string) => {
         abortRef.current?.abort();
         setIsStreaming(false);
+        setTurnStatus('idle');
         setConversationId(id);
         const stored = await fetchAiConversation(id);
         setMessages(
@@ -183,5 +198,13 @@ export function useAiChat(
         );
     }, []);
 
-    return { messages, conversationId, isStreaming, send, startNew, open };
+    return {
+        messages,
+        conversationId,
+        isStreaming,
+        turnStatus,
+        send,
+        startNew,
+        open,
+    };
 }

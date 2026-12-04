@@ -6,6 +6,7 @@ import AppearanceTabs from '@/components/appearance-tabs';
 import Heading from '@/components/heading';
 import { ThemePresetField } from '@/components/settings/theme-preset-field';
 import { SettingsFormActions } from '@/components/settings-form-actions';
+import { ReadingPreferences } from '@/components/reading-preferences';
 import { Button } from '@/components/ui/button';
 import {
     Field,
@@ -40,6 +41,59 @@ import type {
 } from '@/types';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
+
+type BrandColorFieldProps = {
+    name: string;
+    label: string;
+    pickerLabel: string;
+    value: string | null;
+    swatch: string;
+    fallback: string;
+    error?: string;
+    onChange: (value: string | null) => void;
+};
+
+/** Gives the editable hex value and its native picker distinct accessible names. */
+function BrandColorField({
+    name,
+    label,
+    pickerLabel,
+    value,
+    swatch,
+    fallback,
+    error,
+    onChange,
+}: BrandColorFieldProps) {
+    const errorId = `${name}-error`;
+
+    return (
+        <Field data-invalid={error ? true : undefined}>
+            <FieldLabel htmlFor={name}>{label}</FieldLabel>
+            <InputGroup className="max-w-[220px] bg-transparent has-[:focus-visible]:border-ring has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background dark:border-white/25 dark:bg-transparent">
+                <InputGroupAddon align="inline-start" className="pl-2">
+                    <Input
+                        type="color"
+                        aria-label={pickerLabel}
+                        className="h-7 w-7 shrink-0 cursor-pointer border-0 p-0 shadow-none focus-visible:ring-0 dark:bg-transparent [&::-webkit-color-swatch]:rounded-[3px] [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
+                        value={swatch}
+                        onChange={(event) => onChange(event.target.value)}
+                    />
+                </InputGroupAddon>
+                <InputGroupInput
+                    id={name}
+                    name={name}
+                    value={value ?? ''}
+                    onChange={(event) => onChange(event.target.value || null)}
+                    className="font-mono"
+                    placeholder={fallback}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? errorId : undefined}
+                />
+            </InputGroup>
+            <FieldError id={errorId}>{error}</FieldError>
+        </Field>
+    );
+}
 
 /**
  * Re-apply the saved theme CSS (shared Inertia props) over the live preview.
@@ -152,6 +206,7 @@ export default function Appearance({
                         )}
                     />
                     <AppearanceTabs />
+                    <ReadingPreferences />
                 </div>
 
                 {canManageSettings && appearance && selectedPreset ? (
@@ -212,124 +267,40 @@ export default function Appearance({
                                                 </FieldDescription>
                                             </div>
 
-                                            <Field
-                                                data-invalid={
-                                                    errors.project_color
-                                                        ? true
-                                                        : undefined
+                                            <BrandColorField
+                                                name="project_color"
+                                                label={t(
+                                                    'settings.appearance.projectColor',
+                                                )}
+                                                pickerLabel={t(
+                                                    'settings.appearance.projectColorPicker',
+                                                )}
+                                                value={projectColor}
+                                                swatch={displayColor}
+                                                fallback={
+                                                    selectedPreset.swatchLight
                                                 }
-                                            >
-                                                <FieldLabel htmlFor="project_color">
-                                                    {t(
-                                                        'settings.appearance.projectColor',
-                                                    )}
-                                                </FieldLabel>
-                                                <InputGroup className="max-w-[220px] bg-transparent has-[:focus-visible]:border-ring has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background dark:border-white/25 dark:bg-transparent">
-                                                    <InputGroupAddon
-                                                        align="inline-start"
-                                                        className="pl-2"
-                                                    >
-                                                        <Input
-                                                            id="project_color"
-                                                            type="color"
-                                                            className="h-7 w-7 shrink-0 cursor-pointer border-0 p-0 shadow-none focus-visible:ring-0 dark:bg-transparent [&::-webkit-color-swatch]:rounded-[3px] [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
-                                                            value={displayColor}
-                                                            onChange={(event) =>
-                                                                setProjectColor(
-                                                                    event.target
-                                                                        .value,
-                                                                )
-                                                            }
-                                                        />
-                                                    </InputGroupAddon>
-                                                    <InputGroupInput
-                                                        name="project_color"
-                                                        value={
-                                                            projectColor ?? ''
-                                                        }
-                                                        onChange={(event) =>
-                                                            setProjectColor(
-                                                                event.target
-                                                                    .value ||
-                                                                    null,
-                                                            )
-                                                        }
-                                                        className="font-mono"
-                                                        placeholder={
-                                                            selectedPreset.swatchLight
-                                                        }
-                                                        aria-invalid={
-                                                            errors.project_color
-                                                                ? true
-                                                                : undefined
-                                                        }
-                                                    />
-                                                </InputGroup>
-                                                <FieldError id="project-color-error">
-                                                    {errors.project_color}
-                                                </FieldError>
-                                            </Field>
-
-                                            <Field
-                                                data-invalid={
+                                                error={errors.project_color}
+                                                onChange={setProjectColor}
+                                            />
+                                            <BrandColorField
+                                                name="project_color_dark"
+                                                label={t(
+                                                    'settings.appearance.projectColorDark',
+                                                )}
+                                                pickerLabel={t(
+                                                    'settings.appearance.projectColorDarkPicker',
+                                                )}
+                                                value={projectColorDark}
+                                                swatch={displayColorDark}
+                                                fallback={
+                                                    selectedPreset.swatchDark
+                                                }
+                                                error={
                                                     errors.project_color_dark
-                                                        ? true
-                                                        : undefined
                                                 }
-                                            >
-                                                <FieldLabel htmlFor="project_color_dark">
-                                                    {t(
-                                                        'settings.appearance.projectColorDark',
-                                                    )}
-                                                </FieldLabel>
-                                                <InputGroup className="max-w-[220px] bg-transparent has-[:focus-visible]:border-ring has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:focus-visible]:ring-offset-2 has-[:focus-visible]:ring-offset-background dark:border-white/25 dark:bg-transparent">
-                                                    <InputGroupAddon
-                                                        align="inline-start"
-                                                        className="pl-2"
-                                                    >
-                                                        <Input
-                                                            id="project_color_dark"
-                                                            type="color"
-                                                            className="h-7 w-7 shrink-0 cursor-pointer border-0 p-0 shadow-none focus-visible:ring-0 dark:bg-transparent [&::-webkit-color-swatch]:rounded-[3px] [&::-webkit-color-swatch]:border-0 [&::-webkit-color-swatch-wrapper]:p-0"
-                                                            value={
-                                                                displayColorDark
-                                                            }
-                                                            onChange={(event) =>
-                                                                setProjectColorDark(
-                                                                    event.target
-                                                                        .value,
-                                                                )
-                                                            }
-                                                        />
-                                                    </InputGroupAddon>
-                                                    <InputGroupInput
-                                                        name="project_color_dark"
-                                                        value={
-                                                            projectColorDark ??
-                                                            ''
-                                                        }
-                                                        onChange={(event) =>
-                                                            setProjectColorDark(
-                                                                event.target
-                                                                    .value ||
-                                                                    null,
-                                                            )
-                                                        }
-                                                        className="font-mono"
-                                                        placeholder={
-                                                            selectedPreset.swatchDark
-                                                        }
-                                                        aria-invalid={
-                                                            errors.project_color_dark
-                                                                ? true
-                                                                : undefined
-                                                        }
-                                                    />
-                                                </InputGroup>
-                                                <FieldError id="project-color-dark-error">
-                                                    {errors.project_color_dark}
-                                                </FieldError>
-                                            </Field>
+                                                onChange={setProjectColorDark}
+                                            />
 
                                             {hasCustomColor ? (
                                                 <Button
