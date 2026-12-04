@@ -18,6 +18,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
+use Qiick\ApiKeys\Enums\CredentialKindEnum;
 use Qiick\McpOAuth\Contracts\GrantCeilingContract;
 use Qiick\McpOAuth\Contracts\GrantStoreContract;
 use Qiick\McpOAuth\Data\ConsentDecisionData;
@@ -71,6 +72,7 @@ final class McpOAuthGrantService implements GrantCeilingContract, GrantStoreCont
         );
         $credential = $issued['key'];
         $credential->forceFill([
+            'credential_kind' => CredentialKindEnum::OauthGrant->value,
             'oauth_client_id' => $decision->clientId,
             'oauth_resource_scopes' => $decision->resourceScopes,
         ])->save();

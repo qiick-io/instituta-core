@@ -79,7 +79,7 @@ return new class extends Migration
 
         Schema::create('principals', function (Blueprint $table) use ($uuidAsText, $externalIdCollation): void {
             $table->uuid('id')->primary();
-            $table->foreignUuid('organisation_id')->index()->constrained('organisations')->restrictOnDelete();
+            $table->foreignUuid('organisation_id')->nullable()->index()->constrained('organisations')->restrictOnDelete();
             $table->string('type', 32);
             $table->foreignId('user_id')->nullable()->index()->constrained('users')->restrictOnDelete();
             // Self-FK added after create: PostgreSQL rejects inline self-references on UUID PKs.
@@ -115,11 +115,18 @@ return new class extends Migration
                 ->restrictOnDelete();
         });
 
-        Schema::create('api_keys', function (Blueprint $table): void {
+        Schema::create('api_keys', function (Blueprint $table) use ($externalIdCollation): void {
             $table->uuid('id')->primary();
             $table->string('name');
-            $table->string('key_prefix', 32)->unique();
-            $table->string('key_hash', 64);
+            $table->text('description')->nullable();
+            $keyPrefix = $table->string('key_prefix', 32)->unique();
+            $keyHash = $table->string('key_hash')->unique();
+            $table->unsignedSmallInteger('token_version')->default(1);
+            $table->string('hash_algorithm', 16)->default('sha256');
+            $previousKeyPrefix = $table->string('previous_key_prefix', 32)->nullable()->index();
+            $previousKeyHash = $table->string('previous_key_hash')->nullable();
+            $table->dateTime('previous_key_valid_until')->nullable();
+            $table->string('credential_kind', 16)->default('api_key');
             // Fleet: restrict (or null + revoke) — never cascade-erase keys with the principal.
             $table->foreignUuid('owner_principal_id')->index()->constrained('principals')->restrictOnDelete();
             $table->foreignUuid('organisation_id')->nullable()->index()->constrained('organisations')->restrictOnDelete();
@@ -134,21 +141,40 @@ return new class extends Migration
             $table->json('path_prefixes')->nullable();
             $table->json('scopes');
             $table->json('ip_allowlist')->nullable();
+            $table->json('restrictions')->nullable();
             $table->unsignedInteger('rate_limit_per_minute')->nullable();
-            $table->dateTime('expires_at')->nullable();
-            $table->timestamp('last_used_at')->nullable();
+            $table->unsignedInteger('rate_limit_per_day')->nullable();
+            $table->unsignedInteger('rate_limit_per_month')->nullable();
+            $table->json('metadata')->nullable();
+            $table->dateTime('expires_at')->nullable()->index();
+            $table->dateTime('expiry_notified_at')->nullable();
+            $table->dateTime('expiry_notice_claimed_at')->nullable();
+            $expiryNoticeClaimToken = $table->string('expiry_notice_claim_token', 64)->nullable();
+            $table->dateTime('last_used_at')->nullable();
             $table->string('last_used_ip', 45)->nullable();
-            $table->timestamp('revoked_at')->nullable();
-            $table->string('previous_key_hash', 64)->nullable();
-            $table->dateTime('previous_key_valid_until')->nullable();
-            $table->timestamps();
+            $table->string('last_used_user_agent', 512)->nullable();
+            $table->dateTime('last_rotated_at')->nullable();
+            $table->dateTime('exposed_at')->nullable()->index();
+            $table->string('exposure_source', 64)->nullable();
+            $table->dateTime('revoked_at')->nullable()->index();
+            $table->foreignId('revoked_by')->nullable()->index()->constrained('users')->nullOnDelete();
+            $table->string('revocation_reason', 32)->nullable();
+            $table->text('revocation_note')->nullable();
+            $table->dateTime('created_at');
+            $table->dateTime('updated_at');
 
             $table->index(['scope_type', 'scope_id']);
-            $table->index('revoked_at');
+            $table->index(['credential_kind', 'revoked_at']);
             // OAuth grants share the credential ceiling and audit/session identifier.
             $table->uuid('oauth_client_id')->nullable()->index();
             $table->json('oauth_resource_scopes')->nullable();
             $table->string('oauth_revocation_reason', 32)->nullable();
+
+            if ($externalIdCollation !== null) {
+                foreach ([$keyPrefix, $keyHash, $previousKeyPrefix, $previousKeyHash, $expiryNoticeClaimToken] as $caseExactColumn) {
+                    $caseExactColumn->collation($externalIdCollation);
+                }
+            }
         });
 
         Schema::create('embedding_models', function (Blueprint $table): void {

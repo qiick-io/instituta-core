@@ -97,8 +97,10 @@ final class CreateApiKeyAction
         return $this->governance->provision(fn (): array => $connection->transaction(function () use ($connection, $principal, $name, $scopeType, $scopeId, $role, $maxVisibility, $scopes, $ipAllowlist, $rateLimitPerMinute, $expiresAt, $createdBy, $requested, $isOwnerEquivalent): array {
             SuperAdminMutex::acquire($connection);
             $principal = $principal->newQuery()->useWritePdo()->findOrFail($principal->id);
+            $organisationId = $principal->organisation_id;
 
-            if ($this->scopeColumns->forScope($scopeType, $scopeId)[0] !== $principal->organisation_id || ! $this->principals->isActive($principal->id)) {
+            if ($organisationId === null || $this->scopeColumns->forScope($scopeType, $scopeId)[0] !== $organisationId
+                || ! $this->principals->isActive($principal->id)) {
                 throw new InvalidArgumentException('API key perimeter is not covered by a grant.');
             }
 
@@ -111,16 +113,16 @@ final class CreateApiKeyAction
             }
 
             $secret = $this->issuer->makeSecret();
-            $ceiling = $this->principals->createService('ceiling', $principal->organisation_id, 'API credential ceiling', $owner, $createdBy);
+            $ceiling = $this->principals->createService('ceiling', $organisationId, 'API credential ceiling', $owner, $createdBy);
 
             if ($isOwnerEquivalent) {
                 $this->writeResourceGrant->create(new ResourceGrantData(
-                    GrantSubjectEnum::Principal, $ceiling->id, $principal->organisation_id,
+                    GrantSubjectEnum::Principal, $ceiling->id, $organisationId,
                     ResourceRegistryService::OWNER_EQUIVALENT, new ResourceScopeData('boundary'), ResourceRegistryService::FOLLOW_OWNER,
                     GrantEffectEnum::Allow, expiresAt: $grant->expiresAt,
                 ), isProvisioning: true);
             } else {
-                $this->writeGrant->execute(GrantSubjectEnum::Principal, $ceiling->id, $principal->organisation_id, $grant, isProvisioning: true);
+                $this->writeGrant->execute(GrantSubjectEnum::Principal, $ceiling->id, $organisationId, $grant, isProvisioning: true);
             }
 
             $key = new ApiKey([
@@ -141,7 +143,7 @@ final class CreateApiKeyAction
                 'expires_at' => $expiresAt,
             ]);
 
-            $key->forceFill(['organisation_id' => $principal->organisation_id, 'ceiling_principal_id' => $ceiling->id, 'ceiling_version' => 1])->save();
+            $key->forceFill(['organisation_id' => $organisationId, 'ceiling_principal_id' => $ceiling->id, 'ceiling_version' => 1])->save();
 
             activity('api-keys')
                 ->performedOn($key)
@@ -152,7 +154,7 @@ final class CreateApiKeyAction
                     'name' => $key->name,
                     'scopes' => $key->scopes,
                     'key_prefix' => $key->key_prefix,
-                    'organisation_id' => $principal->organisation_id,
+                    'organisation_id' => $organisationId,
                     'owner_principal_id' => $principal->id,
                     'scope_type' => $scopeType->value,
                     'scope_id' => $scopeId,

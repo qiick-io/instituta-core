@@ -44,11 +44,13 @@ final class CreateBrainApiKeyAction
      */
     public function execute(Principal $owner, PerimeterData $perimeter, CreateBrainApiKeyData $data, ?User $createdBy = null): array
     {
-        if ($perimeter->role !== RoleEnum::Owner) {
+        $organisationId = $owner->organisation_id;
+
+        if ($perimeter->role !== RoleEnum::Owner || $organisationId === null) {
             throw new InvalidArgumentException('Only owners can create API keys.');
         }
 
-        return DB::transaction(function () use ($owner, $perimeter, $data, $createdBy): array {
+        return DB::transaction(function () use ($owner, $perimeter, $data, $createdBy, $organisationId): array {
             $principal = $owner;
 
             if ($data->agentName !== null) {
@@ -61,10 +63,10 @@ final class CreateBrainApiKeyAction
                 }
 
                 $storedOwner = AccessPrincipal::query()->findOrFail($owner->id);
-                $agent = $this->principals->createService(PrincipalTypeEnum::Agent->value, $owner->organisation_id, $data->agentName, $storedOwner, $createdBy);
+                $agent = $this->principals->createService(PrincipalTypeEnum::Agent->value, $organisationId, $data->agentName, $storedOwner, $createdBy);
                 $principal = Principal::query()->findOrFail($agent->id);
                 $this->governance->provision(fn () => $this->writeGrant->execute(
-                    GrantSubjectEnum::Principal, $principal->id, $owner->organisation_id,
+                    GrantSubjectEnum::Principal, $principal->id, $organisationId,
                     new BrainGrantData($perimeter->scopeId, $perimeter->scopeType, $data->role, $data->maxVisibility, $agentAreas, $agentPathPrefixes),
                     isProvisioning: true,
                 ));

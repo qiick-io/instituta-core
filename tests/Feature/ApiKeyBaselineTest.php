@@ -14,8 +14,10 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\User;
 use App\Services\ApiKeyIssuerService;
+use App\Services\Authorization\BrainGrantService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
+use Qiick\ApiKeys\Enums\CredentialKindEnum;
 use Spatie\Activitylog\Models\Activity;
 
 /**
@@ -64,13 +66,31 @@ function baselineIssueKey(array $scopes = [ApiKeyScopeEnum::BrainRead->value], R
 it('issues the fleet token format and stores SHA-256 of the full token', function (): void {
     $issued = baselineIssueKey();
     $plain = $issued['plain'];
-    $key = $issued['key'];
+    $key = $issued['key']->refresh();
 
     expect($plain)->toMatch(ApiKeyIssuerService::TOKEN_PATTERN)
         ->and($key->key_prefix)->toMatch('/^ins_test_[A-Za-z0-9]{8}$/D')
         ->and($key->key_hash)->toBe(hash('sha256', $plain))
         ->and($key->key_prefix)->not->toBe(substr($plain, -8))
-        ->and($key->scopes)->toBe([ApiKeyScopeEnum::BrainRead->value]);
+        ->and($key->scopes)->toBe([ApiKeyScopeEnum::BrainRead->value])
+        ->and($key->token_version)->toBe(1)
+        ->and($key->hash_algorithm)->toBe('sha256')
+        ->and($key->credential_kind)->toBe(CredentialKindEnum::ApiKey->value);
+});
+
+it('allows instance principals without giving them a brain perimeter', function (): void {
+    $principal = Principal::factory()->service()->create([
+        'organisation_id' => null,
+        'owner_principal_id' => null,
+    ]);
+
+    expect($principal->refresh()->organisation_id)->toBeNull()
+        ->and(app(BrainGrantService::class)->availableFor($principal))->toBeEmpty();
+});
+
+it('passes both live package checks against the fresh product schema', function (): void {
+    $this->artisan('access:check')->assertSuccessful();
+    $this->artisan('api-keys:check')->assertSuccessful();
 });
 
 it('refuses a token with a trailing newline at the validation boundary', function (): void {
@@ -172,6 +192,9 @@ it('keeps the previous secret working inside the grace window and not after', fu
     $rotated = app(RotateApiKeyAction::class)->execute($issued['key'], $issued['user']);
     $newPlain = $rotated['plain'];
 
+    expect($rotated['key']->previous_key_prefix)->toBe($issued['key']->key_prefix)
+        ->and($rotated['key']->last_rotated_at)->not->toBeNull();
+
     $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$oldPlain])->assertOk();
     $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$newPlain])->assertOk();
 
@@ -190,7 +213,8 @@ it('clears the grace window on revoke so the previous secret dies immediately', 
 
     app(RevokeApiKeyAction::class)->execute($rotated['key'], $issued['user']);
 
-    expect($rotated['key']->fresh()->previous_key_hash)->toBeNull()
+    expect($rotated['key']->fresh()->previous_key_prefix)->toBeNull()
+        ->and($rotated['key']->fresh()->previous_key_hash)->toBeNull()
         ->and($rotated['key']->fresh()->previous_key_valid_until)->toBeNull();
 
     $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$oldPlain])

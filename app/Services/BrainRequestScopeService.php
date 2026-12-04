@@ -28,7 +28,7 @@ final readonly class BrainRequestScopeService
     {
         $principal = $key->principal;
 
-        if ($principal === null || $principal->organisation_id !== $key->organisation_id
+        if ($principal === null || $key->organisation_id === null || $principal->organisation_id !== $key->organisation_id
             || $key->ceiling_principal_id === null || $key->revoked_at !== null || $key->expires_at?->isPast()) {
             throw new InvalidArgumentException('API key has no usable perimeter binding.');
         }
@@ -74,7 +74,7 @@ final readonly class BrainRequestScopeService
 
     private function grantForScope(Principal $principal, ScopeTypeEnum $scopeType, string $scopeId): ?BrainGrantData
     {
-        if ($this->scopeColumns->forScope($scopeType, $scopeId)[0] !== $principal->organisation_id) {
+        if ($principal->organisation_id === null || $this->scopeColumns->forScope($scopeType, $scopeId)[0] !== $principal->organisation_id) {
             return null;
         }
 

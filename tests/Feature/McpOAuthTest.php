@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Mcp\Enums\ProtocolVersion;
 use Qiick\Access\Testing\PerimeterConformanceService;
+use Qiick\ApiKeys\Enums\CredentialKindEnum;
 use Qiick\McpOAuth\Contracts\ClientMetadataDocumentFetcherContract;
 use Qiick\McpOAuth\Data\ClientMetadataDocumentData;
 use Qiick\McpOAuth\Enums\ClientMetadataFetchStatusEnum;
@@ -203,7 +204,8 @@ it('binds a CIMD PKCE token to the MCP audience and the live human perimeter', f
     expect($token->json('expires_in'))->toBeGreaterThan(890)->toBeLessThanOrEqual(900);
     $tokenHeaders = oauthMcpHeaders($token->json('access_token'));
     $credential = ApiKey::query()->whereNotNull('oauth_client_id')->sole();
-    expect($credential->owner_principal_id)->toBe($principal->id);
+    expect($credential->owner_principal_id)->toBe($principal->id)
+        ->and($credential->credential_kind)->toBe(CredentialKindEnum::OauthGrant->value);
     expect(DB::table('oauth_access_tokens')->where('api_key_id', $credential->id)->value('audience'))->toBe($resource);
 
     $map = function () use ($tokenHeaders): array {

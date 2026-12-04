@@ -27,6 +27,7 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
+| `API_KEYS_PRODUCT_PREFIX` | `ins` | Product prefix used by the API Keys deployment check |
 | `INSTITUTA_MCP_ENABLED` | (see config) | HTTP MCP at `/mcp` |
 | `INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS` | `365` | Maximum MCP API-key lifetime from issuance, configurable from 1 to 365 days |
 | `MCP_OAUTH_ENABLED` | `false` | Enable the OAuth authorization server for MCP |

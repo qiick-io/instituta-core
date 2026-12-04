@@ -36,6 +36,10 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * @property string $name
  * @property string $key_prefix
  * @property string $key_hash
+ * @property int $token_version
+ * @property string $hash_algorithm
+ * @property string $credential_kind
+ * @property string|null $previous_key_prefix
  * @property string $owner_principal_id
  * @property string|null $organisation_id
  * @property string|null $ceiling_principal_id
@@ -52,6 +56,7 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * @property int|null $rate_limit_per_minute
  * @property Carbon|null $expires_at
  * @property Carbon|null $last_used_at
+ * @property Carbon|null $last_rotated_at
  * @property string|null $last_used_ip
  * @property string|null $oauth_client_id
  * @property array<string, string>|null $oauth_resource_scopes
@@ -84,7 +89,7 @@ use Symfony\Component\HttpFoundation\IpUtils;
     'previous_key_hash',
     'previous_key_valid_until',
 ])]
-#[Hidden(['key_hash', 'previous_key_hash'])]
+#[Hidden(['key_hash', 'previous_key_hash', 'expiry_notice_claim_token'])]
 class ApiKey extends Model
 {
     /** @use HasFactory<ApiKeyFactory> */
@@ -101,6 +106,7 @@ class ApiKey extends Model
         return [
             'scope_type' => ScopeTypeEnum::class,
             'role' => RoleEnum::class,
+            'token_version' => 'integer',
             'max_visibility' => VisibilityEnum::class,
             'scopes' => 'array',
             'oauth_resource_scopes' => 'array',
@@ -109,6 +115,7 @@ class ApiKey extends Model
             'ceiling_version' => 'integer',
             'expires_at' => 'datetime',
             'last_used_at' => 'datetime',
+            'last_rotated_at' => 'datetime',
             'revoked_at' => 'datetime',
             'previous_key_valid_until' => 'datetime',
         ];
