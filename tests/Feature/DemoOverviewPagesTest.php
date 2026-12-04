@@ -37,7 +37,7 @@ final class DemoOverviewPagesTest extends TestCase
     }
 
     #[Test]
-    public function seededRolesCanOpenTheOverviewPages(): void
+    public function seeded_roles_can_open_the_overview_pages(): void
     {
         $this->withoutVite();
         config(['instituta.ingest.local_source_roots' => [database_path('demo')]]);

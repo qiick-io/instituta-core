@@ -415,7 +415,8 @@ final class IndexedContractService
         }
 
         $rank = ['must' => 0, 'should' => 1, 'may' => 2];
-        usort($rules, static fn (array $left, array $right): int => ($rank[$left['severity']] ?? 3) <=> ($rank[$right['severity']] ?? 3));
+        usort($rules, static fn (array $leftRule, array $rightRule): int => ($rank[$leftRule['severity'] ?? ''] ?? 3)
+            <=> ($rank[$rightRule['severity'] ?? ''] ?? 3));
         $included = [];
 
         foreach ($rules as $rule) {
