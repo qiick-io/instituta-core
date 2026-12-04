@@ -5,7 +5,7 @@
         <meta name="viewport" content="width=device-width, initial-scale=1">
 
         {{-- Inline script to detect system dark mode preference and apply it immediately --}}
-        <script>
+        <script nonce="{{ Vite::cspNonce() }}">
             (function() {
                 const appearance = '{{ $appearance ?? "system" }}';
 
@@ -78,6 +78,13 @@
         @endif
     </head>
     <body class="font-sans antialiased">
-        <x-inertia::app />
+        {{-- Preserve Inertia's SSR body and apply the nonce to its local JSON bootstrap. --}}
+        @php($inertiaApp = new \Inertia\View\Components\App)
+        @if ($inertiaApp->response)
+            {!! $inertiaApp->response->body !!}
+        @else
+            <script data-page="{{ $inertiaApp->id }}" type="application/json" nonce="{{ Vite::cspNonce() }}">{!! $inertiaApp->pageJson !!}</script>
+            <div id="{{ $inertiaApp->id }}"></div>
+        @endif
     </body>
 </html>

@@ -21,6 +21,7 @@
         "laravel/tinker": "^3.0",
         "laravel/wayfinder": "^0.1.14",
         "league/commonmark": "^2.10",
+        "league/flysystem-aws-s3-v3": "^3.0",
         "qiick/laravel-access": "dev-develop#b55818cfab75b0cb1507b4fb798db9ec56054b04",
         "qiick/laravel-ai-conversations": "dev-develop#769e3f97f4c5c13077f8bb43361b6a66c1301d25 as 0.1.0-beta",
         "qiick/laravel-api-keys": "dev-develop",

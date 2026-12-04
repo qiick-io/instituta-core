@@ -4,10 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use Illuminate\Support\Facades\Storage;
+use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 /**
- * Where the bytes of brain assets live (#311): a content-addressed copy on the private `local`
+ * Where the bytes of brain assets live (#311): a content-addressed copy on the configured private
  * disk (`brain-assets/ab/abcdef…`), written by the sync and read by the asset route. Copying at sync
  * time decouples the app from the source's checkout: Git mirrors move between refs and local
  * folders change under the app, while a hash keeps pointing at the bytes that were indexed.
@@ -18,12 +19,12 @@ use Illuminate\Support\Facades\Storage;
  */
 final class BrainAssetStorageService
 {
-    private const string DISK = 'local';
+    public function __construct(private readonly PrivateFileStorageService $files = new PrivateFileStorageService) {}
 
     /**
      * Copies the file at `$absolutePath` in when no copy with that hash exists yet.
      *
-     * @side-effect Writes to the private local disk.
+     * @side-effect Streams to the private files disk.
      */
     public function store(string $absolutePath, string $sha256): void
     {
@@ -37,24 +38,30 @@ final class BrainAssetStorageService
             return;
         }
 
-        Storage::disk(self::DISK)->writeStream($this->relativePath($sha256), $stream);
-
-        if (is_resource($stream)) {
-            fclose($stream);
+        try {
+            if (! $this->files->disk()->writeStream($this->relativePath($sha256), $stream, ['visibility' => 'private'])) {
+                throw new RuntimeException('Could not store the private brain asset.');
+            }
+        } finally {
+            if (is_resource($stream)) {
+                fclose($stream);
+            }
         }
     }
 
     public function has(string $sha256): bool
     {
-        return $this->isValidHash($sha256) && Storage::disk(self::DISK)->exists($this->relativePath($sha256));
+        return $this->isValidHash($sha256) && $this->files->disk()->exists($this->relativePath($sha256));
     }
 
     /**
-     * The absolute path of the stored copy, for streaming it in a response.
+     * @param  array<string, string>  $headers
      */
-    public function absolutePath(string $sha256): string
+    public function stream(string $sha256, array $headers): StreamedResponse
     {
-        return Storage::disk(self::DISK)->path($this->relativePath($sha256));
+        abort_unless($this->isValidHash($sha256), 404);
+
+        return $this->files->stream($this->relativePath($sha256), $headers);
     }
 
     private function relativePath(string $sha256): string

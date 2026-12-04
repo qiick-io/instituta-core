@@ -45,7 +45,7 @@ final class BrainClientProductsService
                 'id' => $product->id,
                 'name' => $product->name,
                 'slug' => $product->slug,
-                'logo_url' => app(LogoStorageService::class)->url($product->logo_path),
+                'logo_url' => app(LogoStorageService::class)->url($product),
                 'inherits_from_parent' => $product->inherits_from_parent,
             ];
         }
@@ -55,7 +55,7 @@ final class BrainClientProductsService
                 'id' => $company->id,
                 'name' => $company->name,
                 'slug' => $company->slug,
-                'logo_url' => app(LogoStorageService::class)->url($company->logo_path),
+                'logo_url' => app(LogoStorageService::class)->url($company),
             ],
             'products' => $rows,
         ];

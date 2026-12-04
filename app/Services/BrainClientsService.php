@@ -137,7 +137,7 @@ final class BrainClientsService
                 'id' => $client->id,
                 'name' => $client->name,
                 'slug' => $client->slug,
-                'logo_url' => app(LogoStorageService::class)->url($client->logo_path),
+                'logo_url' => app(LogoStorageService::class)->url($client),
                 'latest_export_id' => $latest?->id,
                 'latest_export_status' => $status instanceof OffboardingStatusEnum
                     ? $status->value

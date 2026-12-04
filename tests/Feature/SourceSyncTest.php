@@ -33,6 +33,8 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
+use Qiick\Outbound\Contracts\HostResolverContract;
+use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 
 beforeEach(function (): void {
     config([
@@ -156,26 +158,31 @@ it('logs and skips hard-linked files when syncing a local source', function (): 
     }
 });
 
-it('requires an explicit URL for an SSH Git remote', function (string $scpRemote): void {
+it('allows only registered HTTPS Git repo addresses', function (string $remote): void {
     $organisation = Organisation::factory()->create();
-    $registry = app(SourceRegistryService::class);
 
-    expect(fn () => $registry->add($organisation, 'SSH repository', SourceProviderEnum::Git, remoteUrl: $scpRemote))
-        ->toThrow(InvalidArgumentException::class, 'Git and GitHub sources require a network remote URL.');
-
-    $source = $registry->add($organisation, 'SSH repository', SourceProviderEnum::Git, remoteUrl: 'ssh://git@example.test/brain.git');
-
-    expect($source->remote_url)->toBe('ssh://git@example.test/brain.git');
-})->with(['git@example.test:brain.git', 'localhost:/brain.git']);
+    expect(fn () => app(SourceRegistryService::class)->add($organisation, 'External repository', SourceProviderEnum::Git, remoteUrl: $remote))
+        ->toThrow(InvalidArgumentException::class);
+})->with([
+    'git@example.test:brain.git', 'localhost:/brain.git', 'file:///brain.git',
+    'ssh://git@github.com/brain.git', 'git://github.com/brain.git', 'http://github.com/brain.git',
+    'https://github.com:444/brain.git', 'https://other.example.test/brain.git', 'https://github.com.example.test/brain.git',
+    'https://user:secret@github.com/brain.git', 'https://github.com/brain.git?query=yes',
+]);
 
 it('mirrors a git source with Process::fake and indexes from the mirror', function (): void {
     $organisation = Organisation::factory()->create();
+    config(['instituta.ingest.git_allowed_hosts' => 'example.test:8443']);
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with('example.test')->once()->andReturn(['8.8.8.8']);
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
 
     $source = app(SourceRegistryService::class)->add(
         organisation: $organisation,
         name: 'Git fixture',
         provider: SourceProviderEnum::Git,
-        remoteUrl: 'https://example.test/qiick/brain.git',
+        remoteUrl: 'https://example.test:8443/qiick/brain.git',
         ref: 'main',
     );
 
@@ -189,6 +196,14 @@ it('mirrors a git source with Process::fake and indexes from the mirror', functi
         $command = is_array($process->command)
             ? implode(' ', $process->command)
             : (string) $process->command;
+
+        if (str_contains($command, 'help --config')) {
+            return Process::result(output: "http.curloptResolve\n");
+        }
+
+        if (str_contains($command, 'remote.origin.url')) {
+            return Process::result(output: "https://example.test:8443/qiick/brain.git\n");
+        }
 
         if (str_contains($command, 'rev-parse')) {
             return Process::result(output: "abcdef0123456789abcdef0123456789abcdef01\n");
@@ -209,7 +224,13 @@ it('mirrors a git source with Process::fake and indexes from the mirror', functi
         $command = $process->command;
         $haystack = is_array($command) ? implode(' ', $command) : (string) $command;
 
-        return str_contains($haystack, 'git') && str_contains($haystack, 'fetch');
+        return str_contains($haystack, 'fetch --quiet')
+            && str_contains($haystack, 'https://example.test:8443/qiick/brain.git')
+            && str_contains($haystack, 'http.curloptResolve=example.test:8443:8.8.8.8')
+            && str_contains($haystack, 'http.followRedirects=false')
+            && str_contains($haystack, 'http.proxy=')
+            && $process->environment['GIT_ALLOW_PROTOCOL'] === 'https'
+            && $process->timeout === 120;
     });
 
     expect($source->sync_status)->toBe(SyncStatusEnum::Ok)
@@ -218,6 +239,81 @@ it('mirrors a git source with Process::fake and indexes from the mirror', functi
         ->and(Item::query()->where('source_id', $source->id)->count())->toBeGreaterThan(0)
         ->and(SourceVersion::query()->where('source_id', $source->id)->where('label', 'v1.0.0')->exists())->toBeTrue()
         ->and(VaultVersion::query()->where('organisation_id', $organisation->id)->exists())->toBeTrue();
+});
+
+it('refuses all Git transport when DNS has a non-public or empty answer', function (array $addresses): void {
+    $source = Source::factory()->create(['provider' => SourceProviderEnum::Git, 'remote_url' => 'https://github.com/qiick/brain.git']);
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn($addresses);
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
+    Process::fake();
+
+    $report = app(SourceSyncService::class)->sync($source);
+
+    expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Failed)
+        ->and($report['message'])->toContain('Git source destination refused');
+    Process::assertNothingRan();
+})->with([
+    'mixed public and private' => [['8.8.8.8', '10.0.0.5']],
+    'loopback' => [['127.0.0.1']],
+    'metadata' => [['169.254.169.254']],
+    'cloud metadata outside link-local' => [['100.100.100.200']],
+    'IPv6 link-local' => [['fe80::1']],
+    'IPv4-mapped loopback' => [['::ffff:127.0.0.1']],
+    'no answer' => [[]],
+]);
+
+it('pins the first GitHub resolution, then refuses a changed private answer on the next sync', function (): void {
+    config(['instituta.ingest.github_token' => 'github-test-secret', 'instituta.ingest.git_max_mib' => 1]);
+    $source = Source::factory()->create(['provider' => SourceProviderEnum::Github, 'remote_url' => 'https://github.com/qiick/brain.git']);
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with('github.com')->twice()->andReturn(['2606:4700:4700::1111'], ['127.0.0.1']);
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
+    Process::fake(function (PendingProcess $process) {
+        if (in_array('help', (array) $process->command, true)) {
+            return Process::result(output: "http.curloptResolve\n");
+        }
+
+        return Process::result(errorOutput: 'github-test-secret', exitCode: 1);
+    });
+
+    $sync = app(SourceSyncService::class);
+    expect($sync->sync($source)['message'])->not->toContain('github-test-secret');
+    expect($sync->sync($source)['message'])->toContain('Git source destination refused');
+
+    Process::assertRanTimes(function (PendingProcess $process): bool {
+        $arguments = (array) $process->command;
+
+        return in_array('clone', $arguments, true)
+            && in_array('http.curloptResolve=github.com:443:[2606:4700:4700::1111]', $arguments, true)
+            && in_array('2048', $arguments, true)
+            && ! str_contains(implode(' ', $arguments), 'github-test-secret')
+            && $process->environment['INSTITUTA_GIT_AUTH_HEADER'] === 'Authorization: Basic '.base64_encode('x-access-token:github-test-secret');
+    }, 1);
+});
+
+it('rejects a checkout whose expanded assets exceed the Git mirror budget', function (): void {
+    config(['instituta.ingest.git_max_mib' => 1]);
+    $source = Source::factory()->create(['provider' => SourceProviderEnum::Git, 'remote_url' => 'https://github.com/qiick/brain.git']);
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->once()->andReturn(['8.8.8.8']);
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
+    $mirror = storage_path('app/instituta/sources/'.$source->id);
+    File::ensureDirectoryExists($mirror.'/.git');
+    Process::fake(fn (PendingProcess $process) => Process::result(output: match (true) {
+        in_array('help', (array) $process->command, true) => "http.curloptResolve\n",
+        in_array('remote.origin.url', (array) $process->command, true) => "https://github.com:443/qiick/brain.git\n",
+        in_array('rev-parse', (array) $process->command, true) => str_repeat('a', 40)."\n",
+        in_array('ls-tree', (array) $process->command, true) => '100644 blob '.str_repeat('b', 40)." 1048577\toversized.png\0",
+        default => '',
+    }));
+
+    expect(app(SourceSyncService::class)->sync($source)['message'])->toContain('checkout exceeds')
+        ->and(is_dir($mirror))->toBeFalse();
+    Process::assertDidntRun(fn (PendingProcess $process): bool => in_array('checkout', (array) $process->command, true));
 });
 
 it('refuses github sync when no token is configured', function (): void {

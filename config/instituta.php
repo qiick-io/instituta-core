@@ -77,7 +77,12 @@ return [
          * Leave empty for local/git dogfood; remote github sync refuses without it.
          */
         'github_token' => env('INSTITUTA_GITHUB_TOKEN'),
+        'git_allowed_hosts' => env('INSTITUTA_GIT_ALLOWED_HOSTS', 'github.com:443'),
+        'git_timeout_seconds' => (int) env('INSTITUTA_GIT_TIMEOUT_SECONDS', 120),
+        'git_max_mib' => (int) env('INSTITUTA_GIT_MAX_MIB', 128),
     ],
+
+    'files_disk' => env('INSTITUTA_FILES_DISK', 'local'),
 
     /*
     |--------------------------------------------------------------------------

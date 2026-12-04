@@ -10,6 +10,7 @@ use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\User;
+use App\Services\PrivateFileStorageService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Facades\File;
@@ -21,7 +22,8 @@ use Inertia\Testing\AssertableInertia as Assert;
  * inside the perimeter only, shown in the documents that embed them.
  */
 beforeEach(function (): void {
-    Storage::fake('local');
+    config(['instituta.files_disk' => 'private-test']);
+    Storage::fake('private-test');
     $this->withoutVite();
 
     $this->brainPath = storage_path('framework/testing/assets-'.uniqid());
@@ -72,20 +74,28 @@ it('syncs images as asset items and keeps a copy of their bytes', function (): v
 
     expect($this->logo->type)->toBe('image')
         ->and($this->logo->area)->toBe('style')
-        ->and(Storage::disk('local')->exists('brain-assets/'.substr($sha256, 0, 2).'/'.$sha256))->toBeTrue();
+        ->and(Storage::disk('private-test')->exists('brain-assets/'.substr($sha256, 0, 2).'/'.$sha256))->toBeTrue();
 });
+
+it('refuses private file storage that could fall back to a public disk', function (string $disk): void {
+    config(['instituta.files_disk' => $disk, 'filesystems.default' => 'public']);
+
+    expect(fn () => app(PrivateFileStorageService::class)->disk())->toThrow(RuntimeException::class, 'must name a private filesystem disk');
+})->with(['', '0', 'public']);
 
 it('serves an asset to a person inside the perimeter, with its own type and no sniffing', function (): void {
     $this->actingAs($this->user)
         ->get(route('brain.assets.show', $this->logo->id))
         ->assertOk()
         ->assertHeader('Content-Type', 'image/png')
-        ->assertHeader('X-Content-Type-Options', 'nosniff');
+        ->assertHeader('X-Content-Type-Options', 'nosniff')
+        ->assertStreamedContent(File::get($this->brainPath.'/brand/logo.png'));
 
     $this->actingAs($this->user)
         ->get(route('brain.assets.show', ['item' => $this->logo->id, 'download' => 1]))
         ->assertOk()
-        ->assertHeader('Content-Disposition', 'attachment; filename=logo.png');
+        ->assertHeader('Content-Disposition', 'attachment; filename=logo.png')
+        ->assertStreamedContent(File::get($this->brainPath.'/brand/logo.png'));
 });
 
 it('serves an SVG under a sandboxing CSP, so its scripts never run', function (): void {

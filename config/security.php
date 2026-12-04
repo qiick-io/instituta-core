@@ -5,8 +5,8 @@ declare(strict_types=1);
 /**
  * Browser defense headers for the Inertia/web stack.
  *
- * HSTS belongs on the reverse proxy. CSP is pragmatic for Vite + Echo/Reverb;
- * override the full policy with SECURITY_CSP when needed.
+ * HSTS belongs on the reverse proxy. The default script policy uses a response nonce
+ * shared with Vite. SECURITY_CSP can use the {nonce} placeholder to keep that binding.
  * Copied from externa-core `config/security.php` (microphone self for parity;
  * no AI voice in Instituta yet).
  */
@@ -29,7 +29,7 @@ return [
     ),
 
     /*
-    | Full Content-Security-Policy. Null = built from Vite/Reverb-friendly defaults.
+    | Full Content-Security-Policy. Use {nonce} in a custom nonce-source expression.
     */
     'csp' => env('SECURITY_CSP'),
 

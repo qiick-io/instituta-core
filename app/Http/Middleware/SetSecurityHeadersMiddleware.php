@@ -10,8 +10,8 @@ use Illuminate\Support\Facades\Vite;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Defense headers for Inertia/web HTML. Skips API/MCP JSON and responses that
- * already set Content-Security-Policy.
+ * Generates one nonce before web rendering and preserves response-specific policies such as the
+ * asset SVG sandbox. API and MCP responses keep their own headers.
  *
  * Copied from externa-core / signaculum-core (app-ui `security-headers.md`).
  * HSTS stays on the reverse proxy.
@@ -23,14 +23,15 @@ final class SetSecurityHeadersMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $response = $next($request);
-
-        if (! (bool) config('security.enabled', true)) {
-            return $response;
+        if (! (bool) config('security.enabled', true) || $request->is('api', 'api/*', 'mcp', 'mcp/*')) {
+            return $next($request);
         }
 
-        if ($request->is('api/*') || $request->is('mcp') || $request->is('mcp/*')) {
-            return $response;
+        $nonce = Vite::useCspNonce();
+        $response = $next($request);
+
+        if (str_starts_with((string) $response->headers->get('Content-Type'), 'text/html')) {
+            $response->headers->set('Cache-Control', 'private, no-store');
         }
 
         $response->headers->set('X-Content-Type-Options', 'nosniff');
@@ -48,26 +49,26 @@ final class SetSecurityHeadersMiddleware
         );
 
         if (! $response->headers->has('Content-Security-Policy')) {
-            $response->headers->set('Content-Security-Policy', $this->contentSecurityPolicy());
+            $response->headers->set('Content-Security-Policy', $this->contentSecurityPolicy($nonce));
         }
 
         return $response;
     }
 
     /**
-     * Build the default CSP, or return the SECURITY_CSP override verbatim.
+     * SECURITY_CSP can include {nonce} for custom policies that cover the app scripts.
      */
-    private function contentSecurityPolicy(): string
+    private function contentSecurityPolicy(string $nonce): string
     {
         $override = config('security.csp');
 
         if (is_string($override) && trim($override) !== '') {
-            return trim($override);
+            return str_replace('{nonce}', $nonce, trim($override));
         }
 
         $developmentServerOrigins = $this->originsOf([Vite::devServerUrl()]);
 
-        $scriptSources = array_merge(["'self'", "'unsafe-inline'", "'unsafe-eval'"], $developmentServerOrigins);
+        $scriptSources = ["'nonce-{$nonce}'", "'strict-dynamic'", "'self'", ...$developmentServerOrigins];
         $styleSources = array_merge(["'self'", "'unsafe-inline'"], $developmentServerOrigins);
         $fontSources = array_merge(["'self'", 'data:'], $developmentServerOrigins);
         $imageSources = array_merge(["'self'", 'data:', 'blob:', 'https:'], $developmentServerOrigins);

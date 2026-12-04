@@ -385,92 +385,9 @@ final class SourceSyncService
      */
     private function prepareGitMirror(Source $source): array
     {
-        $remote = $source->remote_url;
-        if ($remote === null || $remote === '') {
-            throw new RuntimeException('Git source is missing remote_url.');
-        }
+        [$mirror, $commit, $versions] = app(GitSourceSyncService::class)->prepare($source, $this->githubToken());
 
-        app(SourcePathService::class)->assertNetworkRemote($remote);
-
-        $mirror = storage_path('app/instituta/sources/'.$source->id);
-        if (! is_dir(dirname($mirror))) {
-            mkdir(dirname($mirror), 0775, true);
-        }
-
-        $cloneUrl = $this->authenticatedRemote($remote, $source->provider);
-
-        if (is_dir($mirror.DIRECTORY_SEPARATOR.'.git') || (is_dir($mirror) && ! $this->directoryIsEmpty($mirror))) {
-            $fetch = Process::path($mirror)->run(['git', 'fetch', '--tags', '--prune', 'origin']);
-            if ($fetch->failed()) {
-                throw new RuntimeException('git fetch failed: '.trim($fetch->errorOutput().' '.$fetch->output()));
-            }
-        } else {
-            if (is_dir($mirror)) {
-                rmdir($mirror);
-            }
-            $clone = Process::run(['git', 'clone', $cloneUrl, $mirror]);
-            if ($clone->failed()) {
-                throw new RuntimeException('git clone failed: '.trim($clone->errorOutput().' '.$clone->output()));
-            }
-        }
-
-        if ($source->ref !== null && $source->ref !== '') {
-            $checkout = Process::path($mirror)->run(['git', 'checkout', $source->ref]);
-            if ($checkout->failed()) {
-                throw new RuntimeException('git checkout failed: '.trim($checkout->errorOutput().' '.$checkout->output()));
-            }
-        }
-
-        $rev = Process::path($mirror)->run(['git', 'rev-parse', 'HEAD']);
-        if ($rev->failed()) {
-            throw new RuntimeException('git rev-parse failed: '.trim($rev->errorOutput().' '.$rev->output()));
-        }
-        $commit = trim($rev->output());
-        if ($commit === '') {
-            $commit = 'HEAD';
-        }
-
-        $versions = $this->listGitTags($mirror);
-        if ($versions === []) {
-            $versions = [['label' => 'HEAD', 'commit' => $commit]];
-        }
-
-        return [$this->withOptionalSubdir($mirror, $source->path), $commit, $versions];
-    }
-
-    /**
-     * @return list<array{label: string, commit: string}>
-     */
-    private function listGitTags(string $mirror): array
-    {
-        $tags = Process::path($mirror)->run([
-            'git',
-            'tag',
-            '-l',
-            '--format=%(refname:short)%09%(objectname)',
-        ]);
-
-        if ($tags->failed()) {
-            return [];
-        }
-
-        $versions = [];
-        foreach (preg_split("/\r\n|\n|\r/", trim($tags->output())) ?: [] as $line) {
-            if ($line === '') {
-                continue;
-            }
-            $parts = explode("\t", $line, 2);
-            if (count($parts) !== 2) {
-                continue;
-            }
-            [$label, $commit] = $parts;
-            if ($label === '' || $commit === '') {
-                continue;
-            }
-            $versions[] = ['label' => $label, 'commit' => $commit];
-        }
-
-        return $versions;
+        return [app(SourcePathService::class)->subdirectory($mirror, $source->path), $commit, $versions];
     }
 
     private function resolveLocalCommit(string $root): string
@@ -489,33 +406,6 @@ final class SourceSyncService
         return $commit !== '' ? $commit : 'HEAD';
     }
 
-    private function withOptionalSubdir(string $root, ?string $subdir): string
-    {
-        if ($subdir === null || $subdir === '') {
-            return $root;
-        }
-
-        return app(SourcePathService::class)->subdirectory($root, $subdir);
-    }
-
-    private function authenticatedRemote(string $remote, SourceProviderEnum $provider): string
-    {
-        if ($provider !== SourceProviderEnum::Github) {
-            return $remote;
-        }
-
-        $token = $this->githubToken();
-        if ($token === null) {
-            return $remote;
-        }
-
-        if (str_starts_with($remote, 'https://github.com/')) {
-            return 'https://x-access-token:'.$token.'@github.com/'.substr($remote, strlen('https://github.com/'));
-        }
-
-        return $remote;
-    }
-
     private function githubToken(): ?string
     {
         $token = config('instituta.ingest.github_token');
@@ -524,16 +414,6 @@ final class SourceSyncService
         }
 
         return trim($token);
-    }
-
-    private function directoryIsEmpty(string $path): bool
-    {
-        $entries = scandir($path);
-        if ($entries === false) {
-            return true;
-        }
-
-        return count(array_diff($entries, ['.', '..'])) === 0;
     }
 
     /**

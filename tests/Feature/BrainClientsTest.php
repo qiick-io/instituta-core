@@ -294,7 +294,7 @@ it('switches the session perimeter to a client company', function (): void {
 });
 
 it('stores, replaces and removes a client logo, and refuses svg', function (): void {
-    Storage::fake('public');
+    Storage::fake('local');
     ['org' => $org, 'user' => $user] = clientsOwnerContext();
 
     $this->actingAs($user)
@@ -307,11 +307,17 @@ it('stores, replaces and removes a client logo, and refuses svg', function (): v
 
     $client = Company::query()->where('slug', 'logo-co')->sole();
     $firstLogo = $client->logo_path;
-    Storage::disk('public')->assertExists((string) $firstLogo);
+    Storage::disk('local')->assertExists((string) $firstLogo);
+
+    $logoRoute = route('clients.logo', $client);
+    $this->get($logoRoute)->assertOk()->assertHeader('Content-Type', 'image/png')
+        ->assertStreamedContent(Storage::disk('local')->get((string) $firstLogo));
+    $this->get('/storage/'.$firstLogo)->assertForbidden();
+    $this->actingAs(User::factory()->create())->get($logoRoute)->assertForbidden();
 
     $this->actingAs($user)
         ->get(route('clients.index'))
-        ->assertInertia(fn ($page) => $page->where('clients.0.logo_url', Storage::disk('public')->url((string) $firstLogo)));
+        ->assertInertia(fn ($page) => $page->where('clients.0.logo_url', route('clients.logo', $client, absolute: false)));
 
     $this->actingAs($user)
         ->post(route('clients.update', $client), [
@@ -323,8 +329,8 @@ it('stores, replaces and removes a client logo, and refuses svg', function (): v
         ->assertRedirect(route('clients.index'));
 
     $client->refresh();
-    Storage::disk('public')->assertMissing((string) $firstLogo);
-    Storage::disk('public')->assertExists((string) $client->logo_path);
+    Storage::disk('local')->assertMissing((string) $firstLogo);
+    Storage::disk('local')->assertExists((string) $client->logo_path);
 
     $this->actingAs($user)
         ->post(route('clients.update', $client), [
@@ -336,6 +342,7 @@ it('stores, replaces and removes a client logo, and refuses svg', function (): v
         ->assertRedirect(route('clients.index'));
 
     expect($client->fresh()?->logo_path)->toBeNull();
+    $this->get($logoRoute)->assertNotFound();
 
     $this->actingAs($user)
         ->post(route('clients.update', $client), [
