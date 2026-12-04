@@ -1,8 +1,8 @@
 import { createInertiaApp } from '@inertiajs/react';
-import { initializeReadingPreferences } from '@/components/reading-preferences';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initializeTheme } from '@/hooks/use-appearance';
+import { initializeTextPreferences } from '@/hooks/use-text-display-preferences';
 import { initI18n } from '@/lib/i18n';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Instituta';
@@ -32,4 +32,4 @@ void createInertiaApp({
 
 // This will set light / dark mode on load...
 initializeTheme();
-initializeReadingPreferences();
+initializeTextPreferences();

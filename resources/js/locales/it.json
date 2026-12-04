@@ -25,13 +25,6 @@
         "notificationsUnread": "Notifiche, {{count}} non lette",
         "saving": "Salvataggio",
         "scrollableContent": "Contenuto scorrevole",
-        "readingFont": "Carattere di lettura",
-        "readingFontStandard": "Standard",
-        "openDyslexic": "OpenDyslexic",
-        "textSize": "Dimensione del testo",
-        "textSizeStandard": "Standard",
-        "textSizeLarger": "Grande",
-        "textSizeLargest": "Molto grande",
         "scrollableTable": "Tabella scorrevole",
         "search": "Cerca",
         "skipToContent": "Vai al contenuto",
@@ -446,6 +439,14 @@
             "critical": "Ha problemi critici",
             "warning": "Ha avvisi"
         }
+    },
+    "textPreferences": {
+        "size": "Dimensione del testo",
+        "font": "Carattere del testo",
+        "defaultSize": "Dimensione predefinita",
+        "larger": "Più grande (125%)",
+        "defaultFont": "Carattere predefinito",
+        "verdana": "Verdana"
     },
     "tableDensity": {
         "comfortable": "Comoda",

@@ -1,7 +1,6 @@
 import * as React from 'react';
 import { Drawer as DrawerPrimitive } from 'vaul';
 
-import { useOverlayFocusReturn } from '@/hooks/use-overlay-focus-return';
 import { cn } from '@/lib/utils';
 
 function Drawer({ ...props }: React.ComponentProps<typeof DrawerPrimitive.Root>) {
@@ -52,7 +51,11 @@ function DrawerContent({
 }: React.ComponentProps<typeof DrawerPrimitive.Content> & {
     showOverlay?: boolean;
 }) {
-    const focusReturn = useOverlayFocusReturn(onOpenAutoFocus, onCloseAutoFocus);
+    // Drawers opened from a plain button (controlled `open`, no DrawerTrigger) have no trigger
+    // for Radix to refocus on close, so remember what had focus and return it (WCAG 2.4.3).
+    // ponytail: a Safari pointer click does not focus the button, so nothing is remembered and
+    // focus still ends on <body> there; upgrade with an `opener` prop if an app needs it.
+    const returnFocusRef = React.useRef<HTMLElement | null>(null);
 
     const inner = (
         <DrawerPrimitive.Content
@@ -63,7 +66,12 @@ function DrawerContent({
                 className,
             )}
             onOpenAutoFocus={(event) => {
-                focusReturn.onOpenAutoFocus(event);
+                // <body> (Safari does not focus clicked buttons) is no opener: Radix's own
+                // DrawerTrigger return stays in charge then.
+                const opener = document.activeElement;
+                returnFocusRef.current =
+                    opener instanceof HTMLElement && opener !== document.body ? opener : null;
+                onOpenAutoFocus?.(event);
 
                 if (event.defaultPrevented) {
                     return;
@@ -85,7 +93,26 @@ function DrawerContent({
                 event.preventDefault();
                 focusTarget.focus();
             }}
-            onCloseAutoFocus={focusReturn.onCloseAutoFocus}
+            onCloseAutoFocus={(event) => {
+                onCloseAutoFocus?.(event);
+                const returnFocusTo = returnFocusRef.current;
+                returnFocusRef.current = null;
+
+                if (event.defaultPrevented || !returnFocusTo?.isConnected) {
+                    return;
+                }
+
+                // Radix refocuses its own DrawerTrigger after this handler; only a drawer without
+                // one leaves focus on <body>, so step in only then.
+                queueMicrotask(() => {
+                    if (
+                        document.activeElement === null ||
+                        document.activeElement === document.body
+                    ) {
+                        returnFocusTo.focus();
+                    }
+                });
+            }}
             {...props}
         >
             {children}

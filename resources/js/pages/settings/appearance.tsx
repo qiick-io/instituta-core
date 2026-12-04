@@ -4,9 +4,9 @@ import { useTranslation } from 'react-i18next';
 import AppearanceSettingsController from '@/actions/App/Http/Controllers/Settings/AppearanceSettingsController';
 import AppearanceTabs from '@/components/appearance-tabs';
 import Heading from '@/components/heading';
+import { TextPreferences } from '@/components/settings/text-preferences';
 import { ThemePresetField } from '@/components/settings/theme-preset-field';
 import { SettingsFormActions } from '@/components/settings-form-actions';
-import { ReadingPreferences } from '@/components/reading-preferences';
 import { Button } from '@/components/ui/button';
 import {
     Field,
@@ -31,6 +31,7 @@ import {
 import { Separator } from '@/components/ui/separator';
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
+import { useTextDisplayPreferences } from '@/hooks/use-text-display-preferences';
 import { brandPassesAa } from '@/lib/brand-contrast';
 import { applyThemeCss, buildPreviewThemeCss } from '@/lib/theme-css';
 import { edit as editAppearance } from '@/routes/appearance';
@@ -126,6 +127,7 @@ export default function Appearance({
         ],
     };
     const { can } = useCan();
+    const { preferences, updateTextPreferences } = useTextDisplayPreferences();
     const { projectAppearance } = usePage().props;
     const canManageSettings = can(PermissionEnum.CanManageSettings);
 
@@ -206,7 +208,10 @@ export default function Appearance({
                         )}
                     />
                     <AppearanceTabs />
-                    <ReadingPreferences />
+                    <TextPreferences
+                        preferences={preferences}
+                        onChange={updateTextPreferences}
+                    />
                 </div>
 
                 {canManageSettings && appearance && selectedPreset ? (

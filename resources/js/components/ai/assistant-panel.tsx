@@ -14,6 +14,7 @@ import {
     DrawerHeader,
     DrawerTitle,
 } from '@/components/ui/drawer';
+import { useReturnFocus } from '@/hooks/use-return-focus';
 
 /** Opens the panel with a prefilled composer (externa-core `lib/ai-open.ts`). */
 export const ASSISTANT_OPEN_EVENT = 'ai:open';
@@ -92,6 +93,7 @@ export function AssistantPanel({
     composer,
 }: AssistantPanelProps) {
     const { t } = useTranslation();
+    const returnFocus = useReturnFocus();
     // Listeners read the latest props without re-subscribing.
     const latestRef = useRef({ open, onOpenChange, onOpenWithPrompt });
 
@@ -149,7 +151,9 @@ export function AssistantPanel({
     return (
         <Drawer open={open} onOpenChange={onOpenChange} direction="right">
             <DrawerContent
+                onCloseAutoFocus={returnFocus.onCloseAutoFocus}
                 onOpenAutoFocus={(event) => {
+                    returnFocus.rememberOpener();
                     const panel = event.currentTarget;
 
                     if (!(panel instanceof HTMLElement)) {

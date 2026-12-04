@@ -24,7 +24,7 @@ A PR that adds a cookie, a browser-storage key or an outbound browser request up
 | `appearance`                               | Theme choice (light/dark/system) | User-requested preference |
 | `instituta.palette.recent.{publicUserId}`  | Command palette recent pages, per user | User-requested preference |
 | `qiick.text-size` | Text size selected in Appearance | User-requested preference |
-| `qiick.reading-font` | Optional OpenDyslexic reading font selected in Appearance | User-requested preference |
+| `qiick.reading-font` | Optional Verdana reading font selected in Appearance | User-requested preference |
 
 ### sessionStorage and IndexedDB
 
@@ -38,7 +38,7 @@ Server-side destinations (the AI provider when the assistant is on, and the sour
 
 ## Self-hosted, no external dependency
 
-- **Fonts:** `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` are bundled in the build and served from the same origin. The OpenDyslexic 3 fonts are embedded in the local stylesheet.
+- **Fonts:** `@fontsource-variable/geist` and `@fontsource-variable/geist-mono` are bundled in the build and served from the same origin. The alternate reading style uses Verdana or a locally available fallback.
 - **Realtime:** Laravel Reverb is self-hosted; the `pusher-js` client is bundled, so the WebSocket connects to the operator's own server.
 - **Vite dev server:** present only in local development, never in a production build.
 - **npm dependencies:** bundled by Vite; the browser loads no runtime CDN script, style or font.

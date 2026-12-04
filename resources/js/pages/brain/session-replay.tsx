@@ -1,4 +1,5 @@
 import { Head, Link } from '@inertiajs/react';
+import { useReturnFocus } from '@/hooks/use-return-focus';
 import { History } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -140,6 +141,7 @@ export default function BrainSessionReplay({
     tools,
     filters,
 }: Props) {
+    const returnFocus = useReturnFocus();
     const { t } = useTranslation();
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -400,6 +402,8 @@ export default function BrainSessionReplay({
                 }}
             >
                 <SheetContent
+                    onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+                    onCloseAutoFocus={returnFocus.onCloseAutoFocus}
                     side="right"
                     className="overflow-y-auto sm:max-w-lg"
                 >

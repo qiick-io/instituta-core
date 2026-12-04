@@ -2,6 +2,7 @@
 
 @import 'tw-animate-css';
 @import './qiick-theme.css';
+@import './qiick-text-preferences.css';
 @import './shadcn-tailwind.css';
 
 @source '../views';

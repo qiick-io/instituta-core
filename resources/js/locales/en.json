@@ -25,13 +25,6 @@
         "notificationsUnread": "Notifications, {{count}} unread",
         "saving": "Saving",
         "scrollableContent": "Scrollable content",
-        "readingFont": "Reading font",
-        "readingFontStandard": "Standard",
-        "openDyslexic": "OpenDyslexic",
-        "textSize": "Text size",
-        "textSizeStandard": "Standard",
-        "textSizeLarger": "Larger",
-        "textSizeLargest": "Largest",
         "scrollableTable": "Scrollable table",
         "search": "Search",
         "skipToContent": "Skip to content",
@@ -446,6 +439,14 @@
             "critical": "Has critical problems",
             "warning": "Has warnings"
         }
+    },
+    "textPreferences": {
+        "size": "Text size",
+        "font": "Text font",
+        "defaultSize": "Default size",
+        "larger": "Larger (125%)",
+        "defaultFont": "Default font",
+        "verdana": "Verdana"
     },
     "tableDensity": {
         "comfortable": "Comfortable",

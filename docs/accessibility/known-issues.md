@@ -11,9 +11,9 @@ The VPAT® 2.5 INT audit on 4 December 2026 recorded these eight findings agains
 | KI-05 | Serious | Controlled overlays | The shared dialog, alert dialog, sheet and drawer restore their opener or the main landmark. Keyboard tests exercise help, palette, notifications, revocation, two-factor setup and the assistant drawer. The drawer focuses Close when its composer is disabled. The empty notifications drawer exposes its message outside the list. |
 | KI-06 | Moderate | Assistant chat | A compact status announces thinking, completion or failure. The thread stays readable as text streams. Browser tests send controlled SSE frames and check that streamed fragments stay outside live regions. |
 | KI-07 | Moderate | Inertia navigation | The shared shell restores focus to the main landmark if the previous element is gone. The browser test navigates from Profile to Connected apps with Enter and checks the destination focus. |
-| KI-08 | Low | Settings → Appearance | Text size and OpenDyslexic are optional, device-local preferences. Browser tests select both using the keyboard, check persistence and exercise Appearance at 320 CSS pixels. |
+| KI-08 | Low | Settings → Appearance | Text size and Verdana are optional, device-local preferences. Browser tests visit the named controls by keyboard, check persistence and exercise Appearance at 320 CSS pixels. |
 
-The reusable scroll, focus and reading-preference changes are maintained in [app-ui PR #359](https://github.com/qiick-io/app-ui/pull/359). Instituta applies the registry changes and adds product-level coverage in `tests/Browser/A11ySmokeBrowserTest.php`. The expanded smoke tests require zero serious or critical axe violations on the affected screens and overlay states in light and dark.
+The reusable scroll, focus and reading-preference changes are maintained in [app-ui PR #359](https://github.com/qiick-io/app-ui/pull/359). Instituta adopts the shared return-focus and text preference APIs and verifies them in `tests/Browser/A11ySmokeBrowserTest.php`. The expanded smoke tests require zero serious or critical axe violations on the affected screens and overlay states in light and dark.
 
 ## Verification scope
 
