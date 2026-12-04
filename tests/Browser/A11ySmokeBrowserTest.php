@@ -5,11 +5,19 @@ declare(strict_types=1);
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\Proposal;
 use App\Models\User;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
+use Laravel\Passport\ClientRepository;
+use Pest\Browser\Api\AwaitableWebpage;
+use Pest\Browser\Support\Selector;
+use Qiick\ApiKeys\Enums\CredentialKindEnum;
 
 /**
  * Axe smoke for key pages (#52), as in excubia-app: fails on critical or serious
@@ -24,14 +32,14 @@ use App\Models\User;
  *
  * @param  'light'|'dark'|'high-contrast'  $mode
  */
-function visitA11y(string $path, string $mode): mixed
+function visitA11y(string $path, string $mode): AwaitableWebpage
 {
     $page = $mode === 'dark' ? visit($path)->inDarkMode() : visit($path)->inLightMode();
     $isDark = $mode === 'dark' ? 'true' : 'false';
     $isHighContrast = $mode === 'high-contrast' ? 'true' : 'false';
 
     return $page->assertScript(
-        "() => { const root = document.documentElement; root.classList.toggle('dark', {$isDark}); root.classList.toggle('high-contrast', {$isHighContrast}); root.style.colorScheme = {$isDark} ? 'dark' : 'light'; return true; }",
+        "() => { const root = document.documentElement; root.classList.toggle('high-contrast', {$isHighContrast}); return root.classList.contains('dark') === {$isDark} && root.style.colorScheme === ({$isDark} ? 'dark' : 'light'); }",
         true,
     );
 }
@@ -40,21 +48,35 @@ function visitA11y(string $path, string $mode): mixed
  * Asserts that axe really evaluated `color-contrast` on the page (app-ui docs/theme-tokens.md).
  * Call after `assertNoAccessibilityIssues()`, which loads axe on the page.
  */
-function assertAxeCheckedColorContrast(mixed $page): mixed
+function assertAxeCheckedColorContrast(AwaitableWebpage $page): AwaitableWebpage
 {
     expect($page->script(<<<'JS'
-        async () => (await window.axe.run({ runOnly: ['color-contrast'] }))
-            .incomplete.filter((result) => result.error)
-            .map((result) => result.error.message ?? String(result.error))
-        JS))->toBe([]);
+        async () => {
+            const results = await window.axe.run({ runOnly: ['color-contrast'] });
+            return {
+                checked: results.passes.some((result) => result.nodes.length > 0),
+                violations: results.violations.flatMap((result) => result.nodes.map((node) => [node.target, node.failureSummary])),
+                errors: results.incomplete.filter((result) => result.error)
+                    .map((result) => result.error.message ?? String(result.error)),
+            };
+        }
+        JS))->toBe(['checked' => true, 'violations' => [], 'errors' => []]);
 
     return $page;
+}
+
+/** Uses Playwright's computed accessible name, with case-sensitive exact matching. */
+function exactA11yRole(string $role, string $name, bool $isFocused = false): string
+{
+    $selector = Selector::getByRoleSelector($role, ['name' => $name, 'exact' => true]);
+
+    return $isFocused ? $selector.' >> internal:and="css=:focus"' : $selector;
 }
 
 /**
  * Owner user with an organisation perimeter so brain pages render.
  *
- * @return array{user: User}
+ * @return array{user: User, principal: Principal}
  */
 function seededA11yOwner(): array
 {
@@ -76,13 +98,14 @@ function seededA11yOwner(): array
         'max_visibility' => VisibilityEnum::Restricted,
     ]);
 
-    return ['user' => $user];
+    return ['user' => $user, 'principal' => $principal];
 }
 
 it('has no critical or serious axe issues on login in light, dark and high contrast', function (): void {
     foreach (['light', 'dark', 'high-contrast'] as $mode) {
         $page = visitA11y('/login', $mode)
             ->assertPresent('#main-content')
+            ->assertVisible(exactA11yRole('button', 'Log in'))
             ->assertNoAccessibilityIssues(1);
 
         assertAxeCheckedColorContrast($page)->assertNoJavaScriptErrors();
@@ -130,3 +153,276 @@ it('has no critical or serious axe issues on the dashboard in high contrast', fu
 
     assertAxeCheckedColorContrast($page)->assertNoJavaScriptErrors();
 });
+
+/**
+ * Axe measures alpha-composited colors. Scan after overlays and tooltips finish
+ * fading in, without suppressing any rules or changing the rendered theme.
+ */
+function assertA11yAfterTransitions(AwaitableWebpage $page): AwaitableWebpage
+{
+    $page->script(<<<'JS'
+        async () => {
+            await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+            await Promise.allSettled(document.getAnimations()
+                .filter((animation) => Number.isFinite(animation.effect?.getComputedTiming().endTime))
+                .map((animation) => animation.finished));
+        }
+        JS);
+
+    return $page->assertNoAccessibilityIssues(1);
+}
+
+it('opens connected apps by keyboard and restores focus after cancelling revocation', function (string $mode): void {
+    $seed = seededA11yOwner();
+    $this->actingAs($seed['user']);
+    $client = app(ClientRepository::class)->createAuthorizationCodeGrantClient(
+        'Example MCP client', ['https://client.example.test/callback'], confidential: false,
+    );
+    ApiKey::factory()->create([
+        'owner_principal_id' => $seed['principal']->id,
+        'created_by' => $seed['user']->id,
+        'oauth_client_id' => $client->getKey(),
+        'credential_kind' => CredentialKindEnum::OauthGrant->value,
+    ]);
+
+    $revoke = exactA11yRole('button', 'Revoke access for Example MCP client');
+    $dialog = exactA11yRole('alertdialog', 'Revoke access for Example MCP client?');
+    $page = visitA11y(route('profile.edit', absolute: false), $mode)
+        ->keys(exactA11yRole('link', 'Connected apps'), 'Enter')
+        ->assertPathIs(route('mcp-oauth.connected-apps.index', absolute: false))
+        ->assertTitle('Connected apps - Instituta')
+        ->assertAttribute(':root', 'lang', 'en')
+        ->assertVisible('#main-content:focus')
+        ->assertVisible(exactA11yRole('heading', 'Connected apps').' >> internal:and="css=h1"')
+        ->assertNoAccessibilityIssues(1)
+        ->keys($revoke, 'Enter')
+        ->assertVisible($dialog)
+        ->assertVisible(exactA11yRole('button', 'Cancel', isFocused: true));
+    assertA11yAfterTransitions($page)
+        ->keys(exactA11yRole('button', 'Cancel'), 'Escape')
+        ->assertMissing($dialog)
+        ->assertVisible(exactA11yRole('button', 'Revoke access for Example MCP client', isFocused: true));
+
+    $page->keys($revoke, 'Enter')
+        ->keys(exactA11yRole('button', 'Cancel'), 'Tab')
+        ->keys(exactA11yRole('button', 'Revoke access', isFocused: true), 'Enter')
+        ->assertSee('No connected apps')
+        ->assertVisible('#main-content:focus')
+        ->assertNoAccessibilityIssues(1);
+})->with(['light', 'dark']);
+
+it('makes overflowing dashboard and proposal content keyboard scrollable', function (string $mode): void {
+    $seed = seededA11yOwner();
+    $this->actingAs($seed['user']);
+    $principal = $seed['principal'];
+    $proposal = Proposal::factory()->create([
+        'organisation_id' => $principal->organisation_id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $principal->organisation_id,
+        'proposed_by_principal_id' => $principal->id,
+        'body' => str_repeat("An accessible proposal paragraph.\n\n", 40),
+    ]);
+    $region = exactA11yRole('region', 'Scrollable content');
+
+    foreach ([route('dashboard', absolute: false), route('review.proposals.show', $proposal, false)] as $path) {
+        visitA11y($path, $mode)
+            ->resize(1120, 360)
+            ->assertVisible($region)
+            ->assertAttribute($region, 'tabindex', '0')
+            ->keys($region, 'PageDown')
+            ->assertVisible(exactA11yRole('region', 'Scrollable content', isFocused: true))
+            ->assertScript(<<<'JS'
+                async () => {
+                    const region = document.activeElement;
+                    if (region.scrollTop === 0) {
+                        await new Promise((resolve) => {
+                            region.addEventListener('scroll', resolve, { once: true });
+                            window.setTimeout(resolve, 500);
+                        });
+                    }
+                    return region.scrollTop > 0;
+                }
+                JS)
+            ->assertNoAccessibilityIssues(1);
+    }
+})->with(['light', 'dark']);
+
+it('names both editable hex fields and persists keyboard-selected reading preferences', function (string $mode): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()));
+    $path = route('appearance.edit', absolute: false);
+    $light = exactA11yRole('textbox', 'Primary (light)');
+    $dark = exactA11yRole('textbox', 'Primary (dark)');
+    $textSize = exactA11yRole('combobox', 'Text size');
+    $readingFont = exactA11yRole('combobox', 'Reading font');
+
+    $page = visitA11y($path, $mode)
+        ->assertVisible($light)
+        ->assertVisible($dark)
+        ->assertVisible('input[type="color"][aria-label="Pick primary colour (light)"]')
+        ->assertVisible('input[type="color"][aria-label="Pick primary colour (dark)"]')
+        ->assertNoAccessibilityIssues(1)
+        ->type($light, '#5c7650')
+        ->keys($light, ['End', 'Backspace', '3'])
+        ->assertValue($light, '#5c7653')
+        ->keys($textSize, 'Enter')
+        ->keys(exactA11yRole('option', 'Standard', isFocused: true), 'End')
+        ->keys(exactA11yRole('option', 'Largest', isFocused: true), 'Enter')
+        ->assertSeeIn($textSize, 'Largest')
+        ->assertVisible(exactA11yRole('combobox', 'Text size', isFocused: true))
+        ->keys($readingFont, 'Enter')
+        ->keys(exactA11yRole('option', 'Standard', isFocused: true), 'End')
+        ->keys(exactA11yRole('option', 'OpenDyslexic', isFocused: true), 'Enter')
+        ->assertSeeIn($readingFont, 'OpenDyslexic')
+        ->refresh()
+        ->assertSeeIn($textSize, 'Largest')
+        ->assertSeeIn($readingFont, 'OpenDyslexic')
+        ->assertScript('() => getComputedStyle(document.documentElement).fontSize === "20px"')
+        ->assertScript(<<<'JS'
+            async () => {
+                await document.fonts.ready;
+                return getComputedStyle(document.body).fontFamily.includes('OpenDyslexic 3')
+                    && Array.from(document.fonts).some((font) => font.family.includes('OpenDyslexic 3') && font.status === 'loaded');
+            }
+            JS)
+        ->assertNoAccessibilityIssues(1);
+
+    $page->resize(320, 740)
+        ->assertScript('() => document.documentElement.scrollWidth <= window.innerWidth')
+        ->keys($textSize, 'Enter')
+        ->keys(exactA11yRole('option', 'Largest', isFocused: true), 'Home')
+        ->keys(exactA11yRole('option', 'Standard', isFocused: true), 'Enter')
+        ->assertSeeIn($textSize, 'Standard')
+        ->assertNoAccessibilityIssues(1);
+})->with(['light', 'dark']);
+
+it('returns from keyboard help, command palette, notifications and the disabled assistant composer', function (string $mode): void {
+    config(['ai.assistant.enabled' => false]);
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $this->actingAs(grantInstanceSuperAdmin(seededA11yOwner()['user']));
+    $page = visitA11y(route('explorer.index', absolute: false), $mode);
+
+    $search = exactA11yRole('button', 'Search');
+    $palette = exactA11yRole('dialog', 'Command palette');
+    $help = exactA11yRole('dialog', 'Keyboard shortcuts');
+    $bell = exactA11yRole('button', 'Notifications');
+    $notifications = exactA11yRole('dialog', 'Notifications');
+    $assistant = exactA11yRole('dialog', 'New chat');
+    $close = exactA11yRole('button', 'Close');
+
+    assertA11yAfterTransitions($page->keys($search, 'Shift+Slash')
+        ->assertVisible($help)
+        ->assertVisible(exactA11yRole('button', 'Close', isFocused: true)))
+        ->keys($close, 'Escape')
+        ->assertMissing($help)
+        ->assertVisible(exactA11yRole('button', 'Search', isFocused: true));
+    assertA11yAfterTransitions($page->keys($search, 'ControlOrMeta+k')
+        ->assertVisible($palette)
+        ->assertVisible(exactA11yRole('combobox', 'Search…', isFocused: true)))
+        ->keys('[cmdk-input]', 'Escape')
+        ->assertMissing($palette)
+        ->assertVisible(exactA11yRole('button', 'Search', isFocused: true));
+    assertA11yAfterTransitions($page->keys($bell, 'Enter')
+        ->assertVisible($notifications)
+        ->assertVisible(exactA11yRole('button', 'Close', isFocused: true)))
+        ->keys($close, 'Escape')
+        ->assertMissing($notifications)
+        ->assertVisible(exactA11yRole('button', 'Notifications', isFocused: true));
+    assertA11yAfterTransitions($page->keys($search, 'ControlOrMeta+j')
+        ->assertVisible($assistant)
+        ->assertVisible(exactA11yRole('button', 'Close', isFocused: true)))
+        ->keys($close, 'Escape')
+        ->assertMissing($assistant)
+        ->assertVisible(exactA11yRole('button', 'Search', isFocused: true));
+})->with(['light', 'dark']);
+
+it('names the two-factor setup controls and returns keyboard focus when dismissed', function (string $mode): void {
+    $this->actingAs(User::factory()->create())
+        ->withSession(['auth.password_confirmed_at' => time()]);
+    $continue = exactA11yRole('button', 'Continue', isFocused: true);
+
+    $page = visitA11y(route('security.edit', absolute: false), $mode)
+        ->keys(exactA11yRole('button', 'Enable 2FA'), 'Enter')
+        ->assertVisible(exactA11yRole('dialog', 'Enable two-factor authentication'))
+        ->assertVisible(exactA11yRole('textbox', 'Setup key'))
+        ->assertVisible(exactA11yRole('button', 'Copy'));
+    assertA11yAfterTransitions($page)
+        ->keys($continue, 'Enter')
+        ->assertVisible(exactA11yRole('textbox', 'Verification code', isFocused: true));
+    assertA11yAfterTransitions($page)
+        ->keys(exactA11yRole('textbox', 'Verification code'), 'Escape')
+        ->assertMissing(exactA11yRole('dialog', 'Verify authentication code'))
+        ->assertVisible('#main-content:focus');
+})->with(['light', 'dark']);
+
+it('announces assistant status without announcing streaming fragments', function (string $mode): void {
+    config(['ai.assistant.enabled' => true, 'ai.providers.openai-compatible.url' => 'http://127.0.0.1:9/v1']);
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $this->actingAs(grantInstanceSuperAdmin(seededA11yOwner()['user']));
+    $page = visitA11y(route('ai.index', absolute: false), $mode);
+    $composer = exactA11yRole('textbox', 'Ask the brain');
+    $status = exactA11yRole('status', 'Response status');
+
+    $page->assertVisible($status)->assertNoAccessibilityIssues(1);
+    // Pest's in-process Laravel server buffers SSE. Send the actual wire format in controlled chunks.
+    $page->script(<<<'JS'
+        () => {
+            const originalFetch = window.fetch;
+            window.fetch = (input, init) => {
+                if (input !== '/ai/chat') {
+                    return originalFetch(input, init);
+                }
+
+                const stream = new ReadableStream({
+                    start(controller) {
+                        window.sendAssistantFrame = (data) => controller.enqueue(
+                            new TextEncoder().encode('data: ' + data + '\n\n'),
+                        );
+                        window.finishAssistantStream = () => controller.close();
+                    },
+                });
+                return Promise.resolve(new Response(stream, {
+                    headers: { 'Content-Type': 'text/event-stream' },
+                }));
+            };
+        }
+        JS);
+
+    $page->type($composer, 'Which colour is primary?')
+        ->keys($composer, 'Enter')
+        ->assertSeeIn($status, 'Thinking…')
+        ->assertDisabled($composer);
+
+    $page->script(<<<'JS'
+        () => window.sendAssistantFrame(JSON.stringify({ type: 'text_delta', delta: 'Salvia' }))
+        JS);
+    $page->assertSee('Salvia')
+        ->assertSeeIn($status, 'Thinking…')
+        ->assertScript(<<<'JS'
+            () => Array.from(document.querySelectorAll('[aria-live]:not([aria-live="off"]), [role="status"], [role="alert"]'))
+                .every((region) => !region.textContent.includes('Salvia')) === true
+            JS)
+        ->assertNoAccessibilityIssues(1);
+
+    $page->script(<<<'JS'
+        () => {
+            window.sendAssistantFrame('[DONE]');
+            window.finishAssistantStream();
+        }
+        JS);
+    $page->assertSeeIn($status, 'Answer ready.')
+        ->assertEnabled($composer)
+        ->type($composer, 'Could you repeat that?')
+        ->keys($composer, 'Enter')
+        ->assertSeeIn($status, 'Thinking…');
+
+    $page->script(<<<'JS'
+        () => {
+            window.sendAssistantFrame(JSON.stringify({ type: 'error', message: 'Test failure.' }));
+            window.finishAssistantStream();
+        }
+        JS);
+    $page->assertSeeIn($status, 'Could not finish the answer.')
+        ->assertEnabled($composer)
+        ->assertNoAccessibilityIssues(1);
+})->with(['light', 'dark']);

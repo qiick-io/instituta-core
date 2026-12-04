@@ -2,6 +2,7 @@ import { usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import { useState } from 'react';
 import { SidebarProvider } from '@/components/ui/sidebar';
+import { useFocusAfterNavigation } from '@/hooks/use-focus-after-navigation';
 
 type Props = {
     children: ReactNode;
@@ -27,6 +28,7 @@ let isLastChosenSidebarOpen: boolean | undefined;
  * @returns {JSX.Element}
  */
 export function AppShell({ children, variant = 'sidebar' }: Props) {
+    useFocusAfterNavigation();
     const isOpenOnServer = usePage().props.sidebarOpen;
     const [isOpen, setIsOpen] = useState(
         () => isLastChosenSidebarOpen ?? isOpenOnServer,

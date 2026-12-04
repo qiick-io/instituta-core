@@ -1,7 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AiChatMessages } from '@/components/ai/ai-chat-messages';
+import { AiChatMessages, AiChatStatus } from '@/components/ai/ai-chat-messages';
 import { AssistantPanel } from '@/components/ai/assistant-panel';
 import { ChatComposer } from '@/components/layout/chat-layout';
 import { useAiChat } from '@/hooks/use-ai-chat';
@@ -65,6 +65,7 @@ export function AppAssistantPanel() {
                 />
             }
         >
+            <AiChatStatus status={chat.turnStatus} />
             {status !== null && !isUsable ? (
                 <p className="text-sm text-muted-foreground">
                     {t('assistant.offDescription')}

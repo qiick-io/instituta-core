@@ -1,1 +1,11 @@
-{}
+{
+    "resources/js/components/ai/assistant-panel.tsx": "Adopts a named fallback control when the composer is disabled from qiick-io/app-ui#359 ahead of the pinned registry release.",
+    "resources/js/components/app-shell.tsx": "Adopts focus recovery after Inertia navigation from qiick-io/app-ui#359 ahead of the pinned registry release.",
+    "resources/js/components/app-sidebar-header.tsx": "Adopts keyboard access to overflowing header actions from qiick-io/app-ui#359 ahead of the pinned registry release.",
+    "resources/js/components/layout/page-layout.tsx": "Adopts a named keyboard-scrollable page body from qiick-io/app-ui#359 ahead of the pinned registry release.",
+    "resources/js/components/notifications/notifications-drawer.tsx": "Adopts list semantics for populated notification lists only from qiick-io/app-ui#359 ahead of the pinned registry release.",
+    "resources/js/components/ui/alert-dialog.tsx": "Adopts focus return for controlled confirmations from qiick-io/app-ui#359 ahead of the pinned registry release.",
+    "resources/js/components/ui/dialog.tsx": "Adopts focus return for controlled dialogs from qiick-io/app-ui#359 ahead of the pinned registry release.",
+    "resources/js/components/ui/drawer.tsx": "Adopts focus return for controlled drawers from qiick-io/app-ui#359 ahead of the pinned registry release.",
+    "resources/js/components/ui/sheet.tsx": "Adopts focus return for controlled sheets from qiick-io/app-ui#359 ahead of the pinned registry release."
+}
