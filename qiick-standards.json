@@ -3,10 +3,16 @@
     "ref": "db58af6e1e3d72ba825c19ff5f91a196c88b8210",
     "uiPreset": "Teal",
     "php": true,
-    "frontendRoots": ["resources/js"],
+    "frontendRoots": [
+        "resources/js"
+    ],
     "oxlint": true,
     "app": true,
-    "patterns": ["command-palette", "keyboard-shortcuts", "date-picker"],
+    "patterns": [
+        "command-palette",
+        "keyboard-shortcuts",
+        "date-picker"
+    ],
     "requiredItems": [
         "text-preferences",
         "settings-navigation",
@@ -94,6 +100,75 @@
                 "reason": "API keys live under Account. Organisation and agent keys stay on the same page behind the shared form slots (principal, agent, role, visibility, areas, folder). The picker translates brain:read and brain:write into the issuing endpoint's can_write flag. The UI omits IP and rate controls because the endpoint does not accept them.",
                 "decision": "https://github.com/qiick-io/instituta-core/issues/488",
                 "review_by": "2027-01-19"
+            }
+        }
+    },
+    "conventions": {
+        "divergences": {
+            "F4": {
+                "reason": "AppVersionService memoises the composer version in a static; Octane-safe rewrite is a follow-up.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
+            },
+            "F6": {
+                "reason": "Several instituta:* commands still use nested namespaces (key:, source:, quota:) or lack --dry-run on deletes; rename and dry-run land in a dedicated conventions PR.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
+            },
+            "F8": {
+                "reason": "activity_log.organisation_id remains string(36) from Spatie morph history; UUID column migration waits on the activity-log package alignment.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
+            },
+            "F9": {
+                "reason": "Prune commands still delete in one statement and are not scheduled onOneServer; chunking and schedule land with the retention pass.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
+            },
+            "F11": {
+                "reason": "docs/error-codes.md is not written yet; Instituta will adopt the fleet error-code page in the conventions adoption PR.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
+            },
+            "F20": {
+                "reason": "docs/runbooks/secrets.md starts from the sync template; secret rows are filled in the runbooks conventions PR.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
+            },
+            "F23": {
+                "reason": "signed-tag.yml is not wired yet while the repo stays private and unpublished.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
+            },
+            "F24": {
+                "reason": "composer audit and npm audit jobs are not in CI yet; supply-chain pass is a follow-up.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
+            },
+            "F25": {
+                "reason": "URL::forceHttps and Http/Process preventStray* are not wired in every test path yet; strict-Laravel pass is a follow-up.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
+            },
+            "F26": {
+                "reason": "qiick/excubia-core is not required yet; observability adoption is a follow-up.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
+            },
+            "F29": {
+                "reason": "docs/privacy.md is incomplete against the F29 section list; finish in the privacy conventions PR.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
+            },
+            "F34": {
+                "reason": "docs/asvs.md starts from the sync template; ASVS rows are filled in a follow-up security pass.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
+            },
+            "F49": {
+                "reason": "Brain reading, resolved, session-replay, structured-tables and dashboard overview still use the ui/table primitive for compact narrative tables. Migrate to @qiick/data-table in a dedicated UI PR; this pin bump only adopts Mail and drops the temporary settings-navigation divergence.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2027-03-01"
             }
         }
     }
