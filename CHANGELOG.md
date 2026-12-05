@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Brain perimeter reads use typed candidate relations** (#503, qiick-io/laravel-access#141): bump `qiick/laravel-access` to the develop commit with named candidates, request-scoped memo and unrestricted fast path; register one candidate view per brain record type so `restrict()` / counts authorize that type without scanning `brain_perimeter_records`. Differential tests prove each candidate matches its union branch and that authorization stays identical across users, roles and scopes. Local MySQL 8.4.13 (2,500 items, 800 proposals, 3,311 projected rows): restricted proposal counts p50 35.7→16.5 ms, unrestricted 35.4→16.9 ms.
 - **Inertia share and dashboard skip first-paint authorization COUNTs** (#494): shared `review` and `notifications` badges use `Inertia::defer`; `GapReportQueryService::openCount` is a SQL count of the same visibility predicate as the Gaps list; dashboard overview metrics load in one deferred group and reuse a single authorised item-id set; a per-request session bootstrap and scoped review-count memo resolve the perimeter and badge once per request. Review counts and visible scopes stay live (no cross-request cache) so a revoked seat or grant takes effect on the next request.
 
 ### Fixed

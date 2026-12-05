@@ -31,6 +31,28 @@ final class BrainResourceRegistryService
 
     public const string PRODUCT = 'instituta.product';
 
+    /**
+     * Record types projected by brain_perimeter_records.
+     *
+     * @var list<string>
+     */
+    public const array RECORD_TYPES = [
+        'items',
+        'item_aliases',
+        'item_changes',
+        'item_revisions',
+        'proposals',
+        'sources',
+        'gap_reports',
+        'organisations',
+        'companies',
+        'products',
+        'api_keys',
+        'scope-organisations',
+        'scope-companies',
+        'scope-products',
+    ];
+
     public function registry(): ResourceRegistryService
     {
         $products = new ResourceRelationData('brain_perimeter_product_scope', 'record_key', 'product_id', 'organisation_id');
@@ -59,7 +81,30 @@ final class BrainResourceRegistryService
                     self::PATH_PREFIXES => new ResourceAttributeData('path', 'text', ['prefix']),
                     self::PRODUCT => new ResourceAttributeData('product_id', 'uuid', ['equals'], relation: $products),
                 ],
+                // Each candidate is an exact same-type subset of brain_perimeter_records with
+                // the same policy facts. Never register a view that projects another table's rows.
+                candidateTables: $this->candidateTables(),
             ),
         ]);
+    }
+
+    /** SQL view that projects one brain record type for narrow perimeter reads. */
+    public function candidateTable(string $recordType): string
+    {
+        return 'brain_'.str_replace('-', '_', $recordType).'_candidates';
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function candidateTables(): array
+    {
+        $tables = [];
+
+        foreach (self::RECORD_TYPES as $recordType) {
+            $tables[$recordType] = $this->candidateTable($recordType);
+        }
+
+        return $tables;
     }
 }
