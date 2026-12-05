@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **MySQL flex wake no longer 500s the first request** (#486): Laravel Cloud's shared MySQL flex suspends after idle; Laravel's stock lost-connection handler only reconnects once with no backoff, so `DatabaseStore` (maintenance/cache/session) could still raise `2006 MySQL server has gone away` while the cluster woke. MySQL and MariaDB now use resilient connections that retry idempotent reads with a short backoff, keep a single reconnect for writes, and disable persistent PDO with a connect timeout (`DB_LOST_CONNECTION_READ_RETRIES`, `DB_LOST_CONNECTION_RETRY_BACKOFF_MS`, `DB_TIMEOUT_SECONDS`). See the deploy runbook.
+- **MySQL flex wake no longer 500s the first request** (#486): Laravel Cloud's shared MySQL flex suspends after idle; Laravel's stock lost-connection handler only reconnects once with no backoff, so `DatabaseStore` (maintenance/cache/session) could still raise `2006 MySQL server has gone away` while the cluster woke. MySQL and MariaDB now use resilient connections that retry only session-independent `SELECT`/`SHOW` outside a transaction within a wall-clock budget (`DB_LOST_CONNECTION_RETRY`, `DB_LOST_CONNECTION_RETRY_BUDGET_MS`, retries and backoff), never replay writes or session-bound work, and disable persistent PDO with a connect timeout (`DB_TIMEOUT_SECONDS`). See the deploy runbook.
 
 ### Security
 
