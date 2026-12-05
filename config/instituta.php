@@ -73,8 +73,8 @@ return [
         ),
 
         /*
-         * Optional read-only GitHub token for the github provider.
-         * Leave empty for local/git dogfood; remote github sync refuses without it.
+         * Fallback read-only GitHub token when a source has no organisation Git credential.
+         * Prefer Settings → Integrations credentials; leave empty for local/git dogfood.
          */
         'github_token' => env('INSTITUTA_GITHUB_TOKEN'),
         'git_allowed_hosts' => env('INSTITUTA_GIT_ALLOWED_HOSTS', 'github.com:443'),

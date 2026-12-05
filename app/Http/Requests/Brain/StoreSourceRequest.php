@@ -10,6 +10,7 @@ use App\Http\Requests\Brain\Concerns\ValidatesSourceFormTrait;
 use App\Models\Source;
 use App\Services\SessionPerimeterService;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
 
 /**
  * An owner registers a source from the Sources page (#201).
@@ -30,5 +31,10 @@ class StoreSourceRequest extends FormRequest
     public function rules(): array
     {
         return $this->sourceFormRules();
+    }
+
+    public function withValidator(Validator $validator): void
+    {
+        $this->validateGitCredentialAssignment($validator);
     }
 }

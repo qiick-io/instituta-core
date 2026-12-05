@@ -205,11 +205,30 @@ return new class extends Migration
             $table->unique(['name', 'version']);
         });
 
+        Schema::create('git_credentials', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
+            $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
+            $table->string('name');
+            $table->string('host');
+            $table->string('kind');
+            $table->string('username')->nullable();
+            $table->text('secret');
+            $table->string('secret_hint', 4);
+            $table->dateTime('expires_at');
+            $table->dateTime('last_used_at')->nullable();
+            $table->foreignId('created_by')->nullable()->index()->constrained('users')->nullOnDelete();
+            $table->timestamps();
+
+            $table->index(['organisation_id', 'host']);
+            $table->index('expires_at');
+        });
+
         Schema::create('sources', function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
             $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->nullOnDelete();
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
+            $table->foreignUuid('git_credential_id')->nullable()->index()->constrained('git_credentials')->nullOnDelete();
             $table->string('scope_type');
             $table->string('name');
             $table->string('provider');
@@ -572,6 +591,7 @@ return new class extends Migration
         Schema::dropIfExists('source_references');
         Schema::dropIfExists('source_versions');
         Schema::dropIfExists('sources');
+        Schema::dropIfExists('git_credentials');
         Schema::dropIfExists('embedding_models');
         Schema::dropIfExists('api_keys');
         Schema::withoutForeignKeyConstraints(static fn () => Schema::dropIfExists('principals'));

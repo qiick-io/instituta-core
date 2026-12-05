@@ -16,9 +16,9 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 ## Recreate an earlier beta database
 
-The pre-release schema changes for principals and API keys are folded into their create migrations. The `access:check` and `api-keys:check` commands reject a database built with the earlier schema. After installing the new code and Composer dependencies, confirm that `.env` points to the disposable beta database, then run `php artisan migrate:fresh --seed`, `php artisan instituta:upgrade` and `php artisan api-keys:check`.
+The pre-release schema changes for principals, API keys and organisation Git credentials (`git_credentials`, `sources.git_credential_id`) are folded into their create migrations. The `access:check` and `api-keys:check` commands reject a database built with the earlier schema. After installing the new code and Composer dependencies, confirm that `.env` points to the disposable beta database, then run `php artisan migrate:fresh --seed`, `php artisan instituta:upgrade` and `php artisan api-keys:check`.
 
-Recreation deletes every table and all data in that database. Reimport sources, issue fresh API keys, and reconnect OAuth clients on the new installation. An installation that must keep its data needs a verified conversion before deploy.
+Recreation deletes every table and all data in that database. Reimport sources, re-enter Git credentials under Settings → Integrations, issue fresh API keys, and reconnect OAuth clients on the new installation. An installation that must keep its data needs a verified conversion before deploy.
 
 ## After upgrade
 
