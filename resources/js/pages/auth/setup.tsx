@@ -211,7 +211,7 @@ function SetupField({
             ) : (
                 <Input
                     {...inputProps}
-                    type={type}
+                    type={type === 'email' ? 'email' : 'text'}
                     spellCheck={type === 'email' ? false : undefined}
                 />
             )}
