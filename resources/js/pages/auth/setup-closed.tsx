@@ -7,18 +7,17 @@ import { dashboard, login } from '@/routes';
 
 /**
  * Directs visitors once the first-owner wizard has closed.
- * Guests use `@qiick/setup-closed`; a signed-in visitor goes to the dashboard.
+ * Guests use `@qiick/setup-closed` (owns the single h1); a signed-in visitor
+ * goes to the dashboard with one h1 in the page body.
  */
 export default function SetupClosed() {
     const { t } = useTranslation();
     const { auth } = usePage().props;
     const isSignedIn = auth.user !== null;
-    const title = isSignedIn
-        ? t('auth.setup.closedTitle')
-        : t('setupClosed.title');
+    const title = t('setupClosed.title');
 
     return (
-        <AuthLayout title={title}>
+        <AuthLayout>
             <Head title={title} />
             {isSignedIn ? (
                 <div className="space-y-4 text-center">
