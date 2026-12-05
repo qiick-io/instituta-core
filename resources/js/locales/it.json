@@ -584,7 +584,16 @@
         "scope": {
             "label": "Ambito",
             "none": "Nessun ambito ancora",
-            "clientLabel": "Cliente: {{name}}"
+            "clientLabel": "Cliente: {{name}}",
+            "optionName": "{{name}}, {{type}}",
+            "help": "L’organizzazione copre tutto; La tua azienda è il brain dell’agenzia.",
+            "types": {
+                "organisation": "Organizzazione",
+                "company": "Azienda",
+                "ownCompany": "La tua azienda",
+                "client": "Cliente",
+                "product": "Prodotto"
+            }
         },
         "map": {
             "title": "Mappa del cervello",
