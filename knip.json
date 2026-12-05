@@ -26,6 +26,7 @@
     "ignoreExportsUsedInFile": true,
     "ignoreIssues": {
         "resources/js/components/admin/data-table.tsx": ["exports"],
+        "resources/js/lib/format.ts": ["exports"],
         "resources/js/types/auth.ts": ["types"],
         "resources/js/types/ui.ts": ["types"]
     }
