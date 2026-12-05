@@ -27,11 +27,7 @@ import {
 } from '@/components/ui/native-select';
 import { STRING_LIMITS } from '@/lib/string-limits';
 
-const KINDS = [
-    'github_fine_grained',
-    'https_token',
-    'username_token',
-] as const;
+const KINDS = ['github_fine_grained', 'https_token', 'username_token'] as const;
 
 type FormState = {
     name: string;
@@ -105,10 +101,7 @@ export function GitCredentialFormDrawer({
         };
 
         if (editing) {
-            form.put(
-                GitCredentialsController.update.url(editing.id),
-                options,
-            );
+            form.put(GitCredentialsController.update.url(editing.id), options);
         } else {
             form.post(GitCredentialsController.store.url(), options);
         }
@@ -137,7 +130,9 @@ export function GitCredentialFormDrawer({
             >
                 <DrawerBody>
                     <FieldGroup className="gap-4">
-                        <Field data-invalid={form.errors.name ? true : undefined}>
+                        <Field
+                            data-invalid={form.errors.name ? true : undefined}
+                        >
                             <FieldLabel htmlFor="git_credential_name">
                                 {t('gitCredentials.form.name')} *
                             </FieldLabel>
@@ -149,12 +144,16 @@ export function GitCredentialFormDrawer({
                                 }
                                 required
                                 maxLength={STRING_LIMITS.NAME}
-                                aria-invalid={form.errors.name ? true : undefined}
+                                aria-invalid={
+                                    form.errors.name ? true : undefined
+                                }
                             />
                             <FieldError>{form.errors.name}</FieldError>
                         </Field>
 
-                        <Field data-invalid={form.errors.host ? true : undefined}>
+                        <Field
+                            data-invalid={form.errors.host ? true : undefined}
+                        >
                             <FieldLabel htmlFor="git_credential_host">
                                 {t('gitCredentials.form.host')} *
                             </FieldLabel>
@@ -174,7 +173,9 @@ export function GitCredentialFormDrawer({
                             <FieldError>{form.errors.host}</FieldError>
                         </Field>
 
-                        <Field data-invalid={form.errors.kind ? true : undefined}>
+                        <Field
+                            data-invalid={form.errors.kind ? true : undefined}
+                        >
                             <FieldLabel htmlFor="git_credential_kind">
                                 {t('gitCredentials.form.kind')} *
                             </FieldLabel>

@@ -306,9 +306,7 @@ export function SourceFormDrawer({
                                     }
                                 >
                                     <NativeSelectOption value="">
-                                        {t(
-                                            'brain.sources.gitCredentialNone',
-                                        )}
+                                        {t('brain.sources.gitCredentialNone')}
                                     </NativeSelectOption>
                                     {matchingCredentials.map((credential) => (
                                         <NativeSelectOption
@@ -325,9 +323,7 @@ export function SourceFormDrawer({
                                         ? t(
                                               'brain.sources.gitCredentialHintManage',
                                           )
-                                        : t(
-                                              'brain.sources.gitCredentialHint',
-                                          )}
+                                        : t('brain.sources.gitCredentialHint')}
                                 </FieldDescription>
                                 <FieldError>
                                     {form.errors.git_credential_id}

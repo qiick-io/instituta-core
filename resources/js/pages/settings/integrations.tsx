@@ -104,7 +104,9 @@ export default function Integrations({
                 accessorKey: 'host',
                 header: t('gitCredentials.columns.host'),
                 cell: ({ row }) => (
-                    <span className="font-mono text-sm">{row.original.host}</span>
+                    <span className="font-mono text-sm">
+                        {row.original.host}
+                    </span>
                 ),
             },
             {
@@ -191,7 +193,10 @@ export default function Integrations({
     return (
         <AppLayout
             breadcrumbs={[
-                { title: t('settingsNavigation.items.profile'), href: editProfile.url() },
+                {
+                    title: t('settingsNavigation.items.profile'),
+                    href: editProfile.url(),
+                },
                 {
                     title: t('settingsNavigation.items.integrations'),
                     href: integrationsIndex.url(),
