@@ -32,3 +32,25 @@ it('returns null when no build is configured or recorded', function (): void {
 
     expect(app(AppBuildService::class)->current())->toBeNull();
 });
+
+it('reads the commit recorded in bootstrap/cache/build.json', function (): void {
+    config(['app.build' => '']);
+    $buildFile = app(AppBuildService::class)->buildFile();
+    file_put_contents($buildFile, json_encode([
+        'commit' => 'fedcba9876543210fedcba9876543210fedcba98',
+        'built_at' => '2026-12-05T18:00:00Z',
+    ]));
+
+    expect(app(AppBuildService::class)->current())->toBe([
+        'id' => 'fedcba9',
+        'url' => 'https://github.com/qiick-io/instituta-core/commit/fedcba9876543210fedcba9876543210fedcba98',
+    ]);
+});
+
+it('ignores a recorded stamp without a commit string', function (): void {
+    config(['app.build' => null]);
+    $buildFile = app(AppBuildService::class)->buildFile();
+    file_put_contents($buildFile, json_encode(['built_at' => '2026-12-05T18:00:00Z']));
+
+    expect(app(AppBuildService::class)->current())->toBeNull();
+});
