@@ -72,9 +72,39 @@ it('encrypts the secret at rest and never returns it in the UI payload', functio
     $this->actingAs($seed['user'])->get(route('integrations.index'))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
-            ->component('settings/git-credentials')
+            ->component('settings/integrations')
+            ->where('canManageGitCredentials', true)
             ->has('credentials', 1)
             ->where('credentials.0.secret_hint', 'alue')
+            ->missing('credentials.0.secret'));
+});
+
+it('shows the Git credentials section on Instance Integrations for managers', function (): void {
+    $seed = gitCredentialsAdmin();
+    GitCredential::factory()->create([
+        'organisation_id' => $seed['organisation']->id,
+        'host' => 'github.com',
+        'name' => 'On instance page',
+        'secret' => 'instance-page-secret',
+        'secret_hint' => 'cret',
+        'expires_at' => now()->addMonth(),
+    ]);
+
+    $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()))
+        ->get(route('instance.integrations.edit'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('settings/integrations')
+            ->where('canManageGitCredentials', true)
+            ->has('credentials'));
+
+    $this->actingAs($seed['user'])->get(route('integrations.index'))
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->component('settings/integrations')
+            ->where('canManageGitCredentials', true)
+            ->has('credentials', 1)
+            ->where('credentials.0.name', 'On instance page')
             ->missing('credentials.0.secret'));
 });
 

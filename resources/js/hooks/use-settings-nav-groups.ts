@@ -57,8 +57,8 @@ export function useSettingsNavLinks(): Record<
 
     const canManageGitCredentials = can(PermissionEnum.CanManageGitCredentials);
 
-    // Instance Integrations is the fleet stub for settings managers. Organisation
-    // admins reuse the same nav slot for Git credentials (#492 / settings map v2).
+    // Instance Integrations shows Git credentials for managers (#492). Organisation
+    // admins without instance settings still reach the same page via integrations.index.
     const integrationsLink = auth.canManageSettings
         ? link(editIntegrations.url(), settingsNavigationIcons.integrations)
         : canManageGitCredentials

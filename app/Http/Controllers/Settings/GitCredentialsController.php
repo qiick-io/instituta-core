@@ -47,10 +47,12 @@ final class GitCredentialsController extends Controller
 
         $organisation = $this->organisation($request);
 
-        return Inertia::render('settings/git-credentials', [
+        return Inertia::render('settings/integrations', [
+            'canManageGitCredentials' => true,
             'credentials' => $organisation === null ? [] : $this->credentials->listFor($organisation),
             'allowedHosts' => $this->hosts->allowedHosts(),
             'hasOrganisation' => $organisation !== null,
+            'integrationsUrl' => route('integrations.index'),
         ]);
     }
 

@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import GitCredentialsController from '@/actions/App/Http/Controllers/Settings/GitCredentialsController';
 import { GitCredentialFormFields } from '@/components/settings/git-credential-form-fields';
-import type { GitCredentialRow } from '@/pages/settings/git-credentials';
+import type { GitCredentialRow } from '@/pages/settings/integrations';
 import { Button } from '@/components/ui/button';
 import {
     DrawerBody,
