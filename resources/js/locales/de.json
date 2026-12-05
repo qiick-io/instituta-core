@@ -664,6 +664,7 @@
             },
             "fieldGitCredential": "Git-Anmeldedaten",
             "gitCredentialNone": "Keine (Umgebungs-Fallback)",
+            "gitCredentialOption": "{{name}} (••••{{hint}})",
             "gitCredentialHint": "Optional. Muss zu Host und Organisation dieses Repositories passen.",
             "gitCredentialHintManage": "Optional. Anmeldedaten unter Instanz → Integrationen verwalten.",
             "manageGitCredentialsLink": "Git-Anmeldedaten verwalten"

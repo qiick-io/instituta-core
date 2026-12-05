@@ -86,6 +86,57 @@ const EMPTY_SOURCE_FORM: SourceForm = {
     git_credential_id: '',
 };
 
+/** Host-matching credential picker for HTTPS Git remotes (#492). */
+function SourceGitCredentialField({
+    value,
+    error,
+    credentials,
+    canManageGitCredentials,
+    onChange,
+}: {
+    value: string;
+    error?: string;
+    credentials: SourceGitCredentialOption[];
+    canManageGitCredentials: boolean;
+    onChange: (credentialId: string) => void;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <Field data-invalid={error ? true : undefined}>
+            <FieldLabel htmlFor="source_git_credential_id">
+                {t('brain.sources.fieldGitCredential')}
+            </FieldLabel>
+            <NativeSelect
+                id="source_git_credential_id"
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+            >
+                <NativeSelectOption value="">
+                    {t('brain.sources.gitCredentialNone')}
+                </NativeSelectOption>
+                {credentials.map((credential) => (
+                    <NativeSelectOption
+                        key={credential.id}
+                        value={credential.id}
+                    >
+                        {t('brain.sources.gitCredentialOption', {
+                            name: credential.name,
+                            hint: credential.secret_hint,
+                        })}
+                    </NativeSelectOption>
+                ))}
+            </NativeSelect>
+            <FieldDescription>
+                {canManageGitCredentials
+                    ? t('brain.sources.gitCredentialHintManage')
+                    : t('brain.sources.gitCredentialHint')}
+            </FieldDescription>
+            <FieldError>{error}</FieldError>
+        </Field>
+    );
+}
+
 /**
  * Drawer form to add or edit a source (#201), copied from the client form drawer. The server
  * checks the never-ingest denylist and returns refusals as field errors.
@@ -285,50 +336,20 @@ export function SourceFormDrawer({
                                   placeholder: 'main',
                               })}
                         {isLocal ? null : (
-                            <Field
-                                data-invalid={
-                                    form.errors.git_credential_id
-                                        ? true
-                                        : undefined
+                            <SourceGitCredentialField
+                                value={form.data.git_credential_id}
+                                error={form.errors.git_credential_id}
+                                credentials={matchingCredentials}
+                                canManageGitCredentials={
+                                    canManageGitCredentials
                                 }
-                            >
-                                <FieldLabel htmlFor="source_git_credential_id">
-                                    {t('brain.sources.fieldGitCredential')}
-                                </FieldLabel>
-                                <NativeSelect
-                                    id="source_git_credential_id"
-                                    value={form.data.git_credential_id}
-                                    onChange={(event) =>
-                                        form.setData(
-                                            'git_credential_id',
-                                            event.target.value,
-                                        )
-                                    }
-                                >
-                                    <NativeSelectOption value="">
-                                        {t('brain.sources.gitCredentialNone')}
-                                    </NativeSelectOption>
-                                    {matchingCredentials.map((credential) => (
-                                        <NativeSelectOption
-                                            key={credential.id}
-                                            value={credential.id}
-                                        >
-                                            {credential.name} (••••
-                                            {credential.secret_hint})
-                                        </NativeSelectOption>
-                                    ))}
-                                </NativeSelect>
-                                <FieldDescription>
-                                    {canManageGitCredentials
-                                        ? t(
-                                              'brain.sources.gitCredentialHintManage',
-                                          )
-                                        : t('brain.sources.gitCredentialHint')}
-                                </FieldDescription>
-                                <FieldError>
-                                    {form.errors.git_credential_id}
-                                </FieldError>
-                            </Field>
+                                onChange={(credentialId) =>
+                                    form.setData(
+                                        'git_credential_id',
+                                        credentialId,
+                                    )
+                                }
+                            />
                         )}
                         {textField('path', t('brain.sources.fieldPath'), {
                             isMono: true,

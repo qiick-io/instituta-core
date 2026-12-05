@@ -664,6 +664,7 @@
             },
             "fieldGitCredential": "Git credential",
             "gitCredentialNone": "None (environment fallback)",
+            "gitCredentialOption": "{{name}} (••••{{hint}})",
             "gitCredentialHint": "Optional. Must match this repository host and organisation.",
             "gitCredentialHintManage": "Optional. Manage credentials under Instance → Integrations.",
             "manageGitCredentialsLink": "Manage Git credentials"
