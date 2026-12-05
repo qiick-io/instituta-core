@@ -1,7 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, router } from '@inertiajs/react';
 import { Pencil, Plus, Plug, Trash2 } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import GitCredentialsController from '@/actions/App/Http/Controllers/Settings/GitCredentialsController';
 import { DataTable } from '@/components/admin/data-table';
@@ -21,9 +21,9 @@ import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
+import { formatRelativeTime } from '@/lib/relative-time';
 import { index as integrationsIndex } from '@/routes/integrations';
 import { edit as editProfile } from '@/routes/profile';
-import { formatRelativeTime } from '@/lib/relative-time';
 
 export type GitCredentialRow = {
     id: string;
@@ -45,6 +45,7 @@ type Props = {
     hasOrganisation: boolean;
 };
 
+/** The server ignores search, so the shareable URL is its source of truth on mount. */
 function initialSearchQuery(): string {
     if (typeof window === 'undefined') {
         return '';
@@ -68,12 +69,18 @@ export default function Integrations({
         null,
     );
     const [isRevoking, setIsRevoking] = useState(false);
+    const title = t('gitCredentials.title');
     const visit = useFilterBarVisit();
 
-    useDebouncedServerSearch(search, appliedSearch, (value) => {
-        setAppliedSearch(value);
-        visit(integrationsIndex.url({ query: { search: value || undefined } }));
-    });
+    const onDebouncedSearch = useCallback(
+        (value: string): void => {
+            visit({ search: value || null });
+            setAppliedSearch(value);
+        },
+        [visit],
+    );
+
+    useDebouncedServerSearch(search, appliedSearch, onDebouncedSearch);
 
     const filtered = useMemo(() => {
         const needle = appliedSearch.trim().toLowerCase();
@@ -89,15 +96,27 @@ export default function Integrations({
         );
     }, [appliedSearch, credentials]);
 
+    const hasActiveFilters = appliedSearch.trim() !== '';
+
+    const primaryAction = hasOrganisation ? (
+        <Button
+            onClick={() => {
+                setEditing(null);
+                setIsDrawerOpen(true);
+            }}
+        >
+            <Plus />
+            {t('gitCredentials.add')}
+        </Button>
+    ) : undefined;
+
     const columns = useMemo<ColumnDef<GitCredentialRow>[]>(
         () => [
             {
                 id: 'name',
                 accessorKey: 'name',
                 header: t('gitCredentials.columns.name'),
-                cell: ({ row }) => (
-                    <TruncatedText>{row.original.name}</TruncatedText>
-                ),
+                cell: ({ row }) => <TruncatedText text={row.original.name} />,
             },
             {
                 id: 'host',
@@ -133,7 +152,7 @@ export default function Integrations({
                 header: t('gitCredentials.columns.expires'),
                 cell: ({ row }) => {
                     const label = formatRelativeTime(
-                        row.original.expires_at,
+                        Date.parse(row.original.expires_at) / 1000,
                         i18n.language,
                     );
 
@@ -202,28 +221,36 @@ export default function Integrations({
                     href: integrationsIndex.url(),
                 },
             ]}
+            headerActions={
+                hasOrganisation && filtered.length > 0
+                    ? primaryAction
+                    : undefined
+            }
         >
-            <Head title={t('gitCredentials.title')} />
-            <SettingsLayout>
+            <Head title={title} />
+            <SettingsLayout wide>
+                <Heading
+                    variant="small"
+                    title={title}
+                    description={t('gitCredentials.description')}
+                />
                 <PageLayout
-                    header={
-                        <Heading
-                            title={t('gitCredentials.title')}
-                            description={t('gitCredentials.description')}
-                        />
-                    }
-                    actions={
+                    className="p-0"
+                    filters={
                         hasOrganisation ? (
-                            <Button
-                                onClick={() => {
-                                    setEditing(null);
-                                    setIsDrawerOpen(true);
+                            <FilterBar
+                                search={search}
+                                onSearchChange={setSearch}
+                                searchPlaceholder={t(
+                                    'gitCredentials.searchPlaceholder',
+                                )}
+                                onClearAll={() => {
+                                    setSearch('');
+                                    setAppliedSearch('');
+                                    visit({ search: null });
                                 }}
-                            >
-                                <Plus />
-                                {t('gitCredentials.add')}
-                            </Button>
-                        ) : null
+                            />
+                        ) : undefined
                     }
                 >
                     {!hasOrganisation ? (
@@ -234,55 +261,31 @@ export default function Integrations({
                                 'gitCredentials.noOrganisationDescription',
                             )}
                         />
+                    ) : filtered.length > 0 ? (
+                        <DataTable
+                            columns={columns}
+                            data={filtered}
+                            getRowId={(row) => row.id}
+                            columnPinning={{
+                                left: ['name'],
+                                right: ['actions'],
+                            }}
+                        />
+                    ) : hasActiveFilters ? (
+                        <FilterBarNoResults
+                            onClearAll={() => {
+                                setSearch('');
+                                setAppliedSearch('');
+                                visit({ search: null });
+                            }}
+                        />
                     ) : (
-                        <>
-                            <FilterBar
-                                search={search}
-                                onSearchChange={setSearch}
-                                searchPlaceholder={t(
-                                    'gitCredentials.searchPlaceholder',
-                                )}
-                            />
-                            {filtered.length === 0 ? (
-                                appliedSearch.trim() !== '' ? (
-                                    <FilterBarNoResults
-                                        onClear={() => {
-                                            setSearch('');
-                                            setAppliedSearch('');
-                                            visit(integrationsIndex.url());
-                                        }}
-                                    />
-                                ) : (
-                                    <PageEmptyState
-                                        icon={Plug}
-                                        title={t('gitCredentials.emptyTitle')}
-                                        description={t(
-                                            'gitCredentials.emptyDescription',
-                                        )}
-                                        action={
-                                            <Button
-                                                onClick={() => {
-                                                    setEditing(null);
-                                                    setIsDrawerOpen(true);
-                                                }}
-                                            >
-                                                <Plus />
-                                                {t('gitCredentials.add')}
-                                            </Button>
-                                        }
-                                    />
-                                )
-                            ) : (
-                                <DataTable
-                                    columns={columns}
-                                    data={filtered}
-                                    columnPinning={{
-                                        left: ['name'],
-                                        right: ['actions'],
-                                    }}
-                                />
-                            )}
-                        </>
+                        <PageEmptyState
+                            icon={Plug}
+                            title={t('gitCredentials.emptyTitle')}
+                            description={t('gitCredentials.emptyDescription')}
+                            action={primaryAction}
+                        />
                     )}
                 </PageLayout>
             </SettingsLayout>
