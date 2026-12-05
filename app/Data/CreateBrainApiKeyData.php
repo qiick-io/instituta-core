@@ -33,7 +33,7 @@ readonly class CreateBrainApiKeyData
     /**
      * @param  array<string, mixed>  $validated
      */
-    public static function fromValidated(array $validated, CarbonImmutable $agentExpiryDeadline): self
+    public static function fromValidated(array $validated, CarbonImmutable $expiryDeadline): self
     {
         $agentName = isset($validated['agent_name']) && is_string($validated['agent_name']) && trim($validated['agent_name']) !== ''
             ? trim($validated['agent_name'])
@@ -43,9 +43,9 @@ readonly class CreateBrainApiKeyData
             ? CarbonImmutable::parse($validated['expires_at'])->endOfDay()
             : null;
 
-        if ($expiresAt !== null && $validated['principal'] === 'agent' && $expiresAt->gt($agentExpiryDeadline)) {
+        if ($expiresAt !== null && $expiresAt->gt($expiryDeadline)) {
             // On the last allowed calendar day, expiry is the exact MCP deadline.
-            $expiresAt = $agentExpiryDeadline;
+            $expiresAt = $expiryDeadline;
         }
 
         return new self(

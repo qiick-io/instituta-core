@@ -161,12 +161,13 @@ it('hands the new secret to the keys page through the session', function (): voi
             'principal' => 'me',
             'role' => 'owner',
             'max_visibility' => 'restricted',
+            'expires_at' => now()->addDays(90)->toDateString(),
         ])
         ->assertInertiaFlash('api_key_name', 'Mine')
         ->assertInertiaFlash('plain_text_api_key');
 
     expect(ApiKey::query()->sole()->owner_principal_id)->toBe($this->owner->principals()->sole()->id)
-        ->and(ApiKey::query()->sole()->expires_at)->toBeNull();
+        ->and(ApiKey::query()->sole()->expires_at?->toDateString())->toBe(now()->addDays(90)->toDateString());
 
     $plain = $this->get(route('api-keys.index'))->viewData('page')['flash']['plain_text_api_key'];
     expect($plain)->toBeString()->toStartWith(ApiKey::DEFAULT_PREFIX);
@@ -192,13 +193,13 @@ it('refuses a write key while writes are switched off, and members entirely', fu
         ->assertForbidden();
 });
 
-it('rejects missing and out-of-range agent expiries before creating a principal', function (?int $expiryDays): void {
+it('rejects missing and out-of-range expiries for every key holder', function (string $principal, ?int $expiryDays): void {
     config(['instituta.mcp.api_key_max_lifetime_days' => 30]);
 
     $this->actingAs($this->owner)
         ->post(route('api-keys.store'), [
             'name' => 'MCP agent',
-            'principal' => 'agent',
+            'principal' => $principal,
             'agent_name' => 'MCP client',
             'role' => 'member',
             'max_visibility' => 'internal',
@@ -208,7 +209,7 @@ it('rejects missing and out-of-range agent expiries before creating a principal'
 
     expect(ApiKey::query()->count())->toBe(0)
         ->and(Principal::query()->where('type', PrincipalTypeEnum::Agent)->count())->toBe(0);
-})->with(['missing' => [null], 'today' => [0], 'beyond the configured limit' => [31]]);
+})->with(['me', 'agent'])->with(['missing' => [null], 'today' => [0], 'beyond the configured limit' => [31]]);
 
 it('issues a key for the full configured agent lifetime that MCP accepts', function (): void {
     $this->freezeSecond();
@@ -216,7 +217,7 @@ it('issues a key for the full configured agent lifetime that MCP accepts', funct
     $deadline = now()->addDays(30);
 
     $this->actingAs($this->owner)->get(route('api-keys.index'))
-        ->assertInertia(fn (Assert $page) => $page->where('agentKeyExpiry', [
+        ->assertInertia(fn (Assert $page) => $page->where('keyExpiry', [
             'defaultDate' => $deadline->toDateString(),
             'maximumDate' => $deadline->toDateString(),
             'maximumDays' => 30,

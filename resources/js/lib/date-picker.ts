@@ -1,6 +1,11 @@
 const DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 const TIME_PATTERN = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 
+/** A wall-clock time with minute precision, independent of the date and time zone. */
+export function isTimePickerValue(value: string): boolean {
+    return TIME_PATTERN.test(value);
+}
+
 /** A Gregorian calendar day carried in UTC for DayPicker and Intl formatting. */
 export function dateFromWire(wire: string): Date | undefined {
     const match = DATE_PATTERN.exec(wire);
@@ -56,7 +61,7 @@ export function datePickerFormat(
         if (
             !date ||
             extra !== undefined ||
-            (hasTime ? !TIME_PATTERN.test(time ?? '') : time !== undefined)
+            (hasTime ? !isTimePickerValue(time ?? '') : time !== undefined)
         ) {
             return '';
         }
@@ -71,7 +76,7 @@ export function datePickerFormat(
 
         if (
             extra !== undefined ||
-            (hasTime ? !TIME_PATTERN.test(time ?? '') : time !== undefined) ||
+            (hasTime ? !isTimePickerValue(time ?? '') : time !== undefined) ||
             tokens.length !== parts.length ||
             parts.some(
                 ({ type, value }, index) =>

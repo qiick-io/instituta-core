@@ -22,7 +22,7 @@ class InstitutaKeyCreateCommand extends Command
         {--role=member : owner|member|guest}
         {--max-visibility=internal : public|internal|restricted}
         {--owner-equivalent : Follow the verified human owner grants within this scope}
-        {--expires-at= : Optional ISO-8601 expiry}';
+        {--expires-at= : ISO-8601 expiry, defaults to 90 days within the configured maximum}';
 
     protected $description = 'Create an API key (plain secret shown once)';
 

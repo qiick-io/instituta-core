@@ -1,5 +1,5 @@
 import { Head, router, usePage } from '@inertiajs/react';
-import type { CellContext, ColumnDef } from '@tanstack/react-table';
+import type { ColumnDef } from '@tanstack/react-table';
 import { KeyRound } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -7,7 +7,6 @@ import KeysController from '@/actions/App/Http/Controllers/Settings/KeysControll
 import { DataTable } from '@/components/admin/data-table';
 import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
-import { TruncatedText } from '@/components/admin/truncated-text';
 import {
     ApiKeyRevokeDialog,
     useApiKeyColumns,
@@ -15,7 +14,7 @@ import {
 import type { ApiKeyListRow } from '@/components/api-keys/api-key-list-row';
 import { ApiKeySecretDialog } from '@/components/api-keys/api-key-secret-dialog';
 import { ApiKeyCreateDialog } from '@/components/brain/api-key-create-dialog';
-import type { AgentKeyExpiry } from '@/components/brain/api-key-create-dialog';
+import type { ApiKeyExpiry } from '@/components/brain/api-key-create-dialog';
 import Heading from '@/components/heading';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
@@ -42,7 +41,7 @@ type Props = {
     keys: KeyRow[];
     canIssueWriteKey: boolean;
     areaOptions: string[];
-    agentKeyExpiry: AgentKeyExpiry;
+    keyExpiry: ApiKeyExpiry;
 };
 
 type IssuedKey = {
@@ -88,7 +87,7 @@ export default function ApiKeys({
     keys,
     canIssueWriteKey,
     areaOptions,
-    agentKeyExpiry,
+    keyExpiry,
 }: Props) {
     const { t, i18n } = useTranslation();
     const { flash } = usePage();
@@ -157,16 +156,7 @@ export default function ApiKeys({
         onRevoke: setPendingRevoke,
     });
     const columns: ColumnDef<KeyRow>[] = [
-        ...baselineColumns.slice(0, -1).map((column) =>
-            column.id === 'name'
-                ? {
-                      ...column,
-                      cell: ({ row }: CellContext<KeyRow, unknown>) => (
-                          <TruncatedText text={row.original.name} />
-                      ),
-                  }
-                : column,
-        ),
+        ...baselineColumns.slice(0, -1),
         {
             id: 'principal',
             header: t('brain.keys.colPrincipal'),
@@ -174,7 +164,7 @@ export default function ApiKeys({
                 const key = row.original;
 
                 return (
-                    <span className="flex flex-wrap items-center gap-1.5">
+                    <span className="flex items-center gap-1.5">
                         <span>{key.principal_name ?? '—'}</span>
                         {key.principal_type ? (
                             <Badge variant="outline">
@@ -205,7 +195,7 @@ export default function ApiKeys({
                 <Badge variant="outline">{row.original.scope_type}</Badge>
             ),
         },
-        ...baselineColumns.slice(-1).map((column) => ({ ...column, size: 72 })),
+        ...baselineColumns.slice(-1),
     ];
 
     const filteredKeys = useMemo(() => {
@@ -271,10 +261,6 @@ export default function ApiKeys({
                             columns={columns}
                             data={filteredKeys}
                             getRowId={(key) => key.id}
-                            columnPinning={{
-                                left: ['name'],
-                                right: ['actions'],
-                            }}
                         />
                     ) : hasActiveFilters ? (
                         <FilterBarNoResults
@@ -301,7 +287,7 @@ export default function ApiKeys({
                     onOpenChange={setIsCreateOpen}
                     areaOptions={areaOptions}
                     canIssueWriteKey={canIssueWriteKey}
-                    agentKeyExpiry={agentKeyExpiry}
+                    keyExpiry={keyExpiry}
                     onIssued={showIssuedKey}
                 />
             ) : null}

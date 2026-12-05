@@ -53,7 +53,7 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
         ->assertAttribute('css=html', 'lang', 'en')
         ->assertNotPresent('input[type="date"], input[type="datetime-local"], input[type="time"]')
         ->assertValue($expiry, $defaultDate)
-        ->assertSee('Agent keys require an expiry within 365 days.')
+        ->assertSee('Keys require an expiry within 365 days.')
         ->assertSee('Write access is unavailable because writes are disabled for the REST API and MCP.')
         ->assertNotPresent('select[id$="-brain"] option[value="write"]')
         ->click('button'.$calendar)
@@ -64,9 +64,13 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
         ->assertScript('() => document.activeElement.matches(\'button[aria-label="Choose date for Expires"]\')', true)
         ->type('#api-key-create-form-name', 'Calendar expiry test')
         ->type('#api_key_agent_name', 'Calendar expiry agent')
+        ->select('#api_key_principal', 'me')
+        ->assertValue($expiry, $defaultDate)
         ->type($expiry, '')
         ->click($submit)
         ->assertSee('Enter a value.')
+        ->select('#api_key_principal', 'agent')
+        ->type('#api_key_agent_name', 'Calendar expiry agent')
         ->type($expiry, now()->addDays(366)->format('m/d/Y'))
         ->click($submit)
         ->assertSee('Enter a value on or before '.now()->addDays(365)->format('m/d/Y').'.')
@@ -118,8 +122,9 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
     $revokedBadge->waitFor();
 
     $page->assertSeeIn('css=tbody', 'Revoked')
-        ->click('nav[aria-label="Settings"] a[href$="/profile"]')
-        ->back();
+        ->click('nav[aria-label="Settings"] a[href$="/profile"]');
+    $page->page()->locator('#appearance')->waitFor();
+    $page->back();
     $revokedBadge->waitFor();
 
     $page->assertMissing($secretDialog)

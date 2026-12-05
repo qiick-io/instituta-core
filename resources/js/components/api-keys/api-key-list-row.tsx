@@ -132,7 +132,11 @@ export function useApiKeyColumns<Row extends ApiKeyListRow>({
                 id: 'name',
                 header: t('apiKeys.list.name'),
                 meta: { cellClassName: 'font-medium' },
-                cell: ({ row }) => row.original.name,
+                cell: ({ row }) => (
+                    <span className="block truncate" title={row.original.name}>
+                        {row.original.name}
+                    </span>
+                ),
             },
             {
                 id: 'key_prefix',
@@ -199,6 +203,8 @@ export function useApiKeyColumns<Row extends ApiKeyListRow>({
             },
             {
                 id: 'actions',
+                // Reserve the space for two 24px buttons, their gap and cell padding.
+                size: 72,
                 header: t('apiKeys.list.actions'),
                 meta: {
                     headerClassName: 'w-[1%] text-right',

@@ -177,8 +177,8 @@
         "loading": "Caricamento…"
     },
     "dateRangePicker": {
-        "startDateTime": "Data e ora di inizio",
-        "endDateTime": "Data e ora di fine",
+        "startTime": "Ora di inizio",
+        "endTime": "Ora di fine",
         "apply": "Applica"
     },
     "inbox": {
@@ -209,7 +209,7 @@
             "breadcrumb": "Impostazioni aspetto",
             "head": "Impostazioni aspetto",
             "title": "Impostazioni aspetto",
-            "description": "Aggiorna le impostazioni di aspetto del tuo account",
+            "description": "Configura il tema e i colori di questa istanza.",
             "dark": "Scuro",
             "light": "Chiaro",
             "system": "Sistema",
@@ -408,6 +408,8 @@
         "previousMonth": "Vai al mese precedente",
         "required": "Inserisci un valore.",
         "selected": "{{label}}: {{value}}.",
+        "timeFormat": "Usa il formato a 24 ore, ad esempio {{example}}.",
+        "timeFormatError": "Inserisci un orario valido nel formato a 24 ore, ad esempio {{example}}.",
         "timeZoneError": "Il fuso orario non è valido.",
         "today": "Oggi, {{date}}",
         "zonedFormat": "Formato: {{example}} ({{timeZone}})."
@@ -688,10 +690,9 @@
             "scopeDescription": "La lettura consente di consultare il Brain. La scrittura consente anche di proporre modifiche da sottoporre a revisione.",
             "writeDisabled": "L’accesso in scrittura non è disponibile perché è disattivato per l’API REST e MCP.",
             "guestWriteDisabled": "Le chiavi per ospiti possono consultare il Brain. Scegli un altro ruolo per consentire le proposte.",
-            "agentExpiryHint_one": "Le chiavi degli agenti devono scadere entro {{count}} giorno.",
-            "agentExpiryHint_other": "Le chiavi degli agenti devono scadere entro {{count}} giorni.",
-            "personalExpiryHint": "MCP richiede una scadenza. Le chiavi personali senza scadenza possono usare solo l’API REST.",
-            "rotateError": "Non è stato possibile ruotare la chiave API."
+            "rotateError": "Non è stato possibile ruotare la chiave API.",
+            "expiryHint_one": "Le chiavi devono scadere entro {{count}} giorno.",
+            "expiryHint_other": "Le chiavi devono scadere entro {{count}} giorni."
         },
         "clients": {
             "title": "Clienti",

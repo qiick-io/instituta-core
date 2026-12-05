@@ -69,10 +69,10 @@ final class McpOAuthGrantService implements GrantCeilingContract, GrantStoreCont
             createdBy: $user,
             areas: $perimeter->areas,
             pathPrefixes: $perimeter->pathPrefixes,
+            credentialKind: CredentialKindEnum::OauthGrant,
         );
         $credential = $issued['key'];
         $credential->forceFill([
-            'credential_kind' => CredentialKindEnum::OauthGrant->value,
             'oauth_client_id' => $decision->clientId,
             'oauth_resource_scopes' => $decision->resourceScopes,
         ])->save();

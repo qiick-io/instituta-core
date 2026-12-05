@@ -24,11 +24,11 @@ it('lists the Settings pages from the settings menu and opens one', function (st
     $path = route('dashboard', absolute: false);
     ($scheme === 'dark' ? visit($path)->inDarkMode() : visit($path)->inLightMode())
         ->keys('#main-content', 'ControlOrMeta+k')
-        ->type('[cmdk-input]', 'settings appear')
-        ->assertSee('Settings › Instance')
+        ->type('[cmdk-input]', 'settings profile')
+        ->assertSee('Settings › Account')
         ->keys('[cmdk-input]', 'Enter')
         ->wait(1)
-        ->assertPathIs(route('appearance.edit', absolute: false))
+        ->assertPathIs(route('profile.edit', absolute: false))
         ->assertNoJavaScriptErrors();
 })->with(['light', 'dark']);
 

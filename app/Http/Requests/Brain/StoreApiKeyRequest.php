@@ -37,9 +37,7 @@ class StoreApiKeyRequest extends FormRequest
             'role' => ['required', Rule::enum(RoleEnum::class)],
             'max_visibility' => ['required', Rule::enum(VisibilityEnum::class)],
             'can_write' => ['boolean'],
-            'expires_at' => $this->input('principal') === 'agent'
-                ? ['required', 'date_format:Y-m-d', 'after:today', 'before_or_equal:'.$mcpLifetime->deadline(now())->toDateString()]
-                : ['nullable', 'date', 'after:today'],
+            'expires_at' => ['required', 'date_format:Y-m-d', 'after:today', 'before_or_equal:'.$mcpLifetime->deadline(now())->toDateString()],
             // Limits inside the owner's own (#334); the action refuses anything past them.
             ...self::areaLimitRules('areas', 'path_prefix', $this->areaOptions()),
         ];

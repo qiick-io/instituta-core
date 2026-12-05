@@ -131,13 +131,16 @@ it('falls back to Salvia for a removed sibling preset', function (string $remove
         ->assertSessionHasErrors(['theme_preset']);
 })->with(['teal', 'blue']);
 
-it('shows personal appearance without the instance form to organisation roles', function (RoleEnum $role): void {
+it('redirects personal appearance bookmarks to Profile for organisation roles', function (RoleEnum $role): void {
     $user = assignOrganisationRole(User::factory()->create(), $role);
 
     $this->actingAs($user)->get(route('appearance.edit'))
+        ->assertRedirect(route('profile.edit').'#appearance');
+
+    $this->get(route('profile.edit'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('settings/appearance')
+            ->component('settings/profile')
             ->where('auth.canManageSettings', false)
             ->missing('appearance'));
 })->with([RoleEnum::Admin, RoleEnum::Reader]);
@@ -165,6 +168,8 @@ it('requires instance authority for JSON writes even with a legacy settings perm
 
     $this->actingAs($admin)->putJson(route('instance.update'), generalSettingsPayload())->assertForbidden();
     $this->get(route('appearance.edit'))
+        ->assertRedirect(route('profile.edit').'#appearance');
+    $this->get(route('profile.edit'))
         ->assertInertia(fn (Assert $page) => $page
             ->where('auth.canManageSettings', false)
             ->missing('appearance'));

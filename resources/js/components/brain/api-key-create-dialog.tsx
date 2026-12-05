@@ -39,7 +39,7 @@ type BrainKeyFormValues = ApiKeyFormValues & {
     path_prefix: string;
 };
 
-export type AgentKeyExpiry = {
+export type ApiKeyExpiry = {
     defaultDate: string;
     maximumDate: string;
     maximumDays: number;
@@ -65,20 +65,19 @@ export function ApiKeyCreateDialog({
     onOpenChange,
     areaOptions,
     canIssueWriteKey,
-    agentKeyExpiry,
+    keyExpiry,
     onIssued,
 }: {
     open: boolean;
     onOpenChange: (isOpen: boolean) => void;
     areaOptions: string[];
     canIssueWriteKey: boolean;
-    agentKeyExpiry: AgentKeyExpiry;
+    keyExpiry: ApiKeyExpiry;
     onIssued: (flash: Record<string, unknown>) => void;
 }) {
     const returnFocus = useReturnFocus();
     const { t } = useTranslation();
     const form = useForm<BrainKeyFormValues>(EMPTY_API_KEY_FORM);
-    const isAgentKey = form.data.principal === 'agent';
     const canGrantWrite = canIssueWriteKey && form.data.role !== 'guest';
     const scopeDescription = !canIssueWriteKey
         ? t('brain.keys.writeDisabled')
@@ -90,12 +89,12 @@ export function ApiKeyCreateDialog({
         if (open) {
             form.setData({
                 ...EMPTY_API_KEY_FORM,
-                expires_at: agentKeyExpiry.defaultDate,
+                expires_at: keyExpiry.defaultDate,
             });
             form.clearErrors();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable
-    }, [open, agentKeyExpiry.defaultDate]);
+    }, [open, keyExpiry.defaultDate]);
 
     const submit = (): void => {
         const access = apiKeyAccessLevel(form.data.scopes, 'brain');
@@ -147,27 +146,8 @@ export function ApiKeyCreateDialog({
                 value={form.data[key]}
                 disabled={form.processing}
                 onChange={(event) => {
-                    const value = event.target.value;
-
-                    if (key === 'principal') {
-                        form.setData((values) => ({
-                            ...values,
-                            principal: value,
-                            expires_at:
-                                value === 'agent'
-                                    ? agentKeyExpiry.defaultDate
-                                    : '',
-                        }));
-                        form.clearErrors(
-                            'principal',
-                            'agent_name',
-                            'expires_at',
-                        );
-
-                        return;
-                    }
-
-                    form.setData(key, value);
+                    form.setData(key, event.target.value);
+                    form.clearErrors(key);
                 }}
                 aria-describedby={hint ? `api-key-${key}-hint` : undefined}
             >
@@ -243,10 +223,8 @@ export function ApiKeyCreateDialog({
                     ]}
                     expiry={{
                         hasTime: false,
-                        isRequired: isAgentKey,
-                        max: isAgentKey
-                            ? agentKeyExpiry.maximumDate
-                            : undefined,
+                        isRequired: true,
+                        max: keyExpiry.maximumDate,
                     }}
                     hiddenRestrictions={[
                         'ip_allowlist',
@@ -336,11 +314,9 @@ export function ApiKeyCreateDialog({
                     />
 
                     <FieldDescription>
-                        {isAgentKey
-                            ? t('brain.keys.agentExpiryHint', {
-                                  count: agentKeyExpiry.maximumDays,
-                              })
-                            : t('brain.keys.personalExpiryHint')}
+                        {t('brain.keys.expiryHint', {
+                            count: keyExpiry.maximumDays,
+                        })}
                     </FieldDescription>
                 </ApiKeyForm>
 

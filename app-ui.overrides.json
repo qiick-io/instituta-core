@@ -1,5 +1,4 @@
 {
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
-    "resources/js/components/api-keys/api-key-form.tsx": "Pass the configured MCP expiry limit to the registry date picker for agent keys.",
-    "resources/js/components/admin/date-range-picker.tsx": "Use the shared localized DatePicker fields for both date-time bounds. Decision: https://github.com/qiick-io/instituta-core/issues/484. Review by 2027-01-19."
+    "resources/js/components/api-keys/api-key-form.tsx": "Pass the configured key lifetime limit to the registry date picker."
 }

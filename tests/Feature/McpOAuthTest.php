@@ -46,6 +46,7 @@ it('requires a dated CI API key on MCP and keeps REST key lifetime compatibility
     $issued = app(CreateApiKeyAction::class)->execute(
         $principal, 'CI', ScopeTypeEnum::Organisation, $organisation->id, RoleEnum::Owner, VisibilityEnum::Restricted,
     );
+    $issued['key']->forceFill(['expires_at' => null])->save();
     $request = mcpOAuthCall('tools/list', []);
 
     $this->postJson('/mcp', $request, oauthMcpHeaders($issued['plain']))->assertUnauthorized()
@@ -66,8 +67,8 @@ it('limits the original lifetime of MCP API keys and lets operators lower it', f
     $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
     $issued = app(CreateApiKeyAction::class)->execute(
         $principal, 'CI', ScopeTypeEnum::Organisation, $organisation->id, RoleEnum::Owner, VisibilityEnum::Restricted,
-        expiresAt: now()->addYears(100),
     );
+    $issued['key']->forceFill(['expires_at' => now()->addYears(100)])->save();
     $request = mcpOAuthCall('tools/list', []);
     $headers = oauthMcpHeaders($issued['plain']);
 

@@ -54,7 +54,7 @@ final class KeysController extends Controller
             // The areas a new key can be limited to (#334).
             'areaOptions' => $perimeter === null ? [] : $this->keys->areaOptionsFor($perimeter),
             'canIssueWriteKey' => $writes->isApiWriteEnabled() || $writes->isMcpWriteEnabled(),
-            'agentKeyExpiry' => $this->mcpLifetime->issuanceOptions(),
+            'keyExpiry' => $this->mcpLifetime->issuanceOptions(),
         ]);
     }
 

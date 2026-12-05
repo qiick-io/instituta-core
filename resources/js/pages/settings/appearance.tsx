@@ -2,9 +2,7 @@ import { Form, Head, usePage } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import AppearanceSettingsController from '@/actions/App/Http/Controllers/Settings/AppearanceSettingsController';
-import AppearanceTabs from '@/components/appearance-tabs';
 import Heading from '@/components/heading';
-import { TextPreferences } from '@/components/settings/text-preferences';
 import { ThemePresetField } from '@/components/settings/theme-preset-field';
 import { SettingsFormActions } from '@/components/settings-form-actions';
 import { Button } from '@/components/ui/button';
@@ -29,7 +27,6 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { Separator } from '@/components/ui/separator';
-import { useTextDisplayPreferences } from '@/hooks/use-text-display-preferences';
 import { brandPassesAa } from '@/lib/brand-contrast';
 import { applyThemeCss, buildPreviewThemeCss } from '@/lib/theme-css';
 import { edit as editAppearance } from '@/routes/appearance';
@@ -106,13 +103,12 @@ function restoreThemeFromAppearance(
 }
 
 /**
- * Settings → Appearance: personal light/dark/system for everyone; theme preset and
- * instance default for instance super-admins.
+ * Instance Appearance: theme presets, brand colours and the default colour scheme.
  */
 export default function Appearance({
     appearance,
 }: {
-    appearance?: AppearanceSettings;
+    appearance: AppearanceSettings;
 }) {
     const { t } = useTranslation();
     const title = t('settingsNavigation.items.appearance');
@@ -124,15 +120,13 @@ export default function Appearance({
             },
         ],
     };
-    const { preferences, updateTextPreferences } = useTextDisplayPreferences();
-    const { auth, projectAppearance } = usePage().props;
-    const { canManageSettings } = auth;
+    const { projectAppearance } = usePage().props;
 
-    const initialThemePreset = appearance?.theme_preset ?? 'salvia';
-    const initialColor = appearance?.project_color ?? null;
-    const initialColorDark = appearance?.project_color_dark ?? null;
-    const initialAppearance = appearance?.default_appearance ?? 'system';
-    const themePresets = appearance?.theme_presets ?? [];
+    const initialThemePreset = appearance.theme_preset ?? 'salvia';
+    const initialColor = appearance.project_color ?? null;
+    const initialColorDark = appearance.project_color_dark ?? null;
+    const initialAppearance = appearance.default_appearance ?? 'system';
+    const themePresets = appearance.theme_presets ?? [];
 
     const [themePreset, setThemePresetState] =
         useState<ThemePresetSlug>(initialThemePreset);
@@ -166,7 +160,7 @@ export default function Appearance({
     };
 
     useEffect(() => {
-        if (!canManageSettings || !selectedPreset) {
+        if (!selectedPreset) {
             return;
         }
 
@@ -181,13 +175,7 @@ export default function Appearance({
         return () => {
             restoreThemeFromAppearance(projectAppearance);
         };
-    }, [
-        canManageSettings,
-        selectedPreset,
-        projectColor,
-        projectColorDark,
-        projectAppearance,
-    ]);
+    }, [selectedPreset, projectColor, projectColorDark, projectAppearance]);
 
     return (
         <AppLayout {...layoutProps}>
@@ -196,237 +184,217 @@ export default function Appearance({
 
                 <h1 className="sr-only">{title}</h1>
 
-                <div className="space-y-6">
-                    <Heading
-                        variant="small"
-                        title={title}
-                        description={t(
-                            'settings.appearance.personalDescription',
-                        )}
-                    />
-                    <AppearanceTabs />
-                    <TextPreferences
-                        preferences={preferences}
-                        onChange={updateTextPreferences}
-                    />
-                </div>
+                <Heading
+                    variant="small"
+                    title={title}
+                    description={t('settings.appearance.description')}
+                />
 
-                {canManageSettings && appearance && selectedPreset ? (
-                    <>
-                        <Separator />
-
-                        <Form
-                            {...AppearanceSettingsController.update.form()}
-                            options={{ preserveScroll: true }}
-                            className="space-y-12"
-                            noValidate
-                        >
-                            {({ processing, recentlySuccessful, errors }) => (
-                                <>
-                                    <div className="space-y-6">
-                                        <Heading
-                                            variant="small"
-                                            title={t(
-                                                'settings.appearance.themePresetTitle',
-                                            )}
-                                            description={t(
-                                                'settings.appearance.themePresetDescription',
-                                            )}
-                                        />
-
-                                        <ThemePresetField
-                                            catalog={appearance.theme_presets}
-                                            value={themePreset}
-                                            onChange={setThemePreset}
-                                            error={errors.theme_preset}
-                                        />
-                                    </div>
-
-                                    <Separator />
-
-                                    <div className="space-y-6">
-                                        <Heading
-                                            variant="small"
-                                            title={t(
-                                                'settings.appearance.brandingTitle',
-                                            )}
-                                            description={t(
-                                                'settings.appearance.brandingDescription',
-                                            )}
-                                        />
-
-                                        <FieldGroup className="gap-6">
-                                            <div className="space-y-2">
-                                                <p className="text-sm font-medium">
-                                                    {t(
-                                                        'settings.appearance.customColorTitle',
-                                                    )}
-                                                </p>
-                                                <FieldDescription>
-                                                    {t(
-                                                        'settings.appearance.customColorDescription',
-                                                    )}
-                                                </FieldDescription>
-                                            </div>
-
-                                            <BrandColorField
-                                                name="project_color"
-                                                label={t(
-                                                    'settings.appearance.projectColor',
-                                                )}
-                                                pickerLabel={t(
-                                                    'settings.appearance.projectColorPicker',
-                                                )}
-                                                value={projectColor}
-                                                swatch={displayColor}
-                                                fallback={
-                                                    selectedPreset.swatchLight
-                                                }
-                                                error={errors.project_color}
-                                                onChange={setProjectColor}
-                                            />
-                                            <BrandColorField
-                                                name="project_color_dark"
-                                                label={t(
-                                                    'settings.appearance.projectColorDark',
-                                                )}
-                                                pickerLabel={t(
-                                                    'settings.appearance.projectColorDarkPicker',
-                                                )}
-                                                value={projectColorDark}
-                                                swatch={displayColorDark}
-                                                fallback={
-                                                    selectedPreset.swatchDark
-                                                }
-                                                error={
-                                                    errors.project_color_dark
-                                                }
-                                                onChange={setProjectColorDark}
-                                            />
-
-                                            {hasCustomColor ? (
-                                                <Button
-                                                    type="button"
-                                                    variant="ghost"
-                                                    className="w-fit"
-                                                    onClick={() => {
-                                                        setProjectColor(null);
-                                                        setProjectColorDark(
-                                                            null,
-                                                        );
-                                                    }}
-                                                >
-                                                    {t(
-                                                        'settings.appearance.clearCustomColor',
-                                                    )}
-                                                </Button>
-                                            ) : null}
-
-                                            {showsContrastWarning ? (
-                                                <p
-                                                    id="brand-contrast-warning"
-                                                    role="status"
-                                                    className="text-sm text-warning"
-                                                >
-                                                    {t(
-                                                        'settings.appearance.brandContrastWarning',
-                                                    )}
-                                                </p>
-                                            ) : null}
-                                        </FieldGroup>
-                                    </div>
-
-                                    <Separator />
-
-                                    <div className="space-y-6">
-                                        <Heading
-                                            variant="small"
-                                            title={t(
-                                                'settings.appearance.defaultThemeTitle',
-                                            )}
-                                            description={t(
-                                                'settings.appearance.defaultThemeDescription',
-                                            )}
-                                        />
-
-                                        <FieldGroup>
-                                            <Field
-                                                data-invalid={
-                                                    errors.default_appearance
-                                                        ? true
-                                                        : undefined
-                                                }
-                                            >
-                                                <FieldLabel htmlFor="default_appearance">
-                                                    {t(
-                                                        'settings.appearance.defaultAppearance',
-                                                    )}
-                                                </FieldLabel>
-                                                <input
-                                                    type="hidden"
-                                                    name="default_appearance"
-                                                    value={defaultAppearance}
-                                                />
-                                                <Select
-                                                    value={defaultAppearance}
-                                                    onValueChange={(value) => {
-                                                        if (
-                                                            value ===
-                                                                'system' ||
-                                                            value === 'light' ||
-                                                            value === 'dark'
-                                                        ) {
-                                                            setDefaultAppearance(
-                                                                value,
-                                                            );
-                                                        }
-                                                    }}
-                                                >
-                                                    <SelectTrigger
-                                                        id="default_appearance"
-                                                        className="w-full"
-                                                        aria-invalid={
-                                                            errors.default_appearance
-                                                                ? true
-                                                                : undefined
-                                                        }
-                                                    >
-                                                        <SelectValue />
-                                                    </SelectTrigger>
-                                                    <SelectContent>
-                                                        <SelectItem value="system">
-                                                            {t(
-                                                                'settings.appearance.system',
-                                                            )}
-                                                        </SelectItem>
-                                                        <SelectItem value="light">
-                                                            {t(
-                                                                'settings.appearance.light',
-                                                            )}
-                                                        </SelectItem>
-                                                        <SelectItem value="dark">
-                                                            {t(
-                                                                'settings.appearance.dark',
-                                                            )}
-                                                        </SelectItem>
-                                                    </SelectContent>
-                                                </Select>
-                                                <FieldError id="default-appearance-error">
-                                                    {errors.default_appearance}
-                                                </FieldError>
-                                            </Field>
-                                        </FieldGroup>
-                                    </div>
-
-                                    <SettingsFormActions
-                                        processing={processing}
-                                        recentlySuccessful={recentlySuccessful}
-                                        data-test="appearance-save"
+                {selectedPreset ? (
+                    <Form
+                        {...AppearanceSettingsController.update.form()}
+                        options={{ preserveScroll: true }}
+                        className="space-y-12"
+                        noValidate
+                    >
+                        {({ processing, recentlySuccessful, errors }) => (
+                            <>
+                                <div className="space-y-6">
+                                    <Heading
+                                        variant="small"
+                                        title={t(
+                                            'settings.appearance.themePresetTitle',
+                                        )}
+                                        description={t(
+                                            'settings.appearance.themePresetDescription',
+                                        )}
                                     />
-                                </>
-                            )}
-                        </Form>
-                    </>
+
+                                    <ThemePresetField
+                                        catalog={appearance.theme_presets}
+                                        value={themePreset}
+                                        onChange={setThemePreset}
+                                        error={errors.theme_preset}
+                                    />
+                                </div>
+
+                                <Separator />
+
+                                <div className="space-y-6">
+                                    <Heading
+                                        variant="small"
+                                        title={t(
+                                            'settings.appearance.brandingTitle',
+                                        )}
+                                        description={t(
+                                            'settings.appearance.brandingDescription',
+                                        )}
+                                    />
+
+                                    <FieldGroup className="gap-6">
+                                        <div className="space-y-2">
+                                            <p className="text-sm font-medium">
+                                                {t(
+                                                    'settings.appearance.customColorTitle',
+                                                )}
+                                            </p>
+                                            <FieldDescription>
+                                                {t(
+                                                    'settings.appearance.customColorDescription',
+                                                )}
+                                            </FieldDescription>
+                                        </div>
+
+                                        <BrandColorField
+                                            name="project_color"
+                                            label={t(
+                                                'settings.appearance.projectColor',
+                                            )}
+                                            pickerLabel={t(
+                                                'settings.appearance.projectColorPicker',
+                                            )}
+                                            value={projectColor}
+                                            swatch={displayColor}
+                                            fallback={
+                                                selectedPreset.swatchLight
+                                            }
+                                            error={errors.project_color}
+                                            onChange={setProjectColor}
+                                        />
+                                        <BrandColorField
+                                            name="project_color_dark"
+                                            label={t(
+                                                'settings.appearance.projectColorDark',
+                                            )}
+                                            pickerLabel={t(
+                                                'settings.appearance.projectColorDarkPicker',
+                                            )}
+                                            value={projectColorDark}
+                                            swatch={displayColorDark}
+                                            fallback={selectedPreset.swatchDark}
+                                            error={errors.project_color_dark}
+                                            onChange={setProjectColorDark}
+                                        />
+
+                                        {hasCustomColor ? (
+                                            <Button
+                                                type="button"
+                                                variant="ghost"
+                                                className="w-fit"
+                                                onClick={() => {
+                                                    setProjectColor(null);
+                                                    setProjectColorDark(null);
+                                                }}
+                                            >
+                                                {t(
+                                                    'settings.appearance.clearCustomColor',
+                                                )}
+                                            </Button>
+                                        ) : null}
+
+                                        {showsContrastWarning ? (
+                                            <p
+                                                id="brand-contrast-warning"
+                                                role="status"
+                                                className="text-sm text-warning"
+                                            >
+                                                {t(
+                                                    'settings.appearance.brandContrastWarning',
+                                                )}
+                                            </p>
+                                        ) : null}
+                                    </FieldGroup>
+                                </div>
+
+                                <Separator />
+
+                                <div className="space-y-6">
+                                    <Heading
+                                        variant="small"
+                                        title={t(
+                                            'settings.appearance.defaultThemeTitle',
+                                        )}
+                                        description={t(
+                                            'settings.appearance.defaultThemeDescription',
+                                        )}
+                                    />
+
+                                    <FieldGroup>
+                                        <Field
+                                            data-invalid={
+                                                errors.default_appearance
+                                                    ? true
+                                                    : undefined
+                                            }
+                                        >
+                                            <FieldLabel htmlFor="default_appearance">
+                                                {t(
+                                                    'settings.appearance.defaultAppearance',
+                                                )}
+                                            </FieldLabel>
+                                            <input
+                                                type="hidden"
+                                                name="default_appearance"
+                                                value={defaultAppearance}
+                                            />
+                                            <Select
+                                                value={defaultAppearance}
+                                                onValueChange={(value) => {
+                                                    if (
+                                                        value === 'system' ||
+                                                        value === 'light' ||
+                                                        value === 'dark'
+                                                    ) {
+                                                        setDefaultAppearance(
+                                                            value,
+                                                        );
+                                                    }
+                                                }}
+                                            >
+                                                <SelectTrigger
+                                                    id="default_appearance"
+                                                    className="w-full"
+                                                    aria-invalid={
+                                                        errors.default_appearance
+                                                            ? true
+                                                            : undefined
+                                                    }
+                                                >
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    <SelectItem value="system">
+                                                        {t(
+                                                            'settings.appearance.system',
+                                                        )}
+                                                    </SelectItem>
+                                                    <SelectItem value="light">
+                                                        {t(
+                                                            'settings.appearance.light',
+                                                        )}
+                                                    </SelectItem>
+                                                    <SelectItem value="dark">
+                                                        {t(
+                                                            'settings.appearance.dark',
+                                                        )}
+                                                    </SelectItem>
+                                                </SelectContent>
+                                            </Select>
+                                            <FieldError id="default-appearance-error">
+                                                {errors.default_appearance}
+                                            </FieldError>
+                                        </Field>
+                                    </FieldGroup>
+                                </div>
+
+                                <SettingsFormActions
+                                    processing={processing}
+                                    recentlySuccessful={recentlySuccessful}
+                                    data-test="appearance-save"
+                                />
+                            </>
+                        )}
+                    </Form>
                 ) : null}
             </SettingsLayout>
         </AppLayout>

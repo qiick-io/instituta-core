@@ -7,6 +7,7 @@ import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileCo
 import DeleteUser from '@/components/delete-user';
 import ExportPersonalData from '@/components/export-personal-data';
 import Heading from '@/components/heading';
+import { PersonalAppearance } from '@/components/settings/personal-appearance';
 import { SettingsFormActions } from '@/components/settings-form-actions';
 import { Alert, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
@@ -495,6 +496,10 @@ export default function Profile({
                             )}
                         </Form>
                     </div>
+
+                    <Separator />
+
+                    <PersonalAppearance />
 
                     <Separator />
 

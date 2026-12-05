@@ -90,12 +90,12 @@
         ],
         "divergences": {
             "api-key-expiry-required": {
-                "reason": "MCP rejects undated agent keys. Require expiry for new agent keys, default to 90 days within the operator's lifetime limit and keep expiry optional for personal REST keys.",
+                "reason": "Every new Instituta API key requires expiry and defaults to 90 days within the operator's configured limit of at most 365 days. The same key can authenticate to REST and MCP.",
                 "decision": "https://github.com/qiick-io/instituta-core/issues/484",
                 "review_by": "2027-01-19"
             },
             "api-key-scope-model": {
-                "reason": "The picker translates brain:read and brain:write into the issuing endpoint's can_write flag. The Brain role and principal, visibility, area and folder fields preserve its grant perimeter. The UI omits IP and rate controls because the endpoint does not accept them.",
+                "reason": "Brain is the sole home for organisation-scoped keys, including keys held by a person or agent. The picker translates brain:read and brain:write into the issuing endpoint's can_write flag. Brain role, visibility, area and folder fields preserve the grant perimeter. The UI omits IP and rate controls because the endpoint does not accept them.",
                 "decision": "https://github.com/qiick-io/instituta-core/issues/484",
                 "review_by": "2027-01-19"
             }

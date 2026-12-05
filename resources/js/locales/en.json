@@ -177,8 +177,8 @@
         "loading": "Loading…"
     },
     "dateRangePicker": {
-        "startDateTime": "Start date and time",
-        "endDateTime": "End date and time",
+        "startTime": "Start time",
+        "endTime": "End time",
         "apply": "Apply"
     },
     "inbox": {
@@ -209,7 +209,7 @@
             "breadcrumb": "Appearance settings",
             "head": "Appearance settings",
             "title": "Appearance settings",
-            "description": "Update the appearance settings for your account",
+            "description": "Configure the theme and brand colours for this instance.",
             "dark": "Dark",
             "light": "Light",
             "system": "System",
@@ -408,6 +408,8 @@
         "previousMonth": "Go to the previous month",
         "required": "Enter a value.",
         "selected": "{{label}}: {{value}}.",
+        "timeFormat": "Use a 24-hour time such as {{example}}.",
+        "timeFormatError": "Enter a valid 24-hour time such as {{example}}.",
         "timeZoneError": "The time zone is invalid.",
         "today": "Today, {{date}}",
         "zonedFormat": "Format: {{example}} ({{timeZone}})."
@@ -688,10 +690,9 @@
             "scopeDescription": "Read allows querying the Brain. Write also allows proposing changes for a person to review.",
             "writeDisabled": "Write access is unavailable because writes are disabled for the REST API and MCP.",
             "guestWriteDisabled": "Guest keys can read the Brain. Choose a different role to allow proposals.",
-            "agentExpiryHint_one": "Agent keys require an expiry within {{count}} day.",
-            "agentExpiryHint_other": "Agent keys require an expiry within {{count}} days.",
-            "personalExpiryHint": "MCP requires an expiry. Personal keys without one can only use the REST API.",
-            "rotateError": "The API key could not be rotated."
+            "rotateError": "The API key could not be rotated.",
+            "expiryHint_one": "Keys require an expiry within {{count}} day.",
+            "expiryHint_other": "Keys require an expiry within {{count}} days."
         },
         "clients": {
             "title": "Clients",

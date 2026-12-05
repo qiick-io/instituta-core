@@ -70,8 +70,8 @@ export function useSettingsNavLinks(): Record<
                 editInstanceSecurity.url(),
                 LockKeyhole,
             ),
+            appearance: link(editAppearance.url(), Palette),
         }),
-        appearance: link(editAppearance.url(), Palette),
         roles: can(PermissionEnum.CanShowRoles)
             ? link(roles.index.url(), Users)
             : undefined,

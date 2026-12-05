@@ -6,8 +6,10 @@ namespace App\Services;
 
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use DateTimeInterface;
+use InvalidArgumentException;
 
-/** Keep expiry selection for new agent keys within MCP's lifetime limit. */
+/** Keep issued API keys within the lifetime accepted by MCP. */
 final class McpApiKeyLifetimeService
 {
     public function maximumDays(): int
@@ -20,6 +22,20 @@ final class McpApiKeyLifetimeService
         return $issuedAt->toImmutable()->addDays($this->maximumDays());
     }
 
+    /** Default CLI and bootstrap keys, and reject dates outside the same limit as the form. */
+    public function expirationForIssue(?DateTimeInterface $requested, CarbonImmutable $issuedAt): CarbonImmutable
+    {
+        $expiresAt = $requested === null
+            ? $this->defaultExpiry($issuedAt)
+            : CarbonImmutable::instance($requested);
+
+        if ($expiresAt->lte($issuedAt) || $expiresAt->gt($this->deadline($issuedAt))) {
+            throw new InvalidArgumentException('API key expiry must be in the future and within '.$this->maximumDays().' days.');
+        }
+
+        return $expiresAt;
+    }
+
     /**
      * @return array{defaultDate: string, maximumDate: string, maximumDays: int}
      */
@@ -29,9 +45,14 @@ final class McpApiKeyLifetimeService
         $maximumDays = $this->maximumDays();
 
         return [
-            'defaultDate' => $issuedAt->addDays(min(90, $maximumDays))->toDateString(),
+            'defaultDate' => $this->defaultExpiry($issuedAt)->toDateString(),
             'maximumDate' => $this->deadline($issuedAt)->toDateString(),
             'maximumDays' => $maximumDays,
         ];
+    }
+
+    private function defaultExpiry(CarbonImmutable $issuedAt): CarbonImmutable
+    {
+        return $issuedAt->addDays(min(90, $this->maximumDays()));
     }
 }

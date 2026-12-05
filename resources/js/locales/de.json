@@ -177,8 +177,8 @@
         "loading": "Laden…"
     },
     "dateRangePicker": {
-        "startDateTime": "Startdatum und -zeit",
-        "endDateTime": "Enddatum und -zeit",
+        "startTime": "Startzeit",
+        "endTime": "Endzeit",
         "apply": "Anwenden"
     },
     "inbox": {
@@ -209,7 +209,7 @@
             "breadcrumb": "Darstellungseinstellungen",
             "head": "Darstellungseinstellungen",
             "title": "Darstellungseinstellungen",
-            "description": "Aktualisieren Sie die Darstellungseinstellungen für Ihr Konto",
+            "description": "Konfiguriere das Design und die Markenfarben dieser Instanz.",
             "dark": "Dunkel",
             "light": "Hell",
             "system": "System",
@@ -408,6 +408,8 @@
         "previousMonth": "Zum vorherigen Monat",
         "required": "Gib einen Wert ein.",
         "selected": "{{label}}: {{value}}.",
+        "timeFormat": "Verwenden Sie das 24-Stunden-Format, zum Beispiel {{example}}.",
+        "timeFormatError": "Geben Sie eine gültige Uhrzeit im 24-Stunden-Format ein, zum Beispiel {{example}}.",
         "timeZoneError": "Die Zeitzone ist ungültig.",
         "today": "Heute, {{date}}",
         "zonedFormat": "Format: {{example}} ({{timeZone}})."
@@ -688,10 +690,9 @@
             "scopeDescription": "Mit Lesezugriff lässt sich das Brain abfragen. Mit Schreibzugriff lassen sich auch Änderungen zur Prüfung vorschlagen.",
             "writeDisabled": "Der Schreibzugriff ist deaktiviert, weil weder die REST-API noch MCP Schreibzugriff erlauben.",
             "guestWriteDisabled": "Gastschlüssel können das Brain lesen. Wähle eine andere Rolle, um Vorschläge zu erlauben.",
-            "agentExpiryHint_one": "Agentenschlüssel müssen innerhalb von {{count}} Tag ablaufen.",
-            "agentExpiryHint_other": "Agentenschlüssel müssen innerhalb von {{count}} Tagen ablaufen.",
-            "personalExpiryHint": "MCP verlangt ein Ablaufdatum. Persönliche Schlüssel ohne Ablaufdatum können nur die REST-API verwenden.",
-            "rotateError": "Der API-Schlüssel konnte nicht rotiert werden."
+            "rotateError": "Der API-Schlüssel konnte nicht rotiert werden.",
+            "expiryHint_one": "Schlüssel müssen innerhalb von {{count}} Tag ablaufen.",
+            "expiryHint_other": "Schlüssel müssen innerhalb von {{count}} Tagen ablaufen."
         },
         "clients": {
             "title": "Kunden",
