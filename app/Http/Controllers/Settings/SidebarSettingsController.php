@@ -15,6 +15,6 @@ final class SidebarSettingsController extends Controller
 {
     public function edit(): Response
     {
-        return Inertia::render('settings/instance/sidebar');
+        return Inertia::render('settings/sidebar');
     }
 }

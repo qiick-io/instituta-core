@@ -1,27 +1,8 @@
 import type { ElementType } from 'react';
-import {
-    AppWindow,
-    Bot,
-    Bug,
-    Database,
-    Gauge,
-    Globe,
-    History,
-    Info,
-    KeyRound,
-    ListTodo,
-    LockKeyhole,
-    Palette,
-    PanelLeft,
-    Plug,
-    Server,
-    Shield,
-    User,
-    Users,
-    Wrench,
-} from 'lucide-react';
+import { Database } from 'lucide-react';
 import { usePage } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
+import { settingsNavigationIcons } from '@/components/settings-navigation';
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
 import { useCurrentUrl } from '@/hooks/use-current-url';
@@ -33,6 +14,7 @@ import { edit as editAppearance } from '@/routes/appearance';
 import { edit as editInstance } from '@/routes/instance';
 import { edit as editIntegrations } from '@/routes/instance/integrations';
 import { edit as editLocalization } from '@/routes/instance/localization';
+import { edit as editMail } from '@/routes/instance/mail';
 import { edit as editPerformance } from '@/routes/instance/performance';
 import { edit as editInstanceSecurity } from '@/routes/instance/security';
 import { edit as editSidebar } from '@/routes/instance/sidebar';
@@ -73,39 +55,58 @@ export function useSettingsNavLinks(): Record<
     });
 
     return {
-        profile: link(editProfile.url(), User),
-        security: link(editSecurity.url(), Shield),
-        sessions: link(sessions.url(), History),
-        'connected-apps': link(connectedApps.index.url(), AppWindow),
-        'api-keys': link(apiKeysIndex.url(), KeyRound),
+        profile: link(editProfile.url(), settingsNavigationIcons.profile),
+        security: link(editSecurity.url(), settingsNavigationIcons.security),
+        sessions: link(sessions.url(), settingsNavigationIcons.sessions),
+        'connected-apps': link(
+            connectedApps.index.url(),
+            settingsNavigationIcons['connected-apps'],
+        ),
+        'api-keys': link(
+            apiKeysIndex.url(),
+            settingsNavigationIcons['api-keys'],
+        ),
         ...(auth.canManageSettings && {
-            general: link(editInstance.url(), Info),
-            localization: link(editLocalization.url(), Globe),
+            general: link(editInstance.url(), settingsNavigationIcons.general),
+            localization: link(
+                editLocalization.url(),
+                settingsNavigationIcons.localization,
+            ),
             'authentication-security': link(
                 editInstanceSecurity.url(),
-                LockKeyhole,
+                settingsNavigationIcons['authentication-security'],
             ),
-            appearance: link(editAppearance.url(), Palette),
-            sidebar: link(editSidebar.url(), PanelLeft),
-            performance: link(editPerformance.url(), Gauge),
-            integrations: link(editIntegrations.url(), Plug),
-            jobs: link(jobsIndex.url(), ListTodo),
-            system: link(systemIndex.url(), Server),
-            'ai-models': link(editAiModels.url(), Bot),
-            'ai-tools': link(editAiTools.url(), Wrench),
+            mail: link(editMail.url(), settingsNavigationIcons.mail),
+            appearance: link(
+                editAppearance.url(),
+                settingsNavigationIcons.appearance,
+            ),
+            sidebar: link(editSidebar.url(), settingsNavigationIcons.sidebar),
+            performance: link(
+                editPerformance.url(),
+                settingsNavigationIcons.performance,
+            ),
+            integrations: link(
+                editIntegrations.url(),
+                settingsNavigationIcons.integrations,
+            ),
+            jobs: link(jobsIndex.url(), settingsNavigationIcons.jobs),
+            system: link(systemIndex.url(), settingsNavigationIcons.system),
+            models: link(editAiModels.url(), settingsNavigationIcons.models),
+            tools: link(editAiTools.url(), settingsNavigationIcons.tools),
         }),
         roles: can(PermissionEnum.CanShowRoles)
-            ? link(roles.index.url(), Users)
+            ? link(roles.index.url(), settingsNavigationIcons.roles)
             : undefined,
         permissions: can(PermissionEnum.CanShowPermissions)
-            ? link(permissions.index.url(), Shield)
+            ? link(permissions.index.url(), settingsNavigationIcons.permissions)
             : undefined,
         repositories: link(repositoriesIndex.url(), Database),
         'report-a-bug': {
             href:
                 instanceSettings?.reportBugUrl?.trim() ||
                 DEFAULT_REPORT_BUG_URL,
-            icon: Bug,
+            icon: settingsNavigationIcons['report-a-bug'],
         },
     };
 }

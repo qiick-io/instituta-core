@@ -25,7 +25,7 @@ export default function AiModelsSettingsPage({
     assistant: AssistantStatus;
 }) {
     const { t } = useTranslation();
-    const title = t('settingsNavigation.items.ai-models');
+    const title = t('settingsNavigation.items.models');
 
     return (
         <AppLayout breadcrumbs={[{ title, href: editAiModels.url() }]}>

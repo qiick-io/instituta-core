@@ -12,7 +12,7 @@ import { edit as editAiTools } from '@/routes/ai-settings/tools';
  */
 export default function AiToolsSettingsPage() {
     const { t } = useTranslation();
-    const title = t('settingsNavigation.items.ai-tools');
+    const title = t('settingsNavigation.items.tools');
 
     return (
         <AppLayout breadcrumbs={[{ title, href: editAiTools.url() }]}>

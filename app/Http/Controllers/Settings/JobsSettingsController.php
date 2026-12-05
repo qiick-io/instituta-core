@@ -18,7 +18,7 @@ final class JobsSettingsController extends Controller
     {
         $snapshot = $jobs->snapshot();
 
-        return Inertia::render('settings/system/jobs', [
+        return Inertia::render('settings/jobs', [
             'pending_count' => $snapshot['pending_count'],
             'failed' => $snapshot['failed'],
             'queueConnection' => (string) config('queue.default'),

@@ -15,6 +15,6 @@ final class IntegrationsSettingsController extends Controller
 {
     public function edit(): Response
     {
-        return Inertia::render('settings/instance/integrations');
+        return Inertia::render('settings/integrations');
     }
 }

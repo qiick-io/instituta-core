@@ -13,6 +13,7 @@ use App\Http\Controllers\Settings\InstanceSettingsController;
 use App\Http\Controllers\Settings\IntegrationsSettingsController;
 use App\Http\Controllers\Settings\JobsSettingsController;
 use App\Http\Controllers\Settings\LocaleController;
+use App\Http\Controllers\Settings\MailSettingsController;
 use App\Http\Controllers\Settings\NotificationPreferencesController;
 use App\Http\Controllers\Settings\PerformanceSettingsController;
 use App\Http\Controllers\Settings\PersonalDataExportController;
@@ -80,6 +81,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         Route::get('settings/instance/security', [InstanceSecuritySettingsController::class, 'edit'])->name('instance.security.edit');
         Route::put('settings/instance/security', [InstanceSecuritySettingsController::class, 'update'])->name('instance.security.update');
+
+        Route::get('settings/instance/mail', [MailSettingsController::class, 'edit'])->name('instance.mail.edit');
 
         Route::get('settings/instance/sidebar', [SidebarSettingsController::class, 'edit'])->name('instance.sidebar.edit');
         Route::get('settings/instance/performance', [PerformanceSettingsController::class, 'edit'])->name('instance.performance.edit');

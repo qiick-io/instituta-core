@@ -349,10 +349,6 @@
             "reportBugUrlHint": "Leer lassen, um den Issue-Tracker von Instituta zu verwenden.",
             "reportingDescription": "Optionale Links für Problem-, Bug- und Fehlermeldungen",
             "reportingTitle": "Melde-URLs",
-            "registrationDescription": "Öffentliche Registrierung ist auf einem geschlossenen IdP standardmäßig aus; schalten Sie sie ein, wenn diese Instanz neue Konten annehmen soll (z. B. qiick Cloud).",
-            "registrationEnabled": "Selbstregistrierung erlauben",
-            "registrationEnabledHint": "Wenn aktiv, können Gäste über die Anmeldeseite ein Konto erstellen. Wenn deaktiviert, können nur Instanz-Admins Benutzer anlegen.",
-            "registrationTitle": "Benutzerregistrierung",
             "securityDescription": "Passwortstärke, Login-Limits und Zwei-Faktor-Richtlinie",
             "securityNav": {
                 "breadcrumb": "Authentifizierung & Sicherheit",
@@ -444,6 +440,11 @@
             "description": "Schreibwerkzeuge und Werkzeugfreigaben für den Assistenten.",
             "emptyTitle": "Werkzeugeinstellungen sind noch nicht verfügbar",
             "emptyDescription": "Steuerungen für Schreibwerkzeuge und Freigaben erscheinen hier, sobald die Funktion verfügbar ist."
+        },
+        "mail": {
+            "description": "SMTP-Transport und Standardabsender für ausgehende E-Mails.",
+            "emptyTitle": "E-Mail wird über die Umgebung konfiguriert",
+            "emptyDescription": "Setzen Sie MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS und verwandte Variablen in der Serverumgebung. Formular und Testmail folgen mit der Fleet-Mail-Oberfläche."
         }
     },
     "shortcuts": {
@@ -1653,8 +1654,9 @@
             "integrations": "Integrationen",
             "jobs": "Jobs",
             "system": "System",
-            "ai-models": "Modelle",
-            "ai-tools": "Werkzeuge"
+            "models": "Modelle",
+            "tools": "Werkzeuge",
+            "mail": "E-Mail"
         }
     },
     "apiKeys": {

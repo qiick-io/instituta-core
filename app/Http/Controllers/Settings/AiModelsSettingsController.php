@@ -18,7 +18,7 @@ final class AiModelsSettingsController extends Controller
     {
         $status = $providers->status();
 
-        return Inertia::render('settings/ai/models', [
+        return Inertia::render('settings/models', [
             'assistant' => [
                 'enabled' => $status['enabled'],
                 'provider' => $status['provider'],

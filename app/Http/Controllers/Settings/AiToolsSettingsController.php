@@ -15,6 +15,6 @@ final class AiToolsSettingsController extends Controller
 {
     public function edit(): Response
     {
-        return Inertia::render('settings/ai/tools');
+        return Inertia::render('settings/tools');
     }
 }

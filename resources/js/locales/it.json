@@ -349,10 +349,6 @@
             "reportBugUrlHint": "Lascia vuoto per usare il tracker delle issue di Instituta.",
             "reportingDescription": "Link opzionali per segnalare problemi, bug ed errori",
             "reportingTitle": "URL di segnalazione",
-            "registrationDescription": "La registrazione pubblica è disattivata di default su un IdP chiuso; attivala quando questa istanza deve accettare nuovi account (ad esempio qiick Cloud).",
-            "registrationEnabled": "Consenti auto-registrazione",
-            "registrationEnabledHint": "Se attiva, gli ospiti possono creare un account dalla pagina di login. Se disattiva, solo gli admin dell'istanza possono creare utenti.",
-            "registrationTitle": "Registrazione utenti",
             "securityDescription": "Sicurezza password, limite tentativi di login e policy 2FA",
             "securityNav": {
                 "breadcrumb": "Autenticazione e sicurezza",
@@ -444,6 +440,11 @@
             "description": "Strumenti di scrittura e approvazioni strumenti per l’assistente.",
             "emptyTitle": "Le impostazioni degli strumenti non sono ancora disponibili",
             "emptyDescription": "I controlli per gli strumenti di scrittura e le approvazioni appariranno qui quando la funzione sarà disponibile."
+        },
+        "mail": {
+            "description": "Trasporto SMTP e mittente predefinito per la posta in uscita.",
+            "emptyTitle": "La posta si configura nell’ambiente",
+            "emptyDescription": "Imposta MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS e le variabili correlate nell’ambiente del server. Un modulo e l’invio di prova arriveranno qui con l’interfaccia mail della fleet."
         }
     },
     "shortcuts": {
@@ -1653,8 +1654,9 @@
             "integrations": "Integrazioni",
             "jobs": "Job",
             "system": "Sistema",
-            "ai-models": "Modelli",
-            "ai-tools": "Strumenti"
+            "models": "Modelli",
+            "tools": "Strumenti",
+            "mail": "Posta"
         }
     },
     "apiKeys": {

@@ -163,9 +163,8 @@ return [
     */
 
     'features' => [
-        // Routes exist; Settings → Authentication gates self-registration (off by default).
+        // Public self-registration stays off; new users arrive via admin creation, CLI, or invitation.
         // The first-run wizard uses a one-time link from instituta:setup-link.
-        Features::registration(),
         Features::resetPasswords(),
         Features::emailVerification(),
         Features::twoFactorAuthentication([

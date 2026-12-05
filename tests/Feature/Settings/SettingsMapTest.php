@@ -14,13 +14,14 @@ beforeEach(function (): void {
 });
 
 dataset('settings map v2 pages', [
-    'sidebar' => ['instance.sidebar.edit', 'settings/instance/sidebar'],
-    'performance' => ['instance.performance.edit', 'settings/instance/performance'],
-    'integrations' => ['instance.integrations.edit', 'settings/instance/integrations'],
-    'jobs' => ['jobs.index', 'settings/system/jobs'],
-    'system' => ['system.index', 'settings/system/system'],
-    'ai models' => ['ai-settings.models.edit', 'settings/ai/models'],
-    'ai tools' => ['ai-settings.tools.edit', 'settings/ai/tools'],
+    'mail' => ['instance.mail.edit', 'settings/mail'],
+    'sidebar' => ['instance.sidebar.edit', 'settings/sidebar'],
+    'performance' => ['instance.performance.edit', 'settings/performance'],
+    'integrations' => ['instance.integrations.edit', 'settings/integrations'],
+    'jobs' => ['jobs.index', 'settings/jobs'],
+    'system' => ['system.index', 'settings/system'],
+    'ai models' => ['ai-settings.models.edit', 'settings/models'],
+    'ai tools' => ['ai-settings.tools.edit', 'settings/tools'],
 ]);
 
 it('shows every settings map v2 page to the instance super-admin', function (string $route, string $component): void {
@@ -35,6 +36,7 @@ it('keeps the settings map v2 pages from organisation roles', function (string $
 
     $this->actingAs($user)->get(route($route))->assertForbidden();
 })->with([
+    'instance.mail.edit',
     'instance.sidebar.edit',
     'instance.performance.edit',
     'instance.integrations.edit',
@@ -66,6 +68,8 @@ it('places API keys under Account in the settings navigation manifest', function
         ->firstWhere('id', 'domain')['items'];
     $accessItems = collect($navigation['groups'])
         ->firstWhere('id', 'access')['items'];
+    $instanceItems = collect($navigation['groups'])
+        ->firstWhere('id', 'instance')['items'];
     $aiItems = collect($navigation['groups'])
         ->firstWhere('id', 'ai')['items'];
 
@@ -76,6 +80,16 @@ it('places API keys under Account in the settings navigation manifest', function
         'connected-apps',
         'api-keys',
     ])
+        ->and(collect($instanceItems)->pluck('id')->all())->toBe([
+            'general',
+            'localization',
+            'authentication-security',
+            'mail',
+            'appearance',
+            'sidebar',
+            'performance',
+            'integrations',
+        ])
         ->and(collect($domainItems)->pluck('id')->all())->toBe(['repositories'])
         ->and(collect($accessItems)->pluck('id')->all())->toBe(['roles', 'permissions'])
         ->and(collect($aiItems)->pluck('label')->all())->toBe(['Models', 'Tools']);

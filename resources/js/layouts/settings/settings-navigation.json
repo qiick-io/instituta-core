@@ -4,59 +4,48 @@
             "id": "account",
             "label": "Account",
             "items": [
-                {
-                    "id": "profile",
-                    "label": "Profile"
-                },
-                {
-                    "id": "security",
-                    "label": "Security"
-                },
-                {
-                    "id": "sessions",
-                    "label": "Sessions"
-                },
+                { "id": "profile", "label": "Profile", "icon": "User" },
+                { "id": "security", "label": "Security", "icon": "Shield" },
+                { "id": "sessions", "label": "Sessions", "icon": "History" },
                 {
                     "id": "connected-apps",
-                    "label": "Connected apps"
+                    "label": "Connected apps",
+                    "icon": "AppWindow"
                 },
-                {
-                    "id": "api-keys",
-                    "label": "API keys"
-                }
+                { "id": "api-keys", "label": "API keys", "icon": "KeyRound" }
             ]
         },
         {
             "id": "instance",
             "label": "Instance",
             "items": [
-                {
-                    "id": "general",
-                    "label": "General"
-                },
+                { "id": "general", "label": "General", "icon": "Info" },
                 {
                     "id": "localization",
-                    "label": "Localization"
+                    "label": "Localization",
+                    "icon": "Globe"
                 },
                 {
                     "id": "authentication-security",
-                    "label": "Authentication & Security"
+                    "label": "Authentication & Security",
+                    "icon": "LockKeyhole"
                 },
+                { "id": "mail", "label": "Mail", "icon": "Mail" },
                 {
                     "id": "appearance",
-                    "label": "Appearance"
+                    "label": "Appearance",
+                    "icon": "Palette"
                 },
-                {
-                    "id": "sidebar",
-                    "label": "Sidebar"
-                },
+                { "id": "sidebar", "label": "Sidebar", "icon": "PanelLeft" },
                 {
                     "id": "performance",
-                    "label": "Performance"
+                    "label": "Performance",
+                    "icon": "Gauge"
                 },
                 {
                     "id": "integrations",
-                    "label": "Integrations"
+                    "label": "Integrations",
+                    "icon": "Plug"
                 }
             ]
         },
@@ -64,13 +53,11 @@
             "id": "access",
             "label": "Access",
             "items": [
-                {
-                    "id": "roles",
-                    "label": "Roles"
-                },
+                { "id": "roles", "label": "Roles", "icon": "Users" },
                 {
                     "id": "permissions",
-                    "label": "Permissions"
+                    "label": "Permissions",
+                    "icon": "ShieldCheck"
                 }
             ]
         },
@@ -78,28 +65,16 @@
             "id": "system",
             "label": "System",
             "items": [
-                {
-                    "id": "jobs",
-                    "label": "Jobs"
-                },
-                {
-                    "id": "system",
-                    "label": "System"
-                }
+                { "id": "jobs", "label": "Jobs", "icon": "ListTodo" },
+                { "id": "system", "label": "System", "icon": "Server" }
             ]
         },
         {
             "id": "ai",
             "label": "AI",
             "items": [
-                {
-                    "id": "ai-models",
-                    "label": "Models"
-                },
-                {
-                    "id": "ai-tools",
-                    "label": "Tools"
-                }
+                { "id": "models", "label": "Models", "icon": "Bot" },
+                { "id": "tools", "label": "Tools", "icon": "Wrench" }
             ]
         },
         {
@@ -108,14 +83,16 @@
             "items": [
                 {
                     "id": "repositories",
-                    "label": "Repositories"
+                    "label": "Repositories",
+                    "icon": "Database"
                 }
             ]
         }
     ],
     "footer": {
         "id": "report-a-bug",
-        "label": "Report a Bug"
+        "label": "Report a Bug",
+        "icon": "Bug"
     },
     "apiKeyLocation": "account"
 }

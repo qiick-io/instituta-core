@@ -16,7 +16,7 @@ final class PerformanceSettingsController extends Controller
 {
     public function edit(): Response
     {
-        return Inertia::render('settings/instance/performance', [
+        return Inertia::render('settings/performance', [
             'status' => [
                 'cacheStore' => (string) config('cache.default'),
                 'queueConnection' => (string) config('queue.default'),

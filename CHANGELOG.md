@@ -34,7 +34,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Fleet settings map v2** (#488): Account holds Profile → Security → Sessions → Connected apps → API keys; Instance adds Sidebar, Performance and Integrations; Access keeps Roles and Permissions only; System holds Jobs and System; AI holds Models and Tools; Brain keeps Repositories only. Missing standard pages ship as wired status pages or PageEmptyState. Connected apps gains an admin Clients tab. Flow-parity copy: Save password, passkey empty string, required expiry wording. Temporary `settings-navigation` divergence until the app-ui pin bumps.
+- **Fleet settings map v2** (#488): Account holds Profile → Security → Sessions → Connected apps → API keys; Instance adds Sidebar, Performance, Integrations and Mail (env empty state); Access keeps Roles and Permissions only; System holds Jobs and System; AI holds Models and Tools; Brain keeps Repositories only. Missing standard pages ship as wired status pages or PageEmptyState. Connected apps gains an admin Clients tab. Flow-parity copy: Save password, passkey empty string, required expiry wording. Standards and `@qiick` pins bump to app-ui `db58af6` (Mail in the Instance map). Public Fortify registration is removed; new users arrive through admin creation, CLI or setup.
+- **Auth:** public self-registration and the Instance registration toggle are gone; `Features::registration()` is off.
 
 - Accessibility Conformance Report (VPAT® 2.5 INT) and known-issues register under `docs/accessibility/`, with WCAG 2.2 AA verification notes in `docs/accessibility.md` (live axe + keyboard/SR code review on `develop` at `d0955dbe`).
 - Remote MCP clients can connect using OAuth 2.1 with PKCE, client metadata discovery and 15-minute audience-bound access tokens (#336). OAuth grants intersect the live human perimeter. API keys used for MCP require a future expiry.

@@ -19,7 +19,7 @@ final class SystemSettingsController extends Controller
         $checks = $readiness->run();
         $isReady = ! in_array('fail', $checks, true);
 
-        return Inertia::render('settings/system/system', [
+        return Inertia::render('settings/system', [
             'status' => $isReady ? 'ok' : 'fail',
             'checks' => $checks,
             'version' => self::applicationVersion(),

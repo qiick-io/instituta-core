@@ -349,10 +349,6 @@
             "reportBugUrlHint": "Leave empty to use the Instituta issue tracker.",
             "reportingDescription": "Where \"Report a bug\" in the settings nav points",
             "reportingTitle": "Bug reports",
-            "registrationDescription": "Public sign-up is off by default on a closed IdP; turn it on when this instance should accept new accounts (for example qiick Cloud).",
-            "registrationEnabled": "Allow self-registration",
-            "registrationEnabledHint": "When enabled, guests can create an account from the login page. When disabled, only instance admins can create users.",
-            "registrationTitle": "User registration",
             "securityDescription": "Password strength, login limits, and two-factor policy",
             "securityNav": {
                 "breadcrumb": "Authentication & security",
@@ -444,6 +440,11 @@
             "description": "Write tools and tool approvals for the assistant.",
             "emptyTitle": "Tool settings are not available yet",
             "emptyDescription": "Controls for write tools and approvals will appear here when the feature ships."
+        },
+        "mail": {
+            "description": "SMTP transport and the default sender for outbound mail.",
+            "emptyTitle": "Mail is configured in the environment",
+            "emptyDescription": "Set MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS and related variables in the server environment. A settings form and test email will appear here when the fleet mail UI ships."
         }
     },
     "shortcuts": {
@@ -1653,8 +1654,9 @@
             "integrations": "Integrations",
             "jobs": "Jobs",
             "system": "System",
-            "ai-models": "Models",
-            "ai-tools": "Tools"
+            "models": "Models",
+            "tools": "Tools",
+            "mail": "Mail"
         }
     },
     "apiKeys": {
