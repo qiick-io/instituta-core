@@ -20,6 +20,7 @@ export enum PermissionEnum {
     CanEditPermissions = 'can-edit-permissions',
     CanShowActivityLogs = 'can-show-activity-logs',
     CanManageSettings = 'can-manage-settings',
+    CanManageGitCredentials = 'can-manage-git-credentials',
     CanUseAi = 'can-use-ai',
 }
 

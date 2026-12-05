@@ -39,6 +39,9 @@ enum PermissionEnum: string
 
     case CanManageSettings = 'can-manage-settings';
 
+    /** Organisation Git remote credentials (Instance → Integrations). */
+    case CanManageGitCredentials = 'can-manage-git-credentials';
+
     /** The in-app assistant: ask the brain and draft proposals (#203). */
     case CanUseAi = 'can-use-ai';
 

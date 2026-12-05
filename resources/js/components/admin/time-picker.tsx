@@ -7,7 +7,7 @@ import {
     FieldLabel,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { isTimePickerValue } from '@/lib/date-picker';
+import { isTimePickerValue } from '../../lib/date-picker';
 
 type TimePickerProps = {
     label: string;

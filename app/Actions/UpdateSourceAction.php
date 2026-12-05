@@ -55,6 +55,7 @@ final class UpdateSourceAction
             'default_visibility' => $data->defaultVisibility,
             'is_shared' => $data->isShared,
             'sync_interval_minutes' => ($data->syncIntervalMinutes ?? 0) > 0 ? $data->syncIntervalMinutes : null,
+            'git_credential_id' => $isLocal ? null : $data->gitCredentialId,
         ]);
 
         if ($source->isDirty(['provider', 'remote_url', 'local_path', 'ref', 'path', 'adapter'])) {
