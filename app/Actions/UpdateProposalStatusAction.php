@@ -20,7 +20,6 @@ use App\Notifications\ProposalResolvedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
-use App\Services\Authorization\PerimeterShareCacheService;
 use App\Services\ContractAuditService;
 use App\Services\NotifyOrganisationUsersService;
 use InvalidArgumentException;
@@ -131,11 +130,6 @@ final class UpdateProposalStatusAction
         app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
             $proposal,
             new ProposalResolvedNotification($proposal, $payload->status),
-        );
-
-        app(PerimeterShareCacheService::class)->bumpReviewGeneration(
-            $proposal->scope_type,
-            $proposal->scope_id,
         );
 
         return $proposal->refresh();

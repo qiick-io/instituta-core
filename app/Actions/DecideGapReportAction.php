@@ -11,7 +11,6 @@ use App\Models\GapReport;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
-use App\Services\Authorization\PerimeterShareCacheService;
 
 /**
  * An owner closes a gap report (#229): dismissed, or converted into the proposal that answers it.
@@ -45,11 +44,6 @@ final readonly class DecideGapReportAction
             'gap_report_id' => $gapReport->id,
             'proposal_id' => $proposal?->id,
         ]);
-
-        app(PerimeterShareCacheService::class)->bumpReviewGeneration(
-            $gapReport->scope_type,
-            $gapReport->scope_id,
-        );
 
         return $gapReport;
     }

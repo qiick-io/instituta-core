@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Inertia share and dashboard skip per-request authorization COUNTs** (#494): shared `review` and `notifications` badges use `Inertia::defer`; review counts and owner `visibleScopes` use a short-lived cache keyed by principal, scope and role (never across users or organisations), invalidated on proposal accept/reject, gap dismiss and grant changes; `GapReportQueryService::openCount` is a SQL count of the same visibility predicate as the Gaps list; dashboard overview metrics load in one deferred group and reuse a single authorised item-id set; a per-request session bootstrap resolves the perimeter once for share and page controllers.
+- **Inertia share and dashboard skip first-paint authorization COUNTs** (#494): shared `review` and `notifications` badges use `Inertia::defer`; `GapReportQueryService::openCount` is a SQL count of the same visibility predicate as the Gaps list; dashboard overview metrics load in one deferred group and reuse a single authorised item-id set; a per-request session bootstrap and scoped review-count memo resolve the perimeter and badge once per request. Review counts and visible scopes stay live (no cross-request cache) so a revoked seat or grant takes effect on the next request.
 
 ### Fixed
 

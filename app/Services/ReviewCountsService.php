@@ -8,47 +8,37 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Models\Proposal;
-use App\Services\Authorization\PerimeterShareCacheService;
 
 /**
  * What waits for a person in the session scope (#255): open proposals, and for owners open gap
  * reports. Drives the Review tabs and the sidebar badge.
  *
- * Counts are cached briefly per principal + scope + role; mutations bump the scope generation
- * through {@see PerimeterShareCacheService}.
+ * Counts are always fresh so a revoked seat or grant takes effect on the next request; the
+ * deferred Inertia share keeps them off the first paint. Bound scoped with a per-request memo
+ * so share and page controllers that ask twice in one request do not re-run the COUNTs.
  */
 final class ReviewCountsService
 {
-    public function __construct(
-        private readonly PerimeterShareCacheService $shareCache,
-    ) {}
+    /** @var array<string, array{open_proposals: int, open_gaps: int}> */
+    private array $memo = [];
 
     /**
      * @return array{open_proposals: int, open_gaps: int}
      */
-    public function counts(?PerimeterData $perimeter, bool $withoutCache = false): array
+    public function counts(?PerimeterData $perimeter): array
     {
         if ($perimeter === null) {
             return ['open_proposals' => 0, 'open_gaps' => 0];
         }
 
-        if ($withoutCache) {
-            return $this->compute($perimeter);
-        }
+        $key = implode(':', [
+            $perimeter->principalId,
+            $perimeter->scopeType->value,
+            $perimeter->scopeId,
+            $perimeter->role->value,
+        ]);
 
-        /** @var array{open_proposals: int, open_gaps: int} */
-        return $this->shareCache->rememberReviewCounts(
-            $perimeter,
-            fn (): array => $this->compute($perimeter),
-        );
-    }
-
-    /**
-     * @return array{open_proposals: int, open_gaps: int}
-     */
-    private function compute(PerimeterData $perimeter): array
-    {
-        return [
+        return $this->memo[$key] ??= [
             'open_proposals' => Proposal::query()
                 ->visibleIn($perimeter)
                 ->where('status', ProposalStatusEnum::Open)

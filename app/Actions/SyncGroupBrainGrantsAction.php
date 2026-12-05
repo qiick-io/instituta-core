@@ -11,7 +11,6 @@ use App\Data\BrainGrantData;
 use App\Models\UserGroup;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
-use App\Services\Authorization\PerimeterShareCacheService;
 use Illuminate\Auth\Access\AuthorizationException;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Principals\PrincipalDirectory;
@@ -26,7 +25,6 @@ final readonly class SyncGroupBrainGrantsAction
         private BrainGrantService $grants,
         private BrainGrantGovernanceService $governance,
         private PrincipalDirectory $principals,
-        private PerimeterShareCacheService $shareCache,
     ) {}
 
     /** @param list<array{organisation_id: string, scope_type: string, scope_id: string, role: string, max_visibility: ?string, areas: list<string>, path_prefixes: list<string>}>|null $accesses */
@@ -69,21 +67,6 @@ final readonly class SyncGroupBrainGrantsAction
             if ($accesses !== [] && ($accesses !== null || $hasAccess->isNotEmpty())) {
                 foreach ($group->users()->get() as $user) {
                     $this->principals->forMember($user, $organisationId, isProvisioning: true);
-                }
-            }
-
-            $this->shareCache->forgetVisibleScopesForGroup($group);
-
-            foreach ($hasAccess as $existing) {
-                $this->shareCache->bumpReviewGeneration($existing->scopeType, $existing->scopeId);
-            }
-
-            if ($accesses !== null) {
-                foreach ($accesses as $access) {
-                    $this->shareCache->bumpReviewGeneration(
-                        ScopeTypeEnum::from($access['scope_type']),
-                        $access['scope_id'],
-                    );
                 }
             }
         });
