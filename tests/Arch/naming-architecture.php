@@ -79,8 +79,6 @@ return [
         'Mcp\\Tools' => 'Tool',
         'Mcp\\Prompts' => 'Prompt',
         'Mcp\\Resources' => 'Resource',
-        // Custom PDO connection subclasses (#486).
-        'Database' => 'Connection',
     ],
 
     'controllerPublicMethods' => [],

@@ -59,16 +59,11 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
-            // Laravel Cloud MySQL flex: safe SELECT/SHOW reconnect within a wall-clock budget.
-            'lost_connection_retry' => filter_var(env('DB_LOST_CONNECTION_RETRY', true), FILTER_VALIDATE_BOOL),
-            'lost_connection_read_retries' => (int) env('DB_LOST_CONNECTION_READ_RETRIES', 3),
-            'lost_connection_retry_backoff_ms' => (int) env('DB_LOST_CONNECTION_RETRY_BACKOFF_MS', 100),
-            'lost_connection_retry_budget_ms' => (int) env('DB_LOST_CONNECTION_RETRY_BUDGET_MS', 5000),
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 // Never keep a dead handle across requests after a serverless suspend.
                 PDO::ATTR_PERSISTENT => false,
-                // Seconds: fail a stuck connect while the flex cluster is waking, then retry.
-                PDO::ATTR_TIMEOUT => (int) env('DB_TIMEOUT_SECONDS', 5),
+                // Seconds for connect while a Laravel Cloud MySQL flex cluster wakes (stock Laravel reconnect).
+                PDO::ATTR_TIMEOUT => (int) env('DB_TIMEOUT_SECONDS', 15),
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ], static fn (mixed $value): bool => $value !== null) : [],
         ],
@@ -88,13 +83,9 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
-            'lost_connection_retry' => filter_var(env('DB_LOST_CONNECTION_RETRY', true), FILTER_VALIDATE_BOOL),
-            'lost_connection_read_retries' => (int) env('DB_LOST_CONNECTION_READ_RETRIES', 3),
-            'lost_connection_retry_backoff_ms' => (int) env('DB_LOST_CONNECTION_RETRY_BACKOFF_MS', 100),
-            'lost_connection_retry_budget_ms' => (int) env('DB_LOST_CONNECTION_RETRY_BUDGET_MS', 5000),
             'options' => extension_loaded('pdo_mysql') ? array_filter([
                 PDO::ATTR_PERSISTENT => false,
-                PDO::ATTR_TIMEOUT => (int) env('DB_TIMEOUT_SECONDS', 5),
+                PDO::ATTR_TIMEOUT => (int) env('DB_TIMEOUT_SECONDS', 15),
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
             ], static fn (mixed $value): bool => $value !== null) : [],
         ],
