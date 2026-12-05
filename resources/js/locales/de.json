@@ -584,7 +584,16 @@
         "scope": {
             "label": "Bereich",
             "none": "Noch kein Bereich",
-            "clientLabel": "Kunde: {{name}}"
+            "clientLabel": "Kunde: {{name}}",
+            "optionName": "{{name}}, {{type}}",
+            "help": "Organisation umfasst alles; Ihr Unternehmen ist das Brain der Agentur.",
+            "types": {
+                "organisation": "Organisation",
+                "company": "Unternehmen",
+                "ownCompany": "Ihr Unternehmen",
+                "client": "Kunde",
+                "product": "Produkt"
+            }
         },
         "map": {
             "title": "Brain-Karte",

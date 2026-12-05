@@ -25,10 +25,16 @@ final class GapReportQueryService
 
     /**
      * Open gap reports the perimeter may see, for the review badge.
+     *
+     * SQL COUNT of the same visibility predicate as {@see visibleIn()} (authorized empty-related
+     * reports, or reports naming at least one perimeter item) — never loads every open gap into PHP.
      */
     public function openCount(PerimeterData $perimeter): int
     {
-        return $this->visibleIn($perimeter, GapReport::query()->where('status', GapReportStatusEnum::Open))->count();
+        return $this->visibilityQuery(
+            $perimeter,
+            GapReport::query()->where('status', GapReportStatusEnum::Open),
+        )->count();
     }
 
     /**
@@ -41,21 +47,7 @@ final class GapReportQueryService
      */
     public function visibleIn(PerimeterData $perimeter, Builder $query): Collection
     {
-        $allowedReports = app(BrainPerimeterQueryService::class)->restrict(GapReport::query(), $perimeter)->select('id');
-        $allowedItems = Item::query()->withinPerimeter($perimeter)->select('id');
-        $driver = $query->getModel()->getConnection()->getDriverName();
-
-        match ($driver) {
-            'pgsql' => $allowedItems->whereRaw("CAST(gap_reports.related AS jsonb) @> jsonb_build_array(jsonb_build_object('item', items.id))"),
-            'mysql', 'mariadb' => $allowedItems->whereRaw("JSON_CONTAINS(gap_reports.related, JSON_OBJECT('item', items.id))"),
-            default => $allowedItems->whereRaw("EXISTS (SELECT 1 FROM json_each(gap_reports.related) reference WHERE json_extract(reference.value, '$.item') = items.id)"),
-        };
-
-        $gapReports = $query
-            ->where('scope_type', $perimeter->scopeType)
-            ->where('scope_id', $perimeter->scopeId)
-            ->where(fn (Builder $reports) => $reports->whereIn('gap_reports.id', $allowedReports)->orWhereExists($allowedItems->toBase()))
-            ->get();
+        $gapReports = $this->visibilityQuery($perimeter, $query)->get();
 
         $relatedItemIds = $gapReports->flatMap(static fn (GapReport $gapReport): array => array_column($gapReport->related ?? [], 'item'))->unique()->values()->all();
         $visibleItemIds = array_flip(Item::query()->withinPerimeter($perimeter)->whereKey($relatedItemIds)->pluck('id')->all());
@@ -66,13 +58,49 @@ final class GapReportQueryService
         ));
 
         return $gapReports
-            ->filter(static fn (GapReport $gapReport): bool => ($gapReport->related ?? []) === [] || $visibleRelated($gapReport) !== [])
             ->each(static function (GapReport $gapReport) use ($visibleRelated): void {
                 if (($gapReport->related ?? []) !== []) {
                     $gapReport->related = $visibleRelated($gapReport);
                 }
             })
             ->values();
+    }
+
+    /**
+     * Badge and list share one predicate: an authorized report with no related items, or any
+     * report that names at least one item inside the perimeter (area and path limits included).
+     *
+     * @param  Builder<GapReport>  $query
+     * @return Builder<GapReport>
+     */
+    private function visibilityQuery(PerimeterData $perimeter, Builder $query): Builder
+    {
+        $allowedReports = app(BrainPerimeterQueryService::class)->restrict(GapReport::query(), $perimeter)->select('id');
+        $allowedItems = Item::query()->withinPerimeter($perimeter)->select('id');
+        $driver = $query->getModel()->getConnection()->getDriverName();
+
+        match ($driver) {
+            'pgsql' => $allowedItems->whereRaw("CAST(gap_reports.related AS jsonb) @> jsonb_build_array(jsonb_build_object('item', items.id))"),
+            'mysql', 'mariadb' => $allowedItems->whereRaw("JSON_CONTAINS(gap_reports.related, JSON_OBJECT('item', items.id))"),
+            default => $allowedItems->whereRaw("EXISTS (SELECT 1 FROM json_each(gap_reports.related) reference WHERE json_extract(reference.value, '$.item') = items.id)"),
+        };
+
+        return $query
+            ->where('scope_type', $perimeter->scopeType)
+            ->where('scope_id', $perimeter->scopeId)
+            ->where(function (Builder $reports) use ($allowedReports, $allowedItems): void {
+                $reports
+                    ->where(function (Builder $authorizedEmpty) use ($allowedReports): void {
+                        $authorizedEmpty
+                            ->whereIn('gap_reports.id', $allowedReports)
+                            ->where(function (Builder $emptyRelated): void {
+                                $emptyRelated
+                                    ->whereNull('gap_reports.related')
+                                    ->orWhereJsonLength('gap_reports.related', 0);
+                            });
+                    })
+                    ->orWhereExists($allowedItems->toBase());
+            });
     }
 
     /**

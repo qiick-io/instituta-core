@@ -26,10 +26,13 @@ use App\Services\Authorization\AccessSupportService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\Dashboard\DashboardOverviewMetricsService;
+use App\Services\ReviewCountsService;
 use App\Services\Search\MysqlKeywordSearchDriver;
 use App\Services\Search\PgsqlFullTextSearchDriver;
 use App\Services\Search\SqliteFts5SearchDriver;
 use App\Services\Search\UnsupportedSearchDriver;
+use App\Services\SessionBootstrapService;
 use App\Services\SettingsRepositoryService;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Failed;
@@ -88,6 +91,9 @@ class AppServiceProvider extends ServiceProvider
 
         $this->app->scoped(InstitutaConversationPolicy::class);
         $this->app->alias(InstitutaConversationPolicy::class, ConversationPolicyContract::class);
+        $this->app->scoped(SessionBootstrapService::class);
+        $this->app->scoped(DashboardOverviewMetricsService::class);
+        $this->app->scoped(ReviewCountsService::class);
 
         $this->app->bind(SearchIndexContract::class, function (): SearchIndexContract {
             return match (DB::connection()->getDriverName()) {

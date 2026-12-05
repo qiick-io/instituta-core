@@ -9,10 +9,11 @@ use App\Models\User;
 use App\Services\AppVersionService;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\ReviewCountsService;
-use App\Services\SessionPerimeterService;
+use App\Services\SessionBootstrapService;
 use App\Services\SettingsRepositoryService;
 use App\Services\ThemePresetService;
 use Illuminate\Http\Request;
+use Inertia\Inertia;
 use Inertia\Middleware;
 
 class HandleInertiaRequests extends Middleware
@@ -49,6 +50,7 @@ class HandleInertiaRequests extends Middleware
         $permissionResolver = app(EffectivePermissionResolverService::class);
         $settings = app(SettingsRepositoryService::class);
         $theme = app(ThemePresetService::class)->current();
+        $session = app(SessionBootstrapService::class)->forRequest($request);
 
         return [
             ...parent::share($request),
@@ -68,23 +70,29 @@ class HandleInertiaRequests extends Middleware
             'locale' => app()->getLocale(),
             'availableLocales' => config('i18n.available_locales', ['en' => 'English']),
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
-            'instituta' => app(SessionPerimeterService::class)->sharedPayload($request),
-            // What waits for review in the session scope (#255): sidebar badge and Review tabs.
-            'review' => fn (): array => $user instanceof User
-                ? app(ReviewCountsService::class)->counts(app(SessionPerimeterService::class)->optionalPerimeter($request))
-                : ['open_proposals' => 0, 'open_gaps' => 0],
+            'instituta' => $session->sharedPayload(),
+            // Review badge (#255): deferred so full page loads skip the authorization COUNTs
+            // until the client asks. Resolve the perimeter at evaluation time so a sticky
+            // scoped bootstrap from another user never leaks into the badge.
+            'review' => Inertia::defer(fn (): array => app(ReviewCountsService::class)->counts(
+                app(SessionBootstrapService::class)->forRequest(request())->perimeter,
+            )),
             'instanceSettings' => [
                 'reportBugUrl' => $settings->reportBugUrl(),
                 'passwordPolicy' => $settings->passwordPolicy(),
             ],
-            'notifications' => [
-                'unread_count' => $user instanceof User
-                    ? $user->unreadNotifications()->count()
-                    : 0,
-                'sound_enabled' => $user instanceof User
-                    ? (bool) $user->notification_sound_enabled
-                    : false,
-            ],
+            'notifications' => Inertia::defer(function () use ($user): array {
+                $actor = request()->user() instanceof User ? request()->user() : $user;
+
+                return [
+                    'unread_count' => $actor instanceof User
+                        ? $actor->unreadNotifications()->count()
+                        : 0,
+                    'sound_enabled' => $actor instanceof User
+                        ? (bool) $actor->notification_sound_enabled
+                        : false,
+                ];
+            }),
             'projectAppearance' => [
                 'themePreset' => $theme['themePreset'],
                 'themeCss' => [
