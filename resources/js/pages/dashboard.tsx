@@ -75,10 +75,7 @@ function DashboardOverviewFallback() {
         >
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-12">
                 {Array.from({ length: 4 }, (_, index) => (
-                    <Skeleton
-                        key={index}
-                        className="h-28 xl:col-span-3"
-                    />
+                    <Skeleton key={index} className="h-28 xl:col-span-3" />
                 ))}
             </div>
             <Skeleton className="h-64 w-full" />
