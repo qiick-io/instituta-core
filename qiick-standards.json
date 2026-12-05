@@ -7,7 +7,16 @@
     "oxlint": true,
     "app": true,
     "patterns": ["command-palette", "keyboard-shortcuts", "date-picker"],
-    "requiredItems": ["text-preferences"],
+    "requiredItems": [
+        "text-preferences",
+        "settings-navigation",
+        "api-key-form",
+        "api-key-scope-picker",
+        "api-key-secret-dialog",
+        "api-key-list-row",
+        "api-key-scopes",
+        "date-picker"
+    ],
     "conformance": {
         "userModel": "App\\Models\\User",
         "publicIdColumn": "public_id",
@@ -72,6 +81,24 @@
             "reason": "Keep the existing SDK migration intact and upgrade already migrated assistant context tables with one additive JSON column. FoldedCreateMigrationsTest allows this migration by exact filename.",
             "decision": "https://github.com/qiick-io/instituta-core/pull/463",
             "review_by": "2027-01-19"
+        }
+    },
+    "settingsUi": {
+        "apiKeys": [
+            "resources/js/pages/settings/api-keys.tsx",
+            "resources/js/components/brain/api-key-create-dialog.tsx"
+        ],
+        "divergences": {
+            "api-key-expiry-required": {
+                "reason": "Every new Instituta API key requires expiry and defaults to 90 days within the operator's configured limit of at most 365 days. The same key can authenticate to REST and MCP.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/484",
+                "review_by": "2027-01-19"
+            },
+            "api-key-scope-model": {
+                "reason": "Brain is the sole home for organisation-scoped keys, including keys held by a person or agent. The picker translates brain:read and brain:write into the issuing endpoint's can_write flag. Brain role, visibility, area and folder fields preserve the grant perimeter. The UI omits IP and rate controls because the endpoint does not accept them.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/484",
+                "review_by": "2027-01-19"
+            }
         }
     }
 }

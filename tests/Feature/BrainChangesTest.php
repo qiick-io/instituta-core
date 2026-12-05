@@ -54,6 +54,8 @@ beforeEach(function (): void {
         scopeId: $this->organisation->id,
         role: RoleEnum::Owner,
         maxVisibility: VisibilityEnum::Internal,
+        // History pruning advances the clock by four months while the authentication key remains valid.
+        expiresAt: now()->addDays(180),
     );
     $this->headers = ['Authorization' => 'Bearer '.$created['plain']];
     $this->key = $created['key'];

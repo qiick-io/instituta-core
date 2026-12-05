@@ -46,7 +46,7 @@ export default function InstanceSettingsPage({ instance }: Props) {
     const layoutProps = {
         breadcrumbs: [
             {
-                title: t('settings.layout.general'),
+                title: t('settingsNavigation.items.general'),
                 href: editInstance(),
             },
         ],
@@ -56,9 +56,11 @@ export default function InstanceSettingsPage({ instance }: Props) {
     return (
         <AppLayout {...layoutProps}>
             <SettingsLayout>
-                <Head title={t('settings.instance.head')} />
+                <Head title={t('settingsNavigation.items.general')} />
 
-                <h1 className="sr-only">{t('settings.instance.head')}</h1>
+                <h1 className="sr-only">
+                    {t('settingsNavigation.items.general')}
+                </h1>
 
                 <Form
                     {...InstanceSettingsController.update.form()}
@@ -71,7 +73,9 @@ export default function InstanceSettingsPage({ instance }: Props) {
                             <div className="space-y-6">
                                 <Heading
                                     variant="small"
-                                    title={t('settings.instance.generalTitle')}
+                                    title={t(
+                                        'settingsNavigation.items.general',
+                                    )}
                                     description={t(
                                         'settings.instance.generalDescription',
                                     )}

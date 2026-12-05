@@ -24,11 +24,11 @@ it('lists the Settings pages from the settings menu and opens one', function (st
     $path = route('dashboard', absolute: false);
     ($scheme === 'dark' ? visit($path)->inDarkMode() : visit($path)->inLightMode())
         ->keys('#main-content', 'ControlOrMeta+k')
-        ->type('[cmdk-input]', 'settings appear')
+        ->type('[cmdk-input]', 'settings profile')
         ->assertSee('Settings › Account')
         ->keys('[cmdk-input]', 'Enter')
         ->wait(1)
-        ->assertPathIs(route('appearance.edit', absolute: false))
+        ->assertPathIs(route('profile.edit', absolute: false))
         ->assertNoJavaScriptErrors();
 })->with(['light', 'dark']);
 
@@ -100,7 +100,7 @@ it('keeps record results out of Recent and clears it on sign-out, so the next ac
 
     // Storage holds the page's id under the user's key, and nothing of the role.
     expect($page->script("() => JSON.parse(localStorage.getItem('instituta.palette.recent.{$superAdmin->public_id}'))"))
-        ->toBe(['nav:Settings › Account › Appearance']);
+        ->toBe(['nav:Settings › Instance › Appearance']);
 
     $page->keys('[cmdk-input]', 'Escape')
         ->navigate($dashboard)

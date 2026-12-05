@@ -265,6 +265,8 @@ it('names both editable hex fields and preserves reading preferences and their k
         ->type($light, '#5c7650')
         ->keys($light, ['End', 'Backspace', '3'])
         ->assertValue($light, '#5c7653')
+        ->navigate(route('profile.edit', absolute: false))
+        ->assertMissing($light)
         ->assertValue($textSize, 'default')
         ->assertValue($readingFont, 'default')
         ->keys($textSize, 'Tab')

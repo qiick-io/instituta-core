@@ -16,6 +16,7 @@ use App\Models\Source;
 use App\Models\User;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
+use Laravel\Mcp\Enums\ProtocolVersion;
 
 /**
  * Owners manage sources and API keys from the web UI (#201).
@@ -133,16 +134,24 @@ it('creates a key for a new agent, shows the secret once and stores only its has
         ->and($key->scopes)->toBe([ApiKeyScopeEnum::BrainRead->value])
         ->and($key->expires_at)->not->toBeNull();
 
-    $this->actingAs($this->owner)
+    $page = $this->actingAs($this->owner)
         ->get(route('api-keys.index'))
         ->assertInertia(fn (Assert $page) => $page
-            ->where('plainTextKey', fn (?string $plain): bool => $plain !== null && ! str_contains($key->key_hash, $plain))
+            ->missing('plainTextKey')
+            ->hasFlash('plain_text_api_key')
+            ->hasFlash('api_key_name', 'Cursor laptop')
             ->where('keys.0.principal_name', 'Cursor')
             ->where('keys.0.principal_type', 'agent'));
 
+    $plain = $page->viewData('page')['flash']['plain_text_api_key'];
+    expect($plain)->toBeString()->toStartWith(ApiKey::DEFAULT_PREFIX);
+    expect($key->key_hash)->not->toContain($plain);
+
     $this->actingAs($this->owner)
         ->get(route('api-keys.index'))
-        ->assertInertia(fn (Assert $page) => $page->where('plainTextKey', null));
+        ->assertInertia(fn (Assert $page) => $page
+            ->missing('plainTextKey')
+            ->missingFlash('plain_text_api_key'));
 });
 
 it('hands the new secret to the keys page through the session', function (): void {
@@ -152,19 +161,29 @@ it('hands the new secret to the keys page through the session', function (): voi
             'principal' => 'me',
             'role' => 'owner',
             'max_visibility' => 'restricted',
+            'expires_at' => now()->addDays(90)->toDateString(),
         ])
-        ->assertSessionHas('plain_text_api_key', fn (string $plain): bool => str_starts_with($plain, ApiKey::DEFAULT_PREFIX)
-            && ! str_contains((string) ApiKey::query()->sole()->key_hash, $plain));
+        ->assertInertiaFlash('api_key_name', 'Mine')
+        ->assertInertiaFlash('plain_text_api_key');
 
-    expect(ApiKey::query()->sole()->owner_principal_id)->toBe($this->owner->principals()->sole()->id);
+    expect(ApiKey::query()->sole()->owner_principal_id)->toBe($this->owner->principals()->sole()->id)
+        ->and(ApiKey::query()->sole()->expires_at?->toDateString())->toBe(now()->addDays(90)->toDateString());
+
+    $plain = $this->get(route('api-keys.index'))->viewData('page')['flash']['plain_text_api_key'];
+    expect($plain)->toBeString()->toStartWith(ApiKey::DEFAULT_PREFIX);
+    expect(ApiKey::query()->sole()->key_hash)->not->toContain($plain);
 });
 
 it('refuses a write key while writes are switched off, and members entirely', function (): void {
     config(['instituta.api.write_enabled' => false, 'instituta.mcp.write_enabled' => false]);
 
     $this->actingAs($this->owner)
-        ->post(route('api-keys.store'), ['name' => 'Writer', 'principal' => 'agent', 'agent_name' => 'Bot', 'role' => 'member', 'max_visibility' => 'internal', 'can_write' => true])
-        ->assertSessionHasErrors(['name' => 'Ability brain:write is refused while writes are disabled.']);
+        ->post(route('api-keys.store'), [
+            'name' => 'Writer', 'principal' => 'agent', 'agent_name' => 'Bot', 'role' => 'member',
+            'max_visibility' => 'internal', 'can_write' => true, 'expires_at' => now()->addDay()->toDateString(),
+        ])
+        ->assertSessionHasErrors(['scopes' => 'Ability brain:write is refused while writes are disabled.'])
+        ->assertSessionDoesntHaveErrors(['name']);
 
     expect(ApiKey::query()->count())->toBe(0)
         ->and(Principal::query()->where('type', PrincipalTypeEnum::Agent)->count())->toBe(0);
@@ -174,8 +193,59 @@ it('refuses a write key while writes are switched off, and members entirely', fu
         ->assertForbidden();
 });
 
+it('rejects missing and out-of-range expiries for every key holder', function (string $principal, ?int $expiryDays): void {
+    config(['instituta.mcp.api_key_max_lifetime_days' => 30]);
+
+    $this->actingAs($this->owner)
+        ->post(route('api-keys.store'), [
+            'name' => 'MCP agent',
+            'principal' => $principal,
+            'agent_name' => 'MCP client',
+            'role' => 'member',
+            'max_visibility' => 'internal',
+            'expires_at' => $expiryDays === null ? null : now()->addDays($expiryDays)->toDateString(),
+        ])
+        ->assertSessionHasErrors(['expires_at']);
+
+    expect(ApiKey::query()->count())->toBe(0)
+        ->and(Principal::query()->where('type', PrincipalTypeEnum::Agent)->count())->toBe(0);
+})->with(['me', 'agent'])->with(['missing' => [null], 'today' => [0], 'beyond the configured limit' => [31]]);
+
+it('issues a key for the full configured agent lifetime that MCP accepts', function (): void {
+    $this->freezeSecond();
+    config(['instituta.mcp.enabled' => true, 'instituta.mcp.api_key_max_lifetime_days' => 30]);
+    $deadline = now()->addDays(30);
+
+    $this->actingAs($this->owner)->get(route('api-keys.index'))
+        ->assertInertia(fn (Assert $page) => $page->where('keyExpiry', [
+            'defaultDate' => $deadline->toDateString(),
+            'maximumDate' => $deadline->toDateString(),
+            'maximumDays' => 30,
+        ]));
+
+    $this->post(route('api-keys.store'), [
+        'name' => 'MCP agent',
+        'principal' => 'agent',
+        'agent_name' => 'MCP client',
+        'role' => 'member',
+        'max_visibility' => 'internal',
+        'expires_at' => $deadline->toDateString(),
+    ])->assertSessionHasNoErrors()->assertRedirect(route('api-keys.index'));
+
+    expect(ApiKey::query()->sole()->expires_at?->toIso8601String())->toBe($deadline->toIso8601String());
+    $plain = $this->get(route('api-keys.index'))->viewData('page')['flash']['plain_text_api_key'];
+    $this->postJson('/mcp', ['jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list', 'params' => []], [
+        'Accept' => 'application/json, text/event-stream',
+        'Authorization' => 'Bearer '.$plain,
+        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
+    ])->assertOk()->assertJsonStructure(['result' => ['tools']]);
+});
+
 it('lets the owner revoke an agent key they own, but not someone else\'s', function (): void {
-    $this->actingAs($this->owner)->post(route('api-keys.store'), ['name' => 'Agent key', 'principal' => 'agent', 'agent_name' => 'Bot', 'role' => 'member', 'max_visibility' => 'internal']);
+    $this->actingAs($this->owner)->post(route('api-keys.store'), [
+        'name' => 'Agent key', 'principal' => 'agent', 'agent_name' => 'Bot', 'role' => 'member',
+        'max_visibility' => 'internal', 'expires_at' => now()->addDay()->toDateString(),
+    ]);
     $key = ApiKey::query()->sole();
     $otherOwner = User::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($otherOwner, $this->organisation, RoleEnum::Owner);

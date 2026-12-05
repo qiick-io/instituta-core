@@ -203,30 +203,13 @@
     "settings": {
         "layout": {
             "title": "Einstellungen",
-            "description": "Profil und Kontoeinstellungen verwalten",
-            "navAria": "Einstellungen",
-            "sectionAccount": "Konto",
-            "profile": "Profil",
-            "security": "Sicherheit",
-            "sessions": "Sitzungen",
-            "appearance": "Darstellung",
-            "reportBug": "Bug melden",
-            "sectionAccess": "Zugriff",
-            "roles": "Rollen",
-            "permissions": "Berechtigungen",
-            "general": "Allgemein",
-            "localization": "Lokalisierung",
-            "authSecurity": "Authentifizierung & Sicherheit",
-            "sectionInstance": "Instanz",
-            "sectionBrain": "Gehirn",
-            "repositories": "Repositories",
-            "apiKeys": "API-Schlüssel"
+            "description": "Verwalte dein Konto und deine Einstellungen."
         },
         "appearance": {
             "breadcrumb": "Darstellungseinstellungen",
             "head": "Darstellungseinstellungen",
             "title": "Darstellungseinstellungen",
-            "description": "Aktualisieren Sie die Darstellungseinstellungen für Ihr Konto",
+            "description": "Konfiguriere das Design und die Markenfarben dieser Instanz.",
             "dark": "Dunkel",
             "light": "Hell",
             "system": "System",
@@ -291,10 +274,10 @@
             "continueSetup": "Einrichtung fortsetzen",
             "passkeysTitle": "Passkeys",
             "passkeysDescription": "Passkeys für die Anmeldung ohne Passwort verwalten",
-            "passkeysEmpty": "Noch keine Passkeys"
+            "passkeysEmpty": "Noch keine Passkeys",
+            "description": "Verwalte dein Passwort, deine Passkeys und die Zwei-Faktor-Authentifizierung."
         },
         "connectedApps": {
-            "title": "Verbundene Apps",
             "description": "Prüfe, welchen Apps du Zugriff auf Instituta erteilt hast.",
             "emptyTitle": "Keine verbundenen Apps",
             "emptyDescription": "Apps, die du autorisierst, erscheinen hier.",
@@ -425,6 +408,8 @@
         "previousMonth": "Zum vorherigen Monat",
         "required": "Gib einen Wert ein.",
         "selected": "{{label}}: {{value}}.",
+        "timeFormat": "Verwenden Sie das 24-Stunden-Format, zum Beispiel {{example}}.",
+        "timeFormatError": "Geben Sie eine gültige Uhrzeit im 24-Stunden-Format ein, zum Beispiel {{example}}.",
         "timeZoneError": "Die Zeitzone ist ungültig.",
         "today": "Heute, {{date}}",
         "zonedFormat": "Format: {{example}} ({{timeZone}})."
@@ -684,19 +669,10 @@
             "artisanHint": "Erstelle einen Schlüssel pro Agent; widerrufe ihn hier, wenn der Agent aufhören soll.",
             "ownerOnly": "Nur Owner können API-Schlüssel sehen.",
             "empty": "Noch keine API-Schlüssel.",
-            "colName": "Name",
-            "colPrefix": "Präfix",
             "colScope": "Scope",
-            "colRole": "Rolle",
-            "colLastUsed": "Zuletzt genutzt",
-            "colStatus": "Status",
-            "active": "Aktiv",
-            "revoked": "Widerrufen",
             "searchPlaceholder": "Schlüssel suchen…",
-            "create": "Schlüssel erstellen",
-            "createTitle": "API-Schlüssel erstellen",
+            "create": "API-Schlüssel erstellen",
             "createDescription": "Der Schlüssel gilt im Bereich, den du gerade ansiehst. Das Geheimnis wird nur einmal angezeigt.",
-            "namePlaceholder": "Claude Code auf meinem Laptop",
             "fieldPrincipal": "Schlüssel für",
             "principalAgent": "Einen neuen Agenten",
             "principalMe": "Mich",
@@ -709,18 +685,14 @@
                 "guest": "Gast"
             },
             "fieldMaxVisibility": "Höchste Sichtbarkeit",
-            "fieldExpiresAt": "Läuft ab am",
-            "expiresAtHint": "Optional. Leer lassen für einen Schlüssel ohne Ablauf.",
-            "fieldCanWrite": "Darf Änderungen vorschlagen",
-            "canWriteHint": "Fügt brain:write hinzu. Vorschläge muss trotzdem eine Person annehmen.",
             "colPrincipal": "Principal",
-            "colActions": "Aktionen",
-            "write": "Schreiben",
-            "revoke": "Widerrufen",
-            "secretBanner": "Kopiere den Schlüssel jetzt: Er wird nicht noch einmal angezeigt.",
-            "secretValue": "Neuer API-Schlüssel",
-            "confirmRevokeTitle": "{{name}} widerrufen?",
-            "confirmRevokeDescription": "Agenten mit diesem Schlüssel verlieren sofort den Zugriff. Das lässt sich nicht rückgängig machen."
+            "scopeRequired": "Wähle Lese- oder Schreibzugriff für das Brain.",
+            "scopeDescription": "Mit Lesezugriff lässt sich das Brain abfragen. Mit Schreibzugriff lassen sich auch Änderungen zur Prüfung vorschlagen.",
+            "writeDisabled": "Der Schreibzugriff ist deaktiviert, weil weder die REST-API noch MCP Schreibzugriff erlauben.",
+            "guestWriteDisabled": "Gastschlüssel können das Brain lesen. Wähle eine andere Rolle, um Vorschläge zu erlauben.",
+            "rotateError": "Der API-Schlüssel konnte nicht rotiert werden.",
+            "expiryHint_one": "Schlüssel müssen innerhalb von {{count}} Tag ablaufen.",
+            "expiryHint_other": "Schlüssel müssen innerhalb von {{count}} Tagen ablaufen."
         },
         "clients": {
             "title": "Kunden",
@@ -1203,6 +1175,7 @@
         }
     },
     "roles": {
+        "description": "Verwalte Rollen und ihre Berechtigungen.",
         "names": {
             "super-admin": "Super Admin",
             "admin": "Admin",
@@ -1588,5 +1561,103 @@
         "sheetDescription": "Wählen Sie ein Feld und dann seine Werte. Änderungen gelten sofort.",
         "timeRange": "Zeitraum",
         "to": "Bis"
+    },
+    "settingsNavigation": {
+        "title": "Einstellungen",
+        "groups": {
+            "account": "Konto",
+            "instance": "Instanz",
+            "access": "Zugriff",
+            "domain": "Gehirn"
+        },
+        "items": {
+            "profile": "Profil",
+            "security": "Sicherheit",
+            "sessions": "Sitzungen",
+            "general": "Allgemein",
+            "localization": "Lokalisierung",
+            "authentication-security": "Authentifizierung & Sicherheit",
+            "appearance": "Darstellung",
+            "roles": "Rollen",
+            "permissions": "Berechtigungen",
+            "repositories": "Repositories",
+            "api-keys": "API-Schlüssel",
+            "report-a-bug": "Bug melden",
+            "connected-apps": "Verbundene Apps"
+        }
+    },
+    "apiKeys": {
+        "form": {
+            "requiredHint": "Mit * markierte Felder sind Pflichtfelder.",
+            "name": "Name",
+            "nameRequired": "Gib einen Namen ein.",
+            "nameDescription": "Geben Sie an, was den Schlüssel verwendet, damit er sich beim Rotieren oder Widerrufen finden lässt.",
+            "restrictions": "Einschränkungen",
+            "restrictionsDescription": "Optionale Einschränkungen für die Nutzung des Schlüssels.",
+            "expiresAt": "Läuft ab",
+            "expiresAtDescription": "Der Schlüssel funktioniert ab diesem Zeitpunkt nicht mehr. Sie werden vorher benachrichtigt.",
+            "ipAllowlist": "Erlaubte IP-Adressen",
+            "ipAllowlistDescription": "Adressen oder CIDR-Bereiche, durch Kommas getrennt. Anfragen von anderen Adressen werden abgelehnt.",
+            "ipAllowlistPlaceholder": "203.0.113.4, 10.0.0.0/8",
+            "rateLimit": "Anfragen pro Minute",
+            "rateLimitDescription": "Anfragen über diesem Limit werden bis zum Ende der Minute mit 429 abgelehnt.",
+            "role": "Rolle",
+            "selectRole": "Rolle auswählen"
+        },
+        "scopes": {
+            "legend": "Berechtigungen",
+            "description": "Was der Schlüssel mit jeder Ressource tun darf. Schreiben schließt Lesen ein.",
+            "none": "Kein Zugriff",
+            "unavailable": "Mit Ihrem Konto können Sie keinen Zugriff auf diese Ressource gewähren.",
+            "unavailableLevel": "Die gewählte Zugriffsstufe ist nicht verfügbar. Wählen Sie eine andere Stufe.",
+            "read": "Lesen",
+            "write": "Schreiben"
+        },
+        "secret": {
+            "createdTitle": "Schlüssel für „{{name}}“ kopieren",
+            "rotatedTitle": "Neues Geheimnis für „{{name}}“ kopieren",
+            "description": "Der Schlüssel wird nur dieses eine Mal angezeigt. Er wird nicht gespeichert und kann nicht erneut angezeigt werden: Legen Sie ihn jetzt in Ihrem Passwort- oder Secret-Manager ab.",
+            "previousSecretValidUntil": "Das bisherige Geheimnis bleibt bis {{date}} gültig.",
+            "label": "API-Schlüssel",
+            "copy": "Schlüssel kopieren",
+            "copied": "Schlüssel in die Zwischenablage kopiert",
+            "copyFailed": "Der Schlüssel konnte nicht kopiert werden. Er ist markiert: Kopieren Sie ihn mit der Tastatur.",
+            "announcement": "API-Schlüssel für {{name}} erstellt. Er wird nur einmal angezeigt.",
+            "acknowledge": "Ich habe den Schlüssel sicher gespeichert",
+            "done": "Fertig"
+        },
+        "list": {
+            "name": "Name",
+            "key": "Schlüssel",
+            "permissions": "Berechtigungen",
+            "lastUsed": "Zuletzt verwendet",
+            "expires": "Läuft ab",
+            "status": "Status",
+            "actions": "Aktionen",
+            "never": "Nie",
+            "neverUsed": "Nie verwendet",
+            "noPermissions": "Keine Berechtigungen",
+            "rotate": "{{name}} rotieren",
+            "revoke": "{{name}} widerrufen"
+        },
+        "status": {
+            "active": "Aktiv",
+            "expired": "Abgelaufen",
+            "revoked": "Widerrufen"
+        },
+        "revoke": {
+            "title": "„{{name}}“ widerrufen?",
+            "description": "Ab sofort wird jede Anfrage mit diesem Schlüssel abgelehnt. Der Schlüssel bleibt in der Liste und im Aktivitätsprotokoll; er kann nicht wieder verwendet werden.",
+            "confirm": "Widerrufen"
+        }
+    },
+    "secretOnce": {
+        "description": "Das Geheimnis wird nur dieses eine Mal angezeigt. Es wird nicht im Klartext gespeichert und kann nicht erneut angezeigt werden: Legen Sie es jetzt in Ihrem Passwort- oder Secret-Manager ab.",
+        "label": "Geheimnis",
+        "copy": "Geheimnis kopieren",
+        "copied": "Geheimnis in die Zwischenablage kopiert",
+        "copyFailed": "Das Geheimnis konnte nicht kopiert werden. Es ist markiert: Kopieren Sie es mit der Tastatur.",
+        "acknowledge": "Ich habe das Geheimnis sicher gespeichert",
+        "done": "Fertig"
     }
 }

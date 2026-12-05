@@ -60,7 +60,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware(RequirePassword::class)
         ->name('sessions.destroy');
 
-    // Personal appearance for everyone; the instance theme form is for super-admins.
+    // Keep previous personal appearance URLs working through the controller redirect.
     Route::get('settings/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance.edit');
 
     // Instance settings require super-admin authority through SettingPolicy.

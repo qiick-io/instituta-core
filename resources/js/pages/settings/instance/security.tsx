@@ -52,7 +52,7 @@ function buildFormState(instance: SecurityInstanceSettings) {
 }
 
 /**
- * Settings → Authentication & security: password policy, login attempts per minute,
+ * Settings → Authentication & Security: password policy, login attempts per minute,
  * self-registration and required two-factor authentication. Copied from Excubia / externa
  * without Excubia's SSO section.
  */
@@ -64,7 +64,7 @@ export default function InstanceSecuritySettingsPage({
     const layoutProps = {
         breadcrumbs: [
             {
-                title: t('settings.layout.authSecurity'),
+                title: t('settingsNavigation.items.authentication-security'),
                 href: editSecurity(),
             },
         ],
@@ -74,10 +74,14 @@ export default function InstanceSecuritySettingsPage({
     return (
         <AppLayout {...layoutProps}>
             <SettingsLayout>
-                <Head title={t('settings.instance.securityNav.head')} />
+                <Head
+                    title={t(
+                        'settingsNavigation.items.authentication-security',
+                    )}
+                />
 
                 <h1 className="sr-only">
-                    {t('settings.instance.securityNav.head')}
+                    {t('settingsNavigation.items.authentication-security')}
                 </h1>
 
                 <Form
@@ -107,7 +111,9 @@ export default function InstanceSecuritySettingsPage({
                             <div className="space-y-6">
                                 <Heading
                                     variant="small"
-                                    title={t('settings.instance.securityTitle')}
+                                    title={t(
+                                        'settingsNavigation.items.authentication-security',
+                                    )}
                                     description={t(
                                         'settings.instance.securityDescription',
                                     )}

@@ -1,6 +1,24 @@
+import type { ElementType } from 'react';
+import {
+    Bug,
+    Database,
+    Globe,
+    History,
+    Info,
+    KeyRound,
+    LockKeyhole,
+    Palette,
+    Plug,
+    Shield,
+    User,
+    Users,
+} from 'lucide-react';
+import { usePage } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
+import { useCurrentUrl } from '@/hooks/use-current-url';
+import navigation from '@/layouts/settings/settings-navigation.json';
 import { index as apiKeysIndex } from '@/routes/api-keys';
 import { edit as editAppearance } from '@/routes/appearance';
 import { edit as editInstance } from '@/routes/instance';
@@ -8,119 +26,93 @@ import { edit as editLocalization } from '@/routes/instance/localization';
 import { edit as editInstanceSecurity } from '@/routes/instance/security';
 import connectedApps from '@/routes/mcp-oauth/connected-apps';
 import permissions from '@/routes/permissions';
-import { edit } from '@/routes/profile';
+import { edit as editProfile } from '@/routes/profile';
 import { index as repositoriesIndex } from '@/routes/repositories';
 import roles from '@/routes/roles';
 import { edit as editSecurity } from '@/routes/security';
 import { index as sessions } from '@/routes/sessions';
-import type { NavItem } from '@/types';
 
-export type SettingsNavGroup = {
-    /** Already translated. */
-    label: string;
-    items: NavItem[];
+type SettingsLink = {
+    href: string;
+    icon: ElementType;
+    isActive?: boolean;
 };
 
-/**
- * The Settings navigation the current user may open, by section (Account, Instance, Brain,
- * Access), empty sections left out. The settings layout renders it and the command palette lists
- * every entry as a page (app-ui optional pattern `command-palette`, provider contract), so a
- * settings page added here appears in both.
- */
-export function useSettingsNavGroups(): SettingsNavGroup[] {
-    const { t } = useTranslation();
+const DEFAULT_REPORT_BUG_URL =
+    'https://github.com/qiick-io/instituta-core/issues/new';
+
+/** Resolve the shared manifest's routes and access checks for both navigation surfaces. */
+export function useSettingsNavLinks(): Record<
+    string,
+    SettingsLink | undefined
+> & {
+    'report-a-bug': SettingsLink;
+} {
     const { can, auth } = useCan();
+    const { isCurrentUrl } = useCurrentUrl();
+    const { instanceSettings } = usePage().props;
 
-    const accountNavItems: NavItem[] = [
-        {
-            title: t('settings.layout.profile'),
-            href: edit(),
-            icon: null,
-        },
-        {
-            title: t('settings.layout.security'),
-            href: editSecurity(),
-            icon: null,
-        },
-        {
-            title: t('settings.layout.sessions'),
-            href: sessions(),
-            icon: null,
-        },
-        {
-            title: t('settings.layout.appearance'),
-            href: editAppearance(),
-            icon: null,
-        },
-        {
-            title: t('settings.connectedApps.title'),
-            href: connectedApps.index(),
-            icon: null,
-        },
-    ];
+    const link = (href: string, icon: ElementType): SettingsLink => ({
+        href,
+        icon,
+        isActive: isCurrentUrl(href),
+    });
 
-    const instanceNavItems: NavItem[] = auth.canManageSettings
-        ? [
-              {
-                  title: t('settings.layout.general'),
-                  href: editInstance(),
-                  icon: null,
-              },
-              {
-                  title: t('settings.layout.localization'),
-                  href: editLocalization(),
-                  icon: null,
-              },
-              {
-                  title: t('settings.layout.authSecurity'),
-                  href: editInstanceSecurity(),
-                  icon: null,
-              },
-          ]
-        : [];
-
-    // The brain's own settings (#252): what it reads from, and the keys agents use.
-    const brainNavItems: NavItem[] = [
-        {
-            title: t('settings.layout.repositories'),
-            href: repositoriesIndex(),
-            icon: null,
+    return {
+        profile: link(editProfile.url(), User),
+        security: link(editSecurity.url(), Shield),
+        sessions: link(sessions.url(), History),
+        'connected-apps': link(connectedApps.index.url(), Plug),
+        ...(auth.canManageSettings && {
+            general: link(editInstance.url(), Info),
+            localization: link(editLocalization.url(), Globe),
+            'authentication-security': link(
+                editInstanceSecurity.url(),
+                LockKeyhole,
+            ),
+            appearance: link(editAppearance.url(), Palette),
+        }),
+        roles: can(PermissionEnum.CanShowRoles)
+            ? link(roles.index.url(), Users)
+            : undefined,
+        permissions: can(PermissionEnum.CanShowPermissions)
+            ? link(permissions.index.url(), Shield)
+            : undefined,
+        repositories: link(repositoriesIndex.url(), Database),
+        'api-keys': link(apiKeysIndex.url(), KeyRound),
+        'report-a-bug': {
+            href:
+                instanceSettings?.reportBugUrl?.trim() ||
+                DEFAULT_REPORT_BUG_URL,
+            icon: Bug,
         },
-        {
-            title: t('settings.layout.apiKeys'),
-            href: apiKeysIndex(),
-            icon: null,
-        },
-    ];
+    };
+}
 
-    const accessNavItems: NavItem[] = [
-        ...(can(PermissionEnum.CanShowRoles)
-            ? [
-                  {
-                      title: t('settings.layout.roles'),
-                      href: roles.index.url(),
-                      icon: null,
-                  },
-              ]
-            : []),
-        ...(can(PermissionEnum.CanShowPermissions)
-            ? [
-                  {
-                      title: t('settings.layout.permissions'),
-                      href: permissions.index.url(),
-                      icon: null,
-                  },
-              ]
-            : []),
-    ];
+/** Give the command palette the same visible settings pages in manifest order. */
+export function useSettingsNavGroups() {
+    const { t } = useTranslation();
+    const links = useSettingsNavLinks();
 
-    return [
-        { label: t('settings.layout.sectionAccount'), items: accountNavItems },
-        {
-            label: t('settings.layout.sectionInstance'),
-            items: instanceNavItems,
-        },
-        { label: t('settings.layout.sectionBrain'), items: brainNavItems },
-        { label: t('settings.layout.sectionAccess'), items: accessNavItems },
-    ].filter((group) => group.items.length > 0);
+    return navigation.groups
+        .map((group) => ({
+            label: t(`settingsNavigation.groups.${group.id}`, {
+                defaultValue: group.label,
+            }),
+            items: group.items.flatMap((item) => {
+                const link = links[item.id];
+
+                return link
+                    ? [
+                          {
+                              title: t(`settingsNavigation.items.${item.id}`, {
+                                  defaultValue: item.label,
+                              }),
+                              href: link.href,
+                          },
+                      ]
+                    : [];
+            }),
+        }))
+        .filter((group) => group.items.length > 0);
 }

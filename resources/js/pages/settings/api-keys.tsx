@@ -1,63 +1,78 @@
+import { Head, router, usePage } from '@inertiajs/react';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Head, router } from '@inertiajs/react';
-import { Check, Copy, KeyRound, Trash2, TriangleAlert } from 'lucide-react';
+import { KeyRound } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
-import { HeaderIconButton } from '@/components/admin/header-icon-button';
-import { TruncatedText } from '@/components/admin/truncated-text';
 import { DataTable } from '@/components/admin/data-table';
 import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
+import {
+    ApiKeyRevokeDialog,
+    useApiKeyColumns,
+} from '@/components/api-keys/api-key-list-row';
+import type { ApiKeyListRow } from '@/components/api-keys/api-key-list-row';
+import { ApiKeySecretDialog } from '@/components/api-keys/api-key-secret-dialog';
 import { ApiKeyCreateDialog } from '@/components/brain/api-key-create-dialog';
-import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
+import type { ApiKeyExpiry } from '@/components/brain/api-key-create-dialog';
+import Heading from '@/components/heading';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-    InputGroup,
-    InputGroupAddon,
-    InputGroupButton,
-    InputGroupInput,
-} from '@/components/ui/input-group';
-import { useClipboard } from '@/hooks/use-clipboard';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
-import { index as apiKeysIndex } from '@/routes/api-keys';
-import type { BreadcrumbItem } from '@/types';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
+import { isApiKeyScope } from '@/lib/api-key-scopes';
+import { toast } from '@/lib/toast';
+import { index as apiKeysIndex } from '@/routes/api-keys';
 import { edit as editProfile } from '@/routes/profile';
-import Heading from '@/components/heading';
 
-type KeyRow = {
+type KeyRow = ApiKeyListRow & {
     id: string;
-    name: string;
     principal_name: string | null;
     principal_type: string | null;
-    can_write: boolean;
-    display_prefix: string;
     scope_type: string;
-    scope_id: string;
     role: string;
-    max_visibility: string;
-    last_used_at: string | null;
-    expires_at: string | null;
-    revoked_at: string | null;
-    revoked: boolean;
 };
 
 type Props = {
     is_owner: boolean;
     keys: KeyRow[];
-    /** The secret of the key just created, shown once (session flash). */
-    plainTextKey: string | null;
-    /** Areas a new key can be limited to (#334). */
-    areaOptions?: string[];
+    canIssueWriteKey: boolean;
+    areaOptions: string[];
+    keyExpiry: ApiKeyExpiry;
 };
 
-/** The server ignores `search`, so the shareable URL is its source of truth on mount. */
+type IssuedKey = {
+    secret: string;
+    name: string;
+    previousSecretValidUntil?: string;
+};
+
+/** Read the one-time receipt from a create or rotate response. */
+function issuedKeyFromFlash(flash: Record<string, unknown>): IssuedKey | null {
+    const {
+        plain_text_api_key: secret,
+        api_key_name: name,
+        api_key_previous_secret_valid_until: previousSecretValidUntil,
+    } = flash;
+
+    if (typeof secret !== 'string' || typeof name !== 'string') {
+        return null;
+    }
+
+    return {
+        secret,
+        name,
+        previousSecretValidUntil:
+            typeof previousSecretValidUntil === 'string'
+                ? previousSecretValidUntil
+                : undefined,
+    };
+}
+
+/** The server ignores search, so the shareable URL is its source of truth on mount. */
 function initialSearchQuery(): string {
     if (typeof window === 'undefined') {
         return '';
@@ -66,38 +81,24 @@ function initialSearchQuery(): string {
     return new URLSearchParams(window.location.search).get('search') ?? '';
 }
 
-/**
- * API keys for organisation owners (#201 / #329), under settings. Create from the header,
- * the new secret once in a warning with copy, revoke with confirmation. Registry items
- * from app-ui#175 replace the form and list row once they ship.
- */
+/** Manage organisation and agent API keys and acknowledge newly issued secrets. */
 export default function ApiKeys({
     is_owner,
     keys,
-    plainTextKey,
-    areaOptions = [],
+    canIssueWriteKey,
+    areaOptions,
+    keyExpiry,
 }: Props) {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
+    const { flash } = usePage();
     const [search, setSearch] = useState(initialSearchQuery);
-    // The server ignores `search`; track the last value written to the URL so the debounce
-    // hook skips visits that would only repeat the current query.
     const [appliedSearch, setAppliedSearch] = useState(initialSearchQuery);
     const [isCreateOpen, setIsCreateOpen] = useState(false);
+    const [issuedKey, setIssuedKey] = useState(() => issuedKeyFromFlash(flash));
     const [pendingRevoke, setPendingRevoke] = useState<KeyRow | null>(null);
     const [isRevoking, setIsRevoking] = useState(false);
-    const [copiedSecret, copySecret] = useClipboard();
-
-    const breadcrumbs: BreadcrumbItem[] = useMemo(
-        () => [
-            { title: t('settings.layout.title'), href: editProfile() },
-            {
-                title: t('settings.layout.apiKeys'),
-                href: apiKeysIndex.url(),
-            },
-        ],
-        [t],
-    );
-
+    const [isRotating, setIsRotating] = useState(false);
+    const title = t('settingsNavigation.items.api-keys');
     const visit = useFilterBarVisit();
 
     const onDebouncedSearch = useCallback(
@@ -110,78 +111,82 @@ export default function ApiKeys({
 
     useDebouncedServerSearch(search, appliedSearch, onDebouncedSearch);
 
-    // The primary action sits in the header, or in the empty state when the list is empty,
-    // as in externa-core.
-    const primaryAction = useMemo(
-        () =>
-            is_owner ? (
-                <Button type="button" onClick={() => setIsCreateOpen(true)}>
-                    <KeyRound className="mr-1 size-4" />
-                    {t('brain.keys.create')}
-                </Button>
-            ) : undefined,
-        [is_owner, t],
+    const showIssuedKey = useCallback((receipt: Record<string, unknown>) => {
+        setIssuedKey(issuedKeyFromFlash(receipt));
+    }, []);
+
+    const rotateKey = useCallback(
+        (key: KeyRow): void => {
+            if (isRotating || isRevoking) {
+                return;
+            }
+
+            setIsRotating(true);
+            router.post(
+                KeysController.rotate.url(key.id),
+                {},
+                {
+                    preserveScroll: true,
+                    onSuccess: (page) => showIssuedKey(page.flash),
+                    onError: (errors) => {
+                        toast.error(errors.name ?? t('brain.keys.rotateError'));
+                    },
+                    onFinish: () => setIsRotating(false),
+                },
+            );
+        },
+        [isRotating, isRevoking, showIssuedKey, t],
     );
 
-    const layoutProps = { breadcrumbs };
-
-    const filteredKeys = useMemo(() => {
-        const needle = search.trim().toLowerCase();
-
-        if (needle === '') {
-            return keys;
+    const revokeKey = (): void => {
+        if (pendingRevoke === null || isRevoking || isRotating) {
+            return;
         }
 
-        return keys.filter(
-            (key) =>
-                key.name.toLowerCase().includes(needle) ||
-                key.display_prefix.toLowerCase().includes(needle) ||
-                key.scope_type.toLowerCase().includes(needle) ||
-                key.role.toLowerCase().includes(needle),
-        );
-    }, [keys, search]);
+        setIsRevoking(true);
+        router.delete(KeysController.destroy.url(pendingRevoke.id), {
+            preserveScroll: true,
+            onFinish: () => setIsRevoking(false),
+            onSuccess: () => setPendingRevoke(null),
+        });
+    };
 
-    const hasActiveFilters = search.trim() !== '';
-    const isListEmpty = filteredKeys.length === 0;
-    // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
-    const isFirstUse = keys.length === 0 && !hasActiveFilters;
-    // The header action moves into the empty state while there is no list to act on.
-    const hideListChrome = !is_owner || isFirstUse;
-
+    const baselineColumns = useApiKeyColumns<KeyRow>({
+        onRotate: rotateKey,
+        onRevoke: setPendingRevoke,
+    });
     const columns: ColumnDef<KeyRow>[] = [
-        {
-            id: 'name',
-            header: t('brain.keys.colName'),
-            meta: { cellClassName: 'max-w-[14rem] font-medium' },
-            cell: ({ row }) => <TruncatedText text={row.original.name} />,
-        },
+        ...baselineColumns.slice(0, -1),
         {
             id: 'principal',
             header: t('brain.keys.colPrincipal'),
-            cell: ({ row }) => (
-                <span className="flex flex-wrap items-center gap-1.5">
-                    <span>{row.original.principal_name ?? '—'}</span>
-                    {row.original.principal_type ? (
-                        <Badge variant="outline">
-                            {t(
-                                `brain.proposals.principalType.${row.original.principal_type}`,
-                                { defaultValue: row.original.principal_type },
-                            )}
-                        </Badge>
-                    ) : null}
-                    {row.original.can_write ? (
-                        <Badge variant="secondary">
-                            {t('brain.keys.write')}
-                        </Badge>
-                    ) : null}
-                </span>
-            ),
+            cell: ({ row }) => {
+                const key = row.original;
+
+                return (
+                    <span className="flex items-center gap-1.5">
+                        <span>{key.principal_name ?? '—'}</span>
+                        {key.principal_type ? (
+                            <Badge variant="outline">
+                                {t(
+                                    `brain.proposals.principalType.${key.principal_type}`,
+                                    {
+                                        defaultValue: key.principal_type,
+                                    },
+                                )}
+                            </Badge>
+                        ) : null}
+                    </span>
+                );
+            },
         },
         {
-            id: 'prefix',
-            header: t('brain.keys.colPrefix'),
-            meta: { cellClassName: 'font-mono text-xs' },
-            cell: ({ row }) => row.original.display_prefix,
+            id: 'role',
+            header: t('apiKeys.form.role'),
+            cell: ({ row }) =>
+                t(`brain.keys.roles.${row.original.role}`, {
+                    defaultValue: row.original.role,
+                }),
         },
         {
             id: 'scope',
@@ -190,74 +195,52 @@ export default function ApiKeys({
                 <Badge variant="outline">{row.original.scope_type}</Badge>
             ),
         },
-        {
-            id: 'role',
-            header: t('brain.keys.colRole'),
-            cell: ({ row }) => row.original.role,
-        },
-        {
-            id: 'last_used',
-            header: t('brain.keys.colLastUsed'),
-            meta: { cellClassName: 'text-sm text-muted-foreground' },
-            cell: ({ row }) => row.original.last_used_at ?? '—',
-        },
-        {
-            id: 'status',
-            header: t('brain.keys.colStatus'),
-            cell: ({ row }) =>
-                row.original.revoked ? (
-                    <Badge variant="destructive">
-                        {t('brain.keys.revoked')}
-                    </Badge>
-                ) : (
-                    <Badge variant="success" className="gap-1.5">
-                        <span
-                            className="size-1.5 rounded-full bg-success"
-                            aria-hidden
-                        />
-                        {t('brain.keys.active')}
-                    </Badge>
-                ),
-        },
-        {
-            id: 'actions',
-            header: t('brain.keys.colActions'),
-            meta: {
-                headerClassName: 'w-[1%] text-right',
-                cellClassName: 'text-right',
-            },
-            cell: ({ row }) =>
-                row.original.revoked ? null : (
-                    <HeaderIconButton
-                        type="button"
-                        variant="outline"
-                        size="icon-sm"
-                        className="text-destructive hover:text-destructive"
-                        label={t('brain.keys.revoke')}
-                        onClick={() => setPendingRevoke(row.original)}
-                    >
-                        <Trash2 className="size-3.5" />
-                    </HeaderIconButton>
-                ),
-        },
+        ...baselineColumns.slice(-1),
     ];
+
+    const filteredKeys = useMemo(() => {
+        const query = search.trim().toLowerCase();
+
+        return keys.filter((key) =>
+            [
+                key.name,
+                key.key_prefix,
+                key.scope_type,
+                key.role,
+                ...key.scopes.filter(isApiKeyScope),
+            ].some((value) => value.toLowerCase().includes(query)),
+        );
+    }, [keys, search]);
+
+    const hasActiveFilters = search.trim() !== '';
+    const isFirstUse = keys.length === 0 && !hasActiveFilters;
+    const primaryAction = is_owner ? (
+        <Button type="button" onClick={() => setIsCreateOpen(true)}>
+            <KeyRound />
+            {t('brain.keys.create')}
+        </Button>
+    ) : undefined;
+    const previousSecretValidUntil = issuedKey?.previousSecretValidUntil;
 
     return (
         <AppLayout
-            {...layoutProps}
-            headerActions={hideListChrome ? undefined : primaryAction}
+            breadcrumbs={[
+                { title: t('settingsNavigation.title'), href: editProfile() },
+                { title, href: apiKeysIndex.url() },
+            ]}
+            headerActions={isFirstUse ? undefined : primaryAction}
         >
-            <Head title={t('settings.layout.apiKeys')} />
+            <Head title={title} />
             <SettingsLayout wide>
                 <Heading
                     variant="small"
-                    title={t('settings.layout.apiKeys')}
+                    title={title}
                     description={t('settings.apiKeys.description')}
                 />
                 <PageLayout
                     className="p-0"
                     filters={
-                        !is_owner ? undefined : (
+                        is_owner ? (
                             <FilterBar
                                 isDisabled={isFirstUse}
                                 search={search}
@@ -266,52 +249,20 @@ export default function ApiKeys({
                                     'brain.keys.searchPlaceholder',
                                 )}
                             />
-                        )
+                        ) : undefined
                     }
                 >
-                    {plainTextKey ? (
-                        <Alert variant="warning" className="mb-4">
-                            <TriangleAlert />
-                            <AlertTitle>
-                                {t('brain.keys.secretBanner')}
-                            </AlertTitle>
-                            <AlertDescription>
-                                <InputGroup className="mt-1 w-full bg-background">
-                                    <InputGroupInput
-                                        readOnly
-                                        aria-label={t('brain.keys.secretValue')}
-                                        value={plainTextKey}
-                                        className="font-mono text-foreground"
-                                    />
-                                    <InputGroupAddon align="inline-end">
-                                        <InputGroupButton
-                                            size="icon-xs"
-                                            aria-label={
-                                                copiedSecret === plainTextKey
-                                                    ? t('common.copied')
-                                                    : t('common.copy')
-                                            }
-                                            onClick={() =>
-                                                void copySecret(plainTextKey)
-                                            }
-                                        >
-                                            {copiedSecret === plainTextKey ? (
-                                                <Check />
-                                            ) : (
-                                                <Copy />
-                                            )}
-                                        </InputGroupButton>
-                                    </InputGroupAddon>
-                                </InputGroup>
-                            </AlertDescription>
-                        </Alert>
-                    ) : null}
-
                     {!is_owner ? (
                         <p className="text-sm text-muted-foreground">
                             {t('brain.keys.ownerOnly')}
                         </p>
-                    ) : isListEmpty && hasActiveFilters ? (
+                    ) : filteredKeys.length > 0 ? (
+                        <DataTable
+                            columns={columns}
+                            data={filteredKeys}
+                            getRowId={(key) => key.id}
+                        />
+                    ) : hasActiveFilters ? (
                         <FilterBarNoResults
                             onClearAll={() => {
                                 setSearch('');
@@ -319,18 +270,12 @@ export default function ApiKeys({
                                 visit({ search: null });
                             }}
                         />
-                    ) : isListEmpty ? (
+                    ) : (
                         <PageEmptyState
                             icon={KeyRound}
                             title={t('emptyState.keys.title')}
                             description={t('emptyState.keys.description')}
                             action={primaryAction}
-                        />
-                    ) : (
-                        <DataTable
-                            columns={columns}
-                            data={filteredKeys}
-                            getRowId={(key) => key.id}
                         />
                     )}
                 </PageLayout>
@@ -341,37 +286,46 @@ export default function ApiKeys({
                     open={isCreateOpen}
                     onOpenChange={setIsCreateOpen}
                     areaOptions={areaOptions}
+                    canIssueWriteKey={canIssueWriteKey}
+                    keyExpiry={keyExpiry}
+                    onIssued={showIssuedKey}
                 />
             ) : null}
 
-            <ConfirmDestructiveDialog
-                open={pendingRevoke !== null}
+            <ApiKeySecretDialog
+                secret={issuedKey?.secret ?? null}
+                keyName={issuedKey?.name ?? ''}
+                reason={previousSecretValidUntil ? 'rotated' : 'created'}
+                previousSecretValidUntil={
+                    previousSecretValidUntil
+                        ? new Intl.DateTimeFormat(i18n.language, {
+                              dateStyle: 'medium',
+                              timeStyle: 'short',
+                          }).format(new Date(previousSecretValidUntil))
+                        : undefined
+                }
+                onAcknowledge={() => {
+                    setIssuedKey(null);
+                    router.flash((current) => {
+                        const remaining = { ...current };
+                        delete remaining.plain_text_api_key;
+                        delete remaining.api_key_name;
+                        delete remaining.api_key_previous_secret_valid_until;
+
+                        return remaining;
+                    });
+                }}
+            />
+
+            <ApiKeyRevokeDialog
+                keyName={pendingRevoke?.name ?? null}
                 onOpenChange={(isOpen) => {
-                    if (!isOpen) {
+                    if (!isOpen && !isRevoking) {
                         setPendingRevoke(null);
                     }
                 }}
-                title={t('brain.keys.confirmRevokeTitle', {
-                    name: pendingRevoke?.name ?? '',
-                })}
-                description={t('brain.keys.confirmRevokeDescription')}
-                confirmLabel={t('brain.keys.revoke')}
-                confirming={isRevoking}
-                onConfirm={() => {
-                    if (pendingRevoke === null) {
-                        return;
-                    }
-
-                    setIsRevoking(true);
-                    router.delete(
-                        KeysController.destroy.url(pendingRevoke.id),
-                        {
-                            preserveScroll: true,
-                            onFinish: () => setIsRevoking(false),
-                            onSuccess: () => setPendingRevoke(null),
-                        },
-                    );
-                }}
+                isRevoking={isRevoking}
+                onConfirm={revokeKey}
             />
         </AppLayout>
     );

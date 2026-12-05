@@ -9,6 +9,7 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Models\ApiKey;
 use App\Services\ApiKeyIssuerService;
 use App\Services\BrainRequestScopeService;
+use App\Services\McpApiKeyLifetimeService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -30,6 +31,7 @@ final class AuthenticateApiKeyMiddleware
     public function __construct(
         private readonly ApiKeyIssuerService $keys,
         private readonly BrainRequestScopeService $perimeters,
+        private readonly McpApiKeyLifetimeService $mcpLifetime,
     ) {}
 
     /**
@@ -64,11 +66,9 @@ final class AuthenticateApiKeyMiddleware
                 return $this->invalidToken($request, 'MCP API keys require an expiry.');
             }
 
-            $maxLifetimeDays = min(365, max(1, (int) config('instituta.mcp.api_key_max_lifetime_days', 365)));
-
             // A long-lived key must stay ineligible even when its expiry is approaching.
-            if ($key->created_at === null || $key->expires_at->gt($key->created_at->toImmutable()->addDays($maxLifetimeDays))) {
-                return $this->invalidToken($request, 'MCP API key exceeds the maximum lifetime of '.$maxLifetimeDays.' days.');
+            if ($key->created_at === null || $key->expires_at->gt($this->mcpLifetime->deadline($key->created_at))) {
+                return $this->invalidToken($request, 'MCP API key exceeds the maximum lifetime of '.$this->mcpLifetime->maximumDays().' days.');
             }
         }
 

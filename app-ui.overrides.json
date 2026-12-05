@@ -1,3 +1,4 @@
 {
-    "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open."
+    "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
+    "resources/js/components/api-keys/api-key-form.tsx": "Pass the configured key lifetime limit to the registry date picker."
 }

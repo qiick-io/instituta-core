@@ -16,8 +16,8 @@ use Inertia\Inertia;
 use Inertia\Response;
 
 /**
- * Settings → Appearance: personal light/dark/system for everyone; theme preset and
- * instance default for instance super-admins (SettingPolicy).
+ * Instance theme and branding for super-admins. Previous personal appearance
+ * bookmarks follow the display preferences to Profile.
  */
 final class AppearanceSettingsController extends Controller
 {
@@ -28,22 +28,22 @@ final class AppearanceSettingsController extends Controller
         private readonly ThemePresetService $themePresets,
     ) {}
 
-    public function edit(Request $request): Response
+    public function edit(Request $request): Response|RedirectResponse
     {
-        $payload = [];
+        if (! $request->user()?->can('update', Setting::class)) {
+            return to_route('profile.edit')->withFragment('appearance');
+        }
 
-        if ($request->user()?->can('update', Setting::class)) {
-            $payload['appearance'] = [
+        return Inertia::render('settings/appearance', [
+            'appearance' => [
                 'theme_preset' => $this->settings->themePreset(),
                 'project_color' => $this->settings->projectColor(),
                 'project_color_dark' => $this->settings->projectColorDark(),
                 'default_appearance' => $this->settings->defaultAppearance(),
                 'theme_presets' => $this->themePresets->catalog(),
                 'brand_passes_aa' => $this->themePresets->current()['brandPassesAa'],
-            ];
-        }
-
-        return Inertia::render('settings/appearance', $payload);
+            ],
+        ]);
     }
 
     public function update(UpdateAppearanceSettingsRequest $request): RedirectResponse

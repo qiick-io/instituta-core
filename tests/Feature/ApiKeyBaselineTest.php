@@ -78,6 +78,27 @@ it('issues the fleet token format and stores SHA-256 of the full token', functio
         ->and($key->credential_kind)->toBe(CredentialKindEnum::ApiKey->value);
 });
 
+it('defaults CLI keys within the configured maximum and rejects later expiry', function (int $maximum, int $defaultDays): void {
+    $this->freezeSecond();
+    config(['instituta.mcp.api_key_max_lifetime_days' => $maximum]);
+    $context = baselineKeyContext();
+    $arguments = [
+        'principal' => $context['principal']->id,
+        '--scope-id' => $context['org']->id,
+        '--name' => 'CLI key',
+    ];
+
+    $this->artisan('instituta:key:create', $arguments)->assertSuccessful();
+    expect(ApiKey::query()->sole()->expires_at?->toIso8601String())
+        ->toBe(now()->addDays($defaultDays)->toIso8601String());
+
+    $this->artisan('instituta:key:create', [
+        ...$arguments,
+        '--expires-at' => now()->addDays($maximum + 1)->toIso8601String(),
+    ])->expectsOutput('API key expiry must be in the future and within '.$maximum.' days.')->assertFailed();
+    expect(ApiKey::query()->count())->toBe(1);
+})->with([[365, 90], [30, 30]]);
+
 it('allows instance principals without giving them a brain perimeter', function (): void {
     $principal = Principal::factory()->service()->create([
         'organisation_id' => null,

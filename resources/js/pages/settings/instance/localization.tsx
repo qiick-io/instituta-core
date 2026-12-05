@@ -43,7 +43,7 @@ export default function InstanceLocalizationSettingsPage({
     const layoutProps = {
         breadcrumbs: [
             {
-                title: t('settings.layout.localization'),
+                title: t('settingsNavigation.items.localization'),
                 href: editLocalization(),
             },
         ],
@@ -55,10 +55,10 @@ export default function InstanceLocalizationSettingsPage({
     return (
         <AppLayout {...layoutProps}>
             <SettingsLayout>
-                <Head title={t('settings.instance.localization.head')} />
+                <Head title={t('settingsNavigation.items.localization')} />
 
                 <h1 className="sr-only">
-                    {t('settings.instance.localization.head')}
+                    {t('settingsNavigation.items.localization')}
                 </h1>
 
                 <Form
@@ -79,7 +79,7 @@ export default function InstanceLocalizationSettingsPage({
                                 <Heading
                                     variant="small"
                                     title={t(
-                                        'settings.instance.localization.title',
+                                        'settingsNavigation.items.localization',
                                     )}
                                     description={t(
                                         'settings.instance.localization.description',

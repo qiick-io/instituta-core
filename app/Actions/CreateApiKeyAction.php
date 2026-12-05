@@ -9,6 +9,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Data\BrainGrantData;
 use App\Enums\ApiKeyScopeEnum;
+use App\Exceptions\ApiKeyScopeException;
 use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Models\User;
@@ -16,6 +17,7 @@ use App\Services\ApiKeyIssuerService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\BrainWriteGateService;
+use App\Services\McpApiKeyLifetimeService;
 use App\Services\PerimeterScopeColumnsService;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -28,6 +30,7 @@ use Qiick\Access\Principals\PrincipalDirectory;
 use Qiick\Access\Resources\ResourceRegistryService;
 use Qiick\Access\Resources\WriteResourceGrantAction;
 use Qiick\Access\SuperAdminMutex;
+use Qiick\ApiKeys\Enums\CredentialKindEnum;
 
 /**
  * Issues a new API key for a principal (plain secret returned once).
@@ -45,6 +48,7 @@ final class CreateApiKeyAction
         private readonly PerimeterScopeColumnsService $scopeColumns,
         private readonly WriteBrainGrantAction $writeGrant,
         private readonly WriteResourceGrantAction $writeResourceGrant,
+        private readonly McpApiKeyLifetimeService $lifetime,
         private readonly BrainWriteGateService $writeGate = new BrainWriteGateService,
     ) {}
 
@@ -70,22 +74,28 @@ final class CreateApiKeyAction
         array $areas = [],
         array $pathPrefixes = [],
         bool $isOwnerEquivalent = false,
+        CredentialKindEnum $credentialKind = CredentialKindEnum::ApiKey,
     ): array {
         $scopes = ApiKeyScopeEnum::normalize($scopes);
 
         if ($scopes === []) {
-            throw new InvalidArgumentException('API key scopes must not be empty.');
+            throw new ApiKeyScopeException('API key scopes must not be empty.');
         }
 
         if (in_array(ApiKeyScopeEnum::BrainWrite->value, $scopes, true)) {
             if (! $this->writeGate->isApiWriteEnabled() && ! $this->writeGate->isMcpWriteEnabled()) {
-                throw new InvalidArgumentException('Ability brain:write is refused while writes are disabled.');
+                throw new ApiKeyScopeException('Ability brain:write is refused while writes are disabled.');
             }
 
             if (! in_array($role, [RoleEnum::Owner, RoleEnum::Member], true)) {
-                throw new InvalidArgumentException('Guest keys cannot hold brain:write.');
+                throw new ApiKeyScopeException('Guest keys cannot hold brain:write.');
             }
 
+        }
+
+        // OAuth bridge rows follow their grant lifecycle and cannot authenticate as API keys.
+        if ($credentialKind === CredentialKindEnum::ApiKey) {
+            $expiresAt = $this->lifetime->expirationForIssue($expiresAt, now()->toImmutable());
         }
 
         $requested = new BrainGrantData($scopeId, $scopeType, $role, $maxVisibility, $areas, $pathPrefixes,
@@ -94,7 +104,7 @@ final class CreateApiKeyAction
         $connection = $principal->getConnection();
         SuperAdminMutex::assertCommittedIsolation($connection);
 
-        return $this->governance->provision(fn (): array => $connection->transaction(function () use ($connection, $principal, $name, $scopeType, $scopeId, $role, $maxVisibility, $scopes, $ipAllowlist, $rateLimitPerMinute, $expiresAt, $createdBy, $requested, $isOwnerEquivalent): array {
+        return $this->governance->provision(fn (): array => $connection->transaction(function () use ($connection, $principal, $name, $scopeType, $scopeId, $role, $maxVisibility, $scopes, $ipAllowlist, $rateLimitPerMinute, $expiresAt, $createdBy, $requested, $isOwnerEquivalent, $credentialKind): array {
             SuperAdminMutex::acquire($connection);
             $principal = $principal->newQuery()->useWritePdo()->findOrFail($principal->id);
             $organisationId = $principal->organisation_id;
@@ -143,7 +153,12 @@ final class CreateApiKeyAction
                 'expires_at' => $expiresAt,
             ]);
 
-            $key->forceFill(['organisation_id' => $organisationId, 'ceiling_principal_id' => $ceiling->id, 'ceiling_version' => 1])->save();
+            $key->forceFill([
+                'organisation_id' => $organisationId,
+                'ceiling_principal_id' => $ceiling->id,
+                'ceiling_version' => 1,
+                'credential_kind' => $credentialKind->value,
+            ])->save();
 
             activity('api-keys')
                 ->performedOn($key)

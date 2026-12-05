@@ -24,7 +24,7 @@ export default function ConnectedApps({
     const { t } = useTranslation();
     const [selectedApp, setSelectedApp] = useState<ConnectedApp | null>(null);
     const [isRevoking, setIsRevoking] = useState(false);
-    const title = t('settings.connectedApps.title');
+    const title = t('settingsNavigation.items.connected-apps');
     const appName = (app: ConnectedApp) =>
         app.client.name || t('settings.connectedApps.unknownClient');
 
