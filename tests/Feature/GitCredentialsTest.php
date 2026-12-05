@@ -15,6 +15,8 @@ use App\Models\Source;
 use App\Models\User;
 use App\Notifications\GitCredentialExpiringNotification;
 use App\Services\Authorization\EffectivePermissionResolverService;
+use App\Services\GitCredentialsService;
+use App\Services\ResolveGitAuthService;
 use App\Services\SourceSyncService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
@@ -201,4 +203,206 @@ it('forbids readers from managing git credentials', function (): void {
     $reader = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader, $organisation->id);
 
     $this->actingAs($reader)->get(route('integrations.index'))->assertForbidden();
+});
+
+it('updates metadata without replacing the secret unless a new one is typed', function (): void {
+    $seed = gitCredentialsAdmin();
+    $credential = GitCredential::factory()->create([
+        'organisation_id' => $seed['organisation']->id,
+        'name' => 'Old name',
+        'secret' => 'original-secret-token',
+        'secret_hint' => 'oken',
+        'created_by' => $seed['user']->id,
+        'expires_at' => now()->addMonth(),
+    ]);
+
+    $this->actingAs($seed['user'])->put(route('integrations.git-credentials.update', $credential), [
+        'name' => 'Renamed credential',
+        'host' => 'github.com',
+        'kind' => 'github_fine_grained',
+        'expires_at' => now()->addMonths(2)->toDateString(),
+    ])->assertRedirect(route('integrations.index'));
+
+    $credential->refresh();
+
+    expect($credential->name)->toBe('Renamed credential')
+        ->and($credential->secret)->toBe('original-secret-token')
+        ->and($credential->secret_hint)->toBe('oken');
+
+    $this->actingAs($seed['user'])->put(route('integrations.git-credentials.update', $credential), [
+        'name' => 'Renamed credential',
+        'host' => 'github.com',
+        'kind' => 'github_fine_grained',
+        'secret' => 'replacement-secret-token',
+        'expires_at' => now()->addMonths(2)->toDateString(),
+    ])->assertRedirect(route('integrations.index'));
+
+    $credential->refresh();
+
+    expect($credential->secret)->toBe('replacement-secret-token')
+        ->and($credential->secret_hint)->toBe('oken');
+});
+
+it('revokes a credential, clears source links, and never audits the secret', function (): void {
+    $seed = gitCredentialsAdmin();
+    $credential = GitCredential::factory()->create([
+        'organisation_id' => $seed['organisation']->id,
+        'secret' => 'revoke-me-secret-token',
+        'created_by' => $seed['user']->id,
+    ]);
+    $source = Source::factory()->github()->create([
+        'organisation_id' => $seed['organisation']->id,
+        'git_credential_id' => $credential->id,
+    ]);
+
+    $this->actingAs($seed['user'])
+        ->delete(route('integrations.git-credentials.destroy', $credential))
+        ->assertRedirect(route('integrations.index'));
+
+    expect(GitCredential::query()->find($credential->id))->toBeNull()
+        ->and($source->fresh()->git_credential_id)->toBeNull();
+
+    $this->assertDatabaseHas('activity_log', [
+        'log_name' => 'git-credentials',
+        'description' => 'Git credential revoked',
+    ]);
+
+    $properties = DB::table('activity_log')
+        ->where('log_name', 'git-credentials')
+        ->where('description', 'Git credential revoked')
+        ->value('properties');
+
+    expect((string) $properties)->not->toContain('revoke-me-secret-token');
+});
+
+it('stores a username-token credential and exposes active options for the host', function (): void {
+    $seed = gitCredentialsAdmin();
+
+    $this->actingAs($seed['user'])->post(route('integrations.git-credentials.store'), [
+        'name' => 'Forgejo bot',
+        'host' => 'github.com',
+        'kind' => 'username_token',
+        'username' => 'deploy-bot',
+        'secret' => 'forgejo-pat-secret',
+        'expires_at' => now()->addMonth()->toDateString(),
+    ])->assertRedirect(route('integrations.index'));
+
+    $credential = GitCredential::query()->sole();
+
+    expect($credential->kind->value)->toBe('username_token')
+        ->and($credential->username)->toBe('deploy-bot');
+
+    $options = app(GitCredentialsService::class)
+        ->optionsFor($seed['organisation'], 'github.com');
+
+    expect($options)->toHaveCount(1)
+        ->and($options[0]['id'])->toBe($credential->id)
+        ->and($options[0])->not->toHaveKey('secret');
+
+    $auth = app(ResolveGitAuthService::class)->fromCredential($credential);
+
+    expect($auth->username)->toBe('deploy-bot')
+        ->and($auth->password)->toBe('forgejo-pat-secret');
+});
+
+it('refuses sync when the credential host does not match the remote', function (): void {
+    config(['instituta.ingest.git_allowed_hosts' => 'github.com:443,gitlab.com:443']);
+
+    $organisation = Organisation::factory()->create();
+    $credential = GitCredential::factory()->create([
+        'organisation_id' => $organisation->id,
+        'host' => 'gitlab.com',
+        'secret' => 'wrong-host-secret',
+        'expires_at' => now()->addMonth(),
+    ]);
+    $source = Source::factory()->github()->create([
+        'organisation_id' => $organisation->id,
+        'remote_url' => 'https://github.com/acme/brain.git',
+        'git_credential_id' => $credential->id,
+    ]);
+
+    Process::fake();
+
+    $report = app(SourceSyncService::class)->sync($source);
+
+    expect($report['message'])->toContain('host does not match')
+        ->and($report['message'])->not->toContain('wrong-host-secret');
+
+    Process::assertNothingRan();
+});
+
+it('falls back to INSTITUTA_GITHUB_TOKEN when no credential is linked', function (): void {
+    config([
+        'instituta.ingest.github_token' => 'env-fallback-token',
+        'instituta.ingest.git_max_mib' => 1,
+    ]);
+
+    $organisation = Organisation::factory()->create();
+    $source = Source::factory()->github()->create([
+        'organisation_id' => $organisation->id,
+        'remote_url' => 'https://github.com/acme/brain.git',
+        'git_credential_id' => null,
+    ]);
+
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
+
+    Process::fake(function (PendingProcess $process) {
+        if (in_array('help', (array) $process->command, true)) {
+            return Process::result(output: "http.curloptResolve\n");
+        }
+
+        return Process::result(errorOutput: 'denied', exitCode: 1);
+    });
+
+    $report = app(SourceSyncService::class)->sync($source);
+
+    expect($report['message'])->not->toContain('env-fallback-token');
+
+    Process::assertRan(function (PendingProcess $process): bool {
+        return in_array('clone', (array) $process->command, true)
+            && ($process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] ?? null) === 'env-fallback-token'
+            && ($process->environment['INSTITUTA_GIT_ASKPASS_USERNAME'] ?? null) === 'x-access-token';
+    });
+});
+
+it('builds mail and database payloads for expiry notifications without the secret', function (): void {
+    $credential = GitCredential::factory()->create([
+        'name' => 'Ops token',
+        'host' => 'github.com',
+        'secret' => 'notify-secret-value',
+        'expires_at' => now()->addDays(14),
+    ]);
+
+    $notification = new GitCredentialExpiringNotification(
+        $credential,
+        $credential->expires_at->toIso8601String(),
+        14,
+    );
+
+    $mail = $notification->toMail(User::factory()->make());
+    $payload = $notification->toArray(User::factory()->make());
+
+    expect($mail->subject)->toContain('14')
+        ->and($payload['type'])->toBe('git_credential_expiring')
+        ->and($payload['git_credential_id'])->toBe($credential->id)
+        ->and($payload['days_remaining'])->toBe(14)
+        ->and(json_encode($payload))->not->toContain('notify-secret-value');
+});
+
+it('rejects github fine-grained credentials for a non-github host', function (): void {
+    config(['instituta.ingest.git_allowed_hosts' => 'github.com:443,gitlab.com:443']);
+    $seed = gitCredentialsAdmin();
+
+    $this->actingAs($seed['user'])->post(route('integrations.git-credentials.store'), [
+        'name' => 'Wrong host',
+        'host' => 'gitlab.com',
+        'kind' => 'github_fine_grained',
+        'secret' => 'should-not-store',
+        'expires_at' => now()->addMonth()->toDateString(),
+    ])->assertSessionHasErrors('name');
+
+    expect(GitCredential::query()->count())->toBe(0);
 });
