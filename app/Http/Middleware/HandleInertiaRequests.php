@@ -6,6 +6,7 @@ namespace App\Http\Middleware;
 
 use App\Models\Setting;
 use App\Models\User;
+use App\Services\AppBuildService;
 use App\Services\AppVersionService;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\ReviewCountsService;
@@ -56,6 +57,7 @@ class HandleInertiaRequests extends Middleware
             ...parent::share($request),
             'name' => $settings->appName(),
             'appVersion' => app(AppVersionService::class)->current(),
+            'appBuild' => app(AppBuildService::class)->current(),
             'auth' => [
                 // Never expose the bigint primary key; shared `id` is the public UUID.
                 'user' => $user instanceof User

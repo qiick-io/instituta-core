@@ -23,15 +23,15 @@ import {
     PopoverContent,
     PopoverTrigger,
 } from '@/components/ui/popover';
-import { formatWireDate, optionLabelKey } from '@/lib/filter-bar';
+import { cn } from '@/lib/utils';
+import { formatWireDate, optionLabelKey } from '../../lib/filter-bar';
 import type {
     FilterDefinition,
     FilterOption,
     FilterRangeValue,
     FilterValue,
     OptionLabels,
-} from '@/lib/filter-bar';
-import { cn } from '@/lib/utils';
+} from '../../lib/filter-bar';
 
 /**
  * The value steps of the filter bar's menu (one per filter type) and its time range

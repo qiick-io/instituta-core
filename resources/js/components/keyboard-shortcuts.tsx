@@ -28,8 +28,8 @@ import {
 } from '@/lib/shortcut-keys';
 
 /**
- * Keyboard shortcuts for the qiick apps (optional pattern
- * `keyboard-shortcuts`, docs/optional/keyboard-shortcuts.md).
+ * Keyboard shortcuts for the qiick apps (core pattern
+ * `keyboard-shortcuts`, docs/keyboard-shortcuts.md).
  *
  * One document listener dispatches every shortcut a mounted component
  * registers with `useShortcut`, so shortcuts are scoped by what is on screen:

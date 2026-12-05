@@ -23,8 +23,8 @@ import { RESERVED_SHORTCUTS } from '@/lib/shortcut-keys';
 import { cn } from '@/lib/utils';
 
 /**
- * Command palette and global search (optional pattern `command-palette`,
- * docs/optional/command-palette.md).
+ * Command palette and global search (core pattern `command-palette`,
+ * docs/command-palette.md).
  *
  * One dialog, opened with ⌘K / Ctrl+K or the header trigger, that reaches any
  * page, record or action by name. The app passes two kinds of results:
