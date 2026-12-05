@@ -60,8 +60,12 @@ return [
             'strict' => true,
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
+                // Never keep a dead handle across requests after a serverless suspend.
+                PDO::ATTR_PERSISTENT => false,
+                // Seconds for connect while a Laravel Cloud MySQL flex cluster wakes (stock Laravel reconnect).
+                PDO::ATTR_TIMEOUT => (int) env('DB_TIMEOUT_SECONDS', 15),
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
+            ], static fn (mixed $value): bool => $value !== null) : [],
         ],
 
         'mariadb' => [
@@ -80,8 +84,10 @@ return [
             'strict' => true,
             'engine' => null,
             'options' => extension_loaded('pdo_mysql') ? array_filter([
+                PDO::ATTR_PERSISTENT => false,
+                PDO::ATTR_TIMEOUT => (int) env('DB_TIMEOUT_SECONDS', 15),
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
+            ], static fn (mixed $value): bool => $value !== null) : [],
         ],
 
         'pgsql' => [
