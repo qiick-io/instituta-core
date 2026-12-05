@@ -33,6 +33,7 @@ use App\Http\Controllers\Brain\TablesController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\NotificationController;
+use App\Http\Controllers\Settings\GitCredentialsController;
 use App\Http\Controllers\Settings\KeysController;
 use App\Http\Middleware\EnsureAiAssistantEnabledMiddleware;
 use Illuminate\Support\Facades\Route;
@@ -101,6 +102,16 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('settings/api-keys', [KeysController::class, 'store'])->name('api-keys.store');
     Route::post('settings/api-keys/{key}/rotate', [KeysController::class, 'rotate'])->name('api-keys.rotate');
     Route::delete('settings/api-keys/{key}', [KeysController::class, 'destroy'])->name('api-keys.destroy');
+
+    Route::middleware('permission:'.PermissionEnum::CanManageGitCredentials->value)->group(function (): void {
+        Route::get('settings/integrations', [GitCredentialsController::class, 'index'])->name('integrations.index');
+        Route::post('settings/integrations/git-credentials', [GitCredentialsController::class, 'store'])->name('integrations.git-credentials.store');
+        Route::post('settings/integrations/git-credentials/test', [GitCredentialsController::class, 'test'])
+            ->middleware('throttle:10,1')
+            ->name('integrations.git-credentials.test');
+        Route::put('settings/integrations/git-credentials/{gitCredential}', [GitCredentialsController::class, 'update'])->name('integrations.git-credentials.update');
+        Route::delete('settings/integrations/git-credentials/{gitCredential}', [GitCredentialsController::class, 'destroy'])->name('integrations.git-credentials.destroy');
+    });
 
     Route::get('clients', [ClientsController::class, 'index'])->name('clients.index');
     Route::get('clients/create', [ClientCompanyFormController::class, 'create'])->name('clients.create');

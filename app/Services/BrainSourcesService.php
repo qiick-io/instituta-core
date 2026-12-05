@@ -65,6 +65,7 @@ final class BrainSourcesService
                 'is_shared' => $source->is_shared,
                 'sync_interval_minutes' => $source->sync_interval_minutes,
                 'has_webhook' => $source->webhook_secret !== null,
+                'git_credential_id' => $canReadSource ? $source->git_credential_id : null,
             ];
         }
 

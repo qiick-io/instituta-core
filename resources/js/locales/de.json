@@ -733,7 +733,13 @@
                 "public": "Öffentlich",
                 "internal": "Intern",
                 "restricted": "Eingeschränkt"
-            }
+            },
+            "fieldGitCredential": "Git-Anmeldedaten",
+            "gitCredentialNone": "Keine (Umgebungs-Fallback)",
+            "gitCredentialOption": "{{name}}",
+            "gitCredentialHint": "Optional. Muss zu Host und Organisation dieses Repositories passen.",
+            "gitCredentialHintManage": "Optional. Anmeldedaten unter Instanz → Integrationen verwalten.",
+            "manageGitCredentialsLink": "Git-Anmeldedaten verwalten"
         },
         "keys": {
             "title": "API-Schlüssel",
@@ -1745,5 +1751,126 @@
     "setupClosed": {
         "title": "Instituta ist bereits eingerichtet",
         "signIn": "Anmelden"
+    },
+    "gitCredentials": {
+        "title": "Git-Anmeldedaten",
+        "description": "Organisationstoken für Git- und GitHub-Repository-Sync. Geheimnisse werden verschlüsselt gespeichert und nicht erneut angezeigt.",
+        "add": "Anmeldedaten hinzufügen",
+        "edit": "Bearbeiten",
+        "revoke": "Widerrufen",
+        "searchPlaceholder": "Anmeldedaten suchen…",
+        "emptyTitle": "Noch keine Git-Anmeldedaten",
+        "emptyDescription": "Fügen Sie ein Token hinzu, damit Repositories ohne gemeinsame Umgebungsvariable synchronisieren können.",
+        "noOrganisationTitle": "Organisation wählen",
+        "noOrganisationDescription": "Git-Anmeldedaten gehören zur Organisation Ihres aktuellen Perimeters.",
+        "columns": {
+            "name": "Name",
+            "host": "Host",
+            "kind": "Art",
+            "secret": "Geheimnis",
+            "expires": "Läuft ab",
+            "sources": "Repositories"
+        },
+        "badge": {
+            "expired": "Abgelaufen",
+            "expiring": "Läuft {{when}} ab"
+        },
+        "kinds": {
+            "github_fine_grained": "GitHub Fine-grained-Token",
+            "https_token": "HTTPS-Token",
+            "username_token": "Benutzername und Token"
+        },
+        "form": {
+            "createTitle": "Git-Anmeldedaten hinzufügen",
+            "editTitle": "Git-Anmeldedaten bearbeiten",
+            "description": "Das Geheimnis ist nur schreibbar. Nach dem Speichern werden nur die letzten vier Zeichen gezeigt.",
+            "name": "Name",
+            "host": "Host",
+            "kind": "Art",
+            "username": "Benutzername",
+            "secret": "Geheimnis",
+            "secretHintCreate": "Token einmal einfügen. Es wird ruhend verschlüsselt und nie von der API zurückgegeben.",
+            "secretHintReplace": "Leer lassen, um das aktuelle Geheimnis zu behalten (••••{{hint}}). Neuen Wert eingeben zum Ersetzen.",
+            "expiresAt": "Läuft ab",
+            "save": "Anmeldedaten speichern",
+            "update": "Änderungen speichern"
+        },
+        "guides": {
+            "expiryPlaceholder": "das Ablaufdatum oben",
+            "github": {
+                "title": "GitHub Fine-grained-Token erstellen",
+                "openLink": "GitHub-Token-Formular öffnen",
+                "steps": [
+                    "Fine-grained token wählen, dann den Resource Owner.",
+                    "Repository access auf Only select repositories setzen und dieses Repo wählen.",
+                    "Unter Permissions → Repository permissions Contents auf Read-only setzen (Metadata: Read-only ist automatisch).",
+                    "Expiration auf {{expiry}} in Instituta abstimmen."
+                ],
+                "note": "Organisations-Repositories brauchen eine Owner-Freigabe, bevor der Sync funktioniert."
+            },
+            "gitlab": {
+                "title": "GitLab Personal Access Token erstellen",
+                "steps": [
+                    "In GitLab: Preferences → Access tokens (oder Project access tokens).",
+                    "Nur den Scope read_repository vergeben.",
+                    "Ablauf auf {{expiry}} abstimmen."
+                ],
+                "note": "Username and token mit dem GitLab-Benutzernamen nutzen, wenn der Host ein nacktes Token ablehnt."
+            },
+            "gitea": {
+                "title": "Gitea- oder Forgejo-Token erstellen",
+                "steps": [
+                    "Settings → Applications → Generate New Token öffnen.",
+                    "Lesezugriff auf das Repository vergeben.",
+                    "Ablauf auf {{expiry}} abstimmen."
+                ],
+                "note": "Token als HTTPS-Token einfügen, oder mit Benutzername wenn der Host beides verlangt."
+            },
+            "bitbucket": {
+                "title": "Bitbucket-App-Passwort erstellen",
+                "steps": [
+                    "In Bitbucket: Personal settings → App passwords.",
+                    "Repositories: Read only vergeben.",
+                    "Ablauf auf {{expiry}} abstimmen."
+                ],
+                "note": "Username and token mit Bitbucket-Benutzername und App-Passwort nutzen."
+            },
+            "generic": {
+                "title": "HTTPS-Zugriffstoken erstellen",
+                "steps": [
+                    "Im Git-Host ein persönliches oder Projekt-Token mit Lesezugriff auf das Repository erstellen.",
+                    "Ablauf auf {{expiry}} abstimmen.",
+                    "Ein auf ein Repository beschränktes Token bevorzugen, wenn der Host das erlaubt."
+                ],
+                "note": "Username and token nutzen, wenn der Host beides erwartet; sonst ein HTTPS-Token."
+            }
+        },
+        "test": {
+            "button": "Verbindung testen",
+            "testing": "Teste…",
+            "remoteUrl": "Repository-URL zum Testen",
+            "remoteUrlHint": "Optional. Führt git ls-remote mit diesem Geheimnis aus; bei Fehler wird nichts gespeichert.",
+            "needSecretAndUrl": "Geheimnis und Repository-URL zum Testen einfügen.",
+            "unreachable": "Der Verbindungstest konnte nicht laufen. Erneut versuchen.",
+            "results": {
+                "ok": "Verbindung erfolgreich. Die Anmeldedaten können dieses Repository lesen.",
+                "auth_failed": "Authentifizierung fehlgeschlagen. Geheimnis und Benutzername prüfen.",
+                "wrong_scope": "Authentifiziert, aber dem Token fehlt Contents-Lesezugriff.",
+                "expired": "Das Token ist abgelaufen. Ein neues erstellen.",
+                "not_visible": "Das Repository ist mit diesen Anmeldedaten nicht sichtbar.",
+                "unreachable": "Das Remote war nicht erreichbar. URL und Allowlist prüfen."
+            }
+        },
+        "offer": {
+            "title": "Dieses Repository braucht Anmeldedaten",
+            "description": "Der Sync konnte sich nicht authentifizieren. Host-Anmeldedaten hinzufügen, dann erneut synchronisieren.",
+            "add": "Anmeldedaten hinzufügen",
+            "fromForm": "Noch keine Anmeldedaten für diesen Host. Vor dem Sync eines privaten Repositories hinzufügen."
+        },
+        "revokeDialog": {
+            "title": "{{name}} widerrufen?",
+            "description": "Repositories mit diesen Anmeldedaten fallen auf INSTITUTA_GITHUB_TOKEN zurück, falls gesetzt, sonst schlägt der Sync fehl. Nicht rückgängig machbar.",
+            "confirm": "Anmeldedaten widerrufen"
+        }
     }
 }

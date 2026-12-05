@@ -733,7 +733,13 @@
                 "public": "Public",
                 "internal": "Internal",
                 "restricted": "Restricted"
-            }
+            },
+            "fieldGitCredential": "Git credential",
+            "gitCredentialNone": "None (environment fallback)",
+            "gitCredentialOption": "{{name}}",
+            "gitCredentialHint": "Optional. Must match this repository host and organisation.",
+            "gitCredentialHintManage": "Optional. Manage credentials under Instance → Integrations.",
+            "manageGitCredentialsLink": "Manage Git credentials"
         },
         "keys": {
             "title": "API keys",
@@ -1745,5 +1751,126 @@
     "setupClosed": {
         "title": "Instituta is already set up",
         "signIn": "Sign in"
+    },
+    "gitCredentials": {
+        "title": "Git credentials",
+        "description": "Organisation tokens for Git and GitHub repository sync. Secrets are stored encrypted and never shown again.",
+        "add": "Add credential",
+        "edit": "Edit",
+        "revoke": "Revoke",
+        "searchPlaceholder": "Search credentials…",
+        "emptyTitle": "No Git credentials yet",
+        "emptyDescription": "Add a token so repositories can sync without a shared environment variable.",
+        "noOrganisationTitle": "Choose an organisation",
+        "noOrganisationDescription": "Git credentials belong to the organisation in your current perimeter.",
+        "columns": {
+            "name": "Name",
+            "host": "Host",
+            "kind": "Kind",
+            "secret": "Secret",
+            "expires": "Expires",
+            "sources": "Repositories"
+        },
+        "badge": {
+            "expired": "Expired",
+            "expiring": "Expires {{when}}"
+        },
+        "kinds": {
+            "github_fine_grained": "GitHub fine-grained token",
+            "https_token": "HTTPS token",
+            "username_token": "Username and token"
+        },
+        "form": {
+            "createTitle": "Add Git credential",
+            "editTitle": "Edit Git credential",
+            "description": "The secret is write-only. After saving, only the last four characters are shown.",
+            "name": "Name",
+            "host": "Host",
+            "kind": "Kind",
+            "username": "Username",
+            "secret": "Secret",
+            "secretHintCreate": "Paste the token once. It is encrypted at rest and never returned by the API.",
+            "secretHintReplace": "Leave blank to keep the current secret (••••{{hint}}). Type a new value to replace it.",
+            "expiresAt": "Expires",
+            "save": "Save credential",
+            "update": "Save changes"
+        },
+        "guides": {
+            "expiryPlaceholder": "the expiry date above",
+            "github": {
+                "title": "Create a GitHub fine-grained token",
+                "openLink": "Open GitHub token form",
+                "steps": [
+                    "Choose Fine-grained token, then the resource owner.",
+                    "Set Repository access to Only select repositories and pick this repo.",
+                    "Under Permissions → Repository permissions, set Contents to Read-only (Metadata: Read-only is automatic).",
+                    "Set Expiration to match {{expiry}} in Instituta."
+                ],
+                "note": "Organisation-owned repositories need an owner to approve the token before sync works."
+            },
+            "gitlab": {
+                "title": "Create a GitLab personal access token",
+                "steps": [
+                    "In GitLab: Preferences → Access tokens (or Project access tokens).",
+                    "Grant the read_repository scope only.",
+                    "Set an expiry that matches {{expiry}}."
+                ],
+                "note": "Use Username and token with your GitLab username if the host rejects a bare token."
+            },
+            "gitea": {
+                "title": "Create a Gitea or Forgejo access token",
+                "steps": [
+                    "Open Settings → Applications → Generate New Token.",
+                    "Grant read access to the repository.",
+                    "Set an expiry that matches {{expiry}}."
+                ],
+                "note": "Paste the token as an HTTPS token, or with your username when the host requires both."
+            },
+            "bitbucket": {
+                "title": "Create a Bitbucket app password",
+                "steps": [
+                    "In Bitbucket: Personal settings → App passwords.",
+                    "Grant Repositories: Read only.",
+                    "Set an expiry that matches {{expiry}}."
+                ],
+                "note": "Use Username and token with your Bitbucket username and the app password."
+            },
+            "generic": {
+                "title": "Create an HTTPS access token",
+                "steps": [
+                    "In the Git host, create a personal or project token with read access to the repository.",
+                    "Set an expiry that matches {{expiry}}.",
+                    "Prefer a token scoped to a single repository when the host allows it."
+                ],
+                "note": "Use Username and token when the host expects both; otherwise paste an HTTPS token."
+            }
+        },
+        "test": {
+            "button": "Test connection",
+            "testing": "Testing…",
+            "remoteUrl": "Repository URL to test",
+            "remoteUrlHint": "Optional. Runs git ls-remote with this secret; nothing is stored if the test fails.",
+            "needSecretAndUrl": "Paste the secret and a repository URL to test.",
+            "unreachable": "The connection test could not run. Try again.",
+            "results": {
+                "ok": "Connection succeeded. The credential can read this repository.",
+                "auth_failed": "Authentication failed. Check the secret and username.",
+                "wrong_scope": "Authenticated, but the token lacks repository Contents read access.",
+                "expired": "The token has expired. Create a new one.",
+                "not_visible": "The repository is not visible with this credential.",
+                "unreachable": "The remote could not be reached. Check the URL and allowlist."
+            }
+        },
+        "offer": {
+            "title": "This repository needs a credential",
+            "description": "Sync could not authenticate. Add a host credential, then sync again.",
+            "add": "Add credential",
+            "fromForm": "No credential for this host yet. Add one before syncing a private repository."
+        },
+        "revokeDialog": {
+            "title": "Revoke {{name}}?",
+            "description": "Repositories using this credential fall back to INSTITUTA_GITHUB_TOKEN when set, or sync fails. This cannot be undone.",
+            "confirm": "Revoke credential"
+        }
     }
 }

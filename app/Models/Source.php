@@ -35,6 +35,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $local_path
  * @property string|null $ref
  * @property int|null $sync_interval_minutes Minutes between scheduled syncs; null = only on demand or webhook.
+ * @property string|null $git_credential_id Optional organisation Git credential for this remote.
  * @property string|null $webhook_secret Encrypted HMAC secret for push webhooks; null = webhook off.
  * @property string|null $path
  * @property SourceAdapterEnum $adapter
@@ -53,6 +54,7 @@ use Illuminate\Support\Carbon;
     'organisation_id',
     'company_id',
     'product_id',
+    'git_credential_id',
     'scope_type',
     'name',
     'provider',
@@ -107,6 +109,14 @@ class Source extends Model
     public function organisation(): BelongsTo
     {
         return $this->belongsTo(Organisation::class);
+    }
+
+    /**
+     * @return BelongsTo<GitCredential, $this>
+     */
+    public function gitCredential(): BelongsTo
+    {
+        return $this->belongsTo(GitCredential::class, 'git_credential_id');
     }
 
     /**
