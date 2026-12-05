@@ -240,12 +240,26 @@ class AppServiceProvider extends ServiceProvider
      */
     protected function registerResilientDatabaseConnections(): void
     {
-        Connection::resolverFor('mysql', function ($connection, string $database, string $prefix, array $config): ResilientMySqlConnection {
-            return new ResilientMySqlConnection($connection, $database, $prefix, $config);
-        });
+        Connection::resolverFor(
+            'mysql',
+            /**
+             * @param  \PDO|\Closure  $connection
+             * @param  array<string, mixed>  $config
+             */
+            function ($connection, string $database, string $prefix, array $config): ResilientMySqlConnection {
+                return new ResilientMySqlConnection($connection, $database, $prefix, $config);
+            },
+        );
 
-        Connection::resolverFor('mariadb', function ($connection, string $database, string $prefix, array $config): ResilientMariaDbConnection {
-            return new ResilientMariaDbConnection($connection, $database, $prefix, $config);
-        });
+        Connection::resolverFor(
+            'mariadb',
+            /**
+             * @param  \PDO|\Closure  $connection
+             * @param  array<string, mixed>  $config
+             */
+            function ($connection, string $database, string $prefix, array $config): ResilientMariaDbConnection {
+                return new ResilientMariaDbConnection($connection, $database, $prefix, $config);
+            },
+        );
     }
 }

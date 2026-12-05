@@ -20,7 +20,7 @@ class ResilientMySqlConnection extends MySqlConnection
 
     /**
      * @param  \PDO|\Closure  $pdo
-     * @param  array  $config
+     * @param  array<string, mixed>  $config
      */
     public function __construct($pdo, $database = '', $tablePrefix = '', array $config = [])
     {
