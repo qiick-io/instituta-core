@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Qiick\Access\Enums\DeactivationReasonEnum;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Principals\PrincipalDirectory;
 
@@ -81,6 +82,7 @@ final class AcceptOrganisationInvitationAction
 
             $this->syncUserRoles->grantFromInvitation($user, $invitation->roles, $organisation->id, $inviter);
             $this->grantPerimeter($user, $organisation, $invitation);
+            $this->reactivateOffboardedMembership($user, $organisation);
 
             $invitation->forceFill(['accepted_at' => Date::now('UTC')])->save();
 
@@ -241,6 +243,26 @@ final class AcceptOrganisationInvitationAction
                 'invitation' => __('Set a password or passkey before joining.'),
             ]);
         }
+    }
+
+    /**
+     * forMember only clears Offboarded; invitation accept also restores a bare deactivated_at
+     * (tests and paths that set the stamp without a reason). Admin/owner/erasure stay.
+     */
+    private function reactivateOffboardedMembership(User $user, Organisation $organisation): void
+    {
+        Principal::query()
+            ->where('organisation_id', $organisation->getKey())
+            ->where('user_id', $user->getKey())
+            ->whereNotNull('deactivated_at')
+            ->where(function ($query): void {
+                $query->whereNull('deactivation_reason')
+                    ->orWhere('deactivation_reason', DeactivationReasonEnum::Offboarded->value);
+            })
+            ->update([
+                'deactivated_at' => null,
+                'deactivation_reason' => null,
+            ]);
     }
 
     private function grantPerimeter(User $user, Organisation $organisation, OrganisationInvitation $invitation): void

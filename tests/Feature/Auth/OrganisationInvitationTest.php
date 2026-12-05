@@ -10,6 +10,7 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\User;
 use App\Notifications\OrganisationInvitationNotification;
+use App\Services\PrincipalLifecycleService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Notification;
@@ -480,4 +481,92 @@ it('redirects passkey page when the invitation is unavailable', function (): voi
     $this->actingAs($user)
         ->get(route('invitations.passkey', ['token' => 'no-passkey-token']))
         ->assertRedirect(route('invitations.accept', ['token' => 'no-passkey-token']));
+});
+
+it('revokes pending invitations when the inviter account is deactivated', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+
+    $invitation = OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'offboard-inviter@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', 'offboard-inviter-token'),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $admin->forceFill(['is_active' => false])->save();
+
+    expect(OrganisationInvitation::query()->whereKey($invitation->id)->exists())->toBeFalse()
+        ->and(Activity::query()->where('event', 'organisation_invitation_revoked')->where('properties->reason', 'inviter_offboarded')->exists())->toBeTrue();
+});
+
+it('revokes pending invitations when the inviter membership is deactivated', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+    $principal = Principal::query()->where('user_id', $admin->id)->where('organisation_id', $organisationId)->firstOrFail();
+
+    $invitation = OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'offboard-principal@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', 'offboard-principal-token'),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $principal->forceFill(['deactivated_at' => now()])->save();
+
+    expect(OrganisationInvitation::query()->whereKey($invitation->id)->exists())->toBeFalse();
+});
+
+it('revokes pending invitations through principal lifecycle deactivation', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+    $principal = Principal::query()->where('user_id', $admin->id)->where('organisation_id', $organisationId)->firstOrFail();
+
+    $invitation = OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'lifecycle-revoke@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', 'lifecycle-revoke-token'),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    app(PrincipalLifecycleService::class)->deactivate($principal);
+
+    expect(OrganisationInvitation::query()->whereKey($invitation->id)->exists())->toBeFalse();
+});
+
+it('lets a former member accept a fresh invitation and reactivates membership', function (): void {
+    $admin = invitationAdmin();
+    $organisation = Organisation::query()->findOrFail(
+        Principal::query()->where('user_id', $admin->id)->value('organisation_id'),
+    );
+    $former = assignOrganisationRole(User::factory()->create(['email' => 'return@example.test']), RoleEnum::Reader->value, $organisation->id);
+    Principal::query()->where('user_id', $former->id)->update(['deactivated_at' => now()]);
+
+    $plainToken = 'return-member-token';
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisation->id,
+        'email' => 'return@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', $plainToken),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $this->actingAs($former)
+        ->post(route('invitations.accept.store', ['token' => $plainToken]))
+        ->assertRedirect(route('dashboard'));
+
+    expect(
+        Principal::query()
+            ->where('user_id', $former->id)
+            ->where('organisation_id', $organisation->id)
+            ->active()
+            ->exists(),
+    )->toBeTrue();
 });
