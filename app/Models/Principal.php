@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Actions\RevokePendingOrganisationInvitationsForInviterAction;
 use App\Brain\Enums\PrincipalTypeEnum;
 use App\Traits\LogsApplicationActivityTrait;
 use Database\Factories\PrincipalFactory;
@@ -47,6 +48,27 @@ class Principal extends Model
     use HasFactory, HasUuids, LogsApplicationActivityTrait;
 
     public const string HUMAN_TYPE = 'user';
+
+    /**
+     * When a person loses membership, revoke invitations they issued in that organisation.
+     */
+    protected static function booted(): void
+    {
+        static::updated(function (Principal $principal): void {
+            if (
+                $principal->wasChanged('deactivated_at')
+                && $principal->deactivated_at !== null
+                && $principal->user_id !== null
+            ) {
+                $inviter = User::query()->find($principal->user_id);
+
+                if ($inviter instanceof User) {
+                    app(RevokePendingOrganisationInvitationsForInviterAction::class)
+                        ->execute($inviter, $principal->organisation_id);
+                }
+            }
+        });
+    }
 
     public function getActivitylogOptions(): LogOptions
     {

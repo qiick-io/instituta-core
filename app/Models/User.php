@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Actions\RevokePendingOrganisationInvitationsForInviterAction;
 use App\Concerns\UsernameValidationRules;
 use App\Services\Authorization\PermissionsTeamContextService;
 use App\Traits\LogsApplicationActivityTrait;
@@ -85,6 +86,18 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
      * @var list<string>
      */
     protected $appends = ['name'];
+
+    /**
+     * Pending invitations this user issued die with the account (R3 / R4).
+     */
+    protected static function booted(): void
+    {
+        static::updated(function (User $user): void {
+            if ($user->wasChanged('is_active') && $user->is_active === false) {
+                app(RevokePendingOrganisationInvitationsForInviterAction::class)->execute($user);
+            }
+        });
+    }
 
     /**
      * Column defaults a freshly created user does not read back from the

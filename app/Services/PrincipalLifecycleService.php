@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\RevokePendingOrganisationInvitationsForInviterAction;
 use App\Models\ApiKey;
 use App\Models\Principal;
+use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Enums\DeactivationReasonEnum;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
@@ -31,6 +33,16 @@ final class PrincipalLifecycleService
                 ->whereIn('owner_principal_id', [$principal->id, ...$ownedIds])
                 ->whereNull('revoked_at')
                 ->update(['revoked_at' => $now]);
+
+            // AccessDirectory updates skip Eloquent model events; revoke invitations here.
+            if ($principal->user_id !== null) {
+                $inviter = User::query()->find($principal->user_id);
+
+                if ($inviter instanceof User) {
+                    app(RevokePendingOrganisationInvitationsForInviterAction::class)
+                        ->execute($inviter, $principal->organisation_id);
+                }
+            }
 
             activity('keys')
                 ->performedOn($principal)

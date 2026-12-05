@@ -42,8 +42,10 @@ final class InviteOrganisationMemberAction
         return DB::transaction(function () use ($organisation, $normalizedEmail, $roles, $invitedBy, $company, $product): OrganisationInvitation {
             $this->assertScopeBelongsToOrganisation($organisation, $company, $product);
 
+            // Former members (deactivated principals) may be invited back (R8).
             $existingMember = Principal::query()
                 ->where('organisation_id', $organisation->getKey())
+                ->active()
                 ->whereHas('user', fn ($query) => $query->where('email', $normalizedEmail))
                 ->exists();
 

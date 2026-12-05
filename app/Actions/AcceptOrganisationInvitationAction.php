@@ -178,9 +178,11 @@ final class AcceptOrganisationInvitationAction
 
     private function assertNotAlreadyMember(User $user, Organisation $organisation): void
     {
+        // Deactivated memberships do not block re-invite / accept (R8); forMember reactivates.
         $isMember = Principal::query()
             ->where('organisation_id', $organisation->getKey())
             ->where('user_id', $user->getKey())
+            ->active()
             ->exists();
 
         if ($isMember) {
@@ -195,6 +197,25 @@ final class AcceptOrganisationInvitationAction
         $inviter = $invitation->invitedBy;
 
         if (! $inviter instanceof User) {
+            throw ValidationException::withMessages([
+                'invitation' => __('This invitation is no longer available.'),
+            ]);
+        }
+
+        // Offboarded inviters must not keep granting through leftover links (R3 / R4).
+        if (! $inviter->is_active) {
+            throw ValidationException::withMessages([
+                'invitation' => __('This invitation is no longer available.'),
+            ]);
+        }
+
+        $hasActiveMembership = Principal::query()
+            ->where('organisation_id', $invitation->organisation_id)
+            ->where('user_id', $inviter->getKey())
+            ->active()
+            ->exists();
+
+        if (! $hasActiveMembership) {
             throw ValidationException::withMessages([
                 'invitation' => __('This invitation is no longer available.'),
             ]);
