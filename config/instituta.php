@@ -105,4 +105,18 @@ return [
         'schedule' => true,
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Organisation invitations
+    |--------------------------------------------------------------------------
+    |
+    | Single-use hashed tokens emailed to invitees. Public registration stays
+    | off; new accounts arrive through this flow, admin creation, or CLI.
+    |
+    */
+
+    'invitations' => [
+        'ttl_days' => max(1, (int) env('INSTITUTA_INVITATION_TTL_DAYS', 7)),
+    ],
+
 ];

@@ -11,6 +11,7 @@ use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\Authorization\PermissionsTeamContextService;
 use App\Services\Authorization\SuperAdminGuardService;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Qiick\Access\Contracts\ActorResolverContract;
 use Qiick\Access\Resources\SyncResourceRolesAction;
@@ -57,21 +58,78 @@ class SyncUserRolesAction
         $this->instanceSuperAdmins->sync($user, $wantsSuperAdmin);
 
         if ($organisationId !== null && $organisationId !== '') {
-            $this->teamContext->setOrganisation($organisationId);
-            $roleIds = Role::query()->where('guard_name', 'web')->whereIn('name', $organisationRoles)
-                ->where(fn ($definitions) => $definitions->whereNull('organisation_id')->orWhere('organisation_id', $organisationId))
-                ->orderByRaw('CASE WHEN organisation_id IS NULL THEN 1 ELSE 0 END')->get()->unique('name')
-                ->map(static fn (Role $role): int => (int) $role->id)->all();
-            $roleIds = array_values($roleIds);
-            $isProvisioning = $this->actors->current()->user === null;
+            $this->syncOrganisationRoles($user, $organisationRoles, $organisationId);
+        }
 
-            if ($isProvisioning) {
-                $this->governance->provision(fn () => $this->resourceRoles->execute($user, $roleIds, $organisationId, isProvisioning: true));
-            } else {
-                $this->resourceRoles->execute($user, $roleIds, $organisationId);
+        $this->logRolesSynced($user, $organisationId, $wantsSuperAdmin);
+    }
+
+    /**
+     * Grant organisation roles from an invitation without revoking instance super-admin.
+     *
+     * The write runs under the inviter as Auth so {@see BrainGrantGovernanceService}
+     * applies the inviter's role ceiling (not the invitee's). Super-admin is granted only
+     * when the invitation includes it, never revoked by acceptance.
+     *
+     * @param  list<string>  $roles
+     */
+    public function grantFromInvitation(User $user, array $roles, string $organisationId, User $inviter): void
+    {
+        $wantsSuperAdmin = in_array(RoleEnum::SuperAdmin->value, $roles, true);
+        $organisationRoles = array_values(array_filter(
+            $roles,
+            static fn (string $role): bool => $role !== RoleEnum::SuperAdmin->value,
+        ));
+
+        if ($organisationRoles !== []) {
+            $guard = Auth::guard();
+            $previous = $guard->user();
+            $guard->setUser($inviter);
+
+            try {
+                $this->syncOrganisationRoles($user, $organisationRoles, $organisationId, forceProvisioning: true);
+            } finally {
+                if ($previous instanceof User) {
+                    $guard->setUser($previous);
+                } else {
+                    $guard->forgetUser();
+                }
             }
         }
 
+        if ($wantsSuperAdmin) {
+            $this->instanceSuperAdmins->grant($user);
+        }
+
+        $this->logRolesSynced($user, $organisationId, $wantsSuperAdmin);
+    }
+
+    /**
+     * @param  list<string>  $organisationRoles
+     */
+    private function syncOrganisationRoles(
+        User $user,
+        array $organisationRoles,
+        string $organisationId,
+        bool $forceProvisioning = false,
+    ): void {
+        $this->teamContext->setOrganisation($organisationId);
+        $roleIds = Role::query()->where('guard_name', 'web')->whereIn('name', $organisationRoles)
+            ->where(fn ($definitions) => $definitions->whereNull('organisation_id')->orWhere('organisation_id', $organisationId))
+            ->orderByRaw('CASE WHEN organisation_id IS NULL THEN 1 ELSE 0 END')->get()->unique('name')
+            ->map(static fn (Role $role): int => (int) $role->id)->all();
+        $roleIds = array_values($roleIds);
+        $isProvisioning = $forceProvisioning || $this->actors->current()->user === null;
+
+        if ($isProvisioning) {
+            $this->governance->provision(fn () => $this->resourceRoles->execute($user, $roleIds, $organisationId, isProvisioning: true));
+        } else {
+            $this->resourceRoles->execute($user, $roleIds, $organisationId);
+        }
+    }
+
+    private function logRolesSynced(User $user, ?string $organisationId, bool $isSuperAdmin): void
+    {
         $syncedOrganisationRoles = $organisationId !== null && $organisationId !== ''
             ? $user->roles()->orderBy('name')->get(['id', 'name'])
             : collect();
@@ -81,7 +139,7 @@ class SyncUserRolesAction
             ->event('roles_synced')
             ->withProperties([
                 'organisation_id' => $organisationId,
-                'is_super_admin' => $wantsSuperAdmin,
+                'is_super_admin' => $isSuperAdmin,
                 'role_ids' => $syncedOrganisationRoles->pluck('id')->values()->all(),
                 'role_names' => $syncedOrganisationRoles->pluck('name')->values()->all(),
             ])

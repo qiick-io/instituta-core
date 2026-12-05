@@ -1,0 +1,572 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Enums\RoleEnum;
+use App\Models\Company;
+use App\Models\Organisation;
+use App\Models\OrganisationInvitation;
+use App\Models\Principal;
+use App\Models\Product;
+use App\Models\User;
+use App\Notifications\OrganisationInvitationNotification;
+use App\Services\PrincipalLifecycleService;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Facades\Notification;
+use Inertia\Testing\AssertableInertia as Assert;
+use Spatie\Activitylog\Models\Activity;
+
+beforeEach(function (): void {
+    $this->withoutVite();
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+});
+
+function invitationAdmin(): User
+{
+    $teamId = getPermissionsTeamId();
+
+    return assignOrganisationRole(
+        User::factory()->create(),
+        RoleEnum::Admin->value,
+        is_string($teamId) ? $teamId : null,
+    );
+}
+
+it('stores a hashed token and emails the invitee without logging the plain token', function (): void {
+    Notification::fake();
+
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+
+    $this->actingAs($admin)
+        ->post(route('invitations.store'), [
+            'email' => 'New.Member@Example.test',
+            'roles' => [RoleEnum::Reader->value],
+        ])
+        ->assertRedirect(route('invitations.index'));
+
+    $invitation = OrganisationInvitation::query()
+        ->where('organisation_id', $organisationId)
+        ->where('email', 'new.member@example.test')
+        ->firstOrFail();
+
+    expect($invitation->token_hash)->toHaveLength(64)
+        ->and($invitation->roles)->toBe([RoleEnum::Reader->value])
+        ->and($invitation->accepted_at)->toBeNull();
+
+    Notification::assertSentOnDemand(OrganisationInvitationNotification::class);
+
+    $activity = Activity::query()->where('event', 'organisation_invitation_created')->latest('id')->first();
+    expect($activity)->not->toBeNull()
+        ->and(json_encode($activity->properties))->not->toContain($invitation->token_hash)
+        ->and($activity->properties->get('public_id'))->toBe($invitation->public_id);
+});
+
+it('shows unavailable for unknown and already-used tokens alike', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'used@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', 'already-used-token'),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+        'accepted_at' => now(),
+    ]);
+
+    $unknown = $this->get(route('invitations.accept', ['token' => 'no-such-token-here']));
+    $used = $this->get(route('invitations.accept', ['token' => 'already-used-token']));
+
+    $unknown->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->component('auth/accept-invitation')
+        ->where('invitation.state', 'unavailable'));
+    $used->assertOk()->assertInertia(fn (Assert $page) => $page
+        ->component('auth/accept-invitation')
+        ->where('invitation.state', 'unavailable'));
+});
+
+it('lets a new invitee accept, set a password, and land signed in', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+    $plainToken = 'plain-new-invitee-token-01';
+
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'newbie@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', $plainToken),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $this->get(route('invitations.accept', ['token' => $plainToken]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('auth/accept-invitation')
+            ->where('invitation.state', 'accept'));
+
+    $this->post(route('invitations.accept.store', ['token' => $plainToken]))
+        ->assertRedirect(route('invitations.accept', ['token' => $plainToken]));
+
+    $invitee = User::query()->where('email', 'newbie@example.test')->firstOrFail();
+    expect($invitee->password)->toBeNull();
+
+    $this->actingAs($invitee)
+        ->get(route('invitations.accept', ['token' => $plainToken]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('invitation.state', 'credentials'));
+
+    $this->actingAs($invitee)
+        ->post(route('invitations.password', ['token' => $plainToken]), [
+            'password' => 'correct-horse-battery',
+            'password_confirmation' => 'correct-horse-battery',
+        ])
+        ->assertRedirect(route('dashboard'));
+
+    expect($invitee->fresh()->password)->not->toBeNull()
+        ->and(OrganisationInvitation::query()->where('token_hash', hash('sha256', $plainToken))->value('accepted_at'))
+        ->not->toBeNull()
+        ->and(Principal::query()->where('user_id', $invitee->id)->where('organisation_id', $organisationId)->exists())
+        ->toBeTrue();
+});
+
+it('binds acceptance to the invited email', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+    $plainToken = 'plain-mismatch-token';
+
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'invitee@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', $plainToken),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $other = User::factory()->create(['email' => 'other@example.test']);
+
+    $this->actingAs($other)
+        ->from(route('invitations.accept', ['token' => $plainToken]))
+        ->post(route('invitations.accept.store', ['token' => $plainToken]))
+        ->assertSessionHasErrors('invitation');
+
+    expect(Principal::query()->where('user_id', $other->id)->where('organisation_id', $organisationId)->exists())->toBeFalse();
+});
+
+it('refuses a role the inviter cannot grant', function (): void {
+    Notification::fake();
+
+    $admin = invitationAdmin();
+
+    $this->actingAs($admin)
+        ->post(route('invitations.store'), [
+            'email' => 'elevate@example.test',
+            'roles' => [RoleEnum::SuperAdmin->value],
+        ])
+        ->assertSessionHasErrors('roles');
+
+    expect(OrganisationInvitation::query()->where('email', 'elevate@example.test')->exists())->toBeFalse();
+    Notification::assertNothingSent();
+});
+
+it('resends and revokes pending invitations', function (): void {
+    Notification::fake();
+
+    $admin = invitationAdmin();
+    $organisation = Organisation::query()->findOrFail(
+        Principal::query()->where('user_id', $admin->id)->value('organisation_id'),
+    );
+
+    $invitation = OrganisationInvitation::query()->create([
+        'organisation_id' => $organisation->id,
+        'email' => 'pending@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', 'resend-token'),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+    $hashBefore = $invitation->token_hash;
+
+    $this->actingAs($admin)
+        ->put(route('invitations.update', $invitation))
+        ->assertRedirect(route('invitations.index'));
+
+    expect($invitation->fresh()->token_hash)->not->toBe($hashBefore);
+    Notification::assertSentOnDemand(OrganisationInvitationNotification::class);
+
+    $this->actingAs($admin)
+        ->delete(route('invitations.destroy', $invitation))
+        ->assertRedirect(route('invitations.index'));
+
+    expect(OrganisationInvitation::query()->whereKey($invitation->id)->exists())->toBeFalse();
+});
+
+it('accepts an existing account and grants optional company scope', function (): void {
+    $admin = invitationAdmin();
+    $organisation = Organisation::query()->findOrFail(
+        Principal::query()->where('user_id', $admin->id)->value('organisation_id'),
+    );
+    $company = Company::factory()->create(['organisation_id' => $organisation->id]);
+    $invitee = User::factory()->create(['email' => 'existing@example.test']);
+    $plainToken = 'existing-member-token';
+
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisation->id,
+        'email' => 'existing@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'company_id' => $company->id,
+        'token_hash' => hash('sha256', $plainToken),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $this->actingAs($invitee)
+        ->get(route('invitations.accept', ['token' => $plainToken]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('invitation.state', 'accept'));
+
+    $this->actingAs($invitee)
+        ->post(route('invitations.accept.store', ['token' => $plainToken]))
+        ->assertRedirect(route('dashboard'));
+
+    expect(Principal::query()->where('user_id', $invitee->id)->where('organisation_id', $organisation->id)->exists())->toBeTrue()
+        ->and(OrganisationInvitation::query()->where('token_hash', hash('sha256', $plainToken))->value('accepted_at'))->not->toBeNull();
+});
+
+it('lists pending invitations for an admin', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'listed@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', 'list-token'),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $this->actingAs($admin)
+        ->get(route('invitations.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('admin/invitations/index')
+            ->has('invitations', 1)
+            ->where('invitations.0.email', 'listed@example.test'));
+});
+
+it('refuses a product outside the actor organisation', function (): void {
+    Notification::fake();
+
+    $admin = invitationAdmin();
+    $otherOrganisation = Organisation::factory()->create();
+    $otherCompany = Company::factory()->create(['organisation_id' => $otherOrganisation->id]);
+    $otherProduct = Product::factory()->create(['company_id' => $otherCompany->id]);
+
+    $this->actingAs($admin)
+        ->post(route('invitations.store'), [
+            'email' => 'scope@example.test',
+            'roles' => [RoleEnum::Reader->value],
+            'product_id' => $otherProduct->id,
+        ])
+        ->assertSessionHasErrors('product_id');
+
+    Notification::assertNothingSent();
+});
+
+it('shows unavailable for expired invitations and refuses accept', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+    $plainToken = 'expired-invite-token';
+
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'expired@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', $plainToken),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->subHour(),
+    ]);
+
+    $this->get(route('invitations.accept', ['token' => $plainToken]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('invitation.state', 'unavailable'));
+
+    $this->post(route('invitations.accept.store', ['token' => $plainToken]))
+        ->assertSessionHasErrors('invitation');
+});
+
+it('asks an existing invitee to sign in when the guest visits the accept page', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+    User::factory()->create(['email' => 'known@example.test']);
+    $plainToken = 'sign-in-required-token';
+
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'known@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', $plainToken),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $this->get(route('invitations.accept', ['token' => $plainToken]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('invitation.state', 'sign-in')
+            ->where('invitation.email', 'known@example.test'));
+
+    $this->post(route('invitations.accept.store', ['token' => $plainToken]))
+        ->assertRedirect(route('login'));
+});
+
+it('keeps a provisioned invitee on enrollment until credentials exist', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+    $plainToken = 'enrollment-guard-token';
+
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'enrolling@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', $plainToken),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $this->post(route('invitations.accept.store', ['token' => $plainToken]))
+        ->assertRedirect(route('invitations.accept', ['token' => $plainToken]));
+
+    $this->get(route('dashboard'))
+        ->assertRedirect(route('invitations.accept', ['token' => $plainToken]));
+});
+
+it('grants a product-scoped invitation for an existing member', function (): void {
+    $admin = invitationAdmin();
+    $organisation = Organisation::query()->findOrFail(
+        Principal::query()->where('user_id', $admin->id)->value('organisation_id'),
+    );
+    $company = Company::factory()->create(['organisation_id' => $organisation->id]);
+    $product = Product::factory()->create(['company_id' => $company->id]);
+    $invitee = User::factory()->create(['email' => 'product-scope@example.test']);
+    $plainToken = 'product-scope-token';
+
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisation->id,
+        'email' => 'product-scope@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'product_id' => $product->id,
+        'token_hash' => hash('sha256', $plainToken),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $this->actingAs($invitee)
+        ->post(route('invitations.accept.store', ['token' => $plainToken]))
+        ->assertRedirect(route('dashboard'));
+
+    expect(Principal::query()->where('user_id', $invitee->id)->where('organisation_id', $organisation->id)->exists())->toBeTrue()
+        ->and(OrganisationInvitation::query()->where('token_hash', hash('sha256', $plainToken))->value('accepted_at'))
+        ->not->toBeNull();
+});
+
+it('refuses inviting someone who is already a member', function (): void {
+    Notification::fake();
+
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+    $member = User::factory()->create(['email' => 'already-in@example.test']);
+    assignOrganisationRole($member, RoleEnum::Reader->value, is_string($organisationId) ? $organisationId : null);
+
+    $this->actingAs($admin)
+        ->post(route('invitations.store'), [
+            'email' => 'already-in@example.test',
+            'roles' => [RoleEnum::Reader->value],
+        ])
+        ->assertSessionHasErrors('email');
+
+    Notification::assertNothingSent();
+});
+
+it('invites with a company scope and completes via passkey', function (): void {
+    Notification::fake();
+
+    $admin = invitationAdmin();
+    $organisation = Organisation::query()->findOrFail(
+        Principal::query()->where('user_id', $admin->id)->value('organisation_id'),
+    );
+    $company = Company::factory()->create(['organisation_id' => $organisation->id]);
+
+    $this->actingAs($admin)
+        ->post(route('invitations.store'), [
+            'email' => 'passkey-join@example.test',
+            'roles' => [RoleEnum::Reader->value],
+            'company_id' => $company->id,
+        ])
+        ->assertRedirect(route('invitations.index'));
+
+    $invitation = OrganisationInvitation::query()
+        ->where('email', 'passkey-join@example.test')
+        ->firstOrFail();
+    expect($invitation->company_id)->toBe($company->id);
+
+    $plainToken = 'passkey-complete-token';
+    $invitation->forceFill(['token_hash' => hash('sha256', $plainToken)])->save();
+
+    auth()->logout();
+
+    $this->post(route('invitations.accept.store', ['token' => $plainToken]))
+        ->assertRedirect(route('invitations.accept', ['token' => $plainToken]));
+
+    $invitee = User::query()->where('email', 'passkey-join@example.test')->firstOrFail();
+
+    $this->actingAs($invitee)
+        ->get(route('invitations.passkey', ['token' => $plainToken]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('auth/invitation-passkey'));
+
+    $invitee->passkeys()->create([
+        'name' => 'test-key',
+        'credential_id' => 'credential-'.uniqid(),
+        'credential' => ['type' => 'public-key'],
+    ]);
+
+    $this->actingAs($invitee)
+        ->post(route('invitations.passkey.store', ['token' => $plainToken]))
+        ->assertRedirect(route('dashboard'));
+
+    expect($invitation->fresh()->accepted_at)->not->toBeNull();
+});
+
+it('refuses passkey completion without a registered passkey and password when already set', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+    $plainToken = 'credential-guard-token';
+
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'guards@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', $plainToken),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $this->post(route('invitations.accept.store', ['token' => $plainToken]));
+    $invitee = User::query()->where('email', 'guards@example.test')->firstOrFail();
+
+    $this->actingAs($invitee)
+        ->post(route('invitations.passkey.store', ['token' => $plainToken]))
+        ->assertSessionHasErrors('invitation');
+
+    $invitee->forceFill(['password' => 'already-set-password'])->save();
+
+    $this->actingAs($invitee)
+        ->post(route('invitations.password', ['token' => $plainToken]), [
+            'password' => 'another-password-here',
+            'password_confirmation' => 'another-password-here',
+        ])
+        ->assertSessionHasErrors('password');
+});
+
+it('redirects passkey page when the invitation is unavailable', function (): void {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)
+        ->get(route('invitations.passkey', ['token' => 'no-passkey-token']))
+        ->assertRedirect(route('invitations.accept', ['token' => 'no-passkey-token']));
+});
+
+it('revokes pending invitations when the inviter account is deactivated', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+
+    $invitation = OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'offboard-inviter@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', 'offboard-inviter-token'),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $admin->forceFill(['is_active' => false])->save();
+
+    expect(OrganisationInvitation::query()->whereKey($invitation->id)->exists())->toBeFalse()
+        ->and(Activity::query()->where('event', 'organisation_invitation_revoked')->where('properties->reason', 'inviter_offboarded')->exists())->toBeTrue();
+});
+
+it('revokes pending invitations when the inviter membership is deactivated', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+    $principal = Principal::query()->where('user_id', $admin->id)->where('organisation_id', $organisationId)->firstOrFail();
+
+    $invitation = OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'offboard-principal@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', 'offboard-principal-token'),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $principal->forceFill(['deactivated_at' => now()])->save();
+
+    expect(OrganisationInvitation::query()->whereKey($invitation->id)->exists())->toBeFalse();
+});
+
+it('revokes pending invitations through principal lifecycle deactivation', function (): void {
+    $admin = invitationAdmin();
+    $organisationId = Principal::query()->where('user_id', $admin->id)->value('organisation_id');
+    $principal = Principal::query()->where('user_id', $admin->id)->where('organisation_id', $organisationId)->firstOrFail();
+
+    $invitation = OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationId,
+        'email' => 'lifecycle-revoke@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', 'lifecycle-revoke-token'),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    app(PrincipalLifecycleService::class)->deactivate($principal);
+
+    expect(OrganisationInvitation::query()->whereKey($invitation->id)->exists())->toBeFalse();
+});
+
+it('lets a former member accept a fresh invitation and reactivates membership', function (): void {
+    $admin = invitationAdmin();
+    $organisation = Organisation::query()->findOrFail(
+        Principal::query()->where('user_id', $admin->id)->value('organisation_id'),
+    );
+    $former = assignOrganisationRole(User::factory()->create(['email' => 'return@example.test']), RoleEnum::Reader->value, $organisation->id);
+    Principal::query()->where('user_id', $former->id)->update(['deactivated_at' => now()]);
+
+    $plainToken = 'return-member-token';
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisation->id,
+        'email' => 'return@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', $plainToken),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $this->actingAs($former)
+        ->post(route('invitations.accept.store', ['token' => $plainToken]))
+        ->assertRedirect(route('dashboard'));
+
+    expect(
+        Principal::query()
+            ->where('user_id', $former->id)
+            ->where('organisation_id', $organisation->id)
+            ->active()
+            ->exists(),
+    )->toBeTrue();
+});

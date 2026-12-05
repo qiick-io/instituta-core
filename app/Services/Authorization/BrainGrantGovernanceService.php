@@ -157,6 +157,8 @@ final class BrainGrantGovernanceService implements ResourceGrantGovernanceContra
         $validRoles = Role::query()->whereKey($roleIds)->where('guard_name', 'web')
             ->where(fn ($roles) => $roles->where('organisation_id', $organisationId)->orWhereNull('organisation_id'))->get();
 
+        // A signed-in actor always faces the role ceiling, including inside provision().
+        // Unauthenticated provisioning (install, invitation accept acting as the inviter) is allowed.
         if ($validRoles->count() !== count(array_unique($roleIds)) || ($actor instanceof User
             ? $validRoles->modelKeys() !== array_values(array_intersect($validRoles->modelKeys(), $this->roles->grantableRoles($actor)->modelKeys()))
             : ! $this->isProvisioning)) {

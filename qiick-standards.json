@@ -38,7 +38,8 @@
         "api-key-scope-picker",
         "api-key-secret-dialog",
         "api-key-list-row",
-        "api-key-scopes"
+        "api-key-scopes",
+        "invitation-flow"
     ],
     "conformance": {
         "userModel": "App\\Models\\User",
