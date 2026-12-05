@@ -20,6 +20,12 @@ Commands in order, and what success looks like after each one (fleet convention 
 
 For a new instance, run migrations in the deploy pipeline and use `php artisan instituta:setup-link` in Cloud Commands. Open the link and follow [First run](../installation.md#first-run). Manage the database connection and `APP_URL` in the Cloud environment. The installer refuses to modify the serving replica's `.env` unless explicitly passed `--write-env`.
 
+### MySQL flex suspend / “server has gone away”
+
+The shared MySQL flex cluster can suspend after about 300 seconds idle. The first request after wake can hit a stale PDO handle (`SQLSTATE[HY000]: General error: 2006 MySQL server has gone away`), often from `Illuminate\Cache\DatabaseStore` inside `PreventRequestsDuringMaintenance` when `APP_MAINTENANCE_DRIVER=cache` and `CACHE_STORE=database` (sessions and the queue use the same database store by default).
+
+Instituta keeps Laravel's stock lost-connection handling (one reconnect, then one query retry, never inside a Laravel-managed transaction) and does not add a custom multi-retry layer. MySQL and MariaDB PDO options set `ATTR_PERSISTENT=false` and `PDO::ATTR_TIMEOUT` from `DB_TIMEOUT_SECONDS` (default 15) so the reconnect dial can wait for the flex cluster to finish waking. On Cloud, set `DB_TIMEOUT_SECONDS` explicitly on web and worker instances and verify it after `config:cache`. Prefer a non-suspending database tier when idle wake latency is unacceptable; a short connect timeout will still 500 while the cluster is down.
+
 ### Private object storage
 
 - Attach a private Laravel Object Storage bucket to the environment, with access on both web and queue instances. Set `INSTITUTA_FILES_DISK` to the attached private disk name. For a manually configured disk, use `INSTITUTA_FILES_DISK=s3` and set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET`, `AWS_ENDPOINT` and `AWS_USE_PATH_STYLE_ENDPOINT` as supplied by the provider. Keep bucket public access and any public bucket domain disabled. [Laravel Object Storage](https://laravel.com/cloud/docs/resources/object-storage)
