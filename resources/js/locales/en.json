@@ -586,12 +586,13 @@
             "none": "No scope yet",
             "clientLabel": "Client: {{name}}",
             "optionName": "{{name}}, {{type}}",
+            "help": "Organisation covers everything; Your company is the agency's own brain.",
             "types": {
-                "organisation": "organisation",
-                "company": "company",
-                "ownCompany": "own company",
-                "client": "client",
-                "product": "product"
+                "organisation": "Organisation",
+                "company": "Company",
+                "ownCompany": "Your company",
+                "client": "Client",
+                "product": "Product"
             }
         },
         "map": {

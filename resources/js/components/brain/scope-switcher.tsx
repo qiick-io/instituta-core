@@ -154,8 +154,15 @@ export function ScopeSwitcher() {
                     <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
                 </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="min-w-56">
-                <DropdownMenuLabel>{t('brain.scope.label')}</DropdownMenuLabel>
+            <DropdownMenuContent align="end" className="min-w-64">
+                <DropdownMenuLabel className="space-y-1 font-normal">
+                    <span className="block font-medium">
+                        {t('brain.scope.label')}
+                    </span>
+                    <span className="block text-xs text-muted-foreground">
+                        {t('brain.scope.help')}
+                    </span>
+                </DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuRadioGroup
                     value={current}

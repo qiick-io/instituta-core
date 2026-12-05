@@ -31,16 +31,10 @@ class ProvisionFirstOwnerAction
             'slug' => $owner->organisationSlug,
             'name' => $owner->organisationName,
         ]);
-        // Own company is required for the agency model (own vs client). Keep its name
-        // distinct from the organisation so the scope switcher never lists two identical labels.
-        $companyName = $this->distinctOwnCompanyName(
-            $owner->organisationName,
-            $owner->companyName,
-        );
         $company = Company::query()->create([
             'organisation_id' => $organisation->id,
-            'slug' => Str::slug($companyName).'-own',
-            'name' => $companyName,
+            'slug' => Str::slug($owner->companyName).'-own',
+            'name' => $owner->companyName,
             'kind' => CompanyKindEnum::Own,
         ]);
         $user = User::query()->create([
@@ -55,17 +49,5 @@ class ProvisionFirstOwnerAction
         $this->instanceSuperAdmins->grant($user);
 
         return new ProvisionedFirstOwnerData($organisation, $company, $user, $principal);
-    }
-
-    /**
-     * Own company stays; when its display name matches the organisation, append a stable suffix.
-     */
-    private function distinctOwnCompanyName(string $organisationName, string $companyName): string
-    {
-        if (strcasecmp(trim($organisationName), trim($companyName)) !== 0) {
-            return $companyName;
-        }
-
-        return trim($organisationName).' (own)';
     }
 }

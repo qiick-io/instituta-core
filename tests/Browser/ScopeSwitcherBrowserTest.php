@@ -55,23 +55,24 @@ it('names organisation and own company distinctly and shows type badges', functi
         ->assertAttribute(
             '[data-test="scope-switcher"]',
             'aria-label',
-            'Scope: Instituta, organisation',
+            'Scope: Instituta, Organisation',
         )
         ->assertNoJavaScriptErrors()
         ->assertNoAccessibilityIssues(1)
         ->click('[data-test="scope-switcher"]')
-        ->assertSee('organisation')
-        ->assertSee('own company')
-        ->assertSee('client')
-        ->assertSee('product')
+        ->assertSee('Organisation covers everything')
+        ->assertSee('Organisation')
+        ->assertSee('Your company')
+        ->assertSee('Client')
+        ->assertSee('Product')
         ->assertAttribute(
-            '[role="menuitemradio"][aria-label="Instituta, organisation"]',
+            '[role="menuitemradio"][aria-label="Instituta, Organisation"]',
             'aria-checked',
             'true',
         )
-        ->assertPresent('[role="menuitemradio"][aria-label="Instituta, own company"]')
-        ->assertPresent('[role="menuitemradio"][aria-label="Acme Client, client"]')
-        ->assertPresent('[role="menuitemradio"][aria-label="Acme Client / Portal, product"]');
+        ->assertPresent('[role="menuitemradio"][aria-label="Instituta, Your company"]')
+        ->assertPresent('[role="menuitemradio"][aria-label="Acme Client, Client"]')
+        ->assertPresent('[role="menuitemradio"][aria-label="Acme Client / Portal, Product"]');
 
     $page->screenshot(false, 'scope-switcher-'.$scheme);
     $source = base_path('tests/Browser/Screenshots/scope-switcher-'.$scheme.'.png');
@@ -88,8 +89,8 @@ it('captures the open switcher at 390px width', function (): void {
         ->inLightMode()
         ->resize(390, 844)
         ->click('[data-test="scope-switcher"]')
-        ->assertPresent('[role="menuitemradio"][aria-label="Instituta, organisation"]')
-        ->assertPresent('[role="menuitemradio"][aria-label="Instituta, own company"]');
+        ->assertPresent('[role="menuitemradio"][aria-label="Instituta, Organisation"]')
+        ->assertPresent('[role="menuitemradio"][aria-label="Instituta, Your company"]');
 
     $page->screenshot(false, 'scope-switcher-390');
     $source = base_path('tests/Browser/Screenshots/scope-switcher-390.png');
@@ -111,6 +112,6 @@ it('hides the switcher control when only one scope is visible', function (): voi
         ->inLightMode()
         ->assertMissing('[data-test="scope-switcher"]')
         ->assertSee('Solo Org')
-        ->assertSee('organisation')
+        ->assertSee('Organisation')
         ->assertNoJavaScriptErrors();
 });

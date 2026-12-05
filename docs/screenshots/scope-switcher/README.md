@@ -6,4 +6,4 @@ Captured for instituta-core#497.
 - `dark.png` — dark theme, menu open
 - `390.png` — light theme at 390×844 CSS pixels, menu open
 
-Shows the organisation, own company (same display name), client and product with type badges and indentation.
+Shows the organisation, own company (same display name), client and product with type badges (“Organisation”, “Your company”), short help text, and indentation. Data names are unchanged.
