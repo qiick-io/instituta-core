@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
 import { ApiKeyForm } from '@/components/api-keys/api-key-form';
 import type { ApiKeyFormValues } from '@/components/api-keys/api-key-form';
-import { AreaLimitsFields } from '@/components/brain/area-limits-fields';
+import { BrainAccessFields } from '@/components/brain/brain-access-fields';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -15,22 +15,8 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
-import {
-    Field,
-    FieldDescription,
-    FieldError,
-    FieldLabel,
-    FieldLegend,
-    FieldSet,
-} from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
 import { useReturnFocus } from '@/hooks/use-return-focus';
 import { apiKeyAccessLevel } from '@/lib/api-key-scopes';
-import { STRING_LIMITS } from '@/lib/string-limits';
 
 type BrainKeyFormValues = ApiKeyFormValues & {
     principal: string;
@@ -198,48 +184,6 @@ export function ApiKeyCreateDialog({
         });
     };
 
-    const selectField = (
-        key: 'principal' | 'max_visibility' | 'role',
-        label: string,
-        options: { value: string; label: string }[],
-        hint?: string,
-    ) => (
-        <Field data-invalid={form.errors[key] ? true : undefined}>
-            <FieldLabel htmlFor={`api_key_${key}`}>
-                {label}
-                {key === 'role' ? <span aria-hidden="true">{' *'}</span> : null}
-            </FieldLabel>
-            <NativeSelect
-                id={`api_key_${key}`}
-                value={form.data[key]}
-                disabled={form.processing}
-                aria-required={key === 'role' ? 'true' : undefined}
-                onChange={(event) => {
-                    form.setData(key, event.target.value);
-
-                    if (key === 'role') {
-                        form.clearErrors('role', 'scopes');
-                    } else {
-                        form.clearErrors(key);
-                    }
-                }}
-                aria-describedby={hint ? `api-key-${key}-hint` : undefined}
-            >
-                {options.map((option) => (
-                    <NativeSelectOption key={option.value} value={option.value}>
-                        {option.label}
-                    </NativeSelectOption>
-                ))}
-            </NativeSelect>
-            {hint ? (
-                <FieldDescription id={`api-key-${key}-hint`}>
-                    {hint}
-                </FieldDescription>
-            ) : null}
-            <FieldError>{form.errors[key]}</FieldError>
-        </Field>
-    );
-
     const ipAllowlistError =
         form.errors.ip_allowlist ??
         Object.entries(form.errors).find(([field]) =>
@@ -302,115 +246,23 @@ export function ApiKeyCreateDialog({
                     }}
                     onSubmit={submit}
                     afterPermissions={
-                        <FieldSet className="gap-4">
-                            <FieldLegend variant="label" className="mb-0">
-                                {t('brain.keys.brainAccess')}
-                            </FieldLegend>
-                            <FieldDescription>
-                                {t('brain.keys.brainAccessDescription')}
-                            </FieldDescription>
-
-                            {selectField(
-                                'principal',
-                                t('brain.keys.fieldPrincipal'),
-                                [
-                                    {
-                                        value: 'agent',
-                                        label: t('brain.keys.principalAgent'),
-                                    },
-                                    {
-                                        value: 'me',
-                                        label: t('brain.keys.principalMe'),
-                                    },
-                                ],
-                                t('brain.keys.principalHint'),
-                            )}
-
-                            {form.data.principal === 'agent' ? (
-                                <Field
-                                    data-invalid={
-                                        form.errors.agent_name
-                                            ? true
-                                            : undefined
-                                    }
-                                >
-                                    <FieldLabel htmlFor="api_key_agent_name">
-                                        {t('brain.keys.fieldAgentName')}
-                                        <span aria-hidden="true">{' *'}</span>
-                                    </FieldLabel>
-                                    <Input
-                                        id="api_key_agent_name"
-                                        value={form.data.agent_name}
-                                        onChange={(event) =>
-                                            form.setData(
-                                                'agent_name',
-                                                event.target.value,
-                                            )
-                                        }
-                                        required
-                                        disabled={form.processing}
-                                        maxLength={STRING_LIMITS.NAME}
-                                        placeholder={t(
-                                            'brain.keys.agentNamePlaceholder',
-                                        )}
-                                        aria-invalid={Boolean(
-                                            form.errors.agent_name,
-                                        )}
-                                        aria-describedby={
-                                            form.errors.agent_name
-                                                ? 'api-key-agent-name-error'
-                                                : undefined
-                                        }
-                                    />
-                                    <FieldError id="api-key-agent-name-error">
-                                        {form.errors.agent_name}
-                                    </FieldError>
-                                </Field>
-                            ) : null}
-
-                            {selectField(
-                                'max_visibility',
-                                t('brain.keys.fieldMaxVisibility'),
-                                ['public', 'internal', 'restricted'].map(
-                                    (visibility) => ({
-                                        value: visibility,
-                                        label: t(
-                                            `brain.sources.visibilities.${visibility}`,
-                                        ),
-                                    }),
-                                ),
-                            )}
-
-                            <AreaLimitsFields
-                                idPrefix="api_key"
-                                areaOptions={areaOptions}
-                                areas={form.data.areas}
-                                onAreasChange={(areas) =>
-                                    form.setData('areas', areas)
-                                }
-                                pathPrefix={form.data.path_prefix}
-                                onPathPrefixChange={(pathPrefix) =>
-                                    form.setData('path_prefix', pathPrefix)
-                                }
-                                disabled={form.processing}
-                                areasError={
-                                    form.errors.areas ??
-                                    (form.errors as Record<string, string>)[
-                                        'areas.0'
-                                    ]
-                                }
-                                pathPrefixError={form.errors.path_prefix}
-                            />
-
-                            {selectField(
-                                'role',
-                                t('apiKeys.form.role'),
-                                ['owner', 'member', 'guest'].map((role) => ({
-                                    value: role,
-                                    label: t(`brain.keys.roles.${role}`),
-                                })),
-                            )}
-                        </FieldSet>
+                        <BrainAccessFields
+                            values={form.data}
+                            errors={form.errors}
+                            areaOptions={areaOptions}
+                            isProcessing={form.processing}
+                            onFieldChange={(field, value) => {
+                                form.setData(
+                                    field,
+                                    value as BrainKeyFormValues[typeof field],
+                                );
+                            }}
+                            onClearErrors={(...fields) => {
+                                form.clearErrors(
+                                    ...(fields as (keyof BrainKeyFormValues)[]),
+                                );
+                            }}
+                        />
                     }
                 />
 
