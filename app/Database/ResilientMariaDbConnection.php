@@ -18,10 +18,10 @@ class ResilientMariaDbConnection extends MariaDbConnection
     use RetriesLostConnectionsTrait;
 
     /**
-     * @param  \PDO|\Closure():\PDO  $pdo
-     * @param  array<string, mixed>  $config
+     * @param  \PDO|\Closure  $pdo
+     * @param  array  $config
      */
-    public function __construct($pdo, string $database = '', string $tablePrefix = '', array $config = [])
+    public function __construct($pdo, $database = '', $tablePrefix = '', array $config = [])
     {
         parent::__construct($pdo, $database, $tablePrefix, $config);
 

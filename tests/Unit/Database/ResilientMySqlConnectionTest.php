@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Database\ResilientMariaDbConnection;
 use App\Database\ResilientMySqlConnection;
 use Illuminate\Database\QueryException;
-use PDO;
 use Tests\Support\RecordingResilientMariaDbConnection;
 use Tests\Support\RecordingResilientMySqlConnection;
 
@@ -92,7 +91,7 @@ foreach (resilientRecordingConnections() as $driver => $connectionClass) {
 
     it("refuses to retry a {$driver} select inside a raw PDO transaction", function () use ($connectionClass): void {
         $connection = new $connectionClass;
-        $pdo = Mockery::mock(PDO::class);
+        $pdo = Mockery::mock(\PDO::class);
         $pdo->shouldReceive('inTransaction')->andReturn(true);
         $connection->setPdo($pdo);
         $connection->failMessages = [
