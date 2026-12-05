@@ -38,6 +38,7 @@ it('bootstraps org company owner principal and key from instituta:install', func
     try {
         $this->artisan('instituta:install', [
             '--force' => true,
+            '--write-env' => true,
             '--no-npm' => true,
             '--org-name' => 'Acme Org',
             '--org-slug' => 'acme-org',

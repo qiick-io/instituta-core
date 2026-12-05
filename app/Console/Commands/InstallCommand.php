@@ -259,7 +259,9 @@ class InstallCommand extends Command
     {
         $environment = Env::getRepository();
 
-        return (app()->bound(self::RUNTIME_CONFIGURATION_BINDING) && app(self::RUNTIME_CONFIGURATION_BINDING) === true)
+        // Without the pre-dotenv snapshot, the installer cannot establish that the file is safe to write.
+        return ! app()->bound(self::RUNTIME_CONFIGURATION_BINDING)
+            || app(self::RUNTIME_CONFIGURATION_BINDING) !== false
             || $environment->has('LARAVEL_CLOUD')
             || strtolower($environment->get('APP_ENV') ?? '') === 'production'
             || $this->option('env') === 'production';

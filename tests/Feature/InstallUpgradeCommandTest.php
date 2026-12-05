@@ -5,8 +5,24 @@ declare(strict_types=1);
 use App\Console\Commands\InstallCommand;
 use App\Models\User;
 use App\Services\InitialSuperAdminPasswordService;
+use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Output\BufferedOutput;
+
+it('protects the runtime-configured environment under every installer command spelling', function (string $commandName): void {
+    $arguments = ['artisan', $commandName, '--force', '--no-npm', '--no-interaction'];
+
+    File::partialMock()->shouldReceive('copy')->never();
+    expect(app(InstallCommand::RUNTIME_CONFIGURATION_BINDING))->toBeTrue();
+
+    $output = new BufferedOutput;
+    $result = app(Kernel::class)->handle(new ArgvInput($arguments), $output);
+
+    expect($result)->toBe(InstallCommand::FAILURE)
+        ->and($output->fetch())->toContain('php artisan instituta:setup-link');
+})->with(['instituta:install', 'instituta:instal', 'i:inst']);
 
 it('protects the live environment even when the installer is forced', function (string $deployment): void {
     $envPath = base_path('.env');
@@ -15,13 +31,17 @@ it('protects the live environment even when the installer is forced', function (
     $previousCloud = getenv('LARAVEL_CLOUD');
 
     try {
+        app()->instance(InstallCommand::RUNTIME_CONFIGURATION_BINDING, false);
+
         if ($deployment === 'production') {
             $_SERVER['APP_ENV'] = 'production';
         } elseif ($deployment === 'cloud') {
             putenv('LARAVEL_CLOUD=1');
         } else {
-            app()->instance(InstallCommand::RUNTIME_CONFIGURATION_BINDING, true);
+            app()->forgetInstance(InstallCommand::RUNTIME_CONFIGURATION_BINDING);
         }
+
+        File::partialMock()->shouldReceive('copy')->never();
 
         $this->artisan('instituta:install', [
             '--force' => true,
@@ -43,7 +63,7 @@ it('protects the live environment even when the installer is forced', function (
 
         putenv($previousCloud === false ? 'LARAVEL_CLOUD' : 'LARAVEL_CLOUD='.$previousCloud);
     }
-})->with(['production', 'cloud', 'runtime configuration']);
+})->with(['production', 'cloud', 'missing runtime snapshot']);
 
 it('writes app name url and minimal stack from instituta:install', function (): void {
     $envBackup = null;
@@ -54,6 +74,7 @@ it('writes app name url and minimal stack from instituta:install', function (): 
     }
 
     try {
+        app()->instance(InstallCommand::RUNTIME_CONFIGURATION_BINDING, false);
         $this->artisan('instituta:install', [
             '--force' => true,
             '--no-npm' => true,
@@ -101,6 +122,7 @@ it('uses the shared fleet password check for the owner', function (): void {
     try {
         $this->artisan('instituta:install', [
             '--force' => true,
+            '--write-env' => true,
             '--no-npm' => true,
             '--owner-password' => 'PASSWORD',
         ])
@@ -141,6 +163,7 @@ it('skips key:generate when APP_KEY is already present on disk', function (): vo
         File::put($envPath, "APP_KEY={$existingKey}\nAPP_NAME=Instituta\nAPP_URL=http://localhost\n");
 
         $this->artisan('instituta:install', [
+            '--write-env' => true,
             '--no-npm' => true,
             '--no-owner' => true,
         ])
@@ -171,6 +194,7 @@ it('writes a non-empty APP_KEY when --force copies an empty key from .env.exampl
 
         $this->artisan('instituta:install', [
             '--force' => true,
+            '--write-env' => true,
             '--no-npm' => true,
         ])->expectsOutputToContain('php artisan instituta:setup-link')->assertSuccessful();
 

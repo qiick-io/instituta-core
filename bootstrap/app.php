@@ -64,14 +64,12 @@ $application = Application::configure(basePath: dirname(__DIR__))
         });
     })->create();
 
-// Capture externally supplied settings before Laravel loads any dotenv file.
-if (in_array('instituta:install', $_SERVER['argv'] ?? [], true)) {
-    $runtimeKeys = ['APP_ENV', 'APP_KEY', 'APP_URL', 'DB_CONNECTION', 'DB_URL', 'DB_HOST', 'DB_DATABASE', 'LARAVEL_CLOUD'];
-    $environment = Env::getRepository();
-    $application->instance(
-        InstallCommand::RUNTIME_CONFIGURATION_BINDING,
-        collect($runtimeKeys)->contains(fn (string $key): bool => $environment->has($key)),
-    );
-}
+// Capture externally supplied settings before dotenv loads and Artisan resolves command names.
+$runtimeKeys = ['APP_ENV', 'APP_KEY', 'APP_URL', 'DB_CONNECTION', 'DB_URL', 'DB_HOST', 'DB_DATABASE', 'LARAVEL_CLOUD'];
+$environment = Env::getRepository();
+$application->instance(
+    InstallCommand::RUNTIME_CONFIGURATION_BINDING,
+    collect($runtimeKeys)->contains(fn (string $key): bool => $environment->has($key)),
+);
 
 return $application;
