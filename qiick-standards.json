@@ -3,16 +3,10 @@
     "ref": "db58af6e1e3d72ba825c19ff5f91a196c88b8210",
     "uiPreset": "Teal",
     "php": true,
-    "frontendRoots": [
-        "resources/js"
-    ],
+    "frontendRoots": ["resources/js"],
     "oxlint": true,
     "app": true,
-    "patterns": [
-        "command-palette",
-        "keyboard-shortcuts",
-        "date-picker"
-    ],
+    "patterns": ["command-palette", "keyboard-shortcuts", "date-picker"],
     "requiredItems": [
         "text-preferences",
         "settings-navigation",
