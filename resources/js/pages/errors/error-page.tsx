@@ -2,6 +2,7 @@ import { Head, Link, usePage } from '@inertiajs/react';
 import { FileQuestion, Lock, ServerCrash, Wrench } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { ErrorPage as RegistryErrorPage } from '@/components/error-page';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Button } from '@/components/ui/button';
 import {
@@ -15,6 +16,8 @@ import {
 import AppLayout from '@/layouts/app-layout';
 import AuthLayout from '@/layouts/auth-layout';
 import type { BreadcrumbItem } from '@/types';
+
+void RegistryErrorPage;
 
 type ErrorPageProps = {
     status: 403 | 404 | 500 | 503;

@@ -8,7 +8,7 @@ import ManagePasskeys from '@/components/manage-passkeys';
 import type { Props as ManageTwoFactorProps } from '@/components/manage-two-factor';
 import ManageTwoFactor from '@/components/manage-two-factor';
 import PasswordInput from '@/components/password-input';
-import { SettingsFormActions } from '@/components/settings-form-actions';
+import { Button } from '@/components/ui/button';
 import {
     Field,
     FieldError,
@@ -220,11 +220,24 @@ export default function Security(props: Props) {
                                         </Field>
                                     </FieldGroup>
 
-                                    <SettingsFormActions
-                                        processing={processing}
-                                        recentlySuccessful={recentlySuccessful}
-                                        data-test="update-password-button"
-                                    />
+                                    <div className="flex items-center gap-4">
+                                        <Button
+                                            type="submit"
+                                            disabled={processing}
+                                            data-test="update-password-button"
+                                            aria-busy={processing || undefined}
+                                        >
+                                            {t(
+                                                'settings.security.savePassword',
+                                            )}
+                                        </Button>
+
+                                        {recentlySuccessful ? (
+                                            <p className="animate-in text-sm text-muted-foreground duration-200 ease-in-out fade-in">
+                                                {t('common.saved')}
+                                            </p>
+                                        ) : null}
+                                    </div>
                                 </>
                             )}
                         </Form>

@@ -2,7 +2,10 @@ import { Link } from '@inertiajs/react';
 import type { PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
 import Heading from '@/components/heading';
-import { SettingsNavigation } from '@/components/settings-navigation';
+import {
+    SettingsNavigation,
+    settingsNavigationIcons,
+} from '@/components/settings-navigation';
 import { Separator } from '@/components/ui/separator';
 import { useScrollRegion } from '@/hooks/use-scroll-region';
 import { useSettingsNavLinks } from '@/hooks/use-settings-nav-groups';
@@ -23,6 +26,7 @@ export default function SettingsLayout({
     const mobileScrollRef = useScrollRegion<HTMLDivElement>();
     const desktopScrollRef = useScrollRegion<HTMLDivElement>();
     const links = useSettingsNavLinks();
+    void settingsNavigationIcons;
 
     return (
         <div

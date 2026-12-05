@@ -50,16 +50,15 @@ function securitySettingsPayload(array $overrides = []): array
         'login_max_attempts' => 3,
         'login_lockout_threshold' => 5,
         'login_lockout_minutes' => 15,
-        'registration_enabled' => '0',
         'two_factor_required' => '0',
         ...$overrides,
     ];
 }
 
 dataset('instance settings pages', [
-    'general' => ['instance.edit', 'settings/instance'],
-    'localization' => ['instance.localization.edit', 'settings/instance/localization'],
-    'authentication & security' => ['instance.security.edit', 'settings/instance/security'],
+    'general' => ['instance.edit', 'settings/general'],
+    'localization' => ['instance.localization.edit', 'settings/localization'],
+    'authentication & security' => ['instance.security.edit', 'settings/authentication-security'],
 ]);
 
 dataset('instance settings writes', [
@@ -193,7 +192,6 @@ it('shows the defaults until a value is saved', function (): void {
     $this->actingAs($manager)->get(route('instance.security.edit'))
         ->assertInertia(fn (Assert $page) => $page
             ->where('instance.login_max_attempts', 5)
-            ->where('instance.registration_enabled', false)
             ->where('instance.two_factor_required', false)
             ->where('passwordPolicies', SettingsRepositoryService::PASSWORD_POLICIES));
 });
@@ -235,29 +233,10 @@ it('saves the authentication and security settings and the app uses them', funct
 
     expect($settings->passwordPolicy())->toBe('medium')
         ->and($settings->loginMaxAttempts())->toBe(3)
-        ->and($settings->isRegistrationEnabled())->toBeFalse()
         ->and($settings->isTwoFactorRequired())->toBeFalse();
 
     expect(validator(['password' => 'alllowercase'], ['password' => Password::default()])->fails())->toBeTrue()
         ->and(validator(['password' => 'Mixed1Case'], ['password' => Password::default()])->passes())->toBeTrue();
-});
-
-it('turns self-registration on from authentication and security settings', function (): void {
-    $this->actingAs(instanceSettingsSuperAdmin())
-        ->put(route('instance.security.update'), securitySettingsPayload([
-            'registration_enabled' => '1',
-        ]))
-        ->assertRedirect(route('instance.security.edit'));
-
-    expect(app(SettingsRepositoryService::class)->isRegistrationEnabled())->toBeTrue();
-
-    $this->post(route('logout'));
-
-    $this->get(route('register'))->assertOk();
-});
-
-it('keeps registration closed until enabled', function (): void {
-    $this->get(route('register'))->assertForbidden();
 });
 
 it('validates the authentication and security settings', function (): void {
@@ -267,7 +246,6 @@ it('validates the authentication and security settings', function (): void {
             'login_max_attempts' => 0,
             'login_lockout_threshold' => 0,
             'login_lockout_minutes' => 0,
-            'registration_enabled' => 'maybe',
             'two_factor_required' => 'maybe',
         ]))
         ->assertSessionHasErrors([
@@ -275,7 +253,6 @@ it('validates the authentication and security settings', function (): void {
             'login_max_attempts',
             'login_lockout_threshold',
             'login_lockout_minutes',
-            'registration_enabled',
             'two_factor_required',
         ]);
 });

@@ -15,17 +15,12 @@ use App\Models\Principal;
 use App\Models\User;
 use App\Services\PrincipalLifecycleService;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Route;
 use Spatie\Activitylog\Models\Activity;
 
-it('keeps public registration closed until instance settings enable it', function (): void {
-    // Routes exist (Fortify feature on) but SettingsRepositoryService gates them off by default.
-    $this->get('/register')->assertForbidden();
-    $this->post('/register', [
-        'first_name' => 'Nope',
-        'email' => 'nope@example.com',
-        'password' => 'password',
-        'password_confirmation' => 'password',
-    ])->assertForbidden();
+it('does not register Fortify public registration routes', function (): void {
+    expect(Route::has('register'))->toBeFalse()
+        ->and(Route::has('register.store'))->toBeFalse();
 });
 
 it('bootstraps org company owner principal and key from instituta:install', function (): void {

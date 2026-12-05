@@ -12,7 +12,7 @@ use Illuminate\Validation\Rules\Password;
 
 /**
  * Instance settings stored in the `settings` table, merged over defaults, with typed getters
- * for the code that uses them (login throttle, password rule, self-registration, required 2FA,
+ * for the code that uses them (login throttle, password rule, required 2FA,
  * UI language, appearance and branding colours).
  *
  * Storage is scoped (fleet / externa-core shape): every setting lives at scope=`instance`,
@@ -61,8 +61,6 @@ final class SettingsRepositoryService
             'login_max_attempts' => 5,
             'login_lockout_threshold' => 5,
             'login_lockout_minutes' => 15,
-            // Closed by default; admins turn this on in Settings → Authentication & security.
-            'registration_enabled' => false,
             'two_factor_required' => false,
             'activity_retention_days' => (int) config('activitylog.clean_after_days', 365),
         ];
@@ -226,14 +224,6 @@ final class SettingsRepositoryService
     public function loginLockoutMinutes(): int
     {
         return $this->integer('login_lockout_minutes', 1, 1440);
-    }
-
-    /**
-     * Whether guests may open `/register` and create an account.
-     */
-    public function isRegistrationEnabled(): bool
-    {
-        return (bool) $this->all()['registration_enabled'];
     }
 
     public function isTwoFactorRequired(): bool

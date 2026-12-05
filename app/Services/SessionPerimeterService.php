@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\BrainGrantData;
+use App\Enums\CompanyKindEnum;
 use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -216,7 +217,13 @@ final class SessionPerimeterService
             ->where('organisation_id', $perimeter->scopeId)
             ->with(['products' => fn ($relation) => $relation->whereIn('products.id', $products)])
             ->orderBy('name')
-            ->get();
+            ->get()
+            // Own company first so the switcher hierarchy reads organisation → own → clients.
+            ->sortBy(fn (Company $company): array => [
+                $company->kind === CompanyKindEnum::Own ? 0 : 1,
+                $company->name,
+            ])
+            ->values();
         foreach ($companies as $company) {
             $children[] = [
                 'scope_type' => ScopeTypeEnum::Company->value,

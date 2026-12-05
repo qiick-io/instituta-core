@@ -24,7 +24,7 @@ final class InstanceLocalizationSettingsController extends Controller
 
     public function edit(): Response
     {
-        return Inertia::render('settings/instance/localization', [
+        return Inertia::render('settings/localization', [
             'instance' => ['default_language' => $this->settings->defaultLanguage()],
             'availableLocales' => config('i18n.available_locales'),
         ]);

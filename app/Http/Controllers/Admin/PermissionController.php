@@ -32,7 +32,7 @@ class PermissionController extends Controller
         $actor = $request->user();
         abort_unless($actor instanceof User, 401);
 
-        return Inertia::render('admin/permissions/index', [
+        return Inertia::render('settings/permissions', [
             'permissions' => PermissionResource::collection(Permission::query()
                 // Only the roles the actor may see next to each permission, never another organisation's (#434).
                 ->with(['roles' => fn (BelongsToMany $roles) => $roles

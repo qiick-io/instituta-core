@@ -274,8 +274,9 @@
             "continueSetup": "Einrichtung fortsetzen",
             "passkeysTitle": "Passkeys",
             "passkeysDescription": "Passkeys für die Anmeldung ohne Passwort verwalten",
-            "passkeysEmpty": "Noch keine Passkeys",
-            "description": "Verwalte dein Passwort, deine Passkeys und die Zwei-Faktor-Authentifizierung."
+            "passkeysEmpty": "Noch keine Passkeys registriert.",
+            "description": "Verwalte dein Passwort, deine Passkeys und die Zwei-Faktor-Authentifizierung.",
+            "savePassword": "Passwort speichern"
         },
         "connectedApps": {
             "description": "Prüfe, welchen Apps du Zugriff auf Instituta erteilt hast.",
@@ -285,7 +286,11 @@
             "revoke": "Zugriff widerrufen",
             "revokeApp": "Zugriff widerrufen für {{name}}",
             "confirmTitle": "Zugriff widerrufen für {{name}}?",
-            "confirmDescription": "Diese App benötigt deine Erlaubnis, um sich erneut zu verbinden."
+            "confirmDescription": "Diese App benötigt deine Erlaubnis, um sich erneut zu verbinden.",
+            "tabApps": "Ihre Apps",
+            "tabClients": "Clients",
+            "clientsEmptyTitle": "Noch keine registrierten Clients",
+            "clientsEmptyDescription": "Eingehende OAuth- und MCP-Clients dieser Instanz erscheinen hier."
         },
         "sessions": {
             "breadcrumb": "Sitzungen",
@@ -344,10 +349,6 @@
             "reportBugUrlHint": "Leer lassen, um den Issue-Tracker von Instituta zu verwenden.",
             "reportingDescription": "Optionale Links für Problem-, Bug- und Fehlermeldungen",
             "reportingTitle": "Melde-URLs",
-            "registrationDescription": "Öffentliche Registrierung ist auf einem geschlossenen IdP standardmäßig aus; schalten Sie sie ein, wenn diese Instanz neue Konten annehmen soll (z. B. qiick Cloud).",
-            "registrationEnabled": "Selbstregistrierung erlauben",
-            "registrationEnabledHint": "Wenn aktiv, können Gäste über die Anmeldeseite ein Konto erstellen. Wenn deaktiviert, können nur Instanz-Admins Benutzer anlegen.",
-            "registrationTitle": "Benutzerregistrierung",
             "securityDescription": "Passwortstärke, Login-Limits und Zwei-Faktor-Richtlinie",
             "securityNav": {
                 "breadcrumb": "Authentifizierung & Sicherheit",
@@ -382,6 +383,68 @@
         },
         "apiKeys": {
             "description": "Schlüssel, mit denen Agenten und Skripte das Gehirn über MCP und API lesen, jeweils auf einen Bereich begrenzt."
+        },
+        "sidebar": {
+            "description": "Wählen Sie, welche Module in der Seitenleiste erscheinen und in welcher Reihenfolge.",
+            "emptyTitle": "Seitenleisten-Einstellungen sind noch nicht verfügbar",
+            "emptyDescription": "Modulreihenfolge und Anheften erscheinen hier, sobald die Funktion verfügbar ist."
+        },
+        "performance": {
+            "description": "Cache-, Warteschlangen- und Bootstrap-Cache-Status dieser Instanz.",
+            "cacheStore": "Cache-Store",
+            "queueConnection": "Warteschlangenverbindung",
+            "appEnv": "Umgebung",
+            "appDebug": "Debug-Modus",
+            "configCached": "Konfigurationscache",
+            "routesCached": "Routencache",
+            "eventsCached": "Ereigniscache",
+            "on": "An",
+            "off": "Aus"
+        },
+        "integrations": {
+            "description": "Ausgehende Verbindungen wie Webhooks und Messaging-Ziele.",
+            "emptyTitle": "Noch keine ausgehenden Integrationen",
+            "emptyDescription": "Webhook-Endpunkte und andere ausgehende Verbindungen werden hier verwaltet."
+        },
+        "jobs": {
+            "description": "Ausstehende und fehlgeschlagene Jobs auf der Warteschlangenverbindung {{connection}}.",
+            "pendingCount": "{{count}} ausstehende(r) Job(s).",
+            "failedHeading": "Fehlgeschlagene Jobs",
+            "noFailed": "Keine fehlgeschlagenen Jobs.",
+            "emptyTitle": "Warteschlange ist leer",
+            "emptyDescription": "Es gibt derzeit keine ausstehenden oder fehlgeschlagenen Jobs."
+        },
+        "system": {
+            "description": "Bereitschaftsprüfungen und die Versionen dieser Instanz.",
+            "readiness": "Bereitschaft",
+            "ready": "Bereit",
+            "notReady": "Nicht bereit",
+            "environment": "Umgebung",
+            "appVersion": "Anwendungsversion",
+            "phpVersion": "PHP",
+            "laravelVersion": "Laravel"
+        },
+        "aiModels": {
+            "description": "Für den Assistenten konfigurierte Anbieter und Modelle.",
+            "disabledTitle": "Assistent ist aus",
+            "disabledDescription": "Aktivieren Sie den Assistenten in der Umgebungskonfiguration, um hier Anbieter- und Modellstatus zu sehen.",
+            "provider": "Anbieter",
+            "status": "Status",
+            "online": "Online",
+            "offline": "Offline",
+            "model": "Modell",
+            "modelUnknown": "Nicht gemeldet",
+            "contextWindow": "Kontextfenster"
+        },
+        "aiTools": {
+            "description": "Schreibwerkzeuge und Werkzeugfreigaben für den Assistenten.",
+            "emptyTitle": "Werkzeugeinstellungen sind noch nicht verfügbar",
+            "emptyDescription": "Steuerungen für Schreibwerkzeuge und Freigaben erscheinen hier, sobald die Funktion verfügbar ist."
+        },
+        "mail": {
+            "description": "SMTP-Transport und Standardabsender für ausgehende E-Mails.",
+            "emptyTitle": "E-Mail wird über die Umgebung konfiguriert",
+            "emptyDescription": "Setzen Sie MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS und verwandte Variablen in der Serverumgebung. Formular und Testmail folgen mit der Fleet-Mail-Oberfläche."
         }
     },
     "shortcuts": {
@@ -521,7 +584,16 @@
         "scope": {
             "label": "Bereich",
             "none": "Noch kein Bereich",
-            "clientLabel": "Kunde: {{name}}"
+            "clientLabel": "Kunde: {{name}}",
+            "optionName": "{{name}}, {{type}}",
+            "help": "Organisation umfasst alles; Ihr Unternehmen ist das Brain der Agentur.",
+            "types": {
+                "organisation": "Organisation",
+                "company": "Unternehmen",
+                "ownCompany": "Ihr Unternehmen",
+                "client": "Kunde",
+                "product": "Produkt"
+            }
         },
         "map": {
             "title": "Brain-Karte",
@@ -1574,7 +1646,9 @@
             "account": "Konto",
             "instance": "Instanz",
             "access": "Zugriff",
-            "domain": "Gehirn"
+            "domain": "Gehirn",
+            "system": "System",
+            "ai": "KI"
         },
         "items": {
             "profile": "Profil",
@@ -1590,7 +1664,14 @@
             "api-keys": "API-Schlüssel",
             "report-a-bug": "Bug melden",
             "connected-apps": "Verbundene Apps",
-            "integrations": "Integrationen"
+            "sidebar": "Seitenleiste",
+            "performance": "Leistung",
+            "integrations": "Integrationen",
+            "jobs": "Jobs",
+            "system": "System",
+            "models": "Modelle",
+            "tools": "Werkzeuge",
+            "mail": "E-Mail"
         }
     },
     "apiKeys": {
@@ -1602,7 +1683,7 @@
             "restrictions": "Einschränkungen",
             "restrictionsDescription": "Optionale Einschränkungen für die Nutzung des Schlüssels.",
             "expiresAt": "Läuft ab",
-            "expiresAtDescription": "Der Schlüssel funktioniert ab diesem Zeitpunkt nicht mehr. Sie werden vorher benachrichtigt.",
+            "expiresAtDescription": "Erforderlich. Der Schlüssel funktioniert ab diesem Datum nicht mehr. Sie werden vorher benachrichtigt.",
             "ipAllowlist": "Erlaubte IP-Adressen",
             "ipAllowlistDescription": "Adressen oder CIDR-Bereiche, durch Kommas getrennt. Anfragen von anderen Adressen werden abgelehnt.",
             "ipAllowlistPlaceholder": "203.0.113.4, 10.0.0.0/8",
@@ -1666,6 +1747,10 @@
         "copyFailed": "Das Geheimnis konnte nicht kopiert werden. Es ist markiert: Kopieren Sie es mit der Tastatur.",
         "acknowledge": "Ich habe das Geheimnis sicher gespeichert",
         "done": "Fertig"
+    },
+    "setupClosed": {
+        "title": "Instituta ist bereits eingerichtet",
+        "signIn": "Anmelden"
     },
     "gitCredentials": {
         "title": "Git-Anmeldedaten",

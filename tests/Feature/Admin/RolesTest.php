@@ -42,7 +42,7 @@ it('creates, updates and deletes a custom role', function (): void {
     $this->actingAs(userWithRole(RoleEnum::SuperAdmin));
 
     $this->get(route('roles.index'))
-        ->assertInertia(fn (Assert $page) => $page->component('admin/roles/index')->has('roles.data', 3));
+        ->assertInertia(fn (Assert $page) => $page->component('settings/roles')->has('roles.data', 3));
 
     $this->post(route('roles.store'), [
         'name' => 'operator',

@@ -72,7 +72,7 @@ it('encrypts the secret at rest and never returns it in the UI payload', functio
     $this->actingAs($seed['user'])->get(route('integrations.index'))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
-            ->component('settings/integrations')
+            ->component('settings/git-credentials')
             ->has('credentials', 1)
             ->where('credentials.0.secret_hint', 'alue')
             ->missing('credentials.0.secret'));
