@@ -34,10 +34,12 @@
         "selectRow": "Seleziona {{name}}",
         "trashList": "Cestino",
         "collapseSidebar": "Comprimi barra laterale",
-        "expandSidebar": "Espandi barra laterale"
+        "expandSidebar": "Espandi barra laterale",
+        "openTableRow": "Premi Invio o la barra spaziatrice per aprire questa riga."
     },
     "nav": {
         "appVersion": "v{{version}}",
+        "developmentBuild": "Build di sviluppo",
         "platform": "Piattaforma",
         "repository": "Repository",
         "users": "Utenti",
@@ -407,6 +409,25 @@
         "groupGeneral": "Generale",
         "groupNavigation": "Navigazione",
         "groupList": "Elenco"
+    },
+    "datePicker": {
+        "boundsError": "L’intervallo di date disponibile è configurato in modo errato.",
+        "chooseDate": "Scegli la data per {{label}}",
+        "clear": "Cancella",
+        "close": "Chiudi",
+        "deviceTimeZone": "ora del dispositivo",
+        "empty": "{{label}}: nessun valore.",
+        "format": "Inserisci una data in questo formato: {{example}}.",
+        "formatError": "Inserisci un valore valido in questo formato: {{example}}. Usa un anno di quattro cifre.",
+        "maximumError": "Inserisci un valore uguale o precedente a {{max}}.",
+        "minimumError": "Inserisci un valore uguale o successivo a {{min}}.",
+        "nextMonth": "Vai al mese successivo",
+        "previousMonth": "Vai al mese precedente",
+        "required": "Inserisci un valore.",
+        "selected": "{{label}}: {{value}}.",
+        "timeZoneError": "Il fuso orario non è valido.",
+        "today": "Oggi, {{date}}",
+        "zonedFormat": "Formato: {{example}} ({{timeZone}})."
     },
     "sidebarEntities": {
         "filter": "Filtra la navigazione",
@@ -1296,6 +1317,9 @@
         "setup": {
             "title": "Configura Instituta",
             "description": "Crea la prima organizzazione e il suo account proprietario.",
+            "closedTitle": "Instituta è già configurato",
+            "signIn": "Accedi",
+            "goToDashboard": "Torna alla dashboard",
             "checkingLink": "Verifica del link di configurazione…",
             "getLink": "Sul server, esegui php artisan instituta:setup-link e apri il link che stampa. Il link funziona una sola volta e scade dopo un’ora.",
             "requiredHint": "I campi contrassegnati con * sono obbligatori.",

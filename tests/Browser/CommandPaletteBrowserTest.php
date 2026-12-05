@@ -32,6 +32,34 @@ it('lists the Settings pages from the settings menu and opens one', function (st
         ->assertNoJavaScriptErrors();
 })->with(['light', 'dark']);
 
+it('updates the appearance action when the system theme changes while the palette is open', function (): void {
+    $this->actingAs(User::factory()->create());
+
+    $page = visit(route('dashboard', absolute: false))->inLightMode();
+    $page->page()->context()->addInitScript(<<<'JS'
+        const originalMatchMedia = window.matchMedia.bind(window);
+        const systemTheme = Object.assign(new EventTarget(), { matches: false });
+        window.matchMedia = (query) => query === '(prefers-color-scheme: dark)'
+            ? systemTheme
+            : originalMatchMedia(query);
+        window.setSystemTheme = (isDark) => {
+            systemTheme.matches = isDark;
+            systemTheme.dispatchEvent(new Event('change'));
+        };
+        JS);
+
+    $page->refresh()
+        ->keys('#main-content', 'ControlOrMeta+k')
+        ->type('[cmdk-input]', 'switch to')
+        ->assertSee('Switch to dark mode');
+
+    $page->script('window.setSystemTheme(true)');
+    $page->assertPresent('html.dark')->assertSee('Switch to light mode');
+
+    $page->script('window.setSystemTheme(false)');
+    $page->assertMissing('html.dark')->assertSee('Switch to dark mode');
+});
+
 it('keeps record results out of Recent and clears it on sign-out, so the next account never sees them', function (string $scheme): void {
     config(['session.driver' => 'database']);
 

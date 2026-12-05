@@ -32,3 +32,27 @@ it('reveals the first-owner form only for a valid fragment and completes setup',
 
     expect(User::query()->sole()->email)->toBe('ada@example.test');
 })->with(['light', 'dark']);
+
+it('explains that setup is complete and links to the next page', function (string $scheme, bool $isSignedIn): void {
+    $token = app(SetupTokenService::class)->issue();
+    $user = User::factory()->create();
+
+    if ($isSignedIn) {
+        $this->actingAs($user);
+    }
+
+    $path = route('setup.show', absolute: false);
+    $pending = visit($path);
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $page->script('window.location.hash = '.json_encode('token='.$token, JSON_THROW_ON_ERROR));
+    $page->refresh()
+        ->assertSee('Instituta is already set up')
+        ->assertCount('css=h1', 1)
+        ->assertMissing('#organisation_name')
+        ->assertDontSee('You do not have permission')
+        ->assertNoJavaScriptErrors()
+        ->assertNoAccessibilityIssues(1);
+
+    $page->click($isSignedIn ? 'Back to dashboard' : 'Sign in')
+        ->assertPathIs(route($isSignedIn ? 'dashboard' : 'login', absolute: false));
+})->with(['light', 'dark'])->with([false, true]);

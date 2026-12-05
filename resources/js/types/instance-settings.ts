@@ -7,6 +7,7 @@ export type DefaultAppearance = 'system' | 'light' | 'dark';
 /** Instance settings shared with every page (HandleInertiaRequests). */
 export type SharedInstanceSettings = {
     reportBugUrl: string | null;
+    passwordPolicy: PasswordPolicy;
 };
 
 /**

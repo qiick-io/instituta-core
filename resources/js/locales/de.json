@@ -34,10 +34,12 @@
         "selectRow": "{{name}} auswählen",
         "trashList": "Papierkorb",
         "collapseSidebar": "Seitenleiste einklappen",
-        "expandSidebar": "Seitenleiste ausklappen"
+        "expandSidebar": "Seitenleiste ausklappen",
+        "openTableRow": "Drücken Sie die Eingabe- oder Leertaste, um diese Zeile zu öffnen."
     },
     "nav": {
         "appVersion": "v{{version}}",
+        "developmentBuild": "Entwicklungsbuild",
         "platform": "Plattform",
         "repository": "Repository",
         "users": "Benutzer",
@@ -407,6 +409,25 @@
         "groupGeneral": "Allgemein",
         "groupNavigation": "Navigation",
         "groupList": "Liste"
+    },
+    "datePicker": {
+        "boundsError": "Der verfügbare Datumsbereich ist falsch konfiguriert.",
+        "chooseDate": "Datum für {{label}} auswählen",
+        "clear": "Leeren",
+        "close": "Schließen",
+        "deviceTimeZone": "Gerätezeit",
+        "empty": "{{label}}: kein Wert.",
+        "format": "Gib ein Datum in diesem Format ein: {{example}}.",
+        "formatError": "Gib einen gültigen Wert in diesem Format ein: {{example}}. Verwende eine vierstellige Jahreszahl.",
+        "maximumError": "Gib einen Wert bis einschließlich {{max}} ein.",
+        "minimumError": "Gib einen Wert ab {{min}} ein.",
+        "nextMonth": "Zum nächsten Monat",
+        "previousMonth": "Zum vorherigen Monat",
+        "required": "Gib einen Wert ein.",
+        "selected": "{{label}}: {{value}}.",
+        "timeZoneError": "Die Zeitzone ist ungültig.",
+        "today": "Heute, {{date}}",
+        "zonedFormat": "Format: {{example}} ({{timeZone}})."
     },
     "sidebarEntities": {
         "filter": "Navigation filtern",
@@ -1296,6 +1317,9 @@
         "setup": {
             "title": "Instituta einrichten",
             "description": "Erstellen Sie die erste Organisation und das zugehörige Inhaberkonto.",
+            "closedTitle": "Instituta ist bereits eingerichtet",
+            "signIn": "Anmelden",
+            "goToDashboard": "Zum Dashboard",
             "checkingLink": "Einrichtungslink wird geprüft…",
             "getLink": "Führen Sie auf dem Server php artisan instituta:setup-link aus und öffnen Sie den ausgegebenen Link. Er funktioniert einmal und läuft nach einer Stunde ab.",
             "requiredHint": "Mit * gekennzeichnete Felder sind Pflichtfelder.",

@@ -4,6 +4,7 @@ import { KeyRound } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
+import { DatePicker } from '@/components/admin/date-picker';
 import { AreaLimitsFields } from '@/components/brain/area-limits-fields';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -141,6 +142,20 @@ export function ApiKeyCreateDialog({
                     noValidate
                     onSubmit={(event) => {
                         event.preventDefault();
+
+                        // Keep server validation for the other fields. A malformed date draft
+                        // must be corrected before submitting the picker's last committed value.
+                        const expiryInput =
+                            event.currentTarget.querySelector<HTMLInputElement>(
+                                '[data-api-key-expiry] input[type="text"]',
+                            );
+
+                        if (expiryInput && !expiryInput.checkValidity()) {
+                            expiryInput.focus();
+
+                            return;
+                        }
+
                         form.post(KeysController.store.url(), {
                             preserveScroll: true,
                             onSuccess: () => onOpenChange(false),
@@ -249,29 +264,20 @@ export function ApiKeyCreateDialog({
                         </div>
 
                         <Field
-                            data-invalid={
-                                form.errors.expires_at ? true : undefined
-                            }
+                            data-api-key-expiry
+                            aria-describedby="api-key-expires-at-hint"
                         >
-                            <FieldLabel htmlFor="api_key_expires_at">
-                                {t('brain.keys.fieldExpiresAt')}
-                            </FieldLabel>
-                            <Input
-                                id="api_key_expires_at"
-                                type="date"
-                                value={form.data.expires_at}
-                                onChange={(event) =>
-                                    form.setData(
-                                        'expires_at',
-                                        event.target.value,
-                                    )
+                            <DatePicker
+                                label={t('brain.keys.fieldExpiresAt')}
+                                value={form.data.expires_at || null}
+                                onChange={(value) =>
+                                    form.setData('expires_at', value ?? '')
                                 }
-                                aria-describedby="api-key-expires-at-hint"
+                                error={form.errors.expires_at}
                             />
                             <FieldDescription id="api-key-expires-at-hint">
                                 {t('brain.keys.expiresAtHint')}
                             </FieldDescription>
-                            <FieldError>{form.errors.expires_at}</FieldError>
                         </Field>
 
                         <AreaLimitsFields

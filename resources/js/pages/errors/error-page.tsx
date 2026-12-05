@@ -102,14 +102,7 @@ export default function ErrorPage({ status, homeUrl }: ErrorPageProps) {
         return <AppLayout breadcrumbs={breadcrumbs}>{body}</AppLayout>;
     }
 
-    return (
-        <AuthLayout
-            title={t(`${translationRoot}.title`)}
-            description={t(`${translationRoot}.description`)}
-        >
-            {body}
-        </AuthLayout>
-    );
+    return <AuthLayout>{body}</AuthLayout>;
 }
 
 function copyForStatus(status: ErrorPageProps['status']): ErrorCopy {

@@ -1,4 +1,4 @@
-import { Link } from '@inertiajs/react';
+import { Link, usePage } from '@inertiajs/react';
 import AppLogoIcon from '@/components/app-logo-icon';
 import { SkipToContent } from '@/components/skip-to-content';
 import { home } from '@/routes';
@@ -13,6 +13,8 @@ export default function AuthSimpleLayout({
     title,
     description,
 }: AuthLayoutProps) {
+    const { name } = usePage().props;
+
     return (
         <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-6 md:p-12">
             <SkipToContent />
@@ -26,15 +28,23 @@ export default function AuthSimpleLayout({
                             <div className="mb-1 flex h-9 w-9 items-center justify-center rounded-md">
                                 <AppLogoIcon className="size-10" />
                             </div>
-                            <span className="sr-only">{title}</span>
+                            <span className="sr-only">{name}</span>
                         </Link>
 
-                        <div className="space-y-2 text-center">
-                            <h1 className="text-xl font-medium">{title}</h1>
-                            <p className="text-center text-sm text-muted-foreground">
-                                {description}
-                            </p>
-                        </div>
+                        {title || description ? (
+                            <div className="space-y-2 text-center">
+                                {title ? (
+                                    <h1 className="text-xl font-medium">
+                                        {title}
+                                    </h1>
+                                ) : null}
+                                {description ? (
+                                    <p className="text-center text-sm text-muted-foreground">
+                                        {description}
+                                    </p>
+                                ) : null}
+                            </div>
+                        ) : null}
                     </div>
                     {children}
                 </div>
