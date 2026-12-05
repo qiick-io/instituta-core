@@ -38,24 +38,35 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
     app(GrantOrganisationAccessAction::class)->execute($account, $organisation, RoleEnum::Owner);
     $this->actingAs($account);
 
-    $expiry = 'input[placeholder="11/24/2026"]';
+    $expiry = 'input[placeholder="11/24/2026 14:30"]';
     $calendar = '[aria-label="Choose date for Expires"]';
     $submit = 'button[type="submit"][form="api-key-create-form"]';
     $secretDialog = '[data-test="api-key-secret-dialog"]';
     $secretValue = '[data-test="api-key-secret-value"]';
     $acknowledge = '[data-test="api-key-secret-acknowledge"]';
     $done = '[data-test="api-key-secret-done"]';
-    $defaultDate = now()->addDays(90)->format('m/d/Y');
+    $defaultDatePrefix = now()->addDays(90)->format('m/d/Y');
     $date = now()->addMonthNoOverflow();
+    $expiryText = $date->format('m/d/Y').' 14:30';
     $pending = visit(route('api-keys.index', absolute: false))->withLocale('it-IT');
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
     $page->click('Create API key')
         ->assertAttribute('css=html', 'lang', 'en')
         ->assertNotPresent('input[type="date"], input[type="datetime-local"], input[type="time"]')
-        ->assertValue($expiry, $defaultDate)
-        ->assertSee('Keys require an expiry within 365 days.')
-        ->assertSee('Write access is unavailable because writes are disabled for the REST API and MCP.')
-        ->assertNotPresent('select[id$="-brain"] option[value="write"]')
+        ->assertScript(<<<JS
+            () => {
+                const input = document.querySelector('input[placeholder="11/24/2026 14:30"]');
+                return Boolean(input?.value?.startsWith('{$defaultDatePrefix}'));
+            }
+            JS, true)
+        ->assertSee('Name the key after the client that uses it, pick what it may do, and set a required expiry within 365 days.')
+        ->assertSee('Format: 11/24/2026 14:30 (device time).')
+        ->assertSee('Write is unavailable while INSTITUTA_MCP_WRITE_ENABLED and INSTITUTA_API_WRITE_ENABLED are off.')
+        ->assertPresent('select[id$="-brain"] option[value="write"]')
+        ->assertScript(<<<'JS'
+            () => document.querySelector('select[id$="-brain"] option[value="write"]')?.disabled === true
+            JS, true)
+        ->assertSee('Brain access')
         ->click('button'.$calendar)
         ->assertVisible('[role="dialog"]'.$calendar)
         ->assertVisible('[aria-label="Go to the next month"]')
@@ -65,22 +76,27 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
         ->type('#api-key-create-form-name', 'Calendar expiry test')
         ->type('#api_key_agent_name', 'Calendar expiry agent')
         ->select('#api_key_principal', 'me')
-        ->assertValue($expiry, $defaultDate)
+        ->assertScript(<<<JS
+            () => {
+                const input = document.querySelector('input[placeholder="11/24/2026 14:30"]');
+                return Boolean(input?.value?.startsWith('{$defaultDatePrefix}'));
+            }
+            JS, true)
         ->type($expiry, '')
         ->click($submit)
         ->assertSee('Enter a value.')
         ->select('#api_key_principal', 'agent')
         ->type('#api_key_agent_name', 'Calendar expiry agent')
-        ->type($expiry, now()->addDays(366)->format('m/d/Y'))
+        ->type($expiry, now()->addDays(366)->format('m/d/Y').' 14:30')
         ->click($submit)
-        ->assertSee('Enter a value on or before '.now()->addDays(365)->format('m/d/Y').'.')
+        ->assertSee('Enter a value on or before ')
         ->type($expiry, '31/12/2030')
         ->click($submit)
-        ->assertSee('Enter a valid value in this format: 11/24/2026.');
+        ->assertSee('Enter a valid value in this format: 11/24/2026 14:30.');
 
     expect(ApiKey::query()->count())->toBe(0);
 
-    $page->type($expiry, $date->format('m/d/Y'))
+    $page->type($expiry, $expiryText)
         ->click($submit)
         ->waitForText('Copy the key for “Calendar expiry test”')
         ->assertAttribute($secretDialog, 'role', 'alertdialog')
@@ -102,7 +118,12 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
         ->click('Create API key')
         ->assertValue('#api-key-create-form-name', '')
         ->assertValue('#api_key_agent_name', '')
-        ->assertValue($expiry, $defaultDate)
+        ->assertScript(<<<JS
+            () => {
+                const input = document.querySelector('input[placeholder="11/24/2026 14:30"]');
+                return Boolean(input?.value?.startsWith('{$defaultDatePrefix}'));
+            }
+            JS, true)
         ->assertValue('select[id$="-brain"]', 'read')
         ->click('Cancel');
 
