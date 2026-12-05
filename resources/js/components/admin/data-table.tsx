@@ -31,6 +31,7 @@ import type { TablePaginationState } from '@/components/layout/page-layout';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Empty, EmptyHeader, EmptyTitle } from '@/components/ui/empty';
+import { Skeleton } from '@/components/ui/skeleton';
 import {
     Table,
     TableBody,
@@ -85,6 +86,8 @@ export type DataTableProps<TData> = {
     renderExpandedRow?: (row: TData) => ReactNode;
     /** Shown in the table body when `data` is empty. */
     emptyState?: ReactNode;
+    /** Show skeletons while rows are unavailable. Keep existing rows on a refresh. */
+    isLoading?: boolean;
     /**
      * Columns that stay in view while a wide table scrolls sideways, by column id.
      * Defaults to `name` on the left and `actions` on the right when present.
@@ -96,6 +99,7 @@ export type DataTableProps<TData> = {
     className?: string;
 };
 
+const SKELETON_ROWS = [1, 2, 3, 4];
 const DEFAULT_COLUMN_PINNING = { left: ['name'], right: ['actions'] };
 
 /**
@@ -157,6 +161,65 @@ function pinnedCellProps<TData>(
     };
 }
 
+/** Place skeletons in the same pinned and scrollable columns as the header. */
+function DataTableSkeleton<TData>({
+    table,
+    rightPinnedWidth,
+}: {
+    table: ReturnType<typeof useReactTable<TData>>;
+    rightPinnedWidth: number;
+}) {
+    const visibleColumns = [
+        ...table.getLeftVisibleLeafColumns(),
+        ...table.getCenterVisibleLeafColumns(),
+        ...table.getRightVisibleLeafColumns(),
+    ];
+
+    return SKELETON_ROWS.map((rowNumber) => (
+        <TableRow
+            key={rowNumber}
+            aria-hidden="true"
+            className="hover:bg-transparent"
+        >
+            {visibleColumns.map((column) => (
+                <TableCell
+                    key={column.id}
+                    {...pinnedCellProps(column, rightPinnedWidth)}
+                >
+                    <Skeleton className="h-4 w-3/4 motion-reduce:animate-none" />
+                </TableCell>
+            ))}
+        </TableRow>
+    ));
+}
+
+/** Show the empty result inside the normal row structure after data has loaded. */
+function DataTableEmptyRow({
+    columnCount,
+    emptyState,
+}: {
+    columnCount: number;
+    emptyState?: ReactNode;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <TableRow className="hover:bg-transparent">
+            <TableCell colSpan={columnCount}>
+                {emptyState ?? (
+                    <Empty className="p-6 md:p-6">
+                        <EmptyHeader>
+                            <EmptyTitle className="text-sm font-normal text-muted-foreground">
+                                {t('common.noResults')}
+                            </EmptyTitle>
+                        </EmptyHeader>
+                    </Empty>
+                )}
+            </TableCell>
+        </TableRow>
+    );
+}
+
 /**
  * Server-driven data table: the shadcn data-table pattern on TanStack Table,
  * with sorting, pagination and filtering done by the server (`manual*`). The
@@ -182,6 +245,7 @@ export function DataTable<TData>({
     getRowProps,
     renderExpandedRow,
     emptyState,
+    isLoading = false,
     columnPinning,
     className,
 }: DataTableProps<TData>) {
@@ -260,8 +324,14 @@ export function DataTable<TData>({
                     })}
                 </span>
             ) : null}
+            <span className="sr-only" role="status">
+                {isLoading ? t('common.loadingTable') : ''}
+            </span>
             {/* Keep the header and borderless last row at the same minimum as other rows. */}
-            <Table className="[&_tr]:h-[41px] in-data-[density=compact]:[&_tr]:h-auto">
+            <Table
+                aria-busy={isLoading}
+                className="[&_tr]:h-[41px] in-data-[density=compact]:[&_tr]:h-auto"
+            >
                 <TableHeader>
                     {table.getHeaderGroups().map((headerGroup) => (
                         <TableRow key={headerGroup.id}>
@@ -467,20 +537,16 @@ export function DataTable<TData>({
                                 </Fragment>
                             );
                         })
+                    ) : isLoading ? (
+                        <DataTableSkeleton
+                            table={table}
+                            rightPinnedWidth={rightPinnedWidth}
+                        />
                     ) : (
-                        <TableRow className="hover:bg-transparent">
-                            <TableCell colSpan={columns.length}>
-                                {emptyState ?? (
-                                    <Empty className="p-6 md:p-6">
-                                        <EmptyHeader>
-                                            <EmptyTitle className="text-sm font-normal text-muted-foreground">
-                                                {t('common.noResults')}
-                                            </EmptyTitle>
-                                        </EmptyHeader>
-                                    </Empty>
-                                )}
-                            </TableCell>
-                        </TableRow>
+                        <DataTableEmptyRow
+                            columnCount={columns.length}
+                            emptyState={emptyState}
+                        />
                     )}
                 </TableBody>
             </Table>

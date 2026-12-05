@@ -14,6 +14,7 @@ declare module '@inertiajs/core' {
         sharedPageProps: {
             name: string;
             appVersion: string;
+            appBuild: { id: string; url: string | null } | null;
             auth: Auth;
             locale: string;
             availableLocales: Record<string, string>;

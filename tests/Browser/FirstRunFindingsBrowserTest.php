@@ -230,7 +230,7 @@ it('names the mobile navigation only while open and labels a development build',
                 return document.getElementById(sheet.getAttribute('aria-labelledby')).textContent;
             }
             JS, 'Main navigation')
-        ->assertSee('Development build')
+        ->assertSee('dev')
         ->assertAttribute('[data-test="realtime-connection-dot"]', 'aria-label', 'Realtime off')
         ->assertNoAccessibilityIssues(1)
         ->keys($sheet, 'Escape')

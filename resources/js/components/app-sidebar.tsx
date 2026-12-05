@@ -41,7 +41,7 @@ import type { NavItem } from '@/types';
 export function AppSidebar() {
     const { t } = useTranslation();
     const { can } = useCan();
-    const { auth, appVersion, notifications } = usePage().props;
+    const { auth, appVersion, appBuild, notifications } = usePage().props;
     const unreadCount = notifications?.unread_count ?? 0;
     const isSoundEnabled = notifications?.sound_enabled ?? false;
 
@@ -96,18 +96,23 @@ export function AppSidebar() {
                         unreadCount={unreadCount}
                         isSoundEnabled={isSoundEnabled}
                     />
-                    <NavUser user={auth.user} connectionState="disabled">
+                    <NavUser
+                        user={auth.user}
+                        connectionState="disabled"
+                        version={appVersion || 'dev'}
+                        build={
+                            appBuild
+                                ? {
+                                      id: appBuild.id,
+                                      url: appBuild.url ?? undefined,
+                                  }
+                                : undefined
+                        }
+                    >
                         {auth.user ? (
                             <AppUserMenuContent user={auth.user} />
                         ) : null}
                     </NavUser>
-                    {appVersion ? (
-                        <p className="truncate px-2 text-center text-xs leading-none text-muted-foreground group-data-[collapsible=icon]:hidden">
-                            {appVersion === 'dev'
-                                ? t('nav.developmentBuild')
-                                : t('nav.appVersion', { version: appVersion })}
-                        </p>
-                    ) : null}
                 </SidebarFooter>
             </nav>
         </Sidebar>

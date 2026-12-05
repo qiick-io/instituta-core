@@ -501,7 +501,9 @@
         "language": "Lingua",
         "logOut": "Esci",
         "reduceMotion": "Riduci movimento",
-        "settings": "Impostazioni"
+        "settings": "Impostazioni",
+        "reportBug": "Segnala un problema",
+        "buildCommit": "Build {{id}}: apri il commit"
     },
     "viewTabs": {
         "severity": {
@@ -1335,34 +1337,25 @@
         }
     },
     "errors": {
-        "forbidden": {
-            "head": "Non autorizzato",
-            "title": "Non hai il permesso",
-            "description": "Questa pagina richiede un ruolo o un permesso diverso. Chiedi a un admin di istanza se ti serve l'accesso.",
-            "goHome": "Torna alla dashboard",
-            "signIn": "Accedi"
+        "403": {
+            "title": "Non hai i permessi",
+            "description": "Questa pagina richiede un ruolo o un permesso diverso. Chiedi a un amministratore dell'istanza se ti serve l'accesso."
         },
-        "notFound": {
-            "head": "Non trovato",
+        "404": {
             "title": "Pagina non trovata",
-            "description": "Questo indirizzo non corrisponde a nulla. Controlla l'URL o torna indietro.",
-            "goHome": "Torna alla dashboard",
-            "signIn": "Accedi"
+            "description": "Questo indirizzo non corrisponde a nulla. Controlla l'URL o torna indietro."
         },
-        "serverError": {
-            "head": "Qualcosa è andato storto",
-            "title": "Qualcosa è andato storto",
-            "description": "Si è verificato un errore imprevisto. Riprova tra un momento.",
-            "goHome": "Torna alla dashboard",
-            "signIn": "Accedi"
+        "500": {
+            "title": "Si è verificato un problema",
+            "description": "Si è verificato un errore imprevisto. Riprova tra un momento."
         },
-        "serviceUnavailable": {
-            "head": "Non disponibile",
+        "503": {
             "title": "Temporaneamente non disponibile",
-            "description": "Instituta non è disponibile per un momento. Riprova tra poco.",
-            "goHome": "Torna alla dashboard",
-            "signIn": "Accedi"
-        }
+            "description": "Instituta non è disponibile per un breve periodo. Riprova a breve."
+        },
+        "dashboard": "Torna alla dashboard",
+        "signIn": "Accedi",
+        "requestId": "ID richiesta: {{id}}"
     },
     "auth": {
         "setup": {

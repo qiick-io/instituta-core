@@ -1,8 +1,8 @@
 import type { CommandPaletteItem } from '@/components/command-palette';
 
 /**
- * The command palette's provider contract (optional pattern `command-palette`,
- * docs/optional/command-palette.md): how local entries are generated from the
+ * The command palette's provider contract (core pattern `command-palette`,
+ * docs/command-palette.md): how local entries are generated from the
  * app's navigation and how every result, local or from the server, is ranked.
  */
 
