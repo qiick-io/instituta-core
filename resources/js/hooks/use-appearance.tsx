@@ -68,7 +68,13 @@ const mediaQuery = (): MediaQueryList | null => {
     return window.matchMedia('(prefers-color-scheme: dark)');
 };
 
-const handleSystemThemeChange = (): void => applyTheme(currentAppearance);
+const handleSystemThemeChange = (): void => {
+    applyTheme(currentAppearance);
+    notify();
+};
+
+const getResolvedAppearance = (): ResolvedAppearance =>
+    isDarkMode(currentAppearance) ? 'dark' : 'light';
 
 export function initializeTheme(): void {
     if (typeof window === 'undefined') {
@@ -87,6 +93,7 @@ export function initializeTheme(): void {
     mediaQuery()?.addEventListener('change', handleSystemThemeChange);
 }
 
+/** Shares the saved preference and the live system-resolved theme with appearance controls. */
 export function useAppearance(): UseAppearanceReturn {
     const appearance: Appearance = useSyncExternalStore(
         subscribe,
@@ -94,9 +101,11 @@ export function useAppearance(): UseAppearanceReturn {
         () => 'system',
     );
 
-    const resolvedAppearance: ResolvedAppearance = isDarkMode(appearance)
-        ? 'dark'
-        : 'light';
+    const resolvedAppearance = useSyncExternalStore<ResolvedAppearance>(
+        subscribe,
+        getResolvedAppearance,
+        () => 'light',
+    );
 
     const updateAppearance = (mode: Appearance): void => {
         currentAppearance = mode;

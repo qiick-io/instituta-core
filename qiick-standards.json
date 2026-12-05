@@ -6,7 +6,7 @@
     "frontendRoots": ["resources/js"],
     "oxlint": true,
     "app": true,
-    "patterns": ["command-palette", "keyboard-shortcuts"],
+    "patterns": ["command-palette", "keyboard-shortcuts", "date-picker"],
     "requiredItems": ["text-preferences"],
     "conformance": {
         "userModel": "App\\Models\\User",

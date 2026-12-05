@@ -432,7 +432,7 @@ it('announces assistant status without announcing streaming fragments', function
 it('returns from the mobile sidebar to its keyboard opener', function (string $mode): void {
     $this->actingAs(seededA11yOwner()['user']);
     $toggle = exactA11yRole('button', 'Toggle sidebar');
-    $sidebar = exactA11yRole('dialog', 'Sidebar');
+    $sidebar = exactA11yRole('dialog', 'Main navigation');
 
     $page = visitA11y(route('dashboard', absolute: false), $mode)
         ->resize(375, 740)

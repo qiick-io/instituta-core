@@ -146,7 +146,7 @@ export default function PasswordInput({
                         </span>
                         <span className={cn('font-medium', strengthLabelColor)}>
                             {t(
-                                `settings.project.passwordPolicies.${strength.level}.label`,
+                                `settings.instance.passwordPolicies.${strength.level}.label`,
                             )}
                         </span>
                     </div>
@@ -157,7 +157,7 @@ export default function PasswordInput({
                     />
                     <p className="text-xs text-muted-foreground">
                         {t(
-                            `settings.project.passwordPolicies.${strengthPolicy}.description`,
+                            `settings.instance.passwordPolicies.${strengthPolicy}.description`,
                         )}
                     </p>
                     {value !== '' && (

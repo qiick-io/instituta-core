@@ -75,6 +75,7 @@ class HandleInertiaRequests extends Middleware
                 : ['open_proposals' => 0, 'open_gaps' => 0],
             'instanceSettings' => [
                 'reportBugUrl' => $settings->reportBugUrl(),
+                'passwordPolicy' => $settings->passwordPolicy(),
             ],
             'notifications' => [
                 'unread_count' => $user instanceof User

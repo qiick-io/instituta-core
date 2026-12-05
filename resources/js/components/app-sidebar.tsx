@@ -103,7 +103,9 @@ export function AppSidebar() {
                     </NavUser>
                     {appVersion ? (
                         <p className="truncate px-2 text-center text-xs leading-none text-muted-foreground group-data-[collapsible=icon]:hidden">
-                            {t('nav.appVersion', { version: appVersion })}
+                            {appVersion === 'dev'
+                                ? t('nav.developmentBuild')
+                                : t('nav.appVersion', { version: appVersion })}
                         </p>
                     ) : null}
                 </SidebarFooter>

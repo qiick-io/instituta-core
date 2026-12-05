@@ -87,14 +87,14 @@ jobs:
       - name: Pest
         run: php artisan test
 
-      # The command palette's keyboard and account-switch flows (#431): only a browser proves them.
+      # Browser regressions for first-run, administration, and command palette interactions.
       - name: Install Playwright Chromium
         if: matrix.php == '8.4'
         run: npx playwright install --with-deps chromium
 
-      - name: Command palette and first-run browser tests
+      - name: Command palette, setup, and administration browser tests
         if: matrix.php == '8.4'
-        run: vendor/bin/pest tests/Browser/CommandPaletteBrowserTest.php tests/Browser/SetupWizardBrowserTest.php
+        run: vendor/bin/pest tests/Browser/CommandPaletteBrowserTest.php tests/Browser/SetupWizardBrowserTest.php tests/Browser/FirstRunFindingsBrowserTest.php
 
       - name: Lint
         run: npm run lint

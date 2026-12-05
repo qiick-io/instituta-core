@@ -34,10 +34,12 @@
         "selectRow": "Select {{name}}",
         "trashList": "Trash",
         "collapseSidebar": "Collapse sidebar",
-        "expandSidebar": "Expand sidebar"
+        "expandSidebar": "Expand sidebar",
+        "openTableRow": "Press Enter or Space to open this row."
     },
     "nav": {
         "appVersion": "v{{version}}",
+        "developmentBuild": "Development build",
         "platform": "Platform",
         "repository": "Repository",
         "users": "Users",
@@ -407,6 +409,25 @@
         "groupGeneral": "General",
         "groupNavigation": "Navigation",
         "groupList": "List"
+    },
+    "datePicker": {
+        "boundsError": "The available dates are configured incorrectly.",
+        "chooseDate": "Choose date for {{label}}",
+        "clear": "Clear",
+        "close": "Close",
+        "deviceTimeZone": "device time",
+        "empty": "{{label}}: no value.",
+        "format": "Enter a date in this format: {{example}}.",
+        "formatError": "Enter a valid value in this format: {{example}}. Use a four-digit year.",
+        "maximumError": "Enter a value on or before {{max}}.",
+        "minimumError": "Enter a value on or after {{min}}.",
+        "nextMonth": "Go to the next month",
+        "previousMonth": "Go to the previous month",
+        "required": "Enter a value.",
+        "selected": "{{label}}: {{value}}.",
+        "timeZoneError": "The time zone is invalid.",
+        "today": "Today, {{date}}",
+        "zonedFormat": "Format: {{example}} ({{timeZone}})."
     },
     "sidebarEntities": {
         "filter": "Filter navigation",
@@ -1296,6 +1317,9 @@
         "setup": {
             "title": "Set up Instituta",
             "description": "Create the first organisation and its owner.",
+            "closedTitle": "Instituta is already set up",
+            "signIn": "Sign in",
+            "goToDashboard": "Back to dashboard",
             "checkingLink": "Checking the setup link…",
             "getLink": "On the server, run php artisan instituta:setup-link and open the link it prints. The link works once and expires after one hour.",
             "requiredHint": "Fields marked with * are required.",
