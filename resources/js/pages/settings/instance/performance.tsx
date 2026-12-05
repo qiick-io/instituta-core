@@ -90,7 +90,9 @@ export default function InstancePerformanceSettingsPage({
                                 <dt className="text-sm text-muted-foreground">
                                     {row.label}
                                 </dt>
-                                <dd className="font-mono text-sm">{row.value}</dd>
+                                <dd className="font-mono text-sm">
+                                    {row.value}
+                                </dd>
                             </div>
                         ))}
                     </dl>

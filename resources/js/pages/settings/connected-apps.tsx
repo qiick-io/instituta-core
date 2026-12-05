@@ -6,12 +6,7 @@ import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
 import Heading from '@/components/heading';
 import { Button } from '@/components/ui/button';
-import {
-    Tabs,
-    TabsContent,
-    TabsList,
-    TabsTrigger,
-} from '@/components/ui/tabs';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useCan } from '@/hooks/use-can';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
@@ -64,10 +59,9 @@ export default function ConnectedApps({
                         </div>
                         <Button
                             variant="destructive-outline"
-                            aria-label={t(
-                                'settings.connectedApps.revokeApp',
-                                { name: appName(app) },
-                            )}
+                            aria-label={t('settings.connectedApps.revokeApp', {
+                                name: appName(app),
+                            })}
                             onClick={() => setSelectedApp(app)}
                         >
                             {t('settings.connectedApps.revoke')}

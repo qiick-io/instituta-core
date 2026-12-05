@@ -225,9 +225,7 @@ export default function Security(props: Props) {
                                             type="submit"
                                             disabled={processing}
                                             data-test="update-password-button"
-                                            aria-busy={
-                                                processing || undefined
-                                            }
+                                            aria-busy={processing || undefined}
                                         >
                                             {t(
                                                 'settings.security.savePassword',
