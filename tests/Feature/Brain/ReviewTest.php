@@ -57,16 +57,20 @@ function reviewer(Organisation $organisation, RoleEnum $role): User
 
 it('counts open proposals and, for owners, open gaps', function (): void {
     $this->actingAs(reviewer($this->organisation, RoleEnum::Owner))
+        ->withSession([])
         ->get(route('review.proposals.index'))
         ->assertInertia(fn (Assert $page) => $page
-            ->where('review.open_proposals', 2)
-            ->where('review.open_gaps', 1));
+            ->loadDeferredProps(fn (Assert $deferred) => $deferred
+                ->where('review.open_proposals', 2)
+                ->where('review.open_gaps', 1)));
 
     $this->actingAs(reviewer($this->organisation, RoleEnum::Member))
+        ->withSession([])
         ->get(route('review.proposals.index'))
         ->assertInertia(fn (Assert $page) => $page
-            ->where('review.open_proposals', 2)
-            ->where('review.open_gaps', 0));
+            ->loadDeferredProps(fn (Assert $deferred) => $deferred
+                ->where('review.open_proposals', 2)
+                ->where('review.open_gaps', 0)));
 });
 
 it('opens review on the proposals', function (): void {

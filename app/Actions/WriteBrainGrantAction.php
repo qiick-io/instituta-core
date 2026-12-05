@@ -17,7 +17,9 @@ use Qiick\Access\Resources\WriteResourceGrantAction;
 /** Writes complete brain access predicates through the package's atomic grant writer. */
 final readonly class WriteBrainGrantAction
 {
-    public function __construct(private WriteResourceGrantAction $grants) {}
+    public function __construct(
+        private WriteResourceGrantAction $grants,
+    ) {}
 
     public function execute(
         GrantSubjectEnum $subjectKind,

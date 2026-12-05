@@ -20,6 +20,9 @@ use InvalidArgumentException;
 
 /**
  * Resolves the UI session perimeter from the signed-in user's person principal.
+ *
+ * Visible scopes are always computed fresh so a revoked seat or grant disappears on the next
+ * request; {@see SessionBootstrapService} memos the result for the rest of the same request.
  */
 final class SessionPerimeterService
 {
