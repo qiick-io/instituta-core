@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Actions\RevokePendingOrganisationInvitationsForInviteeAction;
 use App\Actions\RevokePendingOrganisationInvitationsForInviterAction;
 use App\Brain\Enums\PrincipalTypeEnum;
 use App\Traits\LogsApplicationActivityTrait;
@@ -65,6 +66,8 @@ class Principal extends Model
                 if ($inviter instanceof User) {
                     app(RevokePendingOrganisationInvitationsForInviterAction::class)
                         ->execute($inviter, $principal->organisation_id);
+                    app(RevokePendingOrganisationInvitationsForInviteeAction::class)
+                        ->execute((string) $inviter->email, $principal->organisation_id);
                 }
             }
         });

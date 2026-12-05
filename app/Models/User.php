@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Actions\RevokePendingOrganisationInvitationsForInviteeAction;
 use App\Actions\RevokePendingOrganisationInvitationsForInviterAction;
 use App\Concerns\UsernameValidationRules;
 use App\Services\Authorization\PermissionsTeamContextService;
@@ -95,6 +96,7 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         static::updated(function (User $user): void {
             if ($user->wasChanged('is_active') && $user->is_active === false) {
                 app(RevokePendingOrganisationInvitationsForInviterAction::class)->execute($user);
+                app(RevokePendingOrganisationInvitationsForInviteeAction::class)->execute((string) $user->email);
             }
         });
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\RevokePendingOrganisationInvitationsForInviteeAction;
 use App\Actions\RevokePendingOrganisationInvitationsForInviterAction;
 use App\Models\ApiKey;
 use App\Models\Principal;
@@ -36,11 +37,13 @@ final class PrincipalLifecycleService
 
             // AccessDirectory updates skip Eloquent model events; revoke invitations here.
             if ($principal->user_id !== null) {
-                $inviter = User::query()->find($principal->user_id);
+                $member = User::query()->find($principal->user_id);
 
-                if ($inviter instanceof User) {
+                if ($member instanceof User) {
                     app(RevokePendingOrganisationInvitationsForInviterAction::class)
-                        ->execute($inviter, $principal->organisation_id);
+                        ->execute($member, $principal->organisation_id);
+                    app(RevokePendingOrganisationInvitationsForInviteeAction::class)
+                        ->execute((string) $member->email, $principal->organisation_id);
                 }
             }
 

@@ -21,6 +21,7 @@ use Illuminate\Validation\ValidationException;
 use Qiick\Access\Enums\DeactivationReasonEnum;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Principals\PrincipalDirectory;
+use Qiick\Access\Resources\WriteResourceGrantAction;
 
 /**
  * Consume a pending invitation for the signed-in user whose email matches: roles + perimeter.
@@ -35,6 +36,7 @@ final class AcceptOrganisationInvitationAction
         private readonly PrincipalDirectory $principals,
         private readonly BrainGrantGovernanceService $governance,
         private readonly WriteBrainGrantAction $writeGrant,
+        private readonly WriteResourceGrantAction $resourceGrants,
         private readonly GrantOrganisationAccessAction $grantOrganisationAccess,
         private readonly RoleGrantService $roleGrants,
         private readonly PermissionsTeamContextService $teamContext,
@@ -59,6 +61,7 @@ final class AcceptOrganisationInvitationAction
 
             $this->assertNotAlreadyMember($user, $organisation);
             $this->assertInviterStillMayGrant($invitation);
+            $this->assertInvitationIssuedAfterInviteeOffboarding($invitation, $user);
 
             if ($password !== null) {
                 if ($user->password !== null && $user->password !== '') {
@@ -80,9 +83,11 @@ final class AcceptOrganisationInvitationAction
                 ]);
             }
 
+            // Former members rejoin clean: drop prior grants, restore membership, then apply only this invite.
+            $this->clearPriorMembershipAccess($user, $organisation);
+            $this->reactivateOffboardedMembership($user, $organisation);
             $this->syncUserRoles->grantFromInvitation($user, $invitation->roles, $organisation->id, $inviter);
             $this->grantPerimeter($user, $organisation, $invitation);
-            $this->reactivateOffboardedMembership($user, $organisation);
 
             $invitation->forceFill(['accepted_at' => Date::now('UTC')])->save();
 
@@ -243,6 +248,64 @@ final class AcceptOrganisationInvitationAction
                 'invitation' => __('Set a password or passkey before joining.'),
             ]);
         }
+    }
+
+    /**
+     * Leftover invites issued before the invitee was offboarded must not restore membership (Q1).
+     */
+    private function assertInvitationIssuedAfterInviteeOffboarding(OrganisationInvitation $invitation, User $user): void
+    {
+        $deactivatedAt = Principal::query()
+            ->where('organisation_id', $invitation->organisation_id)
+            ->where('user_id', $user->getKey())
+            ->whereNotNull('deactivated_at')
+            ->value('deactivated_at');
+
+        if ($deactivatedAt === null) {
+            return;
+        }
+
+        $invitationCreatedAt = $invitation->created_at;
+
+        // Strictly before: a fresh invite issued in the same second as offboarding still counts.
+        if ($invitationCreatedAt !== null && $invitationCreatedAt->lt(Date::parse($deactivatedAt))) {
+            throw ValidationException::withMessages([
+                'invitation' => __('This invitation is no longer available.'),
+            ]);
+        }
+    }
+
+    /**
+     * Drop this principal's direct resource grants so a re-invite cannot revive an old perimeter (Q2).
+     * Organisation Spatie roles are replaced by {@see SyncUserRolesAction::grantFromInvitation()}.
+     */
+    private function clearPriorMembershipAccess(User $user, Organisation $organisation): void
+    {
+        $principal = Principal::query()
+            ->where('organisation_id', $organisation->getKey())
+            ->where('user_id', $user->getKey())
+            ->first();
+
+        if (! $principal instanceof Principal) {
+            return;
+        }
+
+        $publicIds = DB::table('resource_grants')
+            ->where('principal_id', $principal->id)
+            ->where('organisation_id', $organisation->getKey())
+            ->whereNull('revoked_at')
+            ->pluck('public_id')
+            ->all();
+
+        if ($publicIds === []) {
+            return;
+        }
+
+        $this->governance->provision(function () use ($publicIds, $organisation): void {
+            foreach ($publicIds as $publicId) {
+                $this->resourceGrants->revoke((string) $publicId, $organisation->getKey(), 'invitation-rejoin');
+            }
+        });
     }
 
     /**
