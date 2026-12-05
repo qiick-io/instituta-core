@@ -19,6 +19,7 @@ it('keeps the migration history folded apart from the assistant context upgrade'
         $name,
     ))->values()->all())->toBe([
         '2026_12_03_180000_add_metadata_to_agent_conversation_contexts_table.php',
+        '2026_12_05_190000_add_brain_perimeter_candidate_views.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();

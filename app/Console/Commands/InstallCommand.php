@@ -142,6 +142,12 @@ class InstallCommand extends Command
             return self::FAILURE;
         }
 
+        if ($this->callSilently('instituta:check') !== self::SUCCESS) {
+            $this->error('Instituta validation failed. Run php artisan instituta:check for details.');
+
+            return self::FAILURE;
+        }
+
         if (! $this->option('no-npm')) {
             $this->info('npm ci…');
             $install = Process::timeout(600)->run(['npm', 'ci']);

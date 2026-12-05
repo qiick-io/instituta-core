@@ -98,7 +98,9 @@ it('keeps restrict results identical between the full union and each named candi
 
     $owner = Principal::factory()->create(['organisation_id' => $organisation->id]);
     $member = Principal::factory()->create(['organisation_id' => $organisation->id]);
+    $guest = Principal::factory()->create(['organisation_id' => $organisation->id]);
     $areaOnly = Principal::factory()->create(['organisation_id' => $organisation->id]);
+    $companyMember = Principal::factory()->create(['organisation_id' => $organisation->id]);
     $productMember = Principal::factory()->create(['organisation_id' => $organisation->id]);
     $foreignOwner = Principal::factory()->create(['organisation_id' => $foreign->id]);
 
@@ -117,6 +119,13 @@ it('keeps restrict results identical between the full union and each named candi
         'max_visibility' => VisibilityEnum::Internal,
     ]);
     createBrainGrant([
+        'principal_id' => $guest->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $organisation->id,
+        'role' => RoleEnum::Guest,
+        'max_visibility' => VisibilityEnum::Internal,
+    ]);
+    createBrainGrant([
         'principal_id' => $areaOnly->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
@@ -124,6 +133,13 @@ it('keeps restrict results identical between the full union and each named candi
         'max_visibility' => VisibilityEnum::Internal,
         'areas' => ['policy'],
         'path_prefixes' => ['docs'],
+    ]);
+    createBrainGrant([
+        'principal_id' => $companyMember->id,
+        'scope_type' => ScopeTypeEnum::Company,
+        'scope_id' => $company->id,
+        'role' => RoleEnum::Member,
+        'max_visibility' => VisibilityEnum::Internal,
     ]);
     createBrainGrant([
         'principal_id' => $productMember->id,
@@ -213,13 +229,19 @@ it('keeps restrict results identical between the full union and each named candi
     $cases = [
         [$owner, ScopeTypeEnum::Organisation, $organisation->id],
         [$member, ScopeTypeEnum::Organisation, $organisation->id],
+        [$guest, ScopeTypeEnum::Organisation, $organisation->id],
         [$areaOnly, ScopeTypeEnum::Organisation, $organisation->id],
+        [$companyMember, ScopeTypeEnum::Company, $company->id],
         [$productMember, ScopeTypeEnum::Product, $product->id],
         [$foreignOwner, ScopeTypeEnum::Organisation, $foreign->id],
     ];
 
     $queries = app(BrainPerimeterQueryService::class);
     $evaluator = app(PerimeterEvaluatorService::class);
+    $actions = [
+        BrainResourceRegistryService::READ,
+        BrainResourceRegistryService::WRITE,
+    ];
 
     /** @var array<string, Builder<Model>> $modelQueries */
     $modelQueries = [
@@ -237,34 +259,36 @@ it('keeps restrict results identical between the full union and each named candi
         $perimeter = app(BrainRequestScopeService::class)->forScope($principal, $scopeType, $scopeId);
         expect($perimeter)->not->toBeNull();
 
-        $request = $queries->request($perimeter, BrainResourceRegistryService::READ);
-        expect($request)->not->toBeNull();
+        foreach ($actions as $action) {
+            $request = $queries->request($perimeter, $action);
+            expect($request)->not->toBeNull();
 
-        foreach ($modelQueries as $recordType => $modelQuery) {
-            $viaRestrict = $queries->restrict((clone $modelQuery), $perimeter)
-                ->orderBy($modelQuery->getModel()->getQualifiedKeyName())
-                ->pluck('id')
-                ->all();
+            foreach ($modelQueries as $recordType => $modelQuery) {
+                $viaRestrict = $queries->restrict((clone $modelQuery), $perimeter, $action)
+                    ->orderBy($modelQuery->getModel()->getQualifiedKeyName())
+                    ->pluck('id')
+                    ->all();
 
-            $fullKeys = $evaluator->constraintFor($request)->query()->useWritePdo()
-                ->orderBy('record_key')->pluck('record_key')->all();
-            $candidateKeys = $evaluator->constraintFor($request, $recordType)->query()->useWritePdo()
-                ->orderBy('record_key')->pluck('record_key')->all();
-            $unionFiltered = DB::table('brain_perimeter_records')->where('record_type', $recordType)
-                ->whereIn('record_key', $fullKeys)->orderBy('record_key')->pluck('record_key')->all();
+                $fullKeys = $evaluator->constraintFor($request)->query()->useWritePdo()
+                    ->orderBy('record_key')->pluck('record_key')->all();
+                $candidateKeys = $evaluator->constraintFor($request, $recordType)->query()->useWritePdo()
+                    ->orderBy('record_key')->pluck('record_key')->all();
+                $unionFiltered = DB::table('brain_perimeter_records')->where('record_type', $recordType)
+                    ->whereIn('record_key', $fullKeys)->orderBy('record_key')->pluck('record_key')->all();
 
-            expect($candidateKeys)->toEqual($unionFiltered);
+                expect($candidateKeys)->toEqual($unionFiltered);
 
-            $sql = $queries->restrict((clone $modelQuery), $perimeter)->toSql();
-            expect($sql)->toContain(app(BrainResourceRegistryService::class)->candidateTable($recordType))
-                ->and($sql)->not->toContain('brain_perimeter_records');
+                $sql = $queries->restrict((clone $modelQuery), $perimeter, $action)->toSql();
+                expect($sql)->toContain(app(BrainResourceRegistryService::class)->candidateTable($recordType))
+                    ->and($sql)->not->toContain('brain_perimeter_records');
 
-            $fromCandidateRows = DB::table(app(BrainResourceRegistryService::class)->candidateTable($recordType))
-                ->whereIn('record_key', $candidateKeys)
-                ->orderBy('record_id')
-                ->pluck('record_id')
-                ->all();
-            expect($viaRestrict)->toEqual($fromCandidateRows);
+                $fromCandidateRows = DB::table(app(BrainResourceRegistryService::class)->candidateTable($recordType))
+                    ->whereIn('record_key', $candidateKeys)
+                    ->orderBy('record_id')
+                    ->pluck('record_id')
+                    ->all();
+                expect($viaRestrict)->toEqual($fromCandidateRows);
+            }
         }
     }
 
