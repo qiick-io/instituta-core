@@ -39,7 +39,6 @@ export type SourceGitCredentialOption = {
     id: string;
     name: string;
     host: string;
-    secret_hint: string;
     expires_at: string;
 };
 
@@ -122,7 +121,6 @@ function SourceGitCredentialField({
                     >
                         {t('brain.sources.gitCredentialOption', {
                             name: credential.name,
-                            hint: credential.secret_hint,
                         })}
                     </NativeSelectOption>
                 ))}

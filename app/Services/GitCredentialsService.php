@@ -62,8 +62,9 @@ final class GitCredentialsService
 
     /**
      * Options for the repository form: active credentials for the organisation and host.
+     * Never includes secret_hint; that stays on the Integrations admin list (#493 red team).
      *
-     * @return list<array{id: string, name: string, host: string, secret_hint: string, expires_at: string}>
+     * @return list<array{id: string, name: string, host: string, expires_at: string}>
      */
     public function optionsFor(Organisation $organisation, ?string $host = null): array
     {
@@ -83,7 +84,6 @@ final class GitCredentialsService
                 'id' => $credential->id,
                 'name' => $credential->name,
                 'host' => $credential->host,
-                'secret_hint' => $credential->secret_hint,
                 'expires_at' => $credential->expires_at->toIso8601String(),
             ];
         }

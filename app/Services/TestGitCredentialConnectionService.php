@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Qiick\Outbound\Ssrf\UnsafeUrlException;
 use Qiick\Outbound\Ssrf\UrlGuardOptions;
@@ -38,7 +39,14 @@ final class TestGitCredentialConnectionService
      */
     public function execute(TestGitCredentialConnectionData $data): array
     {
-        $remote = $this->gitSources->validateRemote($data->remoteUrl);
+        try {
+            $remote = $this->gitSources->validateRemote($data->remoteUrl);
+        } catch (InvalidArgumentException $exception) {
+            return [
+                'status' => GitRemoteAuthFailureEnum::Unreachable->value,
+                'message' => $exception->getMessage(),
+            ];
+        }
 
         if (strtolower($remote['host']) !== $data->host) {
             return [
@@ -80,14 +88,10 @@ final class TestGitCredentialConnectionService
         File::ensureDirectoryExists($scratch);
 
         try {
-            $environment = [
-                'GIT_CONFIG_NOSYSTEM' => '1',
-                'GIT_TERMINAL_PROMPT' => '0',
-                'GIT_ASKPASS' => base_path('bin/git-askpass.sh'),
-                'GIT_ALLOW_PROTOCOL' => 'https',
-                'GIT_LFS_SKIP_SMUDGE' => '1',
-                'HOME' => $scratch,
-            ];
+            $environment = $this->gitSources->environment();
+            $environment['HOME'] = $scratch;
+            $this->gitSources->requireCurloptResolveSupport($scratch, $environment, $limit);
+
             [$environment, $authTransport] = $this->authEnvironment->apply(
                 $environment,
                 $auth,

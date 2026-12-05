@@ -48,11 +48,16 @@ final class SourcesController extends Controller
         $organisationId = $perimeter === null ? null : app(PerimeterScopeColumnsService::class)->columnsFor($perimeter)[0];
         $organisation = is_string($organisationId) ? Organisation::query()->find($organisationId) : null;
 
+        $canManage = $perimeter?->role === RoleEnum::Owner;
+
         return Inertia::render('brain/sources', [
             'sources' => $perimeter === null ? [] : $this->sources->list($perimeter),
             'hasPerimeter' => $perimeter !== null,
-            'canManage' => $perimeter?->role === RoleEnum::Owner,
-            'gitCredentials' => $organisation === null ? [] : $this->gitCredentials->optionsFor($organisation),
+            'canManage' => $canManage,
+            // Credential options (and secret hints) stay with source owners only (#493 red team).
+            'gitCredentials' => ($canManage && $organisation !== null)
+                ? $this->gitCredentials->optionsFor($organisation)
+                : [],
             'canManageGitCredentials' => (bool) $request->user()?->can(PermissionEnum::CanManageGitCredentials->value),
             'allowedHosts' => $this->gitHosts->allowedHosts(),
         ]);

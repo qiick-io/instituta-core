@@ -664,7 +664,7 @@
             },
             "fieldGitCredential": "Credenziale Git",
             "gitCredentialNone": "Nessuna (fallback ambiente)",
-            "gitCredentialOption": "{{name}} (••••{{hint}})",
+            "gitCredentialOption": "{{name}}",
             "gitCredentialHint": "Opzionale. Deve corrispondere all'host e all'organizzazione del repository.",
             "gitCredentialHintManage": "Opzionale. Gestisci le credenziali in Istanza → Integrazioni.",
             "manageGitCredentialsLink": "Gestisci credenziali Git"

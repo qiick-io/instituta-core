@@ -61,10 +61,10 @@ trait ValidatesSourceFormTrait
                 return;
             }
 
-            $credential = GitCredential::query()->find($credentialId);
+            $credential = GitCredential::query()->active()->find($credentialId);
 
             if ($credential === null || $credential->organisation_id !== $organisationId) {
-                $validator->errors()->add('git_credential_id', 'The Git credential must belong to this organisation.');
+                $validator->errors()->add('git_credential_id', 'The Git credential must belong to this organisation and be unexpired.');
 
                 return;
             }

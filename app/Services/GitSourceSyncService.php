@@ -81,10 +81,7 @@ final class GitSourceSyncService
         $environment = $this->environment();
         $mirror = storage_path('app/instituta/sources/'.$source->id);
         File::ensureDirectoryExists(dirname($mirror));
-
-        if (! str_contains($this->git(dirname($mirror), ['help', '--config'], $environment, 10, $limit), 'http.curloptResolve')) {
-            throw new RuntimeException('Git with http.curloptResolve support is required for source sync.');
-        }
+        $this->requireCurloptResolveSupport(dirname($mirror), $environment, $limit);
 
         $address = $destination->pinnedAddress;
         $curlAddress = str_contains($address, ':') ? '['.$address.']' : $address;
@@ -203,8 +200,14 @@ final class GitSourceSyncService
         return $bytes;
     }
 
-    /** @return array<string, string|false> */
-    private function environment(): array
+    /**
+     * Child-process environment for git: strip inherited GIT_* / proxy vars and pin a null global config.
+     *
+     * Shared with the credential test probe so egress matches sync (#493 red team).
+     *
+     * @return array<string, string|false>
+     */
+    public function environment(): array
     {
         $environment = [];
 
@@ -222,6 +225,18 @@ final class GitSourceSyncService
             'GIT_LFS_SKIP_SMUDGE' => '1',
             'GIT_NO_LAZY_FETCH' => '1',
         ]);
+    }
+
+    /**
+     * Refuse to talk to remotes when git cannot honour the DNS pin.
+     *
+     * @param  array<string, string|false>  $environment
+     */
+    public function requireCurloptResolveSupport(string $directory, array $environment, int $limit): void
+    {
+        if (! str_contains($this->git($directory, ['help', '--config'], $environment, 10, $limit), 'http.curloptResolve')) {
+            throw new RuntimeException('Git with http.curloptResolve support is required for source sync.');
+        }
     }
 
     /**

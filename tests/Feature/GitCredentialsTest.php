@@ -416,6 +416,10 @@ it('tests a credential without storing the secret on failure', function (): void
     $this->app->forgetInstance(RemoteUrlGuard::class);
 
     Process::fake(function (PendingProcess $process) {
+        if (in_array('help', (array) $process->command, true)) {
+            return Process::result(output: "http.curloptResolve\n");
+        }
+
         expect(implode(' ', (array) $process->command))->not->toContain('ephemeral-secret-token');
 
         return Process::result(errorOutput: 'Authentication failed for https://github.com/acme/brain.git', exitCode: 1);
