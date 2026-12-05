@@ -334,9 +334,7 @@ export default function AdminInvitationsIndex({
                                                     {companies.map(
                                                         (company) => (
                                                             <SelectItem
-                                                                key={
-                                                                    company.id
-                                                                }
+                                                                key={company.id}
                                                                 value={
                                                                     company.id
                                                                 }
