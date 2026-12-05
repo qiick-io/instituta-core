@@ -2,9 +2,8 @@
 
 declare(strict_types=1);
 
-namespace App\Brain\Database;
+namespace App\Services\Authorization;
 
-use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -14,7 +13,7 @@ use Illuminate\Support\Facades\DB;
  * database that already ran the create before candidates were folded in can
  * recreate them through `php artisan migrate` / `instituta:upgrade`.
  */
-final class BrainPerimeterViewsBuilder
+final class BrainPerimeterViewsService
 {
     /**
      * Drop existing projections and recreate candidates, the union and product scope.

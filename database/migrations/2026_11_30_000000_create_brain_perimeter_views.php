@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Brain\Database\BrainPerimeterViewsBuilder;
+use App\Services\Authorization\BrainPerimeterViewsService;
 use Illuminate\Database\Migrations\Migration;
 
 return new class extends Migration
@@ -17,18 +17,18 @@ return new class extends Migration
      * the parser overflows. Product code must never register a candidate that
      * selects another type's rows.
      *
-     * SQL lives in BrainPerimeterViewsBuilder so the additive upgrade migration can
+     * SQL lives in BrainPerimeterViewsService so the additive upgrade migration can
      * recreate the same projections on beta databases that already ran this file.
      */
     public function up(): void
     {
         // MySQL's migrate:fresh leaves views unless --drop-views is passed.
         // Recreate our projections after the underlying tables have been rebuilt.
-        (new BrainPerimeterViewsBuilder)->create();
+        (new BrainPerimeterViewsService)->create();
     }
 
     public function down(): void
     {
-        (new BrainPerimeterViewsBuilder)->drop();
+        (new BrainPerimeterViewsService)->drop();
     }
 };

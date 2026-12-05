@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Brain\Database\BrainPerimeterViewsBuilder;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -11,6 +10,7 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainPerimeterViewsService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\BrainRequestScopeService;
 use Illuminate\Database\QueryException;
@@ -45,7 +45,7 @@ it('recreates missing candidate views from the previous union-only schema', func
     expect(Schema::getColumns('brain_perimeter_records'))->not->toBeEmpty();
 
     // Simulate the pre-candidate create migration: union present, candidates gone.
-    (new BrainPerimeterViewsBuilder)->dropCandidates();
+    (new BrainPerimeterViewsService)->dropCandidates();
 
     foreach (app(BrainResourceRegistryService::class)->candidateTables() as $view) {
         expect(Schema::getColumns($view))->toBeEmpty();
