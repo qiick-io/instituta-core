@@ -8,14 +8,37 @@
     "app": true,
     "patterns": ["command-palette", "keyboard-shortcuts", "date-picker"],
     "requiredItems": [
-        "text-preferences",
+        "theme",
+        "shadcn-utilities",
+        "app-shell",
+        "nav-user",
+        "page-layout",
+        "page-header",
+        "page-empty-state",
+        "empty",
         "settings-navigation",
+        "settings-form-actions",
+        "setup-closed",
+        "roles-page",
+        "org-switcher",
+        "error-page",
+        "route-progress",
+        "toast",
+        "format",
+        "sonner",
+        "command-palette",
+        "keyboard-shortcuts",
+        "data-table",
+        "filter-bar",
+        "date-picker",
+        "date-range-picker",
+        "unsaved-changes-guard",
+        "text-preferences",
         "api-key-form",
         "api-key-scope-picker",
         "api-key-secret-dialog",
         "api-key-list-row",
-        "api-key-scopes",
-        "date-picker"
+        "api-key-scopes"
     ],
     "conformance": {
         "userModel": "App\\Models\\User",
@@ -32,7 +55,7 @@
         "hasUserIdentities": false
     },
     "divergences": {
-        "roles-page": "Instituta already ships Roles and Permissions as settings/roles.tsx and settings/permissions.tsx under the Access group; the registry roles-page item lands in a follow-up adoption PR.",
+        "roles-page": "Instituta already ships Roles and Permissions as settings/roles.tsx and settings/permissions.tsx under the Access group; the shared @qiick/roles-page item is not adopted yet.",
         "C2": {
             "reason": "principals is the membership table (unique org+user); there is no separate membership table. Note: principals.organisation_id is NOT NULL while the decision says nullable (orchestrator is asking Luca).",
             "decision": "knowledge/decisions/2026-11-19-fleet-core-schema",
@@ -82,7 +105,8 @@
             "reason": "Keep the existing SDK migration intact and upgrade already migrated assistant context tables with one additive JSON column. FoldedCreateMigrationsTest allows this migration by exact filename.",
             "decision": "https://github.com/qiick-io/instituta-core/pull/463",
             "review_by": "2027-01-19"
-        }
+        },
+        "org-switcher": "Instituta switches organisation, company and product perimeter through the header ScopeSwitcher (brain session perimeter), a superset of the sidebar organisation switcher. Keep ScopeSwitcher; do not mount @qiick/org-switcher."
     },
     "settingsUi": {
         "apiKeys": [
@@ -160,7 +184,7 @@
                 "review_by": "2027-03-01"
             },
             "F49": {
-                "reason": "Brain reading, resolved, session-replay, structured-tables and dashboard overview still use the ui/table primitive for compact narrative tables. Migrate to @qiick/data-table in a dedicated UI PR; this pin bump only adopts Mail and drops the temporary settings-navigation divergence.",
+                "reason": "Brain reading, resolved, session-replay, structured-tables and dashboard overview still use the ui/table primitive for compact narrative tables. Admin and settings lists use @qiick/data-table with sticky Name/Actions. Migrate the remaining narrative tables in a dedicated UI PR.",
                 "decision": "https://github.com/qiick-io/instituta-core/issues/488",
                 "review_by": "2027-03-01"
             }

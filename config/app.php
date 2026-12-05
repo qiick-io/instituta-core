@@ -17,6 +17,21 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Application Version and Build
+    |--------------------------------------------------------------------------
+    |
+    | `version` overrides composer.json when set (release pins). `build` is the
+    | deploy-time ID shown under the sidebar version (APP_BUILD); empty falls
+    | back to bootstrap/cache/build.json from instituta:record-build.
+    |
+    */
+
+    'version' => env('APP_VERSION'),
+
+    'build' => env('APP_BUILD'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Environment
     |--------------------------------------------------------------------------
     |

@@ -33,7 +33,13 @@ $application = Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->encryptCookies(except: ['appearance', 'sidebar_state', 'locale']);
+        $middleware->encryptCookies(except: [
+            'appearance',
+            'sidebar_state',
+            'locale',
+            'accessibility_high_contrast',
+            'accessibility_reduce_motion',
+        ]);
 
         $middleware->alias([
             'permission' => EnsureUserHasPermissionMiddleware::class,

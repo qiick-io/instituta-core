@@ -22,7 +22,7 @@ import {
     datePickerDayValue,
     datePickerFormat,
     isDatePickerTimeZone,
-} from '@/lib/date-picker';
+} from '../../lib/date-picker';
 
 type DatePickerProps = {
     label: string;
