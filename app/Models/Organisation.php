@@ -52,6 +52,14 @@ class Organisation extends Model
     }
 
     /**
+     * @return HasMany<OrganisationInvitation, $this>
+     */
+    public function invitations(): HasMany
+    {
+        return $this->hasMany(OrganisationInvitation::class);
+    }
+
+    /**
      * @return HasMany<Source, $this>
      */
     public function sources(): HasMany

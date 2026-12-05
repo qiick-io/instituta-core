@@ -1736,5 +1736,45 @@
     "setupClosed": {
         "title": "Instituta ist bereits eingerichtet",
         "signIn": "Anmelden"
+    },
+    "invitationFlow": {
+        "title": "Einladung",
+        "unavailable": "Diese Einladung ist nicht mehr verfügbar.",
+        "signInAs": "Melden Sie sich als {{email}} an, um fortzufahren.",
+        "signIn": "Anmelden",
+        "join": "Treten Sie {{name}} bei.",
+        "accept": "Einladung annehmen",
+        "email": "E-Mail",
+        "password": "Passwort",
+        "confirmPassword": "Passwort bestätigen",
+        "setPassword": "Passwort festlegen",
+        "setPasskey": "Passkey einrichten"
+    },
+    "invitations": {
+        "title": "Einladungen",
+        "description": "Laden Sie Personen per E-Mail ein. Links laufen ab und sind einmalig.",
+        "email": "E-Mail",
+        "roles": "Rollen",
+        "scope": "Bereich",
+        "organisationWide": "Gesamte Organisation",
+        "company": "Unternehmen",
+        "product": "Produkt",
+        "expires": "Läuft ab",
+        "status": "Status",
+        "pending": "Ausstehend",
+        "expired": "Abgelaufen",
+        "send": "Einladung senden",
+        "resend": "Erneut senden",
+        "revoke": "Widerrufen",
+        "empty": "Keine ausstehenden Einladungen",
+        "emptyDescription": "Laden Sie jemanden in diese Organisation ein.",
+        "actions": "Aktionen",
+        "headInvite": "Personen einladen"
+    },
+    "invitationPasskey": {
+        "title": "Passkey einrichten",
+        "description": "Registrieren Sie eine Passkey für {{email}} und fahren Sie fort.",
+        "continue": "Weiter",
+        "back": "Zurück"
     }
 }

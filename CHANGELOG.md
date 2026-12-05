@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Fleet invitation flow** (#500): admins invite people by email with a role and optional company or product scope; the invitee opens a single-use hashed link (7-day TTL), sets a password or passkey via `@qiick/invitation-flow`, and lands signed in. Admins list, resend and revoke pending invitations; every step is audited. Public registration stays off.
+
 ### Fixed
 
 - **MySQL flex wake no longer 500s the first request** (#486): Laravel Cloud's shared MySQL flex suspends after idle; a stale PDO handle then raises `2006 MySQL server has gone away` from `DatabaseStore` (maintenance/cache/session). Instituta keeps Laravel's stock single reconnect-and-retry (no custom multi-retry layer), disables persistent PDO, and sets `PDO::ATTR_TIMEOUT` from `DB_TIMEOUT_SECONDS` (default 15) so the reconnect can wait for the cluster to wake. See the deploy runbook.

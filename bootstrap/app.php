@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Console\Commands\InstallCommand;
 use App\Http\Middleware\AddContractErrorCodeMiddleware;
+use App\Http\Middleware\EnsureInvitationEnrollmentCompletedMiddleware;
 use App\Http\Middleware\EnsureTwoFactorIsEnabledMiddleware;
 use App\Http\Middleware\EnsureUserHasPermissionMiddleware;
 use App\Http\Middleware\HandleAppearance;
@@ -49,6 +50,7 @@ $application = Application::configure(basePath: dirname(__DIR__))
             SetLocaleMiddleware::class,
             HandleInertiaRequests::class,
             AddLinkHeadersForPreloadedAssets::class,
+            EnsureInvitationEnrollmentCompletedMiddleware::class,
             EnsureTwoFactorIsEnabledMiddleware::class,
         ]);
     })

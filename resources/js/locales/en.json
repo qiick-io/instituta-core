@@ -1736,5 +1736,45 @@
     "setupClosed": {
         "title": "Instituta is already set up",
         "signIn": "Sign in"
+    },
+    "invitationFlow": {
+        "title": "Invitation",
+        "unavailable": "This invitation is no longer available.",
+        "signInAs": "Sign in as {{email}} to continue.",
+        "signIn": "Sign in",
+        "join": "Join {{name}}.",
+        "accept": "Accept invitation",
+        "email": "Email",
+        "password": "Password",
+        "confirmPassword": "Confirm password",
+        "setPassword": "Set password",
+        "setPasskey": "Set up a passkey"
+    },
+    "invitations": {
+        "title": "Invitations",
+        "description": "Invite people by email. Links expire and can be used once.",
+        "email": "Email",
+        "roles": "Roles",
+        "scope": "Scope",
+        "organisationWide": "Whole organisation",
+        "company": "Company",
+        "product": "Product",
+        "expires": "Expires",
+        "status": "Status",
+        "pending": "Pending",
+        "expired": "Expired",
+        "send": "Send invitation",
+        "resend": "Resend",
+        "revoke": "Revoke",
+        "empty": "No pending invitations",
+        "emptyDescription": "Invite someone to join this organisation.",
+        "actions": "Actions",
+        "headInvite": "Invite people"
+    },
+    "invitationPasskey": {
+        "title": "Set up a passkey",
+        "description": "Register a passkey for {{email}}, then continue.",
+        "continue": "Continue",
+        "back": "Back"
     }
 }

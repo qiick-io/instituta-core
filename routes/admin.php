@@ -13,6 +13,7 @@ declare(strict_types=1);
  */
 
 use App\Enums\PermissionEnum;
+use App\Http\Controllers\Admin\OrganisationInvitationController;
 use App\Http\Controllers\Admin\PermissionController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\RoleFormController;
@@ -49,6 +50,28 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             'throttle:6,1',
         ])
         ->name('users.password-reset');
+
+    Route::get('invitations', [OrganisationInvitationController::class, 'index'])
+        ->middleware('permission:'.PermissionEnum::CanShowUsers->value)
+        ->name('invitations.index');
+
+    Route::post('invitations', [OrganisationInvitationController::class, 'store'])
+        ->middleware([
+            'permission:'.PermissionEnum::CanCreateUsers->value,
+            'throttle:organisation-invitations',
+        ])
+        ->name('invitations.store');
+
+    Route::put('invitations/{invitation}', [OrganisationInvitationController::class, 'update'])
+        ->middleware([
+            'permission:'.PermissionEnum::CanCreateUsers->value,
+            'throttle:organisation-invitations',
+        ])
+        ->name('invitations.update');
+
+    Route::delete('invitations/{invitation}', [OrganisationInvitationController::class, 'destroy'])
+        ->middleware('permission:'.PermissionEnum::CanCreateUsers->value)
+        ->name('invitations.destroy');
 
     Route::get('groups', [UserGroupController::class, 'index'])
         ->middleware('permission:'.PermissionEnum::CanShowGroups->value)

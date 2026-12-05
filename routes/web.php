@@ -9,6 +9,7 @@ use App\Http\Controllers\Ai\AiConversationController;
 use App\Http\Controllers\Ai\AiDraftController;
 use App\Http\Controllers\Ai\AiPageController;
 use App\Http\Controllers\Ai\AiStatusController;
+use App\Http\Controllers\Auth\AcceptInvitationController;
 use App\Http\Controllers\Auth\SetupController;
 use App\Http\Controllers\Brain\BrainAssetController;
 use App\Http\Controllers\Brain\ClientCompanyFormController;
@@ -47,6 +48,27 @@ Route::get('setup', [SetupController::class, 'show'])->name('setup.show');
 Route::middleware('throttle:10,1,setup:')->group(function (): void {
     Route::post('setup/validate', [SetupController::class, 'validateLink'])->name('setup.validate');
     Route::post('setup', [SetupController::class, 'store'])->name('setup.store');
+});
+
+Route::middleware('throttle:organisation-invitations')->group(function (): void {
+    Route::get('invitations/{token}', [AcceptInvitationController::class, 'show'])
+        ->where('token', '[A-Za-z0-9_-]+')
+        ->name('invitations.accept');
+    Route::post('invitations/{token}', [AcceptInvitationController::class, 'store'])
+        ->where('token', '[A-Za-z0-9_-]+')
+        ->name('invitations.accept.store');
+    Route::post('invitations/{token}/password', [AcceptInvitationController::class, 'storePassword'])
+        ->middleware('auth')
+        ->where('token', '[A-Za-z0-9_-]+')
+        ->name('invitations.password');
+    Route::get('invitations/{token}/passkey', [AcceptInvitationController::class, 'showPasskey'])
+        ->middleware('auth')
+        ->where('token', '[A-Za-z0-9_-]+')
+        ->name('invitations.passkey');
+    Route::post('invitations/{token}/passkey', [AcceptInvitationController::class, 'storePasskey'])
+        ->middleware('auth')
+        ->where('token', '[A-Za-z0-9_-]+')
+        ->name('invitations.passkey.store');
 });
 
 Route::middleware(['auth', 'verified'])->group(function () {

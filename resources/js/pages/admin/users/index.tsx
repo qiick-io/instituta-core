@@ -1,6 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { Head, router } from '@inertiajs/react';
-import { KeyRound, Trash2, UserPlus, Users } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
+import { KeyRound, MailPlus, Trash2, UserPlus, Users } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/admin/data-table';
@@ -27,6 +27,7 @@ import { listPerPageQuery } from '@/lib/list-per-page';
 import { normalizePaginated } from '@/lib/pagination';
 import type { LaravelPaginated } from '@/lib/pagination';
 import { toast } from '@/lib/toast';
+import invitationsRoutes from '@/routes/invitations';
 import usersRoutes from '@/routes/users';
 import type {
     AdminRoleRef,
@@ -315,12 +316,22 @@ export default function AdminUsersIndex({
         <AppLayout
             breadcrumbs={breadcrumbs}
             headerActions={
-                can(PermissionEnum.CanCreateUsers) ? (
-                    <Button type="button" onClick={openCreate}>
-                        <UserPlus className="mr-1 size-4" />
-                        {t('users.newUser')}
-                    </Button>
-                ) : undefined
+                <div className="flex items-center gap-2">
+                    {can(PermissionEnum.CanShowUsers) ? (
+                        <Button asChild variant="outline">
+                            <Link href={invitationsRoutes.index.url()}>
+                                <MailPlus className="mr-1 size-4" />
+                                {t('invitations.title')}
+                            </Link>
+                        </Button>
+                    ) : null}
+                    {can(PermissionEnum.CanCreateUsers) ? (
+                        <Button type="button" onClick={openCreate}>
+                            <UserPlus className="mr-1 size-4" />
+                            {t('users.newUser')}
+                        </Button>
+                    ) : null}
+                </div>
             }
         >
             <Head title={t('users.title')} />

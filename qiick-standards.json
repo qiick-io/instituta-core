@@ -15,7 +15,8 @@
         "api-key-secret-dialog",
         "api-key-list-row",
         "api-key-scopes",
-        "date-picker"
+        "date-picker",
+        "invitation-flow"
     ],
     "conformance": {
         "userModel": "App\\Models\\User",
