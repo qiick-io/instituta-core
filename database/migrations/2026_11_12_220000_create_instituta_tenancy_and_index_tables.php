@@ -577,6 +577,7 @@ return new class extends Migration
         Schema::withoutForeignKeyConstraints(static fn () => Schema::dropIfExists('principals'));
         Schema::dropIfExists('product_group_product');
         Schema::dropIfExists('product_groups');
+        Schema::dropIfExists('organisation_invitations');
         Schema::dropIfExists('products');
         Schema::dropIfExists('companies');
         Schema::dropIfExists('organisations');
