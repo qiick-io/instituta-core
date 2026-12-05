@@ -44,7 +44,6 @@ yarn-error.log
 /.kiro
 /.pi
 /.mcp.json
-/boost.json
 /opencode.json
 /opencode.jsonc
 /tests/Browser/Screenshots
