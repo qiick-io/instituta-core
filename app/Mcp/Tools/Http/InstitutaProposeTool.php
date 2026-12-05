@@ -30,7 +30,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Opens a reviewable proposal without applying changes to the brain.
  */
 #[Name('instituta_propose')]
-#[Description('Open a brain write proposal (never a direct write). Requires brain:write and mcp.write_enabled. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit); a stale base is refused.')]
+#[Description('Open a brain write proposal (never a direct write). Requires brain:write on the key and an owner/member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit); a stale base is refused.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]

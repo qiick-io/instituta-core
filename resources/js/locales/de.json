@@ -768,7 +768,7 @@
             "colPrincipal": "Principal",
             "scopeRequired": "Wähle Lese- oder Schreibzugriff für das Brain.",
             "scopeDescription": "Lesen: Brain über MCP und die REST-API abfragen. Schreiben schließt Lesen ein und öffnet Brain-Änderungsvorschläge zur Prüfung durch eine Person (nie direkte Schreibzugriffe).",
-            "writeDisabled": "Schreiben ist nicht verfügbar, solange INSTITUTA_MCP_WRITE_ENABLED und INSTITUTA_API_WRITE_ENABLED aus sind. Eine Administration kann eine dieser Einstellungen einschalten.",
+            "issuerWriteDisabled": "Schreibschlüssel brauchen eine Rolle, die Brain-Änderungen vorschlagen darf. Dein aktueller Zugang kann nur Lese-Schlüssel ausstellen.",
             "guestWriteDisabled": "Gastschlüssel können das Brain lesen. Wähle eine andere Rolle, um Vorschläge zu erlauben.",
             "rotateError": "Der API-Schlüssel konnte nicht rotiert werden.",
             "expiryHint_one": "Schlüssel müssen innerhalb von {{count}} Tag ablaufen.",

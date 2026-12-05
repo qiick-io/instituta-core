@@ -768,7 +768,7 @@
             "colPrincipal": "Principal",
             "scopeRequired": "Choose Read or Write access for the Brain.",
             "scopeDescription": "Read: query the Brain over MCP and the REST API. Write includes Read and opens Brain change proposals for a person to review (never direct writes).",
-            "writeDisabled": "Write is unavailable while INSTITUTA_MCP_WRITE_ENABLED and INSTITUTA_API_WRITE_ENABLED are off. An administrator can turn one of those settings on.",
+            "issuerWriteDisabled": "Write keys need a role that can propose Brain changes. Your current access can only issue Read keys.",
             "guestWriteDisabled": "Guest keys can read the Brain. Choose a different role to allow proposals.",
             "rotateError": "The API key could not be rotated.",
             "expiryHint_one": "Keys require an expiry within {{count}} day.",

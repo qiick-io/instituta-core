@@ -768,7 +768,7 @@
             "colPrincipal": "Principal",
             "scopeRequired": "Scegli l’accesso in lettura o scrittura per il Brain.",
             "scopeDescription": "Lettura: interroga il Brain via MCP e API REST. La scrittura include la lettura e apre proposte di modifica del Brain da far revisionare a una persona (mai scritture dirette).",
-            "writeDisabled": "La scrittura non è disponibile finché INSTITUTA_MCP_WRITE_ENABLED e INSTITUTA_API_WRITE_ENABLED sono disattivati. Un amministratore può attivare una di queste impostazioni.",
+            "issuerWriteDisabled": "Le chiavi in scrittura richiedono un ruolo che possa proporre modifiche al Brain. Il tuo accesso attuale può emettere solo chiavi in lettura.",
             "guestWriteDisabled": "Le chiavi per ospiti possono consultare il Brain. Scegli un altro ruolo per consentire le proposte.",
             "rotateError": "Non è stato possibile ruotare la chiave API.",
             "expiryHint_one": "Le chiavi devono scadere entro {{count}} giorno.",

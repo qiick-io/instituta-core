@@ -33,11 +33,7 @@ use Qiick\Access\Laravel\AccessContext;
  */
 beforeEach(function (): void {
     Queue::fake();
-    config([
-        'instituta.api.write_enabled' => true,
-        'instituta.mcp.write_enabled' => true,
-        'instituta.mcp.enabled' => true,
-    ]);
+    config(['instituta.mcp.enabled' => true]);
     $this->organisation = Organisation::factory()->create();
 });
 
@@ -54,16 +50,14 @@ function acceptanceKey(Organisation $organisation, PrincipalTypeEnum $type): arr
         'organisation_id' => $organisation->id,
         'type' => $type,
         'user_id' => $type === PrincipalTypeEnum::Person ? User::factory() : null,
-        'owner_principal_id' => $ownerPrincipal?->id,
-    ]);
+        'owner_principal_id' => $ownerPrincipal?->id]);
 
     createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
         'role' => RoleEnum::Owner,
-        'max_visibility' => VisibilityEnum::Restricted,
-    ]);
+        'max_visibility' => VisibilityEnum::Restricted]);
 
     $created = app(CreateApiKeyAction::class)->execute(
         principal: $principal,
@@ -73,8 +67,7 @@ function acceptanceKey(Organisation $organisation, PrincipalTypeEnum $type): arr
         role: RoleEnum::Owner,
         maxVisibility: VisibilityEnum::Restricted,
         scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
-        expiresAt: now()->addDay(),
-    );
+        expiresAt: now()->addDay());
 
     return ['principal' => $principal, 'key' => $created['key'], 'plain' => $created['plain']];
 }
@@ -89,8 +82,7 @@ function openProposalWith(string $plainKey): string
         'stable_key' => 'rules/naming',
         'title' => 'Naming rule',
         'path' => 'rules/naming.md',
-        'body' => '# Naming',
-    ], ['Authorization' => 'Bearer '.$plainKey])->assertCreated()->json('id');
+        'body' => '# Naming'], ['Authorization' => 'Bearer '.$plainKey])->assertCreated()->json('id');
 }
 
 function decideOverRest(string $proposalId, string $plainKey, string $status): TestResponse
@@ -115,13 +107,10 @@ it('refuses self-acceptance over REST and keeps decisions off MCP', function ():
         'method' => 'tools/call',
         'params' => [
             'name' => 'instituta_update_proposal',
-            'arguments' => ['id' => $proposalId, 'status' => 'accepted'],
-        ],
-    ], [
-        'Authorization' => 'Bearer '.$otherAgent['plain'],
-        'Accept' => 'application/json, text/event-stream',
-        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
-    ])->assertBadRequest()->assertJsonPath('error.code', -32602);
+            'arguments' => ['id' => $proposalId, 'status' => 'accepted']]], [
+                'Authorization' => 'Bearer '.$otherAgent['plain'],
+                'Accept' => 'application/json, text/event-stream',
+                'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25'])->assertBadRequest()->assertJsonPath('error.code', -32602);
 
     expect(Proposal::query()->findOrFail($proposalId)->status)->toBe(ProposalStatusEnum::Open);
     Queue::assertNotPushed(MaterialiseProposalJob::class);
@@ -137,8 +126,7 @@ it('refuses another key of the same principal accepting its proposal', function 
         scopeId: $this->organisation->id,
         role: RoleEnum::Owner,
         maxVisibility: VisibilityEnum::Restricted,
-        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
-    );
+        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value]);
 
     decideOverRest($proposalId, $secondKey['plain'], 'accepted')->assertUnprocessable();
 });
@@ -156,8 +144,7 @@ it('refuses MCP proposal decisions even when the CI key may decide over REST', f
 
     try {
         expect(fn () => app(UpdateProposalStatusAction::class)->execute(
-            $perimeter, $reviewer['key'], $proposal, new UpdateProposalStatusData($status), 'mcp',
-        ))->toThrow(fn (ContractException $exception) => expect($exception->errorCode)->toBe(ContractErrorCodeEnum::Forbidden));
+            $perimeter, $reviewer['key'], $proposal, new UpdateProposalStatusData($status), 'mcp'))->toThrow(fn (ContractException $exception) => expect($exception->errorCode)->toBe(ContractErrorCodeEnum::Forbidden));
     } finally {
         $context->pop();
     }

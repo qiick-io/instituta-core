@@ -206,7 +206,7 @@ Rules:
 
 - **Progressive disclosure:** list / search / outline never return bodies. Content only from get, get-section and table.
 - **Mandatory citations:** every piece of content carries `{source, path, section, commit}`.
-- **Same identity:** MCP and REST use the same API keys (`Authorization: Bearer …`), abilities `brain:read` (scope name aligned with app-ui `ai-backend.md`: MCP off by default with `mcp.enabled`, writes separately off with `mcp.write_enabled`, which stays off).
+- **Same identity:** MCP and REST use the same API keys (`Authorization: Bearer …`), abilities `brain:read` / `brain:write` (MCP off by default with `mcp.enabled`; writes are proposals gated by the key scope, never a global kill switch).
 - REST follows app-ui `docs/api.md`: thin controllers, `*Resource` classes, snake_case, ISO-8601 dates, errors as Laravel JSON, a hand-written OpenAPI 3.1 file at `resources/openapi/instituta-v1.yaml` served at `GET /api/v1/openapi.json`, with the route-coverage test.
 - The same DTOs (from `App\Brain\Data`) back MCP, REST and the local reader CLI, so a later Composer SDK can return them unchanged.
 - A frozen scope (3.5) answers from the pinned vault version; the response says so.

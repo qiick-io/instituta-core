@@ -174,15 +174,13 @@ it('hands the new secret to the keys page through the session', function (): voi
     expect(ApiKey::query()->sole()->key_hash)->not->toContain($plain);
 });
 
-it('refuses a write key while writes are switched off, and members entirely', function (): void {
-    config(['instituta.api.write_enabled' => false, 'instituta.mcp.write_enabled' => false]);
-
+it('refuses a write key for the guest role, and members entirely', function (): void {
     $this->actingAs($this->owner)
         ->post(route('api-keys.store'), [
-            'name' => 'Writer', 'principal' => 'agent', 'agent_name' => 'Bot', 'role' => 'member',
-            'max_visibility' => 'internal', 'can_write' => true, 'expires_at' => now()->addDay()->toDateString(),
+            'name' => 'Writer', 'principal' => 'agent', 'agent_name' => 'Bot', 'role' => 'guest',
+            'max_visibility' => 'internal', 'can_write' => true, 'expires_at' => now()->addDay()->toIso8601String(),
         ])
-        ->assertSessionHasErrors(['scopes' => 'Ability brain:write is refused while writes are disabled.'])
+        ->assertSessionHasErrors(['scopes' => 'Guest keys cannot hold brain:write.'])
         ->assertSessionDoesntHaveErrors(['name']);
 
     expect(ApiKey::query()->count())->toBe(0)

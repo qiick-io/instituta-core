@@ -29,15 +29,13 @@ function baselineKeyContext(RoleEnum $role = RoleEnum::Owner): array
     $user = User::factory()->create();
     $principal = Principal::factory()->create([
         'organisation_id' => $org->id,
-        'user_id' => $user->id,
-    ]);
+        'user_id' => $user->id]);
     createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
         'role' => $role,
-        'max_visibility' => VisibilityEnum::Restricted,
-    ]);
+        'max_visibility' => VisibilityEnum::Restricted]);
 
     return compact('org', 'principal', 'user');
 }
@@ -57,8 +55,7 @@ function baselineIssueKey(array $scopes = [ApiKeyScopeEnum::BrainRead->value], R
         role: $role,
         maxVisibility: VisibilityEnum::Restricted,
         scopes: $scopes,
-        createdBy: $context['user'],
-    );
+        createdBy: $context['user']);
 
     return [...$context, ...$issued];
 }
@@ -85,8 +82,7 @@ it('defaults CLI keys within the configured maximum and rejects later expiry', f
     $arguments = [
         'principal' => $context['principal']->id,
         '--scope-id' => $context['org']->id,
-        '--name' => 'CLI key',
-    ];
+        '--name' => 'CLI key'];
 
     $this->artisan('instituta:key:create', $arguments)->assertSuccessful();
     expect(ApiKey::query()->sole()->expires_at?->toIso8601String())
@@ -94,16 +90,14 @@ it('defaults CLI keys within the configured maximum and rejects later expiry', f
 
     $this->artisan('instituta:key:create', [
         ...$arguments,
-        '--expires-at' => now()->addDays($maximum + 1)->toIso8601String(),
-    ])->expectsOutput('API key expiry must be in the future and within '.$maximum.' days.')->assertFailed();
+        '--expires-at' => now()->addDays($maximum + 1)->toIso8601String()])->expectsOutput('API key expiry must be in the future and within '.$maximum.' days.')->assertFailed();
     expect(ApiKey::query()->count())->toBe(1);
 })->with([[365, 90], [30, 30]]);
 
 it('allows instance principals without giving them a brain perimeter', function (): void {
     $principal = Principal::factory()->service()->create([
         'organisation_id' => null,
-        'owner_principal_id' => null,
-    ]);
+        'owner_principal_id' => null]);
 
     expect($principal->refresh()->organisation_id)->toBeNull()
         ->and(app(BrainGrantService::class)->availableFor($principal))->toBeEmpty();
@@ -159,8 +153,7 @@ it('refuses expired, revoked and unknown keys with RFC 6750 invalid_token', func
     foreach ([
         [$expired['plain'], 'expired'],
         [$revoked['plain'], 'revoked'],
-        ['ins_test_deadbeef'.str_repeat('a', 32), 'unknown'],
-    ] as [$token, $label]) {
+        ['ins_test_deadbeef'.str_repeat('a', 32), 'unknown']] as [$token, $label]) {
         $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$token])
             ->assertUnauthorized()
             ->assertJsonPath('error', 'unauthenticated')
@@ -178,8 +171,7 @@ it('refuses an empty scope list and a missing brain:read with insufficient_scope
         scopeId: $context['org']->id,
         role: RoleEnum::Owner,
         maxVisibility: VisibilityEnum::Restricted,
-        scopes: [],
-    ))->toThrow(InvalidArgumentException::class, 'API key scopes must not be empty.');
+        scopes: []))->toThrow(InvalidArgumentException::class, 'API key scopes must not be empty.');
 
     $issued = baselineIssueKey([ApiKeyScopeEnum::BrainRead->value]);
     $issued['key']->forceFill(['scopes' => []])->save();
@@ -192,8 +184,6 @@ it('refuses an empty scope list and a missing brain:read with insufficient_scope
 });
 
 it('lets brain:write satisfy brain:read and refuses write when only read is held', function (): void {
-    config(['instituta.api.write_enabled' => true, 'instituta.mcp.write_enabled' => true]);
-
     $writeKey = baselineIssueKey([ApiKeyScopeEnum::BrainWrite->value]);
     expect($writeKey['key']->scopes)->toBe([ApiKeyScopeEnum::BrainWrite->value])
         ->and($writeKey['key']->hasScope(ApiKeyScopeEnum::BrainRead))->toBeTrue()
@@ -253,8 +243,7 @@ it('refuses API-key auth for key management and does not establish a web session
         'name' => 'minted-by-key',
         'principal' => 'me',
         'role' => 'owner',
-        'max_visibility' => 'restricted',
-    ], ['Authorization' => 'Bearer '.$issued['plain']])
+        'max_visibility' => 'restricted'], ['Authorization' => 'Bearer '.$issued['plain']])
         ->assertUnauthorized();
 
     $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$issued['plain']])
@@ -264,8 +253,6 @@ it('refuses API-key auth for key management and does not establish a web session
 });
 
 it('refuses brain:write on a guest principal', function (): void {
-    config(['instituta.api.write_enabled' => true, 'instituta.mcp.write_enabled' => true]);
-
     expect(fn () => baselineIssueKey([ApiKeyScopeEnum::BrainWrite->value], RoleEnum::Guest))
         ->toThrow(InvalidArgumentException::class);
 });

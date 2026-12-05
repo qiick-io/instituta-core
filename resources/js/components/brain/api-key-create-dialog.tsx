@@ -1,12 +1,12 @@
-import { useForm } from '@inertiajs/react';
-import { KeyRound } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
-import { ApiKeyForm } from '@/components/api-keys/api-key-form';
-import type { ApiKeyFormValues } from '@/components/api-keys/api-key-form';
-import { BrainAccessFields } from '@/components/brain/brain-access-fields';
-import { Button } from '@/components/ui/button';
+import { useForm } from "@inertiajs/react";
+import { KeyRound } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import KeysController from "@/actions/App/Http/Controllers/Settings/KeysController";
+import { ApiKeyForm } from "@/components/api-keys/api-key-form";
+import type { ApiKeyFormValues } from "@/components/api-keys/api-key-form";
+import { BrainAccessFields } from "@/components/brain/brain-access-fields";
+import { Button } from "@/components/ui/button";
 import {
     Dialog,
     DialogContent,
@@ -14,9 +14,9 @@ import {
     DialogFooter,
     DialogHeader,
     DialogTitle,
-} from '@/components/ui/dialog';
-import { useReturnFocus } from '@/hooks/use-return-focus';
-import { apiKeyAccessLevel } from '@/lib/api-key-scopes';
+} from "@/components/ui/dialog";
+import { useReturnFocus } from "@/hooks/use-return-focus";
+import { apiKeyAccessLevel } from "@/lib/api-key-scopes";
 
 type BrainKeyFormValues = ApiKeyFormValues & {
     principal: string;
@@ -34,17 +34,17 @@ export type ApiKeyExpiry = {
 };
 
 const EMPTY_API_KEY_FORM: BrainKeyFormValues = {
-    name: '',
-    scopes: ['brain:read'],
-    expires_at: '',
-    ip_allowlist: '',
-    rate_limit_per_minute: '',
-    principal: 'agent',
-    agent_name: '',
-    role: 'member',
-    max_visibility: 'internal',
+    name: "",
+    scopes: ["brain:read"],
+    expires_at: "",
+    ip_allowlist: "",
+    rate_limit_per_minute: "",
+    principal: "agent",
+    agent_name: "",
+    role: "member",
+    max_visibility: "internal",
     areas: [],
-    path_prefix: '',
+    path_prefix: "",
 };
 
 /** Convert an expiry instant to a minute-precision value in the device's time zone. */
@@ -75,14 +75,11 @@ function expiryWindow(maximumDays: number) {
 function datetimeLocalToIsoWithOffset(value: string): string {
     const localDate = new Date(value);
     const offsetMinutes = -localDate.getTimezoneOffset();
-    const sign = offsetMinutes >= 0 ? '+' : '-';
+    const sign = offsetMinutes >= 0 ? "+" : "-";
     const absoluteMinutes = Math.abs(offsetMinutes);
-    const offsetHours = String(Math.floor(absoluteMinutes / 60)).padStart(
-        2,
-        '0',
-    );
-    const offsetMins = String(absoluteMinutes % 60).padStart(2, '0');
-    const pad = (part: number): string => String(part).padStart(2, '0');
+    const offsetHours = String(Math.floor(absoluteMinutes / 60)).padStart(2, "0");
+    const offsetMins = String(absoluteMinutes % 60).padStart(2, "0");
+    const pad = (part: number): string => String(part).padStart(2, "0");
 
     return (
         `${localDate.getFullYear()}-${pad(localDate.getMonth() + 1)}-${pad(localDate.getDate())}` +
@@ -110,17 +107,14 @@ export function ApiKeyCreateDialog({
     const returnFocus = useReturnFocus();
     const { t } = useTranslation();
     const form = useForm<BrainKeyFormValues>(EMPTY_API_KEY_FORM);
-    const [expiryBounds, setExpiryBounds] = useState(() =>
-        expiryWindow(keyExpiry.maximumDays),
-    );
-    const canGrantWrite = canIssueWriteKey && form.data.role !== 'guest';
-    const writeDisabledReason = !canIssueWriteKey
-        ? t('brain.keys.writeDisabled')
-        : form.data.role === 'guest'
-          ? t('brain.keys.guestWriteDisabled')
-          : null;
+    const [expiryBounds, setExpiryBounds] = useState(() => expiryWindow(keyExpiry.maximumDays));
+    const canGrantWrite = canIssueWriteKey && form.data.role !== "guest";
     const scopeDescription =
-        writeDisabledReason ?? t('brain.keys.scopeDescription');
+        form.data.role === "guest"
+            ? t("brain.keys.guestWriteDisabled")
+            : !canIssueWriteKey
+              ? t("brain.keys.issuerWriteDisabled")
+              : t("brain.keys.scopeDescription");
 
     useEffect(() => {
         if (open) {
@@ -136,14 +130,14 @@ export function ApiKeyCreateDialog({
     }, [open, keyExpiry.maximumDays]);
 
     const submit = (): void => {
-        const access = apiKeyAccessLevel(form.data.scopes, 'brain');
+        const access = apiKeyAccessLevel(form.data.scopes, "brain");
 
-        if (access === 'none' || (access === 'write' && !canGrantWrite)) {
+        if (access === "none" || (access === "write" && !canGrantWrite)) {
             form.setError(
-                'scopes',
-                access === 'none'
-                    ? t('brain.keys.scopeRequired')
-                    : t('apiKeys.scopes.unavailableLevel'),
+                "scopes",
+                access === "none"
+                    ? t("brain.keys.scopeRequired")
+                    : t("apiKeys.scopes.unavailableLevel"),
             );
 
             return;
@@ -151,7 +145,7 @@ export function ApiKeyCreateDialog({
 
         const ipAddresses = form.data.ip_allowlist
             .split(/[\s,]+/)
-            .filter((ipAddress) => ipAddress !== '');
+            .filter((ipAddress) => ipAddress !== "");
 
         // The issuing endpoint maps this consent flag to the existing Brain scopes.
         // Its role, scope, visibility and expiry checks remain authoritative.
@@ -164,15 +158,11 @@ export function ApiKeyCreateDialog({
             areas: values.areas,
             path_prefix: values.path_prefix,
             expires_at:
-                values.expires_at === ''
-                    ? null
-                    : datetimeLocalToIsoWithOffset(values.expires_at),
+                values.expires_at === "" ? null : datetimeLocalToIsoWithOffset(values.expires_at),
             ip_allowlist: ipAddresses.length === 0 ? null : ipAddresses,
             rate_limit_per_minute:
-                values.rate_limit_per_minute === ''
-                    ? null
-                    : Number(values.rate_limit_per_minute),
-            can_write: access === 'write',
+                values.rate_limit_per_minute === "" ? null : Number(values.rate_limit_per_minute),
+            can_write: access === "write",
         }));
 
         form.post(KeysController.store.url(), {
@@ -186,9 +176,7 @@ export function ApiKeyCreateDialog({
 
     const ipAllowlistError =
         form.errors.ip_allowlist ??
-        Object.entries(form.errors).find(([field]) =>
-            field.startsWith('ip_allowlist'),
-        )?.[1];
+        Object.entries(form.errors).find(([field]) => field.startsWith("ip_allowlist"))?.[1];
 
     return (
         <Dialog
@@ -206,9 +194,9 @@ export function ApiKeyCreateDialog({
                 data-test="api-key-create-dialog"
             >
                 <DialogHeader>
-                    <DialogTitle>{t('brain.keys.create')}</DialogTitle>
+                    <DialogTitle>{t("brain.keys.create")}</DialogTitle>
                     <DialogDescription>
-                        {t('brain.keys.createDescription', {
+                        {t("brain.keys.createDescription", {
                             maximum: keyExpiry.maximumDays,
                         })}
                     </DialogDescription>
@@ -231,11 +219,11 @@ export function ApiKeyCreateDialog({
                     isProcessing={form.processing}
                     resources={[
                         {
-                            resource: 'brain',
-                            label: t('brain.keys.resourceLabel'),
+                            resource: "brain",
+                            label: t("brain.keys.resourceLabel"),
                             description: scopeDescription,
-                            availableActions: ['read', 'write'],
-                            disabledActions: canGrantWrite ? [] : ['write'],
+                            availableActions: ["read", "write"],
+                            disabledActions: canGrantWrite ? [] : ["write"],
                         },
                     ]}
                     expiry={{
@@ -252,15 +240,10 @@ export function ApiKeyCreateDialog({
                             areaOptions={areaOptions}
                             isProcessing={form.processing}
                             onFieldChange={(field, value) => {
-                                form.setData(
-                                    field,
-                                    value as BrainKeyFormValues[typeof field],
-                                );
+                                form.setData(field, value as BrainKeyFormValues[typeof field]);
                             }}
                             onClearErrors={(...fields) => {
-                                form.clearErrors(
-                                    ...(fields as (keyof BrainKeyFormValues)[]),
-                                );
+                                form.clearErrors(...(fields as (keyof BrainKeyFormValues)[]));
                             }}
                         />
                     }
@@ -273,7 +256,7 @@ export function ApiKeyCreateDialog({
                         disabled={form.processing}
                         onClick={() => onOpenChange(false)}
                     >
-                        {t('common.cancel')}
+                        {t("common.cancel")}
                     </Button>
                     <Button
                         type="submit"
@@ -282,7 +265,7 @@ export function ApiKeyCreateDialog({
                         data-test="api-key-create-submit"
                     >
                         <KeyRound />
-                        {t('brain.keys.create')}
+                        {t("brain.keys.create")}
                     </Button>
                 </DialogFooter>
             </DialogContent>

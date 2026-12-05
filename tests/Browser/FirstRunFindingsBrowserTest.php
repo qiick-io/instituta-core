@@ -28,11 +28,7 @@ it('shows a guest permission error title and description once', function (string
 })->with(['light', 'dark']);
 
 it('issues, rotates and revokes an agent key with one-time secrets and a fresh create form', function (string $scheme): void {
-    config([
-        'instituta.api.write_enabled' => false,
-        'instituta.mcp.write_enabled' => false,
-        'instituta.mcp.api_key_max_lifetime_days' => 365,
-    ]);
+    config(['instituta.mcp.api_key_max_lifetime_days' => 365]);
     $account = User::factory()->create(['locale' => 'en']);
     $organisation = Organisation::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($account, $organisation, RoleEnum::Owner);
@@ -61,10 +57,9 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
             JS, true)
         ->assertSee('Name the key after the client that uses it, pick what it may do, and set a required expiry within 365 days.')
         ->assertSee('Format: 11/24/2026 14:30 (device time).')
-        ->assertSee('Write is unavailable while INSTITUTA_MCP_WRITE_ENABLED and INSTITUTA_API_WRITE_ENABLED are off.')
         ->assertPresent('select[id$="-brain"] option[value="write"]')
         ->assertScript(<<<'JS'
-            () => document.querySelector('select[id$="-brain"] option[value="write"]')?.disabled === true
+            () => document.querySelector('select[id$="-brain"] option[value="write"]')?.disabled === false
             JS, true)
         ->assertSee('Brain access')
         ->click('button'.$calendar)
@@ -164,8 +159,7 @@ it('keeps canonical settings navigation and one API keys link on a narrow screen
     ApiKey::factory()->create([
         'name' => 'Browser check key',
         'owner_principal_id' => $principal->id,
-        'scope_id' => $organisation->id,
-    ]);
+        'scope_id' => $organisation->id]);
     $this->actingAs($account);
 
     $pending = visit(route('api-keys.index', absolute: false));

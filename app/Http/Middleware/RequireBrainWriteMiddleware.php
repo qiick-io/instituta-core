@@ -12,7 +12,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Refuses REST write routes unless the kill switch and brain:write allow it.
+ * Refuses REST write routes unless the key holds brain:write and is not a guest.
  */
 final class RequireBrainWriteMiddleware
 {

@@ -73,8 +73,7 @@ beforeEach(function (): void {
     app(SourceSyncService::class)->sync($this->source->fresh());
     $this->product = Product::factory()->create([
         'company_id' => Company::factory()->create(['organisation_id' => $this->organisation->id])->id,
-        'inherits_from_parent' => true,
-    ]);
+        'inherits_from_parent' => true]);
 
     $this->visibleItem = Item::query()->where('stable_key', 'rules/handbook')->sole();
     $this->hiddenItem = Item::query()->where('stable_key', 'style/voice')->sole();
@@ -86,15 +85,13 @@ beforeEach(function (): void {
         User::factory()->create(),
         RoleEnum::Reader->value,
         $this->organisation->id,
-        withPerimeter: false,
-    );
+        withPerimeter: false);
     $this->actingAs($this->admin)->post(route('groups.store'), [
         'name' => 'Developers',
         'user_ids' => [$this->developer->public_id],
         'brain_scope' => 'organisation:'.$this->organisation->id,
         'brain_role' => 'member',
-        'brain_areas' => ['rules', 'decisions', 'design-system'],
-    ])->assertSessionHasNoErrors();
+        'brain_areas' => ['rules', 'decisions', 'design-system']])->assertSessionHasNoErrors();
 
     $this->developerPrincipal = Principal::query()->where('user_id', $this->developer->id)->sole();
     $this->developerKey = app(CreateApiKeyAction::class)->execute(
@@ -103,8 +100,7 @@ beforeEach(function (): void {
         scopeType: ScopeTypeEnum::Organisation,
         scopeId: $this->organisation->id,
         role: BrainRoleEnum::Member,
-        maxVisibility: VisibilityEnum::Internal,
-    );
+        maxVisibility: VisibilityEnum::Internal);
     $this->apiHeaders = ['Authorization' => 'Bearer '.$this->developerKey['plain']];
 });
 
@@ -139,13 +135,12 @@ function actAsDeveloperKeyOverMcp(): void
 }
 
 /**
- * A brain:write key of the developer (proposals are behind it on REST), with REST writes on.
+ * A brain:write key of the developer (proposals require brain:write on REST).
  *
  * @return array{Authorization: string}
  */
 function developerWriteHeaders(): array
 {
-    config(['instituta.api.write_enabled' => true]);
     $writeKey = app(CreateApiKeyAction::class)->execute(
         principal: test()->developerPrincipal,
         name: 'developer writer',
@@ -153,8 +148,7 @@ function developerWriteHeaders(): array
         scopeId: test()->organisation->id,
         role: BrainRoleEnum::Member,
         maxVisibility: VisibilityEnum::Internal,
-        scopes: [ApiKeyScopeEnum::BrainWrite->value],
-    );
+        scopes: [ApiKeyScopeEnum::BrainWrite->value]);
 
     return ['Authorization' => 'Bearer '.$writeKey['plain']];
 }
@@ -284,8 +278,7 @@ it('keeps proposals on an item outside the areas out of the lists, the detail an
         'title' => 'Style secret',
         'path' => 'style/voice.md',
         'area' => null,
-        'status' => ProposalStatusEnum::Open,
-    ]);
+        'status' => ProposalStatusEnum::Open]);
     Proposal::factory()->create([
         'organisation_id' => $this->organisation->id,
         'scope_type' => ScopeTypeEnum::Organisation,
@@ -294,8 +287,7 @@ it('keeps proposals on an item outside the areas out of the lists, the detail an
         'title' => 'Rules handbook',
         'path' => 'rules/handbook.md',
         'area' => 'rules',
-        'status' => ProposalStatusEnum::Open,
-    ]);
+        'status' => ProposalStatusEnum::Open]);
 
     $list = $this->actingAs($this->developer)->get(route('review.proposals.index'))->assertOk();
     assertNothingOfTheHiddenItem($list);
@@ -316,8 +308,7 @@ it('refuses a new item proposed outside the areas', function (): void {
         'title' => 'Tone',
         'path' => 'style/tone.md',
         'area' => 'style',
-        'body' => '# Tone',
-    ], developerWriteHeaders())
+        'body' => '# Tone'], developerWriteHeaders())
         ->assertUnprocessable()
         ->assertJsonPath('error', 'out_of_perimeter');
 
@@ -333,8 +324,7 @@ it('notifies only the people who can read the item a proposal changes', function
         'stable_key' => 'style/voice',
         'title' => 'Style secret',
         'path' => 'style/voice.md',
-        'area' => null,
-    ]);
+        'area' => null]);
 
     app(NotifyOrganisationUsersService::class)->notifyAboutProposal($proposal, new ProposalOpenedNotification($proposal));
 
@@ -347,8 +337,7 @@ it('shows a limited owner only the gap reports and health issues of their areas'
     $leadGrant = createBrainGrant([
         'principal_id' => $leadPrincipal->id,
         'scope_id' => $this->organisation->id,
-        'areas' => ['rules'],
-    ], isOwner: true);
+        'areas' => ['rules']], isOwner: true);
     $perimeter = app(BrainRequestScopeService::class)->fromGrant($leadPrincipal, $leadGrant);
     $this->actingAs($leadPrincipal->user);
     $related = static fn (Item $item): array => ['item' => $item->id, 'stable_key' => $item->stable_key, 'path' => $item->path, 'title' => $item->title, 'anchor' => null];
@@ -361,8 +350,7 @@ it('shows a limited owner only the gap reports and health issues of their areas'
             'kind' => GapReportKindEnum::Missing,
             'summary' => 'Something is missing',
             'related' => array_map($related, $items),
-            'reported_by_principal_id' => $leadPrincipal->id,
-        ]);
+            'reported_by_principal_id' => $leadPrincipal->id]);
     }
 
     $gapReports = app(GapReportQueryService::class);
@@ -380,8 +368,7 @@ it('keeps an owner limited to some areas out of the organisation-wide owner page
         'user_ids' => [$lead->public_id],
         'brain_scope' => 'organisation:'.$this->organisation->id,
         'brain_role' => 'owner',
-        'brain_areas' => ['rules'],
-    ])->assertSessionHasNoErrors();
+        'brain_areas' => ['rules']])->assertSessionHasNoErrors();
 
     expect(app(BrainClientsService::class)->ownerOrganisationIdFor($lead))->toBeNull()
         ->and(app(ActivityLogQueryService::class)->organisationIdForOwner($lead))->toBeNull()
@@ -418,8 +405,7 @@ it('narrows a key to the areas asked for and refuses one reaching past its grant
         scopeId: $this->organisation->id,
         role: BrainRoleEnum::Member,
         maxVisibility: VisibilityEnum::Internal,
-        areas: ['decisions'],
-    );
+        areas: ['decisions']);
     expect(app(BrainRequestScopeService::class)->fromApiKey($narrowed['key']->fresh('principal'))->areas)->toBe(['decisions']);
 
     expect(fn () => app(CreateApiKeyAction::class)->execute(
@@ -429,8 +415,7 @@ it('narrows a key to the areas asked for and refuses one reaching past its grant
         scopeId: $this->organisation->id,
         role: BrainRoleEnum::Member,
         maxVisibility: VisibilityEnum::Internal,
-        areas: ['style'],
-    ))->toThrow(InvalidArgumentException::class, 'API key areas or paths are outside the principal grant.');
+        areas: ['style']))->toThrow(InvalidArgumentException::class, 'API key areas or paths are outside the principal grant.');
 });
 
 it('creates an agent key from the keys page limited to the chosen area and folder', function (): void {
@@ -442,8 +427,7 @@ it('creates an agent key from the keys page limited to the chosen area and folde
         'max_visibility' => 'internal',
         'areas' => ['rules'],
         'path_prefix' => '/rules/',
-        'expires_at' => now()->addDay()->toDateString(),
-    ])->assertSessionHasNoErrors()->assertRedirect();
+        'expires_at' => now()->addDay()->toDateString()])->assertSessionHasNoErrors()->assertRedirect();
 
     $key = ApiKey::query()->where('name', 'Rules agent')->sole();
     $agentGrant = brainGrantsFor($key->owner_principal_id)->sole();
@@ -456,8 +440,7 @@ it('creates an agent key from the keys page limited to the chosen area and folde
 
     $this->actingAs($this->admin)->post(route('api-keys.store'), [
         'name' => 'Bad', 'principal' => 'me', 'role' => 'member', 'max_visibility' => 'internal', 'areas' => ['nowhere'], 'path_prefix' => '../etc',
-        'expires_at' => now()->addDay()->toDateString(),
-    ])->assertSessionHasErrors(['areas.0', 'path_prefix']);
+        'expires_at' => now()->addDay()->toDateString()])->assertSessionHasErrors(['areas.0', 'path_prefix']);
 });
 
 it('matches a folder by prefix, never by LIKE wildcards', function (): void {
@@ -466,8 +449,7 @@ it('matches a folder by prefix, never by LIKE wildcards', function (): void {
         'source_id' => $this->source->id,
         'area' => 'rules',
         'path' => 'rule_/literal.md',
-        'visibility' => VisibilityEnum::Internal,
-    ]);
+        'visibility' => VisibilityEnum::Internal]);
     $key = app(CreateApiKeyAction::class)->execute(
         principal: $this->developerPrincipal,
         name: 'Literal underscore',
@@ -475,8 +457,7 @@ it('matches a folder by prefix, never by LIKE wildcards', function (): void {
         scopeId: $this->organisation->id,
         role: BrainRoleEnum::Member,
         maxVisibility: VisibilityEnum::Internal,
-        pathPrefixes: ['rule_'],
-    );
+        pathPrefixes: ['rule_']);
     $headers = ['Authorization' => 'Bearer '.$key['plain']];
 
     $this->getJson('/api/v1/items?scope='.$this->organisation->id, $headers)->assertOk()
@@ -490,8 +471,7 @@ it('stores grant area and path limits as lists', function (): void {
         'scope_type' => 'organisation',
         'scope_id' => $this->organisation->id,
         'areas' => ['rules'],
-        'path_prefixes' => ['rules/engineering'],
-    ]);
+        'path_prefixes' => ['rules/engineering']]);
 
     $stored = brainGrantsFor($this->developerPrincipal)->firstWhere('publicId', $grant->publicId);
     expect($stored?->areas)->toBe(['rules'])

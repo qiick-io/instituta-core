@@ -12,7 +12,7 @@ OpenAPI: `GET /api/v1/openapi.json`.
 
 Typical reads: scopes, items, search, neighbours (graph), resolved product view, similar sections (when embeddings are enabled).
 
-Writes use **proposals** only when `INSTITUTA_API_WRITE_ENABLED=true` and the key has `brain:write`:
+Writes use **proposals** only when the key has `brain:write` (owner/member role; never direct durable-store writes):
 
 - `GET/POST /api/v1/proposals`
 - `PATCH /api/v1/proposals/{id}` (`accepted` / `rejected`)
@@ -23,7 +23,7 @@ Proposal bodies are not echoed in list responses or activity logs.
 
 Enable with `instituta.mcp.enabled`. Same perimeter as REST. The server's instructions tell agents how to read progressively.
 
-- **Tools:** `instituta_context` starts a task, `instituta_search` finds sections, `instituta_read` opens exact items or batches of sections, and `instituta_changes` refreshes them. `instituta_propose` requires `brain:write` and `INSTITUTA_MCP_WRITE_ENABLED=true`. `instituta_feedback` files a gap report with read access.
+- **Tools:** `instituta_context` starts a task, `instituta_search` finds sections, `instituta_read` opens exact items or batches of sections, and `instituta_changes` refreshes them. `instituta_propose` requires `brain:write`. `instituta_feedback` files a gap report with read access.
 - **Resources:** start with `instituta://map`, `instituta://me` or the resolved product template `instituta://products/{product_id}/resolved`. The operation table lists the other views. See [Contracts](CONTRACTS.md#3-operations).
 - **Prompts:** `instituta_product_context` and `instituta_propose_change` guide a product task and a human-reviewed proposal.
 

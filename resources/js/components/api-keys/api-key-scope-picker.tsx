@@ -1,5 +1,5 @@
-import { useId } from 'react';
-import { useTranslation } from 'react-i18next';
+import { useId } from "react";
+import { useTranslation } from "react-i18next";
 import {
     Field,
     FieldContent,
@@ -8,16 +8,10 @@ import {
     FieldLabel,
     FieldLegend,
     FieldSet,
-} from '@/components/ui/field';
-import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
-import { apiKeyAccessLevel, withApiKeyAccessLevel } from '@/lib/api-key-scopes';
-import type {
-    ApiKeyAccessLevel,
-    ApiKeyScopeAction,
-} from '@/lib/api-key-scopes';
+} from "@/components/ui/field";
+import { NativeSelect, NativeSelectOption } from "@/components/ui/native-select";
+import { apiKeyAccessLevel, withApiKeyAccessLevel } from "@/lib/api-key-scopes";
+import type { ApiKeyAccessLevel, ApiKeyScopeAction } from "@/lib/api-key-scopes";
 
 /** One resource a key can be given access to, as the app names and describes it. */
 export type ApiKeyScopeResource = {
@@ -28,7 +22,7 @@ export type ApiKeyScopeResource = {
     /** The actions the product offers on it; a resource that cannot be written passes `['read']`. */
     availableActions?: readonly ApiKeyScopeAction[];
     /**
-     * Actions shown in the select but not choosable (for example Write while a kill switch is off).
+     * Actions shown in the select but not choosable (for example Write when the issuer cannot propose).
      * Must also appear in `availableActions` so the option stays visible.
      */
     disabledActions?: readonly ApiKeyScopeAction[];
@@ -66,39 +60,28 @@ export function ApiKeyScopePicker({
             aria-describedby={error ? errorId : undefined}
         >
             <FieldLegend variant="label" className="mb-0">
-                {t('apiKeys.scopes.legend')} *
+                {t("apiKeys.scopes.legend")} *
             </FieldLegend>
-            <FieldDescription>
-                {t('apiKeys.scopes.description')}
-            </FieldDescription>
+            <FieldDescription>{t("apiKeys.scopes.description")}</FieldDescription>
             <div className="flex flex-col divide-y rounded-md border">
                 {resources.map((scopeResource) => {
                     const selectId = `${pickerId}-${scopeResource.resource}`;
                     const descriptionId = `${selectId}-description`;
-                    const availableActions = scopeResource.availableActions ?? [
-                        'read',
-                        'write',
-                    ];
-                    const disabledActions = new Set(
-                        scopeResource.disabledActions ?? [],
-                    );
+                    const availableActions = scopeResource.availableActions ?? ["read", "write"];
+                    const disabledActions = new Set(scopeResource.disabledActions ?? []);
                     const choosableActions = availableActions.filter(
                         (action) => !disabledActions.has(action),
                     );
                     const hasActions = choosableActions.length > 0;
-                    const level = apiKeyAccessLevel(
-                        value,
-                        scopeResource.resource,
-                    );
+                    const level = apiKeyAccessLevel(value, scopeResource.resource);
                     // Keep a stale level visible until the user changes or clears it.
                     const isLevelUnavailable =
-                        level !== 'none' && !choosableActions.includes(level);
+                        level !== "none" && !choosableActions.includes(level);
                     const description = isLevelUnavailable
-                        ? t('apiKeys.scopes.unavailableLevel')
+                        ? t("apiKeys.scopes.unavailableLevel")
                         : hasActions
                           ? scopeResource.description
-                          : (scopeResource.description ??
-                            t('apiKeys.scopes.unavailable'));
+                          : (scopeResource.description ?? t("apiKeys.scopes.unavailable"));
 
                     return (
                         <Field
@@ -107,9 +90,7 @@ export function ApiKeyScopePicker({
                             className="items-center justify-between gap-4 px-3 py-2"
                         >
                             <FieldContent>
-                                <FieldLabel htmlFor={selectId}>
-                                    {scopeResource.label}
-                                </FieldLabel>
+                                <FieldLabel htmlFor={selectId}>{scopeResource.label}</FieldLabel>
                                 {description ? (
                                     <FieldDescription id={descriptionId}>
                                         {description}
@@ -119,29 +100,22 @@ export function ApiKeyScopePicker({
                             <NativeSelect
                                 id={selectId}
                                 value={level}
-                                aria-describedby={
-                                    description ? descriptionId : undefined
-                                }
-                                disabled={
-                                    isDisabled ||
-                                    (!hasActions && !isLevelUnavailable)
-                                }
+                                aria-describedby={description ? descriptionId : undefined}
+                                disabled={isDisabled || (!hasActions && !isLevelUnavailable)}
                                 onChange={(event) =>
                                     onChange(
                                         withApiKeyAccessLevel(
                                             value,
                                             scopeResource.resource,
-                                            event.currentTarget
-                                                .value as ApiKeyAccessLevel,
+                                            event.currentTarget.value as ApiKeyAccessLevel,
                                         ),
                                     )
                                 }
                             >
                                 <NativeSelectOption value="none">
-                                    {t('apiKeys.scopes.none')}
+                                    {t("apiKeys.scopes.none")}
                                 </NativeSelectOption>
-                                {isLevelUnavailable &&
-                                !availableActions.includes(level) ? (
+                                {isLevelUnavailable && !availableActions.includes(level) ? (
                                     <NativeSelectOption value={level} disabled>
                                         {t(`apiKeys.scopes.${level}`)}
                                     </NativeSelectOption>

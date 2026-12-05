@@ -28,10 +28,6 @@ beforeEach(function (): void {
  */
 function cursorValidationSeed(array $scopes = [ApiKeyScopeEnum::BrainRead->value]): array
 {
-    if (in_array(ApiKeyScopeEnum::BrainWrite->value, $scopes, true)) {
-        config(['instituta.api.write_enabled' => true, 'instituta.mcp.write_enabled' => true]);
-    }
-
     $organisation = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
     createBrainGrant([
@@ -39,8 +35,7 @@ function cursorValidationSeed(array $scopes = [ApiKeyScopeEnum::BrainRead->value
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
         'role' => RoleEnum::Owner,
-        'max_visibility' => VisibilityEnum::Restricted,
-    ]);
+        'max_visibility' => VisibilityEnum::Restricted]);
     $issued = app(CreateApiKeyAction::class)->execute(
         principal: $principal,
         name: 'cursor-validation',
@@ -48,14 +43,12 @@ function cursorValidationSeed(array $scopes = [ApiKeyScopeEnum::BrainRead->value
         scopeId: $organisation->id,
         role: RoleEnum::Owner,
         maxVisibility: VisibilityEnum::Restricted,
-        scopes: $scopes,
-    );
+        scopes: $scopes);
 
     return [
         'headers' => ['Authorization' => 'Bearer '.$issued['plain']],
         'key' => $issued['key'],
-        'organisation' => $organisation,
-    ];
+        'organisation' => $organisation];
 }
 
 it('rejects a tampered cursor on the proposals API endpoint', function (): void {

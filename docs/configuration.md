@@ -44,9 +44,7 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `INSTITUTA_MCP_OAUTH_ALLOWED` | `false` | Administrator opt-in for MCP OAuth |
 | `MCP_OAUTH_CIMD_ENABLED` | `true` | Resolve public Client ID Metadata Documents when OAuth is enabled |
 | `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` | `15` | Lifetime of a newly issued MCP access token |
-| `INSTITUTA_API_WRITE_ENABLED` | `false` | REST `brain:write` kill switch |
 | `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` | `false` | Let agent and service keys accept other principals' proposals over REST |
-| `INSTITUTA_MCP_WRITE_ENABLED` | `false` | MCP write kill switch |
 | `INSTITUTA_GITHUB_TOKEN` | empty | Fallback only: used for `github.com` Git sources that have no linked organisation credential under Settings → Instance → Integrations. Prefer UI credentials for multi-organisation or multi-host setups. Never put the token in repository URLs. |
 | `INSTITUTA_GIT_ALLOWED_HOSTS` | `github.com:443` | Comma-separated `host:port` allowlist for Git remotes and for hosts selectable when creating a Git credential |
 | `INSTITUTA_LOCAL_SOURCE_ROOT` | empty | Absolute import directory for server-side local sources |

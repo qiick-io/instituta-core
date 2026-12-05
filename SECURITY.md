@@ -33,6 +33,6 @@ Instituta has no telemetry. It reads the sources you register and never writes t
 - **Embeddings** (`AI_EMBEDDINGS_ENABLED=false` by default): section text is sent to the embeddings endpoint in `config/ai.php` (a local OpenAI-compatible server by default).
 - **The in-app assistant** (`AI_ASSISTANT_ENABLED=false` by default): the questions users type and the brain sections its tools read are sent to the provider in `config/ai.php`.
 
-Agents reach the brain only through the MCP and REST contract, with a key bound to one scope and the same permissions as a person; every call is logged without content. Writes from agents are off unless `INSTITUTA_API_WRITE_ENABLED` / `INSTITUTA_MCP_WRITE_ENABLED` are on, and they always land as proposals a person reviews.
+Agents reach the brain only through the MCP and REST contract, with a key bound to one scope and permissions that never exceed their issuer; every call is logged without content. Agent writes always land as proposals a person reviews (`brain:write` on the key; never direct durable-store writes).
 
 Ingest fails closed: files that look like secrets or personal data (private keys, API tokens, `.env` bodies, passwords in URLs, email addresses, phone numbers) are skipped, and the sync report records only the file and the reason, never the match. Reports showing data leaving the server in any other way are treated as critical.
