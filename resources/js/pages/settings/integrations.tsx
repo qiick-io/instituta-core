@@ -2,29 +2,74 @@ import { Head } from '@inertiajs/react';
 import { Plug } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
+import { GitCredentialsSection } from '@/components/settings/git-credentials-section';
 import Heading from '@/components/heading';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
-import { edit as editIntegrations } from '@/routes/instance/integrations';
+import { edit as editProfile } from '@/routes/profile';
+
+export type GitCredentialRow = {
+    id: string;
+    name: string;
+    host: string;
+    kind: string;
+    username: string | null;
+    secret_hint: string;
+    expires_at: string;
+    last_used_at: string | null;
+    is_expired: boolean;
+    is_expiring_soon: boolean;
+    sources_count: number;
+};
+
+type Props = {
+    canManageGitCredentials: boolean;
+    credentials: GitCredentialRow[];
+    allowedHosts: string[];
+    hasOrganisation: boolean;
+    integrationsUrl: string;
+};
 
 /**
- * Instance → Integrations: outgoing webhooks and messaging have no UI yet.
+ * Instance → Integrations: Git credentials for permitted users; other outbound connectors TBD (#492).
  */
-export default function InstanceIntegrationsSettingsPage() {
+export default function InstanceIntegrationsSettingsPage({
+    canManageGitCredentials,
+    credentials,
+    allowedHosts,
+    hasOrganisation,
+    integrationsUrl,
+}: Props) {
     const { t } = useTranslation();
     const title = t('settingsNavigation.items.integrations');
 
     return (
-        <AppLayout breadcrumbs={[{ title, href: editIntegrations.url() }]}>
-            <SettingsLayout>
-                <Head title={title} />
-                <h1 className="sr-only">{title}</h1>
-                <div className="space-y-6">
-                    <Heading
-                        variant="small"
-                        title={title}
-                        description={t('settings.integrations.description')}
+        <AppLayout
+            breadcrumbs={[
+                {
+                    title: t('settingsNavigation.items.profile'),
+                    href: editProfile.url(),
+                },
+                {
+                    title: t('settingsNavigation.items.integrations'),
+                    href: integrationsUrl,
+                },
+            ]}
+        >
+            <Head title={title} />
+            <SettingsLayout wide>
+                <Heading
+                    variant="small"
+                    title={title}
+                    description={t('settings.integrations.description')}
+                />
+                {canManageGitCredentials ? (
+                    <GitCredentialsSection
+                        credentials={credentials}
+                        allowedHosts={allowedHosts}
+                        hasOrganisation={hasOrganisation}
                     />
+                ) : (
                     <PageEmptyState
                         compact
                         icon={Plug}
@@ -33,7 +78,7 @@ export default function InstanceIntegrationsSettingsPage() {
                             'settings.integrations.emptyDescription',
                         )}
                     />
-                </div>
+                )}
             </SettingsLayout>
         </AppLayout>
     );

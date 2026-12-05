@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Enums\SourceProviderEnum;
+use App\Exceptions\GitRemoteAuthException;
 use App\Models\Source;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Config;
@@ -51,11 +51,14 @@ final class GitSourceSyncService
     /**
      * Resolves the current source once and refreshes its disposable working copy.
      *
+     * Auth uses GIT_ASKPASS / --config-env so the secret never reaches argv (#492).
+     *
      * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>}
      */
-    public function prepare(Source $source, ?string $githubToken): array
+    public function prepare(Source $source): array
     {
         $remote = $this->validateRemote($source->remote_url);
+        $auth = app(ResolveGitAuthService::class)->forSource($source, $remote['host']);
         $timeout = Config::integer('instituta.ingest.git_timeout_seconds');
         $limitMiB = Config::integer('instituta.ingest.git_max_mib');
 
@@ -78,10 +81,7 @@ final class GitSourceSyncService
         $environment = $this->environment();
         $mirror = storage_path('app/instituta/sources/'.$source->id);
         File::ensureDirectoryExists(dirname($mirror));
-
-        if (! str_contains($this->git(dirname($mirror), ['help', '--config'], $environment, 10, $limit), 'http.curloptResolve')) {
-            throw new RuntimeException('Git with http.curloptResolve support is required for source sync.');
-        }
+        $this->requireCurloptResolveSupport(dirname($mirror), $environment, $limit);
 
         $address = $destination->pinnedAddress;
         $curlAddress = str_contains($address, ':') ? '['.$address.']' : $address;
@@ -96,9 +96,14 @@ final class GitSourceSyncService
         ];
         $networkEnvironment = $environment;
 
-        if ($source->provider === SourceProviderEnum::Github && $remote['host'] === 'github.com' && $remote['port'] === 443 && $githubToken !== null) {
-            $transport[] = '--config-env=http.https://github.com:443/.extraHeader=INSTITUTA_GIT_AUTH_HEADER';
-            $networkEnvironment['INSTITUTA_GIT_AUTH_HEADER'] = 'Authorization: Basic '.base64_encode('x-access-token:'.$githubToken);
+        if ($auth !== null) {
+            [$networkEnvironment, $authTransport] = app(GitCredentialAuthEnvironmentService::class)
+                ->apply($networkEnvironment, $auth, $remote['host'], $remote['port']);
+            array_push($transport, ...$authTransport);
+
+            if ($auth->credential !== null) {
+                app(GitCredentialsService::class)->markUsed($auth->credential);
+            }
         }
 
         try {
@@ -195,8 +200,14 @@ final class GitSourceSyncService
         return $bytes;
     }
 
-    /** @return array<string, string|false> */
-    private function environment(): array
+    /**
+     * Child-process environment for git: strip inherited GIT_* / proxy vars and pin a null global config.
+     *
+     * Shared with the credential test probe so egress matches sync (#493 red team).
+     *
+     * @return array<string, string|false>
+     */
+    public function environment(): array
     {
         $environment = [];
 
@@ -214,6 +225,18 @@ final class GitSourceSyncService
             'GIT_LFS_SKIP_SMUDGE' => '1',
             'GIT_NO_LAZY_FETCH' => '1',
         ]);
+    }
+
+    /**
+     * Refuse to talk to remotes when git cannot honour the DNS pin.
+     *
+     * @param  array<string, string|false>  $environment
+     */
+    public function requireCurloptResolveSupport(string $directory, array $environment, int $limit): void
+    {
+        if (! str_contains($this->git($directory, ['help', '--config'], $environment, 10, $limit), 'http.curloptResolve')) {
+            throw new RuntimeException('Git with http.curloptResolve support is required for source sync.');
+        }
     }
 
     /**
@@ -251,6 +274,13 @@ final class GitSourceSyncService
         if ($result->failed()) {
             if ($canFail) {
                 return '';
+            }
+
+            $failure = app(ClassifyGitRemoteAuthFailureService::class)
+                ->fromProcessOutput($result->errorOutput(), $result->output());
+
+            if ($failure !== null) {
+                throw new GitRemoteAuthException($failure);
             }
 
             throw new RuntimeException('Git source operation failed. Check the repository, ref, Git credentials and size limit.');

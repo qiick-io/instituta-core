@@ -735,7 +735,13 @@
                 "public": "Pubblica",
                 "internal": "Interna",
                 "restricted": "Riservata"
-            }
+            },
+            "fieldGitCredential": "Credenziale Git",
+            "gitCredentialNone": "Nessuna (fallback ambiente)",
+            "gitCredentialOption": "{{name}}",
+            "gitCredentialHint": "Opzionale. Deve corrispondere all'host e all'organizzazione del repository.",
+            "gitCredentialHintManage": "Opzionale. Gestisci le credenziali in Istanza → Integrazioni.",
+            "manageGitCredentialsLink": "Gestisci credenziali Git"
         },
         "keys": {
             "title": "Chiavi API",
@@ -1738,5 +1744,126 @@
     "setupClosed": {
         "title": "Instituta è già configurata",
         "signIn": "Accedi"
+    },
+    "gitCredentials": {
+        "title": "Credenziali Git",
+        "description": "Token dell'organizzazione per la sincronizzazione di repository Git e GitHub. I segreti sono cifrati e non vengono più mostrati.",
+        "add": "Aggiungi credenziale",
+        "edit": "Modifica",
+        "revoke": "Revoca",
+        "searchPlaceholder": "Cerca credenziali…",
+        "emptyTitle": "Nessuna credenziale Git",
+        "emptyDescription": "Aggiungi un token così i repository possono sincronizzarsi senza una variabile d'ambiente condivisa.",
+        "noOrganisationTitle": "Scegli un'organizzazione",
+        "noOrganisationDescription": "Le credenziali Git appartengono all'organizzazione del perimetro attuale.",
+        "columns": {
+            "name": "Nome",
+            "host": "Host",
+            "kind": "Tipo",
+            "secret": "Segreto",
+            "expires": "Scade",
+            "sources": "Repository"
+        },
+        "badge": {
+            "expired": "Scaduta",
+            "expiring": "Scade {{when}}"
+        },
+        "kinds": {
+            "github_fine_grained": "Token fine-grained GitHub",
+            "https_token": "Token HTTPS",
+            "username_token": "Username e token"
+        },
+        "form": {
+            "createTitle": "Aggiungi credenziale Git",
+            "editTitle": "Modifica credenziale Git",
+            "description": "Il segreto è solo in scrittura. Dopo il salvataggio restano visibili solo le ultime quattro cifre.",
+            "name": "Nome",
+            "host": "Host",
+            "kind": "Tipo",
+            "username": "Username",
+            "secret": "Segreto",
+            "secretHintCreate": "Incolla il token una sola volta. È cifrato a riposo e non viene restituito dall'API.",
+            "secretHintReplace": "Lascia vuoto per mantenere il segreto attuale (••••{{hint}}). Digita un nuovo valore per sostituirlo.",
+            "expiresAt": "Scade",
+            "save": "Salva credenziale",
+            "update": "Salva modifiche"
+        },
+        "guides": {
+            "expiryPlaceholder": "la data di scadenza sopra",
+            "github": {
+                "title": "Crea un token fine-grained di GitHub",
+                "openLink": "Apri il modulo token di GitHub",
+                "steps": [
+                    "Scegli Fine-grained token, poi il resource owner.",
+                    "Imposta Repository access su Only select repositories e seleziona questo repo.",
+                    "In Permissions → Repository permissions imposta Contents su Read-only (Metadata: Read-only è automatico).",
+                    "Imposta Expiration come {{expiry}} in Instituta."
+                ],
+                "note": "I repository di un'organizzazione richiedono l'approvazione del proprietario prima che la sync funzioni."
+            },
+            "gitlab": {
+                "title": "Crea un personal access token di GitLab",
+                "steps": [
+                    "In GitLab: Preferences → Access tokens (o Project access tokens).",
+                    "Concedi solo lo scope read_repository.",
+                    "Imposta una scadenza allineata a {{expiry}}."
+                ],
+                "note": "Usa Username and token con il tuo username GitLab se l'host rifiuta un token nudo."
+            },
+            "gitea": {
+                "title": "Crea un token Gitea o Forgejo",
+                "steps": [
+                    "Apri Settings → Applications → Generate New Token.",
+                    "Concedi l'accesso in lettura al repository.",
+                    "Imposta una scadenza allineata a {{expiry}}."
+                ],
+                "note": "Incolla il token come HTTPS token, oppure con lo username se l'host lo richiede."
+            },
+            "bitbucket": {
+                "title": "Crea una app password di Bitbucket",
+                "steps": [
+                    "In Bitbucket: Personal settings → App passwords.",
+                    "Concedi Repositories: Read only.",
+                    "Imposta una scadenza allineata a {{expiry}}."
+                ],
+                "note": "Usa Username and token con lo username Bitbucket e la app password."
+            },
+            "generic": {
+                "title": "Crea un token di accesso HTTPS",
+                "steps": [
+                    "Nell'host Git crea un token personale o di progetto con accesso in lettura al repository.",
+                    "Imposta una scadenza allineata a {{expiry}}.",
+                    "Preferisci un token limitato a un solo repository quando l'host lo consente."
+                ],
+                "note": "Usa Username and token quando l'host richiede entrambi; altrimenti un HTTPS token."
+            }
+        },
+        "test": {
+            "button": "Prova connessione",
+            "testing": "Verifica…",
+            "remoteUrl": "URL del repository da testare",
+            "remoteUrlHint": "Opzionale. Esegue git ls-remote con questo segreto; in caso di fallimento non viene salvato nulla.",
+            "needSecretAndUrl": "Incolla il segreto e un URL di repository per testare.",
+            "unreachable": "Il test di connessione non è riuscito. Riprova.",
+            "results": {
+                "ok": "Connessione riuscita. La credenziale può leggere questo repository.",
+                "auth_failed": "Autenticazione fallita. Controlla segreto e username.",
+                "wrong_scope": "Autenticato, ma al token manca l'accesso Contents in lettura.",
+                "expired": "Il token è scaduto. Creane uno nuovo.",
+                "not_visible": "Il repository non è visibile con questa credenziale.",
+                "unreachable": "Il remoto non è raggiungibile. Controlla URL e allowlist."
+            }
+        },
+        "offer": {
+            "title": "Questo repository richiede una credenziale",
+            "description": "La sync non è riuscita ad autenticarsi. Aggiungi una credenziale per l'host, poi sincronizza di nuovo.",
+            "add": "Aggiungi credenziale",
+            "fromForm": "Nessuna credenziale per questo host. Aggiungine una prima di sincronizzare un repository privato."
+        },
+        "revokeDialog": {
+            "title": "Revocare {{name}}?",
+            "description": "I repository che usano questa credenziale tornano a INSTITUTA_GITHUB_TOKEN se impostato, altrimenti la sync fallisce. L'azione non è annullabile.",
+            "confirm": "Revoca credenziale"
+        }
     }
 }

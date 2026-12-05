@@ -348,7 +348,8 @@ it('refuses github sync when no token is configured', function (): void {
     $source->refresh();
 
     expect($source->sync_status)->toBe(SyncStatusEnum::Failed)
-        ->and($report['reason'])->toBe('github_token_missing')
+        ->and($report['reason'])->toBe('sync_failed')
+        ->and($report['message'])->toContain('Git credential or INSTITUTA_GITHUB_TOKEN')
         ->and(Item::query()->where('source_id', $source->id)->count())->toBe(0);
 
     Process::assertNothingRan();
