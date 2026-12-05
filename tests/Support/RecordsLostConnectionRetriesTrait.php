@@ -6,6 +6,8 @@ namespace Tests\Support;
 
 use Closure;
 use Illuminate\Database\QueryException;
+use Mockery;
+use PDO;
 use PDOException;
 
 /**
@@ -40,6 +42,16 @@ trait RecordsLostConnectionRetriesTrait
     public function setTransactionLevelForTest(int $level): void
     {
         $this->transactions = $level;
+    }
+
+    /**
+     * Attach a PDO double that reports an open raw transaction.
+     */
+    public function withRawTransactionOpen(): void
+    {
+        $pdo = Mockery::mock(PDO::class);
+        $pdo->shouldReceive('inTransaction')->andReturn(true);
+        $this->setPdo($pdo);
     }
 
     public function reconnect()

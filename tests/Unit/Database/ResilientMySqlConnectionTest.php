@@ -91,9 +91,7 @@ foreach (resilientRecordingConnections() as $driver => $connectionClass) {
 
     it("refuses to retry a {$driver} select inside a raw PDO transaction", function () use ($connectionClass): void {
         $connection = new $connectionClass;
-        $pdo = Mockery::mock(\PDO::class);
-        $pdo->shouldReceive('inTransaction')->andReturn(true);
-        $connection->setPdo($pdo);
+        $connection->withRawTransactionOpen();
         $connection->failMessages = [
             'SQLSTATE[HY000]: General error: 2006 MySQL server has gone away',
         ];
