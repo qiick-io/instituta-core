@@ -33,10 +33,10 @@ return new class extends Migration
         // then COLLATE utf8mb4_0900_bin in the evaluator fails (SQLSTATE 1253). Match the
         // Laravel utf8mb4_unicode_ci columns so UNION ALL does not mix 0900_ai_ci.
         $nullText = $isMysqlFamily
-            ? "CAST(NULL AS CHAR(255) CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci"
+            ? 'CAST(NULL AS CHAR(255) CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci'
             : ($driver === 'pgsql' ? 'CAST(NULL AS text)' : 'NULL');
         $nullUuid = $isMysqlFamily
-            ? "CAST(NULL AS CHAR(36) CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci"
+            ? 'CAST(NULL AS CHAR(36) CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci'
             : ($driver === 'pgsql' ? 'CAST(NULL AS uuid)' : 'NULL');
         $emptyPath = $isMysqlFamily
             ? "CAST('' AS CHAR(255) CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci"
