@@ -128,11 +128,13 @@ test('inertia shares unread notification count and sound preference', function (
     $user->notify(new SyncFinishedNotification(source: $source, itemsUpserted: 1));
 
     $this->actingAs($user)
+        ->withSession([])
         ->get(route('dashboard'))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
-            ->where('notifications.unread_count', 1)
-            ->where('notifications.sound_enabled', true));
+            ->loadDeferredProps(fn ($deferred) => $deferred
+                ->where('notifications.unread_count', 1)
+                ->where('notifications.sound_enabled', true)));
 });
 
 test('users can update notification sound preference', function () {
