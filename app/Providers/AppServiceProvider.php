@@ -141,6 +141,12 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute($perMinute)->by((string) $id);
         });
+
+        RateLimiter::for('organisation-invitations', function (Request $request) {
+            $id = $request->user()?->getAuthIdentifier() ?? $request->ip() ?? 'anonymous';
+
+            return Limit::perMinute(10)->by((string) $id);
+        });
     }
 
     protected function configureActivityLogging(): void

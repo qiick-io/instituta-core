@@ -153,13 +153,25 @@ final class BrainGrantGovernanceService implements ResourceGrantGovernanceContra
     /** @param list<int> $roleIds */
     private function assertAssignableRoles(array $roleIds, ?string $organisationId): void
     {
-        $actor = Auth::user();
         $validRoles = Role::query()->whereKey($roleIds)->where('guard_name', 'web')
             ->where(fn ($roles) => $roles->where('organisation_id', $organisationId)->orWhereNull('organisation_id'))->get();
 
-        if ($validRoles->count() !== count(array_unique($roleIds)) || ($actor instanceof User
-            ? $validRoles->modelKeys() !== array_values(array_intersect($validRoles->modelKeys(), $this->roles->grantableRoles($actor)->modelKeys()))
-            : ! $this->isProvisioning)) {
+        if ($validRoles->count() !== count(array_unique($roleIds))) {
+            throw new AuthorizationException;
+        }
+
+        // Provisioning callers (install, invitation accept) already checked authority outside.
+        if ($this->isProvisioning) {
+            return;
+        }
+
+        $actor = Auth::user();
+
+        if (! $actor instanceof User
+            || $validRoles->modelKeys() !== array_values(array_intersect(
+                $validRoles->modelKeys(),
+                $this->roles->grantableRoles($actor)->modelKeys(),
+            ))) {
             throw new AuthorizationException;
         }
     }

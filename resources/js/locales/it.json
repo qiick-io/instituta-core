@@ -1752,6 +1752,46 @@
         "title": "Instituta è già configurata",
         "signIn": "Accedi"
     },
+    "invitationFlow": {
+        "title": "Invito",
+        "unavailable": "Questo invito non è più disponibile.",
+        "signInAs": "Accedi come {{email}} per continuare.",
+        "signIn": "Accedi",
+        "join": "Entra in {{name}}.",
+        "accept": "Accetta invito",
+        "email": "Email",
+        "password": "Password",
+        "confirmPassword": "Conferma password",
+        "setPassword": "Imposta password",
+        "setPasskey": "Configura una passkey"
+    },
+    "invitations": {
+        "title": "Inviti",
+        "description": "Invita persone via email. I link scadono e si usano una sola volta.",
+        "email": "Email",
+        "roles": "Ruoli",
+        "scope": "Ambito",
+        "organisationWide": "Tutta l'organizzazione",
+        "company": "Azienda",
+        "product": "Prodotto",
+        "expires": "Scade",
+        "status": "Stato",
+        "pending": "In sospeso",
+        "expired": "Scaduto",
+        "send": "Invia invito",
+        "resend": "Reinvia",
+        "revoke": "Revoca",
+        "empty": "Nessun invito in sospeso",
+        "emptyDescription": "Invita qualcuno a unirsi a questa organizzazione.",
+        "actions": "Azioni",
+        "headInvite": "Invita persone"
+    },
+    "invitationPasskey": {
+        "title": "Configura una passkey",
+        "description": "Registra una passkey per {{email}}, poi continua.",
+        "continue": "Continua",
+        "back": "Indietro"
+    },
     "gitCredentials": {
         "title": "Credenziali Git",
         "description": "Token dell'organizzazione per la sincronizzazione di repository Git e GitHub. I segreti sono cifrati e non vengono più mostrati.",
@@ -1871,6 +1911,5 @@
             "title": "Revocare {{name}}?",
             "description": "I repository che usano questa credenziale tornano a INSTITUTA_GITHUB_TOKEN se impostato, altrimenti la sync fallisce. L'azione non è annullabile.",
             "confirm": "Revoca credenziale"
-        }
-    }
+        }    }
 }

@@ -1,0 +1,126 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions;
+
+use App\Models\Company;
+use App\Models\Organisation;
+use App\Models\OrganisationInvitation;
+use App\Models\Principal;
+use App\Models\Product;
+use App\Models\User;
+use App\Notifications\OrganisationInvitationNotification;
+use Illuminate\Support\Facades\Date;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
+
+/**
+ * Create (or replace) a pending invitation and email the single-use accept link.
+ *
+ * Side effects: sends {@see OrganisationInvitationNotification} synchronously; activity log.
+ * The plain token never leaves this action except inside the notification URL, and is never
+ * persisted in a queue payload.
+ */
+final class InviteOrganisationMemberAction
+{
+    /**
+     * @param  list<string>  $roles
+     */
+    public function execute(
+        Organisation $organisation,
+        string $email,
+        array $roles,
+        User $invitedBy,
+        ?Company $company = null,
+        ?Product $product = null,
+    ): OrganisationInvitation {
+        $normalizedEmail = Str::lower(trim($email));
+
+        return DB::transaction(function () use ($organisation, $normalizedEmail, $roles, $invitedBy, $company, $product): OrganisationInvitation {
+            $this->assertScopeBelongsToOrganisation($organisation, $company, $product);
+
+            $existingMember = Principal::query()
+                ->where('organisation_id', $organisation->getKey())
+                ->whereHas('user', fn ($query) => $query->where('email', $normalizedEmail))
+                ->exists();
+
+            if ($existingMember) {
+                throw ValidationException::withMessages([
+                    'email' => __('That person is already a member of this organisation.'),
+                ]);
+            }
+
+            OrganisationInvitation::query()
+                ->where('organisation_id', $organisation->getKey())
+                ->where('email', $normalizedEmail)
+                ->whereNull('accepted_at')
+                ->delete();
+
+            $plainToken = Str::random(40);
+            $ttlDays = (int) config('instituta.invitations.ttl_days', 7);
+
+            $invitation = OrganisationInvitation::query()->create([
+                'organisation_id' => $organisation->getKey(),
+                'email' => $normalizedEmail,
+                'roles' => $roles,
+                'company_id' => $company?->getKey(),
+                'product_id' => $product?->getKey(),
+                'token_hash' => hash('sha256', $plainToken),
+                'invited_by_user_id' => $invitedBy->getKey(),
+                'expires_at' => Date::now('UTC')->addDays($ttlDays),
+            ]);
+
+            $acceptUrl = route('invitations.accept', ['token' => $plainToken]);
+
+            Notification::route('mail', $normalizedEmail)
+                ->notify(new OrganisationInvitationNotification(
+                    $organisation,
+                    $acceptUrl,
+                    $invitedBy->locale,
+                ));
+
+            activity()
+                ->performedOn($organisation)
+                ->causedBy($invitedBy)
+                ->useLog('auth')
+                ->event('organisation_invitation_created')
+                ->withProperties([
+                    'organisation_id' => $organisation->getKey(),
+                    'public_id' => $invitation->public_id,
+                    'roles' => $roles,
+                    'company_id' => $company?->getKey(),
+                    'product_id' => $product?->getKey(),
+                ])
+                ->log('Organisation invitation created');
+
+            return $invitation;
+        });
+    }
+
+    private function assertScopeBelongsToOrganisation(
+        Organisation $organisation,
+        ?Company $company,
+        ?Product $product,
+    ): void {
+        if ($company !== null && $product !== null) {
+            throw ValidationException::withMessages([
+                'company_id' => __('Choose a company or a product, not both.'),
+            ]);
+        }
+
+        if ($company !== null && $company->organisation_id !== $organisation->getKey()) {
+            throw ValidationException::withMessages([
+                'company_id' => __('The selected company is invalid.'),
+            ]);
+        }
+
+        if ($product !== null && $product->company?->organisation_id !== $organisation->getKey()) {
+            throw ValidationException::withMessages([
+                'product_id' => __('The selected product is invalid.'),
+            ]);
+        }
+    }
+}

@@ -49,6 +49,24 @@ return new class extends Migration
             $table->unique(['company_id', 'slug']);
         });
 
+        Schema::create('organisation_invitations', function (Blueprint $table): void {
+            $table->id();
+            $table->uuid('public_id')->unique();
+            $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
+            $table->string('email');
+            $table->json('roles');
+            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
+            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
+            $table->string('token_hash', 64)->unique();
+            $table->foreignId('invited_by_user_id')->index()->constrained('users')->cascadeOnDelete();
+            $table->dateTime('expires_at');
+            $table->dateTime('accepted_at')->nullable();
+            $table->dateTime('created_at');
+            $table->dateTime('updated_at');
+
+            $table->index(['organisation_id', 'email']);
+        });
+
         Schema::create('product_groups', function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
@@ -579,6 +597,7 @@ return new class extends Migration
         Schema::withoutForeignKeyConstraints(static fn () => Schema::dropIfExists('principals'));
         Schema::dropIfExists('product_group_product');
         Schema::dropIfExists('product_groups');
+        Schema::dropIfExists('organisation_invitations');
         Schema::dropIfExists('products');
         Schema::dropIfExists('companies');
         Schema::dropIfExists('organisations');
