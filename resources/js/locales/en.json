@@ -1732,5 +1732,9 @@
         "copyFailed": "The secret could not be copied. It is selected: copy it with your keyboard.",
         "acknowledge": "I have stored the secret somewhere safe",
         "done": "Done"
+    },
+    "setupClosed": {
+        "title": "Instituta is already set up",
+        "signIn": "Sign in"
     }
 }

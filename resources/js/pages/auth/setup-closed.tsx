@@ -1,6 +1,6 @@
-import { Head, Link, usePage } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
-import { Button } from '@/components/ui/button';
+import { SetupClosed as SetupClosedContent } from '@/components/auth/setup-closed';
 import AuthLayout from '@/layouts/auth-layout';
 import { dashboard, login } from '@/routes';
 
@@ -14,13 +14,9 @@ export default function SetupClosed() {
     return (
         <AuthLayout title={title}>
             <Head title={title} />
-            <Button asChild>
-                <Link href={isSignedIn ? dashboard() : login()}>
-                    {isSignedIn
-                        ? t('auth.setup.goToDashboard')
-                        : t('auth.setup.signIn')}
-                </Link>
-            </Button>
+            <SetupClosedContent
+                signInHref={isSignedIn ? dashboard.url() : login.url()}
+            />
         </AuthLayout>
     );
 }

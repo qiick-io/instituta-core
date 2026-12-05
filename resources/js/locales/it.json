@@ -1732,5 +1732,9 @@
         "copyFailed": "Impossibile copiare il segreto. È selezionato: copialo con la tastiera.",
         "acknowledge": "Ho salvato il segreto in un luogo sicuro",
         "done": "Fatto"
+    },
+    "setupClosed": {
+        "title": "Instituta è già configurata",
+        "signIn": "Accedi"
     }
 }

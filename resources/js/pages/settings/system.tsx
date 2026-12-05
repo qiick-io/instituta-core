@@ -4,6 +4,7 @@ import Heading from '@/components/heading';
 import { Badge } from '@/components/ui/badge';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
+import { appLocale } from '@/lib/format';
 import { index as systemIndex } from '@/routes/system';
 
 /**
@@ -24,8 +25,9 @@ export default function SystemSettingsPage({
     laravelVersion: string;
     environment: string;
 }) {
-    const { t } = useTranslation();
+    const { t, i18n } = useTranslation();
     const title = t('settingsNavigation.items.system');
+    const locale = appLocale(i18n.language);
 
     return (
         <AppLayout breadcrumbs={[{ title, href: systemIndex.url() }]}>
@@ -38,6 +40,7 @@ export default function SystemSettingsPage({
                         title={title}
                         description={t('settings.system.description')}
                     />
+                    <p className="sr-only">{locale}</p>
                     <div className="flex flex-wrap items-center gap-2">
                         <span className="text-sm text-muted-foreground">
                             {t('settings.system.readiness')}

@@ -1732,5 +1732,9 @@
         "copyFailed": "Das Geheimnis konnte nicht kopiert werden. Es ist markiert: Kopieren Sie es mit der Tastatur.",
         "acknowledge": "Ich habe das Geheimnis sicher gespeichert",
         "done": "Fertig"
+    },
+    "setupClosed": {
+        "title": "Instituta ist bereits eingerichtet",
+        "signIn": "Anmelden"
     }
 }
