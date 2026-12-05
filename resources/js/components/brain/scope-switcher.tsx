@@ -67,7 +67,9 @@ function scopeDisplayName(scopeOption: InstitutaScopeOption): string {
         scopeOption.scope_type === 'product' &&
         scopeOption.label.includes(' / ')
     ) {
-        return scopeOption.label.slice(scopeOption.label.lastIndexOf(' / ') + 3);
+        return scopeOption.label.slice(
+            scopeOption.label.lastIndexOf(' / ') + 3,
+        );
     }
 
     return scopeOption.label;
@@ -153,9 +155,7 @@ export function ScopeSwitcher() {
                 </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-56">
-                <DropdownMenuLabel>
-                    {t('brain.scope.label')}
-                </DropdownMenuLabel>
+                <DropdownMenuLabel>{t('brain.scope.label')}</DropdownMenuLabel>
                 <DropdownMenuSeparator />
                 <DropdownMenuRadioGroup
                     value={current}
