@@ -113,13 +113,17 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
         ->assertMissing($secretDialog.'[data-state="open"]')
         ->click('[data-test="api-key-revoke"]')
         ->waitForText('Revoke “Calendar expiry test”?')
-        ->click('Revoke')
-        ->waitForText('Revoked')
-        ->assertSeeIn('tbody', 'Revoked')
+        ->click('Revoke');
+    $revokedBadge = $page->page()->locator('tbody')->getByText('Revoked', true);
+    $revokedBadge->waitFor();
+
+    $page->assertSeeIn('css=tbody', 'Revoked')
         ->click('nav[aria-label="Settings"] a[href$="/profile"]')
-        ->back()
-        ->assertMissing($secretDialog)
-        ->assertSeeIn('tbody', 'Revoked')
+        ->back();
+    $revokedBadge->waitFor();
+
+    $page->assertMissing($secretDialog)
+        ->assertSeeIn('css=tbody', 'Revoked')
         ->assertNoJavaScriptErrors();
 
     expect($key->fresh()->key_hash)->not->toBe($key->key_hash)
