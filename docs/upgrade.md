@@ -8,7 +8,7 @@ Never use `composer create-project` to update an existing install. Fetch the new
 php artisan instituta:upgrade --force
 ```
 
-That runs the clear-first configuration workflow from the fleet upgrade standard (F35): it clears any stale config cache, re-runs itself in a fresh process if one was present, then runs `migrate --force`, `instituta:sync-permissions`, `optimize:clear`, `access:check` and `queue:restart`. The deploy pipeline rebuilds the caches with `APP_ENV` exported in the process environment. Install Composer and npm dependencies before running the upgrade command.
+That runs the clear-first configuration workflow from the fleet upgrade standard (F35): it clears any stale config cache, re-runs itself in a fresh process if one was present, then runs `migrate --force`, `instituta:sync-permissions`, `optimize:clear`, `access:check`, `instituta:check` and `queue:restart`. The deploy pipeline rebuilds the caches with `APP_ENV` exported in the process environment. Install Composer and npm dependencies before running the upgrade command.
 
 Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (required when `APP_ENV=production`). See `php artisan instituta:upgrade --help`.
 
@@ -16,9 +16,13 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 ## Recreate an earlier beta database
 
-The pre-release schema changes for principals, API keys and organisation Git credentials (`git_credentials`, `sources.git_credential_id`) are folded into their create migrations. The `access:check` and `api-keys:check` commands reject a database built with the earlier schema. After installing the new code and Composer dependencies, confirm that `.env` points to the disposable beta database, then run `php artisan migrate:fresh --seed`, `php artisan instituta:upgrade` and `php artisan api-keys:check`.
+The pre-release schema changes for principals, API keys and organisation Git credentials (`git_credentials`, `sources.git_credential_id`) are folded into their create migrations. The `access:check` and `api-keys:check` commands reject a database built with the earlier schema. After installing the new code and Composer dependencies, confirm that `.env` points to the disposable beta database, then run `php artisan migrate:fresh --drop-views --seed`, `php artisan instituta:upgrade` and `php artisan api-keys:check`. Use `--drop-views` so MySQL also drops leftover brain perimeter views.
 
 Recreation deletes every table and all data in that database. Reimport sources, re-enter Git credentials under Settings → Integrations, issue fresh API keys, and reconnect OAuth clients on the new installation. An installation that must keep its data needs a verified conversion before deploy.
+
+## Brain perimeter candidate views (#503)
+
+A beta database that already ran `2026_11_30_000000_create_brain_perimeter_views` before typed candidates were folded into that create migration has `brain_perimeter_records` but not the fourteen `brain_*_candidates` views. Brain reads then fail closed with SQL errors. Instituta is still unreleased, so there is no in-place upgrade: confirm `.env` points at the disposable database, run `php artisan migrate:fresh --drop-views --seed`, then `php artisan instituta:setup-link` and recreate the first owner. `instituta:check` (and `access:check`) fail with that reset path until the views exist.
 
 ## After upgrade
 

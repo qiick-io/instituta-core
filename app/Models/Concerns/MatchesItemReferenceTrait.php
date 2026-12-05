@@ -35,7 +35,10 @@ trait MatchesItemReferenceTrait
         // reference is a UUID, otherwise match stable_key / path alone.
         $isUuid = Str::isUuid($reference);
         $qualifiedIdentity = $query->qualifyColumn($identityColumn);
-        $aliases = $perimeter === null ? null : ItemAlias::query()->withinPerimeter($perimeter)
+        // Alias paths are not UUIDs. Skipping them on id lookups avoids nesting a second and third
+        // full perimeter evaluation inside the item query (SQLite parser stack overflow with the
+        // credential-aware grant SQL from laravel-access #141).
+        $aliases = ($perimeter === null || $isUuid) ? null : ItemAlias::query()->withinPerimeter($perimeter)
             ->whereColumn('item_aliases.item_id', $qualifiedIdentity)->where('path', $reference)
             ->when($maximumSequence !== null, fn (Builder $historical) => $historical->where('vault_sequence', '<=', $maximumSequence));
 

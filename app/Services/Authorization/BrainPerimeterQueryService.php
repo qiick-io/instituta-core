@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\DB;
 use Qiick\Access\Data\PerimeterRequestData;
 use Qiick\Access\Data\ResourceScopeData;
 use Qiick\Access\Resources\PerimeterEvaluatorService;
+use Qiick\Access\Resources\ResourceRegistryService;
 
 /** Projects the evaluator's authorized record keys into the product's actual read models. */
 final readonly class BrainPerimeterQueryService
@@ -23,6 +24,8 @@ final readonly class BrainPerimeterQueryService
         private PerimeterEvaluatorService $evaluator,
         private PerimeterScopeColumnsService $scopeColumns,
         private BrainPerimeterActorResolverService $actors,
+        private ResourceRegistryService $registry,
+        private BrainResourceRegistryService $resources,
     ) {}
 
     /** @template ResourceModel of Model
@@ -36,15 +39,16 @@ final readonly class BrainPerimeterQueryService
         $table = $model->getTable();
         $connection = $model->getConnection();
         $eligible = $connection->table($table)->useWritePdo();
+        $candidateTable = $this->registry->find(BrainResourceRegistryService::RESOURCE)?->candidateTables[$table] ?? null;
 
-        if ($request === null) {
+        if ($request === null || $candidateTable === null) {
             $eligible->whereRaw('1 = 0');
         } else {
-            $keys = $this->evaluator->constraintFor($request)->query()->selectRaw('1')
+            // Authorize the typed candidate only: never scan the multi-type UNION ALL view.
+            $keys = $this->evaluator->constraintFor($request, $table)->query()->selectRaw('1')
                 ->whereColumn('access_authorized.record_key', 'brain_records.record_key')
                 ->whereColumn('access_authorized.boundary_key', 'brain_records.organisation_id');
-            $records = $connection->table('brain_perimeter_records as brain_records')->selectRaw('1')
-                ->where('brain_records.record_type', $table)
+            $records = $connection->table("{$candidateTable} as brain_records")->selectRaw('1')
                 ->whereColumn('brain_records.record_id', $model->getQualifiedKeyName())
                 ->whereExists($keys);
             $eligible->whereExists($records);
@@ -87,7 +91,13 @@ final readonly class BrainPerimeterQueryService
             return false;
         }
 
-        return $this->evaluator->constraintFor($request)->query()->useWritePdo()
+        $scopeType = match ($perimeter->scopeType) {
+            ScopeTypeEnum::Organisation => 'scope-organisations',
+            ScopeTypeEnum::Company => 'scope-companies',
+            ScopeTypeEnum::Product => 'scope-products',
+        };
+
+        return $this->evaluator->constraintFor($request, $scopeType)->query()->useWritePdo()
             ->where('record_key', 'scope-'.$this->scopeRecordKey($perimeter))->exists();
     }
 
@@ -100,13 +110,20 @@ final readonly class BrainPerimeterQueryService
             return false;
         }
 
-        $candidate = DB::table('brain_perimeter_records')->where('record_key', $this->scopeRecordKey($perimeter))
+        // Prospective rows reuse the scope entity candidate (not the restricted scope-* rows).
+        $locationTable = $this->resources->candidateTable(match ($perimeter->scopeType) {
+            ScopeTypeEnum::Organisation => 'organisations',
+            ScopeTypeEnum::Company => 'companies',
+            ScopeTypeEnum::Product => 'products',
+        });
+        $candidate = DB::table($locationTable)->where('record_key', $this->scopeRecordKey($perimeter))
             ->select(['record_key', 'organisation_id', 'company_id', 'product_id'])
             ->selectRaw('? as area, ? as path, ? as visibility', [$area, $path, $visibility->value]);
 
         if ($sourceId !== null) {
             [$organisationId, $companyId, $productId] = $this->scopeColumns->columnsFor($perimeter);
-            $candidate->whereExists(fn ($records) => $records->from('brain_perimeter_records as source_records')
+            $sourceCandidate = $this->resources->candidateTable('sources');
+            $candidate->whereExists(fn ($records) => $records->from("{$sourceCandidate} as source_records")
                 ->where('source_records.record_key', 'sources:'.$sourceId)->where('source_records.organisation_id', $organisationId)
                 ->where('source_records.company_id', $companyId)->where('source_records.product_id', $productId));
         }

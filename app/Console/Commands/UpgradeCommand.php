@@ -95,6 +95,12 @@ class UpgradeCommand extends Command
             return self::FAILURE;
         }
 
+        if ($this->callSilently('instituta:check') !== self::SUCCESS) {
+            $this->error('Instituta validation failed. Run php artisan instituta:check for details.');
+
+            return self::FAILURE;
+        }
+
         if ($this->callSilently('ai-conversations:check') !== self::SUCCESS) {
             $this->error('AI conversation validation failed. Run php artisan ai-conversations:check for details.');
 
