@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Contracts\SearchIndexContract;
+use App\Database\ResilientMariaDbConnection;
+use App\Database\ResilientMySqlConnection;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Item;
@@ -36,6 +38,7 @@ use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Date;
@@ -72,6 +75,8 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->registerResilientDatabaseConnections();
+
         $this->app->singleton(SettingsRepositoryService::class);
         $this->app->singleton(AccessSupportService::class);
         $this->app->bind(TeamContextContract::class, SpatieTeamContext::class);
@@ -225,5 +230,22 @@ class AppServiceProvider extends ServiceProvider
         );
 
         Password::defaults(fn (): Password => app(SettingsRepositoryService::class)->passwordRule());
+    }
+
+    /**
+     * Use MySQL / MariaDB connections that retry lost reads while a flex cluster wakes.
+     *
+     * Laravel's built-in lost-connection handler reconnects once with no backoff; that
+     * is not enough when Laravel Cloud suspends the shared MySQL flex after idle time.
+     */
+    protected function registerResilientDatabaseConnections(): void
+    {
+        Connection::resolverFor('mysql', function ($connection, string $database, string $prefix, array $config): ResilientMySqlConnection {
+            return new ResilientMySqlConnection($connection, $database, $prefix, $config);
+        });
+
+        Connection::resolverFor('mariadb', function ($connection, string $database, string $prefix, array $config): ResilientMariaDbConnection {
+            return new ResilientMariaDbConnection($connection, $database, $prefix, $config);
+        });
     }
 }

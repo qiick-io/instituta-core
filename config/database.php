@@ -59,9 +59,16 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
+            // Laravel Cloud MySQL flex can suspend after idle; reads retry with backoff.
+            'lost_connection_read_retries' => (int) env('DB_LOST_CONNECTION_READ_RETRIES', 3),
+            'lost_connection_retry_backoff_ms' => (int) env('DB_LOST_CONNECTION_RETRY_BACKOFF_MS', 100),
             'options' => extension_loaded('pdo_mysql') ? array_filter([
+                // Never keep a dead handle across requests after a serverless suspend.
+                PDO::ATTR_PERSISTENT => false,
+                // Seconds: fail a stuck connect while the flex cluster is waking, then retry.
+                PDO::ATTR_TIMEOUT => (int) env('DB_TIMEOUT_SECONDS', 5),
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
+            ], static fn (mixed $value): bool => $value !== null) : [],
         ],
 
         'mariadb' => [
@@ -79,9 +86,13 @@ return [
             'prefix_indexes' => true,
             'strict' => true,
             'engine' => null,
+            'lost_connection_read_retries' => (int) env('DB_LOST_CONNECTION_READ_RETRIES', 3),
+            'lost_connection_retry_backoff_ms' => (int) env('DB_LOST_CONNECTION_RETRY_BACKOFF_MS', 100),
             'options' => extension_loaded('pdo_mysql') ? array_filter([
+                PDO::ATTR_PERSISTENT => false,
+                PDO::ATTR_TIMEOUT => (int) env('DB_TIMEOUT_SECONDS', 5),
                 Mysql::ATTR_SSL_CA => env('MYSQL_ATTR_SSL_CA'),
-            ]) : [],
+            ], static fn (mixed $value): bool => $value !== null) : [],
         ],
 
         'pgsql' => [

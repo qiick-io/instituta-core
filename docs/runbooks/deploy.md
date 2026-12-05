@@ -20,6 +20,12 @@ Commands in order, and what success looks like after each one (fleet convention 
 
 For a new instance, run migrations in the deploy pipeline and use `php artisan instituta:setup-link` in Cloud Commands. Open the link and follow [First run](../installation.md#first-run). Manage the database connection and `APP_URL` in the Cloud environment. The installer refuses to modify the serving replica's `.env` unless explicitly passed `--write-env`.
 
+### MySQL flex suspend / “server has gone away”
+
+The shared MySQL flex cluster can suspend after about 300 seconds idle. Laravel's stock lost-connection handler reconnects **once** with no backoff, so the first request after wake can still 500 (`SQLSTATE[HY000]: General error: 2006 MySQL server has gone away`) from `Illuminate\Cache\DatabaseStore` inside `PreventRequestsDuringMaintenance` when `APP_MAINTENANCE_DRIVER=cache` and `CACHE_STORE=database` (sessions and the queue use the same database store by default).
+
+Instituta registers `ResilientMySqlConnection` / `ResilientMariaDbConnection` for those drivers: idempotent reads reconnect with a short backoff (`DB_LOST_CONNECTION_READ_RETRIES`, `DB_LOST_CONNECTION_RETRY_BACKOFF_MS`), non-idempotent writes keep a single reconnect retry, and PDO options disable persistent connections and set `DB_TIMEOUT_SECONDS`. Prefer a non-suspending database tier when idle wake latency is unacceptable; these knobs only bridge the wake window.
+
 ### Private object storage
 
 - Attach a private Laravel Object Storage bucket to the environment, with access on both web and queue instances. Set `INSTITUTA_FILES_DISK` to the attached private disk name. For a manually configured disk, use `INSTITUTA_FILES_DISK=s3` and set `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_DEFAULT_REGION`, `AWS_BUCKET`, `AWS_ENDPOINT` and `AWS_USE_PATH_STYLE_ENDPOINT` as supplied by the provider. Keep bucket public access and any public bucket domain disabled. [Laravel Object Storage](https://laravel.com/cloud/docs/resources/object-storage)
