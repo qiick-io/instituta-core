@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\CompanyKindEnum;
 use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -53,7 +54,50 @@ it('shares the session perimeter and visible scopes on authenticated pages', fun
             ->has('instituta.perimeter')
             ->where('instituta.perimeter.scope_id', $seed['org']->id)
             ->where('instituta.label', 'Qiick Org')
-            ->has('instituta.scopes', 3));
+            ->has('instituta.scopes', 3)
+            ->where('instituta.scopes.0.scope_type', 'organisation')
+            ->where('instituta.scopes.0.label', 'Qiick Org')
+            ->where('instituta.scopes.1.scope_type', 'company')
+            ->where('instituta.scopes.1.label', 'Own Co')
+            ->where('instituta.scopes.1.kind', $seed['company']->kind->value)
+            ->where('instituta.scopes.2.scope_type', 'product')
+            ->where('instituta.scopes.2.label', 'Own Co / Instituta'));
+});
+
+it('keeps organisation and own-company scopes distinct when they share a display name', function (): void {
+    $user = User::factory()->create();
+    $org = Organisation::factory()->create(['name' => 'Instituta']);
+    $company = Company::factory()->create([
+        'organisation_id' => $org->id,
+        'name' => 'Instituta',
+        'kind' => CompanyKindEnum::Own,
+    ]);
+    $principal = Principal::factory()->create([
+        'organisation_id' => $org->id,
+        'user_id' => $user->id,
+        'type' => 'person',
+        'name' => $user->name,
+    ]);
+    createBrainGrant([
+        'principal_id' => $principal->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $org->id,
+        'role' => RoleEnum::Owner,
+        'max_visibility' => VisibilityEnum::Restricted,
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('instituta.scopes', 2)
+            ->where('instituta.scopes.0.scope_type', 'organisation')
+            ->where('instituta.scopes.0.label', 'Instituta')
+            ->where('instituta.scopes.0.kind', null)
+            ->where('instituta.scopes.1.scope_type', 'company')
+            ->where('instituta.scopes.1.scope_id', $company->id)
+            ->where('instituta.scopes.1.label', 'Instituta')
+            ->where('instituta.scopes.1.kind', 'own'));
 });
 
 it('switches the session scope to a child product', function (): void {

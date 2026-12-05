@@ -584,7 +584,15 @@
         "scope": {
             "label": "Scope",
             "none": "No scope yet",
-            "clientLabel": "Client: {{name}}"
+            "clientLabel": "Client: {{name}}",
+            "optionName": "{{name}}, {{type}}",
+            "types": {
+                "organisation": "organisation",
+                "company": "company",
+                "ownCompany": "own company",
+                "client": "client",
+                "product": "product"
+            }
         },
         "map": {
             "title": "Brain map",

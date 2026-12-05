@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Header scope switcher no longer lists identical names** (#497): the control follows the app-ui org-switcher shell pattern — hierarchy with indentation, type badges (organisation / own company / client / product), unique accessible names ("Instituta, organisation" vs "Instituta, own company"), a clear selected scope on the trigger, and a static label (no menu) when only one scope is visible. First-run still creates the own company (agency model); when its name matches the organisation it is stored as `{name} (own)`. Screenshots: `docs/screenshots/scope-switcher/`.
+
 - **MySQL flex wake no longer 500s the first request** (#486): Laravel Cloud's shared MySQL flex suspends after idle; a stale PDO handle then raises `2006 MySQL server has gone away` from `DatabaseStore` (maintenance/cache/session). Instituta keeps Laravel's stock single reconnect-and-retry (no custom multi-retry layer), disables persistent PDO, and sets `PDO::ATTR_TIMEOUT` from `DB_TIMEOUT_SECONDS` (default 15) so the reconnect can wait for the cluster to wake. See the deploy runbook.
 
 ### Security

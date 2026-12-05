@@ -584,7 +584,15 @@
         "scope": {
             "label": "Ambito",
             "none": "Nessun ambito ancora",
-            "clientLabel": "Cliente: {{name}}"
+            "clientLabel": "Cliente: {{name}}",
+            "optionName": "{{name}}, {{type}}",
+            "types": {
+                "organisation": "organizzazione",
+                "company": "azienda",
+                "ownCompany": "azienda propria",
+                "client": "cliente",
+                "product": "prodotto"
+            }
         },
         "map": {
             "title": "Mappa del cervello",
