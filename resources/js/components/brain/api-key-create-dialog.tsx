@@ -207,9 +207,7 @@ export function ApiKeyCreateDialog({
         <Field data-invalid={form.errors[key] ? true : undefined}>
             <FieldLabel htmlFor={`api_key_${key}`}>
                 {label}
-                {key === 'role' ? (
-                    <span aria-hidden="true">{' *'}</span>
-                ) : null}
+                {key === 'role' ? <span aria-hidden="true">{' *'}</span> : null}
             </FieldLabel>
             <NativeSelect
                 id={`api_key_${key}`}
