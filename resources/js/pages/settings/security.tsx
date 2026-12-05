@@ -34,7 +34,7 @@ export default function Security(props: Props) {
     const layoutProps = {
         breadcrumbs: [
             {
-                title: t('settings.layout.security'),
+                title: t('settingsNavigation.items.security'),
                 href: edit(),
             },
         ],
@@ -45,9 +45,17 @@ export default function Security(props: Props) {
     return (
         <AppLayout {...layoutProps}>
             <SettingsLayout>
-                <Head title={t('settings.security.head')} />
+                <Head title={t('settingsNavigation.items.security')} />
 
-                <h1 className="sr-only">{t('settings.security.head')}</h1>
+                <h1 className="sr-only">
+                    {t('settingsNavigation.items.security')}
+                </h1>
+
+                <Heading
+                    variant="small"
+                    title={t('settingsNavigation.items.security')}
+                    description={t('settings.security.description')}
+                />
 
                 <div className="space-y-12">
                     <div className="space-y-6">

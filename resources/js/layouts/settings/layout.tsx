@@ -1,120 +1,54 @@
-import { Link, usePage } from '@inertiajs/react';
-import { Bug } from 'lucide-react';
+import { Link } from '@inertiajs/react';
 import type { PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
 import Heading from '@/components/heading';
+import { SettingsNavigation } from '@/components/settings-navigation';
 import { Separator } from '@/components/ui/separator';
-import {
-    SidebarGroup,
-    SidebarGroupLabel,
-    SidebarMenu,
-    SidebarMenuButton,
-    SidebarMenuItem,
-} from '@/components/ui/sidebar';
-import { useCurrentUrl } from '@/hooks/use-current-url';
 import { useScrollRegion } from '@/hooks/use-scroll-region';
-import { useSettingsNavGroups } from '@/hooks/use-settings-nav-groups';
-import { cn, toUrl } from '@/lib/utils';
-import type { NavItem } from '@/types';
-
-const DEFAULT_REPORT_BUG_URL =
-    'https://github.com/qiick-io/instituta-core/issues/new';
+import { useSettingsNavLinks } from '@/hooks/use-settings-nav-groups';
+import { cn } from '@/lib/utils';
+import navigation from './settings-navigation.json';
 
 type SettingsLayoutProps = PropsWithChildren<{
-    /** Wider content pane for tables / matrices (Access pages). */
+    /** Wider content pane for tables and matrices. */
     wide?: boolean;
 }>;
 
-/**
- * Settings section layout with sidebar nav (client-only to avoid SSR mismatch).
- * Account + Instance (managers) + Access, as Signaculum / Excubia.
- */
+/** Render the fleet settings menu and keep the active form reachable on narrow screens. */
 export default function SettingsLayout({
     children,
     wide = false,
 }: SettingsLayoutProps) {
     const { t } = useTranslation();
-    const { isCurrentUrl } = useCurrentUrl();
-    const scrollRegionRef = useScrollRegion<HTMLDivElement>();
-    const { instanceSettings } = usePage().props;
-
-    const settingsNavGroups = useSettingsNavGroups();
-
-    const reportBugUrl =
-        instanceSettings?.reportBugUrl?.trim() || DEFAULT_REPORT_BUG_URL;
-
-    if (typeof window === 'undefined') {
-        return null;
-    }
-
-    const renderNavGroup = (label: string, items: NavItem[]) => (
-        <SidebarGroup key={label} className="p-0">
-            <SidebarGroupLabel>{label}</SidebarGroupLabel>
-            <SidebarMenu>
-                {items.map((item, index) => (
-                    <SidebarMenuItem key={`${toUrl(item.href)}-${index}`}>
-                        <SidebarMenuButton
-                            asChild
-                            size="sm"
-                            isActive={isCurrentUrl(item.href)}
-                        >
-                            <Link href={item.href}>
-                                {item.icon && <item.icon />}
-                                <span>{item.title}</span>
-                            </Link>
-                        </SidebarMenuButton>
-                    </SidebarMenuItem>
-                ))}
-            </SidebarMenu>
-        </SidebarGroup>
-    );
+    const mobileScrollRef = useScrollRegion<HTMLDivElement>();
+    const desktopScrollRef = useScrollRegion<HTMLDivElement>();
+    const links = useSettingsNavLinks();
 
     return (
-        // App shell is h-svh + overflow-hidden; only the content pane scrolls.
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden px-4 py-6">
+        <div
+            ref={mobileScrollRef}
+            className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 outline-none focus-visible:ring-2 focus-visible:ring-ring lg:overflow-hidden"
+        >
             <Heading
-                title={t('settings.layout.title')}
+                title={t('settingsNavigation.title')}
                 description={t('settings.layout.description')}
             />
 
-            <div className="flex min-h-0 flex-1 flex-col lg:flex-row lg:space-x-12">
+            <div className="flex flex-col lg:min-h-0 lg:flex-1 lg:flex-row lg:space-x-12">
                 <aside className="w-full max-w-xl shrink-0 lg:w-48">
-                    <nav
-                        className="flex flex-col gap-2"
-                        aria-label={t('settings.layout.navAria')}
-                    >
-                        {settingsNavGroups.map((group) =>
-                            renderNavGroup(group.label, group.items),
-                        )}
-
-                        <SidebarGroup className="p-0">
-                            <SidebarMenu>
-                                <SidebarMenuItem>
-                                    <SidebarMenuButton asChild size="sm">
-                                        <a
-                                            href={reportBugUrl}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                        >
-                                            <Bug />
-                                            <span>
-                                                {t('settings.layout.reportBug')}
-                                            </span>
-                                        </a>
-                                    </SidebarMenuButton>
-                                </SidebarMenuItem>
-                            </SidebarMenu>
-                        </SidebarGroup>
-                    </nav>
+                    <SettingsNavigation
+                        navigation={navigation}
+                        links={links}
+                        linkComponent={Link}
+                    />
                 </aside>
 
                 <Separator className="my-6 shrink-0 lg:hidden" />
 
-                {/* Scroll pane: sticky Save bars pin to this box, not the viewport. */}
                 <div
-                    ref={scrollRegionRef}
+                    ref={desktopScrollRef}
                     className={cn(
-                        'min-h-0 flex-1 overflow-y-auto outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                        'min-w-0 outline-none focus-visible:ring-2 focus-visible:ring-ring lg:min-h-0 lg:flex-1 lg:overflow-y-auto',
                         wide ? 'md:max-w-4xl' : 'md:max-w-2xl',
                     )}
                 >

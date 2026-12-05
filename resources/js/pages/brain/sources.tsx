@@ -94,9 +94,9 @@ export default function BrainSources({
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
-            { title: t('settings.layout.title'), href: editProfile() },
+            { title: t('settingsNavigation.title'), href: editProfile() },
             {
-                title: t('settings.layout.repositories'),
+                title: t('settingsNavigation.items.repositories'),
                 href: repositoriesIndex.url(),
             },
         ],
@@ -227,6 +227,7 @@ export default function BrainSources({
             ? [
                   {
                       id: 'actions',
+                      size: 96,
                       header: t('brain.sources.colActions'),
                       meta: {
                           headerClassName: 'w-[1%] text-right',
@@ -287,11 +288,11 @@ export default function BrainSources({
             {...layoutProps}
             headerActions={hideListChrome ? undefined : primaryAction}
         >
-            <Head title={t('settings.layout.repositories')} />
+            <Head title={t('settingsNavigation.items.repositories')} />
             <SettingsLayout wide>
                 <Heading
                     variant="small"
-                    title={t('settings.layout.repositories')}
+                    title={t('settingsNavigation.items.repositories')}
                     description={t('settings.repositories.description')}
                 />
                 <PageLayout
@@ -333,6 +334,12 @@ export default function BrainSources({
                             columns={columns}
                             data={filteredSources}
                             getRowId={(source) => source.id}
+                            columnPinning={{
+                                left: hasExpandableReport
+                                    ? ['expand', 'name']
+                                    : ['name'],
+                                right: canManage ? ['actions'] : [],
+                            }}
                             renderExpandedRow={
                                 hasExpandableReport
                                     ? (source) =>

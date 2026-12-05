@@ -27,29 +27,49 @@ it('shows a guest permission error title and description once', function (string
         ->assertNoAccessibilityIssues(1);
 })->with(['light', 'dark']);
 
-it('uses the app language for API key expiry and submits only a valid localized date', function (string $scheme): void {
+it('issues, rotates and revokes an agent key with one-time secrets and a fresh create form', function (string $scheme): void {
+    config([
+        'instituta.api.write_enabled' => false,
+        'instituta.mcp.write_enabled' => false,
+        'instituta.mcp.api_key_max_lifetime_days' => 365,
+    ]);
     $account = User::factory()->create(['locale' => 'en']);
     $organisation = Organisation::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($account, $organisation, RoleEnum::Owner);
     $this->actingAs($account);
 
-    $expiry = '[data-api-key-expiry] input[type="text"]';
-    $calendar = '[aria-label="Choose date for Expires on"]';
+    $expiry = 'input[placeholder="11/24/2026"]';
+    $calendar = '[aria-label="Choose date for Expires"]';
     $submit = 'button[type="submit"][form="api-key-create-form"]';
+    $secretDialog = '[data-test="api-key-secret-dialog"]';
+    $secretValue = '[data-test="api-key-secret-value"]';
+    $acknowledge = '[data-test="api-key-secret-acknowledge"]';
+    $done = '[data-test="api-key-secret-done"]';
+    $defaultDate = now()->addDays(90)->format('m/d/Y');
     $date = now()->addMonthNoOverflow();
     $pending = visit(route('api-keys.index', absolute: false))->withLocale('it-IT');
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
-    $page->click('Create key')
+    $page->click('Create API key')
         ->assertAttribute('css=html', 'lang', 'en')
-        ->assertAttribute($expiry, 'placeholder', '11/24/2026')
+        ->assertNotPresent('input[type="date"], input[type="datetime-local"], input[type="time"]')
+        ->assertValue($expiry, $defaultDate)
+        ->assertSee('Agent keys require an expiry within 365 days.')
+        ->assertSee('Write access is unavailable because writes are disabled for the REST API and MCP.')
+        ->assertNotPresent('select[id$="-brain"] option[value="write"]')
         ->click('button'.$calendar)
         ->assertVisible('[role="dialog"]'.$calendar)
         ->assertVisible('[aria-label="Go to the next month"]')
         ->keys('[role="dialog"]'.$calendar.' button[tabindex="0"]', 'Escape')
         ->assertMissing('[role="dialog"]'.$calendar)
-        ->assertScript('() => document.activeElement.matches(\'button[aria-label="Choose date for Expires on"]\')', true)
-        ->type('#api_key_name', 'Calendar expiry test')
+        ->assertScript('() => document.activeElement.matches(\'button[aria-label="Choose date for Expires"]\')', true)
+        ->type('#api-key-create-form-name', 'Calendar expiry test')
         ->type('#api_key_agent_name', 'Calendar expiry agent')
+        ->type($expiry, '')
+        ->click($submit)
+        ->assertSee('Enter a value.')
+        ->type($expiry, now()->addDays(366)->format('m/d/Y'))
+        ->click($submit)
+        ->assertSee('Enter a value on or before '.now()->addDays(365)->format('m/d/Y').'.')
         ->type($expiry, '31/12/2030')
         ->click($submit)
         ->assertSee('Enter a valid value in this format: 11/24/2026.');
@@ -58,10 +78,94 @@ it('uses the app language for API key expiry and submits only a valid localized 
 
     $page->type($expiry, $date->format('m/d/Y'))
         ->click($submit)
-        ->waitForText('Copy the key now')
+        ->waitForText('Copy the key for “Calendar expiry test”')
+        ->assertAttribute($secretDialog, 'role', 'alertdialog')
+        ->assertVisible($secretDialog.' button[aria-label="Copy the key"]')
+        ->assertDisabled($done)
+        ->keys($secretValue, 'Escape')
+        ->assertVisible($secretDialog)
+        ->assertScript(<<<'JS'
+            () => {
+                const secret = document.querySelector('[data-test="api-key-secret-value"]');
+                return secret.value.startsWith('ins_test_')
+                    && !JSON.stringify(history.state).includes(secret.value);
+            }
+            JS)
+        ->click($acknowledge)
+        ->assertEnabled($done)
+        ->click($done)
+        ->assertMissing($secretDialog.'[data-state="open"]')
+        ->click('Create API key')
+        ->assertValue('#api-key-create-form-name', '')
+        ->assertValue('#api_key_agent_name', '')
+        ->assertValue($expiry, $defaultDate)
+        ->assertValue('select[id$="-brain"]', 'read')
+        ->click('Cancel');
+
+    $key = ApiKey::query()->sole();
+    expect($key->expires_at?->toDateString())->toBe($date->toDateString());
+
+    $page->click('[data-test="api-key-rotate"]')
+        ->waitForText('Copy the new secret for “Calendar expiry test”')
+        ->assertDisabled($done)
+        ->click($acknowledge)
+        ->click($done)
+        ->assertMissing($secretDialog.'[data-state="open"]')
+        ->click('[data-test="api-key-revoke"]')
+        ->waitForText('Revoke “Calendar expiry test”?')
+        ->click('Revoke')
+        ->waitForText('Revoked')
+        ->assertSeeIn('tbody', 'Revoked')
+        ->click('nav[aria-label="Settings"] a[href$="/profile"]')
+        ->back()
+        ->assertMissing($secretDialog)
+        ->assertSeeIn('tbody', 'Revoked')
         ->assertNoJavaScriptErrors();
 
-    expect(ApiKey::query()->sole()->expires_at?->toDateString())->toBe($date->toDateString());
+    expect($key->fresh()->key_hash)->not->toBe($key->key_hash)
+        ->and($key->fresh()->revoked_at)->not->toBeNull();
+})->with(['light', 'dark']);
+
+it('keeps canonical settings navigation and one API keys link on a narrow screen', function (string $scheme): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $account = grantInstanceSuperAdmin(User::factory()->create(['locale' => 'en']));
+    $organisation = Organisation::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($account, $organisation, RoleEnum::Owner);
+    ApiKey::factory()->create([
+        'name' => 'Browser check key',
+        'owner_principal_id' => $principal->id,
+        'scope_id' => $organisation->id,
+    ]);
+    $this->actingAs($account);
+
+    $pending = visit(route('api-keys.index', absolute: false));
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $page->resize(390, 844)
+        ->assertSee('Manage your account and settings.')
+        ->assertScript(<<<'JS'
+            () => [...document.querySelectorAll('nav[aria-label="Settings"] a')]
+                .map((link) => link.textContent.trim())
+            JS, ['Profile', 'Security', 'Sessions', 'Connected apps', 'General', 'Localization',
+            'Authentication & Security', 'Appearance', 'Roles', 'Permissions', 'Repositories', 'API keys', 'Report a Bug'])
+        ->assertAttribute('nav[aria-label="Settings"] a[href$="/api-keys"]', 'aria-current', 'page')
+        ->assertScript(<<<'JS'
+            async () => {
+                const panel = document.querySelector('[data-slot="table-panel-scroll"]');
+                const first = panel.querySelector('tbody td[data-pinned="left"]');
+                const last = panel.querySelector('tbody td[data-pinned="right"]');
+                const left = first.getBoundingClientRect().left;
+                const right = last.getBoundingClientRect().right;
+                panel.scrollLeft = panel.scrollWidth;
+                await new Promise(requestAnimationFrame);
+                return panel.scrollLeft > 0
+                    && Math.abs(first.getBoundingClientRect().left - left) < 1
+                    && Math.abs(last.getBoundingClientRect().right - right) < 1
+                    && document.documentElement.scrollWidth === innerWidth;
+            }
+            JS)
+        ->click('Create API key')
+        ->assertVisible('button[form="api-key-create-form"]')
+        ->assertNoJavaScriptErrors();
 })->with(['light', 'dark']);
 
 it('shows translated password strength and policy copy in New user', function (string $scheme): void {

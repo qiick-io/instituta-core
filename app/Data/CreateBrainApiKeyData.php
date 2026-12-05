@@ -33,11 +33,20 @@ readonly class CreateBrainApiKeyData
     /**
      * @param  array<string, mixed>  $validated
      */
-    public static function fromValidated(array $validated): self
+    public static function fromValidated(array $validated, CarbonImmutable $agentExpiryDeadline): self
     {
         $agentName = isset($validated['agent_name']) && is_string($validated['agent_name']) && trim($validated['agent_name']) !== ''
             ? trim($validated['agent_name'])
             : null;
+
+        $expiresAt = isset($validated['expires_at']) && is_string($validated['expires_at']) && $validated['expires_at'] !== ''
+            ? CarbonImmutable::parse($validated['expires_at'])->endOfDay()
+            : null;
+
+        if ($expiresAt !== null && $validated['principal'] === 'agent' && $expiresAt->gt($agentExpiryDeadline)) {
+            // On the last allowed calendar day, expiry is the exact MCP deadline.
+            $expiresAt = $agentExpiryDeadline;
+        }
 
         return new self(
             name: trim((string) $validated['name']),
@@ -45,9 +54,7 @@ readonly class CreateBrainApiKeyData
             role: RoleEnum::from((string) $validated['role']),
             maxVisibility: VisibilityEnum::from((string) $validated['max_visibility']),
             canWrite: (bool) ($validated['can_write'] ?? false),
-            expiresAt: isset($validated['expires_at']) && is_string($validated['expires_at']) && $validated['expires_at'] !== ''
-                ? CarbonImmutable::parse($validated['expires_at'])->endOfDay()
-                : null,
+            expiresAt: $expiresAt,
             areas: array_values(array_map(strval(...), is_array($validated['areas'] ?? null) ? $validated['areas'] : [])),
             pathPrefixes: isset($validated['path_prefix']) && is_string($validated['path_prefix']) && trim($validated['path_prefix']) !== ''
                 ? [PerimeterData::normalisePath(trim($validated['path_prefix']))]

@@ -1,0 +1,81 @@
+{
+    "groups": [
+        {
+            "id": "account",
+            "label": "Account",
+            "items": [
+                {
+                    "id": "profile",
+                    "label": "Profile"
+                },
+                {
+                    "id": "security",
+                    "label": "Security"
+                },
+                {
+                    "id": "sessions",
+                    "label": "Sessions"
+                },
+                {
+                    "id": "connected-apps",
+                    "label": "Connected apps"
+                }
+            ]
+        },
+        {
+            "id": "instance",
+            "label": "Instance",
+            "items": [
+                {
+                    "id": "general",
+                    "label": "General"
+                },
+                {
+                    "id": "localization",
+                    "label": "Localization"
+                },
+                {
+                    "id": "authentication-security",
+                    "label": "Authentication & Security"
+                },
+                {
+                    "id": "appearance",
+                    "label": "Appearance"
+                }
+            ]
+        },
+        {
+            "id": "access",
+            "label": "Access",
+            "items": [
+                {
+                    "id": "roles",
+                    "label": "Roles"
+                },
+                {
+                    "id": "permissions",
+                    "label": "Permissions"
+                }
+            ]
+        },
+        {
+            "id": "domain",
+            "label": "Brain",
+            "items": [
+                {
+                    "id": "repositories",
+                    "label": "Repositories"
+                },
+                {
+                    "id": "api-keys",
+                    "label": "API keys"
+                }
+            ]
+        }
+    ],
+    "footer": {
+        "id": "report-a-bug",
+        "label": "Report a Bug"
+    },
+    "apiKeyLocation": "domain"
+}

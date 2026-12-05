@@ -1,13 +1,12 @@
 import { useForm } from '@inertiajs/react';
-import { useReturnFocus } from '@/hooks/use-return-focus';
 import { KeyRound } from 'lucide-react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
-import { DatePicker } from '@/components/admin/date-picker';
+import { ApiKeyForm } from '@/components/api-keys/api-key-form';
+import type { ApiKeyFormValues } from '@/components/api-keys/api-key-form';
 import { AreaLimitsFields } from '@/components/brain/area-limits-fields';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
 import {
     Dialog,
     DialogContent,
@@ -20,7 +19,6 @@ import {
     Field,
     FieldDescription,
     FieldError,
-    FieldGroup,
     FieldLabel,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
@@ -28,75 +26,149 @@ import {
     NativeSelect,
     NativeSelectOption,
 } from '@/components/ui/native-select';
+import { useReturnFocus } from '@/hooks/use-return-focus';
+import { apiKeyAccessLevel } from '@/lib/api-key-scopes';
 import { STRING_LIMITS } from '@/lib/string-limits';
 
-type ApiKeyForm = {
-    name: string;
-    principal: 'me' | 'agent';
+type BrainKeyFormValues = ApiKeyFormValues & {
+    principal: string;
     agent_name: string;
     role: string;
     max_visibility: string;
-    can_write: boolean;
-    expires_at: string;
-    /** None chosen: every area the owner reads (#334). */
     areas: string[];
     path_prefix: string;
 };
 
-const EMPTY_API_KEY_FORM: ApiKeyForm = {
+export type AgentKeyExpiry = {
+    defaultDate: string;
+    maximumDate: string;
+    maximumDays: number;
+};
+
+const EMPTY_API_KEY_FORM: BrainKeyFormValues = {
     name: '',
+    scopes: ['brain:read'],
+    expires_at: '',
+    ip_allowlist: '',
+    rate_limit_per_minute: '',
     principal: 'agent',
     agent_name: '',
     role: 'member',
     max_visibility: 'internal',
-    can_write: false,
-    expires_at: '',
     areas: [],
     path_prefix: '',
 };
 
-/**
- * Create-key dialog for owners (#201), copied from externa-core's API keys page: a header
- * primary button opens it, the plain secret comes back once on the list page. The key lives in
- * the current scope, for the owner or for a new agent principal they own, optionally limited to
- * some areas and a folder (#334).
- */
+/** Issue an API key in the active Brain perimeter, with the shared form and Brain-specific fields. */
 export function ApiKeyCreateDialog({
     open,
     onOpenChange,
     areaOptions,
+    canIssueWriteKey,
+    agentKeyExpiry,
+    onIssued,
 }: {
     open: boolean;
     onOpenChange: (isOpen: boolean) => void;
     areaOptions: string[];
+    canIssueWriteKey: boolean;
+    agentKeyExpiry: AgentKeyExpiry;
+    onIssued: (flash: Record<string, unknown>) => void;
 }) {
     const returnFocus = useReturnFocus();
     const { t } = useTranslation();
-    const form = useForm<ApiKeyForm>({ ...EMPTY_API_KEY_FORM });
+    const form = useForm<BrainKeyFormValues>(EMPTY_API_KEY_FORM);
+    const isAgentKey = form.data.principal === 'agent';
+    const canGrantWrite = canIssueWriteKey && form.data.role !== 'guest';
+    const scopeDescription = !canIssueWriteKey
+        ? t('brain.keys.writeDisabled')
+        : form.data.role === 'guest'
+          ? t('brain.keys.guestWriteDisabled')
+          : t('brain.keys.scopeDescription');
 
     useEffect(() => {
         if (open) {
-            form.setDefaults({ ...EMPTY_API_KEY_FORM });
-            form.reset();
+            form.setData({
+                ...EMPTY_API_KEY_FORM,
+                expires_at: agentKeyExpiry.defaultDate,
+            });
             form.clearErrors();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable
-    }, [open]);
+    }, [open, agentKeyExpiry.defaultDate]);
+
+    const submit = (): void => {
+        const access = apiKeyAccessLevel(form.data.scopes, 'brain');
+
+        if (access === 'none' || (access === 'write' && !canGrantWrite)) {
+            form.setError(
+                'scopes',
+                access === 'none'
+                    ? t('brain.keys.scopeRequired')
+                    : t('apiKeys.scopes.unavailableLevel'),
+            );
+
+            return;
+        }
+
+        // The issuing endpoint maps this consent flag to the existing Brain scopes.
+        // Its role, scope, visibility and expiry checks remain authoritative.
+        form.transform((values) => ({
+            name: values.name,
+            principal: values.principal,
+            agent_name: values.agent_name,
+            role: values.role,
+            max_visibility: values.max_visibility,
+            areas: values.areas,
+            path_prefix: values.path_prefix,
+            expires_at: values.expires_at || null,
+            can_write: access === 'write',
+        }));
+
+        form.post(KeysController.store.url(), {
+            preserveScroll: true,
+            onSuccess: (page) => {
+                onOpenChange(false);
+                onIssued(page.flash);
+            },
+        });
+    };
 
     const selectField = (
-        key: 'principal' | 'role' | 'max_visibility',
+        key: 'principal' | 'max_visibility',
         label: string,
         options: { value: string; label: string }[],
         hint?: string,
     ) => (
         <Field data-invalid={form.errors[key] ? true : undefined}>
-            <FieldLabel htmlFor={`api_key_${key}`}>{label} *</FieldLabel>
+            <FieldLabel htmlFor={`api_key_${key}`}>{label}</FieldLabel>
             <NativeSelect
                 id={`api_key_${key}`}
                 value={form.data[key]}
-                onChange={(event) =>
-                    form.setData(key, event.target.value as never)
-                }
+                disabled={form.processing}
+                onChange={(event) => {
+                    const value = event.target.value;
+
+                    if (key === 'principal') {
+                        form.setData((values) => ({
+                            ...values,
+                            principal: value,
+                            expires_at:
+                                value === 'agent'
+                                    ? agentKeyExpiry.defaultDate
+                                    : '',
+                        }));
+                        form.clearErrors(
+                            'principal',
+                            'agent_name',
+                            'expires_at',
+                        );
+
+                        return;
+                    }
+
+                    form.setData(key, value);
+                }}
                 aria-describedby={hint ? `api-key-${key}-hint` : undefined}
             >
                 {options.map((option) => (
@@ -118,208 +190,159 @@ export function ApiKeyCreateDialog({
         <Dialog
             open={open}
             onOpenChange={(isOpen) => {
-                if (!isOpen && form.processing) {
-                    return;
+                if (!form.processing) {
+                    onOpenChange(isOpen);
                 }
-
-                onOpenChange(isOpen);
             }}
         >
             <DialogContent
                 onOpenAutoFocus={returnFocus.onOpenAutoFocus}
                 onCloseAutoFocus={returnFocus.onCloseAutoFocus}
-                className="sm:max-w-2xl"
+                className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
             >
                 <DialogHeader>
-                    <DialogTitle>{t('brain.keys.createTitle')}</DialogTitle>
+                    <DialogTitle>{t('brain.keys.create')}</DialogTitle>
                     <DialogDescription>
                         {t('brain.keys.createDescription')}
                     </DialogDescription>
                 </DialogHeader>
 
-                <form
+                <ApiKeyForm
                     id="api-key-create-form"
-                    noValidate
-                    onSubmit={(event) => {
-                        event.preventDefault();
-
-                        // Keep server validation for the other fields. A malformed date draft
-                        // must be corrected before submitting the picker's last committed value.
-                        const expiryInput =
-                            event.currentTarget.querySelector<HTMLInputElement>(
-                                '[data-api-key-expiry] input[type="text"]',
-                            );
-
-                        if (expiryInput && !expiryInput.checkValidity()) {
-                            expiryInput.focus();
-
-                            return;
-                        }
-
-                        form.post(KeysController.store.url(), {
-                            preserveScroll: true,
-                            onSuccess: () => onOpenChange(false),
-                        });
+                    values={form.data}
+                    errors={form.errors}
+                    onFieldChange={(field, value) => {
+                        form.setData((current) => ({
+                            ...current,
+                            [field]: value,
+                        }));
+                        form.clearErrors(field);
                     }}
+                    isProcessing={form.processing}
+                    role={{
+                        value: form.data.role,
+                        options: ['owner', 'member', 'guest'].map((role) => ({
+                            value: role,
+                            label: t(`brain.keys.roles.${role}`),
+                        })),
+                        onChange: (role) => {
+                            form.setData('role', role);
+                            form.clearErrors('role', 'scopes');
+                        },
+                        error: form.errors.role,
+                    }}
+                    resources={[
+                        {
+                            resource: 'brain',
+                            label: t('settingsNavigation.groups.domain'),
+                            description: scopeDescription,
+                            availableActions: canGrantWrite
+                                ? ['read', 'write']
+                                : ['read'],
+                        },
+                    ]}
+                    expiry={{
+                        hasTime: false,
+                        isRequired: isAgentKey,
+                        max: isAgentKey
+                            ? agentKeyExpiry.maximumDate
+                            : undefined,
+                    }}
+                    hiddenRestrictions={[
+                        'ip_allowlist',
+                        'rate_limit_per_minute',
+                    ]}
+                    onSubmit={submit}
                 >
-                    <FieldGroup className="gap-4">
+                    {selectField(
+                        'principal',
+                        t('brain.keys.fieldPrincipal'),
+                        [
+                            {
+                                value: 'agent',
+                                label: t('brain.keys.principalAgent'),
+                            },
+                            { value: 'me', label: t('brain.keys.principalMe') },
+                        ],
+                        t('brain.keys.principalHint'),
+                    )}
+
+                    {form.data.principal === 'agent' ? (
                         <Field
-                            data-invalid={form.errors.name ? true : undefined}
+                            data-invalid={
+                                form.errors.agent_name ? true : undefined
+                            }
                         >
-                            <FieldLabel htmlFor="api_key_name">
-                                {t('brain.keys.colName')} *
+                            <FieldLabel htmlFor="api_key_agent_name">
+                                {t('brain.keys.fieldAgentName')}
+                                <span aria-hidden="true">{' *'}</span>
                             </FieldLabel>
                             <Input
-                                id="api_key_name"
-                                value={form.data.name}
+                                id="api_key_agent_name"
+                                value={form.data.agent_name}
                                 onChange={(event) =>
-                                    form.setData('name', event.target.value)
+                                    form.setData(
+                                        'agent_name',
+                                        event.target.value,
+                                    )
                                 }
                                 required
+                                disabled={form.processing}
                                 maxLength={STRING_LIMITS.NAME}
-                                placeholder={t('brain.keys.namePlaceholder')}
-                                aria-invalid={
-                                    form.errors.name ? true : undefined
+                                placeholder={t(
+                                    'brain.keys.agentNamePlaceholder',
+                                )}
+                                aria-invalid={Boolean(form.errors.agent_name)}
+                                aria-describedby={
+                                    form.errors.agent_name
+                                        ? 'api-key-agent-name-error'
+                                        : undefined
                                 }
-                                aria-describedby="api-key-name-error"
                             />
-                            <FieldError id="api-key-name-error">
-                                {form.errors.name}
+                            <FieldError id="api-key-agent-name-error">
+                                {form.errors.agent_name}
                             </FieldError>
                         </Field>
+                    ) : null}
 
-                        {selectField(
-                            'principal',
-                            t('brain.keys.fieldPrincipal'),
-                            [
-                                {
-                                    value: 'agent',
-                                    label: t('brain.keys.principalAgent'),
-                                },
-                                {
-                                    value: 'me',
-                                    label: t('brain.keys.principalMe'),
-                                },
-                            ],
-                            t('brain.keys.principalHint'),
-                        )}
-
-                        {form.data.principal === 'agent' ? (
-                            <Field
-                                data-invalid={
-                                    form.errors.agent_name ? true : undefined
-                                }
-                            >
-                                <FieldLabel htmlFor="api_key_agent_name">
-                                    {t('brain.keys.fieldAgentName')} *
-                                </FieldLabel>
-                                <Input
-                                    id="api_key_agent_name"
-                                    value={form.data.agent_name}
-                                    onChange={(event) =>
-                                        form.setData(
-                                            'agent_name',
-                                            event.target.value,
-                                        )
-                                    }
-                                    required
-                                    maxLength={STRING_LIMITS.NAME}
-                                    placeholder={t(
-                                        'brain.keys.agentNamePlaceholder',
-                                    )}
-                                    aria-invalid={
-                                        form.errors.agent_name
-                                            ? true
-                                            : undefined
-                                    }
-                                    aria-describedby="api-key-agent-name-error"
-                                />
-                                <FieldError id="api-key-agent-name-error">
-                                    {form.errors.agent_name}
-                                </FieldError>
-                            </Field>
-                        ) : null}
-
-                        <div className="grid gap-4 sm:grid-cols-2">
-                            {selectField(
-                                'role',
-                                t('brain.keys.colRole'),
-                                ['owner', 'member', 'guest'].map((role) => ({
-                                    value: role,
-                                    label: t(`brain.keys.roles.${role}`),
-                                })),
-                            )}
-                            {selectField(
-                                'max_visibility',
-                                t('brain.keys.fieldMaxVisibility'),
-                                ['public', 'internal', 'restricted'].map(
-                                    (visibility) => ({
-                                        value: visibility,
-                                        label: t(
-                                            `brain.sources.visibilities.${visibility}`,
-                                        ),
-                                    }),
+                    {selectField(
+                        'max_visibility',
+                        t('brain.keys.fieldMaxVisibility'),
+                        ['public', 'internal', 'restricted'].map(
+                            (visibility) => ({
+                                value: visibility,
+                                label: t(
+                                    `brain.sources.visibilities.${visibility}`,
                                 ),
-                            )}
-                        </div>
+                            }),
+                        ),
+                    )}
 
-                        <Field
-                            data-api-key-expiry
-                            aria-describedby="api-key-expires-at-hint"
-                        >
-                            <DatePicker
-                                label={t('brain.keys.fieldExpiresAt')}
-                                value={form.data.expires_at || null}
-                                onChange={(value) =>
-                                    form.setData('expires_at', value ?? '')
-                                }
-                                error={form.errors.expires_at}
-                            />
-                            <FieldDescription id="api-key-expires-at-hint">
-                                {t('brain.keys.expiresAtHint')}
-                            </FieldDescription>
-                        </Field>
+                    <AreaLimitsFields
+                        idPrefix="api_key"
+                        areaOptions={areaOptions}
+                        areas={form.data.areas}
+                        onAreasChange={(areas) => form.setData('areas', areas)}
+                        pathPrefix={form.data.path_prefix}
+                        onPathPrefixChange={(pathPrefix) =>
+                            form.setData('path_prefix', pathPrefix)
+                        }
+                        disabled={form.processing}
+                        areasError={
+                            form.errors.areas ??
+                            (form.errors as Record<string, string>)['areas.0']
+                        }
+                        pathPrefixError={form.errors.path_prefix}
+                    />
 
-                        <AreaLimitsFields
-                            idPrefix="api_key"
-                            areaOptions={areaOptions}
-                            areas={form.data.areas}
-                            onAreasChange={(areas) =>
-                                form.setData('areas', areas)
-                            }
-                            pathPrefix={form.data.path_prefix}
-                            onPathPrefixChange={(pathPrefix) =>
-                                form.setData('path_prefix', pathPrefix)
-                            }
-                            areasError={
-                                form.errors.areas ??
-                                (form.errors as Record<string, string>)[
-                                    'areas.0'
-                                ]
-                            }
-                            pathPrefixError={form.errors.path_prefix}
-                        />
-
-                        <Field orientation="horizontal">
-                            <Checkbox
-                                id="api_key_can_write"
-                                checked={form.data.can_write}
-                                onCheckedChange={(checked) =>
-                                    form.setData('can_write', checked === true)
-                                }
-                                aria-describedby="api-key-can-write-hint"
-                            />
-                            <div className="space-y-1">
-                                <FieldLabel htmlFor="api_key_can_write">
-                                    {t('brain.keys.fieldCanWrite')}
-                                </FieldLabel>
-                                <FieldDescription id="api-key-can-write-hint">
-                                    {t('brain.keys.canWriteHint')}
-                                </FieldDescription>
-                            </div>
-                        </Field>
-                    </FieldGroup>
-                </form>
+                    <FieldDescription>
+                        {isAgentKey
+                            ? t('brain.keys.agentExpiryHint', {
+                                  count: agentKeyExpiry.maximumDays,
+                              })
+                            : t('brain.keys.personalExpiryHint')}
+                    </FieldDescription>
+                </ApiKeyForm>
 
                 <DialogFooter>
                     <Button
@@ -335,7 +358,7 @@ export function ApiKeyCreateDialog({
                         form="api-key-create-form"
                         disabled={form.processing}
                     >
-                        <KeyRound className="mr-2 size-4" />
+                        <KeyRound />
                         {t('brain.keys.create')}
                     </Button>
                 </DialogFooter>

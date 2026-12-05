@@ -177,8 +177,8 @@
         "loading": "Loading…"
     },
     "dateRangePicker": {
-        "startTime": "Start time",
-        "endTime": "End time",
+        "startDateTime": "Start date and time",
+        "endDateTime": "End date and time",
         "apply": "Apply"
     },
     "inbox": {
@@ -203,24 +203,7 @@
     "settings": {
         "layout": {
             "title": "Settings",
-            "description": "Manage your profile and account settings",
-            "navAria": "Settings",
-            "sectionAccount": "Account",
-            "profile": "Profile",
-            "security": "Security",
-            "sessions": "Sessions",
-            "appearance": "Appearance",
-            "reportBug": "Report a Bug",
-            "sectionAccess": "Access",
-            "roles": "Roles",
-            "permissions": "Permissions",
-            "general": "General",
-            "localization": "Localization",
-            "authSecurity": "Authentication & security",
-            "sectionInstance": "Instance",
-            "sectionBrain": "Brain",
-            "repositories": "Repositories",
-            "apiKeys": "API keys"
+            "description": "Manage your account and settings."
         },
         "appearance": {
             "breadcrumb": "Appearance settings",
@@ -291,10 +274,10 @@
             "continueSetup": "Continue setup",
             "passkeysTitle": "Passkeys",
             "passkeysDescription": "Manage your passkeys for passwordless sign-in",
-            "passkeysEmpty": "No passkeys yet"
+            "passkeysEmpty": "No passkeys yet",
+            "description": "Manage your password, passkeys and two-factor authentication."
         },
         "connectedApps": {
-            "title": "Connected apps",
             "description": "Review the apps you authorised to access Instituta.",
             "emptyTitle": "No connected apps",
             "emptyDescription": "Apps you authorise will appear here.",
@@ -684,19 +667,10 @@
             "artisanHint": "Create a key for each agent; revoke it here when the agent should stop.",
             "ownerOnly": "Only owners can view API keys.",
             "empty": "No API keys yet.",
-            "colName": "Name",
-            "colPrefix": "Prefix",
             "colScope": "Scope",
-            "colRole": "Role",
-            "colLastUsed": "Last used",
-            "colStatus": "Status",
-            "active": "Active",
-            "revoked": "Revoked",
             "searchPlaceholder": "Search keys…",
-            "create": "Create key",
-            "createTitle": "Create an API key",
+            "create": "Create API key",
             "createDescription": "The key works in the scope you are viewing now. Its secret is shown once.",
-            "namePlaceholder": "Claude Code on my laptop",
             "fieldPrincipal": "Key for",
             "principalAgent": "A new agent",
             "principalMe": "Me",
@@ -709,18 +683,15 @@
                 "guest": "Guest"
             },
             "fieldMaxVisibility": "Widest visibility",
-            "fieldExpiresAt": "Expires on",
-            "expiresAtHint": "Optional. Leave empty for a key that does not expire.",
-            "fieldCanWrite": "Can propose changes",
-            "canWriteHint": "Adds brain:write. Proposals still need a person to accept them.",
             "colPrincipal": "Principal",
-            "colActions": "Actions",
-            "write": "Write",
-            "revoke": "Revoke",
-            "secretBanner": "Copy the key now: it will not be shown again.",
-            "secretValue": "New API key",
-            "confirmRevokeTitle": "Revoke {{name}}?",
-            "confirmRevokeDescription": "Agents using this key lose access immediately. This cannot be undone."
+            "scopeRequired": "Choose Read or Write access for the Brain.",
+            "scopeDescription": "Read allows querying the Brain. Write also allows proposing changes for a person to review.",
+            "writeDisabled": "Write access is unavailable because writes are disabled for the REST API and MCP.",
+            "guestWriteDisabled": "Guest keys can read the Brain. Choose a different role to allow proposals.",
+            "agentExpiryHint_one": "Agent keys require an expiry within {{count}} day.",
+            "agentExpiryHint_other": "Agent keys require an expiry within {{count}} days.",
+            "personalExpiryHint": "MCP requires an expiry. Personal keys without one can only use the REST API.",
+            "rotateError": "The API key could not be rotated."
         },
         "clients": {
             "title": "Clients",
@@ -1203,6 +1174,7 @@
         }
     },
     "roles": {
+        "description": "Manage roles and their permissions.",
         "names": {
             "super-admin": "Super Admin",
             "admin": "Admin",
@@ -1588,5 +1560,103 @@
         "sheetDescription": "Pick a field, then its values. Changes apply right away.",
         "timeRange": "Time range",
         "to": "To"
+    },
+    "settingsNavigation": {
+        "title": "Settings",
+        "groups": {
+            "account": "Account",
+            "instance": "Instance",
+            "access": "Access",
+            "domain": "Brain"
+        },
+        "items": {
+            "profile": "Profile",
+            "security": "Security",
+            "sessions": "Sessions",
+            "general": "General",
+            "localization": "Localization",
+            "authentication-security": "Authentication & Security",
+            "appearance": "Appearance",
+            "roles": "Roles",
+            "permissions": "Permissions",
+            "repositories": "Repositories",
+            "api-keys": "API keys",
+            "report-a-bug": "Report a Bug",
+            "connected-apps": "Connected apps"
+        }
+    },
+    "apiKeys": {
+        "form": {
+            "requiredHint": "Fields marked with * are required.",
+            "name": "Name",
+            "nameRequired": "Enter a name.",
+            "nameDescription": "Say what uses the key, so it can be found when it has to be rotated or revoked.",
+            "restrictions": "Restrictions",
+            "restrictionsDescription": "Optional limits on how the key can be used.",
+            "expiresAt": "Expires",
+            "expiresAtDescription": "The key stops working at this time. You are notified before it does.",
+            "ipAllowlist": "Allowed IP addresses",
+            "ipAllowlistDescription": "Addresses or CIDR ranges, separated by commas. Requests from anywhere else are refused.",
+            "ipAllowlistPlaceholder": "203.0.113.4, 10.0.0.0/8",
+            "rateLimit": "Requests per minute",
+            "rateLimitDescription": "Requests above this limit are refused with 429 until the minute is over.",
+            "role": "Role",
+            "selectRole": "Choose a role"
+        },
+        "scopes": {
+            "legend": "Permissions",
+            "description": "What the key can do with each resource. Write includes read.",
+            "none": "No access",
+            "unavailable": "Your account cannot grant access to this resource.",
+            "unavailableLevel": "The selected access level is unavailable. Choose another level.",
+            "read": "Read",
+            "write": "Write"
+        },
+        "secret": {
+            "createdTitle": "Copy the key for “{{name}}”",
+            "rotatedTitle": "Copy the new secret for “{{name}}”",
+            "description": "This is the only time the key is shown. It is not stored and cannot be shown again: put it in your password manager or secret store now.",
+            "previousSecretValidUntil": "The previous secret keeps working until {{date}}.",
+            "label": "API key",
+            "copy": "Copy the key",
+            "copied": "Key copied to the clipboard",
+            "copyFailed": "The key could not be copied. It is selected: copy it with your keyboard.",
+            "announcement": "API key for {{name}} created. It is shown only once.",
+            "acknowledge": "I have stored the key somewhere safe",
+            "done": "Done"
+        },
+        "list": {
+            "name": "Name",
+            "key": "Key",
+            "permissions": "Permissions",
+            "lastUsed": "Last used",
+            "expires": "Expires",
+            "status": "Status",
+            "actions": "Actions",
+            "never": "Never",
+            "neverUsed": "Never used",
+            "noPermissions": "No permissions",
+            "rotate": "Rotate {{name}}",
+            "revoke": "Revoke {{name}}"
+        },
+        "status": {
+            "active": "Active",
+            "expired": "Expired",
+            "revoked": "Revoked"
+        },
+        "revoke": {
+            "title": "Revoke “{{name}}”?",
+            "description": "Every request with this key is refused from now on. The key stays in the list and in the activity log; it cannot be used again.",
+            "confirm": "Revoke"
+        }
+    },
+    "secretOnce": {
+        "description": "This is the only time the secret is shown. It is not stored in plain text and cannot be shown again: put it in your password manager or secret store now.",
+        "label": "Secret",
+        "copy": "Copy the secret",
+        "copied": "Secret copied to the clipboard",
+        "copyFailed": "The secret could not be copied. It is selected: copy it with your keyboard.",
+        "acknowledge": "I have stored the secret somewhere safe",
+        "done": "Done"
     }
 }

@@ -9,6 +9,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Data\BrainGrantData;
 use App\Enums\ApiKeyScopeEnum;
+use App\Exceptions\ApiKeyScopeException;
 use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Models\User;
@@ -74,16 +75,16 @@ final class CreateApiKeyAction
         $scopes = ApiKeyScopeEnum::normalize($scopes);
 
         if ($scopes === []) {
-            throw new InvalidArgumentException('API key scopes must not be empty.');
+            throw new ApiKeyScopeException('API key scopes must not be empty.');
         }
 
         if (in_array(ApiKeyScopeEnum::BrainWrite->value, $scopes, true)) {
             if (! $this->writeGate->isApiWriteEnabled() && ! $this->writeGate->isMcpWriteEnabled()) {
-                throw new InvalidArgumentException('Ability brain:write is refused while writes are disabled.');
+                throw new ApiKeyScopeException('Ability brain:write is refused while writes are disabled.');
             }
 
             if (! in_array($role, [RoleEnum::Owner, RoleEnum::Member], true)) {
-                throw new InvalidArgumentException('Guest keys cannot hold brain:write.');
+                throw new ApiKeyScopeException('Guest keys cannot hold brain:write.');
             }
 
         }

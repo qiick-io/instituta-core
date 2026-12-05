@@ -440,6 +440,7 @@ it('creates an agent key from the keys page limited to the chosen area and folde
         'max_visibility' => 'internal',
         'areas' => ['rules'],
         'path_prefix' => '/rules/',
+        'expires_at' => now()->addDay()->toDateString(),
     ])->assertSessionHasNoErrors()->assertRedirect();
 
     $key = ApiKey::query()->where('name', 'Rules agent')->sole();

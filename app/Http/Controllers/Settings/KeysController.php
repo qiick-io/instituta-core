@@ -8,11 +8,14 @@ use App\Actions\CreateBrainApiKeyAction;
 use App\Actions\RevokeApiKeyAction;
 use App\Actions\RotateApiKeyAction;
 use App\Data\CreateBrainApiKeyData;
+use App\Exceptions\ApiKeyScopeException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Brain\StoreApiKeyRequest;
 use App\Models\ApiKey;
 use App\Models\User;
 use App\Services\BrainKeysService;
+use App\Services\BrainWriteGateService;
+use App\Services\McpApiKeyLifetimeService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -25,7 +28,7 @@ use InvalidArgumentException;
  * API keys for organisation owners: list, create, rotate, revoke (#201 / #329).
  *
  * Key management is session-authenticated only — never reachable with an API key.
- * The plain secret travels once, through the session flash, and is never stored.
+ * The plain secret travels through Inertia flash so it stays out of browser history.
  */
 final class KeysController extends Controller
 {
@@ -34,9 +37,10 @@ final class KeysController extends Controller
     public function __construct(
         private readonly BrainKeysService $keys,
         private readonly SessionPerimeterService $sessions,
+        private readonly McpApiKeyLifetimeService $mcpLifetime,
     ) {}
 
-    public function index(Request $request): Response
+    public function index(Request $request, BrainWriteGateService $writes): Response
     {
         $user = $request->user();
         abort_unless($user instanceof User, 401);
@@ -49,7 +53,8 @@ final class KeysController extends Controller
             ...$this->keys->listFor($user),
             // The areas a new key can be limited to (#334).
             'areaOptions' => $perimeter === null ? [] : $this->keys->areaOptionsFor($perimeter),
-            'plainTextKey' => $request->session()->get(self::PLAIN_KEY_FLASH),
+            'canIssueWriteKey' => $writes->isApiWriteEnabled() || $writes->isMcpWriteEnabled(),
+            'agentKeyExpiry' => $this->mcpLifetime->issuanceOptions(),
         ]);
     }
 
@@ -66,14 +71,21 @@ final class KeysController extends Controller
             $issued = $createKey->execute(
                 $owner,
                 $perimeter,
-                CreateBrainApiKeyData::fromValidated($request->validated()),
+                CreateBrainApiKeyData::fromValidated($request->validated(), $this->mcpLifetime->deadline(now())),
                 $user,
             );
+        } catch (ApiKeyScopeException $exception) {
+            return back()->withErrors(['scopes' => $exception->getMessage()]);
         } catch (InvalidArgumentException $exception) {
             return back()->withErrors(['name' => $exception->getMessage()]);
         }
 
-        return to_route('api-keys.index')->with(self::PLAIN_KEY_FLASH, $issued['plain']);
+        Inertia::flash([
+            self::PLAIN_KEY_FLASH => $issued['plain'],
+            'api_key_name' => $issued['key']->name,
+        ]);
+
+        return to_route('api-keys.index');
     }
 
     public function rotate(ApiKey $key, RotateApiKeyAction $rotateKey, Request $request): RedirectResponse
@@ -89,7 +101,13 @@ final class KeysController extends Controller
             return back()->withErrors(['name' => $exception->getMessage()]);
         }
 
-        return to_route('api-keys.index')->with(self::PLAIN_KEY_FLASH, $issued['plain']);
+        Inertia::flash([
+            self::PLAIN_KEY_FLASH => $issued['plain'],
+            'api_key_name' => $issued['key']->name,
+            'api_key_previous_secret_valid_until' => $issued['key']->previous_key_valid_until?->toIso8601String(),
+        ]);
+
+        return to_route('api-keys.index');
     }
 
     public function destroy(ApiKey $key, RevokeApiKeyAction $revokeKey, Request $request): RedirectResponse

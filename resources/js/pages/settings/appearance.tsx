@@ -115,10 +115,11 @@ export default function Appearance({
     appearance?: AppearanceSettings;
 }) {
     const { t } = useTranslation();
+    const title = t('settingsNavigation.items.appearance');
     const layoutProps = {
         breadcrumbs: [
             {
-                title: t('settings.layout.appearance'),
+                title,
                 href: editAppearance(),
             },
         ],
@@ -191,14 +192,14 @@ export default function Appearance({
     return (
         <AppLayout {...layoutProps}>
             <SettingsLayout>
-                <Head title={t('settings.appearance.head')} />
+                <Head title={title} />
 
-                <h1 className="sr-only">{t('settings.appearance.head')}</h1>
+                <h1 className="sr-only">{title}</h1>
 
                 <div className="space-y-6">
                     <Heading
                         variant="small"
-                        title={t('settings.appearance.personalTitle')}
+                        title={title}
                         description={t(
                             'settings.appearance.personalDescription',
                         )}

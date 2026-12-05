@@ -52,11 +52,11 @@ export default function AdminRoleForm({
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
             {
-                title: t('settings.layout.title'),
+                title: t('settingsNavigation.title'),
                 href: editProfile(),
             },
             {
-                title: t('settings.layout.roles'),
+                title: t('settingsNavigation.items.roles'),
                 href: rolesRoutes.index.url(),
             },
             {

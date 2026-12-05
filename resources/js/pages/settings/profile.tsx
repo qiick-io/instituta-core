@@ -60,7 +60,7 @@ export default function Profile({
     const layoutProps = {
         breadcrumbs: [
             {
-                title: t('settings.layout.profile'),
+                title: t('settingsNavigation.items.profile'),
                 href: edit(),
             },
         ],
@@ -79,15 +79,17 @@ export default function Profile({
     return (
         <AppLayout {...layoutProps}>
             <SettingsLayout>
-                <Head title={t('settings.profile.head')} />
+                <Head title={t('settingsNavigation.items.profile')} />
 
-                <h1 className="sr-only">{t('settings.profile.head')}</h1>
+                <h1 className="sr-only">
+                    {t('settingsNavigation.items.profile')}
+                </h1>
 
                 <div className="space-y-12">
                     <div className="space-y-6">
                         <Heading
                             variant="small"
-                            title={t('settings.profile.title')}
+                            title={t('settingsNavigation.items.profile')}
                             description={t('settings.profile.description')}
                         />
 

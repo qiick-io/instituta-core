@@ -8,6 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
+import Heading from '@/components/heading';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Button } from '@/components/ui/button';
 import { PermissionEnum } from '@/enums/permission-enum';
@@ -41,11 +42,11 @@ export default function AdminRolesIndex({
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
             {
-                title: t('settings.layout.title'),
+                title: t('settingsNavigation.title'),
                 href: editProfile(),
             },
             {
-                title: t('settings.layout.roles'),
+                title: t('settingsNavigation.items.roles'),
                 href: rolesRoutes.index.url(),
             },
         ],
@@ -58,8 +59,8 @@ export default function AdminRolesIndex({
             header: t('roles.columns.name'),
             meta: { cellClassName: 'font-medium' },
             cell: ({ row }) => (
-                <span className="inline-flex items-center gap-2">
-                    {row.original.name}
+                <span className="flex items-center gap-2">
+                    <span className="truncate">{row.original.name}</span>
                     {row.original.is_built_in ? (
                         <Badge variant="muted">{t('roles.systemBadge')}</Badge>
                     ) : null}
@@ -77,6 +78,7 @@ export default function AdminRolesIndex({
         },
         {
             id: 'actions',
+            size: 72,
             header: t('roles.columns.actions'),
             meta: {
                 headerClassName: 'w-[1%] text-right',
@@ -129,14 +131,20 @@ export default function AdminRolesIndex({
                 ) : undefined
             }
         >
-            <Head title={t('settings.layout.roles')} />
+            <Head title={t('settingsNavigation.items.roles')} />
 
             <SettingsLayout wide>
+                <Heading
+                    variant="small"
+                    title={t('settingsNavigation.items.roles')}
+                    description={t('roles.description')}
+                />
                 <PageLayout className="p-0">
                     <DataTable
                         columns={columns}
                         data={rows}
                         getRowId={(role) => String(role.id)}
+                        columnPinning={{ left: ['name'], right: ['actions'] }}
                         pagination={roles}
                         onRowClick={(role) =>
                             router.visit(rolesRoutes.edit.url(role.id))

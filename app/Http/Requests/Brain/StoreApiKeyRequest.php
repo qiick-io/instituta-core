@@ -8,6 +8,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Http\Requests\Concerns\ValidatesAreaLimitsTrait;
 use App\Services\BrainKeysService;
+use App\Services\McpApiKeyLifetimeService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -27,7 +28,7 @@ class StoreApiKeyRequest extends FormRequest
     /**
      * @return array<string, mixed>
      */
-    public function rules(): array
+    public function rules(McpApiKeyLifetimeService $mcpLifetime): array
     {
         return [
             'name' => ['required', 'string', 'max:255'],
@@ -36,7 +37,9 @@ class StoreApiKeyRequest extends FormRequest
             'role' => ['required', Rule::enum(RoleEnum::class)],
             'max_visibility' => ['required', Rule::enum(VisibilityEnum::class)],
             'can_write' => ['boolean'],
-            'expires_at' => ['nullable', 'date', 'after:today'],
+            'expires_at' => $this->input('principal') === 'agent'
+                ? ['required', 'date_format:Y-m-d', 'after:today', 'before_or_equal:'.$mcpLifetime->deadline(now())->toDateString()]
+                : ['nullable', 'date', 'after:today'],
             // Limits inside the owner's own (#334); the action refuses anything past them.
             ...self::areaLimitRules('areas', 'path_prefix', $this->areaOptions()),
         ];
