@@ -24,6 +24,7 @@ import { edit as editAppearance } from '@/routes/appearance';
 import { edit as editInstance } from '@/routes/instance';
 import { edit as editLocalization } from '@/routes/instance/localization';
 import { edit as editInstanceSecurity } from '@/routes/instance/security';
+import { index as integrationsIndex } from '@/routes/integrations';
 import connectedApps from '@/routes/mcp-oauth/connected-apps';
 import permissions from '@/routes/permissions';
 import { edit as editProfile } from '@/routes/profile';
@@ -72,6 +73,9 @@ export function useSettingsNavLinks(): Record<
             ),
             appearance: link(editAppearance.url(), Palette),
         }),
+        integrations: can(PermissionEnum.CanManageGitCredentials)
+            ? link(integrationsIndex.url(), Plug)
+            : undefined,
         roles: can(PermissionEnum.CanShowRoles)
             ? link(roles.index.url(), Users)
             : undefined,

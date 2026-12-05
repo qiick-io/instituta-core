@@ -35,6 +35,14 @@ const ADAPTERS = [
 ] as const;
 const VISIBILITIES = ['public', 'internal', 'restricted'] as const;
 
+export type SourceGitCredentialOption = {
+    id: string;
+    name: string;
+    host: string;
+    secret_hint: string;
+    expires_at: string;
+};
+
 export type SourceFormRow = {
     id: string;
     name: string;
@@ -47,6 +55,7 @@ export type SourceFormRow = {
     default_visibility: string;
     is_shared: boolean;
     sync_interval_minutes: number | null;
+    git_credential_id: string | null;
 };
 
 type SourceForm = {
@@ -60,6 +69,7 @@ type SourceForm = {
     default_visibility: string;
     is_shared: boolean;
     sync_interval_minutes: string;
+    git_credential_id: string;
 };
 
 const EMPTY_SOURCE_FORM: SourceForm = {
@@ -73,6 +83,7 @@ const EMPTY_SOURCE_FORM: SourceForm = {
     default_visibility: 'internal',
     is_shared: false,
     sync_interval_minutes: '',
+    git_credential_id: '',
 };
 
 /**
@@ -84,16 +95,30 @@ export function SourceFormDrawer({
     open,
     onCancel,
     onSuccess,
+    gitCredentials = [],
+    canManageGitCredentials = false,
 }: {
     editing: SourceFormRow | null;
     open: boolean;
     onCancel: () => void;
     onSuccess: () => void;
+    gitCredentials?: SourceGitCredentialOption[];
+    canManageGitCredentials?: boolean;
 }) {
     const { t } = useTranslation();
     const form = useForm<SourceForm>({ ...EMPTY_SOURCE_FORM });
     const isCreate = editing === null;
     const isLocal = form.data.provider === 'local';
+    const remoteHost = (() => {
+        try {
+            return new URL(form.data.remote_url).hostname.toLowerCase();
+        } catch {
+            return '';
+        }
+    })();
+    const matchingCredentials = gitCredentials.filter(
+        (credential) => credential.host.toLowerCase() === remoteHost,
+    );
 
     useEffect(() => {
         if (!open) {
@@ -115,6 +140,7 @@ export function SourceFormDrawer({
                       editing.sync_interval_minutes === null
                           ? '0'
                           : String(editing.sync_interval_minutes),
+                  git_credential_id: editing.git_credential_id ?? '',
               }
             : { ...EMPTY_SOURCE_FORM };
         form.setDefaults({ ...payload });
@@ -258,6 +284,56 @@ export function SourceFormDrawer({
                                   isMono: true,
                                   placeholder: 'main',
                               })}
+                        {isLocal ? null : (
+                            <Field
+                                data-invalid={
+                                    form.errors.git_credential_id
+                                        ? true
+                                        : undefined
+                                }
+                            >
+                                <FieldLabel htmlFor="source_git_credential_id">
+                                    {t('brain.sources.fieldGitCredential')}
+                                </FieldLabel>
+                                <NativeSelect
+                                    id="source_git_credential_id"
+                                    value={form.data.git_credential_id}
+                                    onChange={(event) =>
+                                        form.setData(
+                                            'git_credential_id',
+                                            event.target.value,
+                                        )
+                                    }
+                                >
+                                    <NativeSelectOption value="">
+                                        {t(
+                                            'brain.sources.gitCredentialNone',
+                                        )}
+                                    </NativeSelectOption>
+                                    {matchingCredentials.map((credential) => (
+                                        <NativeSelectOption
+                                            key={credential.id}
+                                            value={credential.id}
+                                        >
+                                            {credential.name} (••••
+                                            {credential.secret_hint})
+                                        </NativeSelectOption>
+                                    ))}
+                                </NativeSelect>
+                                <FieldDescription>
+                                    {canManageGitCredentials
+                                        ? t(
+                                              'brain.sources.gitCredentialHintManage',
+                                          )
+                                        : t(
+                                              'brain.sources.gitCredentialHint',
+                                          )}
+                                </FieldDescription>
+                                <FieldError>
+                                    {form.errors.git_credential_id}
+                                </FieldError>
+                            </Field>
+                        )}
                         {textField('path', t('brain.sources.fieldPath'), {
                             isMono: true,
                             hint: t('brain.sources.pathHint'),

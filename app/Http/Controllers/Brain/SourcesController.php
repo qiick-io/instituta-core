@@ -9,6 +9,7 @@ use App\Actions\UpdateSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Data\SourceFormData;
+use App\Enums\PermissionEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Brain\StoreSourceRequest;
 use App\Http\Requests\Brain\UpdateSourceRequest;
@@ -16,6 +17,7 @@ use App\Models\Organisation;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainSourcesService;
+use App\Services\GitCredentialsService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SessionPerimeterService;
 use App\Services\SourceRegistryService;
@@ -35,16 +37,21 @@ final class SourcesController extends Controller
     public function __construct(
         private readonly SessionPerimeterService $sessions,
         private readonly BrainSourcesService $sources,
+        private readonly GitCredentialsService $gitCredentials,
     ) {}
 
     public function index(Request $request): Response
     {
         $perimeter = $this->sessions->optionalPerimeter($request);
+        $organisationId = $perimeter === null ? null : app(PerimeterScopeColumnsService::class)->columnsFor($perimeter)[0];
+        $organisation = is_string($organisationId) ? Organisation::query()->find($organisationId) : null;
 
         return Inertia::render('brain/sources', [
             'sources' => $perimeter === null ? [] : $this->sources->list($perimeter),
             'hasPerimeter' => $perimeter !== null,
             'canManage' => $perimeter?->role === RoleEnum::Owner,
+            'gitCredentials' => $organisation === null ? [] : $this->gitCredentials->optionsFor($organisation),
+            'canManageGitCredentials' => (bool) $request->user()?->can(PermissionEnum::CanManageGitCredentials->value),
         ]);
     }
 
@@ -70,6 +77,7 @@ final class SourcesController extends Controller
                 companyId: $companyId,
                 productId: $productId,
                 syncIntervalMinutes: $data->syncIntervalMinutes,
+                gitCredentialId: $data->gitCredentialId,
             );
         } catch (DenylistHitException|InvalidArgumentException $exception) {
             return back()->withErrors(['name' => $exception->getMessage()]);

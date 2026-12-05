@@ -39,6 +39,7 @@ final class SourceRegistryService
         ?string $companyId = null,
         ?string $productId = null,
         ?int $syncIntervalMinutes = null,
+        ?string $gitCredentialId = null,
     ): Source {
         // $syncIntervalMinutes: null = provider default, 0 = no scheduled sync.
         $name = trim($name);
@@ -66,6 +67,7 @@ final class SourceRegistryService
             'organisation_id' => $organisation->id,
             'company_id' => $companyId,
             'product_id' => $productId,
+            'git_credential_id' => $provider === SourceProviderEnum::Local ? null : $gitCredentialId,
             'scope_type' => $scopeType,
             'name' => $name,
             'provider' => $provider,

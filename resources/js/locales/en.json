@@ -661,7 +661,12 @@
                 "public": "Public",
                 "internal": "Internal",
                 "restricted": "Restricted"
-            }
+            },
+            "fieldGitCredential": "Git credential",
+            "gitCredentialNone": "None (environment fallback)",
+            "gitCredentialHint": "Optional. Must match this repository host and organisation.",
+            "gitCredentialHintManage": "Optional. Manage credentials under Instance → Integrations.",
+            "manageGitCredentialsLink": "Manage Git credentials"
         },
         "keys": {
             "title": "API keys",
@@ -1583,7 +1588,8 @@
             "repositories": "Repositories",
             "api-keys": "API keys",
             "report-a-bug": "Report a Bug",
-            "connected-apps": "Connected apps"
+            "connected-apps": "Connected apps",
+            "integrations": "Integrations"
         }
     },
     "apiKeys": {
@@ -1659,5 +1665,54 @@
         "copyFailed": "The secret could not be copied. It is selected: copy it with your keyboard.",
         "acknowledge": "I have stored the secret somewhere safe",
         "done": "Done"
+    },
+    "gitCredentials": {
+        "title": "Git credentials",
+        "description": "Organisation tokens for Git and GitHub repository sync. Secrets are stored encrypted and never shown again.",
+        "add": "Add credential",
+        "edit": "Edit",
+        "revoke": "Revoke",
+        "searchPlaceholder": "Search credentials…",
+        "emptyTitle": "No Git credentials yet",
+        "emptyDescription": "Add a token so repositories can sync without a shared environment variable.",
+        "noOrganisationTitle": "Choose an organisation",
+        "noOrganisationDescription": "Git credentials belong to the organisation in your current perimeter.",
+        "columns": {
+            "name": "Name",
+            "host": "Host",
+            "kind": "Kind",
+            "secret": "Secret",
+            "expires": "Expires",
+            "sources": "Repositories"
+        },
+        "badge": {
+            "expired": "Expired",
+            "expiring": "Expires {{when}}"
+        },
+        "kinds": {
+            "github_fine_grained": "GitHub fine-grained token",
+            "https_token": "HTTPS token",
+            "username_token": "Username and token"
+        },
+        "form": {
+            "createTitle": "Add Git credential",
+            "editTitle": "Edit Git credential",
+            "description": "The secret is write-only. After saving, only the last four characters are shown.",
+            "name": "Name",
+            "host": "Host",
+            "kind": "Kind",
+            "username": "Username",
+            "secret": "Secret",
+            "secretHintCreate": "Paste the token once. It is encrypted at rest and never returned by the API.",
+            "secretHintReplace": "Leave blank to keep the current secret (••••{{hint}}). Type a new value to replace it.",
+            "expiresAt": "Expires",
+            "save": "Save credential",
+            "update": "Save changes"
+        },
+        "revokeDialog": {
+            "title": "Revoke {{name}}?",
+            "description": "Repositories using this credential fall back to INSTITUTA_GITHUB_TOKEN when set, or sync fails. This cannot be undone.",
+            "confirm": "Revoke credential"
+        }
     }
 }

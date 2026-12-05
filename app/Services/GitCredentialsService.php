@@ -1,0 +1,98 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Models\GitCredential;
+use App\Models\Organisation;
+use Carbon\CarbonInterface;
+
+/**
+ * Read models for the Integrations Git credentials UI (#492). Never returns the secret.
+ */
+final class GitCredentialsService
+{
+    /**
+     * @return list<array{
+     *     id: string,
+     *     name: string,
+     *     host: string,
+     *     kind: string,
+     *     username: string|null,
+     *     secret_hint: string,
+     *     expires_at: string,
+     *     last_used_at: string|null,
+     *     is_expired: bool,
+     *     is_expiring_soon: bool,
+     *     sources_count: int
+     * }>
+     */
+    public function listFor(Organisation $organisation): array
+    {
+        $now = now();
+        $soon = $now->copy()->addDays(14);
+
+        $rows = [];
+
+        foreach (
+            GitCredential::query()
+                ->where('organisation_id', $organisation->id)
+                ->withCount('sources')
+                ->orderBy('name')
+                ->get() as $credential
+        ) {
+            $rows[] = [
+                'id' => $credential->id,
+                'name' => $credential->name,
+                'host' => $credential->host,
+                'kind' => $credential->kind->value,
+                'username' => $credential->username,
+                'secret_hint' => $credential->secret_hint,
+                'expires_at' => $credential->expires_at->toIso8601String(),
+                'last_used_at' => $credential->last_used_at?->toIso8601String(),
+                'is_expired' => $credential->isExpired($now),
+                'is_expiring_soon' => ! $credential->isExpired($now) && $credential->expires_at->lte($soon),
+                'sources_count' => (int) $credential->sources_count,
+            ];
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Options for the repository form: active credentials for the organisation and host.
+     *
+     * @return list<array{id: string, name: string, host: string, secret_hint: string, expires_at: string}>
+     */
+    public function optionsFor(Organisation $organisation, ?string $host = null): array
+    {
+        $query = GitCredential::query()
+            ->where('organisation_id', $organisation->id)
+            ->active()
+            ->orderBy('name');
+
+        if ($host !== null && $host !== '') {
+            $query->where('host', strtolower($host));
+        }
+
+        $rows = [];
+
+        foreach ($query->get() as $credential) {
+            $rows[] = [
+                'id' => $credential->id,
+                'name' => $credential->name,
+                'host' => $credential->host,
+                'secret_hint' => $credential->secret_hint,
+                'expires_at' => $credential->expires_at->toIso8601String(),
+            ];
+        }
+
+        return $rows;
+    }
+
+    public function markUsed(GitCredential $credential, ?CarbonInterface $moment = null): void
+    {
+        $credential->forceFill(['last_used_at' => $moment ?? now()])->save();
+    }
+}

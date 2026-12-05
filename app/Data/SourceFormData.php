@@ -25,6 +25,7 @@ readonly class SourceFormData
         public VisibilityEnum $defaultVisibility,
         public bool $isShared,
         public ?int $syncIntervalMinutes,
+        public ?string $gitCredentialId = null,
     ) {}
 
     /**
@@ -49,6 +50,7 @@ readonly class SourceFormData
             syncIntervalMinutes: isset($validated['sync_interval_minutes']) && is_numeric($validated['sync_interval_minutes'])
                 ? (int) $validated['sync_interval_minutes']
                 : null,
+            gitCredentialId: $optionalString('git_credential_id'),
         );
     }
 }

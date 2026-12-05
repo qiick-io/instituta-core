@@ -661,7 +661,12 @@
                 "public": "Öffentlich",
                 "internal": "Intern",
                 "restricted": "Eingeschränkt"
-            }
+            },
+            "fieldGitCredential": "Git-Anmeldedaten",
+            "gitCredentialNone": "Keine (Umgebungs-Fallback)",
+            "gitCredentialHint": "Optional. Muss zu Host und Organisation dieses Repositories passen.",
+            "gitCredentialHintManage": "Optional. Anmeldedaten unter Instanz → Integrationen verwalten.",
+            "manageGitCredentialsLink": "Git-Anmeldedaten verwalten"
         },
         "keys": {
             "title": "API-Schlüssel",
@@ -1583,7 +1588,8 @@
             "repositories": "Repositories",
             "api-keys": "API-Schlüssel",
             "report-a-bug": "Bug melden",
-            "connected-apps": "Verbundene Apps"
+            "connected-apps": "Verbundene Apps",
+            "integrations": "Integrationen"
         }
     },
     "apiKeys": {
@@ -1659,5 +1665,54 @@
         "copyFailed": "Das Geheimnis konnte nicht kopiert werden. Es ist markiert: Kopieren Sie es mit der Tastatur.",
         "acknowledge": "Ich habe das Geheimnis sicher gespeichert",
         "done": "Fertig"
+    },
+    "gitCredentials": {
+        "title": "Git-Anmeldedaten",
+        "description": "Organisationstoken für Git- und GitHub-Repository-Sync. Geheimnisse werden verschlüsselt gespeichert und nicht erneut angezeigt.",
+        "add": "Anmeldedaten hinzufügen",
+        "edit": "Bearbeiten",
+        "revoke": "Widerrufen",
+        "searchPlaceholder": "Anmeldedaten suchen…",
+        "emptyTitle": "Noch keine Git-Anmeldedaten",
+        "emptyDescription": "Fügen Sie ein Token hinzu, damit Repositories ohne gemeinsame Umgebungsvariable synchronisieren können.",
+        "noOrganisationTitle": "Organisation wählen",
+        "noOrganisationDescription": "Git-Anmeldedaten gehören zur Organisation Ihres aktuellen Perimeters.",
+        "columns": {
+            "name": "Name",
+            "host": "Host",
+            "kind": "Art",
+            "secret": "Geheimnis",
+            "expires": "Läuft ab",
+            "sources": "Repositories"
+        },
+        "badge": {
+            "expired": "Abgelaufen",
+            "expiring": "Läuft {{when}} ab"
+        },
+        "kinds": {
+            "github_fine_grained": "GitHub Fine-grained-Token",
+            "https_token": "HTTPS-Token",
+            "username_token": "Benutzername und Token"
+        },
+        "form": {
+            "createTitle": "Git-Anmeldedaten hinzufügen",
+            "editTitle": "Git-Anmeldedaten bearbeiten",
+            "description": "Das Geheimnis ist nur schreibbar. Nach dem Speichern werden nur die letzten vier Zeichen gezeigt.",
+            "name": "Name",
+            "host": "Host",
+            "kind": "Art",
+            "username": "Benutzername",
+            "secret": "Geheimnis",
+            "secretHintCreate": "Token einmal einfügen. Es wird ruhend verschlüsselt und nie von der API zurückgegeben.",
+            "secretHintReplace": "Leer lassen, um das aktuelle Geheimnis zu behalten (••••{{hint}}). Neuen Wert eingeben zum Ersetzen.",
+            "expiresAt": "Läuft ab",
+            "save": "Anmeldedaten speichern",
+            "update": "Änderungen speichern"
+        },
+        "revokeDialog": {
+            "title": "{{name}} widerrufen?",
+            "description": "Repositories mit diesen Anmeldedaten fallen auf INSTITUTA_GITHUB_TOKEN zurück, falls gesetzt, sonst schlägt der Sync fehl. Nicht rückgängig machbar.",
+            "confirm": "Anmeldedaten widerrufen"
+        }
     }
 }

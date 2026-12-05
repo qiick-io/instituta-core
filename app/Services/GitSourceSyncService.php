@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Enums\SourceProviderEnum;
 use App\Models\Source;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Config;
@@ -51,11 +50,14 @@ final class GitSourceSyncService
     /**
      * Resolves the current source once and refreshes its disposable working copy.
      *
+     * Auth uses GIT_ASKPASS / --config-env so the secret never reaches argv (#492).
+     *
      * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>}
      */
-    public function prepare(Source $source, ?string $githubToken): array
+    public function prepare(Source $source): array
     {
         $remote = $this->validateRemote($source->remote_url);
+        $auth = app(ResolveGitAuthService::class)->forSource($source, $remote['host']);
         $timeout = Config::integer('instituta.ingest.git_timeout_seconds');
         $limitMiB = Config::integer('instituta.ingest.git_max_mib');
 
@@ -96,9 +98,14 @@ final class GitSourceSyncService
         ];
         $networkEnvironment = $environment;
 
-        if ($source->provider === SourceProviderEnum::Github && $remote['host'] === 'github.com' && $remote['port'] === 443 && $githubToken !== null) {
-            $transport[] = '--config-env=http.https://github.com:443/.extraHeader=INSTITUTA_GIT_AUTH_HEADER';
-            $networkEnvironment['INSTITUTA_GIT_AUTH_HEADER'] = 'Authorization: Basic '.base64_encode('x-access-token:'.$githubToken);
+        if ($auth !== null) {
+            [$networkEnvironment, $authTransport] = app(GitCredentialAuthEnvironmentService::class)
+                ->apply($networkEnvironment, $auth, $remote['host'], $remote['port']);
+            array_push($transport, ...$authTransport);
+
+            if ($auth->credential !== null) {
+                app(GitCredentialsService::class)->markUsed($auth->credential);
+            }
         }
 
         try {

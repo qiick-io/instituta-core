@@ -661,7 +661,12 @@
                 "public": "Pubblica",
                 "internal": "Interna",
                 "restricted": "Riservata"
-            }
+            },
+            "fieldGitCredential": "Credenziale Git",
+            "gitCredentialNone": "Nessuna (fallback ambiente)",
+            "gitCredentialHint": "Opzionale. Deve corrispondere all'host e all'organizzazione del repository.",
+            "gitCredentialHintManage": "Opzionale. Gestisci le credenziali in Istanza → Integrazioni.",
+            "manageGitCredentialsLink": "Gestisci credenziali Git"
         },
         "keys": {
             "title": "Chiavi API",
@@ -1583,7 +1588,8 @@
             "repositories": "Repository",
             "api-keys": "Chiavi API",
             "report-a-bug": "Segnala un Bug",
-            "connected-apps": "App collegate"
+            "connected-apps": "App collegate",
+            "integrations": "Integrazioni"
         }
     },
     "apiKeys": {
@@ -1659,5 +1665,54 @@
         "copyFailed": "Impossibile copiare il segreto. È selezionato: copialo con la tastiera.",
         "acknowledge": "Ho salvato il segreto in un luogo sicuro",
         "done": "Fatto"
+    },
+    "gitCredentials": {
+        "title": "Credenziali Git",
+        "description": "Token dell'organizzazione per la sincronizzazione di repository Git e GitHub. I segreti sono cifrati e non vengono più mostrati.",
+        "add": "Aggiungi credenziale",
+        "edit": "Modifica",
+        "revoke": "Revoca",
+        "searchPlaceholder": "Cerca credenziali…",
+        "emptyTitle": "Nessuna credenziale Git",
+        "emptyDescription": "Aggiungi un token così i repository possono sincronizzarsi senza una variabile d'ambiente condivisa.",
+        "noOrganisationTitle": "Scegli un'organizzazione",
+        "noOrganisationDescription": "Le credenziali Git appartengono all'organizzazione del perimetro attuale.",
+        "columns": {
+            "name": "Nome",
+            "host": "Host",
+            "kind": "Tipo",
+            "secret": "Segreto",
+            "expires": "Scade",
+            "sources": "Repository"
+        },
+        "badge": {
+            "expired": "Scaduta",
+            "expiring": "Scade {{when}}"
+        },
+        "kinds": {
+            "github_fine_grained": "Token fine-grained GitHub",
+            "https_token": "Token HTTPS",
+            "username_token": "Username e token"
+        },
+        "form": {
+            "createTitle": "Aggiungi credenziale Git",
+            "editTitle": "Modifica credenziale Git",
+            "description": "Il segreto è solo in scrittura. Dopo il salvataggio restano visibili solo le ultime quattro cifre.",
+            "name": "Nome",
+            "host": "Host",
+            "kind": "Tipo",
+            "username": "Username",
+            "secret": "Segreto",
+            "secretHintCreate": "Incolla il token una sola volta. È cifrato a riposo e non viene restituito dall'API.",
+            "secretHintReplace": "Lascia vuoto per mantenere il segreto attuale (••••{{hint}}). Digita un nuovo valore per sostituirlo.",
+            "expiresAt": "Scade",
+            "save": "Salva credenziale",
+            "update": "Salva modifiche"
+        },
+        "revokeDialog": {
+            "title": "Revocare {{name}}?",
+            "description": "I repository che usano questa credenziale tornano a INSTITUTA_GITHUB_TOKEN se impostato, altrimenti la sync fallisce. L'azione non è annullabile.",
+            "confirm": "Revoca credenziale"
+        }
     }
 }

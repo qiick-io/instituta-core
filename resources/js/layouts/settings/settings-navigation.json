@@ -41,6 +41,10 @@
                 {
                     "id": "appearance",
                     "label": "Appearance"
+                },
+                {
+                    "id": "integrations",
+                    "label": "Integrations"
                 }
             ]
         },

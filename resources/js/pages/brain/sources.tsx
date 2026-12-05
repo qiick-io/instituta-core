@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { Head, router } from '@inertiajs/react';
+import { Head, Link, router } from '@inertiajs/react';
 import { Database, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,6 +16,7 @@ import { PageEmptyState } from '@/components/admin/page-empty-state';
 import {
     SourceFormDrawer,
     type SourceFormRow,
+    type SourceGitCredentialOption,
 } from '@/components/brain/source-form-drawer';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
 import { PageLayout } from '@/components/layout/page-layout';
@@ -25,6 +26,7 @@ import { ButtonGroup } from '@/components/ui/button-group';
 import { Drawer } from '@/components/ui/drawer';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
+import { index as integrationsIndex } from '@/routes/integrations';
 import { index as repositoriesIndex } from '@/routes/repositories';
 import type { BreadcrumbItem } from '@/types';
 import AppLayout from '@/layouts/app-layout';
@@ -50,6 +52,8 @@ type Props = {
     hasPerimeter: boolean;
     /** Owners add, edit, sync and remove sources (#201). */
     canManage: boolean;
+    gitCredentials: SourceGitCredentialOption[];
+    canManageGitCredentials: boolean;
 };
 
 /** The server ignores `search`, so the shareable URL is its source of truth on mount. */
@@ -69,6 +73,8 @@ export default function BrainSources({
     sources,
     hasPerimeter,
     canManage,
+    gitCredentials,
+    canManageGitCredentials,
 }: Props) {
     const { t, i18n } = useTranslation();
     const [search, setSearch] = useState(initialSearchQuery);
@@ -295,6 +301,16 @@ export default function BrainSources({
                     title={t('settingsNavigation.items.repositories')}
                     description={t('settings.repositories.description')}
                 />
+                {canManageGitCredentials ? (
+                    <p className="mb-4 text-sm text-muted-foreground">
+                        <Link
+                            href={integrationsIndex.url()}
+                            className="text-primary underline-offset-4 hover:underline"
+                        >
+                            {t('brain.sources.manageGitCredentialsLink')}
+                        </Link>
+                    </p>
+                ) : null}
                 <PageLayout
                     className="p-0"
                     filters={
@@ -374,6 +390,8 @@ export default function BrainSources({
                         open={isDrawerOpen}
                         onCancel={closeDrawer}
                         onSuccess={closeDrawer}
+                        gitCredentials={gitCredentials}
+                        canManageGitCredentials={canManageGitCredentials}
                     />
                 </Drawer>
             ) : null}

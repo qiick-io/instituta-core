@@ -103,19 +103,6 @@ final class SourceSyncService
         try {
             $this->denylist->assertAllowed($source->name, $source->remote_url, $source->local_path);
 
-            if ($source->provider === SourceProviderEnum::Github && ! $this->githubToken()) {
-                return $this->fail($source, [
-                    'reason' => 'github_token_missing',
-                    'message' => 'GitHub sync refused: INSTITUTA_GITHUB_TOKEN is not configured.',
-                    'items_upserted' => 0,
-                    'sections_upserted' => 0,
-                    'links_upserted' => 0,
-                    'skipped' => [],
-                    'issues' => [],
-                    'versions_upserted' => 0,
-                ]);
-            }
-
             $workspace = $this->prepareWorkspace($source);
             [$readRoot, $commit, $versions] = $workspace;
 
@@ -385,7 +372,7 @@ final class SourceSyncService
      */
     private function prepareGitMirror(Source $source): array
     {
-        [$mirror, $commit, $versions] = app(GitSourceSyncService::class)->prepare($source, $this->githubToken());
+        [$mirror, $commit, $versions] = app(GitSourceSyncService::class)->prepare($source);
 
         return [app(SourcePathService::class)->subdirectory($mirror, $source->path), $commit, $versions];
     }
@@ -404,16 +391,6 @@ final class SourceSyncService
         $commit = trim($rev->output());
 
         return $commit !== '' ? $commit : 'HEAD';
-    }
-
-    private function githubToken(): ?string
-    {
-        $token = config('instituta.ingest.github_token');
-        if (! is_string($token) || trim($token) === '') {
-            return null;
-        }
-
-        return trim($token);
     }
 
     /**

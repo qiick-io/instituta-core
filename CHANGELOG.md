@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Organisation Git credentials in the UI** (#492): admins manage encrypted, expiring host-scoped tokens under Settings → Instance → Integrations; repositories optionally link a credential from the same organisation and host. Secrets are write-only (masked last four), never returned by API/MCP, and reach Git only through `GIT_ASKPASS` / `--config-env`. Expired credentials stop sync with a clear message; admins get in-app and email reminders 14 days and 1 day before expiry. `INSTITUTA_GITHUB_TOKEN` remains the documented fallback for sources without a credential. Beta databases need `migrate:fresh --seed` after upgrade.
+
 ### Fixed
 
 - **MySQL flex wake no longer 500s the first request** (#486): Laravel Cloud's shared MySQL flex suspends after idle; a stale PDO handle then raises `2006 MySQL server has gone away` from `DatabaseStore` (maintenance/cache/session). Instituta keeps Laravel's stock single reconnect-and-retry (no custom multi-retry layer), disables persistent PDO, and sets `PDO::ATTR_TIMEOUT` from `DB_TIMEOUT_SECONDS` (default 15) so the reconnect can wait for the cluster to wake. See the deploy runbook.

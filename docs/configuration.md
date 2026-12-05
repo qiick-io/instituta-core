@@ -47,7 +47,8 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `INSTITUTA_API_WRITE_ENABLED` | `false` | REST `brain:write` kill switch |
 | `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` | `false` | Let agent and service keys accept other principals' proposals over REST |
 | `INSTITUTA_MCP_WRITE_ENABLED` | `false` | MCP write kill switch |
-| `INSTITUTA_GITHUB_TOKEN` | empty | Optional remote sync / proposal materialisation |
+| `INSTITUTA_GITHUB_TOKEN` | empty | Fallback GitHub token for sources without a UI Git credential (sync / proposal materialisation) |
+| `INSTITUTA_GIT_ALLOWED_HOSTS` | `github.com:443` | Comma-separated `host:port` allowlist for Git remotes and credential hosts |
 | `INSTITUTA_LOCAL_SOURCE_ROOT` | empty | Absolute import directory for server-side local sources |
 | `INSTITUTA_INGEST_DENYLIST` | empty | Never-ingest tokens (comma-separated; matched case-insensitively on name, remote URL and path) |
 | `AI_ASSISTANT_ENABLED` | `false` | In-app assistant (ask the brain, proposal drafts); nothing calls a provider while off |
