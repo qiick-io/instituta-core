@@ -6,20 +6,17 @@ namespace App\Notifications;
 
 use App\Models\Organisation;
 use App\Services\SettingsRepositoryService;
-use Illuminate\Bus\Queueable;
-use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
 
 /**
  * Email for a pending organisation invitation (contains the one-time accept URL).
  *
+ * Sent synchronously so the plain token never sits in a queued `jobs` payload.
  * The plain token appears only in the URL; it is never logged here.
  */
-final class OrganisationInvitationNotification extends Notification implements ShouldQueue
+final class OrganisationInvitationNotification extends Notification
 {
-    use Queueable;
-
     public function __construct(
         private readonly Organisation $organisation,
         private readonly string $acceptUrl,

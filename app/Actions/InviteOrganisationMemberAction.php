@@ -20,8 +20,9 @@ use Illuminate\Validation\ValidationException;
 /**
  * Create (or replace) a pending invitation and email the single-use accept link.
  *
- * Side effects: queues {@see OrganisationInvitationNotification}; writes an activity log entry.
- * The plain token never leaves this action except inside the notification URL.
+ * Side effects: sends {@see OrganisationInvitationNotification} synchronously; activity log.
+ * The plain token never leaves this action except inside the notification URL, and is never
+ * persisted in a queue payload.
  */
 final class InviteOrganisationMemberAction
 {

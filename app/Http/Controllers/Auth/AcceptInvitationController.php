@@ -23,7 +23,8 @@ use Inertia\Response;
  *
  * Maps server state onto InvitationFlow props: unavailable, sign-in, accept, or credentials.
  * Invalid and already-used tokens share the unavailable state so the page is not an oracle
- * for which invitations exist.
+ * for which invitations exist. Credential-less shell accounts stay on accept/credentials
+ * rather than a dead-end sign-in prompt.
  */
 final class AcceptInvitationController extends Controller
 {
@@ -55,7 +56,7 @@ final class AcceptInvitationController extends Controller
             ]);
         }
 
-        if ($existingUser === null && $user === null) {
+        if (($existingUser === null || $this->isCredentiallessShell($existingUser)) && $user === null) {
             return Inertia::render('auth/accept-invitation', [
                 'invitation' => [
                     'state' => 'accept',
@@ -102,19 +103,31 @@ final class AcceptInvitationController extends Controller
         $existingUser = User::query()->where('email', $invitation->email)->first();
         $user = $request->user();
 
-        if ($existingUser === null && $user === null) {
-            $invitee = $acceptOrganisationInvitationAction->provisionInvitee($token);
-            Auth::login($invitee);
-            $request->session()->regenerate();
-            $request->session()->put(self::ENROLLMENT_SESSION_KEY, $token);
-
-            return to_route('invitations.accept', ['token' => $token]);
-        }
-
         if ($user === null) {
+            if ($existingUser === null) {
+                $invitee = $acceptOrganisationInvitationAction->provisionInvitee($token);
+                Auth::login($invitee);
+                $request->session()->regenerate();
+                $request->session()->put(self::ENROLLMENT_SESSION_KEY, $token);
+
+                return to_route('invitations.accept', ['token' => $token]);
+            }
+
+            if ($this->isCredentiallessShell($existingUser)) {
+                Auth::login($existingUser);
+                $request->session()->regenerate();
+                $request->session()->put(self::ENROLLMENT_SESSION_KEY, $token);
+
+                return to_route('invitations.accept', ['token' => $token]);
+            }
+
             $request->session()->put('url.intended', route('invitations.accept', ['token' => $token]));
 
             return redirect()->route('login');
+        }
+
+        if ($this->isEnrollmentUser($user, $invitation)) {
+            return to_route('invitations.accept', ['token' => $token]);
         }
 
         $acceptOrganisationInvitationAction->execute($token, $user);
@@ -197,9 +210,18 @@ final class AcceptInvitationController extends Controller
             return false;
         }
 
+        return $this->isCredentiallessShell($user) && $invitation->accepted_at === null;
+    }
+
+    private function isCredentiallessShell(?User $user): bool
+    {
+        if (! $user instanceof User) {
+            return false;
+        }
+
         $hasPassword = $user->password !== null && $user->password !== '';
         $hasPasskey = $user->passkeys()->exists();
 
-        return ! $hasPassword && ! $hasPasskey && $invitation->accepted_at === null;
+        return ! $hasPassword && ! $hasPasskey;
     }
 }

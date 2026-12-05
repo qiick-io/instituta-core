@@ -12,6 +12,8 @@ use App\Models\OrganisationInvitation;
 use App\Models\Principal;
 use App\Models\User;
 use App\Services\Authorization\BrainGrantGovernanceService;
+use App\Services\Authorization\PermissionsTeamContextService;
+use App\Services\Authorization\RoleGrantService;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -22,8 +24,8 @@ use Qiick\Access\Principals\PrincipalDirectory;
 /**
  * Consume a pending invitation for the signed-in user whose email matches: roles + perimeter.
  *
- * Side effects: Spatie roles, brain grant, activity log. The invitation is marked accepted
- * in the same transaction as the membership grant.
+ * Side effects: Spatie roles (without revoking instance super-admin), brain grant, activity log.
+ * The invitation is marked accepted in the same transaction as the membership grant.
  */
 final class AcceptOrganisationInvitationAction
 {
@@ -33,11 +35,16 @@ final class AcceptOrganisationInvitationAction
         private readonly BrainGrantGovernanceService $governance,
         private readonly WriteBrainGrantAction $writeGrant,
         private readonly GrantOrganisationAccessAction $grantOrganisationAccess,
+        private readonly RoleGrantService $roleGrants,
+        private readonly PermissionsTeamContextService $teamContext,
     ) {}
 
-    public function execute(string $plainToken, User $user): OrganisationInvitation
+    /**
+     * @param  string|null  $password  set inside this transaction when completing enrollment
+     */
+    public function execute(string $plainToken, User $user, ?string $password = null): OrganisationInvitation
     {
-        return DB::transaction(function () use ($plainToken, $user): OrganisationInvitation {
+        return DB::transaction(function () use ($plainToken, $user, $password): OrganisationInvitation {
             $invitation = $this->lockPendingInvitation($plainToken);
             $this->assertEmailMatches($invitation, $user);
 
@@ -49,7 +56,22 @@ final class AcceptOrganisationInvitationAction
                 ]);
             }
 
-            $this->syncUserRoles->execute($user, $invitation->roles, $organisation->id);
+            $this->assertNotAlreadyMember($user, $organisation);
+            $this->assertInviterStillMayGrant($invitation);
+
+            if ($password !== null) {
+                if ($user->password !== null && $user->password !== '') {
+                    throw ValidationException::withMessages([
+                        'password' => __('A password is already set for this account.'),
+                    ]);
+                }
+
+                $user->forceFill(['password' => $password])->save();
+            } else {
+                $this->assertHasCredentials($user);
+            }
+
+            $this->syncUserRoles->grantFromInvitation($user, $invitation->roles, $organisation->id);
             $this->grantPerimeter($user, $organisation, $invitation);
 
             $invitation->forceFill(['accepted_at' => Date::now('UTC')])->save();
@@ -73,8 +95,8 @@ final class AcceptOrganisationInvitationAction
     /**
      * Create the invitee account shell for a new-email invitation (no credentials yet).
      *
-     * The invitation stays pending until {@see execute()} runs after a password or passkey
-     * is registered. Side effects: user row with verified email and null password.
+     * Throws when an account already exists so a TOCTOU race cannot log the link holder
+     * into someone else's account. Side effects: user row with verified email and null password.
      */
     public function provisionInvitee(string $plainToken): User
     {
@@ -84,7 +106,9 @@ final class AcceptOrganisationInvitationAction
             $existing = User::query()->where('email', $invitation->email)->first();
 
             if ($existing instanceof User) {
-                return $existing;
+                throw ValidationException::withMessages([
+                    'invitation' => __('This invitation is no longer available.'),
+                ]);
             }
 
             $localPart = Str::before($invitation->email, '@');
@@ -115,7 +139,7 @@ final class AcceptOrganisationInvitationAction
         }
 
         $invitation = OrganisationInvitation::query()
-            ->with(['organisation', 'company', 'product.company'])
+            ->with(['organisation', 'company', 'product.company', 'invitedBy'])
             ->where('token_hash', $tokenHash)
             ->lockForUpdate()
             ->first();
@@ -140,6 +164,52 @@ final class AcceptOrganisationInvitationAction
         if (Str::lower((string) $user->email) !== Str::lower($invitation->email)) {
             throw ValidationException::withMessages([
                 'invitation' => __('Sign in with the invited email address to accept this invitation.'),
+            ]);
+        }
+    }
+
+    private function assertNotAlreadyMember(User $user, Organisation $organisation): void
+    {
+        $isMember = Principal::query()
+            ->where('organisation_id', $organisation->getKey())
+            ->where('user_id', $user->getKey())
+            ->exists();
+
+        if ($isMember) {
+            throw ValidationException::withMessages([
+                'invitation' => __('This invitation is no longer available.'),
+            ]);
+        }
+    }
+
+    private function assertInviterStillMayGrant(OrganisationInvitation $invitation): void
+    {
+        $inviter = $invitation->invitedBy;
+
+        if (! $inviter instanceof User) {
+            throw ValidationException::withMessages([
+                'invitation' => __('This invitation is no longer available.'),
+            ]);
+        }
+
+        // Role grants are team-scoped; evaluate the inviter in the invitation's organisation.
+        $this->teamContext->setOrganisation($invitation->organisation_id);
+
+        if (! $this->roleGrants->canGrantRoles($inviter, $invitation->roles)) {
+            throw ValidationException::withMessages([
+                'invitation' => __('This invitation is no longer available.'),
+            ]);
+        }
+    }
+
+    private function assertHasCredentials(User $user): void
+    {
+        $hasPassword = $user->password !== null && $user->password !== '';
+        $hasPasskey = $user->passkeys()->exists();
+
+        if (! $hasPassword && ! $hasPasskey) {
+            throw ValidationException::withMessages([
+                'invitation' => __('Set a password or passkey before joining.'),
             ]);
         }
     }

@@ -10,8 +10,10 @@ use Illuminate\Validation\ValidationException;
 /**
  * Set the invitee's password then consume the invitation (roles + perimeter).
  *
- * Passkey enrollment uses Fortify's registration routes while the enrollment session is
- * active, then calls {@see AcceptOrganisationInvitationAction::execute()} separately.
+ * The password is written inside the accept transaction so a revoked or expired invitation
+ * cannot leave a credentialed, memberless account. Passkey enrollment uses Fortify's
+ * registration routes while the enrollment session is active, then calls
+ * {@see AcceptOrganisationInvitationAction::execute()} separately.
  */
 final class CompleteInvitationCredentialsAction
 {
@@ -27,11 +29,7 @@ final class CompleteInvitationCredentialsAction
             ]);
         }
 
-        $user->forceFill([
-            'password' => $password,
-        ])->save();
-
-        $this->acceptOrganisationInvitation->execute($plainToken, $user);
+        $this->acceptOrganisationInvitation->execute($plainToken, $user, password: $password);
     }
 
     public function afterPasskey(string $plainToken, User $user): void

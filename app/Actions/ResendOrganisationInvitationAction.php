@@ -8,6 +8,8 @@ use App\Models\Organisation;
 use App\Models\OrganisationInvitation;
 use App\Models\User;
 use App\Notifications\OrganisationInvitationNotification;
+use App\Services\Authorization\PermissionsTeamContextService;
+use App\Services\Authorization\RoleGrantService;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -16,10 +18,16 @@ use Illuminate\Validation\ValidationException;
 /**
  * Rotate the invitation token, extend expiry, and re-send the email.
  *
- * Side effects: queues {@see OrganisationInvitationNotification}; activity log.
+ * Side effects: sends {@see OrganisationInvitationNotification} synchronously; activity log.
+ * The resender must still be able to grant the invitation's roles (accept-time authority).
  */
 final class ResendOrganisationInvitationAction
 {
+    public function __construct(
+        private readonly RoleGrantService $roleGrants,
+        private readonly PermissionsTeamContextService $teamContext,
+    ) {}
+
     public function execute(
         Organisation $organisation,
         OrganisationInvitation $invitation,
@@ -34,6 +42,14 @@ final class ResendOrganisationInvitationAction
         if ($invitation->accepted_at !== null) {
             throw ValidationException::withMessages([
                 'invitation' => __('An accepted invitation cannot be resent.'),
+            ]);
+        }
+
+        $this->teamContext->setOrganisation($organisation->getKey());
+
+        if (! $this->roleGrants->canGrantRoles($invitedBy, $invitation->roles)) {
+            throw ValidationException::withMessages([
+                'invitation' => __('You cannot resend an invitation for roles you cannot grant.'),
             ]);
         }
 
