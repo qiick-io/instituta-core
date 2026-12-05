@@ -240,7 +240,20 @@ it('runs indexed listing conformance against the two-organisation agency', funct
         return [$table, $proposal, $gap];
     };
     [$table, $proposal, $gap] = $addListingRows($item, $seed['principalA']);
-    $web = fn (string $url): array => $this->actingAs($seed['userA'])->get($url)->assertOk()->inertiaProps();
+    $web = function (string $url) use ($seed): array {
+        $response = $this->actingAs($seed['userA'])->get($url)->assertOk();
+        $props = $response->inertiaProps();
+
+        if ($url === route('dashboard')) {
+            $response->assertInertia(function ($page) use (&$props): void {
+                $page->loadDeferredProps('overview', function ($deferred) use (&$props): void {
+                    $props = array_merge($props, $deferred->toArray()['props'] ?? []);
+                });
+            });
+        }
+
+        return $props;
+    };
     $api = fn (string $path): array => $this->getJson('/api/v1/'.$path.(str_contains($path, '?') ? '&' : '?').'scope='.$seed['orgA']->id, $headers)->assertOk()->json();
     $mcp = fn (string $tool, array $arguments = []): array => $this->postJson('/mcp', [
         'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call', 'params' => ['name' => $tool, 'arguments' => (object) $arguments],

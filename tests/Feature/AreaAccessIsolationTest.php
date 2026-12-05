@@ -266,9 +266,10 @@ it('counts only the allowed areas on the dashboard and the area map', function (
     $dashboard = $this->actingAs($this->developer)->get(route('dashboard'))->assertOk();
     assertNothingOfTheHiddenItem($dashboard);
     $dashboard->assertInertia(fn ($page) => $page
-        ->where('contentStats.items_count', 1)
-        ->where('sources.0.items_count', 1)
-        ->where('areaCounts', [['area' => 'rules', 'count' => 1]]));
+        ->loadDeferredProps('overview', fn ($deferred) => $deferred
+            ->where('contentStats.items_count', 1)
+            ->where('sources.0.items_count', 1)
+            ->where('areaCounts', [['area' => 'rules', 'count' => 1]])));
 
     $perimeter = app(BrainRequestScopeService::class)->fromApiKey($this->developerKey['key']->fresh('principal'));
     expect(array_column(app(BrainMapService::class)->areas($perimeter), 'area'))->toBe(['rules', 'decisions', 'design-system']);
@@ -299,7 +300,8 @@ it('keeps proposals on an item outside the areas out of the lists, the detail an
     $list = $this->actingAs($this->developer)->get(route('review.proposals.index'))->assertOk();
     assertNothingOfTheHiddenItem($list);
     expect((string) $list->getContent())->not->toContain($hiddenProposal->id);
-    $list->assertInertia(fn ($page) => $page->where('review.open_proposals', 1));
+    $list->assertInertia(fn ($page) => $page
+        ->loadDeferredProps(fn ($deferred) => $deferred->where('review.open_proposals', 1)));
 
     $this->actingAs($this->developer)->get(route('review.proposals.show', $hiddenProposal))->assertNotFound();
     $this->getJson('/api/v1/proposals?scope='.$this->organisation->id, developerWriteHeaders())

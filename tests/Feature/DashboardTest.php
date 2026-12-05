@@ -90,25 +90,27 @@ it('shows an owner the content, sources, proposals, keys and activity of their o
         ->log('acme-key-created');
 
     $this->actingAs($owner)
+        ->withSession([])
         ->get(route('dashboard'))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('dashboard')
             ->where('hasPerimeter', true)
-            ->where('contentStats.items_count', 3)
-            ->where('contentStats.sections_count', 3)
-            ->where('contentStats.areas_covered', 1)
-            ->where('areaCounts', [['area' => 'rules', 'count' => 3]])
-            ->has('sources', 1)
-            ->where('sources.0.id', $acmeSource->id)
-            ->where('sources.0.items_count', 3)
-            ->where('proposals.open_count', 1)
-            ->where('proposals.recent.0.title', 'Add a naming rule')
-            ->where('apiKeys', ['active_count' => 2, 'expiring_soon_count' => 1])
-            ->where('latestActivity.0.description', 'acme-key-created')
-            ->where('latestActivity', fn ($events): bool => collect($events)->every(
-                fn (array $event): bool => $event['organisation_id'] === $acme->id,
-            )));
+            ->loadDeferredProps('overview', fn (Assert $deferred) => $deferred
+                ->where('contentStats.items_count', 3)
+                ->where('contentStats.sections_count', 3)
+                ->where('contentStats.areas_covered', 1)
+                ->where('areaCounts', [['area' => 'rules', 'count' => 3]])
+                ->has('sources', 1)
+                ->where('sources.0.id', $acmeSource->id)
+                ->where('sources.0.items_count', 3)
+                ->where('proposals.open_count', 1)
+                ->where('proposals.recent.0.title', 'Add a naming rule')
+                ->where('apiKeys', ['active_count' => 2, 'expiring_soon_count' => 1])
+                ->where('latestActivity.0.description', 'acme-key-created')
+                ->where('latestActivity', fn ($events): bool => collect($events)->every(
+                    fn (array $event): bool => $event['organisation_id'] === $acme->id,
+                ))));
 });
 
 it('hides keys and activity from members, like their own pages', function (): void {
@@ -116,11 +118,13 @@ it('hides keys and activity from members, like their own pages', function (): vo
     $member = dashboardUser($acme, RoleEnum::Member);
 
     $this->actingAs($member)
+        ->withSession([])
         ->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page
-            ->where('contentStats.items_count', 2)
-            ->where('apiKeys', null)
-            ->where('latestActivity', null));
+            ->loadDeferredProps('overview', fn (Assert $deferred) => $deferred
+                ->where('contentStats.items_count', 2)
+                ->where('apiKeys', null)
+                ->where('latestActivity', null)));
 });
 
 it('counts only the items a guest grant can read', function (): void {
@@ -128,10 +132,12 @@ it('counts only the items a guest grant can read', function (): void {
     $guest = dashboardUser($acme, RoleEnum::Guest);
 
     $this->actingAs($guest)
+        ->withSession([])
         ->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page
-            ->where('contentStats.items_count', 0)
-            ->where('areaCounts', []));
+            ->loadDeferredProps('overview', fn (Assert $deferred) => $deferred
+                ->where('contentStats.items_count', 0)
+                ->where('areaCounts', [])));
 });
 
 it('ignores a principal of another user', function (): void {
