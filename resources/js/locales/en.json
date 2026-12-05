@@ -1911,5 +1911,6 @@
             "title": "Revoke {{name}}?",
             "description": "Repositories using this credential fall back to INSTITUTA_GITHUB_TOKEN when set, or sync fails. This cannot be undone.",
             "confirm": "Revoke credential"
-        }    }
+        }
+    }
 }

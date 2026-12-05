@@ -1911,5 +1911,6 @@
             "title": "{{name}} widerrufen?",
             "description": "Repositories mit diesen Anmeldedaten fallen auf INSTITUTA_GITHUB_TOKEN zurück, falls gesetzt, sonst schlägt der Sync fehl. Nicht rückgängig machbar.",
             "confirm": "Anmeldedaten widerrufen"
-        }    }
+        }
+    }
 }

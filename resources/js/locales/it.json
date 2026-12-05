@@ -1911,5 +1911,6 @@
             "title": "Revocare {{name}}?",
             "description": "I repository che usano questa credenziale tornano a INSTITUTA_GITHUB_TOKEN se impostato, altrimenti la sync fallisce. L'azione non è annullabile.",
             "confirm": "Revoca credenziale"
-        }    }
+        }
+    }
 }
