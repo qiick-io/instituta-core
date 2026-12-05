@@ -11,6 +11,7 @@
         "resources/js/lib/notification-sound.ts",
         "resources/js/lib/clipboard.ts",
         "resources/js/lib/toast.ts",
+        "resources/js/components/auth/setup-closed.tsx",
         "resources/js/types/auth.ts",
         "resources/js/types/ui.ts",
         "resources/js/components/admin/data-table-faceted-filter.tsx",
