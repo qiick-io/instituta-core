@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Models\Item;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -35,12 +36,46 @@ final class BrainMapService
      */
     public function areas(PerimeterData $perimeter): array
     {
-        $counts = Item::query()
-            ->withinPerimeter($perimeter)
-            ->select('area', DB::raw('count(*) as aggregate'))
-            ->groupBy('area')
-            ->pluck('aggregate', 'area');
+        return $this->areasFromCounts(
+            $perimeter,
+            Item::query()
+                ->withinPerimeter($perimeter)
+                ->select('area', DB::raw('count(*) as aggregate'))
+                ->groupBy('area')
+                ->pluck('aggregate', 'area'),
+        );
+    }
 
+    /**
+     * Area coverage from an already-authorized item-id set (dashboard reuses one ACL pass).
+     *
+     * @param  iterable<int, string|int>  $itemIds
+     * @return list<array{area: string, count: int, empty: bool}>
+     */
+    public function areasForItemIds(PerimeterData $perimeter, iterable $itemIds): array
+    {
+        $ids = collect($itemIds)->values();
+
+        if ($ids->isEmpty()) {
+            return $this->areasFromCounts($perimeter, collect());
+        }
+
+        return $this->areasFromCounts(
+            $perimeter,
+            Item::query()
+                ->whereIn('id', $ids)
+                ->select('area', DB::raw('count(*) as aggregate'))
+                ->groupBy('area')
+                ->pluck('aggregate', 'area'),
+        );
+    }
+
+    /**
+     * @param  Collection<string, mixed>  $counts
+     * @return list<array{area: string, count: int, empty: bool}>
+     */
+    private function areasFromCounts(PerimeterData $perimeter, Collection $counts): array
+    {
         $rows = [];
         foreach (self::AREAS as $area) {
             // Under an area limit (#334) the map shows the allowed areas only, never a gap elsewhere.
@@ -58,11 +93,11 @@ final class BrainMapService
 
         // Unknown areas still show so nothing is hidden.
         foreach ($counts as $area => $aggregate) {
-            if (! is_string($area) || in_array($area, self::AREAS, true)) {
+            if (in_array($area, self::AREAS, true)) {
                 continue;
             }
             $rows[] = [
-                'area' => $area,
+                'area' => (string) $area,
                 'count' => (int) $aggregate,
                 'empty' => false,
             ];

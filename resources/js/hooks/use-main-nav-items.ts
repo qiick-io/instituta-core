@@ -54,7 +54,8 @@ export function useMainNavItems(): NavItem[] {
             title: t('review.title'),
             href: reviewIndex.url(),
             icon: Inbox,
-            badgeCount: review.open_proposals + review.open_gaps,
+            badgeCount:
+                (review?.open_proposals ?? 0) + (review?.open_gaps ?? 0),
         },
         {
             title: t('brain.nav.clients'),

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **Inertia share and dashboard skip per-request authorization COUNTs** (#494): shared `review` and `notifications` badges use `Inertia::defer`; review counts and owner `visibleScopes` use a short-lived cache keyed by principal, scope and role (never across users or organisations), invalidated on proposal accept/reject, gap dismiss and grant changes; `GapReportQueryService::openCount` is a SQL count of the same visibility predicate as the Gaps list; dashboard overview metrics load in one deferred group and reuse a single authorised item-id set; a per-request session bootstrap resolves the perimeter once for share and page controllers.
+
 ### Fixed
 
 - **Header scope switcher no longer lists identical names** (#497): the control follows the app-ui org-switcher shell pattern — hierarchy with indentation, type badges (Organisation / Your company / Client / Product), short help text, unique accessible names ("Instituta, Organisation" vs "Instituta, Your company"), a clear selected scope on the trigger, and a static label (no menu) when only one scope is visible. Organisation and own-company data are unchanged. Screenshots: `docs/screenshots/scope-switcher/`.

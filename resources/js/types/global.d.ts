@@ -20,12 +20,13 @@ declare module '@inertiajs/core' {
             sidebarOpen: boolean;
             instituta: InstitutaShared;
             instanceSettings: SharedInstanceSettings;
-            notifications: {
+            /** Deferred: absent on the first paint until the client loads the badge. */
+            notifications?: {
                 unread_count: number;
                 sound_enabled: boolean;
             };
-            /** What waits for review in the session scope (#255); gaps count for owners only. */
-            review: {
+            /** What waits for review in the session scope (#255); deferred until the client asks. */
+            review?: {
                 open_proposals: number;
                 open_gaps: number;
             };

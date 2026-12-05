@@ -19,14 +19,14 @@ export function useReviewViews() {
             href: proposalsIndex.url(),
             icon: FilePenLine,
             label: t('review.tabs.proposals'),
-            count: review.open_proposals,
+            count: review?.open_proposals ?? 0,
         },
         {
             value: 'gaps',
             href: gapsIndex.url(),
             icon: CircleHelp,
             label: t('review.tabs.gaps'),
-            count: review.open_gaps,
+            count: review?.open_gaps ?? 0,
         },
     ] as const;
 }

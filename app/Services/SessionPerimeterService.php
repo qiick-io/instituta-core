@@ -15,6 +15,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\PerimeterShareCacheService;
 use Illuminate\Http\Request;
 use InvalidArgumentException;
 
@@ -30,6 +31,7 @@ final class SessionPerimeterService
     public function __construct(
         private readonly BrainRequestScopeService $perimeters,
         private readonly BrainGrantService $grants,
+        private readonly PerimeterShareCacheService $shareCache,
     ) {}
 
     public function personPrincipal(User $user): ?Principal
@@ -161,7 +163,23 @@ final class SessionPerimeterService
     /**
      * @return list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null}>
      */
-    public function visibleScopes(Principal $principal): array
+    public function visibleScopes(Principal $principal, bool $withoutCache = false): array
+    {
+        if ($withoutCache) {
+            return $this->computeVisibleScopes($principal);
+        }
+
+        /** @var list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null}> */
+        return $this->shareCache->rememberVisibleScopes(
+            $principal->id,
+            fn (): array => $this->computeVisibleScopes($principal),
+        );
+    }
+
+    /**
+     * @return list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null}>
+     */
+    private function computeVisibleScopes(Principal $principal): array
     {
         $scopes = [];
 

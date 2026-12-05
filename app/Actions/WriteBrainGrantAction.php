@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\BrainGrantData;
 use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\Authorization\PerimeterShareCacheService;
 use Qiick\Access\Data\ResourceGrantData;
 use Qiick\Access\Data\ResourceScopeData;
 use Qiick\Access\Enums\GrantEffectEnum;
@@ -17,7 +18,10 @@ use Qiick\Access\Resources\WriteResourceGrantAction;
 /** Writes complete brain access predicates through the package's atomic grant writer. */
 final readonly class WriteBrainGrantAction
 {
-    public function __construct(private WriteResourceGrantAction $grants) {}
+    public function __construct(
+        private WriteResourceGrantAction $grants,
+        private PerimeterShareCacheService $shareCache,
+    ) {}
 
     public function execute(
         GrantSubjectEnum $subjectKind,
@@ -39,9 +43,17 @@ final readonly class WriteBrainGrantAction
             expiresAt: $grant->expiresAt,
         );
 
-        return $grant->publicId === null
+        $publicId = $grant->publicId === null
             ? $this->grants->create($definition, $isProvisioning)
             : $this->grants->replace($grant->publicId, $definition, 'access-updated', $isProvisioning);
+
+        if ($subjectKind === GrantSubjectEnum::Principal) {
+            $this->shareCache->forgetVisibleScopesForPrincipal((string) $subject);
+        }
+
+        $this->shareCache->bumpReviewGeneration($grant->scopeType, $grant->scopeId);
+
+        return $publicId;
     }
 
     public static function scopeKind(ScopeTypeEnum $scopeType): string
