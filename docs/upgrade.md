@@ -16,13 +16,13 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 ## Recreate an earlier beta database
 
-The pre-release schema changes for principals and API keys are folded into their create migrations. The `access:check` and `api-keys:check` commands reject a database built with the earlier schema. After installing the new code and Composer dependencies, confirm that `.env` points to the disposable beta database, then run `php artisan migrate:fresh --seed`, `php artisan instituta:upgrade` and `php artisan api-keys:check`.
+The pre-release schema changes for principals and API keys are folded into their create migrations. The `access:check` and `api-keys:check` commands reject a database built with the earlier schema. After installing the new code and Composer dependencies, confirm that `.env` points to the disposable beta database, then run `php artisan migrate:fresh --drop-views --seed`, `php artisan instituta:upgrade` and `php artisan api-keys:check`. Use `--drop-views` so MySQL also drops leftover brain perimeter views.
 
 Recreation deletes every table and all data in that database. Reimport sources, issue fresh API keys, and reconnect OAuth clients on the new installation. An installation that must keep its data needs a verified conversion before deploy.
 
 ## Brain perimeter candidate views (#503)
 
-A beta database that already ran `2026_11_30_000000_create_brain_perimeter_views` before typed candidates were folded into that create migration has `brain_perimeter_records` but not the fourteen `brain_*_candidates` views. Brain reads then fail closed with SQL errors. Keep the data and run `php artisan instituta:upgrade` (or `php artisan migrate --force`): the additive migration `2026_12_05_190000_add_brain_perimeter_candidate_views` recreates the candidates and refreshes the union in place. `instituta:check` (and `access:check`) fail until those views exist.
+A beta database that already ran `2026_11_30_000000_create_brain_perimeter_views` before typed candidates were folded into that create migration has `brain_perimeter_records` but not the fourteen `brain_*_candidates` views. Brain reads then fail closed with SQL errors. Instituta is still unreleased, so there is no in-place upgrade: confirm `.env` points at the disposable database, run `php artisan migrate:fresh --drop-views --seed`, then `php artisan instituta:setup-link` and recreate the first owner. `instituta:check` (and `access:check`) fail with that reset path until the views exist.
 
 ## After upgrade
 
