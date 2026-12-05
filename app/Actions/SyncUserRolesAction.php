@@ -92,7 +92,7 @@ class SyncUserRolesAction
                 if ($previous instanceof User) {
                     $guard->setUser($previous);
                 } else {
-                    $guard->setUser(null);
+                    $guard->forgetUser();
                 }
             }
         }
