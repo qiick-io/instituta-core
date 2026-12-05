@@ -71,7 +71,15 @@ final class AcceptOrganisationInvitationAction
                 $this->assertHasCredentials($user);
             }
 
-            $this->syncUserRoles->grantFromInvitation($user, $invitation->roles, $organisation->id);
+            $inviter = $invitation->invitedBy;
+
+            if (! $inviter instanceof User) {
+                throw ValidationException::withMessages([
+                    'invitation' => __('This invitation is no longer available.'),
+                ]);
+            }
+
+            $this->syncUserRoles->grantFromInvitation($user, $invitation->roles, $organisation->id, $inviter);
             $this->grantPerimeter($user, $organisation, $invitation);
 
             $invitation->forceFill(['accepted_at' => Date::now('UTC')])->save();

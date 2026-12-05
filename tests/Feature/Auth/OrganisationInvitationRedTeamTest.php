@@ -8,15 +8,20 @@ use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\OrganisationInvitation;
 use App\Models\Principal;
+use App\Models\Role;
 use App\Models\User;
+use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\EffectivePermissionResolverService;
+use App\Services\Authorization\PermissionsTeamContextService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Validation\ValidationException;
 use Qiick\Access\Resources\ResourceRoleWriteContextService;
+use Qiick\Access\Resources\SyncResourceRolesAction;
 use Spatie\Activitylog\Models\Activity;
 
 /*
@@ -313,4 +318,40 @@ it('P19 functional: an admin-role invitation can actually be accepted', function
 
     setPermissionsTeamId($organisation->id);
     expect($invitee->fresh()->getRoleNames()->all())->toContain(RoleEnum::Admin->value);
+});
+
+it('R1 an invitation link does not sign a guest into an existing credential-less member of another organisation', function (): void {
+    $adminA = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin->value);
+    $organisationA = Organisation::query()->findOrFail(Principal::query()->where('user_id', $adminA->id)->value('organisation_id'));
+
+    // Passwordless (SSO-style, migration allows null) member of organisation B.
+    $memberB = assignOrganisationRole(User::factory()->create(['email' => 'sso@example.test']), RoleEnum::Reader->value);
+    $memberB->forceFill(['password' => null])->save();
+
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisationA->id,
+        'email' => 'sso@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', 'r1-token'),
+        'invited_by_user_id' => $adminA->id,
+        'expires_at' => now()->addDay(),
+    ]);
+
+    $this->post(route('invitations.accept.store', ['token' => 'r1-token']));
+
+    $this->assertGuest();
+});
+
+it('R2 provisioning mode still enforces the signed-in actor role ceiling (shared governance invariant)', function (): void {
+    $reader = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader->value);
+    $organisationId = Principal::query()->where('user_id', $reader->id)->value('organisation_id');
+    $target = User::factory()->create();
+    $adminRoleId = (int) Role::query()->where('name', RoleEnum::Admin->value)->whereNull('organisation_id')->value('id');
+
+    $this->actingAs($reader);
+    app(PermissionsTeamContextService::class)->setOrganisation($organisationId);
+
+    expect(fn () => app(BrainGrantGovernanceService::class)->provision(
+        fn () => app(SyncResourceRolesAction::class)->execute($target, [$adminRoleId], $organisationId, isProvisioning: true),
+    ))->toThrow(AuthorizationException::class);
 });

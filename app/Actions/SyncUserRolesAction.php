@@ -11,6 +11,7 @@ use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\Authorization\PermissionsTeamContextService;
 use App\Services\Authorization\SuperAdminGuardService;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Validation\ValidationException;
 use Qiick\Access\Contracts\ActorResolverContract;
 use Qiick\Access\Resources\SyncResourceRolesAction;
@@ -66,13 +67,13 @@ class SyncUserRolesAction
     /**
      * Grant organisation roles from an invitation without revoking instance super-admin.
      *
-     * Authority was checked against the inviter; the write runs as provisioning so the
-     * invitee is never treated as the grantor. Super-admin is granted only when the
-     * invitation includes it, never revoked by acceptance.
+     * The write runs under the inviter as Auth so {@see BrainGrantGovernanceService}
+     * applies the inviter's role ceiling (not the invitee's). Super-admin is granted only
+     * when the invitation includes it, never revoked by acceptance.
      *
      * @param  list<string>  $roles
      */
-    public function grantFromInvitation(User $user, array $roles, string $organisationId): void
+    public function grantFromInvitation(User $user, array $roles, string $organisationId, User $inviter): void
     {
         $wantsSuperAdmin = in_array(RoleEnum::SuperAdmin->value, $roles, true);
         $organisationRoles = array_values(array_filter(
@@ -81,7 +82,19 @@ class SyncUserRolesAction
         ));
 
         if ($organisationRoles !== []) {
-            $this->syncOrganisationRoles($user, $organisationRoles, $organisationId, forceProvisioning: true);
+            $guard = Auth::guard();
+            $previous = $guard->user();
+            $guard->setUser($inviter);
+
+            try {
+                $this->syncOrganisationRoles($user, $organisationRoles, $organisationId, forceProvisioning: true);
+            } finally {
+                if ($previous instanceof User) {
+                    $guard->setUser($previous);
+                } else {
+                    $guard->setUser(null);
+                }
+            }
         }
 
         if ($wantsSuperAdmin) {

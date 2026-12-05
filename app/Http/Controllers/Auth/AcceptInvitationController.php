@@ -9,6 +9,7 @@ use App\Actions\CompleteInvitationCredentialsAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\StoreInvitationPasswordRequest;
 use App\Models\OrganisationInvitation;
+use App\Models\Principal;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -23,8 +24,9 @@ use Inertia\Response;
  *
  * Maps server state onto InvitationFlow props: unavailable, sign-in, accept, or credentials.
  * Invalid and already-used tokens share the unavailable state so the page is not an oracle
- * for which invitations exist. Credential-less shell accounts stay on accept/credentials
- * rather than a dead-end sign-in prompt.
+ * for which invitations exist. Only invitation shells with no organisation membership are
+ * resumed without a normal sign-in; existing accounts (including passwordless SSO) must
+ * authenticate first.
  */
 final class AcceptInvitationController extends Controller
 {
@@ -56,7 +58,7 @@ final class AcceptInvitationController extends Controller
             ]);
         }
 
-        if (($existingUser === null || $this->isCredentiallessShell($existingUser)) && $user === null) {
+        if (($existingUser === null || $this->isResumableInvitationShell($existingUser)) && $user === null) {
             return Inertia::render('auth/accept-invitation', [
                 'invitation' => [
                     'state' => 'accept',
@@ -113,7 +115,7 @@ final class AcceptInvitationController extends Controller
                 return to_route('invitations.accept', ['token' => $token]);
             }
 
-            if ($this->isCredentiallessShell($existingUser)) {
+            if ($this->isResumableInvitationShell($existingUser)) {
                 Auth::login($existingUser);
                 $request->session()->regenerate();
                 $request->session()->put(self::ENROLLMENT_SESSION_KEY, $token);
@@ -210,10 +212,14 @@ final class AcceptInvitationController extends Controller
             return false;
         }
 
-        return $this->isCredentiallessShell($user) && $invitation->accepted_at === null;
+        return $this->isResumableInvitationShell($user) && $invitation->accepted_at === null;
     }
 
-    private function isCredentiallessShell(?User $user): bool
+    /**
+     * Resume only invitation-created shells: no credentials and no organisation membership.
+     * Passwordless SSO members of another organisation must sign in normally.
+     */
+    private function isResumableInvitationShell(?User $user): bool
     {
         if (! $user instanceof User) {
             return false;
@@ -222,6 +228,10 @@ final class AcceptInvitationController extends Controller
         $hasPassword = $user->password !== null && $user->password !== '';
         $hasPasskey = $user->passkeys()->exists();
 
-        return ! $hasPassword && ! $hasPasskey;
+        if ($hasPassword || $hasPasskey) {
+            return false;
+        }
+
+        return ! Principal::query()->where('user_id', $user->getKey())->exists();
     }
 }
