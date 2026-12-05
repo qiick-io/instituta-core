@@ -469,3 +469,52 @@ it('records auth_required when git sync fails authentication', function (): void
         ->and($report['auth_failure'])->toBe('not_visible')
         ->and($report['message'])->not->toContain('env-fallback-token');
 });
+
+it('refuses a test connection when the repository host does not match the credential host', function (): void {
+    config(['instituta.ingest.git_allowed_hosts' => 'github.com:443,gitlab.com:443']);
+    $seed = gitCredentialsAdmin();
+    Process::fake();
+
+    $this->actingAs($seed['user'])
+        ->postJson(route('integrations.git-credentials.test'), [
+            'host' => 'github.com',
+            'kind' => 'https_token',
+            'secret' => 'abcdefgh1234',
+            'remote_url' => 'https://gitlab.com/acme/brain.git',
+        ])
+        ->assertOk()
+        ->assertJsonPath('status', 'not_visible');
+
+    Process::assertNothingRan();
+});
+
+it('refuses username_token tests without a username and when git lacks curloptResolve', function (): void {
+    $seed = gitCredentialsAdmin();
+
+    $this->actingAs($seed['user'])
+        ->postJson(route('integrations.git-credentials.test'), [
+            'host' => 'github.com',
+            'kind' => 'username_token',
+            'username' => '',
+            'secret' => 'abcdefgh1234',
+            'remote_url' => 'https://github.com/acme/brain.git',
+        ])
+        ->assertUnprocessable();
+
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
+
+    Process::fake(fn () => Process::result(output: "http.version\n", exitCode: 0));
+
+    $this->actingAs($seed['user'])
+        ->postJson(route('integrations.git-credentials.test'), [
+            'host' => 'github.com',
+            'kind' => 'https_token',
+            'secret' => 'abcdefgh1234',
+            'remote_url' => 'https://github.com/acme/brain.git',
+        ])
+        ->assertOk()
+        ->assertJsonPath('status', 'unreachable');
+});
