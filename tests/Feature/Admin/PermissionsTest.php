@@ -53,7 +53,7 @@ it('lists every permission with the roles that hold it', function (): void {
         ->get(route('permissions.index', ['per_page' => 100]))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
-            ->component('admin/permissions/index')
+            ->component('settings/permissions')
             ->has('permissions.data', count(PermissionEnum::cases()))
             ->where('permissions.data', fn ($rows): bool => collect($rows)->pluck('name')->sort()->values()->all()
                 === collect(PermissionEnum::values())->sort()->values()->all())

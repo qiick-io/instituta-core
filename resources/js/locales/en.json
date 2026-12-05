@@ -274,8 +274,9 @@
             "continueSetup": "Continue setup",
             "passkeysTitle": "Passkeys",
             "passkeysDescription": "Manage your passkeys for passwordless sign-in",
-            "passkeysEmpty": "No passkeys yet",
-            "description": "Manage your password, passkeys and two-factor authentication."
+            "passkeysEmpty": "No passkeys registered yet.",
+            "description": "Manage your password, passkeys and two-factor authentication.",
+            "savePassword": "Save password"
         },
         "connectedApps": {
             "description": "Review the apps you authorised to access Instituta.",
@@ -285,7 +286,11 @@
             "revoke": "Revoke access",
             "revokeApp": "Revoke access for {{name}}",
             "confirmTitle": "Revoke access for {{name}}?",
-            "confirmDescription": "This app will need your permission to connect again."
+            "confirmDescription": "This app will need your permission to connect again.",
+            "tabApps": "Your apps",
+            "tabClients": "Clients",
+            "clientsEmptyTitle": "No registered clients yet",
+            "clientsEmptyDescription": "Incoming OAuth and MCP clients registered for this instance will appear here."
         },
         "sessions": {
             "breadcrumb": "Sessions",
@@ -344,10 +349,6 @@
             "reportBugUrlHint": "Leave empty to use the Instituta issue tracker.",
             "reportingDescription": "Where \"Report a bug\" in the settings nav points",
             "reportingTitle": "Bug reports",
-            "registrationDescription": "Public sign-up is off by default on a closed IdP; turn it on when this instance should accept new accounts (for example qiick Cloud).",
-            "registrationEnabled": "Allow self-registration",
-            "registrationEnabledHint": "When enabled, guests can create an account from the login page. When disabled, only instance admins can create users.",
-            "registrationTitle": "User registration",
             "securityDescription": "Password strength, login limits, and two-factor policy",
             "securityNav": {
                 "breadcrumb": "Authentication & security",
@@ -382,6 +383,68 @@
         },
         "apiKeys": {
             "description": "Keys that agents and scripts use to read the brain over MCP and the API, each limited to a scope."
+        },
+        "sidebar": {
+            "description": "Choose which modules appear in the sidebar and in which order.",
+            "emptyTitle": "Sidebar preferences are not available yet",
+            "emptyDescription": "Module order and pinning will appear here when the feature ships."
+        },
+        "performance": {
+            "description": "Cache, queue and bootstrap cache status for this instance.",
+            "cacheStore": "Cache store",
+            "queueConnection": "Queue connection",
+            "appEnv": "Environment",
+            "appDebug": "Debug mode",
+            "configCached": "Configuration cache",
+            "routesCached": "Route cache",
+            "eventsCached": "Event cache",
+            "on": "On",
+            "off": "Off"
+        },
+        "integrations": {
+            "description": "Outgoing connections such as webhooks and messaging destinations.",
+            "emptyTitle": "No outgoing integrations yet",
+            "emptyDescription": "Webhook endpoints and other outbound connections will be managed here."
+        },
+        "jobs": {
+            "description": "Pending and failed jobs on the {{connection}} queue connection.",
+            "pendingCount": "{{count}} pending job(s).",
+            "failedHeading": "Failed jobs",
+            "noFailed": "No failed jobs.",
+            "emptyTitle": "Queue is idle",
+            "emptyDescription": "There are no pending or failed jobs right now."
+        },
+        "system": {
+            "description": "Readiness checks and the versions this instance is running.",
+            "readiness": "Readiness",
+            "ready": "Ready",
+            "notReady": "Not ready",
+            "environment": "Environment",
+            "appVersion": "Application version",
+            "phpVersion": "PHP",
+            "laravelVersion": "Laravel"
+        },
+        "aiModels": {
+            "description": "Providers and models configured for the assistant.",
+            "disabledTitle": "Assistant is off",
+            "disabledDescription": "Turn on the assistant in the environment configuration to see provider and model status here.",
+            "provider": "Provider",
+            "status": "Status",
+            "online": "Online",
+            "offline": "Offline",
+            "model": "Model",
+            "modelUnknown": "Not reported",
+            "contextWindow": "Context window"
+        },
+        "aiTools": {
+            "description": "Write tools and tool approvals for the assistant.",
+            "emptyTitle": "Tool settings are not available yet",
+            "emptyDescription": "Controls for write tools and approvals will appear here when the feature ships."
+        },
+        "mail": {
+            "description": "SMTP transport and the default sender for outbound mail.",
+            "emptyTitle": "Mail is configured in the environment",
+            "emptyDescription": "Set MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS and related variables in the server environment. A settings form and test email will appear here when the fleet mail UI ships."
         }
     },
     "shortcuts": {
@@ -1568,7 +1631,9 @@
             "account": "Account",
             "instance": "Instance",
             "access": "Access",
-            "domain": "Brain"
+            "domain": "Brain",
+            "system": "System",
+            "ai": "AI"
         },
         "items": {
             "profile": "Profile",
@@ -1583,7 +1648,15 @@
             "repositories": "Repositories",
             "api-keys": "API keys",
             "report-a-bug": "Report a Bug",
-            "connected-apps": "Connected apps"
+            "connected-apps": "Connected apps",
+            "sidebar": "Sidebar",
+            "performance": "Performance",
+            "integrations": "Integrations",
+            "jobs": "Jobs",
+            "system": "System",
+            "models": "Models",
+            "tools": "Tools",
+            "mail": "Mail"
         }
     },
     "apiKeys": {
@@ -1595,7 +1668,7 @@
             "restrictions": "Restrictions",
             "restrictionsDescription": "Optional limits on how the key can be used.",
             "expiresAt": "Expires",
-            "expiresAtDescription": "The key stops working at this time. You are notified before it does.",
+            "expiresAtDescription": "Required. The key stops working on this date. You are notified before it expires.",
             "ipAllowlist": "Allowed IP addresses",
             "ipAllowlistDescription": "Addresses or CIDR ranges, separated by commas. Requests from anywhere else are refused.",
             "ipAllowlistPlaceholder": "203.0.113.4, 10.0.0.0/8",
@@ -1659,5 +1732,9 @@
         "copyFailed": "The secret could not be copied. It is selected: copy it with your keyboard.",
         "acknowledge": "I have stored the secret somewhere safe",
         "done": "Done"
+    },
+    "setupClosed": {
+        "title": "Instituta is already set up",
+        "signIn": "Sign in"
     }
 }

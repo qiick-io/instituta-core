@@ -274,8 +274,9 @@
             "continueSetup": "Continua configurazione",
             "passkeysTitle": "Passkey",
             "passkeysDescription": "Gestisci le passkey per l'accesso senza password",
-            "passkeysEmpty": "Nessuna passkey ancora",
-            "description": "Gestisci la password, le passkey e l’autenticazione a due fattori."
+            "passkeysEmpty": "Nessuna passkey registrata.",
+            "description": "Gestisci la password, le passkey e l’autenticazione a due fattori.",
+            "savePassword": "Salva password"
         },
         "connectedApps": {
             "description": "Controlla quali app hai autorizzato ad accedere a Instituta.",
@@ -285,7 +286,11 @@
             "revoke": "Revoca accesso",
             "revokeApp": "Revoca accesso per {{name}}",
             "confirmTitle": "Revocare l’accesso per {{name}}?",
-            "confirmDescription": "Per collegarsi di nuovo, questa app avrà bisogno della tua autorizzazione."
+            "confirmDescription": "Per collegarsi di nuovo, questa app avrà bisogno della tua autorizzazione.",
+            "tabApps": "Le tue app",
+            "tabClients": "Client",
+            "clientsEmptyTitle": "Nessun client registrato",
+            "clientsEmptyDescription": "I client OAuth e MCP in ingresso registrati per questa istanza appariranno qui."
         },
         "sessions": {
             "breadcrumb": "Sessioni",
@@ -344,10 +349,6 @@
             "reportBugUrlHint": "Lascia vuoto per usare il tracker delle issue di Instituta.",
             "reportingDescription": "Link opzionali per segnalare problemi, bug ed errori",
             "reportingTitle": "URL di segnalazione",
-            "registrationDescription": "La registrazione pubblica è disattivata di default su un IdP chiuso; attivala quando questa istanza deve accettare nuovi account (ad esempio qiick Cloud).",
-            "registrationEnabled": "Consenti auto-registrazione",
-            "registrationEnabledHint": "Se attiva, gli ospiti possono creare un account dalla pagina di login. Se disattiva, solo gli admin dell'istanza possono creare utenti.",
-            "registrationTitle": "Registrazione utenti",
             "securityDescription": "Sicurezza password, limite tentativi di login e policy 2FA",
             "securityNav": {
                 "breadcrumb": "Autenticazione e sicurezza",
@@ -382,6 +383,68 @@
         },
         "apiKeys": {
             "description": "Le chiavi con cui agenti e script leggono il cervello via MCP e API, ognuna limitata a un ambito."
+        },
+        "sidebar": {
+            "description": "Scegli quali moduli compaiono nella barra laterale e in quale ordine.",
+            "emptyTitle": "Le preferenze della barra laterale non sono ancora disponibili",
+            "emptyDescription": "L’ordine dei moduli e i pin appariranno qui quando la funzione sarà disponibile."
+        },
+        "performance": {
+            "description": "Stato di cache, coda e cache di bootstrap di questa istanza.",
+            "cacheStore": "Store della cache",
+            "queueConnection": "Connessione coda",
+            "appEnv": "Ambiente",
+            "appDebug": "Modalità debug",
+            "configCached": "Cache di configurazione",
+            "routesCached": "Cache delle route",
+            "eventsCached": "Cache degli eventi",
+            "on": "Attiva",
+            "off": "Disattiva"
+        },
+        "integrations": {
+            "description": "Connessioni in uscita come webhook e destinazioni di messaggistica.",
+            "emptyTitle": "Nessuna integrazione in uscita",
+            "emptyDescription": "Gli endpoint webhook e le altre connessioni outbound saranno gestiti qui."
+        },
+        "jobs": {
+            "description": "Job in attesa e falliti sulla connessione coda {{connection}}.",
+            "pendingCount": "{{count}} job in attesa.",
+            "failedHeading": "Job falliti",
+            "noFailed": "Nessun job fallito.",
+            "emptyTitle": "La coda è inattiva",
+            "emptyDescription": "Non ci sono job in attesa o falliti al momento."
+        },
+        "system": {
+            "description": "Controlli di readiness e versioni in esecuzione su questa istanza.",
+            "readiness": "Readiness",
+            "ready": "Pronta",
+            "notReady": "Non pronta",
+            "environment": "Ambiente",
+            "appVersion": "Versione applicazione",
+            "phpVersion": "PHP",
+            "laravelVersion": "Laravel"
+        },
+        "aiModels": {
+            "description": "Provider e modelli configurati per l’assistente.",
+            "disabledTitle": "L’assistente è disattivato",
+            "disabledDescription": "Attiva l’assistente nella configurazione dell’ambiente per vedere qui lo stato di provider e modelli.",
+            "provider": "Provider",
+            "status": "Stato",
+            "online": "Online",
+            "offline": "Offline",
+            "model": "Modello",
+            "modelUnknown": "Non segnalato",
+            "contextWindow": "Finestra di contesto"
+        },
+        "aiTools": {
+            "description": "Strumenti di scrittura e approvazioni strumenti per l’assistente.",
+            "emptyTitle": "Le impostazioni degli strumenti non sono ancora disponibili",
+            "emptyDescription": "I controlli per gli strumenti di scrittura e le approvazioni appariranno qui quando la funzione sarà disponibile."
+        },
+        "mail": {
+            "description": "Trasporto SMTP e mittente predefinito per la posta in uscita.",
+            "emptyTitle": "La posta si configura nell’ambiente",
+            "emptyDescription": "Imposta MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS e le variabili correlate nell’ambiente del server. Un modulo e l’invio di prova arriveranno qui con l’interfaccia mail della fleet."
         }
     },
     "shortcuts": {
@@ -1568,7 +1631,9 @@
             "account": "Account",
             "instance": "Istanza",
             "access": "Accesso",
-            "domain": "Cervello"
+            "domain": "Cervello",
+            "system": "Sistema",
+            "ai": "AI"
         },
         "items": {
             "profile": "Profilo",
@@ -1583,7 +1648,15 @@
             "repositories": "Repository",
             "api-keys": "Chiavi API",
             "report-a-bug": "Segnala un Bug",
-            "connected-apps": "App collegate"
+            "connected-apps": "App collegate",
+            "sidebar": "Barra laterale",
+            "performance": "Prestazioni",
+            "integrations": "Integrazioni",
+            "jobs": "Job",
+            "system": "Sistema",
+            "models": "Modelli",
+            "tools": "Strumenti",
+            "mail": "Posta"
         }
     },
     "apiKeys": {
@@ -1595,7 +1668,7 @@
             "restrictions": "Restrizioni",
             "restrictionsDescription": "Limiti facoltativi all’uso della chiave.",
             "expiresAt": "Scadenza",
-            "expiresAtDescription": "La chiave smette di funzionare a quest’ora. Ricevi un avviso prima che accada.",
+            "expiresAtDescription": "Obbligatorio. La chiave smette di funzionare in questa data. Ricevi un avviso prima della scadenza.",
             "ipAllowlist": "Indirizzi IP consentiti",
             "ipAllowlistDescription": "Indirizzi o intervalli CIDR, separati da virgole. Le richieste da qualsiasi altro indirizzo vengono rifiutate.",
             "ipAllowlistPlaceholder": "203.0.113.4, 10.0.0.0/8",
@@ -1659,5 +1732,9 @@
         "copyFailed": "Impossibile copiare il segreto. È selezionato: copialo con la tastiera.",
         "acknowledge": "Ho salvato il segreto in un luogo sicuro",
         "done": "Fatto"
+    },
+    "setupClosed": {
+        "title": "Instituta è già configurata",
+        "signIn": "Accedi"
     }
 }

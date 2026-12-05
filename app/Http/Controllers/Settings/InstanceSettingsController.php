@@ -24,7 +24,7 @@ final class InstanceSettingsController extends Controller
 
     public function edit(): Response
     {
-        return Inertia::render('settings/instance', [
+        return Inertia::render('settings/general', [
             'instance' => $this->settings->forEditOnly([
                 'app_name',
                 'description',
