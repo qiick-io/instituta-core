@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use App\Enums\PermissionEnum;
 use App\Http\Controllers\ActivityLogController;
 use App\Http\Controllers\Ai\AiChatController;
@@ -7,6 +9,7 @@ use App\Http\Controllers\Ai\AiConversationController;
 use App\Http\Controllers\Ai\AiDraftController;
 use App\Http\Controllers\Ai\AiPageController;
 use App\Http\Controllers\Ai\AiStatusController;
+use App\Http\Controllers\Auth\SetupController;
 use App\Http\Controllers\Brain\BrainAssetController;
 use App\Http\Controllers\Brain\ClientCompanyFormController;
 use App\Http\Controllers\Brain\ClientEraseController;
@@ -39,6 +42,12 @@ Route::get('/', function () {
         ? redirect()->route('dashboard')
         : redirect()->route('login');
 })->name('home');
+
+Route::get('setup', [SetupController::class, 'show'])->name('setup.show');
+Route::middleware('throttle:10,1,setup:')->group(function (): void {
+    Route::post('setup/validate', [SetupController::class, 'validateLink'])->name('setup.validate');
+    Route::post('setup', [SetupController::class, 'store'])->name('setup.store');
+});
 
 Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('dashboard', DashboardController::class)->name('dashboard');

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Console\Commands\InstallCommand;
 use App\Http\Middleware\AddContractErrorCodeMiddleware;
 use App\Http\Middleware\EnsureTwoFactorIsEnabledMiddleware;
 use App\Http\Middleware\EnsureUserHasPermissionMiddleware;
@@ -16,9 +17,10 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Illuminate\Support\Env;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
-return Application::configure(basePath: dirname(__DIR__))
+$application = Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
         web: __DIR__.'/../routes/web.php',
         api: __DIR__.'/../routes/api.php',
@@ -51,6 +53,8 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
+        $exceptions->dontFlash(['setup_token']);
+
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
@@ -59,3 +63,13 @@ return Application::configure(basePath: dirname(__DIR__))
             return RenderHttpErrorResponse::render($exception, $request);
         });
     })->create();
+
+// Capture externally supplied settings before dotenv loads and Artisan resolves command names.
+$runtimeKeys = ['APP_ENV', 'APP_KEY', 'APP_URL', 'DB_CONNECTION', 'DB_URL', 'DB_HOST', 'DB_DATABASE', 'LARAVEL_CLOUD'];
+$environment = Env::getRepository();
+$application->instance(
+    InstallCommand::RUNTIME_CONFIGURATION_BINDING,
+    collect($runtimeKeys)->contains(fn (string $key): bool => $environment->has($key)),
+);
+
+return $application;

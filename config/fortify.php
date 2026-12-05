@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 use Laravel\Fortify\Features;
 
 return [
@@ -162,7 +164,7 @@ return [
 
     'features' => [
         // Routes exist; Settings → Authentication gates self-registration (off by default).
-        // The first owner still comes from instituta:install.
+        // The first-run wizard uses a one-time link from instituta:setup-link.
         Features::registration(),
         Features::resetPasswords(),
         Features::emailVerification(),

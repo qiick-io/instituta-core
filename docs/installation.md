@@ -15,14 +15,21 @@ Instituta is a single self-hosted Laravel app (`qiick/instituta-core`): MCP, RES
 ```bash
 composer create-project qiick/instituta-core
 cd instituta-core
-php artisan instituta:install --no-interaction --force
+php artisan instituta:install --no-interaction --force --app-url=https://instituta.example.com
+php artisan instituta:setup-link
 ```
 
-`create-project` only copies `.env` and generates the app key. `instituta:install` writes APP_NAME / APP_URL / stack, migrates, optionally builds the frontend (`--no-npm` to skip), and bootstraps the first organisation, own company, owner user, principal and owner API key.
+`create-project` copies `.env` and generates the app key. `instituta:install` sets the application name, URL and stack, migrates the database, and optionally builds the frontend. The default install leaves owner creation to the browser. Existing scripts can keep passing `--no-owner`.
 
-Useful flags: `--app-name=…`, `--app-url=…`, `--stack=minimal|redis`, `--no-owner`, `--org-name=…`, `--owner-email=…`, `--owner-password=…`. See `php artisan instituta:install --help`.
+Use `--app-name` and `--app-url` to configure the instance, `--stack=minimal|redis` to choose a stack, and `--no-npm` when you build assets separately. Run `php artisan instituta:install --help` for the full list.
 
-The first admin's password follows one fleet rule in `db:seed`, `instituta:install` and `instituta:create-user`. In `local` and `testing` the seeded password comes from `.env` (`password` in `.env.example`). Elsewhere it must be explicitly set, must not be `password` in any case, and must pass the instance password policy (`Password::defaults()`); a skipped seed warns which condition failed. Seeding outside local/testing never changes an existing user.
+## First run
+
+1. Make sure `APP_URL` is the address operators use to reach the instance.
+2. Run `php artisan instituta:setup-link` on the server. Open the printed `APP_URL/setup#token=…` link within one hour. It works once, and issuing a new link replaces the previous one.
+3. Enter the organisation name and the owner's details. Instituta applies the instance password policy, creates the organisation and its own company, and signs the owner in as an instance super-admin. Create scoped API keys later under **Settings → API keys**.
+
+Opening `/setup` without a valid fragment shows the command to get one. As soon as an account exists, setup closes. Existing automation can explicitly opt into the legacy installer bootstrap with `--owner-password`. For browser setup, leave that option unset and avoid running the initial-user seeder.
 
 ## Local development (Herd)
 
@@ -41,6 +48,7 @@ App URL: `https://instituta-core.test` (Herd). One database per app; for a clean
 cp .env.docker.example .env
 # set APP_KEY
 docker compose up --build -d
+docker compose exec app php artisan instituta:setup-link
 ```
 
 The Dockerfile supplies a patched PHP 8.4 runtime. If you override the `PHP_VERSION` build argument, use a supported PHP release at or above 8.4.
@@ -50,6 +58,8 @@ See the README Docker section and `docker-bake.hcl`. Image publish to GHCR is ma
 ## Laravel Cloud
 
 In each environment, select PHP 8.4 or newer under **General Settings → Runtime** before deploying. Redeploy the environment to apply a runtime change. [Laravel Cloud runtime settings](https://laravel.com/cloud/docs/environments#php-runtime)
+
+Set `APP_URL` and the database connection in the Cloud environment, then deploy and run migrations through the deploy pipeline. Run `php artisan instituta:setup-link` from the Cloud Commands tab and follow [First run](#first-run). The installer requires explicit `--write-env` before it can modify a production or runtime-managed environment, even with `--force`.
 
 ## Keeping the brain fresh
 

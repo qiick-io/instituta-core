@@ -26,6 +26,8 @@ Recreation deletes every table and all data in that database. Reimport sources, 
 2. Optional: `php artisan instituta:embed` if embeddings are enabled and the model version changed.
 3. Confirm `GET /health/ready` returns `ok`.
 
+An upgraded instance with an existing user stays closed to first-run setup. If the upgraded instance has no users, run `php artisan instituta:setup-link` and follow [First run](installation.md#first-run). Setup uses the existing settings table, so this feature requires no database recreation.
+
 ## Docker
 
 Rebuild or pull the image for the target tag, then bring Compose up. First boot may set `RUN_MIGRATIONS=true` in `.env`; afterwards you can set it false. Publishing images is maintainer-only.
