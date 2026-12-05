@@ -24,9 +24,23 @@ return new class extends Migration
         $this->down();
 
         $driver = DB::connection()->getDriverName();
-        $keyFor = static fn (string $table, string $column = 'id'): string => in_array($driver, ['mysql', 'mariadb'], true)
+        $isMysqlFamily = in_array($driver, ['mysql', 'mariadb'], true);
+        $keyFor = static fn (string $table, string $column = 'id'): string => $isMysqlFamily
             ? "concat('{$table}:', {$column})"
             : "'{$table}:' || CAST({$column} AS text)";
+        // Standalone candidate views cannot inherit utf8mb4 from a UNION peer the way
+        // brain_perimeter_records does; bare NULL becomes charset binary on MySQL and
+        // then COLLATE utf8mb4_0900_bin in the evaluator fails (SQLSTATE 1253). Match the
+        // Laravel utf8mb4_unicode_ci columns so UNION ALL does not mix 0900_ai_ci.
+        $nullText = $isMysqlFamily
+            ? "CAST(NULL AS CHAR(255) CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci"
+            : ($driver === 'pgsql' ? 'CAST(NULL AS text)' : 'NULL');
+        $nullUuid = $isMysqlFamily
+            ? "CAST(NULL AS CHAR(36) CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci"
+            : ($driver === 'pgsql' ? 'CAST(NULL AS uuid)' : 'NULL');
+        $emptyPath = $isMysqlFamily
+            ? "CAST('' AS CHAR(255) CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci"
+            : "''";
 
         $items = $keyFor('items');
         $aliases = $keyFor('item_aliases');
@@ -71,43 +85,43 @@ return new class extends Migration
                 SQL,
             'sources' => <<<SQL
                 SELECT {$sources} AS record_key, id AS record_id, 'sources' AS record_type, organisation_id, company_id, product_id,
-                    path, NULL AS area, default_visibility AS visibility FROM sources
+                    path, {$nullText} AS area, default_visibility AS visibility FROM sources
                 SQL,
             'gap_reports' => <<<SQL
                 SELECT {$gaps} AS record_key, id AS record_id, 'gap_reports' AS record_type, organisation_id, company_id, product_id,
-                    NULL AS path, NULL AS area, 'internal' AS visibility FROM gap_reports
+                    {$nullText} AS path, {$nullText} AS area, 'internal' AS visibility FROM gap_reports
                 SQL,
             'organisations' => <<<SQL
-                SELECT {$organisations} AS record_key, id AS record_id, 'organisations' AS record_type, id AS organisation_id, NULL AS company_id, NULL AS product_id,
-                    NULL AS path, NULL AS area, 'public' AS visibility FROM organisations
+                SELECT {$organisations} AS record_key, id AS record_id, 'organisations' AS record_type, id AS organisation_id, {$nullUuid} AS company_id, {$nullUuid} AS product_id,
+                    {$nullText} AS path, {$nullText} AS area, 'public' AS visibility FROM organisations
                 SQL,
             'companies' => <<<SQL
-                SELECT {$companies} AS record_key, id AS record_id, 'companies' AS record_type, organisation_id, id AS company_id, NULL AS product_id,
-                    NULL AS path, NULL AS area, 'public' AS visibility FROM companies
+                SELECT {$companies} AS record_key, id AS record_id, 'companies' AS record_type, organisation_id, id AS company_id, {$nullUuid} AS product_id,
+                    {$nullText} AS path, {$nullText} AS area, 'public' AS visibility FROM companies
                 SQL,
             'products' => <<<SQL
                 SELECT {$products} AS record_key, products.id AS record_id, 'products' AS record_type, companies.organisation_id, companies.id AS company_id, products.id AS product_id,
-                    NULL AS path, NULL AS area, 'public' AS visibility
+                    {$nullText} AS path, {$nullText} AS area, 'public' AS visibility
                 FROM products INNER JOIN companies ON companies.id = products.company_id
                 SQL,
             'api_keys' => <<<SQL
                 SELECT {$apiKeys} AS record_key, api_keys.id AS record_id, 'api_keys' AS record_type, principals.organisation_id,
-                    COALESCE(key_products.company_id, key_companies.id) AS company_id, key_products.id AS product_id, NULL AS path, NULL AS area, 'public' AS visibility
+                    COALESCE(key_products.company_id, key_companies.id) AS company_id, key_products.id AS product_id, {$nullText} AS path, {$nullText} AS area, 'public' AS visibility
                 FROM api_keys INNER JOIN principals ON principals.id = api_keys.owner_principal_id
                 LEFT JOIN products key_products ON api_keys.scope_type = 'product' AND key_products.id = api_keys.scope_id
                 LEFT JOIN companies key_companies ON api_keys.scope_type = 'company' AND key_companies.id = api_keys.scope_id
                 SQL,
             'scope-organisations' => <<<SQL
-                SELECT {$organisationScope} AS record_key, id AS record_id, 'scope-organisations' AS record_type, id AS organisation_id, NULL AS company_id, NULL AS product_id,
-                    '' AS path, NULL AS area, 'restricted' AS visibility FROM organisations
+                SELECT {$organisationScope} AS record_key, id AS record_id, 'scope-organisations' AS record_type, id AS organisation_id, {$nullUuid} AS company_id, {$nullUuid} AS product_id,
+                    {$emptyPath} AS path, {$nullText} AS area, 'restricted' AS visibility FROM organisations
                 SQL,
             'scope-companies' => <<<SQL
-                SELECT {$companyScope} AS record_key, id AS record_id, 'scope-companies' AS record_type, organisation_id, id AS company_id, NULL AS product_id,
-                    '' AS path, NULL AS area, 'restricted' AS visibility FROM companies
+                SELECT {$companyScope} AS record_key, id AS record_id, 'scope-companies' AS record_type, organisation_id, id AS company_id, {$nullUuid} AS product_id,
+                    {$emptyPath} AS path, {$nullText} AS area, 'restricted' AS visibility FROM companies
                 SQL,
             'scope-products' => <<<SQL
                 SELECT {$productScope} AS record_key, products.id AS record_id, 'scope-products' AS record_type, companies.organisation_id, companies.id AS company_id, products.id AS product_id,
-                    '' AS path, NULL AS area, 'restricted' AS visibility
+                    {$emptyPath} AS path, {$nullText} AS area, 'restricted' AS visibility
                 FROM products INNER JOIN companies ON companies.id = products.company_id
                 SQL,
         ];
