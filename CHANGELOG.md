@@ -9,7 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Organisation Git credentials in the UI** (#492, #496): admins manage encrypted, expiring host-scoped tokens under Settings → Instance → Integrations; repositories optionally link a credential from the same organisation and host. Secrets are write-only (masked last four), never returned by API/MCP, and reach Git only through `GIT_ASKPASS` / `--config-env`. The form guides token creation per host (GitHub fine-grained deep link, GitLab, Gitea/Forgejo, Bitbucket, generic HTTPS), offers **Test connection** via `ls-remote` without storing a failed secret, and after sync auth failures (`auth_required`) offers to add a credential from Repositories. Expired credentials stop sync with a clear message; admins get in-app and email reminders 14 days and 1 day before expiry. `INSTITUTA_GITHUB_TOKEN` remains the documented fallback for sources without a credential. Beta databases need `migrate:fresh --seed` after upgrade.
+- **Organisation Git credentials in the UI** (#492, #496): admins manage encrypted, expiring host-scoped tokens under Settings → Integrations; repositories optionally link a credential from the same organisation and host. Secrets are write-only (masked last four), never returned by API/MCP, and reach Git only through `GIT_ASKPASS` / `--config-env`. The form guides token creation per host (GitHub fine-grained deep link, GitLab, Gitea/Forgejo, Bitbucket, generic HTTPS), offers **Test connection** via `ls-remote` without storing a failed secret, and after sync auth failures (`auth_required`) offers to add a credential from Repositories. Expired credentials stop sync with a clear message; admins get in-app and email reminders 14 days and 1 day before expiry. `INSTITUTA_GITHUB_TOKEN` remains the documented fallback for sources without a credential. Beta databases need `migrate:fresh --seed` after upgrade.
+
+### Changed
+
+- **Inertia share and dashboard skip first-paint authorization COUNTs** (#494): shared `review` and `notifications` badges use `Inertia::defer`; `GapReportQueryService::openCount` is a SQL count of the same visibility predicate as the Gaps list; dashboard overview metrics load in one deferred group and reuse a single authorised item-id set; a per-request session bootstrap and scoped review-count memo resolve the perimeter and badge once per request. Review counts and visible scopes stay live (no cross-request cache) so a revoked seat or grant takes effect on the next request.
 
 ### Fixed
 

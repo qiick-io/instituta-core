@@ -107,11 +107,15 @@ it('shows the health on the dashboard to owners only', function (): void {
     $member = User::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($member, $this->organisation, RoleEnum::Member);
 
-    $this->actingAs($owner)->get(route('dashboard'))
-        ->assertInertia(fn (Assert $page) => $page->where('health.issues', fn ($issues): bool => count($issues) > 0));
+    $this->actingAs($owner)->withSession([])->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->loadDeferredProps('overview', fn (Assert $deferred) => $deferred
+                ->where('health.issues', fn ($issues): bool => count($issues) > 0)));
 
-    $this->actingAs($member)->get(route('dashboard'))
-        ->assertInertia(fn (Assert $page) => $page->where('health', null));
+    $this->actingAs($member)->withSession([])->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->loadDeferredProps('overview', fn (Assert $deferred) => $deferred
+                ->where('health', null)));
 });
 
 it('serves the health over MCP to owner keys', function (): void {

@@ -19,12 +19,16 @@ use App\Services\BrainSourcesService;
 use App\Services\ProposalQueryService;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
  * The numbers and short lists of the dashboard overview, always inside the signed-in user's
  * perimeter: the same item ACL as the brain screens, so the dashboard never counts what the
  * user could not open. Keys and activity are owner-only, like their own pages.
+ *
+ * Bound scoped so one HTTP request reuses a single authorised item-id set across the overview
+ * sections instead of repeating `withinPerimeter` for each aggregation.
  *
  * Shaped after externa-core `DashboardOverviewMetricsService`; the domain is Instituta's.
  */
@@ -36,6 +40,9 @@ final class DashboardOverviewMetricsService
     /** An active key expiring within this many days counts as "expiring soon". */
     private const int KEY_EXPIRY_WARNING_DAYS = 30;
 
+    /** @var array<string, Collection<int, string>> */
+    private array $authorisedItemIdsByPerimeter = [];
+
     public function __construct(
         private readonly BrainMapService $map,
         private readonly BrainSourcesService $sources,
@@ -45,19 +52,47 @@ final class DashboardOverviewMetricsService
     ) {}
 
     /**
+     * Every overview block for one deferred Inertia load (one authorised id set).
+     *
+     * @return array{
+     *     contentStats: array{items_count: int, sections_count: int, links_count: int, areas_covered: int, areas_total: int},
+     *     areaCounts: list<array{area: string, count: int}>,
+     *     sources: list<array{id: string, name: string, provider: string, sync_status: string, last_synced_at: string|null, items_count: int}>,
+     *     proposals: array{open_count: int, recent: list<array{id: string, title: string|null, action: string, area: string|null, created_at: string|null}>},
+     *     apiKeys: array{active_count: int, expiring_soon_count: int}|null,
+     *     latestActivity: list<array<string, mixed>>|null
+     * }
+     */
+    public function overview(PerimeterData $perimeter, User $user, CarbonInterface $now): array
+    {
+        return [
+            'contentStats' => $this->contentStats($perimeter),
+            'areaCounts' => $this->areaCounts($perimeter),
+            'sources' => $this->sources($perimeter),
+            'proposals' => $this->openProposals($perimeter),
+            'apiKeys' => $this->apiKeys($user, $now),
+            'latestActivity' => $this->latestActivity($user),
+        ];
+    }
+
+    /**
      * Indexed content in the perimeter.
      *
      * @return array{items_count: int, sections_count: int, links_count: int, areas_covered: int, areas_total: int}
      */
     public function contentStats(PerimeterData $perimeter): array
     {
-        $itemIds = Item::query()->withinPerimeter($perimeter)->select('id');
-        $areas = $this->map->areas($perimeter);
+        $itemIds = $this->authorisedItemIds($perimeter);
+        $areas = $this->map->areasForItemIds($perimeter, $itemIds);
 
         return [
-            'items_count' => Item::query()->withinPerimeter($perimeter)->count(),
-            'sections_count' => ItemSection::query()->whereIn('item_id', $itemIds)->count(),
-            'links_count' => ItemLink::query()->whereIn('from_item_id', $itemIds)->count(),
+            'items_count' => $itemIds->count(),
+            'sections_count' => $itemIds->isEmpty()
+                ? 0
+                : ItemSection::query()->whereIn('item_id', $itemIds)->count(),
+            'links_count' => $itemIds->isEmpty()
+                ? 0
+                : ItemLink::query()->whereIn('from_item_id', $itemIds)->count(),
             'areas_covered' => count(array_filter($areas, fn (array $area): bool => ! $area['empty'])),
             'areas_total' => count($areas),
         ];
@@ -70,7 +105,10 @@ final class DashboardOverviewMetricsService
      */
     public function areaCounts(PerimeterData $perimeter): array
     {
-        $areas = array_values(array_filter($this->map->areas($perimeter), fn (array $area): bool => ! $area['empty']));
+        $areas = array_values(array_filter(
+            $this->map->areasForItemIds($perimeter, $this->authorisedItemIds($perimeter)),
+            fn (array $area): bool => ! $area['empty'],
+        ));
         usort($areas, fn (array $left, array $right): int => $right['count'] <=> $left['count']);
 
         return array_map(fn (array $area): array => ['area' => $area['area'], 'count' => $area['count']], $areas);
@@ -83,11 +121,14 @@ final class DashboardOverviewMetricsService
      */
     public function sources(PerimeterData $perimeter): array
     {
-        $itemCountsBySourceId = Item::query()
-            ->withinPerimeter($perimeter)
-            ->select('source_id', DB::raw('count(*) as aggregate'))
-            ->groupBy('source_id')
-            ->pluck('aggregate', 'source_id');
+        $itemIds = $this->authorisedItemIds($perimeter);
+        $itemCountsBySourceId = $itemIds->isEmpty()
+            ? collect()
+            : Item::query()
+                ->whereIn('id', $itemIds)
+                ->select('source_id', DB::raw('count(*) as aggregate'))
+                ->groupBy('source_id')
+                ->pluck('aggregate', 'source_id');
 
         return array_map(fn (array $source): array => [
             'id' => (string) $source['id'],
@@ -189,5 +230,25 @@ final class DashboardOverviewMetricsService
         $rows = ActivityLogResource::collection($events)->resolve();
 
         return $rows;
+    }
+
+    /**
+     * @return Collection<int, string>
+     */
+    private function authorisedItemIds(PerimeterData $perimeter): Collection
+    {
+        $key = implode(':', [
+            $perimeter->principalId,
+            $perimeter->scopeType->value,
+            $perimeter->scopeId,
+            $perimeter->role->value,
+            $perimeter->maxVisibility->value,
+            implode(',', $perimeter->areas),
+            implode(',', $perimeter->pathPrefixes),
+        ]);
+
+        return $this->authorisedItemIdsByPerimeter[$key] ??= Item::query()
+            ->withinPerimeter($perimeter)
+            ->pluck('id');
     }
 }
