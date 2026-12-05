@@ -1,6 +1,6 @@
 import { useForm } from '@inertiajs/react';
 import { KeyRound } from 'lucide-react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
 import { ApiKeyForm } from '@/components/api-keys/api-key-form';
@@ -20,6 +20,8 @@ import {
     FieldDescription,
     FieldError,
     FieldLabel,
+    FieldLegend,
+    FieldSet,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
@@ -59,6 +61,50 @@ const EMPTY_API_KEY_FORM: BrainKeyFormValues = {
     path_prefix: '',
 };
 
+/** Convert an expiry instant to a minute-precision value in the device's time zone. */
+function expiryWallTime(timestamp: number): string {
+    const expiresAt = new Date(timestamp);
+    const offsetMilliseconds = expiresAt.getTimezoneOffset() * 60_000;
+
+    return new Date(timestamp - offsetMilliseconds).toISOString().slice(0, 16);
+}
+
+/** Base the form's default and bounds on the instant the dialog opens. */
+function expiryWindow(maximumDays: number) {
+    const now = Date.now();
+    const dayMilliseconds = 24 * 60 * 60 * 1_000;
+    const defaultDays = Math.min(90, maximumDays);
+
+    return {
+        defaultExpiry: expiryWallTime(now + defaultDays * dayMilliseconds),
+        min: expiryWallTime(now + 60_000),
+        max: expiryWallTime(now + maximumDays * dayMilliseconds),
+    };
+}
+
+/**
+ * The expiry picker returns wall time in the browser's timezone.
+ * Send ISO 8601 with the browser's offset so a 09:30 pick stays 09:30 in that zone.
+ */
+function datetimeLocalToIsoWithOffset(value: string): string {
+    const localDate = new Date(value);
+    const offsetMinutes = -localDate.getTimezoneOffset();
+    const sign = offsetMinutes >= 0 ? '+' : '-';
+    const absoluteMinutes = Math.abs(offsetMinutes);
+    const offsetHours = String(Math.floor(absoluteMinutes / 60)).padStart(
+        2,
+        '0',
+    );
+    const offsetMins = String(absoluteMinutes % 60).padStart(2, '0');
+    const pad = (part: number): string => String(part).padStart(2, '0');
+
+    return (
+        `${localDate.getFullYear()}-${pad(localDate.getMonth() + 1)}-${pad(localDate.getDate())}` +
+        `T${pad(localDate.getHours())}:${pad(localDate.getMinutes())}:${pad(localDate.getSeconds())}` +
+        `${sign}${offsetHours}:${offsetMins}`
+    );
+}
+
 /** Issue an API key in the active Brain perimeter, with the shared form and Brain-specific fields. */
 export function ApiKeyCreateDialog({
     open,
@@ -78,23 +124,30 @@ export function ApiKeyCreateDialog({
     const returnFocus = useReturnFocus();
     const { t } = useTranslation();
     const form = useForm<BrainKeyFormValues>(EMPTY_API_KEY_FORM);
+    const [expiryBounds, setExpiryBounds] = useState(() =>
+        expiryWindow(keyExpiry.maximumDays),
+    );
     const canGrantWrite = canIssueWriteKey && form.data.role !== 'guest';
-    const scopeDescription = !canIssueWriteKey
+    const writeDisabledReason = !canIssueWriteKey
         ? t('brain.keys.writeDisabled')
         : form.data.role === 'guest'
           ? t('brain.keys.guestWriteDisabled')
-          : t('brain.keys.scopeDescription');
+          : null;
+    const scopeDescription =
+        writeDisabledReason ?? t('brain.keys.scopeDescription');
 
     useEffect(() => {
         if (open) {
+            const bounds = expiryWindow(keyExpiry.maximumDays);
+            setExpiryBounds(bounds);
             form.setData({
                 ...EMPTY_API_KEY_FORM,
-                expires_at: keyExpiry.defaultDate,
+                expires_at: bounds.defaultExpiry,
             });
             form.clearErrors();
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable
-    }, [open, keyExpiry.defaultDate]);
+    }, [open, keyExpiry.maximumDays]);
 
     const submit = (): void => {
         const access = apiKeyAccessLevel(form.data.scopes, 'brain');
@@ -110,6 +163,10 @@ export function ApiKeyCreateDialog({
             return;
         }
 
+        const ipAddresses = form.data.ip_allowlist
+            .split(/[\s,]+/)
+            .filter((ipAddress) => ipAddress !== '');
+
         // The issuing endpoint maps this consent flag to the existing Brain scopes.
         // Its role, scope, visibility and expiry checks remain authoritative.
         form.transform((values) => ({
@@ -120,7 +177,15 @@ export function ApiKeyCreateDialog({
             max_visibility: values.max_visibility,
             areas: values.areas,
             path_prefix: values.path_prefix,
-            expires_at: values.expires_at || null,
+            expires_at:
+                values.expires_at === ''
+                    ? null
+                    : datetimeLocalToIsoWithOffset(values.expires_at),
+            ip_allowlist: ipAddresses.length === 0 ? null : ipAddresses,
+            rate_limit_per_minute:
+                values.rate_limit_per_minute === ''
+                    ? null
+                    : Number(values.rate_limit_per_minute),
             can_write: access === 'write',
         }));
 
@@ -134,20 +199,31 @@ export function ApiKeyCreateDialog({
     };
 
     const selectField = (
-        key: 'principal' | 'max_visibility',
+        key: 'principal' | 'max_visibility' | 'role',
         label: string,
         options: { value: string; label: string }[],
         hint?: string,
     ) => (
         <Field data-invalid={form.errors[key] ? true : undefined}>
-            <FieldLabel htmlFor={`api_key_${key}`}>{label}</FieldLabel>
+            <FieldLabel htmlFor={`api_key_${key}`}>
+                {label}
+                {key === 'role' ? (
+                    <span aria-hidden="true">{' *'}</span>
+                ) : null}
+            </FieldLabel>
             <NativeSelect
                 id={`api_key_${key}`}
                 value={form.data[key]}
                 disabled={form.processing}
+                aria-required={key === 'role' ? 'true' : undefined}
                 onChange={(event) => {
                     form.setData(key, event.target.value);
-                    form.clearErrors(key);
+
+                    if (key === 'role') {
+                        form.clearErrors('role', 'scopes');
+                    } else {
+                        form.clearErrors(key);
+                    }
                 }}
                 aria-describedby={hint ? `api-key-${key}-hint` : undefined}
             >
@@ -166,6 +242,12 @@ export function ApiKeyCreateDialog({
         </Field>
     );
 
+    const ipAllowlistError =
+        form.errors.ip_allowlist ??
+        Object.entries(form.errors).find(([field]) =>
+            field.startsWith('ip_allowlist'),
+        )?.[1];
+
     return (
         <Dialog
             open={open}
@@ -179,18 +261,24 @@ export function ApiKeyCreateDialog({
                 onOpenAutoFocus={returnFocus.onOpenAutoFocus}
                 onCloseAutoFocus={returnFocus.onCloseAutoFocus}
                 className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-2xl"
+                data-test="api-key-create-dialog"
             >
                 <DialogHeader>
                     <DialogTitle>{t('brain.keys.create')}</DialogTitle>
                     <DialogDescription>
-                        {t('brain.keys.createDescription')}
+                        {t('brain.keys.createDescription', {
+                            maximum: keyExpiry.maximumDays,
+                        })}
                     </DialogDescription>
                 </DialogHeader>
 
                 <ApiKeyForm
                     id="api-key-create-form"
                     values={form.data}
-                    errors={form.errors}
+                    errors={{
+                        ...form.errors,
+                        ip_allowlist: ipAllowlistError,
+                    }}
                     onFieldChange={(field, value) => {
                         form.setData((current) => ({
                             ...current,
@@ -199,126 +287,134 @@ export function ApiKeyCreateDialog({
                         form.clearErrors(field);
                     }}
                     isProcessing={form.processing}
-                    role={{
-                        value: form.data.role,
-                        options: ['owner', 'member', 'guest'].map((role) => ({
-                            value: role,
-                            label: t(`brain.keys.roles.${role}`),
-                        })),
-                        onChange: (role) => {
-                            form.setData('role', role);
-                            form.clearErrors('role', 'scopes');
-                        },
-                        error: form.errors.role,
-                    }}
                     resources={[
                         {
                             resource: 'brain',
-                            label: t('settingsNavigation.groups.domain'),
+                            label: t('brain.keys.resourceLabel'),
                             description: scopeDescription,
-                            availableActions: canGrantWrite
-                                ? ['read', 'write']
-                                : ['read'],
+                            availableActions: ['read', 'write'],
+                            disabledActions: canGrantWrite ? [] : ['write'],
                         },
                     ]}
                     expiry={{
-                        hasTime: false,
+                        hasTime: true,
                         isRequired: true,
-                        max: keyExpiry.maximumDate,
+                        min: expiryBounds.min,
+                        max: expiryBounds.max,
                     }}
-                    hiddenRestrictions={[
-                        'ip_allowlist',
-                        'rate_limit_per_minute',
-                    ]}
                     onSubmit={submit}
-                >
-                    {selectField(
-                        'principal',
-                        t('brain.keys.fieldPrincipal'),
-                        [
-                            {
-                                value: 'agent',
-                                label: t('brain.keys.principalAgent'),
-                            },
-                            { value: 'me', label: t('brain.keys.principalMe') },
-                        ],
-                        t('brain.keys.principalHint'),
-                    )}
+                    afterPermissions={
+                        <FieldSet className="gap-4">
+                            <FieldLegend variant="label" className="mb-0">
+                                {t('brain.keys.brainAccess')}
+                            </FieldLegend>
+                            <FieldDescription>
+                                {t('brain.keys.brainAccessDescription')}
+                            </FieldDescription>
 
-                    {form.data.principal === 'agent' ? (
-                        <Field
-                            data-invalid={
-                                form.errors.agent_name ? true : undefined
-                            }
-                        >
-                            <FieldLabel htmlFor="api_key_agent_name">
-                                {t('brain.keys.fieldAgentName')}
-                                <span aria-hidden="true">{' *'}</span>
-                            </FieldLabel>
-                            <Input
-                                id="api_key_agent_name"
-                                value={form.data.agent_name}
-                                onChange={(event) =>
-                                    form.setData(
-                                        'agent_name',
-                                        event.target.value,
-                                    )
-                                }
-                                required
-                                disabled={form.processing}
-                                maxLength={STRING_LIMITS.NAME}
-                                placeholder={t(
-                                    'brain.keys.agentNamePlaceholder',
-                                )}
-                                aria-invalid={Boolean(form.errors.agent_name)}
-                                aria-describedby={
-                                    form.errors.agent_name
-                                        ? 'api-key-agent-name-error'
-                                        : undefined
-                                }
-                            />
-                            <FieldError id="api-key-agent-name-error">
-                                {form.errors.agent_name}
-                            </FieldError>
-                        </Field>
-                    ) : null}
+                            {selectField(
+                                'principal',
+                                t('brain.keys.fieldPrincipal'),
+                                [
+                                    {
+                                        value: 'agent',
+                                        label: t('brain.keys.principalAgent'),
+                                    },
+                                    {
+                                        value: 'me',
+                                        label: t('brain.keys.principalMe'),
+                                    },
+                                ],
+                                t('brain.keys.principalHint'),
+                            )}
 
-                    {selectField(
-                        'max_visibility',
-                        t('brain.keys.fieldMaxVisibility'),
-                        ['public', 'internal', 'restricted'].map(
-                            (visibility) => ({
-                                value: visibility,
-                                label: t(
-                                    `brain.sources.visibilities.${visibility}`,
+                            {form.data.principal === 'agent' ? (
+                                <Field
+                                    data-invalid={
+                                        form.errors.agent_name
+                                            ? true
+                                            : undefined
+                                    }
+                                >
+                                    <FieldLabel htmlFor="api_key_agent_name">
+                                        {t('brain.keys.fieldAgentName')}
+                                        <span aria-hidden="true">{' *'}</span>
+                                    </FieldLabel>
+                                    <Input
+                                        id="api_key_agent_name"
+                                        value={form.data.agent_name}
+                                        onChange={(event) =>
+                                            form.setData(
+                                                'agent_name',
+                                                event.target.value,
+                                            )
+                                        }
+                                        required
+                                        disabled={form.processing}
+                                        maxLength={STRING_LIMITS.NAME}
+                                        placeholder={t(
+                                            'brain.keys.agentNamePlaceholder',
+                                        )}
+                                        aria-invalid={Boolean(
+                                            form.errors.agent_name,
+                                        )}
+                                        aria-describedby={
+                                            form.errors.agent_name
+                                                ? 'api-key-agent-name-error'
+                                                : undefined
+                                        }
+                                    />
+                                    <FieldError id="api-key-agent-name-error">
+                                        {form.errors.agent_name}
+                                    </FieldError>
+                                </Field>
+                            ) : null}
+
+                            {selectField(
+                                'max_visibility',
+                                t('brain.keys.fieldMaxVisibility'),
+                                ['public', 'internal', 'restricted'].map(
+                                    (visibility) => ({
+                                        value: visibility,
+                                        label: t(
+                                            `brain.sources.visibilities.${visibility}`,
+                                        ),
+                                    }),
                                 ),
-                            }),
-                        ),
-                    )}
+                            )}
 
-                    <AreaLimitsFields
-                        idPrefix="api_key"
-                        areaOptions={areaOptions}
-                        areas={form.data.areas}
-                        onAreasChange={(areas) => form.setData('areas', areas)}
-                        pathPrefix={form.data.path_prefix}
-                        onPathPrefixChange={(pathPrefix) =>
-                            form.setData('path_prefix', pathPrefix)
-                        }
-                        disabled={form.processing}
-                        areasError={
-                            form.errors.areas ??
-                            (form.errors as Record<string, string>)['areas.0']
-                        }
-                        pathPrefixError={form.errors.path_prefix}
-                    />
+                            <AreaLimitsFields
+                                idPrefix="api_key"
+                                areaOptions={areaOptions}
+                                areas={form.data.areas}
+                                onAreasChange={(areas) =>
+                                    form.setData('areas', areas)
+                                }
+                                pathPrefix={form.data.path_prefix}
+                                onPathPrefixChange={(pathPrefix) =>
+                                    form.setData('path_prefix', pathPrefix)
+                                }
+                                disabled={form.processing}
+                                areasError={
+                                    form.errors.areas ??
+                                    (form.errors as Record<string, string>)[
+                                        'areas.0'
+                                    ]
+                                }
+                                pathPrefixError={form.errors.path_prefix}
+                            />
 
-                    <FieldDescription>
-                        {t('brain.keys.expiryHint', {
-                            count: keyExpiry.maximumDays,
-                        })}
-                    </FieldDescription>
-                </ApiKeyForm>
+                            {selectField(
+                                'role',
+                                t('apiKeys.form.role'),
+                                ['owner', 'member', 'guest'].map((role) => ({
+                                    value: role,
+                                    label: t(`brain.keys.roles.${role}`),
+                                })),
+                            )}
+                        </FieldSet>
+                    }
+                />
 
                 <DialogFooter>
                     <Button
@@ -333,6 +429,7 @@ export function ApiKeyCreateDialog({
                         type="submit"
                         form="api-key-create-form"
                         disabled={form.processing}
+                        data-test="api-key-create-submit"
                     >
                         <KeyRound />
                         {t('brain.keys.create')}

@@ -18,6 +18,7 @@ readonly class CreateBrainApiKeyData
     /**
      * @param  list<string>  $areas  Areas the key reads (#334); empty: all the owner's.
      * @param  list<string>  $pathPrefixes  Folders the key reads (#334); empty: all the owner's.
+     * @param  list<string>|null  $ipAllowlist  Addresses and CIDRs; null/empty allows every address.
      */
     public function __construct(
         public string $name,
@@ -28,6 +29,8 @@ readonly class CreateBrainApiKeyData
         public ?CarbonImmutable $expiresAt,
         public array $areas = [],
         public array $pathPrefixes = [],
+        public ?array $ipAllowlist = null,
+        public ?int $rateLimitPerMinute = null,
     ) {}
 
     /**
@@ -39,14 +42,17 @@ readonly class CreateBrainApiKeyData
             ? trim($validated['agent_name'])
             : null;
 
-        $expiresAt = isset($validated['expires_at']) && is_string($validated['expires_at']) && $validated['expires_at'] !== ''
-            ? CarbonImmutable::parse($validated['expires_at'])->endOfDay()
-            : null;
+        $expiresAt = self::parseExpiresAt($validated['expires_at'] ?? null);
 
         if ($expiresAt !== null && $expiresAt->gt($expiryDeadline)) {
             // On the last allowed calendar day, expiry is the exact MCP deadline.
             $expiresAt = $expiryDeadline;
         }
+
+        $ipAllowlist = $validated['ip_allowlist'] ?? null;
+        $ipAddresses = is_array($ipAllowlist)
+            ? array_values(array_filter(array_map(strval(...), $ipAllowlist), static fn (string $entry): bool => $entry !== ''))
+            : [];
 
         return new self(
             name: trim((string) $validated['name']),
@@ -59,6 +65,24 @@ readonly class CreateBrainApiKeyData
             pathPrefixes: isset($validated['path_prefix']) && is_string($validated['path_prefix']) && trim($validated['path_prefix']) !== ''
                 ? [PerimeterData::normalisePath(trim($validated['path_prefix']))]
                 : [],
+            ipAllowlist: $ipAddresses === [] ? null : $ipAddresses,
+            rateLimitPerMinute: isset($validated['rate_limit_per_minute']) && is_numeric($validated['rate_limit_per_minute'])
+                ? (int) $validated['rate_limit_per_minute']
+                : null,
         );
+    }
+
+    private static function parseExpiresAt(mixed $value): ?CarbonImmutable
+    {
+        if (! is_string($value) || $value === '') {
+            return null;
+        }
+
+        // Date-only picks still expire at the end of that local calendar day.
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $value) === 1) {
+            return CarbonImmutable::parse($value)->endOfDay();
+        }
+
+        return CarbonImmutable::parse($value)->utc();
     }
 }

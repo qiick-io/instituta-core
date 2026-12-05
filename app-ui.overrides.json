@@ -1,4 +1,5 @@
 {
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
-    "resources/js/components/api-keys/api-key-form.tsx": "Pass the configured key lifetime limit to the registry date picker."
+    "resources/js/components/api-keys/api-key-form.tsx": "Pass the configured key lifetime limit to the registry date picker, and place Instituta Brain access after Permissions via afterPermissions.",
+    "resources/js/components/api-keys/api-key-scope-picker.tsx": "Keep Write visible but disabled when INSTITUTA_*_WRITE_ENABLED kill switches (or guest role) refuse write, via disabledActions."
 }

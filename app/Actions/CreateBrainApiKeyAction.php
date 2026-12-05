@@ -84,6 +84,8 @@ final class CreateBrainApiKeyAction
                 role: $data->role,
                 maxVisibility: $data->maxVisibility,
                 scopes: $scopes,
+                ipAllowlist: $data->ipAllowlist,
+                rateLimitPerMinute: $data->rateLimitPerMinute,
                 expiresAt: $data->expiresAt,
                 createdBy: $createdBy,
                 areas: $data->areas,

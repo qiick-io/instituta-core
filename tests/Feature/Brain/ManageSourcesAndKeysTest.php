@@ -241,6 +241,25 @@ it('issues a key for the full configured agent lifetime that MCP accepts', funct
     ])->assertOk()->assertJsonStructure(['result' => ['tools']]);
 });
 
+it('stores IP allowlist and rate limit from the create form', function (): void {
+    $this->actingAs($this->owner)
+        ->post(route('api-keys.store'), [
+            'name' => 'Restricted',
+            'principal' => 'me',
+            'role' => 'owner',
+            'max_visibility' => 'restricted',
+            'expires_at' => now()->addDays(30)->toIso8601String(),
+            'ip_allowlist' => ['203.0.113.4', '10.0.0.0/8'],
+            'rate_limit_per_minute' => 12,
+        ])
+        ->assertRedirect(route('api-keys.index'));
+
+    $key = ApiKey::query()->sole();
+
+    expect($key->ip_allowlist)->toBe(['203.0.113.4', '10.0.0.0/8'])
+        ->and($key->rate_limit_per_minute)->toBe(12);
+});
+
 it('lets the owner revoke an agent key they own, but not someone else\'s', function (): void {
     $this->actingAs($this->owner)->post(route('api-keys.store'), [
         'name' => 'Agent key', 'principal' => 'agent', 'agent_name' => 'Bot', 'role' => 'member',

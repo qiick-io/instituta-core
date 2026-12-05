@@ -286,6 +286,18 @@ it('enforces rate_limit_per_minute and records last_used_ip', function (): void 
         ->and($issued['key']->fresh()->last_used_at)->not->toBeNull();
 });
 
+it('refuses an address outside the IP allowlist', function (): void {
+    $issued = baselineIssueKey();
+    $issued['key']->forceFill(['ip_allowlist' => ['203.0.113.10']])->save();
+
+    $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$issued['plain']])
+        ->assertForbidden();
+
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
+        ->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$issued['plain']])
+        ->assertOk();
+});
+
 it('looks keys up by key_prefix without scanning hashes', function (): void {
     $issuer = app(ApiKeyIssuerService::class);
     $secret = $issuer->makeSecret();
