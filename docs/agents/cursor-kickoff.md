@@ -20,7 +20,7 @@ Luca answered these; do not ask them again. "Default" rows are choices made for 
 | Theme preset | **Teal** (`"uiPreset": "Teal"`, `@qiick/theme`), the `docs/new-product.md` default, until an Instituta preset exists in app-ui. Tokens only, so the later switch is one PR (install `@qiick/theme-<colour>`, change `uiPreset`). |
 | MySQL | **No MySQL search driver in v0.1.0.** The app runs and is tested on MySQL 8 (CI job), but search on MySQL answers with a clear "search driver not supported" error (HTTP 501 on REST, a tool error on MCP, an empty state with an explanation in the UI). Document it in the README and open an issue for a FULLTEXT driver in the `Later` milestone. Search drivers: `pgsql` (reference) and `sqlite` (FTS5). |
 | GitHub project | **Instituta**, private org project **#4** (`gh project … 4 --owner qiick-io`), linked to the repo, same fields as the Excubia board. Every issue and PR goes on it. |
-| Merge autonomy | **Like Excubia.** PR 1 (bootstrap) and PR 2 (standards + CI) wait for Luca's OK. From PR 3 on, merge your own **green** PRs into `develop` (squash) without asking and report afterwards. Always ask first for: a new Composer or npm dependency, any change to `docs/FORMAT.md` / `docs/CONTRACTS.md` (PR 3 itself waits for his review), anything marked `[plan]`, the reading view's layout (below), releases, tags and anything public. The repo has no branch protection (free plan), so "green" means every CI job green, by your own discipline. |
+| Merging | Agents prepare and verify PRs. The maintainer or Team Leader merges after the required checks pass and any applicable approvals are in. Always ask first for a new Composer or npm dependency, any change to `docs/FORMAT.md` or `docs/CONTRACTS.md`, anything marked `[plan]`, the reading view’s layout, releases and tags, or anything public. |
 | Resolution order (default) | **product > company / client > organisation**, every value with its origin. In case 2 the company layer is usually empty, so this equals the note's product > org. |
 | Dogfood sources (default) | Use the `local` provider on the maintainer's existing clones for dogfood: `LucaGiardi20/knowledge` (ask Luca for the folder once) and `../../app-ui`. No GitHub token is needed for the MVP; the `github` provider is built and tested with `Process::fake()` / `Http::fake()`, and a read-only token is added to `.env` only when Luca wants remote sync. **site-ui is skipped** until `qiick-io/site-ui` exists; adding it later is one `instituta:source:add`. |
 | Reading view (default) | app-ui has no long-form reading pattern. Compose the reading view **only from existing `@qiick` items** (`page-layout`, `page-header`, `scroll-area`, `sources` / `marker` for citation chips, `table`, `data-table`, `code-block`, `collapsible`, `aspect-ratio`, `carousel` for the image gallery) with a sticky outline, no new visual primitives, and record it in `app-ui.overrides.json` with the reason "no app-ui reading pattern yet; proposed upstream". That PR waits for Luca's OK before merge, and its body proposes the pattern for app-ui. |
@@ -232,7 +232,7 @@ Plus: login and account pages from the starter kit and app-ui `auth.md` (Fortify
 
 ## 6. Build plan: small PRs, in this order
 
-One issue → one branch → one PR, each with tests, the full quality gate green, and a PR body that says what, why, how it was verified and what is not done. Branch from `develop` as `<type>/<issue>-<kebab-slug>`; Conventional Commit PR titles; squash merge into `develop`. **Merges follow "Decisions already taken":** PR 1 and PR 2 wait for Luca's OK; from PR 3 on, merge your own green PRs into `develop` and report afterwards, except where that table says to ask. After each PR, report to him in Italian (section 11).
+One issue → one branch → one PR, each with tests, the full quality gate green, and a PR body that says what, why, how it was verified and what is not done. Branch from `develop` as `<type>/<issue>-<kebab-slug>`; Conventional Commit PR titles; squash merge into `develop`. The maintainer or Team Leader merges green PRs. After each PR, report in Italian (section 11).
 
 Local environment: Laravel Herd serves `https://instituta-core.test` (`herd link && herd secure`); use the Herd tools for dev processes, never your own server. Node 24 (`.nvmrc`; the default `node` in a shell may be older, so load Node 24 first). **One database per app:** SQLite `database/database.sqlite` by default and one Postgres database **`instituta_core`** for the search driver; for a clean state `php artisan migrate:fresh --seed` on it, never a copy. Remove any worktree, Herd site or extra database you create when its PR is merged or dropped, after checking for unpushed work.
 
@@ -260,7 +260,7 @@ Step 3 (format and contract) waits for Luca's review; do not build steps 4 and l
 
 ## 7. The qiick standards (`AGENTS.md` block, app-ui v0.6.0)
 
-The block below is what `scripts/sync-standards.mjs` writes into `AGENTS.md` for this repo (`"uiPreset": "Teal"`, `"php": true`, `"oxlint": true`, `"app": true`). It is here so this prompt is complete; in the repo, the synced copy is the one that counts, and the details it points to are in `.qiick/standards/<page>.md` after the sync.
+The block below is what `scripts/sync-standards.mjs` writes into `AGENTS.md` for this repo (`"uiPreset": "Teal"`, `"php": true`, `"oxlint": true`, `"app": true`). It is here so this prompt is complete; in the repo, the synced copy is the one that counts, and the details it points to are in `docs/agents/<page>.md` after the sync.
 
 <details>
 <summary>qiick standards block (app-ui v0.6.0)</summary>
@@ -293,7 +293,7 @@ Every qiick app runs the same stack, so code, rules and registry items move betw
 - **One database per app**, named after it (`externa_core`, `excubia_app`). Local data is disposable: for a clean state, empty and re-seed it (`php artisan migrate:fresh --seed`); never create per-version or per-branch copies. Before dropping a database, check which `.env` files use it. Production databases only when the maintainer says so.
 - **Clean up after a task.** Worktrees, clones, Herd sites or workspaces and extra databases are fine while a task needs them; when its PR is merged or the work is dropped, remove them (`git worktree remove`, `herd unlink`, drop the database) after checking for unpushed work.
 
-**Details:** `.qiick/standards/stack.md`. Read it before bootstrapping an app, or adding, removing or upgrading a dependency, the lint / format setup or the quality-gate scripts.
+**Details:** `docs/agents/stack.md`. Read it before bootstrapping an app, or adding, removing or upgrading a dependency, the lint / format setup or the quality-gate scripts.
 
 #### Code standard
 
@@ -360,7 +360,7 @@ This replaces the "comment only exceptionally complex logic" default of Laravel 
 5. **Convention-driven directories** (`app/GraphQL/`, `app/Ai/`, MCP tools) keep the names their resolver expects unless the resolver mapping changes in the same PR.
 6. **Mechanical renames and behaviour changes never share a PR.** Land the `git mv` + import updates first with green tests, then extract or change logic in a separate PR.
 
-**Details:** `.qiick/standards/code.md`. Read it before creating or renaming a file, class, enum, job, command or other PHP / TypeScript unit.
+**Details:** `docs/agents/code.md`. Read it before creating or renaming a file, class, enum, job, command or other PHP / TypeScript unit.
 
 #### Backend conventions
 
@@ -390,7 +390,7 @@ How the five layers look in a qiick app. Each topic has a page with the externa-
 - Route groups are gated with the `permission:<value>` middleware; record-level decisions (ownership, state) live in `app/Policies/*Policy.php`, called through `Gate::authorize()` or `authorize()`. `Gate::before` grants `super-admin` everything.
 - The UI receives `auth.permissions` as a shared Inertia prop and hides what the user cannot do (`useCan()`); the server check is the one that counts.
 
-**Details:** `.qiick/standards/backend.md`. Read it before adding or changing an API, security headers or rate limits, activity logging, broadcasting, AI tools, health endpoints or Artisan commands.
+**Details:** `docs/agents/backend.md`. Read it before adding or changing an API, security headers or rate limits, activity logging, broadcasting, AI tools, health endpoints or Artisan commands.
 
 #### Testing
 
@@ -435,7 +435,7 @@ Agents must not, unless the maintainer explicitly says so in this conversation:
 
 How a release goes, for reference: release PR → the maintainer merges it with a **merge commit** (never squash: `main` must stay an ancestor of `develop`) → tag `vX.Y.Z` on the merge commit → GitHub Release titled exactly with the tag, listing the included PRs → `main` is merged back into `develop` through a pull request, also with a merge commit.
 
-**Details:** `.qiick/standards/release.md`. Read it before preparing a release PR or the CHANGELOG, bumping a version, or asking for required checks.
+**Details:** `docs/agents/release.md`. Read it before preparing a release PR or the CHANGELOG, bumping a version, or asking for required checks.
 
 #### Automated checks
 
@@ -443,13 +443,13 @@ Machines enforce these in CI; keep them green, and never silence one to get gree
 
 - **PHP quality floor:** PHPStan (Larastan) at level **8** at least in apps and **`max`** in packages; the level never drops and `phpstan-baseline.neon` only shrinks. Apps run Pest with line coverage in CI and fail below the committed `coverage-floor.txt`, which only rises; packages keep a fixed minimum per path. Both run in the reusable `php-quality.yml`.
 
-**Details:** `.qiick/standards/checks.md`. Read it before fixing a failing check, or touching a baseline, `knip.json`, a ratchet or the strict-model setup.
+**Details:** `docs/agents/checks.md`. Read it before fixing a failing check, or touching a baseline, `knip.json`, a ratchet or the strict-model setup.
 
 #### Self-hosted app distribution
 
 For apps a customer installs (not for Composer packages, which ship with plain `composer require` / `update`). externa-core is the reference implementation. In short: install with `composer create-project qiick/<app>` and `php artisan <app>:install`, update with `php artisan <app>:upgrade` (never `create-project`).
 
-**Details:** `.qiick/standards/distribution.md`. Read it before changing install, upgrade, the Docker image, the release workflow, the docs pages or Packagist metadata.
+**Details:** `docs/agents/distribution.md`. Read it before changing install, upgrade, the Docker image, the release workflow, the docs pages or Packagist metadata.
 
 #### UI (qiick app UI)
 
@@ -482,7 +482,7 @@ Patterns come in two tiers. **Core** patterns bind every qiick app. **Optional**
 
 Tokens come from the `@qiick/theme` registry item: one shared base (surfaces, the two-tone shell, text, borders) plus brand-only presets (Teal = Externa, Blue = Excubia). An app picks its preset and never edits surface tokens. This repo's preset: **Teal**.
 
-**Details:** `.qiick/standards/ui.md`. Read it before making any UI change (it has the table of pattern pages).
+**Details:** `docs/agents/ui.md`. Read it before making any UI change (it has the table of pattern pages).
 
 </details>
 
