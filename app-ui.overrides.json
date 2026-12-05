@@ -1,17 +1,4 @@
 {
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
-    "resources/js/components/api-keys/api-key-form.tsx": "Pass the configured key lifetime limit to the registry date picker.",
-    "resources/js/components/admin/filter-bar.tsx": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR.",
-    "resources/js/components/admin/filter-bar-fields.tsx": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR.",
-    "resources/js/components/admin/filter-bar-menu.tsx": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR.",
-    "resources/js/components/admin/data-table.tsx": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR.",
-    "resources/js/components/admin/date-picker.tsx": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR.",
-    "resources/js/components/admin/time-picker.tsx": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR.",
-    "resources/js/components/admin/date-range-picker.tsx": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR.",
-    "resources/js/components/nav-user.tsx": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR.",
-    "resources/js/components/user-menu-content.tsx": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR.",
-    "resources/js/components/ui/progress.tsx": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR.",
-    "resources/js/components/keyboard-shortcuts.tsx": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR.",
-    "resources/js/components/command-palette.tsx": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR.",
-    "resources/js/lib/command-palette-search.ts": "Local copy kept while Instituta stages the registry pin to app-ui #395; overwrite from @qiick in a follow-up adoption PR."
+    "resources/js/components/api-keys/api-key-form.tsx": "Pass the configured key lifetime limit to the registry date picker."
 }

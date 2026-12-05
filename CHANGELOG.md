@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Product blueprint adoption** (#499): pins and installs the app-ui develop registry items (shell, nav-user with `vX.Y.Z · sha` and Report a Bug, setup-closed, filter-bar, data-table with sticky Name/Actions, unsaved-changes guard, route progress, shared error page, format helpers, Teal theme, Cmd+K palette and `?` shortcuts). Replaces staged local copies; documents `roles-page` and `org-switcher` divergences (ScopeSwitcher remains the perimeter control). Adds `instituta:record-build` / `APP_BUILD` for the sidebar build line.
+
 ### Fixed
 
 - **MySQL flex wake no longer 500s the first request** (#486): Laravel Cloud's shared MySQL flex suspends after idle; a stale PDO handle then raises `2006 MySQL server has gone away` from `DatabaseStore` (maintenance/cache/session). Instituta keeps Laravel's stock single reconnect-and-retry (no custom multi-retry layer), disables persistent PDO, and sets `PDO::ATTR_TIMEOUT` from `DB_TIMEOUT_SECONDS` (default 15) so the reconnect can wait for the cluster to wake. See the deploy runbook.

@@ -1,6 +1,7 @@
 import { Link } from '@inertiajs/react';
 import {
     Accessibility,
+    Bug,
     Check,
     Languages,
     LogOut,
@@ -33,6 +34,8 @@ type UserMenuContentProps = {
     settingsHref: Href;
     /** Logout route, sent as POST. */
     logoutHref: Href;
+    /** Product support or issue-reporting URL. */
+    reportBugHref: string;
     /** Runs before any link is followed (starter kit `useMobileNavigation()`). */
     onNavigate?: () => void;
     /** Extra cleanup before logout (stores, `router.flushAll()`), after `onNavigate`. */
@@ -69,6 +72,7 @@ export function UserMenuContent({
     user,
     settingsHref,
     logoutHref,
+    reportBugHref,
     onNavigate,
     onLogout,
     locale,
@@ -214,6 +218,16 @@ export function UserMenuContent({
                         </DropdownMenuSubContent>
                     </DropdownMenuSub>
                 ) : null}
+                <DropdownMenuItem asChild>
+                    <a
+                        href={reportBugHref}
+                        onClick={onNavigate}
+                        className="cursor-pointer"
+                    >
+                        <Bug />
+                        {t('userMenu.reportBug')}
+                    </a>
+                </DropdownMenuItem>
                 {children}
             </DropdownMenuGroup>
             <DropdownMenuSeparator />

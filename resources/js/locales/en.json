@@ -501,7 +501,9 @@
         "language": "Language",
         "logOut": "Log out",
         "reduceMotion": "Reduce motion",
-        "settings": "Settings"
+        "settings": "Settings",
+        "reportBug": "Report a Bug",
+        "buildCommit": "Build {{id}}: open the commit"
     },
     "viewTabs": {
         "severity": {
@@ -1320,34 +1322,25 @@
         }
     },
     "errors": {
-        "forbidden": {
-            "head": "Forbidden",
+        "403": {
             "title": "You do not have permission",
-            "description": "This page needs a different role or permission. Ask an instance admin if you need access.",
-            "goHome": "Back to dashboard",
-            "signIn": "Sign in"
+            "description": "This page needs a different role or permission. Ask an instance admin if you need access."
         },
-        "notFound": {
-            "head": "Not found",
+        "404": {
             "title": "Page not found",
-            "description": "That address does not match anything here. Check the URL or go back.",
-            "goHome": "Back to dashboard",
-            "signIn": "Sign in"
+            "description": "That address does not match anything here. Check the URL or go back."
         },
-        "serverError": {
-            "head": "Something went wrong",
+        "500": {
             "title": "Something went wrong",
-            "description": "An unexpected error occurred. Try again in a moment.",
-            "goHome": "Back to dashboard",
-            "signIn": "Sign in"
+            "description": "An unexpected error occurred. Try again in a moment."
         },
-        "serviceUnavailable": {
-            "head": "Unavailable",
+        "503": {
             "title": "Temporarily unavailable",
-            "description": "Instituta is briefly unavailable. Please try again soon.",
-            "goHome": "Back to dashboard",
-            "signIn": "Sign in"
-        }
+            "description": "Instituta is briefly unavailable. Please try again soon."
+        },
+        "dashboard": "Back to dashboard",
+        "signIn": "Sign in",
+        "requestId": "Request ID: {{id}}"
     },
     "auth": {
         "setup": {

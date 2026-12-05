@@ -1,6 +1,7 @@
 import { router, usePage } from '@inertiajs/react';
 import type { NavUserData } from '@/components/user-info';
 import { UserMenuContent } from '@/components/user-menu-content';
+import { useAccessibilityPreferences } from '@/hooks/use-accessibility-preferences';
 import { useAppearance } from '@/hooks/use-appearance';
 import { useMobileNavigation } from '@/hooks/use-mobile-navigation';
 import { clearCommandPaletteRecents } from '@/lib/command-palette-recents';
@@ -9,14 +10,23 @@ import { logout } from '@/routes';
 import { update as updateLocale } from '@/routes/locale';
 import { edit as editProfile } from '@/routes/profile';
 
+const DEFAULT_REPORT_BUG_URL =
+    'https://github.com/qiick-io/instituta-core/issues/new';
+
 /**
- * Wires the registry user-menu body to Instituta's locale and appearance hooks.
- * Locale is persisted on the user (and mirrored in a cookie) via locale.update.
+ * Wires the registry user-menu body to Instituta's locale, appearance and
+ * accessibility hooks, plus the instance Report a Bug URL.
  */
 export function AppUserMenuContent({ user }: { user: NavUserData }) {
     const cleanup = useMobileNavigation();
-    const { locale, availableLocales } = usePage().props;
+    const { locale, availableLocales, instanceSettings } = usePage().props;
     const { appearance, updateAppearance } = useAppearance();
+    const {
+        highContrastEnabled,
+        reduceMotionEnabled,
+        toggleHighContrast,
+        toggleReduceMotion,
+    } = useAccessibilityPreferences();
 
     const changeLocale = (next: string): void => {
         if (next === locale) {
@@ -37,11 +47,15 @@ export function AppUserMenuContent({ user }: { user: NavUserData }) {
         );
     };
 
+    const reportBugHref =
+        instanceSettings?.reportBugUrl?.trim() || DEFAULT_REPORT_BUG_URL;
+
     return (
         <UserMenuContent
             user={user}
             settingsHref={editProfile()}
             logoutHref={logout()}
+            reportBugHref={reportBugHref}
             onNavigate={cleanup}
             onLogout={() => clearCommandPaletteRecents()}
             locale={{
@@ -52,6 +66,12 @@ export function AppUserMenuContent({ user }: { user: NavUserData }) {
             appearance={{
                 value: appearance,
                 onChange: updateAppearance,
+            }}
+            accessibility={{
+                highContrast: highContrastEnabled,
+                reduceMotion: reduceMotionEnabled,
+                onToggleHighContrast: toggleHighContrast,
+                onToggleReduceMotion: toggleReduceMotion,
             }}
         />
     );

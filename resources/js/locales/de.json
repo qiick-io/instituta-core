@@ -501,7 +501,9 @@
         "language": "Sprache",
         "logOut": "Abmelden",
         "reduceMotion": "Bewegung reduzieren",
-        "settings": "Einstellungen"
+        "settings": "Einstellungen",
+        "reportBug": "Fehler melden",
+        "buildCommit": "Build {{id}}: Commit öffnen"
     },
     "viewTabs": {
         "severity": {
@@ -1320,34 +1322,25 @@
         }
     },
     "errors": {
-        "forbidden": {
-            "head": "Nicht erlaubt",
+        "403": {
             "title": "Keine Berechtigung",
-            "description": "Für diese Seite ist eine andere Rolle oder Berechtigung nötig. Bitten Sie einen Instanz-Admin um Zugang.",
-            "goHome": "Zur Übersicht",
-            "signIn": "Anmelden"
+            "description": "Diese Seite braucht eine andere Rolle oder Berechtigung. Bitten Sie einen Instanz-Admin um Zugriff."
         },
-        "notFound": {
-            "head": "Nicht gefunden",
+        "404": {
             "title": "Seite nicht gefunden",
-            "description": "Diese Adresse gehört zu keiner Seite. Prüfen Sie die URL oder gehen Sie zurück.",
-            "goHome": "Zur Übersicht",
-            "signIn": "Anmelden"
+            "description": "Diese Adresse gehört zu nichts hier. Prüfen Sie die URL oder gehen Sie zurück."
         },
-        "serverError": {
-            "head": "Etwas ist schiefgelaufen",
+        "500": {
             "title": "Etwas ist schiefgelaufen",
-            "description": "Es ist ein unerwarteter Fehler aufgetreten. Versuchen Sie es gleich erneut.",
-            "goHome": "Zur Übersicht",
-            "signIn": "Anmelden"
+            "description": "Es ist ein unerwarteter Fehler aufgetreten. Versuchen Sie es gleich noch einmal."
         },
-        "serviceUnavailable": {
-            "head": "Nicht verfügbar",
+        "503": {
             "title": "Vorübergehend nicht verfügbar",
-            "description": "Instituta ist kurz nicht erreichbar. Bitte versuchen Sie es bald erneut.",
-            "goHome": "Zur Übersicht",
-            "signIn": "Anmelden"
-        }
+            "description": "Instituta ist kurz nicht erreichbar. Bitte versuchen Sie es bald erneut."
+        },
+        "dashboard": "Zurück zum Dashboard",
+        "signIn": "Anmelden",
+        "requestId": "Anfrage-ID: {{id}}"
     },
     "auth": {
         "setup": {
