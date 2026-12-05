@@ -2,17 +2,24 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\Settings\AiModelsSettingsController;
+use App\Http\Controllers\Settings\AiToolsSettingsController;
 use App\Http\Controllers\Settings\AppearanceSettingsController;
 use App\Http\Controllers\Settings\BrowserSessionController;
 use App\Http\Controllers\Settings\ConnectedAppsController;
 use App\Http\Controllers\Settings\InstanceLocalizationSettingsController;
 use App\Http\Controllers\Settings\InstanceSecuritySettingsController;
 use App\Http\Controllers\Settings\InstanceSettingsController;
+use App\Http\Controllers\Settings\IntegrationsSettingsController;
+use App\Http\Controllers\Settings\JobsSettingsController;
 use App\Http\Controllers\Settings\LocaleController;
 use App\Http\Controllers\Settings\NotificationPreferencesController;
+use App\Http\Controllers\Settings\PerformanceSettingsController;
 use App\Http\Controllers\Settings\PersonalDataExportController;
 use App\Http\Controllers\Settings\ProfileController;
 use App\Http\Controllers\Settings\SecurityController;
+use App\Http\Controllers\Settings\SidebarSettingsController;
+use App\Http\Controllers\Settings\SystemSettingsController;
 use App\Models\Setting;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
@@ -74,7 +81,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('settings/instance/security', [InstanceSecuritySettingsController::class, 'edit'])->name('instance.security.edit');
         Route::put('settings/instance/security', [InstanceSecuritySettingsController::class, 'update'])->name('instance.security.update');
 
+        Route::get('settings/instance/sidebar', [SidebarSettingsController::class, 'edit'])->name('instance.sidebar.edit');
+        Route::get('settings/instance/performance', [PerformanceSettingsController::class, 'edit'])->name('instance.performance.edit');
+        Route::get('settings/instance/integrations', [IntegrationsSettingsController::class, 'edit'])->name('instance.integrations.edit');
+
         Route::put('settings/appearance', [AppearanceSettingsController::class, 'update'])->name('appearance.update');
+
+        Route::get('settings/jobs', [JobsSettingsController::class, 'index'])->name('jobs.index');
+        Route::get('settings/system', [SystemSettingsController::class, 'index'])->name('system.index');
+
+        Route::get('settings/ai/models', [AiModelsSettingsController::class, 'edit'])->name('ai-settings.models.edit');
+        Route::get('settings/ai/tools', [AiToolsSettingsController::class, 'edit'])->name('ai-settings.tools.edit');
     });
 });
 

@@ -154,8 +154,9 @@ it('keeps canonical settings navigation and one API keys link on a narrow screen
         ->assertScript(<<<'JS'
             () => [...document.querySelectorAll('nav[aria-label="Settings"] a')]
                 .map((link) => link.textContent.trim())
-            JS, ['Profile', 'Security', 'Sessions', 'Connected apps', 'General', 'Localization',
-            'Authentication & Security', 'Appearance', 'Roles', 'Permissions', 'Repositories', 'API keys', 'Report a Bug'])
+            JS, ['Profile', 'Security', 'Sessions', 'Connected apps', 'API keys', 'General', 'Localization',
+            'Authentication & Security', 'Appearance', 'Sidebar', 'Performance', 'Integrations', 'Roles', 'Permissions',
+            'Jobs', 'System', 'Models', 'Tools', 'Repositories', 'Report a Bug'])
         ->assertAttribute('nav[aria-label="Settings"] a[href$="/api-keys"]', 'aria-current', 'page')
         ->assertScript(<<<'JS'
             async () => {

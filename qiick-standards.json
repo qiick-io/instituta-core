@@ -89,14 +89,19 @@
             "resources/js/components/brain/api-key-create-dialog.tsx"
         ],
         "divergences": {
+            "settings-navigation": {
+                "reason": "Instituta already ships Luca's settings map v2 (System group between Access and AI; API keys under Account; AI Models/Tools). The pinned app-ui check-settings-ui.mjs still expects Jobs/System under Access and rejects the System group in the group-order check. Remove this divergence when bumping the standards pin after the parallel app-ui settings PR merges.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
+                "review_by": "2026-12-19"
+            },
             "api-key-expiry-required": {
                 "reason": "Every new Instituta API key requires expiry and defaults to 90 days within the operator's configured limit of at most 365 days. The same key can authenticate to REST and MCP.",
-                "decision": "https://github.com/qiick-io/instituta-core/issues/484",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
                 "review_by": "2027-01-19"
             },
             "api-key-scope-model": {
-                "reason": "Brain is the sole home for organisation-scoped keys, including keys held by a person or agent. The picker translates brain:read and brain:write into the issuing endpoint's can_write flag. Brain role, visibility, area and folder fields preserve the grant perimeter. The UI omits IP and rate controls because the endpoint does not accept them.",
-                "decision": "https://github.com/qiick-io/instituta-core/issues/484",
+                "reason": "API keys live under Account. Organisation and agent keys stay on the same page behind the shared form slots (principal, agent, role, visibility, areas, folder). The picker translates brain:read and brain:write into the issuing endpoint's can_write flag. The UI omits IP and rate controls because the endpoint does not accept them.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/488",
                 "review_by": "2027-01-19"
             }
         }
