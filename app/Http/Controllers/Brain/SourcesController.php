@@ -17,6 +17,7 @@ use App\Models\Organisation;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainSourcesService;
+use App\Services\GitAllowedHostService;
 use App\Services\GitCredentialsService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SessionPerimeterService;
@@ -38,6 +39,7 @@ final class SourcesController extends Controller
         private readonly SessionPerimeterService $sessions,
         private readonly BrainSourcesService $sources,
         private readonly GitCredentialsService $gitCredentials,
+        private readonly GitAllowedHostService $gitHosts,
     ) {}
 
     public function index(Request $request): Response
@@ -52,6 +54,7 @@ final class SourcesController extends Controller
             'canManage' => $perimeter?->role === RoleEnum::Owner,
             'gitCredentials' => $organisation === null ? [] : $this->gitCredentials->optionsFor($organisation),
             'canManageGitCredentials' => (bool) $request->user()?->can(PermissionEnum::CanManageGitCredentials->value),
+            'allowedHosts' => $this->gitHosts->allowedHosts(),
         ]);
     }
 

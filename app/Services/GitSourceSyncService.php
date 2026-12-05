@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Exceptions\GitRemoteAuthException;
 use App\Models\Source;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Config;
@@ -258,6 +259,13 @@ final class GitSourceSyncService
         if ($result->failed()) {
             if ($canFail) {
                 return '';
+            }
+
+            $failure = app(ClassifyGitRemoteAuthFailureService::class)
+                ->fromProcessOutput($result->errorOutput(), $result->output());
+
+            if ($failure !== null) {
+                throw new GitRemoteAuthException($failure);
             }
 
             throw new RuntimeException('Git source operation failed. Check the repository, ref, Git credentials and size limit.');

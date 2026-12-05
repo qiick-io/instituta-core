@@ -148,6 +148,7 @@ export function SourceFormDrawer({
     onSuccess,
     gitCredentials = [],
     canManageGitCredentials = false,
+    onOfferCredential,
 }: {
     editing: SourceFormRow | null;
     open: boolean;
@@ -155,6 +156,7 @@ export function SourceFormDrawer({
     onSuccess: () => void;
     gitCredentials?: SourceGitCredentialOption[];
     canManageGitCredentials?: boolean;
+    onOfferCredential?: (host: string, remoteUrl: string) => void;
 }) {
     const { t } = useTranslation();
     const form = useForm<SourceForm>({ ...EMPTY_SOURCE_FORM });
@@ -336,20 +338,42 @@ export function SourceFormDrawer({
                                   placeholder: 'main',
                               })}
                         {isLocal ? null : (
-                            <SourceGitCredentialField
-                                value={form.data.git_credential_id}
-                                error={form.errors.git_credential_id}
-                                credentials={matchingCredentials}
-                                canManageGitCredentials={
-                                    canManageGitCredentials
-                                }
-                                onChange={(credentialId) =>
-                                    form.setData(
-                                        'git_credential_id',
-                                        credentialId,
-                                    )
-                                }
-                            />
+                            <>
+                                <SourceGitCredentialField
+                                    value={form.data.git_credential_id}
+                                    error={form.errors.git_credential_id}
+                                    credentials={matchingCredentials}
+                                    canManageGitCredentials={
+                                        canManageGitCredentials
+                                    }
+                                    onChange={(credentialId) =>
+                                        form.setData(
+                                            'git_credential_id',
+                                            credentialId,
+                                        )
+                                    }
+                                />
+                                {canManageGitCredentials &&
+                                matchingCredentials.length === 0 &&
+                                remoteHost !== '' &&
+                                onOfferCredential ? (
+                                    <p className="text-sm text-muted-foreground">
+                                        {t('gitCredentials.offer.fromForm')}{' '}
+                                        <button
+                                            type="button"
+                                            className="text-primary underline-offset-4 hover:underline"
+                                            onClick={() =>
+                                                onOfferCredential(
+                                                    remoteHost,
+                                                    form.data.remote_url,
+                                                )
+                                            }
+                                        >
+                                            {t('gitCredentials.offer.add')}
+                                        </button>
+                                    </p>
+                                ) : null}
+                            </>
                         )}
                         {textField('path', t('brain.sources.fieldPath'), {
                             isMono: true,

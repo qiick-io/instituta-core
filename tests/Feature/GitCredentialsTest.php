@@ -406,3 +406,62 @@ it('rejects github fine-grained credentials for a non-github host', function ():
 
     expect(GitCredential::query()->count())->toBe(0);
 });
+
+it('tests a credential without storing the secret on failure', function (): void {
+    $seed = gitCredentialsAdmin();
+
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
+
+    Process::fake(function (PendingProcess $process) {
+        expect(implode(' ', (array) $process->command))->not->toContain('ephemeral-secret-token');
+
+        return Process::result(errorOutput: 'Authentication failed for https://github.com/acme/brain.git', exitCode: 1);
+    });
+
+    $this->actingAs($seed['user'])
+        ->postJson(route('integrations.git-credentials.test'), [
+            'host' => 'github.com',
+            'kind' => 'github_fine_grained',
+            'secret' => 'ephemeral-secret-token',
+            'remote_url' => 'https://github.com/acme/brain.git',
+        ])
+        ->assertOk()
+        ->assertJsonPath('status', 'auth_failed')
+        ->assertJsonMissing(['secret' => 'ephemeral-secret-token']);
+
+    expect(GitCredential::query()->count())->toBe(0);
+    expect((string) json_encode(DB::table('activity_log')->pluck('properties')))->not->toContain('ephemeral-secret-token');
+});
+
+it('records auth_required when git sync fails authentication', function (): void {
+    config(['instituta.ingest.git_max_mib' => 1]);
+    $organisation = Organisation::factory()->create();
+    $source = Source::factory()->github()->create([
+        'organisation_id' => $organisation->id,
+        'remote_url' => 'https://github.com/acme/private-brain.git',
+        'git_credential_id' => null,
+    ]);
+    config(['instituta.ingest.github_token' => 'env-fallback-token']);
+
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
+
+    Process::fake(function (PendingProcess $process) {
+        if (in_array('help', (array) $process->command, true)) {
+            return Process::result(output: "http.curloptResolve\n");
+        }
+
+        return Process::result(errorOutput: 'remote: Repository not found.', exitCode: 1);
+    });
+
+    $report = app(SourceSyncService::class)->sync($source);
+
+    expect($report['reason'])->toBe('auth_required')
+        ->and($report['auth_failure'])->toBe('not_visible')
+        ->and($report['message'])->not->toContain('env-fallback-token');
+});

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Organisation Git credentials in the UI** (#492): admins manage encrypted, expiring host-scoped tokens under Settings → Instance → Integrations; repositories optionally link a credential from the same organisation and host. Secrets are write-only (masked last four), never returned by API/MCP, and reach Git only through `GIT_ASKPASS` / `--config-env`. Expired credentials stop sync with a clear message; admins get in-app and email reminders 14 days and 1 day before expiry. `INSTITUTA_GITHUB_TOKEN` remains the documented fallback for sources without a credential. Beta databases need `migrate:fresh --seed` after upgrade.
+- **Organisation Git credentials in the UI** (#492, #496): admins manage encrypted, expiring host-scoped tokens under Settings → Instance → Integrations; repositories optionally link a credential from the same organisation and host. Secrets are write-only (masked last four), never returned by API/MCP, and reach Git only through `GIT_ASKPASS` / `--config-env`. The form guides token creation per host (GitHub fine-grained deep link, GitLab, Gitea/Forgejo, Bitbucket, generic HTTPS), offers **Test connection** via `ls-remote` without storing a failed secret, and after sync auth failures (`auth_required`) offers to add a credential from Repositories. Expired credentials stop sync with a clear message; admins get in-app and email reminders 14 days and 1 day before expiry. `INSTITUTA_GITHUB_TOKEN` remains the documented fallback for sources without a credential. Beta databases need `migrate:fresh --seed` after upgrade.
 
 ### Fixed
 

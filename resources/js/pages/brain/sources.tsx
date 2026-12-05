@@ -1,7 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, Link, router } from '@inertiajs/react';
 import { Database, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     DataTable,
@@ -19,6 +19,7 @@ import {
     type SourceGitCredentialOption,
 } from '@/components/brain/source-form-drawer';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
+import { GitCredentialFormDrawer } from '@/components/settings/git-credential-form-drawer';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -34,6 +35,7 @@ import SettingsLayout from '@/layouts/settings/layout';
 import { edit as editProfile } from '@/routes/profile';
 import Heading from '@/components/heading';
 import { formatRelativeTime } from '@/lib/relative-time';
+import { toast } from '@/lib/toast';
 
 type SourceRow = SourceFormRow & {
     id: string;
@@ -54,7 +56,35 @@ type Props = {
     canManage: boolean;
     gitCredentials: SourceGitCredentialOption[];
     canManageGitCredentials: boolean;
+    allowedHosts: string[];
 };
+
+function sourceNeedsCredential(source: SourceRow): boolean {
+    return (
+        source.sync_status === 'failed' &&
+        source.last_sync_report?.reason === 'auth_required'
+    );
+}
+
+function hostFromRemoteUrl(remoteUrl: string | null): string {
+    if (remoteUrl === null || remoteUrl === '') {
+        return '';
+    }
+
+    try {
+        return new URL(remoteUrl).hostname.toLowerCase();
+    } catch {
+        return '';
+    }
+}
+
+function hostFromSyncReport(source: SourceRow): string {
+    const reported = source.last_sync_report?.host;
+
+    return typeof reported === 'string' && reported !== ''
+        ? reported.toLowerCase()
+        : hostFromRemoteUrl(source.remote_url);
+}
 
 /** The server ignores `search`, so the shareable URL is its source of truth on mount. */
 function initialSearchQuery(): string {
@@ -75,6 +105,7 @@ export default function BrainSources({
     canManage,
     gitCredentials,
     canManageGitCredentials,
+    allowedHosts,
 }: Props) {
     const { t, i18n } = useTranslation();
     const [search, setSearch] = useState(initialSearchQuery);
@@ -87,6 +118,11 @@ export default function BrainSources({
         null,
     );
     const [isRemoving, setIsRemoving] = useState(false);
+    const [isCredentialDrawerOpen, setIsCredentialDrawerOpen] = useState(false);
+    const [credentialOfferHost, setCredentialOfferHost] = useState('');
+    const [credentialOfferRemoteUrl, setCredentialOfferRemoteUrl] =
+        useState('');
+    const hasOfferedAuthToast = useRef(false);
 
     const openEdit = (source: SourceRow): void => {
         setEditing(source);
@@ -97,6 +133,37 @@ export default function BrainSources({
         setIsDrawerOpen(false);
         setEditing(null);
     };
+
+    const openCredentialOffer = (host: string, remoteUrl: string): void => {
+        setCredentialOfferHost(host);
+        setCredentialOfferRemoteUrl(remoteUrl);
+        setIsCredentialDrawerOpen(true);
+    };
+
+    useEffect(() => {
+        if (!canManageGitCredentials || hasOfferedAuthToast.current) {
+            return;
+        }
+
+        const needing = sources.find(sourceNeedsCredential);
+
+        if (needing === undefined) {
+            return;
+        }
+
+        hasOfferedAuthToast.current = true;
+        toast.error(t('gitCredentials.offer.title'), {
+            description: t('gitCredentials.offer.description'),
+            action: {
+                label: t('gitCredentials.offer.add'),
+                onClick: () =>
+                    openCredentialOffer(
+                        hostFromSyncReport(needing),
+                        needing.remote_url ?? '',
+                    ),
+            },
+        });
+    }, [canManageGitCredentials, sources, t]);
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -360,13 +427,44 @@ export default function BrainSources({
                                 hasExpandableReport
                                     ? (source) =>
                                           source.last_sync_report ? (
-                                              <pre className="max-w-3xl overflow-x-auto rounded-md bg-muted/40 p-2 font-mono text-xs">
-                                                  {JSON.stringify(
-                                                      source.last_sync_report,
-                                                      null,
-                                                      2,
-                                                  )}
-                                              </pre>
+                                              <div className="space-y-2">
+                                                  {sourceNeedsCredential(
+                                                      source,
+                                                  ) &&
+                                                  canManageGitCredentials ? (
+                                                      <div className="flex flex-wrap items-center gap-2 text-sm">
+                                                          <span>
+                                                              {t(
+                                                                  'gitCredentials.offer.description',
+                                                              )}
+                                                          </span>
+                                                          <Button
+                                                              type="button"
+                                                              size="sm"
+                                                              onClick={() =>
+                                                                  openCredentialOffer(
+                                                                      hostFromSyncReport(
+                                                                          source,
+                                                                      ),
+                                                                      source.remote_url ??
+                                                                          '',
+                                                                  )
+                                                              }
+                                                          >
+                                                              {t(
+                                                                  'gitCredentials.offer.add',
+                                                              )}
+                                                          </Button>
+                                                      </div>
+                                                  ) : null}
+                                                  <pre className="max-w-3xl overflow-x-auto rounded-md bg-muted/40 p-2 font-mono text-xs">
+                                                      {JSON.stringify(
+                                                          source.last_sync_report,
+                                                          null,
+                                                          2,
+                                                      )}
+                                                  </pre>
+                                              </div>
                                           ) : null
                                     : undefined
                             }
@@ -392,6 +490,42 @@ export default function BrainSources({
                         onSuccess={closeDrawer}
                         gitCredentials={gitCredentials}
                         canManageGitCredentials={canManageGitCredentials}
+                        onOfferCredential={
+                            canManageGitCredentials
+                                ? (host, remoteUrl) => {
+                                      closeDrawer();
+                                      openCredentialOffer(host, remoteUrl);
+                                  }
+                                : undefined
+                        }
+                    />
+                </Drawer>
+            ) : null}
+
+            {canManageGitCredentials ? (
+                <Drawer
+                    direction="right"
+                    open={isCredentialDrawerOpen}
+                    onOpenChange={(isOpen) => {
+                        setIsCredentialDrawerOpen(isOpen);
+
+                        if (!isOpen) {
+                            setCredentialOfferHost('');
+                            setCredentialOfferRemoteUrl('');
+                        }
+                    }}
+                >
+                    <GitCredentialFormDrawer
+                        editing={null}
+                        allowedHosts={allowedHosts}
+                        open={isCredentialDrawerOpen}
+                        initialHost={credentialOfferHost}
+                        testRemoteUrl={credentialOfferRemoteUrl}
+                        onCancel={() => setIsCredentialDrawerOpen(false)}
+                        onSuccess={() => {
+                            setIsCredentialDrawerOpen(false);
+                            router.reload({ only: ['gitCredentials'] });
+                        }}
                     />
                 </Drawer>
             ) : null}

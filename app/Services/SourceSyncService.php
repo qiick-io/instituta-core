@@ -21,6 +21,7 @@ use App\Enums\ItemChangeKindEnum;
 use App\Enums\QuotaMetricEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
+use App\Exceptions\GitRemoteAuthException;
 use App\Exceptions\QuotaExceededException;
 use App\Jobs\EmbedItemSectionJob;
 use App\Models\Item;
@@ -228,6 +229,21 @@ final class SourceSyncService
                 'reason' => 'denylist_hit',
                 'message' => $exception->getMessage(),
                 'matched_token' => $exception->matchedToken,
+                'items_upserted' => 0,
+                'sections_upserted' => 0,
+                'links_upserted' => 0,
+                'skipped' => [],
+                'issues' => [],
+                'versions_upserted' => 0,
+            ]);
+        } catch (GitRemoteAuthException $exception) {
+            return $this->fail($source, [
+                'reason' => 'auth_required',
+                'auth_failure' => $exception->failure->value,
+                'message' => $exception->getMessage(),
+                'host' => $source->remote_url !== null
+                    ? (parse_url($source->remote_url, PHP_URL_HOST) ?: null)
+                    : null,
                 'items_upserted' => 0,
                 'sections_upserted' => 0,
                 'links_upserted' => 0,

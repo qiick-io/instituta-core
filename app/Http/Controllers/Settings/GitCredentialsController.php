@@ -8,8 +8,10 @@ use App\Actions\CreateGitCredentialAction;
 use App\Actions\RevokeGitCredentialAction;
 use App\Actions\UpdateGitCredentialAction;
 use App\Data\GitCredentialFormData;
+use App\Data\TestGitCredentialConnectionData;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\StoreGitCredentialRequest;
+use App\Http\Requests\Settings\TestGitCredentialRequest;
 use App\Http\Requests\Settings\UpdateGitCredentialRequest;
 use App\Models\GitCredential;
 use App\Models\Organisation;
@@ -18,6 +20,8 @@ use App\Services\GitAllowedHostService;
 use App\Services\GitCredentialsService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SessionPerimeterService;
+use App\Services\TestGitCredentialConnectionService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -111,6 +115,18 @@ final class GitCredentialsController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Git credential revoked.')]);
 
         return to_route('integrations.index');
+    }
+
+    /**
+     * Probe a candidate secret against a repository without storing it (#496).
+     */
+    public function test(
+        TestGitCredentialRequest $request,
+        TestGitCredentialConnectionService $tester,
+    ): JsonResponse {
+        $result = $tester->execute(TestGitCredentialConnectionData::fromValidated($request->validated()));
+
+        return response()->json($result);
     }
 
     private function organisation(Request $request): ?Organisation

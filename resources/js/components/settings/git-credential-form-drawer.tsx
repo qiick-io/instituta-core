@@ -1,8 +1,8 @@
 import { useForm } from '@inertiajs/react';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import GitCredentialsController from '@/actions/App/Http/Controllers/Settings/GitCredentialsController';
-import { DatePicker } from '@/components/admin/date-picker';
+import { GitCredentialFormFields } from '@/components/settings/git-credential-form-fields';
 import type { GitCredentialRow } from '@/pages/settings/integrations';
 import { Button } from '@/components/ui/button';
 import {
@@ -13,21 +13,20 @@ import {
     DrawerHeader,
     DrawerTitle,
 } from '@/components/ui/drawer';
-import {
-    Field,
-    FieldDescription,
-    FieldError,
-    FieldGroup,
-    FieldLabel,
-} from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
-import { STRING_LIMITS } from '@/lib/string-limits';
 
-const KINDS = ['github_fine_grained', 'https_token', 'username_token'] as const;
+function csrfHeaders(): Record<string, string> {
+    const cookieMatch = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
+
+    if (cookieMatch?.[1]) {
+        return { 'X-XSRF-TOKEN': decodeURIComponent(cookieMatch[1]) };
+    }
+
+    const meta = document
+        .querySelector('meta[name="csrf-token"]')
+        ?.getAttribute('content');
+
+    return meta ? { 'X-CSRF-TOKEN': meta } : {};
+}
 
 type FormState = {
     name: string;
@@ -36,6 +35,11 @@ type FormState = {
     username: string;
     secret: string;
     expires_at: string;
+};
+
+type TestResult = {
+    status: string;
+    message: string;
 };
 
 const EMPTY_FORM: FormState = {
@@ -47,29 +51,40 @@ const EMPTY_FORM: FormState = {
     expires_at: '',
 };
 
-/** Create or replace an organisation Git credential; the secret is write-only (#492). */
+/** Create or replace an organisation Git credential; the secret is write-only (#492, #496). */
 export function GitCredentialFormDrawer({
     editing,
     allowedHosts,
     open,
     onCancel,
     onSuccess,
+    initialHost,
+    testRemoteUrl = '',
 }: {
     editing: GitCredentialRow | null;
     allowedHosts: string[];
     open: boolean;
     onCancel: () => void;
     onSuccess: () => void;
+    initialHost?: string;
+    testRemoteUrl?: string;
 }) {
     const { t } = useTranslation();
     const form = useForm<FormState>({ ...EMPTY_FORM });
+    const [remoteUrl, setRemoteUrl] = useState(testRemoteUrl);
+    const [testResult, setTestResult] = useState<TestResult | null>(null);
+    const [isTesting, setIsTesting] = useState(false);
     const isCreate = editing === null;
-    const needsUsername = form.data.kind === 'username_token';
 
     useEffect(() => {
         if (!open) {
             return;
         }
+
+        const preferredHost =
+            initialHost && allowedHosts.includes(initialHost)
+                ? initialHost
+                : (allowedHosts[0] ?? 'github.com');
 
         const payload: FormState = editing
             ? {
@@ -82,14 +97,20 @@ export function GitCredentialFormDrawer({
               }
             : {
                   ...EMPTY_FORM,
-                  host: allowedHosts[0] ?? 'github.com',
+                  host: preferredHost,
+                  kind:
+                      preferredHost === 'github.com'
+                          ? 'github_fine_grained'
+                          : 'https_token',
               };
 
         form.setDefaults({ ...payload });
         form.setData(payload);
         form.clearErrors();
+        setRemoteUrl(testRemoteUrl);
+        setTestResult(null);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable
-    }, [editing, open, allowedHosts]);
+    }, [editing, open, allowedHosts, initialHost, testRemoteUrl]);
 
     const submit = (): void => {
         const options = {
@@ -105,6 +126,62 @@ export function GitCredentialFormDrawer({
         } else {
             form.post(GitCredentialsController.store.url(), options);
         }
+    };
+
+    const runTest = (): void => {
+        if (form.data.secret.trim() === '' || remoteUrl.trim() === '') {
+            setTestResult({
+                status: 'auth_failed',
+                message: t('gitCredentials.test.needSecretAndUrl'),
+            });
+
+            return;
+        }
+
+        setIsTesting(true);
+        setTestResult(null);
+
+        void fetch(GitCredentialsController.test.url(), {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
+                ...csrfHeaders(),
+            },
+            body: JSON.stringify({
+                host: form.data.host,
+                kind: form.data.kind,
+                username: form.data.username || null,
+                secret: form.data.secret,
+                remote_url: remoteUrl.trim(),
+            }),
+        })
+            .then(async (response) => {
+                const payload = (await response.json()) as TestResult;
+
+                if (!response.ok || typeof payload.status !== 'string') {
+                    setTestResult({
+                        status: 'unreachable',
+                        message: t('gitCredentials.test.unreachable'),
+                    });
+
+                    return;
+                }
+
+                setTestResult({
+                    status: payload.status,
+                    message: payload.message ?? '',
+                });
+            })
+            .catch(() => {
+                setTestResult({
+                    status: 'unreachable',
+                    message: t('gitCredentials.test.unreachable'),
+                });
+            })
+            .finally(() => setIsTesting(false));
     };
 
     return (
@@ -129,142 +206,30 @@ export function GitCredentialFormDrawer({
                 }}
             >
                 <DrawerBody>
-                    <FieldGroup className="gap-4">
-                        <Field
-                            data-invalid={form.errors.name ? true : undefined}
-                        >
-                            <FieldLabel htmlFor="git_credential_name">
-                                {t('gitCredentials.form.name')} *
-                            </FieldLabel>
-                            <Input
-                                id="git_credential_name"
-                                value={form.data.name}
-                                onChange={(event) =>
-                                    form.setData('name', event.target.value)
-                                }
-                                required
-                                maxLength={STRING_LIMITS.NAME}
-                                aria-invalid={
-                                    form.errors.name ? true : undefined
-                                }
-                            />
-                            <FieldError>{form.errors.name}</FieldError>
-                        </Field>
-
-                        <Field
-                            data-invalid={form.errors.host ? true : undefined}
-                        >
-                            <FieldLabel htmlFor="git_credential_host">
-                                {t('gitCredentials.form.host')} *
-                            </FieldLabel>
-                            <NativeSelect
-                                id="git_credential_host"
-                                value={form.data.host}
-                                onChange={(event) =>
-                                    form.setData('host', event.target.value)
-                                }
-                            >
-                                {allowedHosts.map((host) => (
-                                    <NativeSelectOption key={host} value={host}>
-                                        {host}
-                                    </NativeSelectOption>
-                                ))}
-                            </NativeSelect>
-                            <FieldError>{form.errors.host}</FieldError>
-                        </Field>
-
-                        <Field
-                            data-invalid={form.errors.kind ? true : undefined}
-                        >
-                            <FieldLabel htmlFor="git_credential_kind">
-                                {t('gitCredentials.form.kind')} *
-                            </FieldLabel>
-                            <NativeSelect
-                                id="git_credential_kind"
-                                value={form.data.kind}
-                                onChange={(event) =>
-                                    form.setData('kind', event.target.value)
-                                }
-                            >
-                                {KINDS.map((kind) => (
-                                    <NativeSelectOption key={kind} value={kind}>
-                                        {t(`gitCredentials.kinds.${kind}`)}
-                                    </NativeSelectOption>
-                                ))}
-                            </NativeSelect>
-                            <FieldError>{form.errors.kind}</FieldError>
-                        </Field>
-
-                        {needsUsername ? (
-                            <Field
-                                data-invalid={
-                                    form.errors.username ? true : undefined
-                                }
-                            >
-                                <FieldLabel htmlFor="git_credential_username">
-                                    {t('gitCredentials.form.username')} *
-                                </FieldLabel>
-                                <Input
-                                    id="git_credential_username"
-                                    value={form.data.username}
-                                    onChange={(event) =>
-                                        form.setData(
-                                            'username',
-                                            event.target.value,
-                                        )
-                                    }
-                                    required
-                                    maxLength={STRING_LIMITS.NAME}
-                                />
-                                <FieldError>{form.errors.username}</FieldError>
-                            </Field>
-                        ) : null}
-
-                        <Field
-                            data-invalid={form.errors.secret ? true : undefined}
-                        >
-                            <FieldLabel htmlFor="git_credential_secret">
-                                {t('gitCredentials.form.secret')}
-                                {isCreate ? ' *' : ''}
-                            </FieldLabel>
-                            <Input
-                                id="git_credential_secret"
-                                type="password"
-                                autoComplete="new-password"
-                                value={form.data.secret}
-                                onChange={(event) =>
-                                    form.setData('secret', event.target.value)
-                                }
-                                required={isCreate}
-                            />
-                            <FieldDescription>
-                                {isCreate
-                                    ? t('gitCredentials.form.secretHintCreate')
-                                    : t(
-                                          'gitCredentials.form.secretHintReplace',
-                                          {
-                                              hint: editing?.secret_hint ?? '',
-                                          },
-                                      )}
-                            </FieldDescription>
-                            <FieldError>{form.errors.secret}</FieldError>
-                        </Field>
-
-                        <DatePicker
-                            label={t('gitCredentials.form.expiresAt')}
-                            value={form.data.expires_at || null}
-                            onChange={(value) =>
-                                form.setData('expires_at', value ?? '')
-                            }
-                            required
-                            error={form.errors.expires_at}
-                        />
-                    </FieldGroup>
+                    <GitCredentialFormFields
+                        form={form}
+                        allowedHosts={allowedHosts}
+                        isCreate={isCreate}
+                        secretHint={editing?.secret_hint ?? ''}
+                        remoteUrl={remoteUrl}
+                        onRemoteUrlChange={setRemoteUrl}
+                        testResult={testResult}
+                    />
                 </DrawerBody>
 
-                <DrawerFooter>
+                <DrawerFooter className="flex flex-row flex-wrap justify-end gap-2">
                     <Button type="button" variant="outline" onClick={onCancel}>
                         {t('common.cancel')}
+                    </Button>
+                    <Button
+                        type="button"
+                        variant="secondary"
+                        disabled={isTesting || form.processing}
+                        onClick={runTest}
+                    >
+                        {isTesting
+                            ? t('gitCredentials.test.testing')
+                            : t('gitCredentials.test.button')}
                     </Button>
                     <Button type="submit" disabled={form.processing}>
                         {isCreate

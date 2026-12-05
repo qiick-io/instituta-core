@@ -106,6 +106,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::middleware('permission:'.PermissionEnum::CanManageGitCredentials->value)->group(function (): void {
         Route::get('settings/integrations', [GitCredentialsController::class, 'index'])->name('integrations.index');
         Route::post('settings/integrations/git-credentials', [GitCredentialsController::class, 'store'])->name('integrations.git-credentials.store');
+        Route::post('settings/integrations/git-credentials/test', [GitCredentialsController::class, 'test'])->name('integrations.git-credentials.test');
         Route::put('settings/integrations/git-credentials/{gitCredential}', [GitCredentialsController::class, 'update'])->name('integrations.git-credentials.update');
         Route::delete('settings/integrations/git-credentials/{gitCredential}', [GitCredentialsController::class, 'destroy'])->name('integrations.git-credentials.destroy');
     });
