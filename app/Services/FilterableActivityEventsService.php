@@ -43,6 +43,7 @@ final class FilterableActivityEventsService
             'proposal.accepted',
             'proposal.rejected',
             'proposal.materialisation_failed',
+            'proposal.materialisation_retried',
             'settings.updated',
             'two_factor.enabled',
             'two_factor.disabled',

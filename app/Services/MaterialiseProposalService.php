@@ -36,7 +36,7 @@ use Throwable;
  */
 final class MaterialiseProposalService
 {
-    private const string NO_WRITABLE_SOURCE = 'No writable source is configured for this proposal. Add a repository under Settings → Repositories.';
+    private const string NO_WRITABLE_SOURCE = 'No writable source is configured for this proposal. Add a writable source under Settings → Repositories, then retry.';
 
     public function __construct(
         private readonly DenylistGuardService $denylist = new DenylistGuardService,
@@ -109,11 +109,12 @@ final class MaterialiseProposalService
     /** Persists and audits a terminal failure once, including failures reported by the queue worker. */
     public function recordFailure(
         Proposal $proposal,
-        string $message = 'Instituta could not apply this proposal. Check the repository and contact your administrator if the problem persists.',
+        string $message = 'Instituta could not apply this proposal. Check the repository, then retry.',
     ): Proposal {
         $proposal->getConnection()->transaction(function () use ($proposal, $message): void {
             $updated = Proposal::query()->whereKey($proposal->id)
                 ->where('status', ProposalStatusEnum::Accepted)
+                ->where('materialisation_attempt', $proposal->materialisation_attempt)
                 ->where(fn ($query) => $query->whereNull('materialisation_status')
                     ->orWhere('materialisation_status', ProposalMaterialisationStatusEnum::Pending))
                 ->update([
@@ -125,6 +126,7 @@ final class MaterialiseProposalService
                 $this->activity->log('brain', 'proposal.materialisation_failed', 'proposal.materialisation_failed', $proposal, properties: [
                     'organisation_id' => $proposal->organisation_id,
                     'proposal_id' => $proposal->id,
+                    'attempt' => $proposal->materialisation_attempt,
                     'reason' => $message,
                 ]);
             }
@@ -183,7 +185,7 @@ final class MaterialiseProposalService
         };
 
         if (! is_dir($origin)) {
-            throw new ProposalTargetUnavailableException('The repository has no source workspace. Sync it under Settings → Repositories.');
+            throw new ProposalTargetUnavailableException('The repository has no source workspace. Sync it under Settings → Repositories, then retry.');
         }
 
         if ($source->provider === SourceProviderEnum::Local) {
@@ -416,7 +418,7 @@ final class MaterialiseProposalService
     {
         $remote = $source->remote_url;
         if ($remote === null || $remote === '') {
-            throw new ProposalTargetUnavailableException('The Git repository has no remote URL. Check its configuration under Settings → Repositories.');
+            throw new ProposalTargetUnavailableException('The Git repository has no remote URL. Configure it under Settings → Repositories, then retry.');
         }
 
         $this->pushReviewBranch($workspace, $remote, $branch);
@@ -438,12 +440,12 @@ final class MaterialiseProposalService
     ): array {
         $token = $this->githubToken();
         if ($token === null) {
-            throw new ProposalTargetUnavailableException('GitHub proposal publishing requires INSTITUTA_GITHUB_TOKEN with write access to this repository.');
+            throw new ProposalTargetUnavailableException('Configure INSTITUTA_GITHUB_TOKEN with write access to this repository, then retry.');
         }
 
         $remote = $source->remote_url;
         if ($remote === null || $remote === '') {
-            throw new ProposalTargetUnavailableException('The GitHub repository has no remote URL. Check its configuration under Settings → Repositories.');
+            throw new ProposalTargetUnavailableException('The GitHub repository has no remote URL. Configure it under Settings → Repositories, then retry.');
         }
 
         $this->pushReviewBranch($workspace, $remote, $branch, $token);
@@ -499,7 +501,7 @@ final class MaterialiseProposalService
 
         $push = Process::path($workspace)->env($environment)->run(['git', ...$transport, 'push', '-u', $remote, 'HEAD:'.$branch]);
         if ($push->failed()) {
-            throw new ProposalTargetUnavailableException('Instituta could not push a review branch. Check that the repository allows writes.');
+            throw new ProposalTargetUnavailableException('Instituta could not push a review branch. Check that the repository allows writes, then retry.');
         }
     }
 

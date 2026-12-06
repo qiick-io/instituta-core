@@ -18,10 +18,9 @@ use App\Models\Proposal;
 use App\Models\User;
 use App\Notifications\ProposalResolvedNotification;
 use App\Services\ActivityEventLoggerService;
-use App\Services\Authorization\BrainPerimeterQueryService;
-use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\ContractAuditService;
 use App\Services\NotifyOrganisationUsersService;
+use App\Services\ProposalQueryService;
 use InvalidArgumentException;
 use Qiick\Access\SuperAdminMutex;
 
@@ -71,8 +70,7 @@ final class UpdateProposalStatusAction
         SuperAdminMutex::assertCommittedIsolation($connection);
         $proposal = $connection->transaction(function () use ($connection, $perimeter, $apiKey, $proposal, $payload): Proposal {
             SuperAdminMutex::acquire($connection);
-            $stored = app(BrainPerimeterQueryService::class)->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::WRITE)
-                ->whereKey($proposal->id)->first();
+            $stored = app(ProposalQueryService::class)->forDecision($perimeter)->find($proposal->id);
 
             if ($stored === null) {
                 throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside the key perimeter.');

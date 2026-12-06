@@ -116,6 +116,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('review/proposals', [ProposalsController::class, 'store'])->name('review.proposals.store');
     Route::get('review/proposals/{proposal}', [ProposalsController::class, 'show'])->name('review.proposals.show');
     Route::patch('review/proposals/{proposal}', [ProposalsController::class, 'update'])->name('review.proposals.update');
+    Route::post('review/proposals/{proposal}/retry', [ProposalsController::class, 'retry'])->name('review.proposals.retry');
     Route::get('review/gaps', [GapsController::class, 'index'])->name('review.gaps.index');
     Route::delete('review/gaps/{gap}', [GapsController::class, 'destroy'])->name('review.gaps.destroy');
 

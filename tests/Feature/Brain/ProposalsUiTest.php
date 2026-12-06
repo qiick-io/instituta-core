@@ -16,6 +16,7 @@ use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -126,8 +127,8 @@ it('lets an owner accept a proposal and queues materialisation', function (): vo
         ->and($materialised->source_id)->toBe($source->id);
 });
 
-it('retains the approved proposal and shows why it cannot be applied without a repository', function (): void {
-    $seed = proposalsUiSeed();
+it('retains a failed approval and lets a reviewer retry it after adding a writable source', function (): void {
+    $seed = proposalsUiSeed(RoleEnum::Member);
     $proposal = Proposal::factory()->create([
         'organisation_id' => $seed['org']->id,
         'scope_id' => $seed['org']->id,
@@ -145,11 +146,109 @@ it('retains the approved proposal and shows why it cannot be applied without a r
     $this->get(route('review.proposals.show', $proposal->id))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
+            ->where('retryAttempt', 0)
             ->where('proposal.materialisation_status', 'failed')
-            ->where('proposal.materialisation_error', 'No writable source is configured for this proposal. Add a repository under Settings → Repositories.'));
+            ->where('proposal.materialisation_error', 'No writable source is configured for this proposal. Add a writable source under Settings → Repositories, then retry.'));
 
     expect(Activity::query()->where('event', 'proposal.materialisation_failed')->where('subject_id', $proposal->id)->count())->toBe(1);
     Process::assertNothingRan();
+
+    $source = Source::factory()->for($seed['org'])->create([
+        'local_path' => base_path('tests/Unit/Brain/Fixtures/native'),
+        'path' => null,
+    ]);
+
+    $this->post(route('review.proposals.retry', $proposal->id), ['attempt' => 0])
+        ->assertRedirect(route('review.proposals.show', $proposal->id));
+
+    expect($proposal->refresh()->status)->toBe(ProposalStatusEnum::Accepted)
+        ->and($proposal->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::LocalReview)
+        ->and($proposal->materialisation_error)->toBeNull()
+        ->and($proposal->source_id)->toBe($source->id);
+    expect(Activity::query()->where('event', 'proposal.materialisation_retried')
+        ->where('subject_id', $proposal->id)->where('causer_id', $seed['user']->id)->count())->toBe(1);
+
+    $this->get(route('review.proposals.show', $proposal->id))
+        ->assertInertia(fn (Assert $page) => $page->where('retryAttempt', null));
+});
+
+it('queues and audits one retry per failed attempt even if the retry has already failed', function (): void {
+    Queue::fake([MaterialiseProposalJob::class]);
+    $seed = proposalsUiSeed();
+    $proposal = Proposal::factory()->accepted()->create([
+        'organisation_id' => $seed['org']->id,
+        'scope_id' => $seed['org']->id,
+        'proposed_by_principal_id' => $seed['principal']->id,
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Failed,
+    ]);
+    $retryUrl = route('review.proposals.retry', $proposal->id);
+    $proposalUrl = route('review.proposals.show', $proposal->id);
+
+    $this->actingAs($seed['user'])->post($retryUrl, ['attempt' => 0])->assertRedirect($proposalUrl);
+
+    $previousJob = new MaterialiseProposalJob($proposal->id);
+    $previousJob->handle(app(MaterialiseProposalAction::class));
+    $previousJob->failed(new RuntimeException('An earlier attempt failed'));
+    expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Pending);
+
+    Queue::pushed(MaterialiseProposalJob::class)->sole()->handle(app(MaterialiseProposalAction::class));
+    expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed);
+
+    $this->post($retryUrl, ['attempt' => 0])->assertRedirect($proposalUrl);
+    $this->get($proposalUrl)->assertInertia(fn (Assert $page) => $page->where('retryAttempt', 1));
+
+    Queue::assertPushedTimes(MaterialiseProposalJob::class, 1);
+    expect(Activity::query()->where('event', 'proposal.materialisation_retried')->where('subject_id', $proposal->id)->count())->toBe(1);
+});
+
+it('restores a retryable failure if the queue cannot accept the new attempt', function (): void {
+    Exceptions::fake();
+    config(['queue.default' => 'unavailable']);
+    $seed = proposalsUiSeed();
+    $proposal = Proposal::factory()->accepted()->create([
+        'organisation_id' => $seed['org']->id,
+        'scope_id' => $seed['org']->id,
+        'proposed_by_principal_id' => $seed['principal']->id,
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Failed,
+    ]);
+
+    $this->actingAs($seed['user'])->post(route('review.proposals.retry', $proposal->id), ['attempt' => 0])
+        ->assertRedirect(route('review.proposals.show', $proposal->id));
+
+    expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed)
+        ->and($proposal->materialisation_attempt)->toBe(1)
+        ->and($proposal->materialisation_error)->toStartWith('Instituta could not apply this proposal.');
+    Exceptions::assertReported(InvalidArgumentException::class);
+});
+
+it('hides retry from guests and rejects direct retry requests', function (): void {
+    Queue::fake([MaterialiseProposalJob::class]);
+    $seed = proposalsUiSeed(RoleEnum::Guest);
+    $proposal = Proposal::factory()->accepted()->create([
+        'organisation_id' => $seed['org']->id,
+        'scope_id' => $seed['org']->id,
+        'proposed_by_principal_id' => $seed['principal']->id,
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Failed,
+    ]);
+
+    $this->actingAs($seed['user'])->get(route('review.proposals.show', $proposal->id))
+        ->assertInertia(fn (Assert $page) => $page->where('retryAttempt', null));
+    $this->post(route('review.proposals.retry', $proposal->id), ['attempt' => 0])->assertForbidden();
+
+    Queue::assertNotPushed(MaterialiseProposalJob::class);
+});
+
+it('does not expose retry for a proposal outside the reviewer perimeter', function (): void {
+    Queue::fake([MaterialiseProposalJob::class]);
+    $seed = proposalsUiSeed();
+    $proposal = Proposal::factory()->accepted()->create([
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Failed,
+    ]);
+
+    $this->actingAs($seed['user'])->post(route('review.proposals.retry', $proposal->id), ['attempt' => 0])
+        ->assertNotFound();
+
+    Queue::assertNotPushed(MaterialiseProposalJob::class);
 });
 
 it('refuses guests from accepting proposals', function (): void {

@@ -6,14 +6,17 @@ namespace App\Http\Controllers\Brain;
 
 use App\Actions\DecideGapReportAction;
 use App\Actions\ProposeBrainChangeAction;
+use App\Actions\RetryProposalMaterialisationAction;
 use App\Actions\UpdateProposalStatusAction;
 use App\Brain\Enums\RoleEnum;
 use App\Data\ProposeBrainChangeData;
 use App\Data\UpdateProposalStatusData;
 use App\Enums\GapReportStatusEnum;
+use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Brain\IndexBrainProposalsRequest;
+use App\Http\Requests\Brain\RetryBrainProposalRequest;
 use App\Http\Requests\Brain\StoreBrainProposalRequest;
 use App\Http\Requests\Brain\UpdateBrainProposalStatusRequest;
 use App\Models\Proposal;
@@ -66,11 +69,18 @@ final class ProposalsController extends Controller
         }
 
         $model = $this->proposals->findInPerimeter($perimeter, $proposal);
+        $retryAttempt = $perimeter->role !== RoleEnum::Guest
+            && $model?->status === ProposalStatusEnum::Accepted
+            && $model->materialisation_status === ProposalMaterialisationStatusEnum::Failed
+            && $this->proposals->forDecision($perimeter)->whereKey($model->id)->exists()
+            ? $model->materialisation_attempt
+            : null;
 
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
             'diff' => $model === null ? null : $this->diffs->forProposal($model),
             'canDecide' => $perimeter->role !== RoleEnum::Guest && $row['status'] === ProposalStatusEnum::Open->value,
+            'retryAttempt' => $retryAttempt,
         ]);
     }
 
@@ -133,6 +143,21 @@ final class ProposalsController extends Controller
         return redirect()
             ->route('review.proposals.show', $proposal)
             ->with('success', true);
+    }
+
+    /** Retries the failed attempt requested by a signed-in reviewer in the proposal's perimeter. */
+    public function retry(RetryBrainProposalRequest $request, string $proposal, RetryProposalMaterialisationAction $retry): RedirectResponse
+    {
+        $user = $request->user();
+        abort_unless($user instanceof User, 401);
+
+        $perimeter = $this->sessions->requirePerimeter($request);
+        $model = $this->proposals->findInPerimeter($perimeter, $proposal);
+        abort_if($model === null, 404);
+
+        $retry->execute($perimeter, $model, $user, $request->failedAttempt());
+
+        return to_route('review.proposals.show', $proposal);
     }
 
     /**

@@ -284,6 +284,6 @@ it('retains the proposal with a safe error when a Git repository refuses the rev
 
     expect($proposal->refresh()->status)->toBe(ProposalStatusEnum::Accepted)
         ->and($proposal->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed)
-        ->and($proposal->materialisation_error)->toBe('Instituta could not push a review branch. Check that the repository allows writes.');
+        ->and($proposal->materialisation_error)->toBe('Instituta could not push a review branch. Check that the repository allows writes, then retry.');
     Process::assertRanTimes(fn (PendingProcess $process): bool => is_array($process->command) && in_array('push', $process->command, true), 1);
 });

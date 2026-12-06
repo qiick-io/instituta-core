@@ -5,10 +5,10 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Before the first stable release, fold changes into create migrations. The assistant
- * adoption preserves the existing SDK migration and upgrades already migrated installs.
+ * Fold beta schema changes into create migrations. Already deployed installs use the
+ * listed additive upgrades to preserve assistant context and existing proposals.
  */
-it('keeps the migration history folded apart from the assistant context upgrade', function (): void {
+it('keeps the migration history folded apart from documented upgrades for deployed data', function (): void {
     $migrationDirectory = database_path('migrations');
     $migrationFiles = collect(scandir($migrationDirectory) ?: [])
         ->filter(fn (string $name): bool => str_ends_with($name, '.php'))
@@ -19,6 +19,7 @@ it('keeps the migration history folded apart from the assistant context upgrade'
         $name,
     ))->values()->all())->toBe([
         '2026_12_03_180000_add_metadata_to_agent_conversation_contexts_table.php',
+        '2026_12_06_170136_add_materialisation_attempt_to_proposals_table.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
@@ -59,6 +60,7 @@ it('creates folded columns on a fresh migrate', function (): void {
         'frontmatter_changes',
         'base_content_hash',
         'materialisation_status',
+        'materialisation_attempt',
         'merged_at',
     ]))->toBeTrue();
     expect(Schema::hasTable('grants'))->toBeFalse();

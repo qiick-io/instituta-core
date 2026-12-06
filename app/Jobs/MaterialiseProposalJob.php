@@ -29,13 +29,21 @@ final class MaterialiseProposalJob implements ShouldBeUnique, ShouldQueue
 
     public int $uniqueFor = self::LOCK_SECONDS;
 
+    /** Existing queue payloads start at attempt zero. */
+    public int $materialisationAttempt = 0;
+
     public function __construct(
         public readonly string $proposalId,
-    ) {}
+        int $materialisationAttempt = 0,
+    ) {
+        $this->materialisationAttempt = $materialisationAttempt;
+    }
 
     public function uniqueId(): string
     {
-        return $this->proposalId;
+        return $this->materialisationAttempt === 0
+            ? $this->proposalId
+            : $this->proposalId.':'.$this->materialisationAttempt;
     }
 
     /**
@@ -45,7 +53,7 @@ final class MaterialiseProposalJob implements ShouldBeUnique, ShouldQueue
     {
         return [
             SetPermissionsTeamJobMiddleware::class,
-            (new WithoutOverlapping($this->proposalId))->expireAfter(self::LOCK_SECONDS)->dontRelease(),
+            (new WithoutOverlapping($this->uniqueId()))->expireAfter(self::LOCK_SECONDS)->dontRelease(),
         ];
     }
 
@@ -58,9 +66,9 @@ final class MaterialiseProposalJob implements ShouldBeUnique, ShouldQueue
 
     public function handle(MaterialiseProposalAction $materialise): void
     {
-        $proposal = Proposal::query()->useWritePdo()->find($this->proposalId);
+        $proposal = $this->proposalForAttempt();
 
-        if ($proposal === null || $proposal->status !== ProposalStatusEnum::Accepted) {
+        if ($proposal === null) {
             return;
         }
 
@@ -70,10 +78,19 @@ final class MaterialiseProposalJob implements ShouldBeUnique, ShouldQueue
     /** Covers timeouts and worker failures outside the materialisation pipeline. */
     public function failed(?Throwable $exception): void
     {
-        $proposal = Proposal::query()->useWritePdo()->find($this->proposalId);
+        $proposal = $this->proposalForAttempt();
 
         if ($proposal !== null) {
             app(MaterialiseProposalService::class)->recordFailure($proposal);
         }
+    }
+
+    /** A delivery or failure callback can only affect the attempt that queued it. */
+    private function proposalForAttempt(): ?Proposal
+    {
+        return Proposal::query()->useWritePdo()
+            ->where('status', ProposalStatusEnum::Accepted)
+            ->where('materialisation_attempt', $this->materialisationAttempt)
+            ->find($this->proposalId);
     }
 }

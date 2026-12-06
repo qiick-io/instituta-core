@@ -1,4 +1,4 @@
-import { Head, Link, router } from '@inertiajs/react';
+import { Form, Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageLayout } from '@/components/layout/page-layout';
@@ -9,6 +9,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import {
     index as proposalsIndex,
+    retry as proposalsRetry,
     show as proposalsShow,
     update as proposalsUpdate,
 } from '@/routes/review/proposals';
@@ -61,6 +62,7 @@ type Props = {
     proposal: ProposalDetail;
     diff: ProposalDiff | null;
     canDecide: boolean;
+    retryAttempt: number | null;
 };
 
 const DIFF_LINE_PREFIX: Record<DiffLine['type'], string> = {
@@ -128,10 +130,108 @@ function ProposalDiffView({ diff }: { diff: ProposalDiff }) {
     );
 }
 
+/** Submits the attempt shown on this page so a stale click cannot start a second retry. */
+function ProposalRetryForm({
+    proposalId,
+    attempt,
+}: {
+    proposalId: string;
+    attempt: number;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <Form action={proposalsRetry(proposalId)}>
+            {({ processing }) => (
+                <>
+                    <input type="hidden" name="attempt" value={attempt} />
+                    <Button type="submit" disabled={processing}>
+                        {t(
+                            processing
+                                ? 'brain.proposals.retrying'
+                                : 'brain.proposals.retry',
+                        )}
+                    </Button>
+                </>
+            )}
+        </Form>
+    );
+}
+
+/** Shows the materialisation outcome alongside the repository details it produced. */
+function ProposalMaterialisationDetails({
+    proposal,
+}: {
+    proposal: ProposalDetail;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <>
+            {proposal.materialisation_status ? (
+                <div>
+                    <dt className="text-muted-foreground">
+                        {t('brain.proposals.fieldMaterialisation')}
+                    </dt>
+                    <dd>
+                        <span role="status">
+                            {t(
+                                `brain.proposals.materialisation.${proposal.materialisation_status}`,
+                                {
+                                    defaultValue:
+                                        proposal.materialisation_status,
+                                },
+                            )}
+                        </span>
+                    </dd>
+                </div>
+            ) : null}
+            {proposal.remote_branch ? (
+                <div>
+                    <dt className="text-muted-foreground">
+                        {t('brain.proposals.fieldBranch')}
+                    </dt>
+                    <dd className="font-mono text-xs">
+                        {proposal.remote_branch}
+                    </dd>
+                </div>
+            ) : null}
+            {proposal.remote_pr_url ? (
+                <div className="sm:col-span-2">
+                    <dt className="text-muted-foreground">
+                        {t('brain.proposals.fieldPullRequest')}
+                    </dt>
+                    <dd>
+                        <a
+                            href={proposal.remote_pr_url}
+                            className="underline-offset-4 hover:underline"
+                            rel="noreferrer"
+                            target="_blank"
+                        >
+                            {proposal.remote_pr_url}
+                        </a>
+                    </dd>
+                </div>
+            ) : null}
+            {proposal.materialisation_error ? (
+                <div className="sm:col-span-2">
+                    <dt className="text-muted-foreground">
+                        {t('brain.proposals.fieldMaterialisationError')}
+                    </dt>
+                    <dd className="text-destructive">
+                        {proposal.materialisation_error}
+                    </dd>
+                </div>
+            ) : null}
+        </>
+    );
+}
+
 export default function BrainProposalShow({
     proposal,
     diff,
     canDecide,
+    retryAttempt,
 }: Props) {
     const { t } = useTranslation();
     const layoutProps = {
@@ -179,6 +279,11 @@ export default function BrainProposalShow({
                             {t('brain.proposals.accept')}
                         </Button>
                     </>
+                ) : retryAttempt !== null ? (
+                    <ProposalRetryForm
+                        proposalId={proposal.id}
+                        attempt={retryAttempt}
+                    />
                 ) : undefined
             }
         >
@@ -279,59 +384,7 @@ export default function BrainProposalShow({
                             <dd>{proposal.area}</dd>
                         </div>
                     ) : null}
-                    {proposal.materialisation_status ? (
-                        <div>
-                            <dt className="text-muted-foreground">
-                                {t('brain.proposals.fieldMaterialisation')}
-                            </dt>
-                            <dd>
-                                {t(
-                                    `brain.proposals.materialisation.${proposal.materialisation_status}`,
-                                    {
-                                        defaultValue:
-                                            proposal.materialisation_status,
-                                    },
-                                )}
-                            </dd>
-                        </div>
-                    ) : null}
-                    {proposal.remote_branch ? (
-                        <div>
-                            <dt className="text-muted-foreground">
-                                {t('brain.proposals.fieldBranch')}
-                            </dt>
-                            <dd className="font-mono text-xs">
-                                {proposal.remote_branch}
-                            </dd>
-                        </div>
-                    ) : null}
-                    {proposal.remote_pr_url ? (
-                        <div className="sm:col-span-2">
-                            <dt className="text-muted-foreground">
-                                {t('brain.proposals.fieldPullRequest')}
-                            </dt>
-                            <dd>
-                                <a
-                                    href={proposal.remote_pr_url}
-                                    className="underline-offset-4 hover:underline"
-                                    rel="noreferrer"
-                                    target="_blank"
-                                >
-                                    {proposal.remote_pr_url}
-                                </a>
-                            </dd>
-                        </div>
-                    ) : null}
-                    {proposal.materialisation_error ? (
-                        <div className="sm:col-span-2">
-                            <dt className="text-muted-foreground">
-                                {t('brain.proposals.fieldMaterialisationError')}
-                            </dt>
-                            <dd className="text-destructive">
-                                {proposal.materialisation_error}
-                            </dd>
-                        </div>
-                    ) : null}
+                    <ProposalMaterialisationDetails proposal={proposal} />
                 </dl>
 
                 {proposal.overlapping_open_proposals.length > 0 ? (
