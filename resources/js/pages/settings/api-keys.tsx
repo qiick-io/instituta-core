@@ -15,6 +15,7 @@ import type { ApiKeyListRow } from '@/components/api-keys/api-key-list-row';
 import { ApiKeySecretDialog } from '@/components/api-keys/api-key-secret-dialog';
 import { ApiKeyCreateDialog } from '@/components/brain/api-key-create-dialog';
 import type { ApiKeyExpiry } from '@/components/brain/api-key-create-dialog';
+import { TruncatedText } from '@/components/admin/truncated-text';
 import Heading from '@/components/heading';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
@@ -164,10 +165,13 @@ export default function ApiKeys({
                 const key = row.original;
 
                 return (
-                    <span className="flex items-center gap-1.5">
-                        <span>{key.principal_name ?? '—'}</span>
+                    <span className="flex min-w-0 max-w-48 items-center gap-1.5">
+                        <TruncatedText
+                            className="min-w-0"
+                            text={key.principal_name ?? '—'}
+                        />
                         {key.principal_type ? (
-                            <Badge variant="outline">
+                            <Badge variant="outline" className="shrink-0">
                                 {t(
                                     `brain.proposals.principalType.${key.principal_type}`,
                                     {
