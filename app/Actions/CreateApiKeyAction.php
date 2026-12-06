@@ -93,10 +93,12 @@ final class CreateApiKeyAction
             }
 
             if ($createdBy !== null) {
+                // Bound to the key's organisation so a guest seat elsewhere cannot
+                // refuse Write here, and a guest seat here still refuses.
                 $issuer = Principal::query()
                     ->where('user_id', $createdBy->id)
                     ->where('type', Principal::HUMAN_TYPE)
-                    ->orderBy('id')
+                    ->where('organisation_id', $principal->organisation_id)
                     ->first();
 
                 if ($issuer === null || ! $this->writeGate->principalMayHoldWriteAbility($issuer)) {

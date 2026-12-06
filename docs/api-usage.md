@@ -4,7 +4,7 @@ Contract reference: [`CONTRACTS.md`](CONTRACTS.md) (approved working contract th
 
 ## Authentication
 
-API keys are bearer tokens (`Authorization: Bearer ik_…`). Keys are scoped to an organisation (or tighter company/product scope) with a role and max visibility. Create/list/revoke: `instituta:key:*` or the owner UI.
+API keys are bearer tokens (`Authorization: Bearer ik_…`). Keys are scoped to an organisation (or tighter company/product scope) with a role and max visibility. Create/list/revoke: `instituta:key:*` or the owner UI. Authenticated key traffic is rate-limited by each key's `rate_limit_per_minute` (form max 10000). `INSTITUTA_MCP_RATE_LIMIT` only throttles unauthenticated / keyless contract routes.
 
 ## REST (`/api/v1`)
 
@@ -33,7 +33,7 @@ Local stdio (`php artisan instituta:mcp --path=<folder>`) serves its existing of
 
 Remote clients may connect using OAuth 2.1 with PKCE S256 and RFC 8707 resource binding. For a self-hosted install, set `INSTITUTA_MCP_ENABLED=true`, `MCP_OAUTH_ENABLED=true` and `INSTITUTA_MCP_OAUTH_ALLOWED=true`, install the Passport keys with `php artisan passport:keys`, and run `php artisan mcp-oauth:check`. Rebuild any deployment config cache after changing these values. The public issuer is the HTTPS `APP_URL`. Advertised access tokens are scoped to `APP_URL/mcp` and expire after 15 minutes by default.
 
-The consent screen offers the active brain scope. It defaults to `brain:read`. Users may grant proposal access when MCP writes are enabled and their current scope permits it. The connection is limited to Internal visibility or the user's lower ceiling. Grant removal takes effect on the next request. Signed-in users can list and revoke grants through the connected-app settings endpoints.
+The consent screen offers the active brain scope. It defaults to `brain:read`. Users may grant proposal access (`brain:write`) when their current scope role may propose (owner or member). The connection is limited to Internal visibility or the user's lower ceiling. Grant removal takes effect on the next request. Signed-in users can list and revoke grants through the connected-app settings endpoints.
 
 CI can use a Bearer API key with a future expiry at most 365 days from issuance. Set `INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS` to enforce a shorter lifetime. Rotation preserves the original expiry. OAuth access tokens are accepted at MCP only. Proposal acceptance and rejection take place outside MCP.
 

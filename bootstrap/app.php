@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Console\Commands\InstallCommand;
 use App\Http\Middleware\AddContractErrorCodeMiddleware;
+use App\Http\Middleware\AuthenticateApiKeyMiddleware;
+use App\Http\Middleware\AuthenticateMcpMiddleware;
 use App\Http\Middleware\EnsureInvitationEnrollmentCompletedMiddleware;
 use App\Http\Middleware\EnsureTwoFactorIsEnabledMiddleware;
 use App\Http\Middleware\EnsureUserHasPermissionMiddleware;
@@ -18,6 +20,7 @@ use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Env;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -45,6 +48,17 @@ $application = Application::configure(basePath: dirname(__DIR__))
         $middleware->alias([
             'permission' => EnsureUserHasPermissionMiddleware::class,
         ]);
+
+        // API/MCP key auth must run before throttle:instituta-api so authenticated
+        // traffic can skip the install limit and use the per-key rate instead.
+        // Only prepend before ThrottleRequests: a second prepend for the Redis
+        // variant overwrites the map entry and would place auth after the array limiter.
+        foreach ([AuthenticateApiKeyMiddleware::class, AuthenticateMcpMiddleware::class] as $authenticateBeforeThrottle) {
+            $middleware->prependToPriorityList(
+                before: ThrottleRequests::class,
+                prepend: $authenticateBeforeThrottle,
+            );
+        }
 
         // Global so unmatched API routes and rendered exceptions get their contract code too (#227).
         $middleware->append([AddContractErrorCodeMiddleware::class, SetSecurityHeadersMiddleware::class]);
