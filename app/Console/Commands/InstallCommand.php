@@ -43,7 +43,7 @@ class InstallCommand extends Command
         {--stack=minimal : Queue/cache profile: minimal (database) or redis}
         {--org-name=Instituta : Organisation display name}
         {--org-slug= : Organisation slug (default: slug of --org-name)}
-        {--company-name=Own : Own company display name}
+        {--company-name= : Own company display name (defaults to --org-name)}
         {--owner-name=Owner : Owner user display name}
         {--owner-email=owner@instituta.local : Owner user e-mail}
         {--owner-password= : Explicitly opt into legacy CLI owner bootstrap with this password}';
@@ -213,12 +213,14 @@ class InstallCommand extends Command
 
         $organisationName = (string) $this->option('org-name');
         $organisationSlug = (string) ($this->option('org-slug') ?: Str::slug($organisationName));
+        $companyNameOption = (string) $this->option('company-name');
+        $companyName = $companyNameOption !== '' ? $companyNameOption : $organisationName;
         $ownerName = (string) $this->option('owner-name');
         $ownerNameParts = preg_split('/\s+/', trim($ownerName), 2) ?: [];
         $owner = new FirstOwnerData(
             organisationName: $organisationName,
             organisationSlug: $organisationSlug,
-            companyName: (string) $this->option('company-name'),
+            companyName: $companyName,
             firstName: ($ownerNameParts[0] ?? '') !== '' ? $ownerNameParts[0] : 'Owner',
             lastName: $ownerNameParts[1] ?? null,
             email: (string) $this->option('owner-email'),

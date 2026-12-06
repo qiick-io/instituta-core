@@ -41,10 +41,13 @@ class StoreFirstOwnerRequest extends FormRequest
 
     public function owner(): FirstOwnerData
     {
+        $organisationName = $this->string('organisation_name')->toString();
+
         return new FirstOwnerData(
-            organisationName: $this->string('organisation_name')->toString(),
+            organisationName: $organisationName,
             organisationSlug: $this->string('organisation_slug')->toString(),
-            companyName: 'Own',
+            // Same display name as the organisation; the "Your company" type label distinguishes it.
+            companyName: $organisationName,
             firstName: $this->string('first_name')->toString(),
             lastName: $this->filled('last_name') ? $this->string('last_name')->toString() : null,
             email: $this->string('email')->toString(),
