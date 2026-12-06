@@ -82,6 +82,7 @@ class HandleInertiaRequests extends Middleware
             'instanceSettings' => [
                 'reportBugUrl' => $settings->reportBugUrl(),
                 'passwordPolicy' => $settings->passwordPolicy(),
+                'sidebarModules' => $settings->sidebarModules(),
             ],
             'notifications' => Inertia::defer(function () use ($user): array {
                 $actor = request()->user() instanceof User ? request()->user() : $user;

@@ -250,6 +250,19 @@ export default function AdminUsersIndex({
             ),
         },
         {
+            id: 'groups',
+            header: t('users.columns.groups'),
+            cell: ({ row }) => (
+                <div className="flex flex-wrap gap-1">
+                    {(row.original.groups ?? []).map((group) => (
+                        <Badge key={group.id} variant="outline">
+                            {group.name}
+                        </Badge>
+                    ))}
+                </div>
+            ),
+        },
+        {
             id: 'status',
             header: t('users.columns.status'),
             cell: ({ row }) =>

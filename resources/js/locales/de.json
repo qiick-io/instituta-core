@@ -161,7 +161,8 @@
         "copied": "Kopiert",
         "restore": "Wiederherstellen",
         "deletePermanently": "Dauerhaft löschen",
-        "pageOf": "Seite {{page}} von {{total}}"
+        "pageOf": "Seite {{page}} von {{total}}",
+        "export": "Exportieren"
     },
     "confirmDestructive": {
         "typeToConfirm": "Tippe „{{name}}“ zur Bestätigung"
@@ -236,7 +237,14 @@
             "defaultThemeTitle": "Standard-Theme",
             "defaultThemeDescription": "Für Besucher ohne persönliche Hell/Dunkel-Wahl (einschließlich der Anmeldeseite)",
             "defaultAppearance": "Standard-Erscheinungsbild",
-            "themePresetSalvia": "Salvia (Standard)"
+            "themePresetSalvia": "Salvia (Standard)",
+            "projectLogo": "Logo (hell)",
+            "projectLogoDark": "Logo (dunkel)",
+            "publicFavicon": "Favicon",
+            "chooseFile": "Datei wählen",
+            "changeFile": "Datei ändern",
+            "clearFile": "Entfernen",
+            "noFile": "Keine Datei hochgeladen"
         },
         "profile": {
             "breadcrumb": "Profileinstellungen",
@@ -364,7 +372,27 @@
             "loginLockoutThreshold": "Fehlversuche vor Sperre",
             "loginLockoutThresholdDescription": "Falsche Passwörter für ein Konto, bevor es gesperrt wird.",
             "loginLockoutMinutes": "Sperrdauer (Minuten)",
-            "loginLockoutMinutesDescription": "Wie lange ein gesperrtes Konto warten muss, bevor es erneut versuchen darf."
+            "loginLockoutMinutesDescription": "Wie lange ein gesperrtes Konto warten muss, bevor es erneut versuchen darf.",
+            "emailTemplates": {
+                "title": "E-Mail-Vorlagen",
+                "description": "Überschreiben Sie den Standardtext für Verifizierung, Passwort-Reset und Einladungen. Leere Felder behalten die Sprachvorgabe.",
+                "typeLabel": "Vorlagentyp",
+                "locale": "Sprache",
+                "subject": "Betreff",
+                "body": "Text",
+                "actionLabel": "Schaltflächenbeschriftung",
+                "placeholders": "Verfügbare Platzhalter",
+                "restoreDefaults": "Standard für diese Sprache wiederherstellen",
+                "preview": "Vorschau",
+                "types": {
+                    "verification": "E-Mail-Verifizierung",
+                    "reset": "Passwort zurücksetzen",
+                    "invitation": "Einladung"
+                },
+                "placeholdersHint": "Platzhalter für Betreff und Text",
+                "previewTitle": "Vorschau",
+                "previewDescription": "Beispielwerte ersetzen die Platzhalter für einen schnellen Blick."
+            }
         },
         "exportData": {
             "title": "Meine Daten exportieren",
@@ -386,8 +414,22 @@
         },
         "sidebar": {
             "description": "Wählen Sie, welche Module in der Seitenleiste erscheinen und in welcher Reihenfolge.",
-            "emptyTitle": "Seitenleisten-Einstellungen sind noch nicht verfügbar",
-            "emptyDescription": "Modulreihenfolge und Anheften erscheinen hier, sobald die Funktion verfügbar ist."
+            "modulesLabel": "Seitenleistenmodule",
+            "moveModuleUp": "{{module}} nach oben",
+            "moveModuleDown": "{{module}} nach unten",
+            "modules": {
+                "dashboard": "Dashboard",
+                "explorer": "Explorer",
+                "graph": "Graph",
+                "review": "Prüfung",
+                "clients": "Kunden",
+                "activity": "Aktivität",
+                "users": "Benutzer",
+                "groups": "Gruppen",
+                "settings": "Einstellungen"
+            },
+            "emptyTitle": "Seitenleisteneinstellungen sind noch nicht verfügbar",
+            "emptyDescription": "Modulreihenfolge und Pinning erscheinen hier, sobald die Funktion bereit ist."
         },
         "performance": {
             "description": "Cache-, Warteschlangen- und Bootstrap-Cache-Status dieser Instanz.",
@@ -443,8 +485,18 @@
         },
         "mail": {
             "description": "SMTP-Transport und Standardabsender für ausgehende E-Mails.",
-            "emptyTitle": "E-Mail wird über die Umgebung konfiguriert",
-            "emptyDescription": "Setzen Sie MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS und verwandte Variablen in der Serverumgebung. Formular und Testmail folgen mit der Fleet-Mail-Oberfläche."
+            "pageDescription": "Transaktionale E-Mail-Vorlagen bearbeiten. SMTP und Absender bleiben in der Umgebung, bis das Fleet-Delivery-Formular kommt.",
+            "breadcrumb": "E-Mail",
+            "head": "E-Mail",
+            "tabsLabel": "E-Mail-Bereiche",
+            "tabs": {
+                "templates": "Vorlagen",
+                "delivery": "Zustellung"
+            },
+            "deliveryEmptyTitle": "E-Mail-Zustellung wird in der Umgebung konfiguriert",
+            "deliveryEmptyDescription": "Setzen Sie MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS und verwandte Variablen auf dem Server. Ein Zustellformular und Test-E-Mail folgen mit dem Fleet-Mail-UI.",
+            "emptyTitle": "E-Mail wird in der Umgebung konfiguriert",
+            "emptyDescription": "Setzen Sie MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS und verwandte Variablen in der Serverumgebung."
         }
     },
     "shortcuts": {
@@ -1210,7 +1262,10 @@
                 "scanner_skip_one": "{{count}} Datei übersprungen",
                 "scanner_skip_other": "{{count}} Dateien übersprungen"
             }
-        }
+        },
+        "exportHint": "Exportiert höchstens {{limit}} passende Zeilen.",
+        "exportJson": "JSON exportieren",
+        "exportCsv": "CSV exportieren"
     },
     "users": {
         "confirm": {

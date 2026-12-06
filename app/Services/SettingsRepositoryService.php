@@ -19,9 +19,8 @@ use Illuminate\Validation\Rules\Password;
  * scope_id=`''` (empty string, never NULL — PostgreSQL/MySQL unique indexes treat NULLs as
  * distinct; signaculum-core #205), group=`app`. Public method signatures stay flat-keyed.
  *
- * Copied from qiick-io/signaculum-core and trimmed (no email templates / branding file uploads).
- * Setting keys keep the externa-core / Excubia names (`project_color`, …) so the apps read the
- * same way; in Instituta "project" means this instance.
+ * Setting keys keep the externa-core / Excubia names (`project_color`, `project_logo`, …) so the
+ * apps read the same way; in Instituta "project" means this instance.
  *
  * Registered as a singleton; values are read once per instance and reloaded after a write.
  */
@@ -37,6 +36,36 @@ final class SettingsRepositoryService
     public const array PASSWORD_POLICIES = ['weak', 'medium', 'strong'];
 
     public const array APPEARANCES = ['system', 'light', 'dark'];
+
+    /**
+     * Uploaded branding files: the public asset name → the setting holding its path on the
+     * local disk (`branding/`).
+     *
+     * @var array<string, string>
+     */
+    public const array BRANDING_ASSETS = [
+        'logo' => 'project_logo',
+        'logo-dark' => 'project_logo_dark',
+        'favicon' => 'public_favicon',
+    ];
+
+    /**
+     * Main sidebar modules in their default order: the single source for the sidebar settings
+     * page, its validation and the shared nav filter. Locked modules are always enabled.
+     *
+     * @var list<array{id: string, locked: bool}>
+     */
+    public const SIDEBAR_MODULES = [
+        ['id' => 'dashboard', 'locked' => true],
+        ['id' => 'explorer', 'locked' => false],
+        ['id' => 'graph', 'locked' => false],
+        ['id' => 'review', 'locked' => false],
+        ['id' => 'clients', 'locked' => false],
+        ['id' => 'activity', 'locked' => false],
+        ['id' => 'users', 'locked' => false],
+        ['id' => 'groups', 'locked' => false],
+        ['id' => 'settings', 'locked' => true],
+    ];
 
     /** @var array<string, mixed>|null */
     private ?array $values = null;
@@ -57,6 +86,11 @@ final class SettingsRepositoryService
             'theme_preset' => ThemePresetEnum::default()->value,
             'project_color' => null,
             'project_color_dark' => null,
+            'project_logo' => null,
+            'project_logo_dark' => null,
+            'public_favicon' => null,
+            'sidebar_modules' => null,
+            'email_templates' => [],
             'password_policy' => app()->isProduction() ? 'strong' : 'weak',
             'login_max_attempts' => 5,
             'login_lockout_threshold' => 5,
@@ -180,6 +214,102 @@ final class SettingsRepositoryService
     public function projectColorDark(): ?string
     {
         return $this->hexColor('project_color_dark');
+    }
+
+    /**
+     * Public URLs of the uploaded logo, dark logo and favicon (null when not uploaded).
+     *
+     * @return array{logoUrl: string|null, logoDarkUrl: string|null, faviconUrl: string|null}
+     */
+    public function brandingUrls(): array
+    {
+        $url = function (string $asset): ?string {
+            $path = $this->string(self::BRANDING_ASSETS[$asset]);
+
+            return $path === null
+                ? null
+                : route('branding.show', ['asset' => $asset, 'v' => pathinfo($path, PATHINFO_FILENAME)]);
+        };
+
+        return [
+            'logoUrl' => $url('logo'),
+            'logoDarkUrl' => $url('logo-dark'),
+            'faviconUrl' => $url('favicon'),
+        ];
+    }
+
+    /**
+     * Instance-admin overrides for transactional email templates (see EmailTemplateService).
+     *
+     * @return array<string, mixed>
+     */
+    public function emailTemplates(): array
+    {
+        $templates = $this->all()['email_templates'] ?? [];
+
+        return is_array($templates) ? $templates : [];
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function sidebarModuleIds(): array
+    {
+        return array_column(self::SIDEBAR_MODULES, 'id');
+    }
+
+    /**
+     * Sidebar modules in the saved order with their visibility. Unknown stored ids are dropped,
+     * locked modules are forced on, and modules missing from the stored list (new ones) are
+     * inserted after their default neighbour.
+     *
+     * @return list<array{id: string, enabled: bool, locked: bool}>
+     */
+    public function sidebarModules(): array
+    {
+        $locked = array_column(self::SIDEBAR_MODULES, 'locked', 'id');
+        $stored = $this->all()['sidebar_modules'];
+        $modules = [];
+
+        if (is_array($stored)) {
+            foreach ($stored as $entry) {
+                if (! is_array($entry)) {
+                    continue;
+                }
+
+                $id = $entry['id'] ?? null;
+
+                if (! is_string($id) || ! array_key_exists($id, $locked) || array_key_exists($id, $modules)) {
+                    continue;
+                }
+
+                $modules[$id] = [
+                    'id' => $id,
+                    'enabled' => $locked[$id] || (bool) ($entry['enabled'] ?? true),
+                    'locked' => $locked[$id],
+                ];
+            }
+        }
+
+        $previousId = null;
+
+        foreach (self::SIDEBAR_MODULES as $default) {
+            if (! array_key_exists($default['id'], $modules)) {
+                $module = [
+                    'id' => $default['id'],
+                    'enabled' => true,
+                    'locked' => $default['locked'],
+                ];
+                $position = $previousId === null ? 0 : (int) array_search($previousId, array_keys($modules), true) + 1;
+                $modules = array_slice($modules, 0, $position, true)
+                    + [$default['id'] => $module]
+                    + array_slice($modules, $position, null, true);
+            }
+
+            $previousId = $default['id'];
+        }
+
+        return array_values($modules);
     }
 
     public function passwordPolicy(): string

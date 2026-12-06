@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import AppearanceSettingsController from '@/actions/App/Http/Controllers/Settings/AppearanceSettingsController';
 import Heading from '@/components/heading';
+import { BrandingFileField } from '@/components/settings/branding-file-field';
 import { ThemePresetField } from '@/components/settings/theme-preset-field';
 import { SettingsFormActions } from '@/components/settings-form-actions';
 import { Button } from '@/components/ui/button';
@@ -303,6 +304,48 @@ export default function Appearance({
                                                 )}
                                             </p>
                                         ) : null}
+
+                                        {(
+                                            [
+                                                [
+                                                    'project_logo',
+                                                    'settings.appearance.projectLogo',
+                                                    'image/png,image/jpeg,image/webp,image/svg+xml',
+                                                    appearance.branding
+                                                        ?.logoUrl ?? null,
+                                                ],
+                                                [
+                                                    'project_logo_dark',
+                                                    'settings.appearance.projectLogoDark',
+                                                    'image/png,image/jpeg,image/webp,image/svg+xml',
+                                                    appearance.branding
+                                                        ?.logoDarkUrl ?? null,
+                                                ],
+                                                [
+                                                    'public_favicon',
+                                                    'settings.appearance.publicFavicon',
+                                                    'image/x-icon,image/vnd.microsoft.icon,image/png,image/svg+xml,.ico',
+                                                    appearance.branding
+                                                        ?.faviconUrl ?? null,
+                                                ],
+                                            ] as const
+                                        ).map(
+                                            ([
+                                                field,
+                                                labelKey,
+                                                accept,
+                                                savedUrl,
+                                            ]) => (
+                                                <BrandingFileField
+                                                    key={`${field}-${savedUrl ?? 'none'}`}
+                                                    name={field}
+                                                    label={t(labelKey)}
+                                                    accept={accept}
+                                                    savedUrl={savedUrl}
+                                                    error={errors[field]}
+                                                />
+                                            ),
+                                        )}
                                     </FieldGroup>
                                 </div>
 

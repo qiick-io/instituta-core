@@ -161,7 +161,8 @@
         "copied": "Copiato",
         "restore": "Ripristina",
         "deletePermanently": "Elimina definitivamente",
-        "pageOf": "Pagina {{page}} di {{total}}"
+        "pageOf": "Pagina {{page}} di {{total}}",
+        "export": "Esporta"
     },
     "confirmDestructive": {
         "typeToConfirm": "Digita \"{{name}}\" per confermare"
@@ -236,7 +237,14 @@
             "defaultThemeTitle": "Tema predefinito",
             "defaultThemeDescription": "Usato per i visitatori senza una scelta personale chiaro/scuro (inclusa la pagina di accesso)",
             "defaultAppearance": "Aspetto predefinito",
-            "themePresetSalvia": "Salvia (predefinito)"
+            "themePresetSalvia": "Salvia (predefinito)",
+            "projectLogo": "Logo (chiaro)",
+            "projectLogoDark": "Logo (scuro)",
+            "publicFavicon": "Favicon",
+            "chooseFile": "Scegli file",
+            "changeFile": "Cambia file",
+            "clearFile": "Rimuovi",
+            "noFile": "Nessun file caricato"
         },
         "profile": {
             "breadcrumb": "Impostazioni profilo",
@@ -364,7 +372,27 @@
             "loginLockoutThreshold": "Tentativi falliti prima del blocco",
             "loginLockoutThresholdDescription": "Password errate per un account prima che venga bloccato.",
             "loginLockoutMinutes": "Durata del blocco (minuti)",
-            "loginLockoutMinutesDescription": "Per quanto tempo un account bloccato deve attendere prima di riprovare."
+            "loginLockoutMinutesDescription": "Per quanto tempo un account bloccato deve attendere prima di riprovare.",
+            "emailTemplates": {
+                "title": "Modelli email",
+                "description": "Sovrascrivi il testo predefinito per verifica, reset password e inviti. Lascia vuoto un campo per mantenere il default della lingua.",
+                "typeLabel": "Tipo di modello",
+                "locale": "Lingua",
+                "subject": "Oggetto",
+                "body": "Corpo",
+                "actionLabel": "Etichetta del pulsante",
+                "placeholders": "Segnaposto disponibili",
+                "restoreDefaults": "Ripristina i default per questa lingua",
+                "preview": "Anteprima",
+                "types": {
+                    "verification": "Verifica email",
+                    "reset": "Reset password",
+                    "invitation": "Invito"
+                },
+                "placeholdersHint": "Segnaposto utilizzabili nell’oggetto e nel corpo",
+                "previewTitle": "Anteprima",
+                "previewDescription": "Valori di esempio sostituiscono i segnaposto per una verifica rapida."
+            }
         },
         "exportData": {
             "title": "Esporta i miei dati",
@@ -386,8 +414,22 @@
         },
         "sidebar": {
             "description": "Scegli quali moduli compaiono nella barra laterale e in quale ordine.",
+            "modulesLabel": "Moduli della barra laterale",
+            "moveModuleUp": "Sposta {{module}} in alto",
+            "moveModuleDown": "Sposta {{module}} in basso",
+            "modules": {
+                "dashboard": "Dashboard",
+                "explorer": "Explorer",
+                "graph": "Grafo",
+                "review": "Revisione",
+                "clients": "Clienti",
+                "activity": "Attività",
+                "users": "Utenti",
+                "groups": "Gruppi",
+                "settings": "Impostazioni"
+            },
             "emptyTitle": "Le preferenze della barra laterale non sono ancora disponibili",
-            "emptyDescription": "L’ordine dei moduli e i pin appariranno qui quando la funzione sarà disponibile."
+            "emptyDescription": "Ordine e blocco dei moduli compariranno qui quando la funzione sarà pronta."
         },
         "performance": {
             "description": "Stato di cache, coda e cache di bootstrap di questa istanza.",
@@ -443,8 +485,18 @@
         },
         "mail": {
             "description": "Trasporto SMTP e mittente predefinito per la posta in uscita.",
-            "emptyTitle": "La posta si configura nell’ambiente",
-            "emptyDescription": "Imposta MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS e le variabili correlate nell’ambiente del server. Un modulo e l’invio di prova arriveranno qui con l’interfaccia mail della fleet."
+            "pageDescription": "Modifica i modelli di email transazionali. SMTP e mittente restano nell’ambiente finché non arriva il form fleet di delivery.",
+            "breadcrumb": "Posta",
+            "head": "Posta",
+            "tabsLabel": "Sezioni posta",
+            "tabs": {
+                "templates": "Modelli",
+                "delivery": "Consegna"
+            },
+            "deliveryEmptyTitle": "La consegna email è configurata nell’ambiente",
+            "deliveryEmptyDescription": "Imposta MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS e le variabili correlate sul server. Un form di consegna e l’email di prova arriveranno con il form fleet.",
+            "emptyTitle": "La posta è configurata nell’ambiente",
+            "emptyDescription": "Imposta MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS e le variabili correlate nell’ambiente del server."
         }
     },
     "shortcuts": {
@@ -1210,7 +1262,10 @@
                 "scanner_skip_one": "{{count}} file saltato",
                 "scanner_skip_other": "{{count}} file saltati"
             }
-        }
+        },
+        "exportHint": "Esporta al massimo {{limit}} righe corrispondenti.",
+        "exportJson": "Esporta JSON",
+        "exportCsv": "Esporta CSV"
     },
     "users": {
         "confirm": {

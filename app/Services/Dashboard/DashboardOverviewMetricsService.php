@@ -215,6 +215,7 @@ final class DashboardOverviewMetricsService
         $events = $this->activity
             ->filteredQuery($organisationId, [
                 'search' => '',
+                'user_ids' => [],
                 'causer_id' => null,
                 'event' => '',
                 'log_name' => '',

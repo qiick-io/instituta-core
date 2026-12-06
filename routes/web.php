@@ -31,6 +31,7 @@ use App\Http\Controllers\Brain\SessionReplayController;
 use App\Http\Controllers\Brain\SourcesController;
 use App\Http\Controllers\Brain\SourceSyncController;
 use App\Http\Controllers\Brain\TablesController;
+use App\Http\Controllers\BrandingController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\NotificationController;
@@ -44,6 +45,10 @@ Route::get('/', function () {
         ? redirect()->route('dashboard')
         : redirect()->route('login');
 })->name('home');
+
+Route::get('branding/{asset}', [BrandingController::class, 'show'])
+    ->where('asset', 'logo|logo-dark|favicon')
+    ->name('branding.show');
 
 Route::get('setup', [SetupController::class, 'show'])->name('setup.show');
 Route::middleware('throttle:10,1,setup:')->group(function (): void {
@@ -164,7 +169,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Links from before #252 keep working.
     Route::get('brain/{path}', LegacyBrainRedirectController::class)->where('path', '.*')->name('brain.legacy');
-    Route::get('activity', ActivityLogController::class)->name('activity.index');
+    Route::get('activity', [ActivityLogController::class, 'index'])->name('activity.index');
+    Route::get('activity/export', [ActivityLogController::class, 'export'])->name('activity.export');
 });
 
 require __DIR__.'/admin.php';

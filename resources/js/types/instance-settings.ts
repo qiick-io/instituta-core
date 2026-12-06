@@ -5,9 +5,16 @@ export type PasswordPolicy = 'weak' | 'medium' | 'strong';
 export type DefaultAppearance = 'system' | 'light' | 'dark';
 
 /** Instance settings shared with every page (HandleInertiaRequests). */
+export type SharedSidebarModule = {
+    id: string;
+    enabled: boolean;
+    locked: boolean;
+};
+
 export type SharedInstanceSettings = {
     reportBugUrl: string | null;
     passwordPolicy: PasswordPolicy;
+    sidebarModules: SharedSidebarModule[];
 };
 
 /**

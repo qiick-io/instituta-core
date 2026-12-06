@@ -44,4 +44,9 @@ export type AppearanceSettings = {
     default_appearance: DefaultAppearance;
     theme_presets: ThemePresetCatalogItem[];
     brand_passes_aa: boolean;
+    branding: {
+        logoUrl: string | null;
+        logoDarkUrl: string | null;
+        faviconUrl: string | null;
+    };
 };

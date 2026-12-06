@@ -83,8 +83,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('settings/instance/security', [InstanceSecuritySettingsController::class, 'update'])->name('instance.security.update');
 
         Route::get('settings/instance/mail', [MailSettingsController::class, 'edit'])->name('instance.mail.edit');
+        Route::put('settings/instance/mail', [MailSettingsController::class, 'update'])->name('instance.mail.update');
 
         Route::get('settings/instance/sidebar', [SidebarSettingsController::class, 'edit'])->name('instance.sidebar.edit');
+        Route::put('settings/instance/sidebar', [SidebarSettingsController::class, 'update'])->name('instance.sidebar.update');
         Route::get('settings/instance/performance', [PerformanceSettingsController::class, 'edit'])->name('instance.performance.edit');
         Route::get('settings/instance/integrations', [IntegrationsSettingsController::class, 'edit'])->name('instance.integrations.edit');
 

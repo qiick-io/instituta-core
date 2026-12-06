@@ -1,6 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head } from '@inertiajs/react';
-import { ClipboardList, SearchX } from 'lucide-react';
+import { ClipboardList, Download, SearchX } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ActivityViewTabs } from '@/components/activity/activity-view-tabs';
@@ -16,6 +16,13 @@ import { EmptyStatus } from '@/components/empty-status';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuLabel,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import {
@@ -28,7 +35,10 @@ import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { normalizePaginated } from '@/lib/pagination';
 import type { LaravelPaginated } from '@/lib/pagination';
 import type { BreadcrumbItem, Paginated } from '@/types';
-import { index as activityIndex } from '@/routes/activity';
+import {
+    exportMethod as activityExport,
+    index as activityIndex,
+} from '@/routes/activity';
 import AppLayout from '@/layouts/app-layout';
 
 type CauserOption = {
@@ -55,6 +65,7 @@ type ActivityRow = {
 
 type Filters = {
     search: string;
+    user_ids?: number[];
     causer_id: number | null;
     event: string;
     log_name: string;
@@ -64,6 +75,18 @@ type Filters = {
     subject_id: string;
 };
 
+function selectedUserIds(filters: Filters): string[] {
+    if (Array.isArray(filters.user_ids) && filters.user_ids.length > 0) {
+        return filters.user_ids.map(String);
+    }
+
+    if (filters.causer_id !== null && filters.causer_id !== undefined) {
+        return [String(filters.causer_id)];
+    }
+
+    return [];
+}
+
 type Props = {
     is_owner: boolean;
     activityLogs: LaravelPaginated<ActivityRow> | Paginated<ActivityRow>;
@@ -72,6 +95,7 @@ type Props = {
     logNames: string[];
     filters: Filters;
     retention_days: number;
+    exportRowLimit?: number;
 };
 
 /**
@@ -87,6 +111,7 @@ export default function ActivityIndex({
     logNames,
     filters,
     retention_days,
+    exportRowLimit = 10000,
 }: Props) {
     const { t } = useTranslation();
     const activityLogs = normalizePaginated(activityLogsProp);
@@ -101,8 +126,6 @@ export default function ActivityIndex({
         ],
         [t],
     );
-
-    const layoutProps = { breadcrumbs };
 
     const visit = useFilterBarVisit();
 
@@ -119,6 +142,7 @@ export default function ActivityIndex({
         setSearch('');
         visit({
             search: null,
+            user_ids: null,
             causer_id: null,
             event: null,
             log_name: null,
@@ -168,9 +192,9 @@ export default function ActivityIndex({
 
     const activityFilters: FilterDefinition[] = [
         {
-            key: 'causer_id',
+            key: 'user_ids',
             label: t('activity.filters.causer'),
-            type: 'select',
+            type: 'multiSelect',
             options: causers.map((causer) => ({
                 value: String(causer.id),
                 label: causer.name,
@@ -197,10 +221,7 @@ export default function ActivityIndex({
     ];
 
     const activityFilterValues: FilterValues = {
-        causer_id:
-            filters.causer_id === null || filters.causer_id === undefined
-                ? undefined
-                : String(filters.causer_id),
+        user_ids: selectedUserIds(filters),
         event: filters.event || undefined,
         log_name: filters.log_name || undefined,
     };
@@ -209,7 +230,8 @@ export default function ActivityIndex({
         const params = filterValuesToParams(activityFilters, next);
 
         visit({
-            causer_id: params.causer_id ?? null,
+            user_ids: params.user_ids ?? null,
+            causer_id: null,
             event: params.event ?? null,
             log_name: params.log_name ?? null,
         });
@@ -258,7 +280,7 @@ export default function ActivityIndex({
 
     const hasActiveFilters =
         search.trim() !== '' ||
-        (filters.causer_id !== undefined && filters.causer_id !== null) ||
+        selectedUserIds(filters).length > 0 ||
         (filters.event ?? '') !== '' ||
         (filters.log_name ?? '') !== '' ||
         (filters.date_from ?? '') !== '' ||
@@ -267,6 +289,25 @@ export default function ActivityIndex({
     const rows = activityLogs.data ?? [];
     const isListEmpty = rows.length === 0;
     const hideListChrome = !is_owner;
+
+    const exportHref = useCallback(
+        (format: 'csv' | 'json') =>
+            activityExport.url({
+                query: {
+                    format,
+                    search: search || undefined,
+                    user_ids:
+                        selectedUserIds(filters).length > 0
+                            ? selectedUserIds(filters).join(',')
+                            : undefined,
+                    event: filters.event || undefined,
+                    log_name: filters.log_name || undefined,
+                    date_from: filters.date_from || undefined,
+                    date_to: filters.date_to || undefined,
+                },
+            }),
+        [filters, search],
+    );
 
     const columns: ColumnDef<ActivityRow>[] = [
         dataTableExpandColumn<ActivityRow>({
@@ -329,7 +370,38 @@ export default function ActivityIndex({
     ];
 
     return (
-        <AppLayout {...layoutProps}>
+        <AppLayout
+            breadcrumbs={breadcrumbs}
+            headerActions={
+                is_owner ? (
+                    <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                            <Button type="button" variant="outline" size="sm">
+                                <Download className="size-3.5" />
+                                {t('common.export')}
+                            </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                            <DropdownMenuLabel>
+                                {t('activity.exportHint', {
+                                    limit: exportRowLimit,
+                                })}
+                            </DropdownMenuLabel>
+                            <DropdownMenuItem asChild>
+                                <a href={exportHref('json')}>
+                                    {t('activity.exportJson')}
+                                </a>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem asChild>
+                                <a href={exportHref('csv')}>
+                                    {t('activity.exportCsv')}
+                                </a>
+                            </DropdownMenuItem>
+                        </DropdownMenuContent>
+                    </DropdownMenu>
+                ) : undefined
+            }
+        >
             <Head title={t('activity.title')} />
             <ActivityViewTabs view="audit-log" />
             <PageLayout
@@ -355,6 +427,8 @@ export default function ActivityIndex({
                                         defaultFilterValues(activityFilters),
                                     ),
                                     search: null,
+                                    user_ids: null,
+                                    causer_id: null,
                                     date_from: null,
                                     date_to: null,
                                 });
