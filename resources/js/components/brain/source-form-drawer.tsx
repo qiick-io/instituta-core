@@ -1,10 +1,10 @@
-import { useForm } from "@inertiajs/react";
-import { useEffect, useMemo } from "react";
-import { useTranslation } from "react-i18next";
-import SourcesController from "@/actions/App/Http/Controllers/Brain/SourcesController";
-import { Combobox } from "@/components/admin/combobox";
-import { Button } from "@/components/ui/button";
-import { Checkbox } from "@/components/ui/checkbox";
+import { useForm } from '@inertiajs/react';
+import { useEffect, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
+import SourcesController from '@/actions/App/Http/Controllers/Brain/SourcesController';
+import { Combobox } from '@/components/admin/combobox';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
     DrawerBody,
     DrawerContent,
@@ -12,32 +12,32 @@ import {
     DrawerFooter,
     DrawerHeader,
     DrawerTitle,
-} from "@/components/ui/drawer";
+} from '@/components/ui/drawer';
 import {
     Field,
     FieldDescription,
     FieldError,
     FieldGroup,
     FieldLabel,
-} from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
+} from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from "@/components/ui/select";
-import { STRING_LIMITS } from "@/lib/string-limits";
+} from '@/components/ui/select';
+import { STRING_LIMITS } from '@/lib/string-limits';
 
-const PROVIDERS = ["local", "git", "github"] as const;
+const PROVIDERS = ['local', 'git', 'github'] as const;
 const ADAPTERS = [
-    "instituta",
-    "basic-memory",
-    "markdown",
-    "shadcn-registry",
+    'instituta',
+    'basic-memory',
+    'markdown',
+    'shadcn-registry',
 ] as const;
-const VISIBILITIES = ["public", "internal", "restricted"] as const;
+const VISIBILITIES = ['public', 'internal', 'restricted'] as const;
 
 export type SourceGitCredentialOption = {
     id: string;
@@ -76,21 +76,21 @@ type SourceForm = {
 };
 
 const EMPTY_SOURCE_FORM: SourceForm = {
-    name: "",
-    provider: "github",
-    remote_url: "",
-    local_path: "",
-    ref: "main",
-    path: "",
-    adapter: "instituta",
-    default_visibility: "internal",
+    name: '',
+    provider: 'github',
+    remote_url: '',
+    local_path: '',
+    ref: 'main',
+    path: '',
+    adapter: 'instituta',
+    default_visibility: 'internal',
     is_shared: false,
-    sync_interval_minutes: "",
-    git_credential_id: "",
+    sync_interval_minutes: '',
+    git_credential_id: '',
 };
 
-type SourceFormTextKey = "name" | "remote_url" | "local_path" | "ref" | "path";
-type SourceFormSelectKey = "provider" | "adapter" | "default_visibility";
+type SourceFormTextKey = 'name' | 'remote_url' | 'local_path' | 'ref' | 'path';
+type SourceFormSelectKey = 'provider' | 'adapter' | 'default_visibility';
 
 /** Labelled text input bound to one SourceForm string field. */
 function SourceFormTextField({
@@ -118,7 +118,7 @@ function SourceFormTextField({
         <Field data-invalid={error ? true : undefined}>
             <FieldLabel htmlFor={`source_${formKey}`}>
                 {label}
-                {isRequired ? " *" : ""}
+                {isRequired ? ' *' : ''}
             </FieldLabel>
             <Input
                 id={`source_${formKey}`}
@@ -127,7 +127,7 @@ function SourceFormTextField({
                 required={isRequired}
                 maxLength={STRING_LIMITS.NAME}
                 placeholder={placeholder}
-                className={isMono ? "font-mono text-sm" : undefined}
+                className={isMono ? 'font-mono text-sm' : undefined}
                 aria-invalid={error ? true : undefined}
                 aria-describedby={`source-${formKey}-hint source-${formKey}-error`}
             />
@@ -200,12 +200,12 @@ function SourceGitCredentialField({
     const credentialOptions = useMemo(
         () => [
             {
-                value: "",
-                label: t("brain.sources.gitCredentialNone"),
+                value: '',
+                label: t('brain.sources.gitCredentialNone'),
             },
             ...credentials.map((credential) => ({
                 value: credential.id,
-                label: t("brain.sources.gitCredentialOption", {
+                label: t('brain.sources.gitCredentialOption', {
                     name: credential.name,
                 }),
             })),
@@ -216,7 +216,7 @@ function SourceGitCredentialField({
     return (
         <Field data-invalid={error ? true : undefined}>
             <FieldLabel htmlFor="source_git_credential_id">
-                {t("brain.sources.fieldGitCredential")}
+                {t('brain.sources.fieldGitCredential')}
             </FieldLabel>
             <Combobox
                 id="source_git_credential_id"
@@ -225,14 +225,14 @@ function SourceGitCredentialField({
                 onValueChange={onChange}
                 aria-invalid={error ? true : undefined}
                 aria-describedby={
-                    error ? "source-git-credential-error" : undefined
+                    error ? 'source-git-credential-error' : undefined
                 }
                 className="w-full"
             />
             <FieldDescription>
                 {canManageGitCredentials
-                    ? t("brain.sources.gitCredentialHintManage")
-                    : t("brain.sources.gitCredentialHint")}
+                    ? t('brain.sources.gitCredentialHintManage')
+                    : t('brain.sources.gitCredentialHint')}
             </FieldDescription>
             <FieldError id="source-git-credential-error">{error}</FieldError>
         </Field>
@@ -263,12 +263,12 @@ export function SourceFormDrawer({
     const { t } = useTranslation();
     const form = useForm<SourceForm>({ ...EMPTY_SOURCE_FORM });
     const isCreate = editing === null;
-    const isLocal = form.data.provider === "local";
+    const isLocal = form.data.provider === 'local';
     const remoteHost = (() => {
         try {
             return new URL(form.data.remote_url).hostname.toLowerCase();
         } catch {
-            return "";
+            return '';
         }
     })();
     const matchingCredentials = gitCredentials.filter(
@@ -284,18 +284,18 @@ export function SourceFormDrawer({
             ? {
                   name: editing.name,
                   provider: editing.provider,
-                  remote_url: editing.remote_url ?? "",
-                  local_path: editing.local_path ?? "",
-                  ref: editing.ref ?? "",
-                  path: editing.path ?? "",
+                  remote_url: editing.remote_url ?? '',
+                  local_path: editing.local_path ?? '',
+                  ref: editing.ref ?? '',
+                  path: editing.path ?? '',
                   adapter: editing.adapter,
                   default_visibility: editing.default_visibility,
                   is_shared: editing.is_shared,
                   sync_interval_minutes:
                       editing.sync_interval_minutes === null
-                          ? "0"
+                          ? '0'
                           : String(editing.sync_interval_minutes),
-                  git_credential_id: editing.git_credential_id ?? "",
+                  git_credential_id: editing.git_credential_id ?? '',
               }
             : { ...EMPTY_SOURCE_FORM };
         form.setDefaults({ ...payload });
@@ -325,11 +325,11 @@ export function SourceFormDrawer({
             <DrawerHeader>
                 <DrawerTitle>
                     {isCreate
-                        ? t("brain.sources.createTitle")
-                        : t("brain.sources.editTitle")}
+                        ? t('brain.sources.createTitle')
+                        : t('brain.sources.editTitle')}
                 </DrawerTitle>
                 <DrawerDescription>
-                    {t("brain.sources.formDescription")}
+                    {t('brain.sources.formDescription')}
                 </DrawerDescription>
             </DrawerHeader>
 
@@ -345,15 +345,15 @@ export function SourceFormDrawer({
                     <FieldGroup className="gap-4">
                         <SourceFormTextField
                             formKey="name"
-                            label={t("brain.sources.colName")}
+                            label={t('brain.sources.colName')}
                             value={form.data.name}
                             error={form.errors.name}
-                            onChange={(value) => form.setData("name", value)}
+                            onChange={(value) => form.setData('name', value)}
                             isRequired
                         />
                         <SourceFormSelectField
                             formKey="provider"
-                            label={t("brain.sources.colProvider")}
+                            label={t('brain.sources.colProvider')}
                             value={form.data.provider}
                             error={form.errors.provider}
                             values={PROVIDERS}
@@ -361,30 +361,30 @@ export function SourceFormDrawer({
                                 t(`brain.sources.providers.${value}`)
                             }
                             onChange={(value) =>
-                                form.setData("provider", value)
+                                form.setData('provider', value)
                             }
                         />
                         {isLocal ? (
                             <SourceFormTextField
                                 formKey="local_path"
-                                label={t("brain.sources.fieldLocalPath")}
+                                label={t('brain.sources.fieldLocalPath')}
                                 value={form.data.local_path}
                                 error={form.errors.local_path}
                                 onChange={(value) =>
-                                    form.setData("local_path", value)
+                                    form.setData('local_path', value)
                                 }
                                 isRequired
                                 isMono
-                                hint={t("brain.sources.localPathHint")}
+                                hint={t('brain.sources.localPathHint')}
                             />
                         ) : (
                             <SourceFormTextField
                                 formKey="remote_url"
-                                label={t("brain.sources.fieldRemoteUrl")}
+                                label={t('brain.sources.fieldRemoteUrl')}
                                 value={form.data.remote_url}
                                 error={form.errors.remote_url}
                                 onChange={(value) =>
-                                    form.setData("remote_url", value)
+                                    form.setData('remote_url', value)
                                 }
                                 isRequired
                                 isMono
@@ -394,10 +394,10 @@ export function SourceFormDrawer({
                         {isLocal ? null : (
                             <SourceFormTextField
                                 formKey="ref"
-                                label={t("brain.sources.fieldRef")}
+                                label={t('brain.sources.fieldRef')}
                                 value={form.data.ref}
                                 error={form.errors.ref}
-                                onChange={(value) => form.setData("ref", value)}
+                                onChange={(value) => form.setData('ref', value)}
                                 isMono
                                 placeholder="main"
                             />
@@ -413,17 +413,17 @@ export function SourceFormDrawer({
                                     }
                                     onChange={(credentialId) =>
                                         form.setData(
-                                            "git_credential_id",
+                                            'git_credential_id',
                                             credentialId,
                                         )
                                     }
                                 />
                                 {canManageGitCredentials &&
                                 matchingCredentials.length === 0 &&
-                                remoteHost !== "" &&
+                                remoteHost !== '' &&
                                 onOfferCredential ? (
                                     <p className="text-sm text-muted-foreground">
-                                        {t("gitCredentials.offer.fromForm")}{" "}
+                                        {t('gitCredentials.offer.fromForm')}{' '}
                                         <button
                                             type="button"
                                             className="text-primary underline-offset-4 hover:underline"
@@ -434,7 +434,7 @@ export function SourceFormDrawer({
                                                 )
                                             }
                                         >
-                                            {t("gitCredentials.offer.add")}
+                                            {t('gitCredentials.offer.add')}
                                         </button>
                                     </p>
                                 ) : null}
@@ -442,27 +442,27 @@ export function SourceFormDrawer({
                         )}
                         <SourceFormTextField
                             formKey="path"
-                            label={t("brain.sources.fieldPath")}
+                            label={t('brain.sources.fieldPath')}
                             value={form.data.path}
                             error={form.errors.path}
-                            onChange={(value) => form.setData("path", value)}
+                            onChange={(value) => form.setData('path', value)}
                             isMono
-                            hint={t("brain.sources.pathHint")}
+                            hint={t('brain.sources.pathHint')}
                         />
                         <SourceFormSelectField
                             formKey="adapter"
-                            label={t("brain.sources.fieldAdapter")}
+                            label={t('brain.sources.fieldAdapter')}
                             value={form.data.adapter}
                             error={form.errors.adapter}
                             values={ADAPTERS}
                             labelFor={(value) =>
                                 t(`brain.sources.adapters.${value}`)
                             }
-                            onChange={(value) => form.setData("adapter", value)}
+                            onChange={(value) => form.setData('adapter', value)}
                         />
                         <SourceFormSelectField
                             formKey="default_visibility"
-                            label={t("brain.sources.fieldVisibility")}
+                            label={t('brain.sources.fieldVisibility')}
                             value={form.data.default_visibility}
                             error={form.errors.default_visibility}
                             values={VISIBILITIES}
@@ -470,7 +470,7 @@ export function SourceFormDrawer({
                                 t(`brain.sources.visibilities.${value}`)
                             }
                             onChange={(value) =>
-                                form.setData("default_visibility", value)
+                                form.setData('default_visibility', value)
                             }
                         />
 
@@ -482,7 +482,7 @@ export function SourceFormDrawer({
                             }
                         >
                             <FieldLabel htmlFor="source_sync_interval_minutes">
-                                {t("brain.sources.fieldSyncInterval")}
+                                {t('brain.sources.fieldSyncInterval')}
                             </FieldLabel>
                             <Input
                                 id="source_sync_interval_minutes"
@@ -492,14 +492,14 @@ export function SourceFormDrawer({
                                 value={form.data.sync_interval_minutes}
                                 onChange={(event) =>
                                     form.setData(
-                                        "sync_interval_minutes",
+                                        'sync_interval_minutes',
                                         event.target.value,
                                     )
                                 }
                                 aria-describedby="source-sync-interval-hint"
                             />
                             <FieldDescription id="source-sync-interval-hint">
-                                {t("brain.sources.syncIntervalHint")}
+                                {t('brain.sources.syncIntervalHint')}
                             </FieldDescription>
                             <FieldError>
                                 {form.errors.sync_interval_minutes}
@@ -511,11 +511,11 @@ export function SourceFormDrawer({
                                 id="source_is_shared"
                                 checked={form.data.is_shared}
                                 onCheckedChange={(checked) =>
-                                    form.setData("is_shared", checked === true)
+                                    form.setData('is_shared', checked === true)
                                 }
                             />
                             <FieldLabel htmlFor="source_is_shared">
-                                {t("brain.sources.fieldShared")}
+                                {t('brain.sources.fieldShared')}
                             </FieldLabel>
                         </Field>
                     </FieldGroup>
@@ -523,12 +523,12 @@ export function SourceFormDrawer({
 
                 <DrawerFooter className="flex flex-row justify-end gap-2">
                     <Button type="button" variant="outline" onClick={onCancel}>
-                        {t("common.cancel")}
+                        {t('common.cancel')}
                     </Button>
                     <Button type="submit" disabled={form.processing}>
                         {isCreate
-                            ? t("brain.sources.saveCreate")
-                            : t("brain.sources.saveEdit")}
+                            ? t('brain.sources.saveCreate')
+                            : t('brain.sources.saveEdit')}
                     </Button>
                 </DrawerFooter>
             </form>
