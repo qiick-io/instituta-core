@@ -6,11 +6,13 @@ namespace App\Services;
 
 use App\Brain\Support\FrontmatterParser;
 use App\Brain\Support\MarkdownStructureParser;
+use App\Data\ResolvedGitAuthData;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ProposalConflictException;
+use App\Exceptions\ProposalTargetUnavailableException;
 use App\Models\ItemSection;
 use App\Models\Proposal;
 use App\Models\Source;
@@ -34,11 +36,14 @@ use Throwable;
  */
 final class MaterialiseProposalService
 {
+    private const string NO_WRITABLE_SOURCE = 'No writable source is configured for this proposal. Add a writable source under Settings → Repositories, then retry.';
+
     public function __construct(
         private readonly DenylistGuardService $denylist = new DenylistGuardService,
         private readonly FrontmatterParser $frontmatter = new FrontmatterParser,
         private readonly MarkdownStructureParser $structure = new MarkdownStructureParser,
         private readonly FrontmatterEditorService $frontmatterEditor = new FrontmatterEditorService,
+        private readonly ActivityEventLoggerService $activity = new ActivityEventLoggerService,
     ) {}
 
     /**
@@ -50,17 +55,27 @@ final class MaterialiseProposalService
             throw new InvalidArgumentException('Only accepted proposals can be materialised.');
         }
 
-        if ($proposal->materialisation_status === ProposalMaterialisationStatusEnum::Materialised
-            || $proposal->materialisation_status === ProposalMaterialisationStatusEnum::LocalReview) {
+        if ($proposal->materialisation_status !== null
+            && $proposal->materialisation_status !== ProposalMaterialisationStatusEnum::Pending) {
             return $proposal;
         }
 
         try {
             $source = $this->resolveSource($proposal);
+
+            if ($source === null) {
+                return $this->recordFailure($proposal, self::NO_WRITABLE_SOURCE);
+            }
+
             $this->denylist->assertAllowed($proposal->title.' '.$proposal->path, $source->remote_url, $source->local_path);
             $this->assertSafeRelativePath($proposal->path);
 
             $branch = 'instituta/proposal-'.$proposal->id;
+            // A failed attempt can already have published a commit on its review branch.
+            if ($proposal->materialisation_attempt > 0) {
+                $branch .= '-attempt-'.$proposal->materialisation_attempt;
+            }
+
             [$repoRoot, $contentRoot] = $this->prepareWorkspace($proposal, $source);
             $this->ensureGitRepository($repoRoot);
             $this->checkoutBranch($repoRoot, $branch, $source->ref ?? 'main');
@@ -77,6 +92,8 @@ final class MaterialiseProposalService
                 'materialised_at' => now(),
                 'materialisation_error' => null,
             ])->save();
+        } catch (ProposalTargetUnavailableException $unavailable) {
+            return $this->recordFailure($proposal, $unavailable->getMessage());
         } catch (ProposalConflictException $conflict) {
             // Not retried: the author has to re-read and propose again.
             $proposal->forceFill([
@@ -86,10 +103,7 @@ final class MaterialiseProposalService
 
             return $proposal->refresh();
         } catch (Throwable $exception) {
-            $proposal->forceFill([
-                'materialisation_status' => ProposalMaterialisationStatusEnum::Failed,
-                'materialisation_error' => mb_substr($exception->getMessage(), 0, 1000),
-            ])->save();
+            $this->recordFailure($proposal);
 
             throw $exception;
         }
@@ -97,28 +111,54 @@ final class MaterialiseProposalService
         return $proposal->refresh();
     }
 
-    private function resolveSource(Proposal $proposal): Source
-    {
-        if ($proposal->source_id !== null && $proposal->source_id !== '') {
-            $source = Source::query()->find($proposal->source_id);
+    /** Persists and audits a terminal failure once, including failures reported by the queue worker. */
+    public function recordFailure(
+        Proposal $proposal,
+        string $message = 'Instituta could not apply this proposal. Check the repository, then retry.',
+    ): Proposal {
+        $proposal->getConnection()->transaction(function () use ($proposal, $message): void {
+            $updated = Proposal::query()->whereKey($proposal->id)
+                ->where('status', ProposalStatusEnum::Accepted)
+                ->where('materialisation_attempt', $proposal->materialisation_attempt)
+                ->where(fn ($query) => $query->whereNull('materialisation_status')
+                    ->orWhere('materialisation_status', ProposalMaterialisationStatusEnum::Pending))
+                ->update([
+                    'materialisation_status' => ProposalMaterialisationStatusEnum::Failed,
+                    'materialisation_error' => $message,
+                ]);
 
-            if ($source === null || $source->organisation_id !== $proposal->organisation_id) {
-                throw new InvalidArgumentException('Proposal source is missing or outside the organisation.');
+            if ($updated === 1) {
+                $this->activity->log('brain', 'proposal.materialisation_failed', 'proposal.materialisation_failed', $proposal, properties: [
+                    'organisation_id' => $proposal->organisation_id,
+                    'proposal_id' => $proposal->id,
+                    'attempt' => $proposal->materialisation_attempt,
+                    'reason' => $message,
+                ]);
             }
+        });
 
-            return $source;
+        return $proposal->refresh();
+    }
+
+    private function resolveSource(Proposal $proposal): ?Source
+    {
+        $sources = Source::query()->useWritePdo()->where('organisation_id', $proposal->organisation_id);
+
+        if ($proposal->source_id !== null && $proposal->source_id !== '') {
+            return $sources->find($proposal->source_id);
         }
 
-        $source = Source::query()
-            ->where('organisation_id', $proposal->organisation_id)
+        // A deleted source clears the foreign key. Keep edits bound to the repository they read.
+        if ($proposal->action !== ProposalActionEnum::Create) {
+            return null;
+        }
+
+        return $sources->where('scope_type', $proposal->scope_type)
+            ->where('company_id', $proposal->company_id)
+            ->where('product_id', $proposal->product_id)
             ->orderBy('created_at')
+            ->orderBy('id')
             ->first();
-
-        if ($source === null) {
-            throw new InvalidArgumentException('No ingest source is registered for this organisation.');
-        }
-
-        return $source;
     }
 
     private function assertSafeRelativePath(string $path): void
@@ -150,7 +190,7 @@ final class MaterialiseProposalService
         };
 
         if (! is_dir($origin)) {
-            throw new RuntimeException('Source workspace is not available for materialisation.');
+            throw new ProposalTargetUnavailableException('The repository has no source workspace. Sync it under Settings → Repositories, then retry.');
         }
 
         if ($source->provider === SourceProviderEnum::Local) {
@@ -383,13 +423,10 @@ final class MaterialiseProposalService
     {
         $remote = $source->remote_url;
         if ($remote === null || $remote === '') {
-            throw new RuntimeException('Git source is missing remote_url.');
+            throw new ProposalTargetUnavailableException('The Git repository has no remote URL. Configure it under Settings → Repositories, then retry.');
         }
 
-        $push = Process::path($workspace)->run(['git', 'push', '-u', $remote, 'HEAD:'.$branch]);
-        if ($push->failed()) {
-            throw new RuntimeException('git push failed: '.trim($push->errorOutput().' '.$push->output()));
-        }
+        $this->pushReviewBranch($workspace, $remote, $branch);
 
         return [
             'status' => ProposalMaterialisationStatusEnum::Materialised,
@@ -408,19 +445,15 @@ final class MaterialiseProposalService
     ): array {
         $token = $this->githubToken();
         if ($token === null) {
-            throw new RuntimeException('GitHub materialisation refused: INSTITUTA_GITHUB_TOKEN is not configured.');
+            throw new ProposalTargetUnavailableException('Configure INSTITUTA_GITHUB_TOKEN with write access to this repository, then retry.');
         }
 
         $remote = $source->remote_url;
         if ($remote === null || $remote === '') {
-            throw new RuntimeException('GitHub source is missing remote_url.');
+            throw new ProposalTargetUnavailableException('The GitHub repository has no remote URL. Configure it under Settings → Repositories, then retry.');
         }
 
-        $authenticated = $this->authenticatedGithubRemote($remote, $token);
-        $push = Process::path($workspace)->run(['git', 'push', '-u', $authenticated, 'HEAD:'.$branch]);
-        if ($push->failed()) {
-            throw new RuntimeException('git push failed: '.trim($push->errorOutput().' '.$push->output()));
-        }
+        $this->pushReviewBranch($workspace, $remote, $branch, $token);
 
         [$owner, $repo] = $this->parseGithubOwnerRepo($remote);
         $base = $source->ref !== null && $source->ref !== '' ? $source->ref : 'main';
@@ -437,6 +470,10 @@ final class MaterialiseProposalService
                 'body' => 'Instituta proposal `'.$proposal->id."`.\n\nStable key: `{$proposal->stable_key}`\nAction: `{$proposal->action->value}`\n",
             ]);
 
+        if (in_array($response->status(), [401, 403, 404], true)) {
+            throw new ProposalTargetUnavailableException('GitHub refused to open a pull request. Check that the repository token can create pull requests, then retry.');
+        }
+
         if ($response->failed()) {
             throw new RuntimeException('GitHub pull request create failed (HTTP '.$response->status().').');
         }
@@ -452,13 +489,25 @@ final class MaterialiseProposalService
         ];
     }
 
-    private function authenticatedGithubRemote(string $remote, string $token): string
+    /** Queue workers cannot answer prompts, and process errors must not include credentials. */
+    private function pushReviewBranch(string $workspace, string $remote, string $branch, #[\SensitiveParameter] ?string $token = null): void
     {
-        if (str_starts_with($remote, 'https://github.com/')) {
-            return 'https://x-access-token:'.$token.'@github.com/'.substr($remote, strlen('https://github.com/'));
+        $environment = ['GIT_TERMINAL_PROMPT' => '0'];
+        $transport = [];
+
+        if ($token !== null && str_starts_with($remote, 'https://github.com/')) {
+            [$environment, $transport] = app(GitCredentialAuthEnvironmentService::class)->apply(
+                $environment,
+                new ResolvedGitAuthData(username: 'x-access-token', password: $token),
+                'github.com',
+                443,
+            );
         }
 
-        return $remote;
+        $push = Process::path($workspace)->env($environment)->run(['git', ...$transport, 'push', '-u', $remote, 'HEAD:'.$branch]);
+        if ($push->failed()) {
+            throw new ProposalTargetUnavailableException('Instituta could not push a review branch. Check that the repository allows writes, then retry.');
+        }
     }
 
     /**

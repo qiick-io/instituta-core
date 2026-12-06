@@ -38,6 +38,7 @@ return new class extends Migration
             $table->string('section_anchor')->nullable();
             $table->string('base_section_hash', 64)->nullable();
             $table->string('materialisation_status')->nullable();
+            $table->unsignedInteger('materialisation_attempt')->default(0);
             $table->string('remote_branch')->nullable();
             $table->string('remote_pr_url')->nullable();
             $table->string('materialised_commit')->nullable();

@@ -9,6 +9,8 @@ use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Models\ApiKey;
 use App\Models\Proposal;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 
@@ -115,6 +117,14 @@ final class ProposalQueryService
             ->whereKey($proposalId)
             ->visibleIn($perimeter)
             ->first();
+    }
+
+    /** @return Builder<Proposal> Proposals reviewers can write within the active scope. */
+    public function forDecision(PerimeterData $perimeter): Builder
+    {
+        return app(BrainPerimeterQueryService::class)->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::WRITE)
+            ->where('scope_type', $perimeter->scopeType)
+            ->where('scope_id', $perimeter->scopeId);
     }
 
     /**

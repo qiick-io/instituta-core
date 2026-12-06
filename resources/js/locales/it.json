@@ -950,6 +950,8 @@
             "bodyEmpty": "Nessun corpo allegato a questa proposta.",
             "accept": "Accetta",
             "reject": "Rifiuta",
+            "retry": "Riprova",
+            "retrying": "Nuovo tentativo…",
             "status": {
                 "open": "Aperta",
                 "accepted": "Accettata",

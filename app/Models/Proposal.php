@@ -46,6 +46,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $base_section_hash
  * @property string|null $body
  * @property ProposalMaterialisationStatusEnum|null $materialisation_status
+ * @property int $materialisation_attempt Number of explicit reviewer retries.
  * @property string|null $remote_branch
  * @property string|null $remote_pr_url
  * @property string|null $materialised_commit
@@ -87,7 +88,7 @@ use Illuminate\Support\Carbon;
     'decision_note',
     'materialisation_error',
 ])]
-#[Hidden(['body'])]
+#[Hidden(['body', 'materialisation_attempt'])]
 class Proposal extends Model
 {
     /** @use HasFactory<ProposalFactory> */
@@ -103,6 +104,7 @@ class Proposal extends Model
             'status' => ProposalStatusEnum::class,
             'action' => ProposalActionEnum::class,
             'materialisation_status' => ProposalMaterialisationStatusEnum::class,
+            'materialisation_attempt' => 'integer',
             'materialised_at' => 'datetime',
             'merged_at' => 'datetime',
             'frontmatter_changes' => 'array',

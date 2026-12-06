@@ -59,6 +59,7 @@ it('creates folded columns on a fresh migrate', function (): void {
         'frontmatter_changes',
         'base_content_hash',
         'materialisation_status',
+        'materialisation_attempt',
         'merged_at',
     ]))->toBeTrue();
     expect(Schema::hasTable('grants'))->toBeFalse();
