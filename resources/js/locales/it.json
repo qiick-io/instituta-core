@@ -588,9 +588,9 @@
             "none": "Nessun ambito ancora",
             "clientLabel": "Cliente: {{name}}",
             "optionName": "{{name}}, {{type}}",
-            "help": "L’organizzazione copre tutto; La tua azienda è il brain dell’agenzia.",
+            "help": "Tutta l'organizzazione copre tutto; La tua azienda è il brain dell'agenzia.",
             "types": {
-                "organisation": "Organizzazione",
+                "organisation": "Tutta l'organizzazione",
                 "company": "Azienda",
                 "ownCompany": "La tua azienda",
                 "client": "Cliente",
