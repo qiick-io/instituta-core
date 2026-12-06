@@ -88,6 +88,99 @@ const EMPTY_SOURCE_FORM: SourceForm = {
     git_credential_id: '',
 };
 
+type SourceFormTextKey = 'name' | 'remote_url' | 'local_path' | 'ref' | 'path';
+type SourceFormSelectKey = 'provider' | 'adapter' | 'default_visibility';
+
+/** Labelled text input bound to one SourceForm string field. */
+function SourceFormTextField({
+    formKey,
+    label,
+    value,
+    error,
+    onChange,
+    isRequired = false,
+    hint,
+    placeholder,
+    isMono = false,
+}: {
+    formKey: SourceFormTextKey;
+    label: string;
+    value: string;
+    error?: string;
+    onChange: (value: string) => void;
+    isRequired?: boolean;
+    hint?: string;
+    placeholder?: string;
+    isMono?: boolean;
+}) {
+    return (
+        <Field data-invalid={error ? true : undefined}>
+            <FieldLabel htmlFor={`source_${formKey}`}>
+                {label}
+                {isRequired ? ' *' : ''}
+            </FieldLabel>
+            <Input
+                id={`source_${formKey}`}
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                required={isRequired}
+                maxLength={STRING_LIMITS.NAME}
+                placeholder={placeholder}
+                className={isMono ? 'font-mono text-sm' : undefined}
+                aria-invalid={error ? true : undefined}
+                aria-describedby={`source-${formKey}-hint source-${formKey}-error`}
+            />
+            {hint ? (
+                <FieldDescription id={`source-${formKey}-hint`}>
+                    {hint}
+                </FieldDescription>
+            ) : null}
+            <FieldError id={`source-${formKey}-error`}>{error}</FieldError>
+        </Field>
+    );
+}
+
+/** Short Select bound to one SourceForm enum-like string field (F50). */
+function SourceFormSelectField({
+    formKey,
+    label,
+    value,
+    error,
+    values,
+    labelFor,
+    onChange,
+}: {
+    formKey: SourceFormSelectKey;
+    label: string;
+    value: string;
+    error?: string;
+    values: readonly string[];
+    labelFor: (value: string) => string;
+    onChange: (value: string) => void;
+}) {
+    return (
+        <Field data-invalid={error ? true : undefined}>
+            <FieldLabel htmlFor={`source_${formKey}`}>{label} *</FieldLabel>
+            <Select value={value} onValueChange={onChange}>
+                <SelectTrigger
+                    id={`source_${formKey}`}
+                    aria-invalid={error ? true : undefined}
+                >
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    {values.map((optionValue) => (
+                        <SelectItem key={optionValue} value={optionValue}>
+                            {labelFor(optionValue)}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+            <FieldError>{error}</FieldError>
+        </Field>
+    );
+}
+
 /** Host-matching credential picker for HTTPS Git remotes (#492). */
 function SourceGitCredentialField({
     value,
@@ -222,73 +315,6 @@ export function SourceFormDrawer({
         }
     };
 
-    const textField = (
-        key: 'name' | 'remote_url' | 'local_path' | 'ref' | 'path',
-        label: string,
-        options: {
-            isRequired?: boolean;
-            hint?: string;
-            placeholder?: string;
-            isMono?: boolean;
-        } = {},
-    ) => (
-        <Field data-invalid={form.errors[key] ? true : undefined}>
-            <FieldLabel htmlFor={`source_${key}`}>
-                {label}
-                {options.isRequired ? ' *' : ''}
-            </FieldLabel>
-            <Input
-                id={`source_${key}`}
-                value={form.data[key]}
-                onChange={(event) => form.setData(key, event.target.value)}
-                required={options.isRequired}
-                maxLength={STRING_LIMITS.NAME}
-                placeholder={options.placeholder}
-                className={options.isMono ? 'font-mono text-sm' : undefined}
-                aria-invalid={form.errors[key] ? true : undefined}
-                aria-describedby={`source-${key}-hint source-${key}-error`}
-            />
-            {options.hint ? (
-                <FieldDescription id={`source-${key}-hint`}>
-                    {options.hint}
-                </FieldDescription>
-            ) : null}
-            <FieldError id={`source-${key}-error`}>
-                {form.errors[key]}
-            </FieldError>
-        </Field>
-    );
-
-    const selectField = (
-        key: 'provider' | 'adapter' | 'default_visibility',
-        label: string,
-        values: readonly string[],
-        labelFor: (value: string) => string,
-    ) => (
-        <Field data-invalid={form.errors[key] ? true : undefined}>
-            <FieldLabel htmlFor={`source_${key}`}>{label} *</FieldLabel>
-            <Select
-                value={form.data[key]}
-                onValueChange={(value) => form.setData(key, value)}
-            >
-                <SelectTrigger
-                    id={`source_${key}`}
-                    aria-invalid={form.errors[key] ? true : undefined}
-                >
-                    <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                    {values.map((value) => (
-                        <SelectItem key={value} value={value}>
-                            {labelFor(value)}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-            <FieldError>{form.errors[key]}</FieldError>
-        </Field>
-    );
-
     return (
         <DrawerContent>
             <DrawerHeader>
@@ -312,41 +338,65 @@ export function SourceFormDrawer({
             >
                 <DrawerBody>
                     <FieldGroup className="gap-4">
-                        {textField('name', t('brain.sources.colName'), {
-                            isRequired: true,
-                        })}
-                        {selectField(
-                            'provider',
-                            t('brain.sources.colProvider'),
-                            PROVIDERS,
-                            (value) => t(`brain.sources.providers.${value}`),
+                        <SourceFormTextField
+                            formKey="name"
+                            label={t('brain.sources.colName')}
+                            value={form.data.name}
+                            error={form.errors.name}
+                            onChange={(value) => form.setData('name', value)}
+                            isRequired
+                        />
+                        <SourceFormSelectField
+                            formKey="provider"
+                            label={t('brain.sources.colProvider')}
+                            value={form.data.provider}
+                            error={form.errors.provider}
+                            values={PROVIDERS}
+                            labelFor={(value) =>
+                                t(`brain.sources.providers.${value}`)
+                            }
+                            onChange={(value) =>
+                                form.setData('provider', value)
+                            }
+                        />
+                        {isLocal ? (
+                            <SourceFormTextField
+                                formKey="local_path"
+                                label={t('brain.sources.fieldLocalPath')}
+                                value={form.data.local_path}
+                                error={form.errors.local_path}
+                                onChange={(value) =>
+                                    form.setData('local_path', value)
+                                }
+                                isRequired
+                                isMono
+                                hint={t('brain.sources.localPathHint')}
+                            />
+                        ) : (
+                            <SourceFormTextField
+                                formKey="remote_url"
+                                label={t('brain.sources.fieldRemoteUrl')}
+                                value={form.data.remote_url}
+                                error={form.errors.remote_url}
+                                onChange={(value) =>
+                                    form.setData('remote_url', value)
+                                }
+                                isRequired
+                                isMono
+                                placeholder="https://github.com/acme/brain"
+                            />
                         )}
-                        {isLocal
-                            ? textField(
-                                  'local_path',
-                                  t('brain.sources.fieldLocalPath'),
-                                  {
-                                      isRequired: true,
-                                      isMono: true,
-                                      hint: t('brain.sources.localPathHint'),
-                                  },
-                              )
-                            : textField(
-                                  'remote_url',
-                                  t('brain.sources.fieldRemoteUrl'),
-                                  {
-                                      isRequired: true,
-                                      isMono: true,
-                                      placeholder:
-                                          'https://github.com/acme/brain',
-                                  },
-                              )}
-                        {isLocal
-                            ? null
-                            : textField('ref', t('brain.sources.fieldRef'), {
-                                  isMono: true,
-                                  placeholder: 'main',
-                              })}
+                        {isLocal ? null : (
+                            <SourceFormTextField
+                                formKey="ref"
+                                label={t('brain.sources.fieldRef')}
+                                value={form.data.ref}
+                                error={form.errors.ref}
+                                onChange={(value) => form.setData('ref', value)}
+                                isMono
+                                placeholder="main"
+                            />
+                        )}
                         {isLocal ? null : (
                             <>
                                 <SourceGitCredentialField
@@ -385,22 +435,39 @@ export function SourceFormDrawer({
                                 ) : null}
                             </>
                         )}
-                        {textField('path', t('brain.sources.fieldPath'), {
-                            isMono: true,
-                            hint: t('brain.sources.pathHint'),
-                        })}
-                        {selectField(
-                            'adapter',
-                            t('brain.sources.fieldAdapter'),
-                            ADAPTERS,
-                            (value) => t(`brain.sources.adapters.${value}`),
-                        )}
-                        {selectField(
-                            'default_visibility',
-                            t('brain.sources.fieldVisibility'),
-                            VISIBILITIES,
-                            (value) => t(`brain.sources.visibilities.${value}`),
-                        )}
+                        <SourceFormTextField
+                            formKey="path"
+                            label={t('brain.sources.fieldPath')}
+                            value={form.data.path}
+                            error={form.errors.path}
+                            onChange={(value) => form.setData('path', value)}
+                            isMono
+                            hint={t('brain.sources.pathHint')}
+                        />
+                        <SourceFormSelectField
+                            formKey="adapter"
+                            label={t('brain.sources.fieldAdapter')}
+                            value={form.data.adapter}
+                            error={form.errors.adapter}
+                            values={ADAPTERS}
+                            labelFor={(value) =>
+                                t(`brain.sources.adapters.${value}`)
+                            }
+                            onChange={(value) => form.setData('adapter', value)}
+                        />
+                        <SourceFormSelectField
+                            formKey="default_visibility"
+                            label={t('brain.sources.fieldVisibility')}
+                            value={form.data.default_visibility}
+                            error={form.errors.default_visibility}
+                            values={VISIBILITIES}
+                            labelFor={(value) =>
+                                t(`brain.sources.visibilities.${value}`)
+                            }
+                            onChange={(value) =>
+                                form.setData('default_visibility', value)
+                            }
+                        />
 
                         <Field
                             data-invalid={
