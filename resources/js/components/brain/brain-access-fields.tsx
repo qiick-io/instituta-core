@@ -10,9 +10,12 @@ import {
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { STRING_LIMITS } from '@/lib/string-limits';
 
 type BrainAccessFormValues = {
@@ -60,13 +63,11 @@ export function BrainAccessFields({
                 {label}
                 {key === 'role' ? <span aria-hidden="true">{' *'}</span> : null}
             </FieldLabel>
-            <NativeSelect
-                id={`api_key_${key}`}
+            <Select
                 value={values[key]}
                 disabled={isProcessing}
-                aria-required={key === 'role' ? 'true' : undefined}
-                onChange={(event) => {
-                    onFieldChange(key, event.target.value);
+                onValueChange={(value) => {
+                    onFieldChange(key, value);
 
                     if (key === 'role') {
                         onClearErrors('role', 'scopes');
@@ -74,14 +75,22 @@ export function BrainAccessFields({
                         onClearErrors(key);
                     }
                 }}
-                aria-describedby={hint ? `api-key-${key}-hint` : undefined}
             >
-                {options.map((option) => (
-                    <NativeSelectOption key={option.value} value={option.value}>
-                        {option.label}
-                    </NativeSelectOption>
-                ))}
-            </NativeSelect>
+                <SelectTrigger
+                    id={`api_key_${key}`}
+                    aria-required={key === 'role' ? 'true' : undefined}
+                    aria-describedby={hint ? `api-key-${key}-hint` : undefined}
+                >
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    {options.map((option) => (
+                        <SelectItem key={option.value} value={option.value}>
+                            {option.label}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
             {hint ? (
                 <FieldDescription id={`api-key-${key}-hint`}>
                     {hint}

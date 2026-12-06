@@ -20,9 +20,12 @@ import {
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
@@ -344,37 +347,43 @@ export function ProposeChangeDrawer({
                                     <FieldLabel htmlFor="proposal_status">
                                         {t('brain.propose.fieldStatus')}
                                     </FieldLabel>
-                                    <NativeSelect
-                                        id="proposal_status"
-                                        value={form.data.status}
-                                        onChange={(event) =>
+                                    <Select
+                                        value={form.data.status || 'none'}
+                                        onValueChange={(value) =>
                                             form.setData(
                                                 'status',
-                                                event.target.value,
+                                                value === 'none' ? '' : value,
                                             )
                                         }
                                     >
-                                        <NativeSelectOption value="">
-                                            {t('brain.propose.statusUnchanged')}
-                                        </NativeSelectOption>
-                                        {(
-                                            [
-                                                'active',
-                                                'draft',
-                                                'deprecated',
-                                                'superseded',
-                                            ] as const
-                                        ).map((status) => (
-                                            <NativeSelectOption
-                                                key={status}
-                                                value={status}
-                                            >
+                                        <SelectTrigger id="proposal_status">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="none">
                                                 {t(
-                                                    `brain.itemStatus.${status}`,
+                                                    'brain.propose.statusUnchanged',
                                                 )}
-                                            </NativeSelectOption>
-                                        ))}
-                                    </NativeSelect>
+                                            </SelectItem>
+                                            {(
+                                                [
+                                                    'active',
+                                                    'draft',
+                                                    'deprecated',
+                                                    'superseded',
+                                                ] as const
+                                            ).map((status) => (
+                                                <SelectItem
+                                                    key={status}
+                                                    value={status}
+                                                >
+                                                    {t(
+                                                        `brain.itemStatus.${status}`,
+                                                    )}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
                                 </Field>
                                 <Field>
                                     <FieldLabel htmlFor="proposal_superseded_by">

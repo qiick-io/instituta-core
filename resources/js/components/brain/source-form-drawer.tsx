@@ -21,9 +21,12 @@ import {
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { STRING_LIMITS } from '@/lib/string-limits';
 
 const PROVIDERS = ['local', 'git', 'github'] as const;
@@ -106,25 +109,31 @@ function SourceGitCredentialField({
             <FieldLabel htmlFor="source_git_credential_id">
                 {t('brain.sources.fieldGitCredential')}
             </FieldLabel>
-            <NativeSelect
-                id="source_git_credential_id"
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
+            <Select
+                value={value || 'none'}
+                onValueChange={(nextValue) =>
+                    onChange(nextValue === 'none' ? '' : nextValue)
+                }
             >
-                <NativeSelectOption value="">
-                    {t('brain.sources.gitCredentialNone')}
-                </NativeSelectOption>
-                {credentials.map((credential) => (
-                    <NativeSelectOption
-                        key={credential.id}
-                        value={credential.id}
-                    >
-                        {t('brain.sources.gitCredentialOption', {
-                            name: credential.name,
-                        })}
-                    </NativeSelectOption>
-                ))}
-            </NativeSelect>
+                <SelectTrigger id="source_git_credential_id">
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="none">
+                        {t('brain.sources.gitCredentialNone')}
+                    </SelectItem>
+                    {credentials.map((credential) => (
+                        <SelectItem
+                            key={credential.id}
+                            value={credential.id}
+                        >
+                            {t('brain.sources.gitCredentialOption', {
+                                name: credential.name,
+                            })}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
             <FieldDescription>
                 {canManageGitCredentials
                     ? t('brain.sources.gitCredentialHintManage')
@@ -261,18 +270,24 @@ export function SourceFormDrawer({
     ) => (
         <Field data-invalid={form.errors[key] ? true : undefined}>
             <FieldLabel htmlFor={`source_${key}`}>{label} *</FieldLabel>
-            <NativeSelect
-                id={`source_${key}`}
+            <Select
                 value={form.data[key]}
-                onChange={(event) => form.setData(key, event.target.value)}
-                aria-invalid={form.errors[key] ? true : undefined}
+                onValueChange={(value) => form.setData(key, value)}
             >
-                {values.map((value) => (
-                    <NativeSelectOption key={value} value={value}>
-                        {labelFor(value)}
-                    </NativeSelectOption>
-                ))}
-            </NativeSelect>
+                <SelectTrigger
+                    id={`source_${key}`}
+                    aria-invalid={form.errors[key] ? true : undefined}
+                >
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    {values.map((value) => (
+                        <SelectItem key={value} value={value}>
+                            {labelFor(value)}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
             <FieldError>{form.errors[key]}</FieldError>
         </Field>
     );

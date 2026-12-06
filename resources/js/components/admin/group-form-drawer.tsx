@@ -25,9 +25,12 @@ import {
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
 import { STRING_LIMITS } from '@/lib/string-limits';
@@ -315,60 +318,82 @@ export function GroupFormDrawer({
                                     {t('groups.form.brainAccess')}
                                 </FieldLabel>
                                 <div className="flex flex-wrap gap-2">
-                                    <NativeSelect
-                                        id="group_brain_scope"
-                                        className="min-w-48 flex-1"
-                                        value={form.data.brain_scope}
+                                    <Select
+                                        value={form.data.brain_scope || 'none'}
                                         disabled={readOnly}
-                                        onChange={(event) =>
+                                        onValueChange={(value) =>
                                             form.setData(
                                                 'brain_scope',
-                                                event.target.value,
+                                                value === 'none' ? '' : value,
                                             )
                                         }
-                                        aria-describedby="group-brain-access-hint"
                                     >
-                                        <NativeSelectOption value="">
-                                            {t('groups.form.noBrainAccess')}
-                                        </NativeSelectOption>
-                                        {brainScopes.map((scope) => (
-                                            <NativeSelectOption
-                                                key={scope.value}
-                                                value={scope.value}
-                                            >
-                                                {scope.scope_type === 'company'
-                                                    ? t('brain.scope.clientLabel', {
-                                                          name: scope.label,
-                                                      })
-                                                    : scope.label}
-                                            </NativeSelectOption>
-                                        ))}
-                                    </NativeSelect>
-                                    <NativeSelect
-                                        aria-label={t('groups.form.brainRole')}
-                                        className="w-36"
+                                        <SelectTrigger
+                                            id="group_brain_scope"
+                                            className="min-w-48 flex-1"
+                                            aria-describedby="group-brain-access-hint"
+                                        >
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="none">
+                                                {t('groups.form.noBrainAccess')}
+                                            </SelectItem>
+                                            {brainScopes.map((scope) => (
+                                                <SelectItem
+                                                    key={scope.value}
+                                                    value={scope.value}
+                                                >
+                                                    {scope.scope_type ===
+                                                    'company'
+                                                        ? t(
+                                                              'brain.scope.clientLabel',
+                                                              {
+                                                                  name: scope.label,
+                                                              },
+                                                          )
+                                                        : scope.label}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
+                                    <Select
                                         value={form.data.brain_role}
                                         disabled={
-                                            readOnly || form.data.brain_scope === ''
+                                            readOnly ||
+                                            form.data.brain_scope === ''
                                         }
-                                        onChange={(event) =>
-                                            form.setData(
-                                                'brain_role',
-                                                event.target.value,
-                                            )
+                                        onValueChange={(value) =>
+                                            form.setData('brain_role', value)
                                         }
                                     >
-                                        {(['owner', 'member', 'guest'] as const).map(
-                                            (role) => (
-                                                <NativeSelectOption
+                                        <SelectTrigger
+                                            className="w-36"
+                                            aria-label={t(
+                                                'groups.form.brainRole',
+                                            )}
+                                        >
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            {(
+                                                [
+                                                    'owner',
+                                                    'member',
+                                                    'guest',
+                                                ] as const
+                                            ).map((role) => (
+                                                <SelectItem
                                                     key={role}
                                                     value={role}
                                                 >
-                                                    {t(`brain.keys.roles.${role}`)}
-                                                </NativeSelectOption>
-                                            ),
-                                        )}
-                                    </NativeSelect>
+                                                    {t(
+                                                        `brain.keys.roles.${role}`,
+                                                    )}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
                                 </div>
                                 <FieldDescription id="group-brain-access-hint">
                                     {t('groups.form.brainAccessHint')}
@@ -392,33 +417,44 @@ export function GroupFormDrawer({
                                     <FieldLabel htmlFor="group_brain_max_visibility">
                                         {t('brain.access.maxVisibilityLabel')}
                                     </FieldLabel>
-                                    <NativeSelect
-                                        id="group_brain_max_visibility"
-                                        value={form.data.brain_max_visibility}
+                                    <Select
+                                        value={
+                                            form.data.brain_max_visibility ||
+                                            'none'
+                                        }
                                         disabled={readOnly}
-                                        onChange={(event) =>
+                                        onValueChange={(value) =>
                                             form.setData(
                                                 'brain_max_visibility',
-                                                event.target.value,
+                                                value === 'none' ? '' : value,
                                             )
                                         }
                                     >
-                                        <NativeSelectOption value="">
-                                            {t('brain.access.followsRole')}
-                                        </NativeSelectOption>
-                                        {(
-                                            ['public', 'internal', 'restricted'] as const
-                                        ).map((visibility) => (
-                                            <NativeSelectOption
-                                                key={visibility}
-                                                value={visibility}
-                                            >
-                                                {t(
-                                                    `brain.sources.visibilities.${visibility}`,
-                                                )}
-                                            </NativeSelectOption>
-                                        ))}
-                                    </NativeSelect>
+                                        <SelectTrigger id="group_brain_max_visibility">
+                                            <SelectValue />
+                                        </SelectTrigger>
+                                        <SelectContent>
+                                            <SelectItem value="none">
+                                                {t('brain.access.followsRole')}
+                                            </SelectItem>
+                                            {(
+                                                [
+                                                    'public',
+                                                    'internal',
+                                                    'restricted',
+                                                ] as const
+                                            ).map((visibility) => (
+                                                <SelectItem
+                                                    key={visibility}
+                                                    value={visibility}
+                                                >
+                                                    {t(
+                                                        `brain.sources.visibilities.${visibility}`,
+                                                    )}
+                                                </SelectItem>
+                                            ))}
+                                        </SelectContent>
+                                    </Select>
                                     <FieldError>
                                         {form.errors.brain_max_visibility}
                                     </FieldError>

@@ -11,9 +11,12 @@ import {
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { STRING_LIMITS } from '@/lib/string-limits';
 
 const KINDS = ['github_fine_grained', 'https_token', 'username_token'] as const;
@@ -76,19 +79,21 @@ export function GitCredentialFormFields({
                 <FieldLabel htmlFor="git_credential_host">
                     {t('gitCredentials.form.host')} *
                 </FieldLabel>
-                <NativeSelect
-                    id="git_credential_host"
+                <Select
                     value={form.data.host}
-                    onChange={(event) =>
-                        form.setData('host', event.target.value)
-                    }
+                    onValueChange={(value) => form.setData('host', value)}
                 >
-                    {allowedHosts.map((host) => (
-                        <NativeSelectOption key={host} value={host}>
-                            {host}
-                        </NativeSelectOption>
-                    ))}
-                </NativeSelect>
+                    <SelectTrigger id="git_credential_host">
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        {allowedHosts.map((host) => (
+                            <SelectItem key={host} value={host}>
+                                {host}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
                 <FieldError>{form.errors.host}</FieldError>
             </Field>
 
@@ -101,19 +106,21 @@ export function GitCredentialFormFields({
                 <FieldLabel htmlFor="git_credential_kind">
                     {t('gitCredentials.form.kind')} *
                 </FieldLabel>
-                <NativeSelect
-                    id="git_credential_kind"
+                <Select
                     value={form.data.kind}
-                    onChange={(event) =>
-                        form.setData('kind', event.target.value)
-                    }
+                    onValueChange={(value) => form.setData('kind', value)}
                 >
-                    {KINDS.map((kind) => (
-                        <NativeSelectOption key={kind} value={kind}>
-                            {t(`gitCredentials.kinds.${kind}`)}
-                        </NativeSelectOption>
-                    ))}
-                </NativeSelect>
+                    <SelectTrigger id="git_credential_kind">
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        {KINDS.map((kind) => (
+                            <SelectItem key={kind} value={kind}>
+                                {t(`gitCredentials.kinds.${kind}`)}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
                 <FieldError>{form.errors.kind}</FieldError>
             </Field>
 

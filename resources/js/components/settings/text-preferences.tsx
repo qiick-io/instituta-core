@@ -2,9 +2,12 @@ import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field';
 import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 
 export type TextDisplayPreferences = {
     size: 'default' | 'larger';
@@ -22,7 +25,7 @@ export function applyTextPreferences(
     root?.toggleAttribute('data-verdana-font', preferences.font === 'verdana');
 }
 
-/** Labelled native controls for the app's stored reading preferences. */
+/** Labelled Select controls for the app's stored reading preferences. */
 export function TextPreferences({
     preferences,
     onChange,
@@ -40,51 +43,53 @@ export function TextPreferences({
                 <FieldLabel htmlFor={sizeId}>
                     {t('textPreferences.size')}
                 </FieldLabel>
-                <NativeSelect
-                    id={sizeId}
+                <Select
                     value={preferences.size}
-                    onChange={(event) =>
+                    onValueChange={(size) =>
                         onChange({
                             ...preferences,
-                            size:
-                                event.target.value === 'larger'
-                                    ? 'larger'
-                                    : 'default',
+                            size: size === 'larger' ? 'larger' : 'default',
                         })
                     }
                 >
-                    <NativeSelectOption value="default">
-                        {t('textPreferences.defaultSize')}
-                    </NativeSelectOption>
-                    <NativeSelectOption value="larger">
-                        {t('textPreferences.larger')}
-                    </NativeSelectOption>
-                </NativeSelect>
+                    <SelectTrigger id={sizeId} className="w-full">
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="default">
+                            {t('textPreferences.defaultSize')}
+                        </SelectItem>
+                        <SelectItem value="larger">
+                            {t('textPreferences.larger')}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
             </Field>
             <Field>
                 <FieldLabel htmlFor={fontId}>
                     {t('textPreferences.font')}
                 </FieldLabel>
-                <NativeSelect
-                    id={fontId}
+                <Select
                     value={preferences.font}
-                    onChange={(event) =>
+                    onValueChange={(font) =>
                         onChange({
                             ...preferences,
-                            font:
-                                event.target.value === 'verdana'
-                                    ? 'verdana'
-                                    : 'default',
+                            font: font === 'verdana' ? 'verdana' : 'default',
                         })
                     }
                 >
-                    <NativeSelectOption value="default">
-                        {t('textPreferences.defaultFont')}
-                    </NativeSelectOption>
-                    <NativeSelectOption value="verdana">
-                        {t('textPreferences.verdana')}
-                    </NativeSelectOption>
-                </NativeSelect>
+                    <SelectTrigger id={fontId} className="w-full">
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="default">
+                            {t('textPreferences.defaultFont')}
+                        </SelectItem>
+                        <SelectItem value="verdana">
+                            {t('textPreferences.verdana')}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
             </Field>
         </FieldGroup>
     );
