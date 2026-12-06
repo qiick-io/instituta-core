@@ -59,6 +59,7 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
         ->assertSee('Format: 11/24/2026 14:30 (device time).')
         ->assertPresent('[id$="-brain"][data-slot="select-trigger"]')
         ->click('[id$="-brain"][data-slot="select-trigger"]')
+        ->waitForText('Write')
         ->assertScript(<<<'JS'
             () => {
                 const option = [...document.querySelectorAll('[role="option"]')]
