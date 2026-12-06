@@ -123,10 +123,7 @@ function SourceGitCredentialField({
                         {t('brain.sources.gitCredentialNone')}
                     </SelectItem>
                     {credentials.map((credential) => (
-                        <SelectItem
-                            key={credential.id}
-                            value={credential.id}
-                        >
+                        <SelectItem key={credential.id} value={credential.id}>
                             {t('brain.sources.gitCredentialOption', {
                                 name: credential.name,
                             })}

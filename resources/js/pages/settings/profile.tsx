@@ -280,19 +280,39 @@ export default function Profile({
                                                 {t('settings.profile.locale')}
                                             </FieldLabel>
 
-                                            <input type="hidden" name="locale" value={locale} />
-                                            <Select value={locale} onValueChange={setLocale}>
+                                            <input
+                                                type="hidden"
+                                                name="locale"
+                                                value={locale}
+                                            />
+                                            <Select
+                                                value={locale}
+                                                onValueChange={setLocale}
+                                            >
                                                 <SelectTrigger
                                                     id="locale"
                                                     className="w-full"
-                                                    aria-invalid={errors.locale ? true : undefined}
-                                                    aria-describedby={errors.locale ? 'locale-error' : undefined}
+                                                    aria-invalid={
+                                                        errors.locale
+                                                            ? true
+                                                            : undefined
+                                                    }
+                                                    aria-describedby={
+                                                        errors.locale
+                                                            ? 'locale-error'
+                                                            : undefined
+                                                    }
                                                 >
                                                     <SelectValue />
                                                 </SelectTrigger>
                                                 <SelectContent>
-                                                    {Object.entries(availableLocales).map(([code, label]) => (
-                                                        <SelectItem key={code} value={code}>
+                                                    {Object.entries(
+                                                        availableLocales,
+                                                    ).map(([code, label]) => (
+                                                        <SelectItem
+                                                            key={code}
+                                                            value={code}
+                                                        >
                                                             {label}
                                                         </SelectItem>
                                                     ))}
@@ -315,13 +335,19 @@ export default function Profile({
                                                 {t('settings.profile.timezone')}
                                             </FieldLabel>
 
-                                            <input type="hidden" name="timezone" value={timezone} />
+                                            <input
+                                                type="hidden"
+                                                name="timezone"
+                                                value={timezone}
+                                            />
                                             <Combobox
                                                 id="timezone"
                                                 options={timezoneOptions}
                                                 value={timezone}
                                                 onValueChange={setTimezone}
-                                                aria-label={t('settings.profile.timezone')}
+                                                aria-label={t(
+                                                    'settings.profile.timezone',
+                                                )}
                                                 className="w-full"
                                             />
 
