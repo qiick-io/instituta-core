@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Forms: replace native selects with Select / Combobox (F50): profile locale and text preferences use Select, time zone uses searchable Combobox with the current zone first; API key scopes/roles and short form fields use Select; menus use a trailing check mark (#519).
+- Forms: replace native selects with Select / Combobox (F50): profile locale and text preferences use Select, time zone uses searchable Combobox with the current zone first; API key scopes/roles and short form fields use Select; menus use a trailing check mark. Pins `@qiick` to app-ui #414 (`00d8232`) so the registry DropdownMenuRadioItem trailing check replaces the local dropdown-menu override (#519).
 - **Create API key modal aligned with Excubia / app-ui** (#505): shared intro, permissions, date-and-time expiry and IP/rate restrictions; Instituta Brain access stays after Permissions as a product exception.
 - **Brain write kill switches removed** (#505): no `INSTITUTA_API_WRITE_ENABLED` / `INSTITUTA_MCP_WRITE_ENABLED`. A key may propose only with `brain:write` and an owner/member role; issuers cannot grant Write beyond their own propose ceiling. Writes remain proposals, never direct durable-store writes.
 - **API key issuer check is organisation-bound** (#505): Write issuance looks up the creator's human principal in the key's organisation, so a guest seat elsewhere cannot refuse Write where the user is an owner or member.
