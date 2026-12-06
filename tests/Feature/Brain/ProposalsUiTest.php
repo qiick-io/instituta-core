@@ -2,15 +2,21 @@
 
 declare(strict_types=1);
 
+use App\Actions\MaterialiseProposalAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Jobs\MaterialiseProposalJob;
+use App\Models\Activity;
+use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
+use App\Models\Source;
 use App\Models\User;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -92,6 +98,10 @@ it('shows proposal body on the detail page for owners', function (): void {
 it('lets an owner accept a proposal and queues materialisation', function (): void {
     Queue::fake();
     $seed = proposalsUiSeed();
+    $source = Source::factory()->for($seed['org'])->create([
+        'local_path' => base_path('tests/Unit/Brain/Fixtures/native'),
+        'path' => null,
+    ]);
     $proposal = Proposal::factory()->create([
         'organisation_id' => $seed['org']->id,
         'scope_type' => ScopeTypeEnum::Organisation,
@@ -107,6 +117,39 @@ it('lets an owner accept a proposal and queues materialisation', function (): vo
 
     expect($proposal->fresh()->status)->toBe(ProposalStatusEnum::Accepted);
     Queue::assertPushed(MaterialiseProposalJob::class);
+
+    Process::fake();
+    Queue::pushed(MaterialiseProposalJob::class)->sole()->handle(app(MaterialiseProposalAction::class));
+
+    $materialised = $proposal->refresh();
+    expect($materialised->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::LocalReview)
+        ->and($materialised->source_id)->toBe($source->id);
+});
+
+it('retains the approved proposal and shows why it cannot be applied without a repository', function (): void {
+    $seed = proposalsUiSeed();
+    $proposal = Proposal::factory()->create([
+        'organisation_id' => $seed['org']->id,
+        'scope_id' => $seed['org']->id,
+        'proposed_by_principal_id' => $seed['principal']->id,
+    ]);
+    $company = Company::factory()->for($seed['org'])->create();
+    Source::factory()->github()->for($seed['org'])->for($company)->create(['scope_type' => ScopeTypeEnum::Company]);
+    Process::fake();
+
+    $this->actingAs($seed['user'])
+        ->patch(route('review.proposals.update', $proposal->id), ['status' => 'accepted'])
+        ->assertRedirect(route('review.proposals.show', $proposal->id));
+
+    expect($proposal->refresh()->status)->toBe(ProposalStatusEnum::Accepted);
+    $this->get(route('review.proposals.show', $proposal->id))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('proposal.materialisation_status', 'failed')
+            ->where('proposal.materialisation_error', 'No writable source is configured for this proposal. Add a repository under Settings → Repositories.'));
+
+    expect(Activity::query()->where('event', 'proposal.materialisation_failed')->where('subject_id', $proposal->id)->count())->toBe(1);
+    Process::assertNothingRan();
 });
 
 it('refuses guests from accepting proposals', function (): void {

@@ -5,11 +5,15 @@ declare(strict_types=1);
 namespace App\Jobs;
 
 use App\Actions\MaterialiseProposalAction;
+use App\Enums\ProposalStatusEnum;
 use App\Jobs\Middleware\SetPermissionsTeamJobMiddleware;
 use App\Models\Proposal;
+use App\Services\MaterialiseProposalService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Middleware\WithoutOverlapping;
+use Throwable;
 
 /**
  * Queues git / GitHub PR materialisation for an accepted proposal.
@@ -18,12 +22,12 @@ final class MaterialiseProposalJob implements ShouldBeUnique, ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 3;
+    private const int LOCK_SECONDS = 600;
 
-    /** @var list<int> */
-    public array $backoff = [5, 30, 120];
+    /** A worker can stop after publishing a branch or PR but before saving the outcome. */
+    public int $tries = 1;
 
-    public int $uniqueFor = 600;
+    public int $uniqueFor = self::LOCK_SECONDS;
 
     public function __construct(
         public readonly string $proposalId,
@@ -35,11 +39,14 @@ final class MaterialiseProposalJob implements ShouldBeUnique, ShouldQueue
     }
 
     /**
-     * @return list<class-string>
+     * @return list<class-string|WithoutOverlapping>
      */
     public function middleware(): array
     {
-        return [SetPermissionsTeamJobMiddleware::class];
+        return [
+            SetPermissionsTeamJobMiddleware::class,
+            (new WithoutOverlapping($this->proposalId))->expireAfter(self::LOCK_SECONDS)->dontRelease(),
+        ];
     }
 
     public function organisationIdForPermissions(): ?string
@@ -51,12 +58,22 @@ final class MaterialiseProposalJob implements ShouldBeUnique, ShouldQueue
 
     public function handle(MaterialiseProposalAction $materialise): void
     {
-        $proposal = Proposal::query()->find($this->proposalId);
+        $proposal = Proposal::query()->useWritePdo()->find($this->proposalId);
 
-        if ($proposal === null) {
+        if ($proposal === null || $proposal->status !== ProposalStatusEnum::Accepted) {
             return;
         }
 
         $materialise->execute($proposal);
+    }
+
+    /** Covers timeouts and worker failures outside the materialisation pipeline. */
+    public function failed(?Throwable $exception): void
+    {
+        $proposal = Proposal::query()->useWritePdo()->find($this->proposalId);
+
+        if ($proposal !== null) {
+            app(MaterialiseProposalService::class)->recordFailure($proposal);
+        }
     }
 }

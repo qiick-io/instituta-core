@@ -9,6 +9,7 @@ use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Jobs\MaterialiseProposalJob;
+use App\Models\Activity;
 use App\Models\Organisation;
 use App\Models\Proposal;
 use App\Models\Source;
@@ -32,6 +33,45 @@ it('queues materialisation when a proposal is accepted via the API path job', fu
     MaterialiseProposalJob::dispatch($proposal->id);
 
     Queue::assertPushed(MaterialiseProposalJob::class, fn (MaterialiseProposalJob $job): bool => $job->proposalId === $proposal->id);
+});
+
+it('does not retry a recorded source failure when a repository is added later', function (): void {
+    $proposal = Proposal::factory()->accepted()->create([
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
+    ]);
+    Process::fake();
+
+    MaterialiseProposalJob::dispatchSync($proposal->id);
+    expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed);
+    $originalError = $proposal->materialisation_error;
+
+    Source::factory()->create([
+        'organisation_id' => $proposal->organisation_id,
+        'local_path' => base_path('tests/Unit/Brain/Fixtures/native'),
+        'path' => null,
+    ]);
+
+    MaterialiseProposalJob::dispatchSync($proposal->id);
+
+    expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed)
+        ->and($proposal->materialisation_error)->toBe($originalError)
+        ->and($proposal->source_id)->toBeNull();
+    expect(Activity::query()->where('event', 'proposal.materialisation_failed')->where('subject_id', $proposal->id)->count())->toBe(1);
+    Process::assertNothingRan();
+});
+
+it('records a worker failure once without exposing the exception to the reviewer', function (): void {
+    $proposal = Proposal::factory()->accepted()->create([
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
+    ]);
+    $job = new MaterialiseProposalJob($proposal->id);
+
+    $job->failed(new RuntimeException('worker diagnostic'));
+    $job->failed(new RuntimeException('another worker diagnostic'));
+
+    expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed)
+        ->and($proposal->materialisation_error)->toStartWith('Instituta could not apply this proposal.');
+    expect(Activity::query()->where('event', 'proposal.materialisation_failed')->where('subject_id', $proposal->id)->count())->toBe(1);
 });
 
 it('materialises a github proposal as a pushed branch and pull request', function (): void {
@@ -100,10 +140,19 @@ it('materialises a github proposal as a pushed branch and pull request', functio
         && $request['base'] === 'main');
 
     Process::assertRan(function (PendingProcess $process): bool {
-        $haystack = is_array($process->command) ? implode(' ', $process->command) : (string) $process->command;
-
-        return str_contains($haystack, 'git') && str_contains($haystack, 'push');
+        return is_array($process->command)
+            && in_array('push', $process->command, true)
+            && in_array('https://github.com/example/knowledge', $process->command, true)
+            && $process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] === 'test-token';
     });
+
+    MaterialiseProposalJob::dispatchSync($proposal->id);
+
+    $proposal->refresh()->update(['materialisation_status' => ProposalMaterialisationStatusEnum::Merged]);
+    MaterialiseProposalJob::dispatchSync($proposal->id);
+
+    expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Merged);
+    Http::assertSentCount(1);
 });
 
 it('keeps local materialisation in a review workspace without mutating the source path', function (): void {
@@ -205,8 +254,36 @@ it('refuses github materialisation without a token', function (): void {
 
     Process::fake();
 
-    expect(fn () => app(MaterialiseProposalAction::class)->execute($proposal->fresh()))
-        ->toThrow(RuntimeException::class);
+    MaterialiseProposalJob::dispatchSync($proposal->id);
 
-    expect($proposal->fresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed);
+    expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed)
+        ->and($proposal->materialisation_error)->toContain('INSTITUTA_GITHUB_TOKEN with write access');
+    Process::assertDidntRun(fn (PendingProcess $process): bool => is_array($process->command) && in_array('push', $process->command, true));
+});
+
+it('retains the proposal with a safe error when a Git repository refuses the review branch', function (): void {
+    $source = Source::factory()->github()->create([
+        'provider' => SourceProviderEnum::Git,
+        'path' => null,
+    ]);
+    $mirror = storage_path('app/instituta/sources/'.$source->id);
+    File::ensureDirectoryExists($mirror.'/.git');
+
+    $proposal = Proposal::factory()->accepted()->for($source)->create([
+        'organisation_id' => $source->organisation_id,
+        'scope_id' => $source->organisation_id,
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
+    ]);
+
+    Process::fake(fn (PendingProcess $process) => is_array($process->command) && in_array('push', $process->command, true)
+        ? Process::result(errorOutput: 'Repository is read-only. Remote diagnostic.', exitCode: 1)
+        : Process::result());
+
+    MaterialiseProposalJob::dispatchSync($proposal->id);
+    MaterialiseProposalJob::dispatchSync($proposal->id);
+
+    expect($proposal->refresh()->status)->toBe(ProposalStatusEnum::Accepted)
+        ->and($proposal->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed)
+        ->and($proposal->materialisation_error)->toBe('Instituta could not push a review branch. Check that the repository allows writes.');
+    Process::assertRanTimes(fn (PendingProcess $process): bool => is_array($process->command) && in_array('push', $process->command, true), 1);
 });
