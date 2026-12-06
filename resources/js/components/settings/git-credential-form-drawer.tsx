@@ -1,11 +1,11 @@
-import { useForm } from "@inertiajs/react";
-import { useEffect, useRef, useState } from "react";
-import { useTranslation } from "react-i18next";
-import GitCredentialsController from "@/actions/App/Http/Controllers/Settings/GitCredentialsController";
-import { GitCredentialFormFields } from "@/components/settings/git-credential-form-fields";
-import type { GitCredentialRow } from "@/pages/settings/integrations";
-import { FormFooterActions } from "@/components/form-footer-actions";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { useForm } from '@inertiajs/react';
+import { useEffect, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import GitCredentialsController from '@/actions/App/Http/Controllers/Settings/GitCredentialsController';
+import { GitCredentialFormFields } from '@/components/settings/git-credential-form-fields';
+import type { GitCredentialRow } from '@/pages/settings/integrations';
+import { FormFooterActions } from '@/components/form-footer-actions';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
     DrawerBody,
     DrawerContent,
@@ -13,21 +13,21 @@ import {
     DrawerFooter,
     DrawerHeader,
     DrawerTitle,
-} from "@/components/ui/drawer";
-import { toast } from "@/lib/toast";
+} from '@/components/ui/drawer';
+import { toast } from '@/lib/toast';
 
 function csrfHeaders(): Record<string, string> {
     const cookieMatch = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
 
     if (cookieMatch?.[1]) {
-        return { "X-XSRF-TOKEN": decodeURIComponent(cookieMatch[1]) };
+        return { 'X-XSRF-TOKEN': decodeURIComponent(cookieMatch[1]) };
     }
 
     const meta = document
         .querySelector('meta[name="csrf-token"]')
-        ?.getAttribute("content");
+        ?.getAttribute('content');
 
-    return meta ? { "X-CSRF-TOKEN": meta } : {};
+    return meta ? { 'X-CSRF-TOKEN': meta } : {};
 }
 
 type FormState = {
@@ -45,20 +45,20 @@ type TestResult = {
 };
 
 const EMPTY_FORM: FormState = {
-    name: "",
-    host: "github.com",
-    kind: "github_fine_grained",
-    username: "",
-    secret: "",
-    expires_at: "",
+    name: '',
+    host: 'github.com',
+    kind: 'github_fine_grained',
+    username: '',
+    secret: '',
+    expires_at: '',
 };
 
 const KNOWN_TEST_FAILURE_STATUSES = new Set([
-    "auth_failed",
-    "wrong_scope",
-    "expired",
-    "not_visible",
-    "unreachable",
+    'auth_failed',
+    'wrong_scope',
+    'expired',
+    'not_visible',
+    'unreachable',
 ]);
 
 /**
@@ -73,7 +73,7 @@ export function GitCredentialFormDrawer({
     onCancel,
     onSuccess,
     initialHost,
-    testRemoteUrl = "",
+    testRemoteUrl = '',
 }: {
     editing: GitCredentialRow | null;
     allowedHosts: string[];
@@ -102,24 +102,24 @@ export function GitCredentialFormDrawer({
         const preferredHost =
             initialHost && allowedHosts.includes(initialHost)
                 ? initialHost
-                : (allowedHosts[0] ?? "github.com");
+                : (allowedHosts[0] ?? 'github.com');
 
         const payload: FormState = editing
             ? {
                   name: editing.name,
                   host: editing.host,
                   kind: editing.kind,
-                  username: editing.username ?? "",
-                  secret: "",
+                  username: editing.username ?? '',
+                  secret: '',
                   expires_at: editing.expires_at.slice(0, 10),
               }
             : {
                   ...EMPTY_FORM,
                   host: preferredHost,
                   kind:
-                      preferredHost === "github.com"
-                          ? "github_fine_grained"
-                          : "https_token",
+                      preferredHost === 'github.com'
+                          ? 'github_fine_grained'
+                          : 'https_token',
               };
 
         form.setDefaults({ ...payload });
@@ -135,8 +135,8 @@ export function GitCredentialFormDrawer({
 
         queueMicrotask(() => {
             testFailureAlertRef.current?.scrollIntoView({
-                block: "nearest",
-                behavior: "smooth",
+                block: 'nearest',
+                behavior: 'smooth',
             });
         });
     };
@@ -146,7 +146,7 @@ export function GitCredentialFormDrawer({
             return t(`gitCredentials.test.results.${status}`);
         }
 
-        return t("gitCredentials.test.unreachable");
+        return t('gitCredentials.test.unreachable');
     };
 
     const submit = (): void => {
@@ -166,8 +166,8 @@ export function GitCredentialFormDrawer({
     };
 
     const runTest = (): void => {
-        if (form.data.secret.trim() === "" || remoteUrl.trim() === "") {
-            showTestFailure(t("gitCredentials.test.needSecretAndUrl"));
+        if (form.data.secret.trim() === '' || remoteUrl.trim() === '') {
+            showTestFailure(t('gitCredentials.test.needSecretAndUrl'));
 
             return;
         }
@@ -176,12 +176,12 @@ export function GitCredentialFormDrawer({
         setTestFailureMessage(null);
 
         void fetch(GitCredentialsController.test.url(), {
-            method: "POST",
-            credentials: "same-origin",
+            method: 'POST',
+            credentials: 'same-origin',
             headers: {
-                Accept: "application/json",
-                "Content-Type": "application/json",
-                "X-Requested-With": "XMLHttpRequest",
+                Accept: 'application/json',
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest',
                 ...csrfHeaders(),
             },
             body: JSON.stringify({
@@ -195,15 +195,15 @@ export function GitCredentialFormDrawer({
             .then(async (response) => {
                 const payload = (await response.json()) as TestResult;
 
-                if (!response.ok || typeof payload.status !== "string") {
-                    showTestFailure(t("gitCredentials.test.unreachable"));
+                if (!response.ok || typeof payload.status !== 'string') {
+                    showTestFailure(t('gitCredentials.test.unreachable'));
 
                     return;
                 }
 
-                if (payload.status === "ok") {
+                if (payload.status === 'ok') {
                     toast.success(
-                        t("gitCredentials.test.connectionWorks", {
+                        t('gitCredentials.test.connectionWorks', {
                             host: form.data.host,
                         }),
                     );
@@ -215,7 +215,7 @@ export function GitCredentialFormDrawer({
                 showTestFailure(failureMessageForStatus(payload.status));
             })
             .catch(() => {
-                showTestFailure(t("gitCredentials.test.unreachable"));
+                showTestFailure(t('gitCredentials.test.unreachable'));
             })
             .finally(() => setIsTesting(false));
     };
@@ -225,11 +225,11 @@ export function GitCredentialFormDrawer({
             <DrawerHeader>
                 <DrawerTitle>
                     {isCreate
-                        ? t("gitCredentials.form.createTitle")
-                        : t("gitCredentials.form.editTitle")}
+                        ? t('gitCredentials.form.createTitle')
+                        : t('gitCredentials.form.editTitle')}
                 </DrawerTitle>
                 <DrawerDescription>
-                    {t("gitCredentials.form.description")}
+                    {t('gitCredentials.form.description')}
                 </DrawerDescription>
             </DrawerHeader>
 
@@ -249,7 +249,7 @@ export function GitCredentialFormDrawer({
                                 data-test="git-credential-test-failure"
                             >
                                 <AlertTitle>
-                                    {t("gitCredentials.test.failureTitle")}
+                                    {t('gitCredentials.test.failureTitle')}
                                 </AlertTitle>
                                 <AlertDescription>
                                     {testFailureMessage}
@@ -262,7 +262,7 @@ export function GitCredentialFormDrawer({
                         form={form}
                         allowedHosts={allowedHosts}
                         isCreate={isCreate}
-                        secretHint={editing?.secret_hint ?? ""}
+                        secretHint={editing?.secret_hint ?? ''}
                         remoteUrl={remoteUrl}
                         onRemoteUrlChange={setRemoteUrl}
                     />
@@ -272,19 +272,19 @@ export function GitCredentialFormDrawer({
                     <FormFooterActions
                         primaryLabel={
                             isCreate
-                                ? t("gitCredentials.form.save")
-                                : t("gitCredentials.form.update")
+                                ? t('gitCredentials.form.save')
+                                : t('gitCredentials.form.update')
                         }
                         primaryType="submit"
                         isProcessing={isFooterBusy}
-                        processingSlot={isTesting ? "auxiliary" : "primary"}
+                        processingSlot={isTesting ? 'auxiliary' : 'primary'}
                         onCancel={onCancel}
                         auxiliaryAction={{
                             label: isTesting
-                                ? t("gitCredentials.test.testing")
-                                : t("gitCredentials.test.button"),
+                                ? t('gitCredentials.test.testing')
+                                : t('gitCredentials.test.button'),
                             onClick: runTest,
-                            "data-test": "git-credential-test",
+                            'data-test': 'git-credential-test',
                         }}
                     />
                 </DrawerFooter>

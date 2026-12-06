@@ -47,7 +47,7 @@ function DrawerContent({
     className,
     children,
     showOverlay = true,
-    showCloseButton = false,
+    showCloseButton = true,
     onOpenAutoFocus,
     onCloseAutoFocus,
     ...props
@@ -124,7 +124,10 @@ function DrawerContent({
         >
             {children}
             {showCloseButton ? (
-                <DrawerPrimitive.Close className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-3 right-3 inline-flex size-control-sm items-center justify-center rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4">
+                <DrawerPrimitive.Close
+                    data-test="drawer-close"
+                    className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-3 right-3 inline-flex size-control-sm items-center justify-center rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+                >
                     <XIcon aria-hidden="true" />
                     <span className="sr-only">{t('a11y.close')}</span>
                 </DrawerPrimitive.Close>
