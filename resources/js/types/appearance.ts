@@ -34,6 +34,9 @@ export type ThemeCssPayload = {
 export type ProjectAppearance = {
     themePreset: ThemePresetSlug;
     themeCss: ThemeCssPayload;
+    logoUrl: string | null;
+    logoDarkUrl: string | null;
+    faviconUrl: string | null;
 };
 
 /** Appearance settings form payload (AppearanceSettingsController::edit()). */

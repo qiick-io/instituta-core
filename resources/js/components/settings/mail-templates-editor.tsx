@@ -1,4 +1,4 @@
-import { Form } from '@inertiajs/react';
+import { Form, usePage } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import MailSettingsController from '@/actions/App/Http/Controllers/Settings/MailSettingsController';
@@ -40,13 +40,15 @@ export type PlaceholdersMap = Record<TemplateType, string[]>;
 
 const TEMPLATE_TYPES: TemplateType[] = ['verification', 'reset', 'invitation'];
 
-const PREVIEW_SAMPLES: Record<string, string> = {
-    app_name: 'Instituta',
-    user_name: 'Alex Example',
-    organization_name: 'Acme',
-    url: 'https://signaculum.example/action',
-    expire_minutes: '60',
-};
+function previewSamples(appName: string): Record<string, string> {
+    return {
+        app_name: appName,
+        user_name: 'Alex Example',
+        organization_name: 'Acme',
+        url: 'https://example.test/action',
+        expire_minutes: '60',
+    };
+}
 
 function replacePlaceholders(text: string, samples: Record<string, string>) {
     return Object.entries(samples).reduce(
@@ -79,6 +81,7 @@ type MailTemplatesFieldsProps = {
     previewSubject: string;
     previewParagraphs: string[];
     previewAction: string;
+    previewUrl: string;
     errors: FormErrors;
     processing: boolean;
     recentlySuccessful: boolean;
@@ -102,6 +105,7 @@ function MailTemplatesFields({
     previewSubject,
     previewParagraphs,
     previewAction,
+    previewUrl,
     errors,
     processing,
     recentlySuccessful,
@@ -329,7 +333,7 @@ function MailTemplatesFields({
                         </p>
                     ) : null}
                     <p className="text-xs break-all text-muted-foreground">
-                        {PREVIEW_SAMPLES.url}
+                        {previewUrl}
                     </p>
                 </div>
             </div>
@@ -352,6 +356,14 @@ export function MailTemplatesEditor({
     placeholders,
     availableLocales,
 }: MailTemplatesEditorProps) {
+    const { name } = usePage().props;
+    const samples = useMemo(
+        () =>
+            previewSamples(
+                typeof name === 'string' && name !== '' ? name : 'App',
+            ),
+        [name],
+    );
     const localeCodes = Object.keys(availableLocales);
     const [templates, setTemplates] = useState(() =>
         cloneTemplates(initialTemplates),
@@ -364,16 +376,16 @@ export function MailTemplatesEditor({
     const currentPlaceholders = placeholders[activeType] ?? [];
 
     const previewSubject = useMemo(
-        () => replacePlaceholders(current.subject, PREVIEW_SAMPLES),
-        [current.subject],
+        () => replacePlaceholders(current.subject, samples),
+        [current.subject, samples],
     );
     const previewBody = useMemo(
-        () => replacePlaceholders(current.body, PREVIEW_SAMPLES),
-        [current.body],
+        () => replacePlaceholders(current.body, samples),
+        [current.body, samples],
     );
     const previewAction = useMemo(
-        () => replacePlaceholders(current.action_label, PREVIEW_SAMPLES),
-        [current.action_label],
+        () => replacePlaceholders(current.action_label, samples),
+        [current.action_label, samples],
     );
     const previewParagraphs = useMemo(
         () =>
@@ -426,6 +438,7 @@ export function MailTemplatesEditor({
                     previewSubject={previewSubject}
                     previewParagraphs={previewParagraphs}
                     previewAction={previewAction}
+                    previewUrl={samples.url}
                     errors={errors}
                     processing={processing}
                     recentlySuccessful={recentlySuccessful}

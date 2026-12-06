@@ -12,7 +12,7 @@ return [
         'subject' => 'Verify your email address',
         'body' => 'Please click the button below to verify your email address on {{app_name}}.
 
-If you did not create an account on Instituta, you can ignore this email.',
+If you did not create an account on {{app_name}}, you can ignore this email.',
         'action_label' => 'Verify email address',
     ],
 
@@ -22,7 +22,7 @@ If you did not create an account on Instituta, you can ignore this email.',
 
 This password reset link will expire in {{expire_minutes}} minutes.
 
-If you did not request a password reset on Instituta, no further action is required.',
+If you did not request a password reset on {{app_name}}, no further action is required.',
         'action_label' => 'Reset password',
     ],
 

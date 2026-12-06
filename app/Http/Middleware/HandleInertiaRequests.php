@@ -106,6 +106,7 @@ class HandleInertiaRequests extends Middleware
                     'brandPrimaryForeground' => $theme['brandPrimaryForeground'],
                     'brandPrimaryDarkForeground' => $theme['brandPrimaryDarkForeground'],
                 ],
+                ...$settings->brandingUrls(),
             ],
             'flash' => [
                 'success' => fn (): mixed => $request->session()->get('success'),

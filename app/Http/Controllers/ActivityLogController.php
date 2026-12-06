@@ -10,6 +10,8 @@ use App\Models\Activity;
 use App\Models\User;
 use App\Services\ActivityLogQueryService;
 use App\Services\FilterableActivityEventsService;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -196,16 +198,19 @@ final class ActivityLogController extends Controller
     }
 
     /**
+     * Same public fields as {@see ActivityLogResource}: UUIDs, short subject type names,
+     * and a null email for soft-deleted causers (never database keys or trashed emails).
+     *
      * @return array{
-     *     id: int|string,
+     *     id: string,
      *     created_at: string|null,
      *     log_name: string|null,
      *     event: string|null,
      *     description: string|null,
-     *     causer_id: int|string|null,
+     *     causer_id: string|null,
      *     causer_email: string|null,
      *     subject_type: string|null,
-     *     subject_id: int|string|null,
+     *     subject_id: string|null,
      *     properties: string
      * }
      */
@@ -213,20 +218,46 @@ final class ActivityLogController extends Controller
     {
         $causer = $activity->causer;
         $subject = $activity->subject;
-        $email = $causer instanceof User ? $causer->email : null;
+        $causerEmail = null;
+
+        if ($causer instanceof User && ! $causer->trashed()) {
+            $causerEmail = $causer->email;
+        }
 
         return [
-            'id' => $activity->id,
+            'id' => $activity->public_id,
             'created_at' => $activity->created_at?->toIso8601String(),
             'log_name' => $activity->log_name,
             'event' => $activity->event,
             'description' => $activity->description,
-            'causer_id' => $causer?->getKey(),
-            'causer_email' => $email,
-            'subject_type' => $subject !== null ? $activity->subject_type : null,
-            'subject_id' => $subject?->getKey(),
+            'causer_id' => $this->publicIdForModel($causer),
+            'causer_email' => $causerEmail,
+            'subject_type' => $subject !== null ? class_basename((string) $activity->subject_type) : null,
+            'subject_id' => $this->publicIdForModel($subject),
             'properties' => json_encode($activity->properties?->toArray() ?? [], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) ?: '{}',
         ];
+    }
+
+    /**
+     * A public UUID from the model's public_id or from a UUID primary key.
+     */
+    private function publicIdForModel(?Model $model): ?string
+    {
+        if ($model === null) {
+            return null;
+        }
+
+        if (array_key_exists('public_id', $model->getAttributes())) {
+            $publicId = $model->getAttribute('public_id');
+
+            if (is_string($publicId) && Str::isUuid($publicId)) {
+                return $publicId;
+            }
+        }
+
+        $databaseKey = $model->getKey();
+
+        return is_string($databaseKey) && Str::isUuid($databaseKey) ? $databaseKey : null;
     }
 
     private function csvSafeCell(mixed $value): string

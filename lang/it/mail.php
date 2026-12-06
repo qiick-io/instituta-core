@@ -12,7 +12,7 @@ return [
         'subject' => 'Verifica il tuo indirizzo email',
         'body' => 'Fai clic sul pulsante qui sotto per verificare il tuo indirizzo email su {{app_name}}.
 
-Se non hai creato un account su Instituta, puoi ignorare questa email.',
+Se non hai creato un account su {{app_name}}, puoi ignorare questa email.',
         'action_label' => 'Verifica email',
     ],
 
@@ -22,7 +22,7 @@ Se non hai creato un account su Instituta, puoi ignorare questa email.',
 
 Questo collegamento scade tra {{expire_minutes}} minuti.
 
-Se non hai richiesto la reimpostazione su Instituta, non è necessaria alcuna azione.',
+Se non hai richiesto la reimpostazione su {{app_name}}, non è necessaria alcuna azione.',
         'action_label' => 'Reimposta password',
     ],
 

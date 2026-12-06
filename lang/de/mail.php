@@ -12,7 +12,7 @@ return [
         'subject' => 'E-Mail-Adresse bestätigen',
         'body' => 'Bitte klicken Sie auf die Schaltfläche unten, um Ihre E-Mail-Adresse auf {{app_name}} zu bestätigen.
 
-Wenn Sie kein Konto auf Instituta erstellt haben, können Sie diese E-Mail ignorieren.',
+Wenn Sie kein Konto auf {{app_name}} erstellt haben, können Sie diese E-Mail ignorieren.',
         'action_label' => 'E-Mail bestätigen',
     ],
 
@@ -22,7 +22,7 @@ Wenn Sie kein Konto auf Instituta erstellt haben, können Sie diese E-Mail ignor
 
 Dieser Link läuft in {{expire_minutes}} Minuten ab.
 
-Wenn Sie keine Zurücksetzung auf Instituta angefordert haben, ist keine weitere Aktion erforderlich.',
+Wenn Sie keine Zurücksetzung auf {{app_name}} angefordert haben, ist keine weitere Aktion erforderlich.',
         'action_label' => 'Passwort zurücksetzen',
     ],
 
