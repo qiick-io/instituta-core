@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Profile Combobox validation wiring; Git credential picker uses searchable Combobox (#519). Pin app-ui #414 Combobox and drop the temporary dropdown-menu override.
+- Profile Combobox validation wiring; Git credential picker uses searchable Combobox; local Combobox carries app-ui #414 contracts ahead of the pin (#519).
 
 ### Added
 
