@@ -2,5 +2,6 @@
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
     "resources/js/components/ui/dropdown-menu.tsx": "Selected state uses a trailing check mark like Select (F50), not a leading radio Indicator (#519).",
     "resources/js/components/api-keys/api-key-form.tsx": "Pass the configured key lifetime limit to the registry date picker, place Instituta Brain access after Permissions via afterPermissions, and use Select for the role field (F50) (#519).",
-    "resources/js/components/api-keys/api-key-scope-picker.tsx": "Permission levels use the registry Select instead of NativeSelect (F50); Write stays visible but disabled via disabledActions when the issuer cannot propose or the key role is guest (#519)."
+    "resources/js/components/api-keys/api-key-scope-picker.tsx": "Permission levels use the registry Select instead of NativeSelect (F50); Write stays visible but disabled via disabledActions when the issuer cannot propose or the key role is guest (#519).",
+    "resources/js/components/settings/text-preferences.tsx": "Text size and font use the registry Select instead of NativeSelect (F50 / docs/forms.md) (#519)."
 }
