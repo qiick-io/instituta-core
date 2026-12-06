@@ -15,31 +15,17 @@ use App\Models\Principal;
 use App\Services\Authorization\BrainGrantService;
 
 /**
- * Kill switch + scope + role checks for brain:write (#54).
+ * Scope and role checks for brain:write proposals (#54, #505).
  *
- * Writes stay off unless the surface flag is on, the key carries brain:write,
- * and the key (and principal) role is owner or member — never guest.
+ * A key may propose only with brain:write and an owner/member role — never guest.
+ * There is no install-wide write kill switch: Read/Write on the key and the
+ * issuer's own role ceiling decide what may be issued and used. Writes always
+ * open proposals; they never mutate the durable git store directly.
  */
 final class BrainWriteGateService
 {
     /**
-     * Whether write is enabled for the HTTP MCP surface.
-     */
-    public function isMcpWriteEnabled(): bool
-    {
-        return (bool) config('instituta.mcp.write_enabled', false);
-    }
-
-    /**
-     * Whether write is enabled for the REST surface.
-     */
-    public function isApiWriteEnabled(): bool
-    {
-        return (bool) config('instituta.api.write_enabled', false);
-    }
-
-    /**
-     * Whether a principal may hold brain:write on a key (owner/member only).
+     * Whether a principal may hold brain:write on a key (owner/member grant only).
      */
     public function principalMayHoldWriteAbility(Principal $principal): bool
     {
@@ -48,19 +34,21 @@ final class BrainWriteGateService
     }
 
     /**
-     * The refusal with its contract code (#227), or null when the key may write.
+     * Whether this perimeter's role may propose Brain changes (and thus issue Write keys).
      */
-    public function refusal(ApiKey $key, PerimeterData $perimeter, string $surface): ?ContractException
+    public function perimeterMayPropose(PerimeterData $perimeter): bool
     {
-        $isEnabled = match ($surface) {
-            'mcp' => $this->isMcpWriteEnabled(),
-            'api' => $this->isApiWriteEnabled(),
-            default => false,
-        };
+        return $perimeter->role !== RoleEnum::Guest;
+    }
 
-        if (! $isEnabled) {
-            return new ContractException(ContractErrorCodeEnum::WriteDisabled, 'Brain writes are disabled.');
-        }
+    /**
+     * The refusal with its contract code (#227), or null when the key may propose.
+     *
+     * @param  string  $surface  Unused; kept so MCP/REST call sites stay identical.
+     */
+    public function refusal(ApiKey $key, PerimeterData $perimeter, string $surface = 'api'): ?ContractException
+    {
+        unset($surface);
 
         if (! $key->hasScope(ApiKeyScopeEnum::BrainWrite)) {
             return new ContractException(ContractErrorCodeEnum::AbilityMissing, 'Ability brain:write is required.');

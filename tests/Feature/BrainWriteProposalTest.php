@@ -9,6 +9,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Exceptions\ApiKeyScopeException;
 use App\Jobs\MaterialiseProposalJob;
 use App\Models\Activity;
 use App\Models\ApiKey;
@@ -16,6 +17,7 @@ use App\Models\ContractCall;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
+use App\Models\User;
 use Illuminate\Support\Facades\Queue;
 
 /**
@@ -23,11 +25,6 @@ use Illuminate\Support\Facades\Queue;
  */
 function writeSeedOwnerKey(bool $withWriteAbility = true): array
 {
-    config([
-        'instituta.api.write_enabled' => true,
-        'instituta.mcp.write_enabled' => true,
-    ]);
-
     $org = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
     createBrainGrant([
@@ -66,19 +63,6 @@ function writeAuth(array $seed): array
     return ['Authorization' => 'Bearer '.$seed['plain']];
 }
 
-it('refuses proposal create when api write kill switch is off', function (): void {
-    $seed = writeSeedOwnerKey();
-    config(['instituta.api.write_enabled' => false]);
-
-    $this->postJson('/api/v1/proposals', [
-        'action' => 'create',
-        'stable_key' => 'rules/new',
-        'title' => 'New rule',
-        'path' => 'rules/new.md',
-        'body' => '# secret body',
-    ], writeAuth($seed))->assertForbidden();
-});
-
 it('refuses proposal create without brain:write ability', function (): void {
     $seed = writeSeedOwnerKey(withWriteAbility: false);
 
@@ -87,14 +71,13 @@ it('refuses proposal create without brain:write ability', function (): void {
         'stable_key' => 'rules/new',
         'title' => 'New rule',
         'path' => 'rules/new.md',
-    ], writeAuth($seed))->assertForbidden();
+        'body' => '# secret body',
+    ], writeAuth($seed))
+        ->assertForbidden()
+        ->assertJsonPath('error', 'ability_missing');
 });
 
-it('refuses issuing brain:write for guest keys even when writes are enabled', function (): void {
-    config([
-        'instituta.api.write_enabled' => true,
-        'instituta.mcp.write_enabled' => true,
-    ]);
+it('refuses issuing brain:write for guest keys', function (): void {
 
     $org = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
@@ -117,7 +100,7 @@ it('refuses issuing brain:write for guest keys even when writes are enabled', fu
             ApiKeyScopeEnum::BrainRead->value,
             ApiKeyScopeEnum::BrainWrite->value,
         ],
-    ))->toThrow(InvalidArgumentException::class);
+    ))->toThrow(ApiKeyScopeException::class);
 });
 
 it('creates lists and accepts proposals without exposing body in responses or audit', function (): void {
@@ -211,29 +194,39 @@ it('isolates proposals across organisations', function (): void {
     ], writeAuth($seedB))->assertNotFound();
 });
 
-it('refuses brain:write on issue when all write kill switches are off', function (): void {
-    config([
-        'instituta.api.write_enabled' => false,
-        'instituta.mcp.write_enabled' => false,
-    ]);
-
+it('refuses brain:write when the issuer cannot propose Brain changes', function (): void {
     $org = Organisation::factory()->create();
-    $principal = Principal::factory()->create(['organisation_id' => $org->id]);
+    $guestUser = User::factory()->create();
+    $guestPrincipal = Principal::factory()->create([
+        'organisation_id' => $org->id,
+        'user_id' => $guestUser->id,
+        'type' => Principal::HUMAN_TYPE,
+    ]);
     createBrainGrant([
-        'principal_id' => $principal->id,
+        'principal_id' => $guestPrincipal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
-        'role' => RoleEnum::Owner,
-        'max_visibility' => VisibilityEnum::Restricted,
+        'role' => RoleEnum::Guest,
+        'max_visibility' => VisibilityEnum::Public,
+    ]);
+
+    $agent = Principal::factory()->create(['organisation_id' => $org->id]);
+    createBrainGrant([
+        'principal_id' => $agent->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $org->id,
+        'role' => RoleEnum::Member,
+        'max_visibility' => VisibilityEnum::Internal,
     ]);
 
     expect(fn () => app(CreateApiKeyAction::class)->execute(
-        principal: $principal,
+        principal: $agent,
         name: 'bad',
         scopeType: ScopeTypeEnum::Organisation,
         scopeId: $org->id,
-        role: RoleEnum::Owner,
-        maxVisibility: VisibilityEnum::Restricted,
-        scopes: ['brain:write'],
-    ))->toThrow(InvalidArgumentException::class);
+        role: RoleEnum::Member,
+        maxVisibility: VisibilityEnum::Internal,
+        scopes: [ApiKeyScopeEnum::BrainWrite->value],
+        createdBy: $guestUser,
+    ))->toThrow(ApiKeyScopeException::class, 'Only users who can propose Brain changes may issue brain:write keys.');
 });

@@ -53,7 +53,7 @@ MARKDOWN;
 
 beforeEach(function (): void {
     Queue::fake();
-    config(['instituta.api.write_enabled' => true, 'instituta.mcp.write_enabled' => true, 'instituta.mcp.enabled' => true]);
+    config(['instituta.mcp.enabled' => true]);
 
     $this->sourcePath = storage_path('framework/testing/brain-'.uniqid());
     File::copyDirectory(base_path('tests/Unit/Brain/Fixtures/native'), $this->sourcePath);
@@ -67,8 +67,7 @@ beforeEach(function (): void {
         localPath: $this->sourcePath,
         ref: null,
         path: null,
-        isShared: true,
-    );
+        isShared: true);
     app(SourceSyncService::class)->sync($this->source->fresh());
 
     $principal = Principal::factory()->create(['organisation_id' => $this->organisation->id]);
@@ -77,8 +76,7 @@ beforeEach(function (): void {
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $this->organisation->id,
         'role' => RoleEnum::Owner,
-        'max_visibility' => VisibilityEnum::Restricted,
-    ]);
+        'max_visibility' => VisibilityEnum::Restricted]);
     $this->key = app(CreateApiKeyAction::class)->execute(
         principal: $principal,
         name: 'writer',
@@ -86,8 +84,7 @@ beforeEach(function (): void {
         scopeId: $this->organisation->id,
         role: RoleEnum::Owner,
         maxVisibility: VisibilityEnum::Restricted,
-        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
-    );
+        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value]);
 
     Process::fake(function (PendingProcess $process) {
         $command = is_array($process->command) ? implode(' ', $process->command) : (string) $process->command;
@@ -117,8 +114,7 @@ function proposeBrand(array $overrides = []): TestResponse
         'stable_key' => 'rules/brand',
         'title' => 'Change the brand',
         'path' => 'rules/brand.md',
-        ...$overrides,
-    ], ['Authorization' => 'Bearer '.test()->key['plain']]);
+        ...$overrides], ['Authorization' => 'Bearer '.test()->key['plain']]);
 }
 
 /**
@@ -156,8 +152,7 @@ it('refuses updates without a base, with a stale base, on another path or as a d
     'stale base' => [['base_content_hash' => str_repeat('a', 64)], 'The content changed since you read it (base_content_hash is stale); re-read and propose again.', 'stale_base'],
     'other path' => [['path' => 'rules/other.md', 'base_content_hash' => str_repeat('a', 64)], 'path must be the item\'s current path (rules/brand.md).', 'path_mismatch'],
     'duplicate create' => [['action' => 'create'], 'An item with this stable_key already exists; propose an update instead.', 'item_exists'],
-    'section on delete' => [['action' => 'delete', 'section_anchor' => 'brand/colours'], 'section_anchor is only allowed on update.', 'invalid_change'],
-]);
+    'section on delete' => [['action' => 'delete', 'section_anchor' => 'brand/colours'], 'section_anchor is only allowed on update.', 'invalid_change']]);
 
 it('refuses a stale base over MCP too', function (): void {
     $key = $this->key['key']->fresh('principal');
@@ -170,8 +165,7 @@ it('refuses a stale base over MCP too', function (): void {
         'title' => 'Change the brand',
         'path' => 'rules/brand.md',
         'body' => '# Brand',
-        'base_content_hash' => str_repeat('b', 64),
-    ])->assertHasErrors(['[stale_base] The content changed since you read it (base_content_hash is stale); re-read and propose again.']);
+        'base_content_hash' => str_repeat('b', 64)])->assertHasErrors(['[stale_base] The content changed since you read it (base_content_hash is stale); re-read and propose again.']);
 });
 
 it('edits one section and leaves the frontmatter and every other section untouched', function (): void {
@@ -180,8 +174,7 @@ it('edits one section and leaves the frontmatter and every other section untouch
     $proposalId = proposeBrand([
         'section_anchor' => 'brand/colours',
         'base_section_hash' => hash('sha256', (string) $colours->markdown),
-        'body' => "## Colours\n\nPrimary: `#2563eb` (blue), used for **actions**.",
-    ])->assertCreated()->assertJsonPath('section_anchor', 'brand/colours')->json('id');
+        'body' => "## Colours\n\nPrimary: `#2563eb` (blue), used for **actions**."])->assertCreated()->assertJsonPath('section_anchor', 'brand/colours')->json('id');
 
     ['proposal' => $proposal, 'written' => $written] = materialiseProposal($proposalId);
 
@@ -194,8 +187,7 @@ it('still applies a section edit when another section changed meanwhile', functi
     $proposalId = proposeBrand([
         'section_anchor' => 'brand/colours',
         'base_section_hash' => hash('sha256', (string) $colours->markdown),
-        'body' => "## Colours\n\nPrimary: `#2563eb`.",
-    ])->json('id');
+        'body' => "## Colours\n\nPrimary: `#2563eb`."])->json('id');
 
     File::put($this->sourcePath.'/rules/brand.md', str_replace('Inter for the interface', 'Geist for the interface', BRAND_FILE)."\n");
 
@@ -212,8 +204,7 @@ it('ends in conflict without writing when the edited section or the file changed
     $proposalId = proposeBrand([
         ...$proposalFields,
         'base_content_hash' => $item->content_hash,
-        'base_section_hash' => hash('sha256', (string) $colours->markdown),
-    ])->assertCreated()->json('id');
+        'base_section_hash' => hash('sha256', (string) $colours->markdown)])->assertCreated()->json('id');
 
     $changedFile = str_replace($changedFrom, $changedTo, BRAND_FILE)."\n";
     File::put($this->sourcePath.'/rules/brand.md', $changedFile);
@@ -225,14 +216,12 @@ it('ends in conflict without writing when the edited section or the file changed
         ->and($written)->toBe($changedFile);
 })->with([
     'same section' => [['section_anchor' => 'brand/colours', 'body' => "## Colours\n\nPrimary: red."], '(teal)', '(dark teal)'],
-    'whole file' => [['body' => "# Brand\n\nRewritten."], 'Inter for the interface', 'Geist for the interface'],
-]);
+    'whole file' => [['body' => "# Brand\n\nRewritten."], 'Inter for the interface', 'Geist for the interface']]);
 
 it('keeps the frontmatter on a whole-file update without fences', function (): void {
     $proposalId = proposeBrand([
         'base_content_hash' => brandItem()->content_hash,
-        'body' => "# Brand\n\nRewritten.\n",
-    ])->json('id');
+        'body' => "# Brand\n\nRewritten.\n"])->json('id');
 
     ['written' => $written] = materialiseProposal($proposalId);
 
@@ -260,8 +249,7 @@ it('lists the other open proposals that change the same item or section', functi
 it('changes only the frontmatter and keeps the body byte for byte (#219)', function (): void {
     $proposalId = proposeBrand([
         'base_content_hash' => brandItem()->content_hash,
-        'frontmatter' => ['status' => 'superseded', 'superseded_by' => 'rules/brand-2027', 'visibility' => null],
-    ])->assertCreated()->assertJsonPath('frontmatter_changes.status', 'superseded')->json('id');
+        'frontmatter' => ['status' => 'superseded', 'superseded_by' => 'rules/brand-2027', 'visibility' => null]])->assertCreated()->assertJsonPath('frontmatter_changes.status', 'superseded')->json('id');
 
     ['proposal' => $proposal, 'written' => $written] = materialiseProposal($proposalId);
     [$frontmatter, $body] = [(new FrontmatterParser)->parse((string) $written)['frontmatter'], (new FrontmatterParser)->parse((string) $written)['body']];
@@ -277,8 +265,7 @@ it('combines a frontmatter change with a section edit (#219)', function (): void
         'section_anchor' => 'brand/colours',
         'base_section_hash' => hash('sha256', (string) $colours->markdown),
         'body' => "## Colours\n\nPrimary: blue.",
-        'frontmatter' => ['review_date' => '2027-06-30'],
-    ])->assertCreated()->json('id');
+        'frontmatter' => ['review_date' => '2027-06-30']])->assertCreated()->json('id');
 
     ['written' => $written] = materialiseProposal($proposalId);
 
@@ -291,8 +278,7 @@ it('refuses invalid metadata changes (#219)', function (array $payload, string $
 })->with([
     'unknown status' => [['base_content_hash' => str_repeat('a', 64), 'frontmatter' => ['status' => 'retired']], 'frontmatter "status" has an invalid value.'],
     'bad date' => [['base_content_hash' => str_repeat('a', 64), 'frontmatter' => ['review_date' => 'next year']], 'frontmatter "review_date" has an invalid value.'],
-    'on create' => [['action' => 'create', 'stable_key' => 'rules/new', 'path' => 'rules/new.md', 'body' => '# New', 'frontmatter' => ['status' => 'draft']], 'frontmatter is only allowed on update.'],
-]);
+    'on create' => [['action' => 'create', 'stable_key' => 'rules/new', 'path' => 'rules/new.md', 'body' => '# New', 'frontmatter' => ['status' => 'draft']], 'frontmatter is only allowed on update.']]);
 
 it('refuses an update that changes nothing (#219)', function (): void {
     proposeBrand(['base_content_hash' => brandItem()->content_hash])

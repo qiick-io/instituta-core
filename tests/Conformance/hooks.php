@@ -165,14 +165,12 @@ return [
             $hasUniqueNameAndGuard,
             config('permission.teams')
                 ? "roles must have a unique ({$teamKey}, name, guard_name) index when teams are on."
-                : 'roles must have a unique (name, guard_name) index.',
-        );
+                : 'roles must have a unique (name, guard_name) index.');
 
         Role::query()->create([
             'name' => 'conformance-global-role',
             'guard_name' => 'web',
-            config('permission.column_names.team_foreign_key') => null,
-        ]);
+            config('permission.column_names.team_foreign_key') => null]);
 
         (new PermissionSeeder)->run();
         (new RoleSeeder)->run();
@@ -182,29 +180,25 @@ return [
 
         $duplicateRequest = \App\Http\Requests\Admin\RoleRequest::create('/settings/roles', 'POST', [
             'name' => 'conformance-global-role',
-            'permissions' => [],
-        ]);
+            'permissions' => []]);
         $duplicateRequest->setUserResolver(static fn (): User => $superAdmin);
         $duplicateRequest->setContainer(app());
         $duplicateRequest->setRedirector(app('redirect'));
 
         $assert(
             Validator::make($duplicateRequest->all(), $duplicateRequest->rules())->fails(),
-            'The role form must reject a duplicate global name.',
-        );
+            'The role form must reject a duplicate global name.');
 
         $builtInRequest = \App\Http\Requests\Admin\RoleRequest::create('/settings/roles', 'POST', [
             'name' => RoleEnum::Admin->value,
-            'permissions' => [],
-        ]);
+            'permissions' => []]);
         $builtInRequest->setUserResolver(static fn (): User => $superAdmin);
         $builtInRequest->setContainer(app());
         $builtInRequest->setRedirector(app('redirect'));
 
         $assert(
             Validator::make($builtInRequest->all(), $builtInRequest->rules())->fails(),
-            'The role form must reject a built-in role name.',
-        );
+            'The role form must reject a built-in role name.');
     },
 
     'assertApiKeyActivityUuid' => static function () use ($assert, $sendRequest, $decode): void {
@@ -215,14 +209,7 @@ return [
             'scope_type' => ScopeTypeEnum::Organisation,
             'scope_id' => $organisation->id,
             'role' => App\Brain\Enums\RoleEnum::Owner,
-            'max_visibility' => VisibilityEnum::Restricted,
-        ]);
-
-        config([
-            'instituta.api.write_enabled' => true,
-            'instituta.mcp.write_enabled' => true,
-        ]);
-
+            'max_visibility' => VisibilityEnum::Restricted]);
         $issued = app(CreateApiKeyAction::class)->execute(
             principal: $principal,
             name: 'conformance-write',
@@ -230,8 +217,7 @@ return [
             scopeId: $organisation->id,
             role: App\Brain\Enums\RoleEnum::Owner,
             maxVisibility: VisibilityEnum::Restricted,
-            scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
-        );
+            scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value]);
         $key = $issued['key'];
 
         $response = $sendRequest('POST', '/api/v1/proposals', [
@@ -240,8 +226,7 @@ return [
             'title' => 'Conformance proposal',
             'path' => 'rules/conformance.md',
             'area' => 'rules',
-            'body' => '# Conformance',
-        ], ['Authorization' => 'Bearer '.$issued['plain']]);
+            'body' => '# Conformance'], ['Authorization' => 'Bearer '.$issued['plain']]);
 
         $assert($response->getStatusCode() === 201, 'The API-key-authenticated write must succeed.');
 
@@ -269,17 +254,14 @@ return [
             'last_name' => $lastName,
             'email' => $email,
             'username' => $username,
-            'last_login_ip' => $ip,
-        ]);
+            'last_login_ip' => $ip]);
         $principal = Principal::factory()->create([
             'user_id' => $user->id,
-            'name' => $firstName.' '.$lastName,
-        ]);
+            'name' => $firstName.' '.$lastName]);
         $apiKey = ApiKey::factory()->create([
             'owner_principal_id' => $principal->id,
             'created_by' => $user->id,
-            'name' => $firstName.' key',
-        ]);
+            'name' => $firstName.' key']);
 
         DB::table('sessions')->insert([
             'id' => 'sess-erasure-conformance',
@@ -287,13 +269,11 @@ return [
             'ip_address' => $ip,
             'user_agent' => 'test',
             'payload' => 'payload',
-            'last_activity' => now()->timestamp,
-        ]);
+            'last_activity' => now()->timestamp]);
         DB::table('password_reset_tokens')->insert([
             'email' => $email,
             'token' => 'token',
-            'created_at' => now(),
-        ]);
+            'created_at' => now()]);
         DB::table('notifications')->insert([
             'id' => (string) \Illuminate\Support\Str::uuid(),
             'type' => 'App\\Notifications\\TestNotification',
@@ -301,23 +281,19 @@ return [
             'notifiable_id' => $user->id,
             'data' => json_encode(['email' => $email, 'name' => $firstName.' '.$lastName]),
             'created_at' => now(),
-            'updated_at' => now(),
-        ]);
+            'updated_at' => now()]);
 
         activity()->causedBy($user)->performedOn($user)->withProperties([
             'attributes' => ['email' => $email, 'first_name' => $firstName, 'last_login_ip' => $ip],
-            'old' => ['email' => 'old@example.test', 'first_name' => 'Old'],
-        ])->log('c17 user row');
+            'old' => ['email' => 'old@example.test', 'first_name' => 'Old']])->log('c17 user row');
 
         activity()->performedOn($principal)->withProperties([
             'attributes' => ['name' => $firstName.' '.$lastName],
-            'old' => ['name' => 'Old name'],
-        ])->log('c17 principal row');
+            'old' => ['name' => 'Old name']])->log('c17 principal row');
 
         activity()->performedOn($apiKey)->withProperties([
             'attributes' => ['name' => $firstName.' key'],
-            'old' => ['name' => 'Old key'],
-        ])->log('c17 key row');
+            'old' => ['name' => 'Old key']])->log('c17 key row');
 
         $databaseKey = $user->getKey();
         $publicId = $user->public_id;
@@ -381,8 +357,7 @@ return [
 
         $replacement = User::factory()->create([
             'email' => $email,
-            'username' => $username,
-        ]);
+            'username' => $username]);
         $assert($replacement->email === $email, 'Erasure must release the original email.');
         $assert($replacement->username === $username, 'Erasure must release the original username.');
     },
@@ -395,29 +370,25 @@ return [
             'super_admin.first_name' => 'Super',
             'super_admin.last_name' => 'Admin',
             'super_admin.email' => 'conformance-superadmin@example.test',
-            'super_admin.password' => null,
-        ]);
+            'super_admin.password' => null]);
         app()->detectEnvironment(static fn (): string => 'production');
         app(CreateSuperAdminSeeder::class)->run(app(InitialSuperAdminPasswordService::class));
         $assert(User::query()->count() === 0, 'The seeder must skip when no explicit password is configured.');
 
         config([
-            'super_admin.password' => 'password',
-        ]);
+            'super_admin.password' => 'password']);
         app(CreateSuperAdminSeeder::class)->run(app(InitialSuperAdminPasswordService::class));
         $assert(User::query()->count() === 0, 'The seeder must skip the known default password outside local/testing.');
 
         config([
-            'super_admin.password' => 'Fleet-Secret-9x',
-        ]);
+            'super_admin.password' => 'Fleet-Secret-9x']);
         Password::defaults(static fn (): Password => Password::min(8)->mixedCase()->numbers());
         app(CreateSuperAdminSeeder::class)->run(app(InitialSuperAdminPasswordService::class));
 
         $superAdmin = User::query()->where('email', 'conformance-superadmin@example.test')->sole();
         $assert(
             app(EffectivePermissionResolverService::class)->isSuperAdmin($superAdmin),
-            'The seeder must grant instance super-admin (group membership).',
-        );
+            'The seeder must grant instance super-admin (group membership).');
         $assert($superAdmin->is_active, 'The seeder must create an active user.');
         $assert($superAdmin->email_verified_at !== null, 'The seeder must create a verified user.');
         $assert(Hash::check('Fleet-Secret-9x', $superAdmin->password), 'The seeder must hash the explicit password.');
@@ -447,8 +418,7 @@ return [
             'scope_type' => ScopeTypeEnum::Organisation,
             'scope_id' => $organisation->id,
             'role' => App\Brain\Enums\RoleEnum::Owner,
-            'max_visibility' => VisibilityEnum::Restricted,
-        ]);
+            'max_visibility' => VisibilityEnum::Restricted]);
         $plainKey = app(CreateApiKeyAction::class)->execute(
             principal: $principal,
             name: 'conformance-errors',
@@ -456,8 +426,7 @@ return [
             scopeId: $organisation->id,
             role: App\Brain\Enums\RoleEnum::Owner,
             maxVisibility: VisibilityEnum::Restricted,
-            scopes: [ApiKeyScopeEnum::BrainRead->value],
-        )['plain'];
+            scopes: [ApiKeyScopeEnum::BrainRead->value])['plain'];
 
         $validation = $sendRequest('GET', '/api/v1/search', [], ['Authorization' => 'Bearer '.$plainKey]);
         $assert($validation->getStatusCode() === 422, 'Validation must answer 422.');
@@ -469,8 +438,7 @@ return [
             'jsonrpc' => '2.0',
             'id' => 1,
             'method' => 'initialize',
-            'params' => [],
-        ]);
+            'params' => []]);
         $assert(str_contains((string) $mcp->headers->get('content-type'), 'application/json'), '/mcp must answer JSON without Accept.');
     },
 
@@ -482,16 +450,14 @@ return [
             'scope_type' => ScopeTypeEnum::Organisation,
             'scope_id' => $organisation->id,
             'role' => App\Brain\Enums\RoleEnum::Owner,
-            'max_visibility' => VisibilityEnum::Restricted,
-        ]);
+            'max_visibility' => VisibilityEnum::Restricted]);
 
         $source = \App\Models\Source::factory()->create(['organisation_id' => $organisation->id]);
         \App\Models\Item::factory()->count(2)->create([
             'source_id' => $source->id,
             'organisation_id' => $organisation->id,
             'company_id' => null,
-            'product_id' => null,
-        ]);
+            'product_id' => null]);
 
         $issued = app(CreateApiKeyAction::class)->execute(
             principal: $principal,
@@ -500,13 +466,11 @@ return [
             scopeId: $organisation->id,
             role: App\Brain\Enums\RoleEnum::Owner,
             maxVisibility: VisibilityEnum::Restricted,
-            scopes: [ApiKeyScopeEnum::BrainRead->value],
-        );
+            scopes: [ApiKeyScopeEnum::BrainRead->value]);
 
         $response = $sendRequest('GET', '/api/v1/items?scope='.rawurlencode($organisation->id).'&limit=1', [], [
             'Accept' => 'application/json',
-            'Authorization' => 'Bearer '.$issued['plain'],
-        ]);
+            'Authorization' => 'Bearer '.$issued['plain']]);
 
         $assert($response->getStatusCode() === 200, 'The paginated API list must answer 200.');
 
@@ -517,8 +481,7 @@ return [
 
         $second = $sendRequest('GET', '/api/v1/items?scope='.rawurlencode($organisation->id).'&limit=1&cursor='.rawurlencode((string) $body['next_cursor']), [], [
             'Accept' => 'application/json',
-            'Authorization' => 'Bearer '.$issued['plain'],
-        ]);
+            'Authorization' => 'Bearer '.$issued['plain']]);
 
         $assert($second->getStatusCode() === 200, 'The paginated API list must answer 200 for the next cursor.');
         $secondBody = $decode($second);
@@ -583,15 +546,13 @@ return [
         $assert(! $user->hasRole(RoleEnum::Admin->value), 'Admin role from organisation A must not be visible in organisation B.');
         $assert(
             ! Gate::forUser($user)->allows(PermissionEnum::CanShowUsers->value),
-            'Permissions from organisation A must not apply in organisation B.',
-        );
+            'Permissions from organisation A must not apply in organisation B.');
 
         $teamContext->setOrganisation($organisationA->id, $user);
         $assert($user->hasRole(RoleEnum::Admin->value), 'Switching back to organisation A must restore the Admin role.');
         $assert(
             Gate::forUser($user)->allows(PermissionEnum::CanShowUsers->value),
-            'Permissions from organisation A must apply again after switching back.',
-        );
+            'Permissions from organisation A must apply again after switching back.');
 
         // Registrar helpers used by products must match the service.
         setPermissionsTeamId($organisationB->id);
@@ -634,5 +595,4 @@ return [
         $apiKey = ApiKey::factory()->create(['key_hash' => hash('sha256', $plainToken)]);
         $assert($apiKey->key_hash === hash('sha256', $plainToken), 'API keys must keep a plain SHA-256 hash.');
         $assert(is_array(config('app.previous_keys')), 'APP_PREVIOUS_KEYS must be configurable for encryption key rotation.');
-    },
-];
+    }];

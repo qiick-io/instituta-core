@@ -41,16 +41,14 @@ function mcpHeaders(): array
         'Authorization' => 'Bearer unused',
         'Accept' => 'application/json, text/event-stream',
         'Content-Type' => 'application/json',
-        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
-    ];
+        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25'];
 }
 
 /** @param array<string, mixed> $parameters */
 function mcpHttpCall(string $plainKey, string $method, array $parameters): TestResponse
 {
     return test()->postJson('/mcp', [
-        'jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters,
-    ], [...mcpHeaders(), 'Authorization' => 'Bearer '.$plainKey]);
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters], [...mcpHeaders(), 'Authorization' => 'Bearer '.$plainKey]);
 }
 
 function seedOwnerKey(): array
@@ -61,16 +59,14 @@ function seedOwnerKey(): array
     $source = Source::factory()->create([
         'organisation_id' => $org->id,
         'company_id' => $company->id,
-        'product_id' => $product->id,
-    ]);
+        'product_id' => $product->id]);
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
     createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
         'role' => RoleEnum::Owner,
-        'max_visibility' => VisibilityEnum::Restricted,
-    ]);
+        'max_visibility' => VisibilityEnum::Restricted]);
 
     $created = app(CreateApiKeyAction::class)->execute(
         principal: $principal,
@@ -79,8 +75,7 @@ function seedOwnerKey(): array
         scopeId: $org->id,
         role: RoleEnum::Owner,
         maxVisibility: VisibilityEnum::Restricted,
-        expiresAt: now()->addDay(),
-    );
+        expiresAt: now()->addDay());
 
     return [
         'org' => $org,
@@ -89,8 +84,7 @@ function seedOwnerKey(): array
         'source' => $source,
         'principal' => $principal,
         'key' => $created['key'],
-        'plain' => $created['plain'],
-    ];
+        'plain' => $created['plain']];
 }
 
 it('returns 404 when MCP is disabled', function (): void {
@@ -104,12 +98,9 @@ it('returns 404 when MCP is disabled', function (): void {
         'params' => [
             'protocolVersion' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
             'capabilities' => [],
-            'clientInfo' => ['name' => 'test', 'version' => '0'],
-        ],
-    ], [
-        ...mcpHeaders(),
-        'Authorization' => 'Bearer '.$seed['plain'],
-    ])->assertNotFound();
+            'clientInfo' => ['name' => 'test', 'version' => '0']]], [
+                ...mcpHeaders(),
+                'Authorization' => 'Bearer '.$seed['plain']])->assertNotFound();
 });
 
 it('returns 401 without a bearer key when MCP is enabled', function (): void {
@@ -125,9 +116,7 @@ it('returns 401 without a bearer key when MCP is enabled', function (): void {
         'params' => [
             'protocolVersion' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
             'capabilities' => [],
-            'clientInfo' => ['name' => 'test', 'version' => '0'],
-        ],
-    ], $headers)->assertUnauthorized()->assertJsonPath('error.data.error', 'unauthenticated');
+            'clientInfo' => ['name' => 'test', 'version' => '0']]], $headers)->assertUnauthorized()->assertJsonPath('error.data.error', 'unauthenticated');
 });
 
 it('filters catalog pages and still resolves the outline of an item named page', function (): void {
@@ -137,8 +126,7 @@ it('filters catalog pages and still resolves the outline of an item named page',
         'source_id' => $seed['source']->id,
         'area' => 'rules',
         'type' => 'rule',
-        'status' => ItemStatusEnum::Draft,
-    ]);
+        'status' => ItemStatusEnum::Draft]);
     $matchingItems = $draftRules->count(2)->create()->sortBy('id')->values();
     $draftRules->create(['area' => 'style']);
     $draftRules->create(['type' => 'guide']);
@@ -166,12 +154,11 @@ it('filters catalog pages and still resolves the outline of an item named page',
 });
 
 it('filters proposal pages by status and limit inside the write perimeter', function (): void {
-    config(['instituta.mcp.enabled' => true, 'instituta.mcp.write_enabled' => true]);
+    config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
     $writeKey = app(CreateApiKeyAction::class)->execute(
         $seed['principal'], 'Proposal browse', ScopeTypeEnum::Organisation, $seed['org']->id, RoleEnum::Owner, VisibilityEnum::Restricted,
-        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value], expiresAt: now()->addDay(),
-    );
+        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value], expiresAt: now()->addDay());
     $factory = Proposal::factory()->state(['proposed_by_principal_id' => $seed['principal']->id]);
     $factory->create();
     $accepted = $factory->accepted()->count(2)->create()->sortBy('id')->values();
@@ -206,8 +193,7 @@ it('lists only items inside the key perimeter and audits the call', function ():
         'visibility' => VisibilityEnum::Internal,
         'area' => 'rules',
         'path' => 'rules/visible.md',
-        'stable_key' => 'rules/visible',
-    ]);
+        'stable_key' => 'rules/visible']);
 
     $orgB = Organisation::factory()->create();
     $sourceB = Source::factory()->create(['organisation_id' => $orgB->id]);
@@ -217,8 +203,7 @@ it('lists only items inside the key perimeter and audits the call', function ():
         'title' => 'Secret other tenant',
         'visibility' => VisibilityEnum::Internal,
         'path' => 'rules/other.md',
-        'stable_key' => 'rules/other',
-    ]);
+        'stable_key' => 'rules/other']);
 
     mcpHttpCall($seed['plain'], 'resources/read', ['uri' => 'instituta://catalog/page/first'])
         ->assertOk()
@@ -239,8 +224,7 @@ it('returns null for a cross-tenant get instead of leaking existence', function 
         'source_id' => $sourceB->id,
         'title' => 'Foreign',
         'path' => 'notes/foreign.md',
-        'stable_key' => 'notes/foreign',
-    ]);
+        'stable_key' => 'notes/foreign']);
 
     $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']);
@@ -263,8 +247,7 @@ it('honours an active freeze by serving only pinned commits', function (): void 
         'commit' => 'aaa111',
         'title' => 'Pinned',
         'path' => 'rules/pinned.md',
-        'stable_key' => 'rules/pinned',
-    ]);
+        'stable_key' => 'rules/pinned']);
     Item::factory()->create([
         'organisation_id' => $seed['org']->id,
         'company_id' => $seed['company']->id,
@@ -273,14 +256,12 @@ it('honours an active freeze by serving only pinned commits', function (): void 
         'commit' => 'bbb222',
         'title' => 'Newer',
         'path' => 'rules/newer.md',
-        'stable_key' => 'rules/newer',
-    ]);
+        'stable_key' => 'rules/newer']);
 
     $vault = VaultVersion::factory()->create([
         'organisation_id' => $seed['org']->id,
         'label' => 'instituta@v1',
-        'source_commits' => [$seed['source']->id => 'aaa111'],
-    ]);
+        'source_commits' => [$seed['source']->id => 'aaa111']]);
     ContextFreeze::factory()->create([
         'organisation_id' => $seed['org']->id,
         'company_id' => null,
@@ -288,8 +269,7 @@ it('honours an active freeze by serving only pinned commits', function (): void 
         'vault_version_id' => $vault->id,
         'frozen_by_principal_id' => $seed['principal']->id,
         'frozen_at' => now(),
-        'lifted_at' => null,
-    ]);
+        'lifted_at' => null]);
 
     $catalog = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => 'instituta://catalog/page/first?status=active'])
         ->assertOk()->json('result.contents.0.text');
@@ -311,8 +291,7 @@ it('searches inside the perimeter over HTTP MCP', function (): void {
         'summary' => 'Brand voice rules',
         'path' => 'rules/brand.md',
         'stable_key' => 'rules/brand',
-        'visibility' => VisibilityEnum::Internal,
-    ]);
+        'visibility' => VisibilityEnum::Internal]);
     ItemSection::factory()->create([
         'item_id' => $item->id,
         'organisation_id' => $seed['org']->id,
@@ -320,8 +299,7 @@ it('searches inside the perimeter over HTTP MCP', function (): void {
         'product_id' => $seed['product']->id,
         'anchor' => 'body',
         'heading' => 'Body',
-        'body' => 'Use a calm teal brand voice.',
-    ]);
+        'body' => 'Use a calm teal brand voice.']);
 
     $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']);
@@ -357,8 +335,7 @@ it('returns a section when present', function (): void {
         'product_id' => $seed['product']->id,
         'source_id' => $seed['source']->id,
         'path' => 'rules/sec.md',
-        'stable_key' => 'rules/sec',
-    ]);
+        'stable_key' => 'rules/sec']);
     ItemSection::factory()->create([
         'item_id' => $item->id,
         'organisation_id' => $seed['org']->id,
@@ -369,8 +346,7 @@ it('returns a section when present', function (): void {
         'level' => 2,
         'position' => 0,
         'body' => 'Hello',
-        'blocks' => [['type' => 'paragraph', 'text' => 'Hello']],
-    ]);
+        'blocks' => [['type' => 'paragraph', 'text' => 'Hello']]]);
 
     $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']);
@@ -378,8 +354,7 @@ it('returns a section when present', function (): void {
 
     HttpBrainServer::tool(
         InstitutaReadTool::class,
-        ['id' => $item->id, 'anchor' => 'overview'],
-    )
+        ['id' => $item->id, 'anchor' => 'overview'])
         ->assertOk()
         ->assertStructuredContent(fn (AssertableJson $json) => $json
             ->where('section.anchor', 'overview')
@@ -400,8 +375,7 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
         'stable_key' => 'rules/full',
         'title' => 'Full item',
         'resolution_key' => 'theme.primary',
-        'visibility' => VisibilityEnum::Internal,
-    ]);
+        'visibility' => VisibilityEnum::Internal]);
     ItemSection::factory()->create([
         'item_id' => $item->id,
         'organisation_id' => $seed['org']->id,
@@ -412,8 +386,7 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
         'level' => 2,
         'position' => 0,
         'body' => 'Section body',
-        'blocks' => [['type' => 'paragraph', 'text' => 'Section body']],
-    ]);
+        'blocks' => [['type' => 'paragraph', 'text' => 'Section body']]]);
     $table = StructuredTable::factory()->create([
         'item_id' => $item->id,
         'organisation_id' => $seed['org']->id,
@@ -421,8 +394,7 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
         'product_id' => $seed['product']->id,
         'table_key' => 'tokens',
         'columns' => ['name', 'value'],
-        'position' => 0,
-    ]);
+        'position' => 0]);
     StructuredRow::factory()->create([
         'structured_table_id' => $table->id,
         'item_id' => $item->id,
@@ -430,8 +402,7 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
         'company_id' => $seed['company']->id,
         'product_id' => $seed['product']->id,
         'values' => ['name' => 'primary', 'value' => '#0F766E'],
-        'position' => 0,
-    ]);
+        'position' => 0]);
     StructuredRow::factory()->create([
         'structured_table_id' => $table->id,
         'item_id' => $item->id,
@@ -439,8 +410,7 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
         'company_id' => $seed['company']->id,
         'product_id' => $seed['product']->id,
         'values' => ['name' => 'muted', 'value' => '#94A3B8'],
-        'position' => 1,
-    ]);
+        'position' => 1]);
 
     $neighbour = Item::factory()->create([
         'organisation_id' => $seed['org']->id,
@@ -449,8 +419,7 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
         'source_id' => $seed['source']->id,
         'path' => 'rules/neighbour.md',
         'stable_key' => 'rules/neighbour',
-        'title' => 'Neighbour',
-    ]);
+        'title' => 'Neighbour']);
     ItemLink::factory()->create([
         'from_item_id' => $item->id,
         'to_item_id' => $neighbour->id,
@@ -458,8 +427,7 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
         'company_id' => $seed['company']->id,
         'product_id' => $seed['product']->id,
         'target' => $neighbour->stable_key,
-        'relation' => 'links_to',
-    ]);
+        'relation' => 'links_to']);
 
     $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
     request()->attributes->set('instituta.api_key', $seed['key']);
@@ -479,8 +447,7 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
 
     HttpBrainServer::resource(InstitutaItemTableResource::class, [
         'reference' => $item->id,
-        'table_key' => 'tokens',
-    ])
+        'table_key' => 'tokens'])
         ->assertOk()
         ->assertSee(['"table_key":"tokens"', '#0F766E', '#94A3B8']);
 
@@ -498,15 +465,12 @@ it('advertises exactly six tools with structured output and operation hints', fu
     $seed = seedOwnerKey();
 
     $tools = $this->postJson('/mcp', [
-        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list',
-    ], [
-        ...mcpHeaders(), 'Authorization' => 'Bearer '.$seed['plain'],
-    ])->assertOk()->json('result.tools');
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'], [
+            ...mcpHeaders(), 'Authorization' => 'Bearer '.$seed['plain']])->assertOk()->json('result.tools');
 
     expect(array_column($tools, 'name'))->toBe([
         'instituta_context', 'instituta_search', 'instituta_read', 'instituta_changes',
-        'instituta_propose', 'instituta_feedback',
-    ]);
+        'instituta_propose', 'instituta_feedback']);
 
     foreach ($tools as $tool) {
         $isReadOnly = in_array($tool['name'], ['instituta_context', 'instituta_search', 'instituta_read', 'instituta_changes'], true);
@@ -531,12 +495,9 @@ it('authenticates a valid bearer key over HTTP MCP', function (): void {
         'params' => [
             'protocolVersion' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
             'capabilities' => [],
-            'clientInfo' => ['name' => 'test', 'version' => '0'],
-        ],
-    ], [
-        ...mcpHeaders(),
-        'Authorization' => 'Bearer '.$seed['plain'],
-    ])->assertOk()
+            'clientInfo' => ['name' => 'test', 'version' => '0']]], [
+                ...mcpHeaders(),
+                'Authorization' => 'Bearer '.$seed['plain']])->assertOk()
         ->assertJsonPath('result.serverInfo.name', 'Instituta Brain');
 });
 
@@ -552,10 +513,7 @@ it('rejects keys without brain:read over HTTP', function (): void {
         'params' => [
             'protocolVersion' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
             'capabilities' => [],
-            'clientInfo' => ['name' => 'test', 'version' => '0'],
-        ],
-    ], [
-        ...mcpHeaders(),
-        'Authorization' => 'Bearer '.$seed['plain'],
-    ])->assertForbidden();
+            'clientInfo' => ['name' => 'test', 'version' => '0']]], [
+                ...mcpHeaders(),
+                'Authorization' => 'Bearer '.$seed['plain']])->assertForbidden();
 });

@@ -74,7 +74,7 @@ Multi-arch bake (no push): `docker buildx bake -f docker-bake.hcl production`. P
 | Artisan | `instituta:*`   | Read, sync, embed, export, freeze, install, upgrade           |
 | UI      | Inertia / React | Map, tree, reading, resolved, graph, proposals, agency portal |
 
-Writes go through **proposals** (`brain:write`): kill switches `INSTITUTA_API_WRITE_ENABLED` / `INSTITUTA_MCP_WRITE_ENABLED` are off by default. Optional section embeddings: `AI_EMBEDDINGS_ENABLED` (off by default) and `GET /api/v1/similar`.
+Writes go through **proposals** only (`brain:write` on the key; never direct durable-store writes). Optional section embeddings: `AI_EMBEDDINGS_ENABLED` (off by default) and `GET /api/v1/similar`.
 
 ## Search drivers
 

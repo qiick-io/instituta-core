@@ -11,7 +11,7 @@ return [
     | MCP (HTTP)
     |--------------------------------------------------------------------------
     |
-    | HTTP MCP is off by default. Writes stay off for the MVP.
+    | HTTP MCP is off by default. Writes are proposals gated by brain:write on the key.
     |
     */
 
@@ -19,22 +19,7 @@ return [
         'api_key_max_lifetime_days' => (int) env('INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS', 365),
         'oauth_allowed' => env('INSTITUTA_MCP_OAUTH_ALLOWED', false),
         'enabled' => (bool) env('INSTITUTA_MCP_ENABLED', false),
-        'write_enabled' => (bool) env('INSTITUTA_MCP_WRITE_ENABLED', false),
         'rate_limit_per_minute' => (int) env('INSTITUTA_MCP_RATE_LIMIT', 60),
-    ],
-
-    /*
-    |--------------------------------------------------------------------------
-    | REST write kill switch (#54)
-    |--------------------------------------------------------------------------
-    |
-    | Off by default. brain:write keys and proposal endpoints stay refused until
-    | this (or MCP write) is enabled. Never enables direct durable-store writes.
-    |
-    */
-
-    'api' => [
-        'write_enabled' => (bool) env('INSTITUTA_API_WRITE_ENABLED', false),
     ],
 
     /*

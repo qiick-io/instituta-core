@@ -35,8 +35,9 @@ use Qiick\ApiKeys\Enums\CredentialKindEnum;
 /**
  * Issues a new API key for a principal (plain secret returned once).
  *
- * Empty scopes are refused. `brain:write` requires writes enabled and an
- * owner/member principal. The plaintext never enters the activity log.
+ * Empty scopes are refused. `brain:write` requires an owner/member key role and
+ * principal, and an issuer who can themselves propose Brain changes. The plaintext
+ * never enters the activity log.
  */
 final class CreateApiKeyAction
 {
@@ -83,14 +84,27 @@ final class CreateApiKeyAction
         }
 
         if (in_array(ApiKeyScopeEnum::BrainWrite->value, $scopes, true)) {
-            if (! $this->writeGate->isApiWriteEnabled() && ! $this->writeGate->isMcpWriteEnabled()) {
-                throw new ApiKeyScopeException('Ability brain:write is refused while writes are disabled.');
-            }
-
             if (! in_array($role, [RoleEnum::Owner, RoleEnum::Member], true)) {
                 throw new ApiKeyScopeException('Guest keys cannot hold brain:write.');
             }
 
+            if (! $this->writeGate->principalMayHoldWriteAbility($principal)) {
+                throw new ApiKeyScopeException('Ability brain:write needs an owner or member grant on the key principal.');
+            }
+
+            if ($createdBy !== null) {
+                // Bound to the key's organisation so a guest seat elsewhere cannot
+                // refuse Write here, and a guest seat here still refuses.
+                $issuer = Principal::query()
+                    ->where('user_id', $createdBy->id)
+                    ->where('type', Principal::HUMAN_TYPE)
+                    ->where('organisation_id', $principal->organisation_id)
+                    ->first();
+
+                if ($issuer === null || ! $this->writeGate->principalMayHoldWriteAbility($issuer)) {
+                    throw new ApiKeyScopeException('Only users who can propose Brain changes may issue brain:write keys.');
+                }
+            }
         }
 
         // OAuth bridge rows follow their grant lifecycle and cannot authenticate as API keys.

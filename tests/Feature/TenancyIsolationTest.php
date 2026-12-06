@@ -199,15 +199,15 @@ it('creates lists and revokes keys via artisan', function (): void {
     expect($principal->apiKeys()->whereNotNull('revoked_at')->count())->toBe(1);
 });
 
-it('refuses brain:write ability on issue', function (): void {
+it('refuses brain:write ability on issue for guest principals', function (): void {
     $org = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
     createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
-        'role' => RoleEnum::Owner,
-        'max_visibility' => VisibilityEnum::Restricted,
+        'role' => RoleEnum::Guest,
+        'max_visibility' => VisibilityEnum::Public,
     ]);
 
     expect(fn () => app(CreateApiKeyAction::class)->execute(
@@ -215,10 +215,10 @@ it('refuses brain:write ability on issue', function (): void {
         name: 'bad',
         scopeType: ScopeTypeEnum::Organisation,
         scopeId: $org->id,
-        role: RoleEnum::Owner,
-        maxVisibility: VisibilityEnum::Restricted,
+        role: RoleEnum::Guest,
+        maxVisibility: VisibilityEnum::Public,
         scopes: ['brain:write'],
-    ))->toThrow(InvalidArgumentException::class);
+    ))->toThrow(InvalidArgumentException::class, 'Guest keys cannot hold brain:write.');
 });
 
 it('resolves an owner organisation from the qualifying principal only', function (): void {

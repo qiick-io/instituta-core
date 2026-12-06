@@ -17,6 +17,7 @@ use InvalidArgumentException;
 use Qiick\Access\Data\ActorContextData;
 use Qiick\Access\Enums\ActorKindEnum;
 use Qiick\Access\Laravel\AccessContext;
+use Qiick\ApiKeys\FailedAttemptLimiter;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -25,6 +26,8 @@ use Throwable;
  *
  * Never establishes a web session. Failures use RFC 6750 `error` values alongside
  * the existing contract `code` so agents already branching on `code` keep working.
+ * Failed guesses (missing, unknown or invalid keys) are counted per IP through
+ * {@see FailedAttemptLimiter} so auth-before-throttle still rate-limits attackers.
  */
 final class AuthenticateApiKeyMiddleware
 {
@@ -32,6 +35,7 @@ final class AuthenticateApiKeyMiddleware
         private readonly ApiKeyIssuerService $keys,
         private readonly BrainRequestScopeService $perimeters,
         private readonly McpApiKeyLifetimeService $mcpLifetime,
+        private readonly FailedAttemptLimiter $failedAttempts,
     ) {}
 
     /**
@@ -39,6 +43,12 @@ final class AuthenticateApiKeyMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
+        $clientIp = $request->ip();
+
+        if ($this->failedAttempts->isBlocked($clientIp)) {
+            return $this->failedAttemptsExceeded($request, $clientIp);
+        }
+
         $plain = $this->bearerToken($request);
 
         if ($plain === null) {
@@ -179,6 +189,13 @@ final class AuthenticateApiKeyMiddleware
 
     private function invalidToken(Request $request, string $message): Response
     {
+        $clientIp = $request->ip();
+
+        // countFailure returns false once the bucket is full (including this hit).
+        if (! $this->failedAttempts->countFailure($clientIp)) {
+            return $this->failedAttemptsExceeded($request, $clientIp);
+        }
+
         return $this->refuse(
             $request,
             $message,
@@ -187,6 +204,25 @@ final class AuthenticateApiKeyMiddleware
             ContractErrorCodeEnum::Unauthenticated,
             'invalid_token',
         );
+    }
+
+    private function failedAttemptsExceeded(Request $request, ?string $clientIp): Response
+    {
+        $retryAfterSeconds = max(1, $this->failedAttempts->availableIn($clientIp));
+
+        $response = $this->refuse(
+            $request,
+            'Too many authentication attempts.',
+            429,
+            -32029,
+            ContractErrorCodeEnum::RateLimited,
+            null,
+        );
+        $response->headers->set('Retry-After', (string) $retryAfterSeconds);
+        $response->headers->set('X-RateLimit-Limit', (string) $this->failedAttempts->maxPerMinute());
+        $response->headers->set('X-RateLimit-Remaining', '0');
+
+        return $response;
     }
 
     private function insufficientScope(Request $request, string $message, string $scope): Response

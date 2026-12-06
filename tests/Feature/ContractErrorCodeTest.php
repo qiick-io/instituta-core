@@ -59,12 +59,6 @@ it('codes an item outside the perimeter as not found', function (): void {
 });
 
 it('codes the write gate refusals', function (): void {
-    config(['instituta.api.write_enabled' => false]);
-    $this->getJson('/api/v1/proposals', ['Authorization' => 'Bearer '.$this->plainKey])
-        ->assertForbidden()
-        ->assertJsonPath('error', 'write_disabled');
-
-    config(['instituta.api.write_enabled' => true]);
     $this->getJson('/api/v1/proposals', ['Authorization' => 'Bearer '.$this->plainKey])
         ->assertForbidden()
         ->assertJsonPath('error', 'ability_missing');

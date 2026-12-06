@@ -28,7 +28,7 @@ use Qiick\Access\Principals\PrincipalDirectory;
  * perimeter never exceeds what the owner granted. Everything else — write scope rules,
  * hashing, the one-time secret — is {@see CreateApiKeyAction}, the same as the CLI.
  *
- * @throws InvalidArgumentException When the key would exceed the owner's role or writes are off.
+ * @throws InvalidArgumentException When the key would exceed the owner's role.
  */
 final class CreateBrainApiKeyAction
 {
@@ -84,6 +84,8 @@ final class CreateBrainApiKeyAction
                 role: $data->role,
                 maxVisibility: $data->maxVisibility,
                 scopes: $scopes,
+                ipAllowlist: $data->ipAllowlist,
+                rateLimitPerMinute: $data->rateLimitPerMinute,
                 expiresAt: $data->expiresAt,
                 createdBy: $createdBy,
                 areas: $data->areas,

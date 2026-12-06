@@ -5,7 +5,7 @@ info:
         Company-brain contract under `/api/v1`.
         Same operations as HTTP MCP tools (`instituta_*`).
         Auth: `Authorization: Bearer <api_key>` with ability `brain:read`.
-        Writes (proposals) also require `brain:write` and `api.write_enabled`.
+        Writes (proposals) also require `brain:write` on the key (owner/member role; never direct writes).
         Runtime JSON: `GET /api/v1/openapi.json` (no API key).
     version: 0.1.0
 servers:

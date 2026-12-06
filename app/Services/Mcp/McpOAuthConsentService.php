@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Mcp;
 
 use App\Brain\Data\PerimeterData;
-use App\Brain\Enums\RoleEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\Organisation;
 use App\Models\User;
@@ -88,6 +87,6 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
 
     private function canWrite(?PerimeterData $perimeter): bool
     {
-        return $perimeter !== null && $perimeter->role !== RoleEnum::Guest && $this->writes->isMcpWriteEnabled();
+        return $perimeter !== null && $this->writes->perimeterMayPropose($perimeter);
     }
 }

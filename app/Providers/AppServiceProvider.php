@@ -135,11 +135,16 @@ class AppServiceProvider extends ServiceProvider
     protected function configureRateLimiting(): void
     {
         RateLimiter::for('instituta-api', function (Request $request) {
-            $key = $request->attributes->get('instituta.api_key');
-            $id = $key instanceof ApiKey ? $key->id : ($request->ip() ?? 'anonymous');
+            // Authenticated keys are limited only by AuthenticateApiKeyMiddleware
+            // (rate_limit_per_minute on the key, form max 10000). The install
+            // INSTITUTA_MCP_RATE_LIMIT applies to unauthenticated / keyless traffic.
+            if ($request->attributes->get('instituta.api_key') instanceof ApiKey) {
+                return Limit::none();
+            }
+
             $perMinute = max(1, (int) config('instituta.mcp.rate_limit_per_minute', 60));
 
-            return Limit::perMinute($perMinute)->by((string) $id);
+            return Limit::perMinute($perMinute)->by($request->ip() ?? 'anonymous');
         });
 
         RateLimiter::for('organisation-invitations', function (Request $request) {

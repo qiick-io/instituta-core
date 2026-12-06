@@ -60,12 +60,18 @@ export type ApiKeyFormProps = {
         isRequired?: boolean;
         hasTime?: boolean;
         timeZone?: string;
+        min?: string;
         max?: string;
     };
     /** Hide restrictions the issuing endpoint does not accept. */
     hiddenRestrictions?: readonly ('ip_allowlist' | 'rate_limit_per_minute')[];
     /** The app's own fields (owner, tenancy, collections), after the name. */
     children?: ReactNode;
+    /**
+     * Product scoping that belongs after Permissions (Instituta Brain access).
+     * Prefer this over `children` when the fields are not owner/tenancy picks for the name.
+     */
+    afterPermissions?: ReactNode;
 };
 
 /**
@@ -85,6 +91,7 @@ export function ApiKeyForm({
     expiry,
     hiddenRestrictions = [],
     children,
+    afterPermissions,
 }: ApiKeyFormProps) {
     const { t } = useTranslation();
     const [shouldShowMissingName, setShouldShowMissingName] = useState(false);
@@ -201,6 +208,8 @@ export function ApiKeyForm({
                     onChange={(scopes) => onFieldChange('scopes', scopes)}
                 />
 
+                {afterPermissions}
+
                 <DatePicker
                     label={t('apiKeys.form.expiresAt')}
                     value={values.expires_at || null}
@@ -210,6 +219,7 @@ export function ApiKeyForm({
                     hasTime={expiry?.hasTime ?? true}
                     required={expiry?.isRequired}
                     timeZone={expiry?.timeZone}
+                    min={expiry?.min}
                     max={expiry?.max}
                     disabled={isProcessing}
                     error={errors.expires_at}

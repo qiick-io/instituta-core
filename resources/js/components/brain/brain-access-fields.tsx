@@ -1,0 +1,184 @@
+import { useTranslation } from 'react-i18next';
+import { AreaLimitsFields } from '@/components/brain/area-limits-fields';
+import {
+    Field,
+    FieldDescription,
+    FieldError,
+    FieldLabel,
+    FieldLegend,
+    FieldSet,
+} from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import {
+    NativeSelect,
+    NativeSelectOption,
+} from '@/components/ui/native-select';
+import { STRING_LIMITS } from '@/lib/string-limits';
+
+type BrainAccessFormValues = {
+    principal: string;
+    agent_name: string;
+    role: string;
+    max_visibility: string;
+    areas: string[];
+    path_prefix: string;
+};
+
+type BrainAccessFieldsProps = {
+    values: BrainAccessFormValues;
+    errors: Partial<Record<string, string>>;
+    areaOptions: string[];
+    isProcessing: boolean;
+    onFieldChange: (
+        field: keyof BrainAccessFormValues,
+        value: string | string[],
+    ) => void;
+    onClearErrors: (...fields: string[]) => void;
+};
+
+/**
+ * Instituta-only scoping for a new API key (after Permissions on the shared form).
+ */
+export function BrainAccessFields({
+    values,
+    errors,
+    areaOptions,
+    isProcessing,
+    onFieldChange,
+    onClearErrors,
+}: BrainAccessFieldsProps) {
+    const { t } = useTranslation();
+
+    const selectField = (
+        key: 'principal' | 'max_visibility' | 'role',
+        label: string,
+        options: { value: string; label: string }[],
+        hint?: string,
+    ) => (
+        <Field data-invalid={errors[key] ? true : undefined}>
+            <FieldLabel htmlFor={`api_key_${key}`}>
+                {label}
+                {key === 'role' ? <span aria-hidden="true">{' *'}</span> : null}
+            </FieldLabel>
+            <NativeSelect
+                id={`api_key_${key}`}
+                value={values[key]}
+                disabled={isProcessing}
+                aria-required={key === 'role' ? 'true' : undefined}
+                onChange={(event) => {
+                    onFieldChange(key, event.target.value);
+
+                    if (key === 'role') {
+                        onClearErrors('role', 'scopes');
+                    } else {
+                        onClearErrors(key);
+                    }
+                }}
+                aria-describedby={hint ? `api-key-${key}-hint` : undefined}
+            >
+                {options.map((option) => (
+                    <NativeSelectOption key={option.value} value={option.value}>
+                        {option.label}
+                    </NativeSelectOption>
+                ))}
+            </NativeSelect>
+            {hint ? (
+                <FieldDescription id={`api-key-${key}-hint`}>
+                    {hint}
+                </FieldDescription>
+            ) : null}
+            <FieldError>{errors[key]}</FieldError>
+        </Field>
+    );
+
+    return (
+        <FieldSet className="gap-4">
+            <FieldLegend variant="label" className="mb-0">
+                {t('brain.keys.brainAccess')}
+            </FieldLegend>
+            <FieldDescription>
+                {t('brain.keys.brainAccessDescription')}
+            </FieldDescription>
+
+            {selectField(
+                'principal',
+                t('brain.keys.fieldPrincipal'),
+                [
+                    {
+                        value: 'agent',
+                        label: t('brain.keys.principalAgent'),
+                    },
+                    {
+                        value: 'me',
+                        label: t('brain.keys.principalMe'),
+                    },
+                ],
+                t('brain.keys.principalHint'),
+            )}
+
+            {values.principal === 'agent' ? (
+                <Field data-invalid={errors.agent_name ? true : undefined}>
+                    <FieldLabel htmlFor="api_key_agent_name">
+                        {t('brain.keys.fieldAgentName')}
+                        <span aria-hidden="true">{' *'}</span>
+                    </FieldLabel>
+                    <Input
+                        id="api_key_agent_name"
+                        value={values.agent_name}
+                        onChange={(event) =>
+                            onFieldChange('agent_name', event.target.value)
+                        }
+                        required
+                        disabled={isProcessing}
+                        maxLength={STRING_LIMITS.NAME}
+                        placeholder={t('brain.keys.agentNamePlaceholder')}
+                        aria-invalid={Boolean(errors.agent_name)}
+                        aria-describedby={
+                            errors.agent_name
+                                ? 'api-key-agent-name-error'
+                                : undefined
+                        }
+                    />
+                    <FieldError id="api-key-agent-name-error">
+                        {errors.agent_name}
+                    </FieldError>
+                </Field>
+            ) : null}
+
+            {selectField(
+                'max_visibility',
+                t('brain.keys.fieldMaxVisibility'),
+                ['public', 'internal', 'restricted'].map((visibility) => ({
+                    value: visibility,
+                    label: t(`brain.sources.visibilities.${visibility}`),
+                })),
+            )}
+
+            <AreaLimitsFields
+                idPrefix="api_key"
+                areaOptions={areaOptions}
+                areas={values.areas}
+                onAreasChange={(areas) => onFieldChange('areas', areas)}
+                pathPrefix={values.path_prefix}
+                onPathPrefixChange={(pathPrefix) =>
+                    onFieldChange('path_prefix', pathPrefix)
+                }
+                disabled={isProcessing}
+                areasError={
+                    errors.areas ??
+                    (errors as Record<string, string>)['areas.0']
+                }
+                pathPrefixError={errors.path_prefix}
+            />
+
+            {selectField(
+                'role',
+                t('apiKeys.form.role'),
+                ['owner', 'member', 'guest'].map((role) => ({
+                    value: role,
+                    label: t(`brain.keys.roles.${role}`),
+                })),
+            )}
+        </FieldSet>
+    );
+}

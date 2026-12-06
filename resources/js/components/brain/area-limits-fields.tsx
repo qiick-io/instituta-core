@@ -55,37 +55,39 @@ export function AreaLimitsFields({
 
     return (
         <>
-            <FieldSet data-invalid={areasError ? true : undefined}>
-                <FieldLegend variant="label">
-                    {t('brain.access.areasLabel')}
-                </FieldLegend>
-                <FieldDescription id={`${idPrefix}-areas-hint`}>
-                    {t('brain.access.areasHint')}
-                </FieldDescription>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                    {areaOptions.map((area) => (
-                        <Field key={area} orientation="horizontal">
-                            <Checkbox
-                                id={`${idPrefix}_area_${area}`}
-                                checked={areas.includes(area)}
-                                disabled={disabled}
-                                onCheckedChange={(checked) =>
-                                    toggleArea(area, checked === true)
-                                }
-                            />
-                            <FieldLabel
-                                htmlFor={`${idPrefix}_area_${area}`}
-                                className="font-normal"
-                            >
-                                {t(`brain.areas.${area}`, {
-                                    defaultValue: area,
-                                })}
-                            </FieldLabel>
-                        </Field>
-                    ))}
-                </div>
-                <FieldError>{areasError}</FieldError>
-            </FieldSet>
+            {areaOptions.length > 0 ? (
+                <FieldSet data-invalid={areasError ? true : undefined}>
+                    <FieldLegend variant="label">
+                        {t('brain.access.areasLabel')}
+                    </FieldLegend>
+                    <FieldDescription id={`${idPrefix}-areas-hint`}>
+                        {t('brain.access.areasHint')}
+                    </FieldDescription>
+                    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {areaOptions.map((area) => (
+                            <Field key={area} orientation="horizontal">
+                                <Checkbox
+                                    id={`${idPrefix}_area_${area}`}
+                                    checked={areas.includes(area)}
+                                    disabled={disabled}
+                                    onCheckedChange={(checked) =>
+                                        toggleArea(area, checked === true)
+                                    }
+                                />
+                                <FieldLabel
+                                    htmlFor={`${idPrefix}_area_${area}`}
+                                    className="font-normal"
+                                >
+                                    {t(`brain.areas.${area}`, {
+                                        defaultValue: area,
+                                    })}
+                                </FieldLabel>
+                            </Field>
+                        ))}
+                    </div>
+                    <FieldError>{areasError}</FieldError>
+                </FieldSet>
+            ) : null}
 
             <Field data-invalid={pathPrefixError ? true : undefined}>
                 <FieldLabel htmlFor={`${idPrefix}_path_prefix`}>

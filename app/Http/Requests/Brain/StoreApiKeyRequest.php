@@ -7,6 +7,7 @@ namespace App\Http\Requests\Brain;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Http\Requests\Concerns\ValidatesAreaLimitsTrait;
+use App\Rules\IpAllowlistEntryRule;
 use App\Services\BrainKeysService;
 use App\Services\McpApiKeyLifetimeService;
 use App\Services\SessionPerimeterService;
@@ -30,6 +31,8 @@ class StoreApiKeyRequest extends FormRequest
      */
     public function rules(McpApiKeyLifetimeService $mcpLifetime): array
     {
+        $latestExpiry = $mcpLifetime->deadline(now())->toIso8601String();
+
         return [
             'name' => ['required', 'string', 'max:255'],
             'principal' => ['required', Rule::in(['me', 'agent'])],
@@ -37,7 +40,11 @@ class StoreApiKeyRequest extends FormRequest
             'role' => ['required', Rule::enum(RoleEnum::class)],
             'max_visibility' => ['required', Rule::enum(VisibilityEnum::class)],
             'can_write' => ['boolean'],
-            'expires_at' => ['required', 'date_format:Y-m-d', 'after:today', 'before_or_equal:'.$mcpLifetime->deadline(now())->toDateString()],
+            // Wall time from the shared picker (ISO with offset) or a legacy date-only value.
+            'expires_at' => ['required', 'date', 'after:now', 'before_or_equal:'.$latestExpiry],
+            'ip_allowlist' => ['nullable', 'array'],
+            'ip_allowlist.*' => ['string', 'max:64', new IpAllowlistEntryRule],
+            'rate_limit_per_minute' => ['nullable', 'integer', 'min:1', 'max:10000'],
             // Limits inside the owner's own (#334); the action refuses anything past them.
             ...self::areaLimitRules('areas', 'path_prefix', $this->areaOptions()),
         ];

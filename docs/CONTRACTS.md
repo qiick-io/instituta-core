@@ -13,7 +13,7 @@ Everything is scoped by the caller's **perimeter**. Nothing accepts a scope wide
 | REST | `/api/v1/…` | Bearer API keys |
 | Artisan reader | `php artisan instituta:read --path=<repo> …` | Local folder; no key |
 
-Shared abilities: `brain:read` (required for every HTTP contract call) and `brain:write` (proposals only). MCP is off by default (`mcp.enabled`). Writes stay off by default (`mcp.write_enabled` for MCP, `api.write_enabled` for REST). A key may hold `brain:write` only when a write kill switch is on, the key role is `owner` or `member` (never `guest`), and the principal has an owner/member grant. Writes never mutate the durable git store directly: they open or update **proposals** (git PR materialisation is a later step).
+Shared abilities: `brain:read` (required for every HTTP contract call) and `brain:write` (proposals only). MCP is off by default (`mcp.enabled`). A key may hold `brain:write` only when the key role is `owner` or `member` (never `guest`), the principal has an owner/member grant, and the issuer can themselves propose Brain changes. Writes never mutate the durable git store directly: they open or update **proposals** (git PR materialisation is a later step).
 
 OAuth uses PKCE S256 and validates the `APP_URL/mcp` audience on every call. The grant's access ceiling is intersected with the human owner's current perimeter. Access tokens default to 15 minutes. The caller chooses whether to allow proposals when consenting to a connection.
 
@@ -233,7 +233,7 @@ Each section also carries its source `markdown` (heading line included) and its 
 
 ### 3.10 `instituta_propose` / `POST /proposals`
 
-Requires `brain:write` and the surface write kill switch. Opens a proposal; never writes the durable store.
+Requires `brain:write` on a key whose principal role may propose (owner or member). Opens a proposal; never writes the durable store.
 
 **Body:**
 
@@ -266,7 +266,7 @@ Requires `brain:write` and the surface write kill switch. Opens a proposal; neve
 
 ### 3.11 Proposals resource / `GET /proposals`
 
-Requires `brain:write` and the surface write kill switch.
+Requires `brain:write` on a key whose principal role may propose (owner or member).
 
 **Query:** optional `status` (`open|accepted|rejected`).
 
@@ -274,7 +274,7 @@ Requires `brain:write` and the surface write kill switch.
 
 ### 3.12 `PATCH /proposals/{id}`
 
-Requires `brain:write` and the surface write kill switch. Accepts or rejects an **open** proposal in the perimeter.
+Requires `brain:write` on a key whose principal role may propose (owner or member). Accepts or rejects an **open** proposal in the perimeter.
 
 **Body:** `{ "status": "accepted|rejected" }`
 
@@ -324,7 +324,7 @@ Every error carries a stable machine **code**: REST answers `{"message": "…", 
 | `unauthenticated` | 401 | Missing, invalid, revoked or expired key; inactive principal | Stop and ask for a valid key. |
 | `forbidden` | 403 | Refused for another reason | Stop; report the message. |
 | `ability_missing` | 403 | The key lacks `brain:read` or `brain:write` | Ask for a key with the ability; do not retry. |
-| `write_disabled` | 403 | Brain writes are off on this install / surface | Stop writing; report it. |
+| `write_disabled` | 403 | Unused (legacy kill-switch code); prefer `ability_missing` / `guest_refused` | Upgrade clients that still branch on it. |
 | `guest_refused` | 403 / 422 | Guest keys cannot write or decide proposals | Read only. |
 | `not_found` | 404 | Unknown id, or outside the perimeter (no cross-tenant leak) | Re-search or re-list; never guess ids. |
 | `out_of_perimeter` | 422 | The target is outside the key's perimeter | Use a key for that scope. |
