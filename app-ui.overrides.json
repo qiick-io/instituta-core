@@ -3,6 +3,9 @@
     "resources/js/components/ui/dropdown-menu.tsx": "DropdownMenuRadioItem uses the Select check mark at the end of the row instead of a left radio dot (fleet single-choice picker rule); remove when the pinned @qiick registry ships the same RadioItem.",
     "resources/js/components/ui/dialog.tsx": "Sticky header / DialogBody / sticky footer layout ahead of the app-ui pin that ships DialogBody (qiick-io/app-ui#408).",
     "resources/js/components/ui/drawer.tsx": "Optional showCloseButton on DrawerContent ahead of the app-ui pin that ships it (qiick-io/app-ui#408).",
+    "resources/js/components/keyboard-shortcuts.tsx": "Uses DialogBody for the sticky overlay layout ahead of the app-ui pin (qiick-io/app-ui#408).",
+    "resources/js/components/ai/assistant-panel.tsx": "Disables the new drawer close button so it does not collide with Open full page (qiick-io/app-ui#408).",
+    "resources/js/components/admin/filter-bar-menu.tsx": "Disables the drawer close button on the bottom Filters sheet (qiick-io/app-ui#408).",
     "resources/js/components/api-keys/api-key-form.tsx": "Pass the configured key lifetime limit to the registry date picker, and place Instituta Brain access after Permissions via afterPermissions.",
     "resources/js/components/api-keys/api-key-scope-picker.tsx": "Keep Write visible but disabled when the issuer cannot propose or the key role is guest, via disabledActions."
 }
