@@ -130,15 +130,19 @@ export function GitCredentialFormDrawer({
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable
     }, [editing, open, allowedHosts, initialHost, testRemoteUrl]);
 
+    useEffect(() => {
+        if (testFailureMessage === null) {
+            return;
+        }
+
+        testFailureAlertRef.current?.scrollIntoView({
+            block: 'nearest',
+            behavior: 'smooth',
+        });
+    }, [testFailureMessage]);
+
     const showTestFailure = (message: string): void => {
         setTestFailureMessage(message);
-
-        queueMicrotask(() => {
-            testFailureAlertRef.current?.scrollIntoView({
-                block: 'nearest',
-                behavior: 'smooth',
-            });
-        });
     };
 
     const failureMessageForStatus = (status: string): string => {
