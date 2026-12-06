@@ -165,7 +165,7 @@ export default function ApiKeys({
                 const key = row.original;
 
                 return (
-                    <span className="flex min-w-0 max-w-48 items-center gap-1.5">
+                    <span className="flex max-w-48 min-w-0 items-center gap-1.5">
                         <TruncatedText
                             className="min-w-0"
                             text={key.principal_name ?? '—'}
