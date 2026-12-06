@@ -62,3 +62,37 @@ it('uploads and clears branding files without dropping theme fields', function (
     expect(app(SettingsRepositoryService::class)->all()['project_logo'])->toBeNull()
         ->and(app(SettingsRepositoryService::class)->projectColor())->toBe('#123456');
 });
+
+it('serves an uploaded branding asset publicly and 404s when missing', function (): void {
+    $admin = grantInstanceSuperAdmin(User::factory()->create());
+    $logo = UploadedFile::fake()->image('logo.png', 32, 32);
+
+    $this->actingAs($admin)
+        ->put(route('appearance.update'), [
+            'theme_preset' => 'salvia',
+            'project_color' => '',
+            'project_color_dark' => '',
+            'default_appearance' => 'system',
+            'project_logo' => $logo,
+        ])
+        ->assertRedirect();
+
+    $this->get(route('branding.show', ['asset' => 'logo']))
+        ->assertOk()
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+
+    $this->get(route('branding.show', ['asset' => 'favicon']))
+        ->assertNotFound();
+
+    $this->get(route('branding.show', ['asset' => 'not-a-real-asset']))
+        ->assertNotFound();
+});
+
+it('rejects appearance updates from users who are not instance admins', function (): void {
+    $this->actingAs(User::factory()->create())
+        ->put(route('appearance.update'), [
+            'theme_preset' => 'salvia',
+            'default_appearance' => 'system',
+        ])
+        ->assertForbidden();
+});

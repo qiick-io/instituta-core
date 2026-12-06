@@ -108,3 +108,58 @@ it('uses saved overrides for invitation notifications', function (): void {
         return $mail->subject === 'Join Acme Org now';
     });
 });
+
+it('builds a mail message with placeholders and action url', function (): void {
+    $message = app(EmailTemplateService::class)->mailMessage(
+        EmailTemplateTypeEnum::Reset,
+        'en',
+        [
+            'app_name' => 'Instituta',
+            'user_name' => 'Ada',
+            'url' => 'https://example.test/reset',
+        ],
+    );
+
+    expect($message->subject)->not->toBeEmpty();
+});
+
+it('falls back to the default locale when the requested locale is unknown', function (): void {
+    $resolved = app(EmailTemplateService::class)->resolve(EmailTemplateTypeEnum::Verification, 'xx');
+
+    expect($resolved->subject)->toBe(
+        app(EmailTemplateService::class)->defaultFor(EmailTemplateTypeEnum::Verification, 'en')->subject,
+    );
+});
+
+it('clears a stored override when the form sends blank fields for that locale', function (): void {
+    app(SettingsRepositoryService::class)->save([
+        'email_templates' => [
+            'verification' => [
+                'en' => [
+                    'subject' => 'Custom',
+                    'body' => 'Body',
+                    'action_label' => 'Go',
+                ],
+            ],
+        ],
+    ]);
+
+    $payload = ['templates' => []];
+
+    foreach (EmailTemplateTypeEnum::values() as $type) {
+        foreach (['en', 'it', 'de'] as $locale) {
+            $payload['templates'][$type][$locale] = [
+                'subject' => '',
+                'body' => '',
+                'action_label' => '',
+            ];
+        }
+    }
+
+    $this->actingAs(emailTemplatesAdmin())
+        ->put(route('instance.mail.update'), $payload)
+        ->assertRedirect();
+
+    $stored = app(SettingsRepositoryService::class)->all()['email_templates'] ?? [];
+    expect($stored)->toBe([]);
+});

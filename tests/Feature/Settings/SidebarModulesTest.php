@@ -38,3 +38,21 @@ it('saves sidebar module order and visibility', function (): void {
         ->and($saved[0]['id'])->toBe('dashboard')
         ->and($saved[0]['enabled'])->toBeTrue();
 });
+
+it('keeps the sidebar page from users who are not instance admins', function (): void {
+    $this->actingAs(User::factory()->create())
+        ->get(route('instance.sidebar.edit'))
+        ->assertForbidden();
+});
+
+it('rejects an unknown sidebar module id', function (): void {
+    $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()))
+        ->from(route('instance.sidebar.edit'))
+        ->put(route('instance.sidebar.update'), [
+            'sidebar_modules' => [
+                ['id' => 'not-a-module', 'enabled' => true, 'locked' => false],
+            ],
+        ])
+        ->assertRedirect(route('instance.sidebar.edit'))
+        ->assertSessionHasErrors('sidebar_modules.0.id');
+});

@@ -1,18 +1,18 @@
-import { Form, Head } from '@inertiajs/react';
-import { ArrowDown, ArrowUp, Lock } from 'lucide-react';
-import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import SidebarSettingsController from '@/actions/App/Http/Controllers/Settings/SidebarSettingsController';
-import Heading from '@/components/heading';
-import { SettingsFormActions } from '@/components/settings-form-actions';
-import { Button } from '@/components/ui/button';
-import { Field, FieldError, FieldLabel } from '@/components/ui/field';
-import { Switch } from '@/components/ui/switch';
-import AppLayout from '@/layouts/app-layout';
-import SettingsLayout from '@/layouts/settings/layout';
-import { cn } from '@/lib/utils';
-import { edit as editSidebar } from '@/routes/instance/sidebar';
-import type { BreadcrumbItem } from '@/types';
+import { Form, Head } from "@inertiajs/react";
+import { ArrowDown, ArrowUp, Lock } from "lucide-react";
+import { useState } from "react";
+import { useTranslation } from "react-i18next";
+import SidebarSettingsController from "@/actions/App/Http/Controllers/Settings/SidebarSettingsController";
+import Heading from "@/components/heading";
+import { SettingsFormActions } from "@/components/settings-form-actions";
+import { Button } from "@/components/ui/button";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
+import { Switch } from "@/components/ui/switch";
+import AppLayout from "@/layouts/app-layout";
+import SettingsLayout from "@/layouts/settings/layout";
+import { cn } from "@/lib/utils";
+import { edit as editSidebar } from "@/routes/instance/sidebar";
+import type { BreadcrumbItem } from "@/types";
 
 type SidebarModuleSetting = {
     id: string;
@@ -31,13 +31,11 @@ type Props = {
  */
 export default function InstanceSidebarSettingsPage({ project }: Props) {
     const { t } = useTranslation();
-    const [modules, setModules] = useState<SidebarModuleSetting[]>(
-        () => project.sidebar_modules,
-    );
+    const [modules, setModules] = useState<SidebarModuleSetting[]>(() => project.sidebar_modules);
 
     const breadcrumbs: BreadcrumbItem[] = [
         {
-            title: t('settingsNavigation.items.sidebar'),
+            title: t("settingsNavigation.items.sidebar"),
             href: editSidebar.url(),
         },
     ];
@@ -68,9 +66,7 @@ export default function InstanceSidebarSettingsPage({ project }: Props) {
     const toggleModule = (id: string, enabled: boolean): void => {
         setModules((current) =>
             current.map((module) =>
-                module.id === id && !module.locked
-                    ? { ...module, enabled }
-                    : module,
+                module.id === id && !module.locked ? { ...module, enabled } : module,
             ),
         );
     };
@@ -78,14 +74,12 @@ export default function InstanceSidebarSettingsPage({ project }: Props) {
     return (
         <AppLayout breadcrumbs={breadcrumbs}>
             <SettingsLayout>
-                <Head title={t('settingsNavigation.items.sidebar')} />
-                <h1 className="sr-only">
-                    {t('settingsNavigation.items.sidebar')}
-                </h1>
+                <Head title={t("settingsNavigation.items.sidebar")} />
+                <h1 className="sr-only">{t("settingsNavigation.items.sidebar")}</h1>
                 <Heading
                     variant="small"
-                    title={t('settingsNavigation.items.sidebar')}
-                    description={t('settings.sidebar.description')}
+                    title={t("settingsNavigation.items.sidebar")}
+                    description={t("settings.sidebar.description")}
                 />
                 <Form
                     {...SidebarSettingsController.update.form()}
@@ -100,13 +94,9 @@ export default function InstanceSidebarSettingsPage({ project }: Props) {
                                 name="sidebar_modules"
                                 value={JSON.stringify(modules)}
                             />
-                            <Field
-                                data-invalid={
-                                    errors.sidebar_modules ? true : undefined
-                                }
-                            >
+                            <Field data-invalid={errors.sidebar_modules ? true : undefined}>
                                 <FieldLabel className="sr-only">
-                                    {t('settings.sidebar.modulesLabel')}
+                                    {t("settings.sidebar.modulesLabel")}
                                 </FieldLabel>
                                 <div className="space-y-2">
                                     {modules.map((module, index) => {
@@ -127,25 +117,19 @@ export default function InstanceSidebarSettingsPage({ project }: Props) {
                                                     id={`module-${module.id}`}
                                                     checked={module.enabled}
                                                     disabled={module.locked}
-                                                    onCheckedChange={(
-                                                        checked,
-                                                    ) =>
-                                                        toggleModule(
-                                                            module.id,
-                                                            checked,
-                                                        )
+                                                    onCheckedChange={(checked) =>
+                                                        toggleModule(module.id, checked)
                                                     }
                                                 />
                                                 <FieldLabel
                                                     htmlFor={`module-${module.id}`}
                                                     className={cn(
-                                                        'flex-1 font-normal',
-                                                        module.locked &&
-                                                            'text-muted-foreground',
+                                                        "flex-1 font-normal",
+                                                        module.locked && "text-muted-foreground",
                                                     )}
                                                 >
                                                     {label}
-                                                    {module.locked ? ' *' : ''}
+                                                    {module.locked ? " *" : ""}
                                                 </FieldLabel>
                                                 <div className="flex shrink-0 gap-1">
                                                     <Button
@@ -153,19 +137,14 @@ export default function InstanceSidebarSettingsPage({ project }: Props) {
                                                         variant="ghost"
                                                         size="icon-sm"
                                                         aria-label={t(
-                                                            'settings.sidebar.moveModuleUp',
+                                                            "settings.sidebar.moveModuleUp",
                                                             { module: label },
                                                         )}
-                                                        aria-disabled={
-                                                            index === 0
-                                                        }
+                                                        aria-disabled={index === 0}
                                                         className="aria-disabled:cursor-default aria-disabled:opacity-50"
                                                         onClick={() => {
                                                             if (index > 0) {
-                                                                moveModule(
-                                                                    index,
-                                                                    -1,
-                                                                );
+                                                                moveModule(index, -1);
                                                             }
                                                         }}
                                                     >
@@ -176,24 +155,14 @@ export default function InstanceSidebarSettingsPage({ project }: Props) {
                                                         variant="ghost"
                                                         size="icon-sm"
                                                         aria-label={t(
-                                                            'settings.sidebar.moveModuleDown',
+                                                            "settings.sidebar.moveModuleDown",
                                                             { module: label },
                                                         )}
-                                                        aria-disabled={
-                                                            index ===
-                                                            modules.length - 1
-                                                        }
+                                                        aria-disabled={index === modules.length - 1}
                                                         className="aria-disabled:cursor-default aria-disabled:opacity-50"
                                                         onClick={() => {
-                                                            if (
-                                                                index <
-                                                                modules.length -
-                                                                    1
-                                                            ) {
-                                                                moveModule(
-                                                                    index,
-                                                                    1,
-                                                                );
+                                                            if (index < modules.length - 1) {
+                                                                moveModule(index, 1);
                                                             }
                                                         }}
                                                     >
