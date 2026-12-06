@@ -103,25 +103,21 @@ it('P6 an SVG with script is rejected or served sandboxed', function (): void {
     Storage::fake('local');
     $svg = UploadedFile::fake()->createWithContent('logo.svg', '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(document.cookie)</script></svg>');
 
-    $response = $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()))->put(route('appearance.update'), [
+    $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()))->put(route('appearance.update'), [
         'theme_preset' => 'salvia', 'default_appearance' => 'system', 'project_logo' => $svg,
-    ]);
+    ])->assertSessionHasErrors('project_logo');
 
     $stored = app(SettingsRepositoryService::class)->all()['project_logo'] ?? null;
-    // Strict lesson: an SVG carrying <script> must never be stored.
+    // Raster-only branding: SVG is never stored.
     expect($stored)->toBeNull();
 });
 
-it('P6b a stored SVG is served with a sandbox CSP and nosniff', function (): void {
+it('P6b a stored branding asset is served with a sandbox CSP and nosniff', function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     Storage::fake('local');
-    // Clean SVG only: scripted SVGs are rejected at upload (P6), so CSP is defence in depth.
-    $svg = UploadedFile::fake()->createWithContent(
-        'logo.svg',
-        '<svg xmlns="http://www.w3.org/2000/svg"><rect width="10" height="10"/></svg>',
-    );
+    $logo = UploadedFile::fake()->image('logo.png', 32, 32);
     $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()))->put(route('appearance.update'), [
-        'theme_preset' => 'salvia', 'default_appearance' => 'system', 'project_logo' => $svg,
+        'theme_preset' => 'salvia', 'default_appearance' => 'system', 'project_logo' => $logo,
     ]);
     auth()->logout();
 

@@ -11,7 +11,8 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 /**
  * Serves the uploaded logo, dark logo and favicon (Settings → Appearance). Public: the login
  * page and the favicon need them before sign-in. The URL carries the file name, so browsers
- * may cache it for a long time. Uploads are limited to images by UpdateAppearanceSettingsRequest.
+ * may cache it for a long time. New uploads are raster-only (PNG / JPEG / WebP / ICO); the
+ * sandbox CSP stays so any previously stored SVG cannot run script when opened alone.
  */
 final class BrandingController extends Controller
 {
@@ -26,7 +27,7 @@ final class BrandingController extends Controller
         return Storage::disk('local')->response($path, null, [
             'Cache-Control' => 'public, max-age=31536000, immutable',
             'X-Content-Type-Options' => 'nosniff',
-            // An uploaded SVG opened on its own runs no script.
+            // Defence in depth for any previously stored SVG (new uploads reject SVG).
             'Content-Security-Policy' => "default-src 'none'; style-src 'unsafe-inline'; sandbox",
         ]);
     }

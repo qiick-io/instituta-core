@@ -54,19 +54,19 @@ const BRANDING_FILES = [
     [
         'project_logo',
         'settings.appearance.projectLogo',
-        'image/png,image/jpeg,image/webp,image/svg+xml',
+        'image/png,image/jpeg,image/webp',
         'logoUrl',
     ],
     [
         'project_logo_dark',
         'settings.appearance.projectLogoDark',
-        'image/png,image/jpeg,image/webp,image/svg+xml',
+        'image/png,image/jpeg,image/webp',
         'logoDarkUrl',
     ],
     [
         'public_favicon',
         'settings.appearance.publicFavicon',
-        'image/x-icon,image/vnd.microsoft.icon,image/png,image/svg+xml,.ico',
+        'image/x-icon,image/vnd.microsoft.icon,image/png,image/jpeg,image/webp,.ico',
         'faviconUrl',
     ],
 ] as const;

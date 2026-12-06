@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Requests\Settings;
 
 use App\Enums\ThemePresetEnum;
-use App\Rules\SafeSvgUploadRule;
 use App\Services\SettingsRepositoryService;
 use App\Traits\AuthorizesInstanceSettingsTrait;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -31,9 +30,10 @@ final class UpdateAppearanceSettingsRequest extends FormRequest
             'project_color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'project_color_dark' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'default_appearance' => ['required', 'string', Rule::in(SettingsRepositoryService::APPEARANCES)],
-            'project_logo' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp,svg', 'max:1024', new SafeSvgUploadRule],
-            'project_logo_dark' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp,svg', 'max:1024', new SafeSvgUploadRule],
-            'public_favicon' => ['nullable', 'file', 'mimes:ico,png,svg', 'max:512', new SafeSvgUploadRule],
+            // Raster only: SVG is rejected outright (regex allowlists are bypassable).
+            'project_logo' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:1024'],
+            'project_logo_dark' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:1024'],
+            'public_favicon' => ['nullable', 'file', 'mimes:ico,png,jpg,jpeg,webp', 'max:512'],
             'remove_files' => ['array'],
             'remove_files.*' => ['string', Rule::in(array_values(SettingsRepositoryService::BRANDING_ASSETS))],
         ];
