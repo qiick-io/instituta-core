@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Profile Combobox validation wiring; Git credential picker uses searchable Combobox (#519). Pin app-ui #414 Combobox and drop the temporary dropdown-menu override.
+
 ### Added
 
 - **Fleet invitation flow** (#500): admins invite people by email with a role and optional company or product scope; the invitee opens a single-use hashed link (7-day TTL), sets a password or passkey via `@qiick/invitation-flow`, and lands signed in. Admins list, resend and revoke pending invitations; every step is audited. Public registration stays off.

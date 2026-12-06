@@ -1,7 +1,6 @@
 {
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
     "resources/js/components/api-keys/api-key-form.tsx": "Pass the configured key lifetime limit to the registry date picker, and place Instituta Brain access after Permissions via afterPermissions.",
-    "resources/js/components/ui/dropdown-menu.tsx": "Selected state uses a trailing check mark like Select (F50), not a leading radio Indicator (#519). Remove when the @qiick pin includes app-ui #414 registry DropdownMenuRadioItem.",
     "resources/js/components/settings/text-preferences.tsx": "Uses registry Select for size and font (F50), not native <select> (#519).",
     "resources/js/components/api-keys/api-key-scope-picker.tsx": "Uses registry Select with trailing check for access levels (F50), not NestedSelect (#519)."
 }

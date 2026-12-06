@@ -335,19 +335,23 @@ export default function Profile({
                                                 {t('settings.profile.timezone')}
                                             </FieldLabel>
 
-                                            <input
-                                                type="hidden"
-                                                name="timezone"
-                                                value={timezone}
-                                            />
                                             <Combobox
                                                 id="timezone"
+                                                name="timezone"
+                                                required
                                                 options={timezoneOptions}
                                                 value={timezone}
                                                 onValueChange={setTimezone}
-                                                aria-label={t(
-                                                    'settings.profile.timezone',
-                                                )}
+                                                aria-invalid={
+                                                    errors.timezone
+                                                        ? true
+                                                        : undefined
+                                                }
+                                                aria-describedby={
+                                                    errors.timezone
+                                                        ? 'timezone-error'
+                                                        : undefined
+                                                }
                                                 className="w-full"
                                             />
 
