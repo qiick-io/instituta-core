@@ -139,7 +139,6 @@ export function ScopeSwitcher() {
             <DropdownMenuTrigger asChild>
                 <Button
                     variant="outline"
-                    size="sm"
                     aria-label={`${t('brain.scope.label')}: ${currentAccessibleName}`}
                     className="max-w-28 justify-between gap-2 sm:max-w-64"
                     data-test="scope-switcher"
@@ -148,7 +147,10 @@ export function ScopeSwitcher() {
                     <span className="min-w-0 truncate">
                         {scopeDisplayName(currentScope)}
                     </span>
-                    <Badge variant="muted" className="hidden sm:inline-flex">
+                    <Badge
+                        variant="muted"
+                        className="hidden shrink-0 sm:inline-flex"
+                    >
                         {currentTypeLabel}
                     </Badge>
                     <ChevronsUpDown className="size-4 shrink-0 opacity-50" />

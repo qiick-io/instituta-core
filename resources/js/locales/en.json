@@ -588,9 +588,9 @@
             "none": "No scope yet",
             "clientLabel": "Client: {{name}}",
             "optionName": "{{name}}, {{type}}",
-            "help": "Organisation covers everything; Your company is the agency's own brain.",
+            "help": "Whole organisation covers everything; Your company is the agency's own brain.",
             "types": {
-                "organisation": "Organisation",
+                "organisation": "Whole organisation",
                 "company": "Company",
                 "ownCompany": "Your company",
                 "client": "Client",

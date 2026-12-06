@@ -1,9 +1,9 @@
 # Scope switcher screenshots
 
-Captured for instituta-core#497.
+Captured for instituta-core#507 (height / chip padding) on top of #497.
 
-- `light.png` — light theme, menu open
-- `dark.png` — dark theme, menu open
-- `390.png` — light theme at 390×844 CSS pixels, menu open
+- `light.png` / `dark.png` / `390.png` — current after fix (menu open)
+- `before/` — previous `sm` control height with the type chip touching the border
+- `after/` — default `h-control` height, clearer “Whole organisation” chip, toolbar alignment
 
-Shows the organisation, own company (same display name), client and product with type badges (“Organisation”, “Your company”), short help text, and indentation. Data names are unchanged.
+Shows organisation, own company (same display name), client and product with type badges, short help text, and indentation. Data names are unchanged.

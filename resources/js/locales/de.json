@@ -588,9 +588,9 @@
             "none": "Noch kein Bereich",
             "clientLabel": "Kunde: {{name}}",
             "optionName": "{{name}}, {{type}}",
-            "help": "Organisation umfasst alles; Ihr Unternehmen ist das Brain der Agentur.",
+            "help": "Gesamte Organisation umfasst alles; Ihr Unternehmen ist das Brain der Agentur.",
             "types": {
-                "organisation": "Organisation",
+                "organisation": "Gesamte Organisation",
                 "company": "Unternehmen",
                 "ownCompany": "Ihr Unternehmen",
                 "client": "Kunde",
