@@ -40,6 +40,7 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `API_KEYS_PRODUCT_PREFIX` | `ins` | Product prefix used by the API Keys deployment check |
 | `INSTITUTA_MCP_ENABLED` | (see config) | HTTP MCP at `/mcp` |
 | `INSTITUTA_MCP_RATE_LIMIT` | `60` | Per-IP rate limit for unauthenticated / keyless contract traffic (`throttle:instituta-api`). Authenticated API keys are limited only by each key's `rate_limit_per_minute` (form max 10000; default from `API_DEFAULT_RATE_LIMIT_PER_MINUTE` when unset). |
+| `API_KEYS_FAILED_ATTEMPTS_PER_MINUTE` | `20` | Pre-auth per-IP limit for missing, unknown or invalid Bearer keys on `/api/v1` and `/mcp` (`FailedAttemptLimiter`). Returns 429 once the bucket is full. `0` disables. |
 | `INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS` | `365` | Maximum MCP API-key lifetime from issuance, configurable from 1 to 365 days |
 | `MCP_OAUTH_ENABLED` | `false` | Enable the OAuth authorization server for MCP |
 | `INSTITUTA_MCP_OAUTH_ALLOWED` | `false` | Administrator opt-in for MCP OAuth |

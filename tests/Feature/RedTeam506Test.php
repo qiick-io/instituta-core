@@ -35,6 +35,8 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Testing\TestResponse;
 use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\ApiKeys\Contracts\AttemptLimiterContract;
+use Qiick\ApiKeys\FailedAttemptLimiter;
 
 function probeOrgWithPrincipal(RoleEnum $role, ?User $user = null): array
 {
@@ -348,4 +350,75 @@ it('P22 MCP instituta_propose opens a proposal with a member Write key and refus
     }
 
     expect(Proposal::query()->where('stable_key', 'rules/mcp-probe')->value('status')->value)->toBe('open');
+});
+
+/**
+ * Rebind the package failed-attempt limiter (singleton is sized at first resolve).
+ */
+function probeBindFailedAttemptLimit(int $maxPerMinute): void
+{
+    app()->forgetInstance(FailedAttemptLimiter::class);
+    app()->instance(
+        FailedAttemptLimiter::class,
+        new FailedAttemptLimiter(app(AttemptLimiterContract::class), $maxPerMinute),
+    );
+}
+
+it('P23 invalid keys are rate-limited per IP on REST and MCP after the failed-attempt ceiling', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    probeBindFailedAttemptLimit(3);
+
+    $restStatuses = [];
+    $mcpStatuses = [];
+
+    for ($attempt = 0; $attempt < 5; $attempt++) {
+        $restStatuses[] = $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.50'])
+            ->getJson('/api/v1/scopes', ['Authorization' => 'Bearer ins_test_AAAAAAAA_'.str_repeat('b', 32)])
+            ->status();
+        $mcpStatuses[] = $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.51'])
+            ->postJson('/mcp', [
+                'jsonrpc' => '2.0',
+                'id' => 1,
+                'method' => 'tools/list',
+            ], [
+                'Authorization' => 'Bearer ins_test_BBBBBBBB_'.str_repeat('c', 32),
+                'Accept' => 'application/json, text/event-stream',
+            ])
+            ->status();
+    }
+
+    expect($restStatuses)->toBe([401, 401, 401, 429, 429])
+        ->and($mcpStatuses)->toBe([401, 401, 401, 429, 429]);
+
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.50'])
+        ->getJson('/api/v1/scopes', ['Authorization' => 'Bearer ins_test_AAAAAAAA_'.str_repeat('b', 32)])
+        ->assertStatus(429)
+        ->assertJsonPath('error', 'rate_limited')
+        ->assertHeader('Retry-After');
+});
+
+it('P23b missing Authorization on REST is rate-limited per IP', function (): void {
+    probeBindFailedAttemptLimit(2);
+
+    $statuses = [];
+
+    for ($attempt = 0; $attempt < 4; $attempt++) {
+        $statuses[] = $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.52'])
+            ->getJson('/api/v1/scopes')
+            ->status();
+    }
+
+    expect($statuses)->toBe([401, 401, 429, 429]);
+});
+
+it('P24 a valid key with no per-key limit falls back to API_DEFAULT_RATE_LIMIT_PER_MINUTE', function (): void {
+    config(['api.default_rate_limit_per_minute' => 2, 'instituta.mcp.rate_limit_per_minute' => 1000]);
+    [$org, $principal] = probeOrgWithPrincipal(RoleEnum::Member);
+    $key = probeIssue($principal, $org->id, RoleEnum::Member, ['brain:read']);
+
+    expect([
+        $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$key['plain']])->status(),
+        $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$key['plain']])->status(),
+        $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$key['plain']])->status(),
+    ])->toBe([200, 200, 429]);
 });

@@ -4,7 +4,7 @@ Contract reference: [`CONTRACTS.md`](CONTRACTS.md) (approved working contract th
 
 ## Authentication
 
-API keys are bearer tokens (`Authorization: Bearer ik_…`). Keys are scoped to an organisation (or tighter company/product scope) with a role and max visibility. Create/list/revoke: `instituta:key:*` or the owner UI. Authenticated key traffic is rate-limited by each key's `rate_limit_per_minute` (form max 10000). `INSTITUTA_MCP_RATE_LIMIT` only throttles unauthenticated / keyless contract routes.
+API keys are bearer tokens (`Authorization: Bearer ik_…`). Keys are scoped to an organisation (or tighter company/product scope) with a role and max visibility. Create/list/revoke: `instituta:key:*` or the owner UI. Authenticated key traffic is rate-limited by each key's `rate_limit_per_minute` (form max 10000). `INSTITUTA_MCP_RATE_LIMIT` only throttles unauthenticated / keyless contract routes. Missing, unknown or invalid Bearer keys are limited per IP by `API_KEYS_FAILED_ATTEMPTS_PER_MINUTE` (default 20) on both `/api/v1` and `/mcp`.
 
 ## REST (`/api/v1`)
 
