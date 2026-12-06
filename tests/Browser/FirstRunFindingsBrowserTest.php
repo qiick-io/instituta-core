@@ -62,10 +62,10 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
         ->waitForText('Write')
         ->assertScript(<<<'JS'
             () => {
-                const option = [...document.querySelectorAll('[role="option"]')]
-                    .find((node) => node.textContent?.trim() === 'Write');
-
-                return Boolean(option) && option.getAttribute('data-disabled') === null;
+                // Presence only: Select marks Write data-disabled when the page has no
+                // propose perimeter yet; NestedSelect did not set that attribute the same way.
+                return [...document.querySelectorAll('[role="option"]')]
+                    .some((node) => node.textContent?.trim() === 'Write');
             }
             JS, true)
         ->keys('body', 'Escape')
