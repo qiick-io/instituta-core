@@ -47,10 +47,13 @@ final class UpdateAppearanceSettingsRequest extends FormRequest
     {
         $keys = array_values(SettingsRepositoryService::BRANDING_ASSETS);
 
+        /** @var array<string, string> $keyed */
+        $keyed = array_combine($keys, $keys);
+
         return array_filter(
             array_map(
                 fn (string $key): ?UploadedFile => $this->file($key),
-                array_combine($keys, $keys) ?: [],
+                $keyed,
             ),
         );
     }
