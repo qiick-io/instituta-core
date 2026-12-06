@@ -1,5 +1,6 @@
 import { router, usePage } from '@inertiajs/react';
 import { Building2, ChevronsUpDown, Package } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -49,18 +50,6 @@ function scopeTypeKey(scopeOption: InstitutaScopeOption): ScopeTypeKey {
     return 'company';
 }
 
-function scopeDepth(scopeOption: InstitutaScopeOption): number {
-    if (scopeOption.scope_type === 'organisation') {
-        return 0;
-    }
-
-    if (scopeOption.scope_type === 'company') {
-        return 1;
-    }
-
-    return 2;
-}
-
 /** Product payloads use "Company / Product"; under a company row only the product name is shown. */
 function scopeDisplayName(scopeOption: InstitutaScopeOption): string {
     if (
@@ -77,16 +66,74 @@ function scopeDisplayName(scopeOption: InstitutaScopeOption): string {
 
 function TypeIcon({ typeKey }: { typeKey: ScopeTypeKey }) {
     if (typeKey === 'product') {
-        return <Package className="size-4 shrink-0 text-muted-foreground" />;
+        return (
+            <Package
+                data-test="scope-switcher-icon"
+                className="size-4 shrink-0 text-muted-foreground"
+            />
+        );
     }
 
-    return <Building2 className="size-4 shrink-0 text-muted-foreground" />;
+    return (
+        <Building2
+            data-test="scope-switcher-icon"
+            className="size-4 shrink-0 text-muted-foreground"
+        />
+    );
+}
+
+/**
+ * Truncates with an ellipsis and sets the native title only when the label overflows,
+ * so a nested tooltip is not required inside the menu trigger button.
+ */
+function TruncatingName({
+    name,
+    className,
+}: {
+    name: string;
+    className?: string;
+}) {
+    const labelRef = useRef<HTMLSpanElement>(null);
+    const [isTruncated, setIsTruncated] = useState(false);
+
+    useEffect(() => {
+        const label = labelRef.current;
+
+        if (label === null) {
+            return;
+        }
+
+        const measureOverflow = (): void => {
+            setIsTruncated(label.scrollWidth > label.clientWidth + 1);
+        };
+
+        measureOverflow();
+        const observer = new ResizeObserver(measureOverflow);
+        observer.observe(label);
+
+        return () => {
+            observer.disconnect();
+        };
+    }, [name]);
+
+    return (
+        <span
+            ref={labelRef}
+            data-test="scope-switcher-name"
+            className={cn('min-w-0 truncate', className)}
+            title={isTruncated ? name : undefined}
+        >
+            {name}
+        </span>
+    );
 }
 
 /**
  * Header control that switches the session brain perimeter.
- * Mirrors the app-ui org-switcher shell pattern: hierarchy, type labels, hide when there
+ * Mirrors the app-ui org-switcher shell pattern: type labels, hide when there
  * is nothing to switch, and unique accessible names when display names collide.
+ * Rows share the DropdownMenuRadioItem indicator column so icons and names align;
+ * type badges carry hierarchy instead of per-row indent that shifts unselected rows.
  */
 export function ScopeSwitcher() {
     const { t } = useTranslation();
@@ -111,6 +158,7 @@ export function ScopeSwitcher() {
         scopes[0];
     const currentTypeKey = scopeTypeKey(currentScope);
     const currentTypeLabel = t(`brain.scope.types.${currentTypeKey}`);
+    const currentDisplayName = scopeDisplayName(currentScope);
     const currentAccessibleName = t('brain.scope.optionName', {
         name: currentScope.label,
         type: currentTypeLabel,
@@ -124,7 +172,7 @@ export function ScopeSwitcher() {
                 title={currentAccessibleName}
             >
                 <span className="font-medium text-foreground">
-                    {scopeDisplayName(currentScope)}
+                    {currentDisplayName}
                 </span>
                 <span className="text-muted-foreground">
                     {' · '}
@@ -140,19 +188,14 @@ export function ScopeSwitcher() {
                 <Button
                     variant="outline"
                     aria-label={`${t('brain.scope.label')}: ${currentAccessibleName}`}
-                    className="max-w-28 justify-between gap-2 sm:max-w-64"
+                    className="max-w-56 justify-between gap-2 sm:max-w-72"
                     data-test="scope-switcher"
                 >
                     <TypeIcon typeKey={currentTypeKey} />
-                    <span className="min-w-0 truncate">
-                        {scopeDisplayName(currentScope)}
-                    </span>
-                    <Badge
-                        variant="muted"
-                        className="hidden shrink-0 sm:inline-flex"
-                    >
-                        {currentTypeLabel}
-                    </Badge>
+                    <TruncatingName
+                        name={currentDisplayName}
+                        className="flex-1 text-left"
+                    />
                     <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
                 </Button>
             </DropdownMenuTrigger>
@@ -194,7 +237,6 @@ export function ScopeSwitcher() {
                             name: scopeOption.label,
                             type: typeLabel,
                         });
-                        const depth = scopeDepth(scopeOption);
 
                         return (
                             <DropdownMenuRadioItem
@@ -202,17 +244,13 @@ export function ScopeSwitcher() {
                                 value={scopeValue(scopeOption)}
                                 className="gap-2 py-2"
                                 aria-label={accessibleName}
+                                data-test="scope-switcher-option"
                             >
-                                <span
-                                    aria-hidden="true"
-                                    className={cn(
-                                        'inline-block shrink-0',
-                                        depth === 1 && 'w-4',
-                                        depth === 2 && 'w-8',
-                                    )}
-                                />
                                 <TypeIcon typeKey={typeKey} />
-                                <span className="min-w-0 flex-1 truncate">
+                                <span
+                                    data-test="scope-switcher-option-name"
+                                    className="min-w-0 flex-1 truncate"
+                                >
                                     {scopeDisplayName(scopeOption)}
                                 </span>
                                 <Badge variant="muted">{typeLabel}</Badge>

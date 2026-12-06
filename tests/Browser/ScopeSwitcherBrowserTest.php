@@ -13,9 +13,9 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\File;
 
 /**
- * Header scope switcher (#497 / #507): hierarchy, type badges, default toolbar height,
- * clearer scope chips, unique accessible names, and light / dark / narrow screenshots
- * under docs/screenshots/scope-switcher/.
+ * Header scope switcher (#517 / #507 / #497): aligned radio rows, trigger name space,
+ * own-company naming via type badge, and light / dark / narrow screenshots under
+ * docs/screenshots/scope-switcher/.
  */
 beforeEach(function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
@@ -84,6 +84,54 @@ it('names organisation and own company distinctly and shows type badges', functi
     File::copy($source, $destinationDirectory.'/after/'.$scheme.'.png');
 })->with(['light', 'dark']);
 
+it('aligns option icons and names across rows', function (): void {
+    $seed = scopeSwitcherBrowserSeed();
+    $this->actingAs($seed['user']);
+
+    $page = visit(route('dashboard', absolute: false))
+        ->inLightMode()
+        ->click('[data-test="scope-switcher"]')
+        ->assertPresent('[data-test="scope-switcher-option"]');
+
+    $alignment = $page->script(<<<'JS'
+        () => {
+            const options = Array.from(
+                document.querySelectorAll('[data-test="scope-switcher-option"]'),
+            );
+
+            if (options.length < 2) {
+                return null;
+            }
+
+            const iconLefts = options.map((option) => {
+                const icon = option.querySelector('[data-test="scope-switcher-icon"]');
+
+                return icon === null ? null : Math.round(icon.getBoundingClientRect().left);
+            });
+            const nameLefts = options.map((option) => {
+                const name = option.querySelector('[data-test="scope-switcher-option-name"]');
+
+                return name === null ? null : Math.round(name.getBoundingClientRect().left);
+            });
+
+            if (iconLefts.includes(null) || nameLefts.includes(null)) {
+                return null;
+            }
+
+            return {
+                iconLefts,
+                nameLefts,
+                iconSpread: Math.max(...iconLefts) - Math.min(...iconLefts),
+                nameSpread: Math.max(...nameLefts) - Math.min(...nameLefts),
+            };
+        }
+    JS);
+
+    expect($alignment)->not->toBeNull()
+        ->and($alignment['iconSpread'])->toBe(0)
+        ->and($alignment['nameSpread'])->toBe(0);
+});
+
 it('captures the open switcher at 390px width', function (): void {
     $seed = scopeSwitcherBrowserSeed();
     $this->actingAs($seed['user']);
@@ -115,29 +163,29 @@ it('matches the default toolbar control height next to page actions', function (
             const switcher = document.querySelector('[data-test="scope-switcher"]');
             const pageAction = Array.from(document.querySelectorAll('[data-slot="button"]'))
                 .find((button) => button.textContent?.includes('New group'));
-            const chip = switcher?.querySelector('[data-slot="badge"]');
 
-            if (!switcher || !pageAction || !chip) {
+            if (!switcher || !pageAction) {
                 return null;
             }
 
             const switcherBox = switcher.getBoundingClientRect();
             const actionBox = pageAction.getBoundingClientRect();
-            const chipBox = chip.getBoundingClientRect();
+            const name = switcher.querySelector('[data-test="scope-switcher-name"]');
+            const nameBox = name?.getBoundingClientRect();
 
             return {
                 switcherHeight: Math.round(switcherBox.height),
                 actionHeight: Math.round(actionBox.height),
-                chipTopGap: Math.round(chipBox.top - switcherBox.top),
-                chipBottomGap: Math.round(switcherBox.bottom - chipBox.bottom),
+                nameWidth: nameBox === undefined ? 0 : Math.round(nameBox.width),
+                switcherWidth: Math.round(switcherBox.width),
             };
         }
     JS);
 
     expect($heights)->not->toBeNull()
         ->and($heights['switcherHeight'])->toBe($heights['actionHeight'])
-        ->and($heights['chipTopGap'])->toBeGreaterThan(0)
-        ->and($heights['chipBottomGap'])->toBeGreaterThan(0);
+        ->and($heights['nameWidth'])->toBeGreaterThan(40)
+        ->and($heights['nameWidth'])->toBeLessThan($heights['switcherWidth']);
 
     $page->screenshot(false, 'scope-switcher-toolbar');
     $source = base_path('tests/Browser/Screenshots/scope-switcher-toolbar.png');

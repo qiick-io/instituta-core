@@ -129,6 +129,7 @@ it('creates and signs in the first owner, then permanently consumes the link', f
         ->and(app(EffectivePermissionResolverService::class)->isSuperAdmin($owner))->toBeTrue()
         ->and($organisation->slug)->toBe('first-studio')
         ->and(Company::query()->sole()->kind)->toBe(CompanyKindEnum::Own)
+        ->and(Company::query()->sole()->name)->toBe('First Studio')
         ->and($principal->organisation_id)->toBe($organisation->id)
         ->and(brainGrantsFor($principal)->sole()->role)->toBe(RoleEnum::Owner)
         ->and(ApiKey::query()->exists())->toBeFalse()
@@ -156,8 +157,8 @@ it('excludes a second connection while a claim is provisioning the owner', funct
         $tokens = app(SetupTokenService::class);
         $token = $tokens->issue();
         $action = app(CreateFirstOwnerAction::class);
-        $firstOwner = new FirstOwnerData('First Studio', 'first-studio', 'Own', 'Ada', null, 'ada@example.test', 'A-random-Password42!');
-        $secondOwner = new FirstOwnerData('Second Studio', 'second-studio', 'Own', 'Chris', null, 'chris@example.test', 'A-random-Password43!');
+        $firstOwner = new FirstOwnerData('First Studio', 'first-studio', 'First Studio', 'Ada', null, 'ada@example.test', 'A-random-Password42!');
+        $secondOwner = new FirstOwnerData('Second Studio', 'second-studio', 'Second Studio', 'Chris', null, 'chris@example.test', 'A-random-Password43!');
 
         Event::listen('eloquent.creating: '.User::class, function () use ($tokens, $action, $secondOwner, $token): void {
             DB::setDefaultConnection('setup_second');
