@@ -66,10 +66,14 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
         ->assertMissing('[role="dialog"]'.$calendar)
         ->assertScript('() => document.activeElement.matches(\'button[aria-label="Choose date for Expires"]\')', true)
         ->type('#api-key-create-form-name', 'Calendar expiry test')
-        ->type('#api_key_agent_name', 'Calendar expiry agent')
-        ->click('#api_key_principal')
-        ->click('[role="option"]:text-is("Me")')
-        ->assertScript(<<<JS
+        ->type('#api_key_agent_name', 'Calendar expiry agent');
+
+    $browserPage = $page->page();
+    $browserPage->locator('#api_key_principal')->scrollIntoViewIfNeeded();
+    $browserPage->locator('#api_key_principal')->click();
+    $browserPage->getByRole('option', ['name' => 'Me', 'exact' => true])->click();
+
+    $page->assertScript(<<<JS
             () => {
                 const input = document.querySelector('input[placeholder="11/24/2026 14:30"]');
                 return Boolean(input?.value?.startsWith('{$defaultDatePrefix}'));
@@ -77,10 +81,12 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
             JS, true)
         ->type($expiry, '')
         ->click($submit)
-        ->assertSee('Enter a value.')
-        ->click('#api_key_principal')
-        ->click('[role="option"]:text-is("A new agent")')
-        ->type('#api_key_agent_name', 'Calendar expiry agent')
+        ->assertSee('Enter a value.');
+
+    $browserPage->locator('#api_key_principal')->click();
+    $browserPage->getByRole('option', ['name' => 'A new agent', 'exact' => true])->click();
+
+    $page->type('#api_key_agent_name', 'Calendar expiry agent')
         ->type($expiry, now()->addDays(366)->format('m/d/Y').' 14:30')
         ->click($submit)
         ->assertSee('Enter a value on or before ')
