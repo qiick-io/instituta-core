@@ -89,6 +89,7 @@ export function GitCredentialFormDrawer({
     const [testFailureMessage, setTestFailureMessage] = useState<string | null>(
         null,
     );
+    const [testFailureAttempt, setTestFailureAttempt] = useState(0);
     const [isTesting, setIsTesting] = useState(false);
     const testFailureAlertRef = useRef<HTMLDivElement>(null);
     const isCreate = editing === null;
@@ -127,11 +128,12 @@ export function GitCredentialFormDrawer({
         form.clearErrors();
         setRemoteUrl(testRemoteUrl);
         setTestFailureMessage(null);
+        setTestFailureAttempt(0);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable
     }, [editing, open, allowedHosts, initialHost, testRemoteUrl]);
 
     useEffect(() => {
-        if (testFailureMessage === null) {
+        if (testFailureMessage === null || testFailureAttempt === 0) {
             return;
         }
 
@@ -139,10 +141,11 @@ export function GitCredentialFormDrawer({
             block: 'nearest',
             behavior: 'smooth',
         });
-    }, [testFailureMessage]);
+    }, [testFailureMessage, testFailureAttempt]);
 
     const showTestFailure = (message: string): void => {
         setTestFailureMessage(message);
+        setTestFailureAttempt((current) => current + 1);
     };
 
     const failureMessageForStatus = (status: string): string => {
@@ -247,7 +250,11 @@ export function GitCredentialFormDrawer({
             >
                 <DrawerBody>
                     {testFailureMessage ? (
-                        <div ref={testFailureAlertRef} className="mb-4">
+                        <div
+                            key={testFailureAttempt}
+                            ref={testFailureAlertRef}
+                            className="mb-4"
+                        >
                             <Alert
                                 variant="destructive"
                                 data-test="git-credential-test-failure"
