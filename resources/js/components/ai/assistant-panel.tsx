@@ -151,6 +151,7 @@ export function AssistantPanel({
     return (
         <Drawer open={open} onOpenChange={onOpenChange} direction="right">
             <DrawerContent
+                showCloseButton={false}
                 onCloseAutoFocus={returnFocus.onCloseAutoFocus}
                 onOpenAutoFocus={(event) => {
                     returnFocus.rememberOpener();
