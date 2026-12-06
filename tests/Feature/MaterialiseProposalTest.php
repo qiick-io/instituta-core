@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\MaterialiseProposalAction;
+use App\Brain\Enums\RoleEnum;
 use App\Brain\Support\FrontmatterParser;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
@@ -13,11 +15,14 @@ use App\Models\Activity;
 use App\Models\Organisation;
 use App\Models\Proposal;
 use App\Models\Source;
+use App\Models\User;
+use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Symfony\Component\Process\Process as GitProcess;
 
 it('queues materialisation when a proposal is accepted via the API path job', function (): void {
     Queue::fake();
@@ -153,6 +158,91 @@ it('materialises a github proposal as a pushed branch and pull request', functio
 
     expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Merged);
     Http::assertSentCount(1);
+});
+
+it('pushes a fresh branch on retry when GitHub refused the first pull request after its branch was pushed', function (): void {
+    config(['instituta.ingest.github_token' => 'test-token']);
+    $reviewer = User::factory()->create();
+    $organisation = Organisation::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($reviewer, $organisation, RoleEnum::Owner);
+    $remoteUrl = 'https://github.com/example/knowledge';
+    $source = Source::factory()->github()->for($organisation)->create([
+        'remote_url' => $remoteUrl,
+        'ref' => 'main',
+        'path' => null,
+    ]);
+    $proposal = Proposal::factory()->accepted()->for($organisation)->for($source)->create([
+        'scope_id' => $organisation->id,
+        'proposed_by_principal_id' => $principal->id,
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
+    ]);
+
+    $mirror = storage_path('app/instituta/sources/'.$source->id);
+    $workspace = storage_path('app/instituta/proposals/'.$proposal->id);
+    $bareRemote = storage_path('framework/testing/proposal-remote-'.$proposal->id.'.git');
+    $gitEnvironment = [
+        'GIT_ALLOW_PROTOCOL' => 'file',
+        'GIT_CONFIG_NOSYSTEM' => '1',
+        'GIT_CONFIG_GLOBAL' => '/dev/null',
+        'GIT_CONFIG_COUNT' => '1',
+        'GIT_CONFIG_KEY_0' => 'url.'.$bareRemote.'.insteadOf',
+        'GIT_CONFIG_VALUE_0' => $remoteUrl,
+        'GIT_DIR' => false,
+        'GIT_WORK_TREE' => false,
+        'GIT_INDEX_FILE' => false,
+    ];
+    $git = fn (array $command, string $directory, array $environment = []): GitProcess => new GitProcess(
+        $command, $directory, $gitEnvironment + $environment, timeout: 10,
+    );
+
+    File::ensureDirectoryExists($mirror);
+    File::ensureDirectoryExists($bareRemote);
+
+    try {
+        $git(['git', 'init', '--template=', '--bare', '-b', 'main'], $bareRemote)->mustRun();
+        $git(['git', 'init', '--template=', '-b', 'main'], $mirror)->mustRun();
+        $git(['git', '-c', 'user.name=Instituta', '-c', 'user.email=instituta@localhost', 'commit', '--allow-empty', '-m', 'base'], $mirror)->mustRun();
+        $git(['git', 'push', $remoteUrl, 'main'], $mirror)->mustRun();
+
+        // Different commit times reproduce a non-fast-forward push if both attempts reuse a ref.
+        $commitDate = '2026-12-06T12:00:00Z';
+        Process::fake(function (PendingProcess $pending) use ($git, &$commitDate): FakeProcessResult {
+            expect($pending->command)->toBeArray()->and($pending->command[0])->toBe('git');
+            $process = $git($pending->command, $pending->path, [
+                'GIT_AUTHOR_DATE' => $commitDate,
+                'GIT_COMMITTER_DATE' => $commitDate,
+            ] + $pending->environment);
+            $process->run();
+
+            return Process::result($process->getOutput(), $process->getErrorOutput(), $process->getExitCode());
+        });
+        $pullRequestUrl = $remoteUrl.'/pull/42';
+        Http::fake(['api.github.com/repos/example/knowledge/pulls' => Http::sequence()
+            ->pushStatus(403)
+            ->push(['html_url' => $pullRequestUrl], 201)]);
+        $initialBranch = 'instituta/proposal-'.$proposal->id;
+
+        MaterialiseProposalJob::dispatchSync($proposal->id);
+        expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed);
+        $initialCommit = $git(['git', 'rev-parse', '--verify', 'refs/heads/'.$initialBranch], $bareRemote)->mustRun()->getOutput();
+
+        $commitDate = '2026-12-06T12:01:00Z';
+        $this->actingAs($reviewer)->post(route('review.proposals.retry', $proposal), ['attempt' => 0])
+            ->assertRedirect(route('review.proposals.show', $proposal));
+
+        $retryBranch = $initialBranch.'-attempt-1';
+        expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Materialised)
+            ->and($proposal->remote_branch)->toBe($retryBranch)
+            ->and($proposal->remote_pr_url)->toBe($pullRequestUrl);
+        expect($git(['git', 'rev-parse', '--verify', 'refs/heads/'.$initialBranch], $bareRemote)->mustRun()->getOutput())->toBe($initialCommit);
+        expect(trim($git(['git', 'rev-parse', '--verify', 'refs/heads/'.$retryBranch], $bareRemote)->mustRun()->getOutput()))
+            ->toBe($proposal->materialised_commit);
+        Http::assertSent(fn ($request): bool => $request['head'] === $retryBranch);
+    } finally {
+        File::deleteDirectory($mirror);
+        File::deleteDirectory($workspace);
+        File::deleteDirectory($bareRemote);
+    }
 });
 
 it('keeps local materialisation in a review workspace without mutating the source path', function (): void {

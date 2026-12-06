@@ -71,6 +71,11 @@ final class MaterialiseProposalService
             $this->assertSafeRelativePath($proposal->path);
 
             $branch = 'instituta/proposal-'.$proposal->id;
+            // A failed attempt can already have published a commit on its review branch.
+            if ($proposal->materialisation_attempt > 0) {
+                $branch .= '-attempt-'.$proposal->materialisation_attempt;
+            }
+
             [$repoRoot, $contentRoot] = $this->prepareWorkspace($proposal, $source);
             $this->ensureGitRepository($repoRoot);
             $this->checkoutBranch($repoRoot, $branch, $source->ref ?? 'main');
@@ -466,7 +471,7 @@ final class MaterialiseProposalService
             ]);
 
         if (in_array($response->status(), [401, 403, 404], true)) {
-            throw new ProposalTargetUnavailableException('GitHub refused to open a pull request. Check that the repository token can create pull requests.');
+            throw new ProposalTargetUnavailableException('GitHub refused to open a pull request. Check that the repository token can create pull requests, then retry.');
         }
 
         if ($response->failed()) {

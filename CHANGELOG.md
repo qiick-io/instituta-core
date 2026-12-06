@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Proposal approval without a writable source** (#515). An accepted proposal records a materialisation failure and lets reviewers retry after adding a writable source. **Beta database reset required.** The retry counter is part of the `proposals` create migration. Confirm that the configured connection points to a disposable beta database before running `php artisan migrate:fresh --drop-views --seed`. This deletes all data in that database. Generate a new link with `php artisan instituta:setup-link` and use it to recreate the first owner.
+- **Proposal approval without a writable source** (#515). An accepted proposal records a materialisation failure and lets reviewers retry after adding a writable source. Each retry uses its own review branch. **Beta database reset required.** The retry counter is part of the `proposals` create migration. Confirm that the configured connection points to a disposable beta database before running `php artisan migrate:fresh --drop-views --seed`. This deletes all data in that database. Generate a new link with `php artisan instituta:setup-link` and use it to recreate the first owner.
 
 - **Settings API keys no longer scrolls the page sideways** (#511): the settings content pane uses `overflow-x-hidden` so PageHeader/FilterBar's `-m-1` focus-ring inset cannot widen the pane; the keys table still scrolls inside `TablePanel` with sticky Name/Actions, and long principal names truncate. Browser coverage asserts `scrollWidth <= clientWidth` on the document and `[data-test="settings-content"]` for API keys and sibling settings pages at desktop and 390px. Screenshots: `docs/screenshots/api-keys-overflow/`.
 
