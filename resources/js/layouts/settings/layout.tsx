@@ -31,7 +31,7 @@ export default function SettingsLayout({
     return (
         <div
             ref={mobileScrollRef}
-            className="flex min-h-0 flex-1 flex-col overflow-y-auto px-4 py-6 outline-none focus-visible:ring-2 focus-visible:ring-ring lg:overflow-hidden"
+            className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto px-4 py-6 outline-none focus-visible:ring-2 focus-visible:ring-ring lg:overflow-hidden"
         >
             <Heading
                 title={t('settingsNavigation.title')}
@@ -49,16 +49,23 @@ export default function SettingsLayout({
 
                 <Separator className="my-6 shrink-0 lg:hidden" />
 
+                {/*
+                  overflow-x-hidden: PageHeader / FilterBar use -m-1 p-1 for focus
+                  rings; overflow-y-auto alone would compute overflow-x:auto and let
+                  that bleed scroll the whole settings pane (API keys). Tables keep
+                  their own horizontal scroll inside TablePanel.
+                */}
                 <div
                     ref={desktopScrollRef}
+                    data-test="settings-content"
                     className={cn(
-                        'min-w-0 outline-none focus-visible:ring-2 focus-visible:ring-ring lg:min-h-0 lg:flex-1 lg:overflow-y-auto',
+                        'min-w-0 outline-none focus-visible:ring-2 focus-visible:ring-ring lg:min-h-0 lg:flex-1 lg:overflow-x-hidden lg:overflow-y-auto',
                         wide ? 'md:max-w-4xl' : 'md:max-w-2xl',
                     )}
                 >
                     <section
                         className={cn(
-                            'space-y-12 pb-6',
+                            'min-w-0 space-y-12 pb-6',
                             wide ? 'max-w-4xl' : 'max-w-xl',
                         )}
                     >
