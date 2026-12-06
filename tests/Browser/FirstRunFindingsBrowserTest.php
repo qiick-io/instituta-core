@@ -57,10 +57,17 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
             JS, true)
         ->assertSee('Name the key after the client that uses it, pick what it may do, and set a required expiry within 365 days.')
         ->assertSee('Format: 11/24/2026 14:30 (device time).')
-        ->assertPresent('select[id$="-brain"] option[value="write"]')
+        ->assertPresent('[id$="-brain"][data-slot="select-trigger"]')
+        ->click('[id$="-brain"][data-slot="select-trigger"]')
         ->assertScript(<<<'JS'
-            () => document.querySelector('select[id$="-brain"] option[value="write"]')?.disabled === false
+            () => {
+                const option = [...document.querySelectorAll('[role="option"]')]
+                    .find((node) => node.textContent?.trim() === 'Write');
+
+                return Boolean(option) && option.getAttribute('data-disabled') === null;
+            }
             JS, true)
+        ->keys('body', 'Escape')
         ->assertSee('Brain access')
         ->click('button'.$calendar)
         ->assertVisible('[role="dialog"]'.$calendar)
@@ -70,7 +77,8 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
         ->assertScript('() => document.activeElement.matches(\'button[aria-label="Choose date for Expires"]\')', true)
         ->type('#api-key-create-form-name', 'Calendar expiry test')
         ->type('#api_key_agent_name', 'Calendar expiry agent')
-        ->select('#api_key_principal', 'me')
+        ->click('#api_key_principal')
+        ->click('[role="option"]:text-is("Me")')
         ->assertScript(<<<JS
             () => {
                 const input = document.querySelector('input[placeholder="11/24/2026 14:30"]');
@@ -80,7 +88,8 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
         ->type($expiry, '')
         ->click($submit)
         ->assertSee('Enter a value.')
-        ->select('#api_key_principal', 'agent')
+        ->click('#api_key_principal')
+        ->click('[role="option"]:text-is("A new agent")')
         ->type('#api_key_agent_name', 'Calendar expiry agent')
         ->type($expiry, now()->addDays(366)->format('m/d/Y').' 14:30')
         ->click($submit)
@@ -119,7 +128,9 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
                 return Boolean(input?.value?.startsWith('{$defaultDatePrefix}'));
             }
             JS, true)
-        ->assertValue('select[id$="-brain"]', 'read')
+        ->assertScript(<<<'JS'
+            () => document.querySelector('[id$="-brain"][data-slot="select-trigger"]')?.textContent?.includes('Read') === true
+            JS, true)
         ->click('Cancel');
 
     $key = ApiKey::query()->sole();
