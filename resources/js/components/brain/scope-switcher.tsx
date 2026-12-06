@@ -132,8 +132,8 @@ function TruncatingName({
  * Header control that switches the session brain perimeter.
  * Mirrors the app-ui org-switcher shell pattern: type labels, hide when there
  * is nothing to switch, and unique accessible names when display names collide.
- * Rows share the DropdownMenuRadioItem indicator column so icons and names align;
- * type badges carry hierarchy instead of per-row indent that shifts unselected rows.
+ * Single-choice rows use the Select check mark at the end of the row (never a
+ * radio dot) so icons and names stay aligned; type badges carry hierarchy.
  */
 export function ScopeSwitcher() {
     const { t } = useTranslation();

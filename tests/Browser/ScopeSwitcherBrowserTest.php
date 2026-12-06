@@ -84,7 +84,7 @@ it('names organisation and own company distinctly and shows type badges', functi
     File::copy($source, $destinationDirectory.'/after/'.$scheme.'.png');
 })->with(['light', 'dark']);
 
-it('aligns option icons and names across rows', function (): void {
+it('aligns option icons and names and marks the selection with a trailing check', function (): void {
     $seed = scopeSwitcherBrowserSeed();
     $this->actingAs($seed['user']);
 
@@ -93,7 +93,7 @@ it('aligns option icons and names across rows', function (): void {
         ->click('[data-test="scope-switcher"]')
         ->assertPresent('[data-test="scope-switcher-option"]');
 
-    $alignment = $page->script(<<<'JS'
+    $layout = $page->script(<<<'JS'
         () => {
             const options = Array.from(
                 document.querySelectorAll('[data-test="scope-switcher-option"]'),
@@ -118,18 +118,45 @@ it('aligns option icons and names across rows', function (): void {
                 return null;
             }
 
+            const selected = options.find(
+                (option) => option.getAttribute('aria-checked') === 'true',
+            );
+            const selectedIndicator = selected?.querySelector(
+                '[data-slot="dropdown-menu-radio-item-indicator"] svg',
+            );
+            const selectedName = selected?.querySelector(
+                '[data-test="scope-switcher-option-name"]',
+            );
+            const unselectedWithIndicator = options.filter(
+                (option) =>
+                    option.getAttribute('aria-checked') !== 'true'
+                    && option.querySelector('[data-slot="dropdown-menu-radio-item-indicator"] svg') !== null,
+            ).length;
+
             return {
                 iconLefts,
                 nameLefts,
                 iconSpread: Math.max(...iconLefts) - Math.min(...iconLefts),
                 nameSpread: Math.max(...nameLefts) - Math.min(...nameLefts),
+                hasSelectedCheck: selectedIndicator !== null && selectedIndicator !== undefined,
+                checkIsRightOfName:
+                    selectedIndicator !== null
+                    && selectedIndicator !== undefined
+                    && selectedName !== null
+                    && selectedName !== undefined
+                    && selectedIndicator.getBoundingClientRect().left
+                        > selectedName.getBoundingClientRect().right,
+                unselectedWithIndicator,
             };
         }
     JS);
 
-    expect($alignment)->not->toBeNull()
-        ->and($alignment['iconSpread'])->toBe(0)
-        ->and($alignment['nameSpread'])->toBe(0);
+    expect($layout)->not->toBeNull()
+        ->and($layout['iconSpread'])->toBe(0)
+        ->and($layout['nameSpread'])->toBe(0)
+        ->and($layout['hasSelectedCheck'])->toBeTrue()
+        ->and($layout['checkIsRightOfName'])->toBeTrue()
+        ->and($layout['unselectedWithIndicator'])->toBe(0);
 });
 
 it('captures the open switcher at 390px width', function (): void {

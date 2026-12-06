@@ -26,7 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Header scope switcher row alignment and own-company naming** (#517): menu rows share the DropdownMenuRadioItem indicator column so icons and names line up (type badges carry hierarchy instead of per-row indent); the trigger drops the type chip so the organisation name keeps width and only gets a title when truncated; setup and `instituta:install` name the own company after the organisation while the type label stays **Your company**. Screenshots: `docs/screenshots/scope-switcher/`.
+- **Header scope switcher row alignment and own-company naming** (#517): menu rows keep icons and names aligned and mark the selected scope with the Select check at the end of the row (never a radio dot; fleet single-choice picker rule); type badges carry hierarchy instead of per-row indent; the trigger drops the type chip so the organisation name keeps width and only gets a title when truncated; setup and `instituta:install` name the own company after the organisation while the type label stays **Your company**. Screenshots: `docs/screenshots/scope-switcher/`.
 
 - **Proposal approval without a writable source** (#515). An accepted proposal records a materialisation failure and lets reviewers retry after adding a writable source. Each retry uses its own review branch. **Beta database reset required.** The retry counter is part of the `proposals` create migration. Confirm that the configured connection points to a disposable beta database before running `php artisan migrate:fresh --drop-views --seed`. This deletes all data in that database. Generate a new link with `php artisan instituta:setup-link` and use it to recreate the first owner.
 
