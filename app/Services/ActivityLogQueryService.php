@@ -44,6 +44,7 @@ final class ActivityLogQueryService
     /**
      * @return array{
      *     search: string,
+     *     user_ids: list<int>,
      *     causer_id: int|null,
      *     event: string,
      *     log_name: string,
@@ -62,11 +63,13 @@ final class ActivityLogQueryService
         $dateTo = $request->string('date_to')->toString();
         $subjectType = $request->string('subject_type')->trim()->toString();
         $subjectId = $request->string('subject_id')->trim()->toString();
-        $causerId = $request->integer('causer_id') ?: null;
+        $userIds = $this->userIdsFromRequest($request);
 
         return [
             'search' => $search,
-            'causer_id' => $causerId,
+            'user_ids' => $userIds,
+            // Kept for deep links and older clients that still send a single causer_id.
+            'causer_id' => count($userIds) === 1 ? $userIds[0] : null,
             'event' => FilterableActivityEventsService::isValid($event) ? $event : '',
             'log_name' => in_array($logName, $this->logNames(), true) ? $logName : '',
             'date_from' => $dateFrom,
@@ -79,6 +82,7 @@ final class ActivityLogQueryService
     /**
      * @param  array{
      *     search: string,
+     *     user_ids: list<int>,
      *     causer_id: int|null,
      *     event: string,
      *     log_name: string,
@@ -96,9 +100,9 @@ final class ActivityLogQueryService
             ->with(['causer' => fn ($query) => $query->withTrashed(), 'subject'])
             ->latest('id');
 
-        if ($filters['causer_id'] !== null) {
+        if ($filters['user_ids'] !== []) {
             $query->where('causer_type', (new User)->getMorphClass())
-                ->where('causer_id', $filters['causer_id']);
+                ->whereIn('causer_id', $filters['user_ids']);
         }
 
         if ($filters['event'] !== '') {
@@ -137,6 +141,7 @@ final class ActivityLogQueryService
     /**
      * @param  array{
      *     search: string,
+     *     user_ids: list<int>,
      *     causer_id: int|null,
      *     event: string,
      *     log_name: string,
@@ -177,5 +182,29 @@ final class ActivityLogQueryService
             ->all();
 
         return $rows;
+    }
+
+    /**
+     * Causer ids from `user_ids[]`, a comma-separated `user_ids` string (FilterBar), or the
+     * legacy single `causer_id` / `user_id` of a deep link.
+     *
+     * @return list<int>
+     */
+    private function userIdsFromRequest(Request $request): array
+    {
+        $raw = $request->input('user_ids', $request->input('causer_id', $request->input('user_id')));
+
+        if (is_string($raw)) {
+            $ids = explode(',', $raw);
+        } elseif (is_array($raw)) {
+            $ids = $raw;
+        } else {
+            $ids = [$raw];
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map(static fn (mixed $id): int => (int) $id, $ids),
+            static fn (int $id): bool => $id > 0,
+        )));
     }
 }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Providers;
 
 use App\Contracts\SearchIndexContract;
+use App\Enums\EmailTemplateTypeEnum;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Item;
@@ -27,6 +28,7 @@ use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Dashboard\DashboardOverviewMetricsService;
+use App\Services\EmailTemplateService;
 use App\Services\ReviewCountsService;
 use App\Services\Search\MysqlKeywordSearchDriver;
 use App\Services\Search\PgsqlFullTextSearchDriver;
@@ -38,9 +40,12 @@ use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Logout;
+use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -112,6 +117,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureDefaults();
         $this->configureAuthorization();
+        $this->configureTransactionalEmailTemplates();
         $this->configureRateLimiting();
         $this->configureActivityLogging();
         $this->registerAuthActivityListeners();
@@ -242,5 +248,75 @@ class AppServiceProvider extends ServiceProvider
         );
 
         Password::defaults(fn (): Password => app(SettingsRepositoryService::class)->passwordRule());
+    }
+
+    /**
+     * Wire verification and password-reset mail through EmailTemplateService so
+     * Settings → Mail overrides apply.
+     */
+    protected function configureTransactionalEmailTemplates(): void
+    {
+        VerifyEmail::toMailUsing(function (object $notifiable, string $url): MailMessage {
+            return $this->transactionalMail(
+                EmailTemplateTypeEnum::Verification,
+                $notifiable,
+                [
+                    'url' => $url,
+                ],
+            );
+        });
+
+        ResetPassword::toMailUsing(function (object $notifiable, string $token): MailMessage {
+            $email = method_exists($notifiable, 'getEmailForPasswordReset')
+                ? $notifiable->getEmailForPasswordReset()
+                : (string) data_get($notifiable, 'email', '');
+
+            $url = url(route('password.reset', [
+                'token' => $token,
+                'email' => $email,
+            ], false));
+
+            $expireMinutes = (int) config(
+                'auth.passwords.'.config('auth.defaults.passwords').'.expire',
+                60,
+            );
+
+            return $this->transactionalMail(
+                EmailTemplateTypeEnum::Reset,
+                $notifiable,
+                [
+                    'url' => $url,
+                    'expire_minutes' => $expireMinutes,
+                ],
+            );
+        });
+    }
+
+    /**
+     * @param  array<string, string|int>  $extraPlaceholders
+     */
+    private function transactionalMail(
+        EmailTemplateTypeEnum $type,
+        object $notifiable,
+        array $extraPlaceholders,
+    ): MailMessage {
+        $settings = app(SettingsRepositoryService::class);
+        $locale = $notifiable instanceof User && $notifiable->locale !== ''
+            ? $notifiable->locale
+            : $settings->defaultLanguage();
+
+        $userName = $notifiable instanceof User
+            ? $notifiable->name
+            : (string) data_get($notifiable, 'name', '');
+
+        return app(EmailTemplateService::class)->mailMessage(
+            $type,
+            $locale,
+            [
+                'app_name' => $settings->appName(),
+                'user_name' => $userName,
+                ...$extraPlaceholders,
+            ],
+        );
     }
 }

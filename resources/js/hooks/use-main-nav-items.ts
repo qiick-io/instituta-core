@@ -27,72 +27,108 @@ import type { NavItem } from '@/types';
  * The Platform group of the sidebar the current user sees. The sidebar renders it and the
  * command palette lists it as pages (app-ui optional pattern `command-palette`, provider
  * contract), so a page added here appears in both. Users and Groups appear when the actor can
- * show them (Access), as in externa-core.
+ * show them (Access), as in externa-core. Module order and visibility come from
+ * Instance → Sidebar (`instanceSettings.sidebarModules`).
  */
 export function useMainNavItems(): NavItem[] {
     const { t } = useTranslation();
     const { can } = useCan();
-    const { review } = usePage().props;
+    const { review, instanceSettings } = usePage().props;
+    const sidebarModules = instanceSettings.sidebarModules;
 
-    const mainNavItems: NavItem[] = [
-        {
+    const isModuleEnabled = (id: string): boolean => {
+        if (!sidebarModules || sidebarModules.length === 0) {
+            return true;
+        }
+
+        const module = sidebarModules.find((entry) => entry.id === id);
+
+        return module === undefined ? true : module.enabled || module.locked;
+    };
+
+    const orderedIds =
+        sidebarModules && sidebarModules.length > 0
+            ? sidebarModules.map((module) => module.id)
+            : [
+                  'dashboard',
+                  'explorer',
+                  'graph',
+                  'review',
+                  'clients',
+                  'activity',
+                  'users',
+                  'groups',
+                  'settings',
+              ];
+
+    const byId: Record<string, NavItem | null> = {
+        dashboard: {
             title: t('brain.nav.dashboard'),
             href: dashboard(),
             icon: LayoutGrid,
         },
-        {
+        explorer: {
             title: t('brain.nav.explorer'),
             href: explorerIndex.url(),
             icon: FolderTree,
         },
-        {
+        graph: {
             title: t('brain.nav.graph'),
             href: graph.url(),
             icon: GitFork,
         },
-        {
+        review: {
             title: t('review.title'),
             href: reviewIndex.url(),
             icon: Inbox,
             badgeCount:
                 (review?.open_proposals ?? 0) + (review?.open_gaps ?? 0),
         },
-        {
+        clients: {
             title: t('brain.nav.clients'),
             href: clientsIndex.url(),
             icon: Building2,
         },
-        {
+        activity: {
             title: t('brain.nav.activity'),
             href: activityIndex.url(),
             icon: ScrollText,
         },
-        ...(can(PermissionEnum.CanShowUsers)
-            ? [
-                  {
-                      title: t('nav.users'),
-                      href: users.index.url(),
-                      icon: Users,
-                  },
-              ]
-            : []),
-        ...(can(PermissionEnum.CanShowGroups)
-            ? [
-                  {
-                      title: t('nav.groups'),
-                      href: groups.index.url(),
-                      icon: UsersRound,
-                  },
-              ]
-            : []),
-        // Last of the Platform group, as in the app-ui shell (#319); every settings page keeps it active.
-        {
+        users: can(PermissionEnum.CanShowUsers)
+            ? {
+                  title: t('nav.users'),
+                  href: users.index.url(),
+                  icon: Users,
+              }
+            : null,
+        groups: can(PermissionEnum.CanShowGroups)
+            ? {
+                  title: t('nav.groups'),
+                  href: groups.index.url(),
+                  icon: UsersRound,
+              }
+            : null,
+        settings: {
             title: t('nav.settings'),
             href: editProfile(),
             icon: Settings,
             activePrefix: '/settings',
         },
-    ];
+    };
+
+    const mainNavItems: NavItem[] = [];
+
+    for (const id of orderedIds) {
+        if (!isModuleEnabled(id)) {
+            continue;
+        }
+
+        const item = byId[id];
+
+        if (item) {
+            mainNavItems.push(item);
+        }
+    }
 
     return mainNavItems;
 }

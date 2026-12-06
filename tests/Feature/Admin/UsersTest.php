@@ -9,6 +9,7 @@ use App\Enums\RoleEnum;
 use App\Models\Organisation;
 use App\Models\Role;
 use App\Models\User;
+use App\Models\UserGroup;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
@@ -301,4 +302,59 @@ it('creates a user without a perimeter when the admin has none', function (): vo
         ->assertRedirect(route('users.index'));
 
     expect(User::query()->where('email', 'grace@example.com')->firstOrFail()->principals()->count())->toBe(0);
+});
+
+it('includes groups on the users index payload and keeps username on save', function (): void {
+    $organisation = Organisation::factory()->create();
+    $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin, $organisation->id);
+    $group = UserGroup::factory()->create([
+        'organisation_id' => $organisation->id,
+        'name' => 'Editors',
+    ]);
+    $member = assignOrganisationRole(User::factory()->create([
+        'username' => 'member.one',
+        'first_name' => 'Member',
+        'last_name' => 'One',
+        'email' => 'member.one@example.com',
+    ]), RoleEnum::Reader, $organisation->id);
+
+    $this->actingAs($admin)
+        ->put(route('users.update', $member), [
+            'first_name' => 'Member',
+            'last_name' => 'One',
+            'username' => 'member.one',
+            'email' => 'member.one@example.com',
+            'roles' => [RoleEnum::Reader->value],
+            'is_active' => true,
+            'group_ids' => [$group->id],
+        ])
+        ->assertRedirect(route('users.index'));
+
+    $this->actingAs($admin)
+        ->get(route('users.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('admin/users/index')
+            ->where('users.data', function ($rows) use ($member): bool {
+                $row = collect($rows)->firstWhere('email', $member->email);
+
+                return is_array($row)
+                    && ($row['username'] ?? null) === 'member.one'
+                    && collect($row['groups'] ?? [])->contains(fn ($groupRow) => ($groupRow['name'] ?? null) === 'Editors');
+            }));
+
+    $this->actingAs($admin)
+        ->put(route('users.update', $member), [
+            'first_name' => 'Member',
+            'last_name' => 'One',
+            'username' => 'member.renamed',
+            'email' => 'member.one@example.com',
+            'roles' => [RoleEnum::Reader->value],
+            'is_active' => true,
+            'group_ids' => [$group->id],
+        ])
+        ->assertRedirect(route('users.index'));
+
+    expect($member->fresh()->username)->toBe('member.renamed')
+        ->and($member->fresh()->groups()->pluck('user_groups.id')->all())->toBe([$group->id]);
 });

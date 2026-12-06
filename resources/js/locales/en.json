@@ -161,7 +161,8 @@
         "copied": "Copied",
         "restore": "Restore",
         "deletePermanently": "Delete permanently",
-        "pageOf": "Page {{page}} of {{total}}"
+        "pageOf": "Page {{page}} of {{total}}",
+        "export": "Export"
     },
     "confirmDestructive": {
         "typeToConfirm": "Type \"{{name}}\" to confirm"
@@ -236,7 +237,14 @@
             "defaultThemeTitle": "Default theme",
             "defaultThemeDescription": "Used for visitors without a personal light/dark choice (including the login page)",
             "defaultAppearance": "Default appearance",
-            "themePresetSalvia": "Salvia (default)"
+            "themePresetSalvia": "Salvia (default)",
+            "projectLogo": "Logo (light)",
+            "projectLogoDark": "Logo (dark)",
+            "publicFavicon": "Favicon",
+            "chooseFile": "Choose file",
+            "changeFile": "Change file",
+            "clearFile": "Clear",
+            "noFile": "No file uploaded"
         },
         "profile": {
             "breadcrumb": "Profile settings",
@@ -364,7 +372,27 @@
             "loginLockoutThreshold": "Failed attempts before lockout",
             "loginLockoutThresholdDescription": "Wrong passwords for one account before it is locked.",
             "loginLockoutMinutes": "Lockout duration (minutes)",
-            "loginLockoutMinutesDescription": "How long a locked account must wait before trying again."
+            "loginLockoutMinutesDescription": "How long a locked account must wait before trying again.",
+            "emailTemplates": {
+                "title": "Email templates",
+                "description": "Override the default copy for verification, password reset and invitation emails. Leave a field blank to keep the packaged default for that locale.",
+                "typeLabel": "Template type",
+                "locale": "Locale",
+                "subject": "Subject",
+                "body": "Body",
+                "actionLabel": "Action button label",
+                "placeholders": "Available placeholders",
+                "restoreDefaults": "Restore defaults for this locale",
+                "preview": "Preview",
+                "types": {
+                    "verification": "Email verification",
+                    "reset": "Password reset",
+                    "invitation": "Invitation"
+                },
+                "placeholdersHint": "Placeholders you can use in subject and body",
+                "previewTitle": "Preview",
+                "previewDescription": "Sample values replace the placeholders for a quick look."
+            }
         },
         "exportData": {
             "title": "Export my data",
@@ -386,6 +414,20 @@
         },
         "sidebar": {
             "description": "Choose which modules appear in the sidebar and in which order.",
+            "modulesLabel": "Sidebar modules",
+            "moveModuleUp": "Move {{module}} up",
+            "moveModuleDown": "Move {{module}} down",
+            "modules": {
+                "dashboard": "Dashboard",
+                "explorer": "Explorer",
+                "graph": "Graph",
+                "review": "Review",
+                "clients": "Clients",
+                "activity": "Activity",
+                "users": "Users",
+                "groups": "Groups",
+                "settings": "Settings"
+            },
             "emptyTitle": "Sidebar preferences are not available yet",
             "emptyDescription": "Module order and pinning will appear here when the feature ships."
         },
@@ -443,6 +485,16 @@
         },
         "mail": {
             "description": "SMTP transport and the default sender for outbound mail.",
+            "pageDescription": "Edit transactional email templates. SMTP and sender stay in the environment until the fleet delivery form ships.",
+            "breadcrumb": "Mail",
+            "head": "Mail",
+            "tabsLabel": "Mail sections",
+            "tabs": {
+                "templates": "Templates",
+                "delivery": "Delivery"
+            },
+            "deliveryEmptyTitle": "Mail delivery is configured in the environment",
+            "deliveryEmptyDescription": "Set MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS and related variables on the server. A delivery form and test email will appear here when the fleet mail UI ships.",
             "emptyTitle": "Mail is configured in the environment",
             "emptyDescription": "Set MAIL_MAILER, MAIL_HOST, MAIL_FROM_ADDRESS and related variables in the server environment. A settings form and test email will appear here when the fleet mail UI ships."
         }
@@ -1210,7 +1262,10 @@
                 "scanner_skip_one": "Skipped {{count}} file",
                 "scanner_skip_other": "Skipped {{count}} files"
             }
-        }
+        },
+        "exportHint": "Exports at most {{limit}} matching rows.",
+        "exportJson": "Export JSON",
+        "exportCsv": "Export CSV"
     },
     "users": {
         "confirm": {

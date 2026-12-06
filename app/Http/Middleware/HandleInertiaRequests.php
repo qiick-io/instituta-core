@@ -82,6 +82,7 @@ class HandleInertiaRequests extends Middleware
             'instanceSettings' => [
                 'reportBugUrl' => $settings->reportBugUrl(),
                 'passwordPolicy' => $settings->passwordPolicy(),
+                'sidebarModules' => $settings->sidebarModules(),
             ],
             'notifications' => Inertia::defer(function () use ($user): array {
                 $actor = request()->user() instanceof User ? request()->user() : $user;
@@ -105,6 +106,7 @@ class HandleInertiaRequests extends Middleware
                     'brandPrimaryForeground' => $theme['brandPrimaryForeground'],
                     'brandPrimaryDarkForeground' => $theme['brandPrimaryDarkForeground'],
                 ],
+                ...$settings->brandingUrls(),
             ],
             'flash' => [
                 'success' => fn (): mixed => $request->session()->get('success'),

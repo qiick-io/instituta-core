@@ -358,3 +358,75 @@ it('honours allowed per_page sizes and falls back for unsupported values', funct
         ->assertInertia(fn (AssertableInertia $page) => $page
             ->where('activityLogs.meta.per_page', 20));
 });
+
+it('filters activity by multi user_ids and still accepts legacy causer_id', function (): void {
+    ['org' => $org, 'user' => $owner] = activityOwnerContext();
+    $other = User::factory()->create();
+    $otherPrincipal = Principal::factory()->create([
+        'organisation_id' => $org->id,
+        'user_id' => $other->id,
+        'type' => 'person',
+    ]);
+    createBrainGrant([
+        'principal_id' => $otherPrincipal->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $org->id,
+        'role' => RoleEnum::Member,
+        'max_visibility' => VisibilityEnum::Internal,
+    ]);
+
+    activity('keys')
+        ->causedBy($owner)
+        ->event('created')
+        ->withProperties(['organisation_id' => $org->id])
+        ->log('owner-row');
+
+    activity('keys')
+        ->causedBy($other)
+        ->event('created')
+        ->withProperties(['organisation_id' => $org->id])
+        ->log('other-row');
+
+    $this->actingAs($owner)
+        ->get(route('activity.index', ['user_ids' => $owner->id.','.$other->id]))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('activityLogs.data', 2)
+            ->where('filters.user_ids', [$owner->id, $other->id]));
+
+    $this->actingAs($owner)
+        ->get(route('activity.index', ['causer_id' => $owner->id]))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->has('activityLogs.data', 1)
+            ->where('activityLogs.data.0.description', 'owner-row')
+            ->where('filters.user_ids', [$owner->id]));
+});
+
+it('exports filtered activity as json and csv', function (): void {
+    ['org' => $org, 'user' => $owner] = activityOwnerContext();
+
+    activity('keys')
+        ->causedBy($owner)
+        ->event('created')
+        ->withProperties(['organisation_id' => $org->id])
+        ->log('export-row');
+
+    $json = $this->actingAs($owner)
+        ->get(route('activity.export', ['format' => 'json', 'user_ids' => (string) $owner->id]));
+
+    $json->assertOk()
+        ->assertHeader('content-type', 'application/json; charset=UTF-8');
+    expect($json->streamedContent())->toContain('export-row');
+
+    $csv = $this->actingAs($owner)
+        ->get(route('activity.export', ['format' => 'csv']));
+
+    $csv->assertOk()
+        ->assertHeader('content-type', 'text/csv; charset=UTF-8');
+    expect($csv->streamedContent())->toContain('export-row');
+
+    expect(Activity::query()
+        ->where('event', 'activity_exported')
+        ->exists())->toBeTrue();
+});

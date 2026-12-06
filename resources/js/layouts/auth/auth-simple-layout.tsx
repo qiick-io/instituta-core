@@ -1,19 +1,25 @@
 import { Link, usePage } from '@inertiajs/react';
 import AppLogoIcon from '@/components/app-logo-icon';
 import { SkipToContent } from '@/components/skip-to-content';
+import { useAppearance } from '@/hooks/use-appearance';
 import { home } from '@/routes';
 import type { AuthLayoutProps } from '@/types';
 
 /**
  * Centered auth layout with logo, title, and description above the form.
- * Copied from excubia-app `layouts/auth/auth-simple-layout.tsx` (no brand-logo hook yet).
+ * Uploaded branding replaces the default mark when present.
  */
 export default function AuthSimpleLayout({
     children,
     title,
     description,
 }: AuthLayoutProps) {
-    const { name } = usePage().props;
+    const { name, projectAppearance } = usePage().props;
+    const { resolvedAppearance } = useAppearance();
+    const logoUrl =
+        resolvedAppearance === 'dark'
+            ? (projectAppearance?.logoDarkUrl ?? projectAppearance?.logoUrl)
+            : projectAppearance?.logoUrl;
 
     return (
         <div className="flex min-h-svh flex-col items-center justify-center gap-6 bg-background p-6 md:p-12">
@@ -26,7 +32,15 @@ export default function AuthSimpleLayout({
                             className="flex flex-col items-center gap-2 font-medium"
                         >
                             <div className="mb-1 flex h-9 w-9 items-center justify-center rounded-md">
-                                <AppLogoIcon className="size-10" />
+                                {logoUrl ? (
+                                    <img
+                                        src={logoUrl}
+                                        alt={name}
+                                        className="h-9 w-auto max-w-24 object-contain"
+                                    />
+                                ) : (
+                                    <AppLogoIcon className="size-10" />
+                                )}
                             </div>
                             <span className="sr-only">{name}</span>
                         </Link>

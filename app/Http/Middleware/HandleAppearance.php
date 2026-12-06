@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Http\Middleware;
 
 use App\Services\SettingsRepositoryService;
@@ -10,7 +12,7 @@ use Illuminate\Support\Facades\View;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Share appearance cookie / instance default and theme CSS with app.blade.php.
+ * Share appearance cookie / instance default, theme CSS and favicon with app.blade.php.
  */
 class HandleAppearance
 {
@@ -37,6 +39,7 @@ class HandleAppearance
             $request->cookie('accessibility_reduce_motion') === '1',
         );
         View::share('projectThemeCss', app(ThemePresetService::class)->current());
+        View::share('projectFaviconUrl', $settings->brandingUrls()['faviconUrl']);
 
         return $next($request);
     }

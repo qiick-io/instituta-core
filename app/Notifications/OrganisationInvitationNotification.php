@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Enums\EmailTemplateTypeEnum;
 use App\Models\Organisation;
+use App\Services\EmailTemplateService;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Notifications\Notification;
@@ -14,6 +16,7 @@ use Illuminate\Notifications\Notification;
  *
  * Sent synchronously so the plain token never sits in a queued `jobs` payload.
  * The plain token appears only in the URL; it is never logged here.
+ * Copy comes from EmailTemplateService (defaults + instance-admin overrides).
  */
 final class OrganisationInvitationNotification extends Notification
 {
@@ -37,15 +40,18 @@ final class OrganisationInvitationNotification extends Notification
 
     public function toMail(object $notifiable): MailMessage
     {
-        $appName = app(SettingsRepositoryService::class)->appName();
+        $locale = is_string($this->locale) && $this->locale !== ''
+            ? $this->locale
+            : app(SettingsRepositoryService::class)->defaultLanguage();
 
-        return (new MailMessage)
-            ->subject(__('You are invited to :app', ['app' => $appName]))
-            ->line(__('You have been invited to join :organisation on :app.', [
-                'organisation' => $this->organisation->name,
-                'app' => $appName,
-            ]))
-            ->action(__('Accept invitation'), $this->acceptUrl)
-            ->line(__('This link expires and can be used only once.'));
+        return app(EmailTemplateService::class)->mailMessage(
+            EmailTemplateTypeEnum::Invitation,
+            $locale,
+            [
+                'app_name' => app(SettingsRepositoryService::class)->appName(),
+                'organization_name' => $this->organisation->name,
+                'url' => $this->acceptUrl,
+            ],
+        );
     }
 }

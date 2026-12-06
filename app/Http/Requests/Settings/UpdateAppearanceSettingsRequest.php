@@ -9,11 +9,12 @@ use App\Services\SettingsRepositoryService;
 use App\Traits\AuthorizesInstanceSettingsTrait;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Validation\Rule;
 
 /**
- * Validates Settings → Appearance: theme preset, optional custom brand colours and the
- * default light/dark/system theme. Logo and favicon uploads are not ported yet.
+ * Validates Settings → Appearance: theme preset, optional custom brand colours, logos,
+ * favicon and the default light/dark/system theme.
  */
 final class UpdateAppearanceSettingsRequest extends FormRequest
 {
@@ -29,7 +30,43 @@ final class UpdateAppearanceSettingsRequest extends FormRequest
             'project_color' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'project_color_dark' => ['nullable', 'string', 'regex:/^#[0-9A-Fa-f]{6}$/'],
             'default_appearance' => ['required', 'string', Rule::in(SettingsRepositoryService::APPEARANCES)],
+            // Raster only: SVG is rejected outright (regex allowlists are bypassable).
+            'project_logo' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:1024'],
+            'project_logo_dark' => ['nullable', 'file', 'mimes:png,jpg,jpeg,webp', 'max:1024'],
+            'public_favicon' => ['nullable', 'file', 'mimes:ico,png,jpg,jpeg,webp', 'max:512'],
+            'remove_files' => ['array'],
+            'remove_files.*' => ['string', Rule::in(array_values(SettingsRepositoryService::BRANDING_ASSETS))],
         ];
+    }
+
+    /**
+     * The uploaded branding files, keyed by setting (`project_logo`, …).
+     *
+     * @return array<string, UploadedFile>
+     */
+    public function brandingUploads(): array
+    {
+        $keys = array_values(SettingsRepositoryService::BRANDING_ASSETS);
+
+        /** @var array<string, string> $keyed */
+        $keyed = array_combine($keys, $keys);
+
+        return array_filter(
+            array_map(
+                fn (string $key): ?UploadedFile => $this->file($key),
+                $keyed,
+            ),
+        );
+    }
+
+    /**
+     * Branding files to clear (setting keys).
+     *
+     * @return list<string>
+     */
+    public function brandingRemovals(): array
+    {
+        return array_values(array_map('strval', (array) $this->input('remove_files', [])));
     }
 
     /**
