@@ -6,7 +6,6 @@ import { GitCredentialFormFields } from "@/components/settings/git-credential-fo
 import type { GitCredentialRow } from "@/pages/settings/integrations";
 import { FormFooterActions } from "@/components/form-footer-actions";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Button } from "@/components/ui/button";
 import {
     DrawerBody,
     DrawerContent,
@@ -15,7 +14,6 @@ import {
     DrawerHeader,
     DrawerTitle,
 } from "@/components/ui/drawer";
-import { Spinner } from "@/components/ui/spinner";
 import { toast } from "@/lib/toast";
 
 function csrfHeaders(): Record<string, string> {
@@ -281,22 +279,13 @@ export function GitCredentialFormDrawer({
                         isProcessing={isFooterBusy}
                         processingSlot={isTesting ? "auxiliary" : "primary"}
                         onCancel={onCancel}
-                        auxiliary={
-                            <Button
-                                type="button"
-                                variant="secondary"
-                                className="w-full sm:w-auto"
-                                disabled={isFooterBusy}
-                                aria-busy={isTesting || undefined}
-                                onClick={runTest}
-                                data-test="git-credential-test"
-                            >
-                                {isTesting ? <Spinner /> : null}
-                                {isTesting
-                                    ? t("gitCredentials.test.testing")
-                                    : t("gitCredentials.test.button")}
-                            </Button>
-                        }
+                        auxiliaryAction={{
+                            label: isTesting
+                                ? t("gitCredentials.test.testing")
+                                : t("gitCredentials.test.button"),
+                            onClick: runTest,
+                            "data-test": "git-credential-test",
+                        }}
                     />
                 </DrawerFooter>
             </form>
