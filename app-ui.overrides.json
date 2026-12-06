@@ -6,5 +6,7 @@
     "resources/js/components/ai/assistant-panel.tsx": "Disables the new drawer close button so it does not collide with Open full page (qiick-io/app-ui#408).",
     "resources/js/components/admin/filter-bar-menu.tsx": "Disables the drawer close button on the bottom Filters sheet (qiick-io/app-ui#408).",
     "resources/js/components/api-keys/api-key-form.tsx": "Pass the configured key lifetime limit to the registry date picker, and place Instituta Brain access after Permissions via afterPermissions.",
-    "resources/js/components/api-keys/api-key-scope-picker.tsx": "Keep Write visible but disabled when the issuer cannot propose or the key role is guest, via disabledActions."
+    "resources/js/components/api-keys/api-key-scope-picker.tsx": "Keep Write visible but disabled when the issuer cannot propose or the key role is guest, via disabledActions.",
+    "resources/js/components/form-footer-actions.tsx": "Shared footer actions ahead of the app-ui pin that ships form-footer-actions (qiick-io/app-ui#408).",
+    "resources/js/components/settings-form-actions.tsx": "Wraps FormFooterActions ahead of the app-ui pin (qiick-io/app-ui#408)."
 }

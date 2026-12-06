@@ -6,7 +6,7 @@ import KeysController from '@/actions/App/Http/Controllers/Settings/KeysControll
 import { ApiKeyForm } from '@/components/api-keys/api-key-form';
 import type { ApiKeyFormValues } from '@/components/api-keys/api-key-form';
 import { BrainAccessFields } from '@/components/brain/brain-access-fields';
-import { Button } from '@/components/ui/button';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import {
     Drawer,
     DrawerBody,
@@ -273,24 +273,17 @@ export function ApiKeyCreateDialog({
                     />
                 </DrawerBody>
 
-                <DrawerFooter className="flex flex-row flex-wrap justify-end gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        disabled={form.processing}
-                        onClick={() => onOpenChange(false)}
-                    >
-                        {t('common.cancel')}
-                    </Button>
-                    <Button
-                        type="submit"
-                        form="api-key-create-form"
-                        disabled={form.processing}
-                        data-test="api-key-create-submit"
-                    >
-                        <KeyRound />
-                        {t('brain.keys.create')}
-                    </Button>
+                <DrawerFooter>
+                    <FormFooterActions
+                        primaryLabel={t('brain.keys.create')}
+                        primaryIcon={<KeyRound />}
+                        primaryType="submit"
+                        primaryForm="api-key-create-form"
+                        isProcessing={form.processing}
+                        onCancel={() => onOpenChange(false)}
+                        data-test="api-key-create"
+                        primaryDataTest="api-key-create-submit"
+                    />
                 </DrawerFooter>
             </DrawerContent>
         </Drawer>
