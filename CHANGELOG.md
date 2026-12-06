@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Git credential Test connection** reports success as a toast and failure as a destructive Alert at the top of the drawer body (forms.md test-action results); the Test control shows a spinner and disables the footer while running.
 - **API key create uses a right drawer** with sticky header / scrolling body / sticky footer (forms.md); the secret still opens once in `ApiKeySecretDialog` after save. Dialog and drawer primitives match the sticky overlay layout (full height on phones). Create and settings footers use shared `FormFooterActions` (one primary, Cancel outline, loading disables all; app-ui#408).
 - **Create API key modal aligned with Excubia / app-ui** (#505): shared intro, permissions, date-and-time expiry and IP/rate restrictions; Instituta Brain access stays after Permissions as a product exception.
 - **Brain write kill switches removed** (#505): no `INSTITUTA_API_WRITE_ENABLED` / `INSTITUTA_MCP_WRITE_ENABLED`. A key may propose only with `brain:write` and an owner/member role; issuers cannot grant Write beyond their own propose ceiling. Writes remain proposals, never direct durable-store writes.

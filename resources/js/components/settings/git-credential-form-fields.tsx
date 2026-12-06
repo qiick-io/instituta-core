@@ -1,22 +1,22 @@
-import type { InertiaFormProps } from '@inertiajs/react';
-import { useTranslation } from 'react-i18next';
-import { DatePicker } from '@/components/admin/date-picker';
-import { GitCredentialHostGuide } from '@/components/settings/git-credential-host-guide';
+import type { InertiaFormProps } from "@inertiajs/react";
+import { useTranslation } from "react-i18next";
+import { DatePicker } from "@/components/admin/date-picker";
+import { GitCredentialHostGuide } from "@/components/settings/git-credential-host-guide";
 import {
     Field,
     FieldDescription,
     FieldError,
     FieldGroup,
     FieldLabel,
-} from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
+} from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import {
     NativeSelect,
     NativeSelectOption,
-} from '@/components/ui/native-select';
-import { STRING_LIMITS } from '@/lib/string-limits';
+} from "@/components/ui/native-select";
+import { STRING_LIMITS } from "@/lib/string-limits";
 
-const KINDS = ['github_fine_grained', 'https_token', 'username_token'] as const;
+const KINDS = ["github_fine_grained", "https_token", "username_token"] as const;
 
 type FormState = {
     name: string;
@@ -27,11 +27,6 @@ type FormState = {
     expires_at: string;
 };
 
-type TestResult = {
-    status: string;
-    message: string;
-};
-
 /** Fields for create/edit plus optional connection test inputs (#492, #496). */
 export function GitCredentialFormFields({
     form,
@@ -40,7 +35,6 @@ export function GitCredentialFormFields({
     secretHint,
     remoteUrl,
     onRemoteUrlChange,
-    testResult,
 }: {
     form: InertiaFormProps<FormState>;
     allowedHosts: string[];
@@ -48,22 +42,21 @@ export function GitCredentialFormFields({
     secretHint: string;
     remoteUrl: string;
     onRemoteUrlChange: (value: string) => void;
-    testResult: TestResult | null;
 }) {
     const { t } = useTranslation();
-    const needsUsername = form.data.kind === 'username_token';
+    const needsUsername = form.data.kind === "username_token";
 
     return (
         <FieldGroup className="gap-4">
             <Field data-invalid={form.errors.name ? true : undefined}>
                 <FieldLabel htmlFor="git_credential_name">
-                    {t('gitCredentials.form.name')} *
+                    {t("gitCredentials.form.name")} *
                 </FieldLabel>
                 <Input
                     id="git_credential_name"
                     value={form.data.name}
                     onChange={(event) =>
-                        form.setData('name', event.target.value)
+                        form.setData("name", event.target.value)
                     }
                     required
                     maxLength={STRING_LIMITS.NAME}
@@ -74,13 +67,13 @@ export function GitCredentialFormFields({
 
             <Field data-invalid={form.errors.host ? true : undefined}>
                 <FieldLabel htmlFor="git_credential_host">
-                    {t('gitCredentials.form.host')} *
+                    {t("gitCredentials.form.host")} *
                 </FieldLabel>
                 <NativeSelect
                     id="git_credential_host"
                     value={form.data.host}
                     onChange={(event) =>
-                        form.setData('host', event.target.value)
+                        form.setData("host", event.target.value)
                     }
                 >
                     {allowedHosts.map((host) => (
@@ -99,13 +92,13 @@ export function GitCredentialFormFields({
 
             <Field data-invalid={form.errors.kind ? true : undefined}>
                 <FieldLabel htmlFor="git_credential_kind">
-                    {t('gitCredentials.form.kind')} *
+                    {t("gitCredentials.form.kind")} *
                 </FieldLabel>
                 <NativeSelect
                     id="git_credential_kind"
                     value={form.data.kind}
                     onChange={(event) =>
-                        form.setData('kind', event.target.value)
+                        form.setData("kind", event.target.value)
                     }
                 >
                     {KINDS.map((kind) => (
@@ -120,13 +113,13 @@ export function GitCredentialFormFields({
             {needsUsername ? (
                 <Field data-invalid={form.errors.username ? true : undefined}>
                     <FieldLabel htmlFor="git_credential_username">
-                        {t('gitCredentials.form.username')} *
+                        {t("gitCredentials.form.username")} *
                     </FieldLabel>
                     <Input
                         id="git_credential_username"
                         value={form.data.username}
                         onChange={(event) =>
-                            form.setData('username', event.target.value)
+                            form.setData("username", event.target.value)
                         }
                         required
                         maxLength={STRING_LIMITS.NAME}
@@ -137,8 +130,8 @@ export function GitCredentialFormFields({
 
             <Field data-invalid={form.errors.secret ? true : undefined}>
                 <FieldLabel htmlFor="git_credential_secret">
-                    {t('gitCredentials.form.secret')}
-                    {isCreate ? ' *' : ''}
+                    {t("gitCredentials.form.secret")}
+                    {isCreate ? " *" : ""}
                 </FieldLabel>
                 <Input
                     id="git_credential_secret"
@@ -146,14 +139,14 @@ export function GitCredentialFormFields({
                     autoComplete="new-password"
                     value={form.data.secret}
                     onChange={(event) =>
-                        form.setData('secret', event.target.value)
+                        form.setData("secret", event.target.value)
                     }
                     required={isCreate}
                 />
                 <FieldDescription>
                     {isCreate
-                        ? t('gitCredentials.form.secretHintCreate')
-                        : t('gitCredentials.form.secretHintReplace', {
+                        ? t("gitCredentials.form.secretHintCreate")
+                        : t("gitCredentials.form.secretHintReplace", {
                               hint: secretHint,
                           })}
                 </FieldDescription>
@@ -161,16 +154,16 @@ export function GitCredentialFormFields({
             </Field>
 
             <DatePicker
-                label={t('gitCredentials.form.expiresAt')}
+                label={t("gitCredentials.form.expiresAt")}
                 value={form.data.expires_at || null}
-                onChange={(value) => form.setData('expires_at', value ?? '')}
+                onChange={(value) => form.setData("expires_at", value ?? "")}
                 required
                 error={form.errors.expires_at}
             />
 
             <Field>
                 <FieldLabel htmlFor="git_credential_test_url">
-                    {t('gitCredentials.test.remoteUrl')}
+                    {t("gitCredentials.test.remoteUrl")}
                 </FieldLabel>
                 <Input
                     id="git_credential_test_url"
@@ -180,25 +173,9 @@ export function GitCredentialFormFields({
                     className="font-mono text-sm"
                 />
                 <FieldDescription>
-                    {t('gitCredentials.test.remoteUrlHint')}
+                    {t("gitCredentials.test.remoteUrlHint")}
                 </FieldDescription>
             </Field>
-
-            {testResult ? (
-                <p
-                    className={
-                        testResult.status === 'ok'
-                            ? 'text-sm text-muted-foreground'
-                            : 'text-sm text-destructive'
-                    }
-                    role="status"
-                    data-test-status={testResult.status}
-                >
-                    {t(`gitCredentials.test.results.${testResult.status}`, {
-                        defaultValue: testResult.message,
-                    })}
-                </p>
-            ) : null}
         </FieldGroup>
     );
 }
