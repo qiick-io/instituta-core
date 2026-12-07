@@ -164,7 +164,7 @@ class MarkdownAdapter implements BrainAdapterContract
             $relation = is_string($verb) ? ItemRelationEnum::tryFrom($verb) : null;
             $target = is_array($rawRelation) ? ($rawRelation['target'] ?? null) : null;
 
-            if ($relation === null || ! is_string($target) || trim($target) === '' || strlen($target) > 255) {
+            if ($relation === null || ! is_string($target) || trim($target) === '') {
                 $issues[] = new ValidationIssueData($path, 'invalid_relation', 'Provide a known relation and a non-empty item reference.');
 
                 continue;
