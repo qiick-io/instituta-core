@@ -3,6 +3,10 @@ import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import SourcesController from '@/actions/App/Http/Controllers/Brain/SourcesController';
 import { Combobox } from '@/components/admin/combobox';
+import {
+    SourceTrustSection,
+    type SourceTrustRow,
+} from '@/components/brain/source-trust-section';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -256,6 +260,7 @@ function SourceGitCredentialField({
  */
 export function SourceFormDrawer({
     editing,
+    trustRow,
     open,
     onCancel,
     onSuccess,
@@ -264,6 +269,7 @@ export function SourceFormDrawer({
     onOfferCredential,
 }: {
     editing: SourceFormRow | null;
+    trustRow: SourceTrustRow | null;
     open: boolean;
     onCancel: () => void;
     onSuccess: () => void;
@@ -332,7 +338,7 @@ export function SourceFormDrawer({
     };
 
     return (
-        <DrawerContent>
+        <DrawerContent className="overflow-clip">
             <DrawerHeader>
                 <DrawerTitle>
                     {isCreate
@@ -345,7 +351,7 @@ export function SourceFormDrawer({
             </DrawerHeader>
 
             <form
-                className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                className="flex min-h-0 flex-1 flex-col overflow-clip"
                 noValidate
                 onSubmit={(event) => {
                     event.preventDefault();
@@ -362,6 +368,9 @@ export function SourceFormDrawer({
                             onChange={(value) => form.setData('name', value)}
                             isRequired
                         />
+                        {trustRow ? (
+                            <SourceTrustSection source={trustRow} />
+                        ) : null}
                         <SourceFormSelectField
                             formKey="provider"
                             label={t('brain.sources.colProvider')}

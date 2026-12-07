@@ -37,6 +37,8 @@ $application = Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->trimStrings(except: ['source_name_confirmation']);
+
         $middleware->encryptCookies(except: [
             'appearance',
             'sidebar_state',

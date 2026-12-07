@@ -30,6 +30,7 @@ use App\Http\Controllers\Brain\ScopeSwitcherController;
 use App\Http\Controllers\Brain\SessionReplayController;
 use App\Http\Controllers\Brain\SourcesController;
 use App\Http\Controllers\Brain\SourceSyncController;
+use App\Http\Controllers\Brain\SourceTrustController;
 use App\Http\Controllers\Brain\TablesController;
 use App\Http\Controllers\BrandingController;
 use App\Http\Controllers\DashboardController;
@@ -130,6 +131,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('settings/repositories/{source}/sync', SourceSyncController::class)
         ->middleware('throttle:source-sync')
         ->name('repositories.sync');
+    Route::patch('settings/repositories/{source}/trust', SourceTrustController::class)
+        ->middleware('throttle:6,1,source-trust')
+        ->name('repositories.trust.update');
     Route::get('settings/api-keys', [KeysController::class, 'index'])->name('api-keys.index');
     Route::post('settings/api-keys', [KeysController::class, 'store'])->name('api-keys.store');
     Route::post('settings/api-keys/{key}/rotate', [KeysController::class, 'rotate'])->name('api-keys.rotate');
