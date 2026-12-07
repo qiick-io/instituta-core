@@ -43,14 +43,18 @@ final class SourceSyncChunkService
 
                 return DB::transaction(function () use ($source, $vault, $checkpoint, $write, &$completed) {
                     $completed = null;
-                    $current = $this->lockSource($source);
-                    $draft = VaultVersion::query()->whereKey($vault->id)->where('sync_run_id', $vault->sync_run_id);
-                    if (! $draft->exists()) {
-                        throw new RuntimeException('Another sync took over this source.');
-                    }
+                    $result = SourceSyncBudgetService::run(function () use ($source, $vault, $checkpoint, $write) {
+                        $current = $this->lockSource($source);
+                        $draft = VaultVersion::query()->whereKey($vault->id)->where('sync_run_id', $vault->sync_run_id);
+                        if (! $draft->exists()) {
+                            throw new RuntimeException('Another sync took over this source.');
+                        }
 
-                    $result = $write($current);
-                    $draft->update(['sync_checkpoint' => $checkpoint]);
+                        $result = $write($current);
+                        $draft->update(['sync_checkpoint' => $checkpoint]);
+
+                        return $result;
+                    });
                     $completed = ['result' => $result];
 
                     return $result;

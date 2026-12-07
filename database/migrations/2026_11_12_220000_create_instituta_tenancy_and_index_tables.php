@@ -327,6 +327,7 @@ return new class extends Migration
             $table->foreignUuid('sync_source_id')->nullable()->unique()->constrained('sources')->cascadeOnDelete();
             $table->uuid('sync_run_id')->nullable();
             $table->uuid('sync_checkpoint')->nullable();
+            $table->uuid('sync_job_id')->nullable()->unique();
             $table->timestamps();
 
             $table->unique(['organisation_id', 'label']);
@@ -335,7 +336,9 @@ return new class extends Migration
 
         Schema::create('item_aliases', function (Blueprint $table): void {
             $table->uuid('id')->primary();
-            $table->foreignUuid('item_id')->constrained('items')->cascadeOnDelete();
+            // The published vault can still address an item pruned from the draft's live index.
+            $table->uuid('item_id');
+            $table->foreignUuid('source_id')->index()->constrained('sources')->cascadeOnDelete();
             $table->foreignUuid('organisation_id')->index()->constrained('organisations')->cascadeOnDelete();
             $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
@@ -456,6 +459,8 @@ return new class extends Migration
             $table->string('revision_hash', 64);
             $table->string('type');
             $table->string('resolution_key')->nullable();
+            $table->string('status', 16)->default('active');
+            $table->date('effective_date')->nullable();
             $table->unsignedSmallInteger('schema_version')->default(1);
             $table->json('metadata');
             $table->dateTime('created_at');

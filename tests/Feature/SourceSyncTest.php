@@ -31,6 +31,7 @@ use App\Services\ContextFreezeService;
 use App\Services\GitSourceSyncService;
 use App\Services\SectionHtmlRendererService;
 use App\Services\SourceRegistryService;
+use App\Services\SourceSyncBudgetService;
 use App\Services\SourceSyncService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
@@ -185,6 +186,32 @@ it('indexes ten nested and sibling headings with bounded identifiers and working
     }
 });
 
+it('enforces statement and transaction SQL budgets before dispatching queries', function (): void {
+    $connection = DB::connection();
+    $executed = 0;
+    DB::listen(function ($query) use (&$executed): void {
+        if ($query->sql === 'select ? as budget_probe') {
+            $executed++;
+        }
+    });
+
+    $tooLarge = str_repeat('x', SourceSyncBudgetService::STATEMENT_BYTES);
+    expect(fn () => SourceSyncBudgetService::run(fn () => $connection->select('select ? as budget_probe', [$tooLarge])))
+        ->toThrow(RuntimeException::class, 'The sync statement exceeds its 2 MiB SQL payload limit.');
+    expect($executed)->toBe(0);
+
+    $payload = str_repeat('x', SourceSyncBudgetService::STATEMENT_BYTES - 1024);
+    expect(fn () => $connection->transaction(fn () => SourceSyncBudgetService::run(function () use ($connection, $payload): void {
+        for ($position = 0; $position < 9; $position++) {
+            $connection->select('select ? as budget_probe', [$payload]);
+        }
+    })))->toThrow(RuntimeException::class, 'The sync transaction exceeds its SQL payload or statement count limit.');
+    expect($executed)->toBe(8);
+
+    $connection->select('select ? as budget_probe', [$tooLarge]);
+    expect($executed)->toBe(9);
+});
+
 it('reports a failing item, rolls back its move and links and retries it on the same commit', function (): void {
     $workspace = storage_path('framework/testing/sync-item-failure-'.Str::uuid7());
     File::ensureDirectoryExists($workspace.'/.git');
@@ -283,6 +310,18 @@ it('keeps earlier chunks and safely finishes the same commit once the database c
         $principal = Principal::factory()->create(['organisation_id' => $source->organisation_id]);
         expect(fn () => app(ContextFreezeService::class)->freeze($draft, $principal, 'Interrupted sync'))
             ->toThrow(InvalidArgumentException::class, 'This vault snapshot is still being published.');
+        createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $source->organisation_id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
+        $key = app(CreateApiKeyAction::class)->execute(
+            principal: $principal,
+            name: 'First import reader',
+            scopeType: ScopeTypeEnum::Organisation,
+            scopeId: $source->organisation_id,
+            role: RoleEnum::Owner,
+            maxVisibility: VisibilityEnum::Restricted,
+        );
+        $headers = ['Authorization' => 'Bearer '.$key['plain']];
+        $this->getJson('/api/v1/items?scope='.$source->organisation_id, $headers)->assertOk()->assertJsonPath('items', []);
+        $this->getJson('/api/v1/items/'.$firstId, $headers)->assertNotFound();
 
         $isDisconnected = false;
         $retry = $sync->sync($source, isForced: false);

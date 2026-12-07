@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Jobs;
 
+use App\Exceptions\SourceSyncChunkException;
 use App\Jobs\Middleware\SetPermissionsTeamJobMiddleware;
 use App\Models\Source;
+use App\Models\VaultVersion;
 use App\Services\SourceSyncService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -23,7 +25,7 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
     use Queueable;
 
     /** Seconds the uniqueness lock lives if a run dies without releasing it. */
-    public int $uniqueFor = 600;
+    public int $uniqueFor = 1_800;
 
     /** A timed-out worker must settle the sync before it exits. */
     public bool $failOnTimeout = true;
@@ -32,6 +34,11 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
     private const int TRUST_PROMOTION_ATTEMPTS = 65;
 
     private const int SYNC_BUSY_RETRY_SECONDS = 15;
+
+    private const array RECONNECTION_BACKOFF_SECONDS = [90, 180, 360, 600];
+
+    /** Busy releases can use the promotion's longer lease without extending database failures. */
+    public int $maxExceptions = 5;
 
     /** Older queued jobs restore the default when their payload has no promotion identifier. */
     private ?string $trustPromotionId = null;
@@ -50,9 +57,15 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
         return $this->trustPromotionId === null ? $this->sourceId : $this->sourceId.':'.$this->trustPromotionId;
     }
 
-    public function tries(): ?int
+    public function tries(): int
     {
-        return $this->trustPromotionId === null ? null : self::TRUST_PROMOTION_ATTEMPTS;
+        return $this->trustPromotionId === null ? count(self::RECONNECTION_BACKOFF_SECONDS) + 1 : self::TRUST_PROMOTION_ATTEMPTS;
+    }
+
+    /** @return list<int> */
+    public function backoff(): array
+    {
+        return self::RECONNECTION_BACKOFF_SECONDS;
     }
 
     /**
@@ -77,10 +90,29 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $report = $sync->sync($source, $this->isForced, $this->lockOwner());
+        $jobId = $this->job?->uuid();
+        if ($jobId !== null && VaultVersion::query()->useWritePdo()->where('sync_job_id', $jobId)->whereNotNull('sequence')->exists()) {
+            return;
+        }
 
-        if ($this->trustPromotionId !== null && ($report['reason'] ?? null) === 'sync_in_progress') {
+        $report = $sync->sync($source, $this->isForced, $this->lockOwner(), $jobId);
+
+        if (($report['is_retryable'] ?? false) === true) {
+            throw new SourceSyncChunkException(
+                is_string($report['phase'] ?? null) ? $report['phase'] : 'source sync',
+                is_int($report['chunk'] ?? null) ? $report['chunk'] : 1,
+            );
+        }
+
+        if (($report['reason'] ?? null) !== 'sync_in_progress') {
+            return;
+        }
+
+        if ($this->trustPromotionId !== null) {
             $this->release(self::SYNC_BUSY_RETRY_SECONDS);
+        } elseif ($this->attempts() > 1 && $this->attempts() < $this->tries()) {
+            // A database-backed lease can survive a restart until it expires.
+            $this->release(self::RECONNECTION_BACKOFF_SECONDS[$this->attempts() - 1]);
         }
     }
 

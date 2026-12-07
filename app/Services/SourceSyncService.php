@@ -74,6 +74,9 @@ final class SourceSyncService
 
     private const int INDEX_BYTE_LIMIT = 4 * 1024 * 1024;
 
+    // Revision JSON embeds the stored JSON fields as strings, with escaped quotes and backslashes.
+    private const int ITEM_BYTE_LIMIT = 768 * 1024;
+
     private const int INDEX_ROW_LIMIT = 500;
 
     private const int SNAPSHOT_BATCH_SIZE = 100;
@@ -103,7 +106,7 @@ final class SourceSyncService
     /**
      * @return array<string, mixed>
      */
-    public function sync(Source $source, bool $isForced = true, ?string $lockOwner = null): array
+    public function sync(Source $source, bool $isForced = true, ?string $lockOwner = null, ?string $jobId = null): array
     {
         // Inline syncs and queued jobs share the mirror and must publish in preparation order.
         $lock = Cache::lock($this->lockName($source->id), self::LOCK_SECONDS, $lockOwner);
@@ -123,7 +126,7 @@ final class SourceSyncService
             }
 
             try {
-                return $this->syncLocked($source->refresh(), $isForced);
+                return $this->syncLocked($source->refresh(), $isForced, $jobId);
             } finally {
                 try {
                     $lock->release();
@@ -176,7 +179,7 @@ final class SourceSyncService
     }
 
     /** @return array<string, mixed> */
-    private function syncLocked(Source $source, bool $isForced): array
+    private function syncLocked(Source $source, bool $isForced, ?string $jobId): array
     {
         $statusBeforeSync = $source->sync_status;
         $this->sectionsToEmbed = [];
@@ -198,11 +201,13 @@ final class SourceSyncService
             }
 
             try {
-                $this->quotas->consume(
-                    organisationId: $source->organisation_id,
-                    metric: QuotaMetricEnum::SourceSyncs,
-                    companyId: $source->company_id,
-                );
+                if ($jobId === null || ! VaultVersion::query()->useWritePdo()->where('sync_source_id', $source->id)->where('sync_job_id', $jobId)->exists()) {
+                    $this->quotas->consume(
+                        organisationId: $source->organisation_id,
+                        metric: QuotaMetricEnum::SourceSyncs,
+                        companyId: $source->company_id,
+                    );
+                }
             } catch (QuotaExceededException $exception) {
                 return $this->fail($source, [
                     'reason' => 'quota_exceeded',
@@ -241,7 +246,7 @@ final class SourceSyncService
 
             $declared = $repo->manifest?->trustLevel;
             $source->trust_level = $declared?->cappedBy($source->maximum_trust_level) ?? $source->maximum_trust_level;
-            $vault = $this->upsertIndex($source, $repo, $commit, $counts);
+            $vault = $this->upsertIndex($source, $repo, $commit, $counts, $jobId);
 
             $versionCount = 0;
             foreach (array_chunk($versions ?: [['label' => 'HEAD', 'commit' => $commit]], SourceSyncChunkService::ITEM_LIMIT) as $position => $batch) {
@@ -624,7 +629,7 @@ final class SourceSyncService
      *
      * @param  array{items: int, sections: int, links: int, issues: list<ValidationIssueData>}  $counts
      */
-    private function upsertIndex(Source $source, BrainRepositoryData $repo, string $commit, array &$counts): VaultVersion
+    private function upsertIndex(Source $source, BrainRepositoryData $repo, string $commit, array &$counts, ?string $jobId): VaultVersion
     {
         $current = Item::query()->useWritePdo()->where('source_id', $source->id)
             ->select(['id', 'stable_key', 'path', 'identity_hash'])->lazyById(self::SNAPSHOT_BATCH_SIZE)->collect()->keyBy('path');
@@ -642,7 +647,7 @@ final class SourceSyncService
                 $rows = 1 + count($item->sections) + count($item->edges) + count($item->tables)
                     + array_sum(array_map(static fn (StructuredTableData $table): int => count($table->values), $item->tables));
 
-                if ($bytes > self::INDEX_BYTE_LIMIT || $rows > self::INDEX_ROW_LIMIT) {
+                if ($bytes > self::ITEM_BYTE_LIMIT || $rows > self::INDEX_ROW_LIMIT) {
                     throw new ItemIndexException($item->path, IndexStringService::fit($item->stableKey), 'The item exceeds the database indexing size limit. Split it into smaller files.');
                 }
 
@@ -662,15 +667,7 @@ final class SourceSyncService
         $identities = $this->identities($current, $items, $retainedKeys);
         $groups = $this->pathGroups($identities, $current->map(static fn (Item $item): string => $item->stable_key)->all());
         $desiredKeys = array_fill_keys(array_column($identities, 'key'), true);
-        $vault = DB::transaction(function () use ($source): VaultVersion {
-            $current = $this->chunks->lockSource($source);
-            $trust = $source->trust_level->cappedBy($current->trust_level);
-            if ($trust !== $current->trust_level) {
-                $current->forceFill(['trust_level' => $trust])->save();
-            }
-
-            return $this->snapshots->begin($current);
-        }, attempts: 3);
+        $vault = DB::transaction(fn (): VaultVersion => $this->snapshots->begin($this->chunks->lockSource($source), $jobId), attempts: 3);
         $edgesByPath = [];
 
         foreach ($repo->edges as $edge) {
@@ -1067,6 +1064,7 @@ final class SourceSyncService
                 'path' => $item->path,
                 'vault_version_id' => $vault->id,
             ], [
+                'source_id' => $source->id,
                 'organisation_id' => $item->organisation_id,
                 'company_id' => $item->company_id,
                 'product_id' => $item->product_id,

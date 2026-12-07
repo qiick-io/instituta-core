@@ -22,13 +22,14 @@ use Illuminate\Support\Str;
 final class PublishVaultSnapshotAction
 {
     /** The same draft retains changes from committed chunks when a sync has to be retried. */
-    public function begin(Source $source): VaultVersion
+    public function begin(Source $source, ?string $jobId): VaultVersion
     {
+        Organisation::query()->lockForUpdate()->findOrFail($source->organisation_id);
         $draft = VaultVersion::query()->firstOrCreate([
             'organisation_id' => $source->organisation_id,
             'label' => 'sync:'.$source->id,
         ], ['sync_source_id' => $source->id, 'source_commits' => []]);
-        $draft->forceFill(['sync_run_id' => Str::uuid7()->toString(), 'sync_checkpoint' => null])->save();
+        $draft->forceFill(['sync_run_id' => Str::uuid7()->toString(), 'sync_checkpoint' => null, 'sync_job_id' => $jobId])->save();
 
         return $draft;
     }
@@ -103,7 +104,7 @@ final class PublishVaultSnapshotAction
             'item_id' => $item->id,
             'revision_hash' => hash('sha256', json_encode($metadata, JSON_THROW_ON_ERROR)),
         ], [
-            ...Arr::only($item->getAttributes(), ['source_id', 'organisation_id', 'company_id', 'product_id', 'stable_key', 'path', 'area', 'visibility', 'type', 'resolution_key', 'trust_level', 'severity', 'personal_data_consent_id']),
+            ...Arr::only($item->getAttributes(), ['source_id', 'organisation_id', 'company_id', 'product_id', 'stable_key', 'path', 'area', 'visibility', 'type', 'resolution_key', 'trust_level', 'severity', 'personal_data_consent_id', 'status', 'effective_date']),
             'metadata' => $metadata,
             'created_at' => now(),
         ]);

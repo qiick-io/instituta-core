@@ -10,6 +10,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Contracts\SearchIndexContract;
+use App\Data\VaultReadData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ItemChangeKindEnum;
 use App\Exceptions\ContractException;
@@ -28,6 +29,7 @@ use App\Models\Source;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
 use Carbon\CarbonImmutable;
+use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -102,45 +104,46 @@ final class IndexedContractService
         ?VaultVersion $snapshot = null,
         ?ItemStatusEnum $status = null,
     ): array {
-        $limit = max(1, min(100, $limit));
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $area, $type, $cursor, $limit, $status): array {
+            $limit = max(1, min(100, $limit));
 
-        $snapshot = $this->effectiveSnapshot($perimeter, $snapshot);
-        $itemKey = $snapshot === null ? 'id' : 'item_id';
-        $query = $this->itemsQuery($perimeter, $snapshot)->orderBy($itemKey);
+            $itemKey = $read->usesLiveIndex() ? 'id' : 'item_id';
+            $query = $this->itemsQuery($perimeter, $read)->orderBy($itemKey);
 
-        if ($area !== null && $area !== '') {
-            $query->where('area', $area);
-        }
-        if ($type !== null && $type !== '') {
-            $query->where('type', $type);
-        }
-        if ($status !== null) {
-            $query->where('status', $status->value);
-        }
-        if ($cursor !== null && $cursor !== '') {
-            $query->where($itemKey, '>', $cursor);
-        }
+            if ($area !== null && $area !== '') {
+                $query->where('area', $area);
+            }
+            if ($type !== null && $type !== '') {
+                $query->where('type', $type);
+            }
+            if ($status !== null) {
+                $query->where('status', $status->value);
+            }
+            if ($cursor !== null && $cursor !== '') {
+                $query->where($itemKey, '>', $cursor);
+            }
 
-        $items = $query->limit($limit + 1)->get()->map($this->readItem(...));
-        $hasMore = $items->count() > $limit;
-        $page = $items->take($limit);
-        $summaries = $page->map($this->summary(...))->values()->all();
+            $items = $query->limit($limit + 1)->get()->map($this->readItem(...));
+            $hasMore = $items->count() > $limit;
+            $page = $items->take($limit);
+            $summaries = $page->map($this->summary(...))->values()->all();
 
-        /** @var list<string> $itemIds */
-        $itemIds = array_values($page->pluck('id')->all());
+            /** @var list<string> $itemIds */
+            $itemIds = array_values($page->pluck('id')->all());
 
-        $this->audit->record(
-            'instituta_list',
-            $perimeter,
-            $apiKey,
-            $itemIds,
-        );
+            $this->audit->record(
+                'instituta_list',
+                $perimeter,
+                $apiKey,
+                $itemIds,
+            );
 
-        return [
-            'items' => $summaries,
-            'next_cursor' => $hasMore ? $page->last()?->id : null,
-            ...$this->freezeMeta($perimeter),
-        ];
+            return [
+                'items' => $summaries,
+                'next_cursor' => $hasMore ? $page->last()?->id : null,
+                ...$this->freezeMeta($perimeter),
+            ];
+        });
     }
 
     /**
@@ -151,30 +154,31 @@ final class IndexedContractService
      */
     public function skillReferences(PerimeterData $perimeter, ApiKey $apiKey, string $area): array
     {
-        $snapshot = $this->effectiveSnapshot($perimeter, null);
-        $items = $this->itemsQuery($perimeter, $snapshot)
-            ->where('area', $area)
-            ->where('status', ItemStatusEnum::Active)
-            ->where('trust_level', TrustLevelEnum::Authoritative)
-            ->whereIn('source_id', Source::query()->where('trust_level', TrustLevelEnum::Authoritative)->select('id'))
-            ->where(fn (Builder $query) => $query->whereNull('effective_date')->orWhere('effective_date', '<=', $snapshot->created_at ?? now()))
-            ->orderBy('path')
-            ->orderBy('id')
-            ->limit(25)
-            ->get()
-            ->map($this->readItem(...));
+        return $this->readConsistently($perimeter, null, function (VaultReadData $read) use ($perimeter, $apiKey, $area): array {
+            $items = $this->itemsQuery($perimeter, $read)
+                ->where('area', $area)
+                ->where('status', ItemStatusEnum::Active)
+                ->where('trust_level', TrustLevelEnum::Authoritative)
+                ->whereIn('source_id', Source::query()->where('trust_level', TrustLevelEnum::Authoritative)->select('id'))
+                ->where(fn (Builder $query) => $query->whereNull('effective_date')->orWhere('effective_date', '<=', $read->snapshot->created_at ?? now()))
+                ->orderBy('path')
+                ->orderBy('id')
+                ->limit(25)
+                ->get()
+                ->map($this->readItem(...));
 
-        $references = [];
-        $itemIds = [];
+            $references = [];
+            $itemIds = [];
 
-        foreach ($items as $item) {
-            $itemIds[] = $item->id;
-            $references[] = ['title' => $item->title, 'uri' => $item->citation()['uri']];
-        }
+            foreach ($items as $item) {
+                $itemIds[] = $item->id;
+                $references[] = ['title' => $item->title, 'uri' => $item->citation()['uri']];
+            }
 
-        $this->audit->record('skill://instituta-'.$area.'/SKILL.md', $perimeter, $apiKey, $itemIds);
+            $this->audit->record('skill://instituta-'.$area.'/SKILL.md', $perimeter, $apiKey, $itemIds);
 
-        return $references;
+            return $references;
+        });
     }
 
     /**
@@ -193,29 +197,29 @@ final class IndexedContractService
         ?string $productId = null,
         ?VaultVersion $snapshot = null,
     ): array {
-        $snapshot = $this->effectiveSnapshot($perimeter, $snapshot);
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $q, $area, $limit, $mode, $productId): array {
+            try {
+                ['mode' => $modeUsed, 'results' => $results] = $this->searchFor($perimeter, $q, $area, $productId, $limit, $mode, $read);
+            } catch (RuntimeException $exception) {
+                $this->audit->record('instituta_search', $perimeter, $apiKey, []);
 
-        try {
-            ['mode' => $modeUsed, 'results' => $results] = $this->searchFor($perimeter, $q, $area, $productId, $limit, $mode, $snapshot);
-        } catch (RuntimeException $exception) {
-            $this->audit->record('instituta_search', $perimeter, $apiKey, []);
+                throw $exception;
+            }
 
-            throw $exception;
-        }
+            /** @var list<string> $itemIds */
+            $itemIds = array_values(array_unique(array_map(
+                static fn (array $hit): string => (string) $hit['id'],
+                $results,
+            )));
 
-        /** @var list<string> $itemIds */
-        $itemIds = array_values(array_unique(array_map(
-            static fn (array $hit): string => (string) $hit['id'],
-            $results,
-        )));
+            $this->audit->record('instituta_search', $perimeter, $apiKey, $itemIds);
 
-        $this->audit->record('instituta_search', $perimeter, $apiKey, $itemIds);
-
-        return [
-            'mode' => $modeUsed,
-            'results' => $results,
-            ...$this->freezeMeta($perimeter),
-        ];
+            return [
+                'mode' => $modeUsed,
+                'results' => $results,
+                ...$this->freezeMeta($perimeter),
+            ];
+        });
     }
 
     /**
@@ -238,12 +242,13 @@ final class IndexedContractService
         int $budget = self::CONTEXT_DEFAULT_BUDGET,
         ?VaultVersion $snapshot = null,
     ): array {
-        return DB::transaction(function () use ($perimeter, $apiKey, $q, $productId, $area, $budget, $snapshot): array {
-            [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
-            Organisation::query()->sharedLock()->find($organisationId);
-            $effective = $this->effectiveSnapshot($perimeter, $snapshot);
-            $vault = $effective ?? ($this->activeFreeze($perimeter) === null ? $this->snapshots()->latest($perimeter) : null);
-            $payload = $this->contextPack($perimeter, $apiKey, $q, $productId, $area, $budget, $effective);
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $q, $productId, $area, $budget): array {
+            $vault = $read->snapshot;
+            if ($read->usesLiveIndex() && $this->activeFreeze($perimeter) === null) {
+                $vault = $this->snapshots()->latest($perimeter);
+            }
+
+            $payload = $this->contextPack($perimeter, $apiKey, $q, $productId, $area, $budget, $read);
 
             if ($vault !== null) {
                 $payload['snapshot'] = $vault->label;
@@ -251,7 +256,7 @@ final class IndexedContractService
             }
 
             return $payload;
-        }, attempts: 3);
+        });
     }
 
     /** @return array<string, mixed> */
@@ -262,7 +267,7 @@ final class IndexedContractService
         ?string $productId,
         ?string $area,
         int $budget,
-        ?VaultVersion $snapshot,
+        VaultReadData $read,
     ): array {
         $budget = max(self::CONTEXT_MIN_BUDGET, min(self::CONTEXT_MAX_BUDGET, $budget));
         $tokensUsed = 0;
@@ -271,11 +276,11 @@ final class IndexedContractService
         $sections = [];
         $omitted = [];
 
-        $rules = $this->contextRules($perimeter, $area, $productId, $snapshot, $budget, $tokensUsed);
+        $rules = $this->contextRules($perimeter, $area, $productId, $read, $budget, $tokensUsed);
         $includedItemIds = array_column($rules, 'item');
 
         $productEntries = $productId !== null
-            ? ($this->resolvedEntries($perimeter, $productId, $area, false, $snapshot) ?? [])
+            ? ($this->resolvedEntries($perimeter, $productId, $area, false, $read) ?? [])
             : [];
 
         foreach ($productEntries as $productEntry) {
@@ -300,10 +305,10 @@ final class IndexedContractService
         }
 
         ['mode' => $modeUsed, 'results' => $hits] = $this->searchFor(
-            $perimeter, $q, $area, $productId, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $snapshot,
+            $perimeter, $q, $area, $productId, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read,
         );
-        $hitItems = $this->searchItemsQuery($perimeter, $area, $productId, $snapshot)
-            ->whereIn($snapshot === null ? 'id' : 'item_id', array_column($hits, 'id'))->get()
+        $hitItems = $this->searchItemsQuery($perimeter, $area, $productId, $read)
+            ->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', array_column($hits, 'id'))->get()
             ->map($this->readItem(...))->keyBy('id');
 
         foreach ($hits as $hit) {
@@ -366,9 +371,9 @@ final class IndexedContractService
      *
      * @return list<array<string, mixed>>
      */
-    private function contextRules(PerimeterData $perimeter, ?string $area, ?string $productId, ?VaultVersion $snapshot, int $budget, int &$tokensUsed): array
+    private function contextRules(PerimeterData $perimeter, ?string $area, ?string $productId, VaultReadData $read, int $budget, int &$tokensUsed): array
     {
-        $items = $this->searchItemsQuery($perimeter, $area, $productId, $snapshot)
+        $items = $this->searchItemsQuery($perimeter, $area, $productId, $read)
             ->where('trust_level', TrustLevelEnum::Authoritative->value)->whereNotNull('severity')
             ->where(fn (Builder $rules) => $rules->where('area', 'rules')->orWhere('type', 'rule'))
             ->orderByRaw('CASE WHEN product_id IS NOT NULL THEN 0 WHEN company_id IS NOT NULL THEN 1 ELSE 2 END')
@@ -378,7 +383,7 @@ final class IndexedContractService
             $this->applyResolutionLayer($items, ['scope_type' => $perimeter->scopeType->value, 'scope_id' => $perimeter->scopeId]);
         }
 
-        $effectiveAt = $snapshot->created_at ?? now();
+        $effectiveAt = $read->snapshot->created_at ?? now();
         $rules = [];
         $claimedKeys = [];
 
@@ -462,80 +467,87 @@ final class IndexedContractService
         ?string $cursor = null,
         int $limit = 50,
     ): array {
-        $limit = max(1, min(200, $limit));
-        $visibleItems = Item::query()->withinPerimeter($perimeter)->select('id');
-        $previousPaths = ItemAlias::query()->withinPerimeter($perimeter)->select('path')
-            ->whereColumn('item_aliases.item_id', 'item_changes.item_id')
-            ->whereColumn('item_aliases.path', 'item_changes.previous_path')
-            ->whereColumn('item_aliases.vault_version_id', 'item_changes.vault_version_id')
-            ->limit(1);
-        $query = ItemChange::query()->from('published_item_changes as item_changes')->withinPerimeter($perimeter)->select('item_changes.*')
-            ->selectSub($previousPaths, 'visible_previous_path')
-            ->where(fn (Builder $changes) => $changes->whereIn('item_id', $visibleItems)
-                ->orWhere(fn (Builder $removals) => $removals->where('kind', ItemChangeKindEnum::Removed->value)
-                    ->whereNotIn('item_id', Item::query()->select('id'))))
-            ->orderBy('id');
-        $sinceVersion = preg_match('/^instituta@v\d+$/D', $since) === 1
-            ? $this->snapshots()->versionByLabel($perimeter, $since) : null;
+        return $this->readConsistently($perimeter, null, function (VaultReadData $read) use ($perimeter, $apiKey, $since, $area, $cursor, $limit): array {
+            $limit = max(1, min(200, $limit));
+            $visibleItems = $read->isPublishedFallback
+                ? $this->readRevisions($perimeter, $read)->select('item_id')
+                : Item::query()->withinPerimeter($perimeter)->select('id');
+            $currentItems = $read->isPublishedFallback
+                ? DB::table('vault_version_items')->where('vault_version_id', $read->snapshot?->id)->select('item_id')
+                : Item::query()->select('id');
+            $previousPaths = ItemAlias::query()->withinPerimeter($perimeter)->select('path')
+                ->whereColumn('item_aliases.item_id', 'item_changes.item_id')
+                ->whereColumn('item_aliases.path', 'item_changes.previous_path')
+                ->whereColumn('item_aliases.vault_version_id', 'item_changes.vault_version_id')
+                ->limit(1);
+            $query = ItemChange::query()->withinPerimeter($perimeter)->select('item_changes.*')
+                ->selectSub($previousPaths, 'visible_previous_path')
+                ->where(fn (Builder $changes) => $changes->whereIn('item_id', $visibleItems)
+                    ->orWhere(fn (Builder $removals) => $removals->where('kind', ItemChangeKindEnum::Removed->value)
+                        ->whereNotIn('item_id', $currentItems)))
+                ->orderBy('id');
+            $sinceVersion = preg_match('/^instituta@v\d+$/D', $since) === 1
+                ? $this->snapshots()->versionByLabel($perimeter, $since) : null;
 
-        if ($sinceVersion?->sequence === null) {
-            $query->where('changed_at', '>', $this->changesSince($perimeter, $since));
-        } else {
-            $query->whereIn('vault_version_id', VaultVersion::query()->where('organisation_id', $sinceVersion->organisation_id)
-                ->where('sequence', '>', $sinceVersion->sequence)->select('id'));
-        }
+            if ($sinceVersion?->sequence === null) {
+                $query->where('changed_at', '>', $this->changesSince($perimeter, $since));
+            } else {
+                $query->whereIn('vault_version_id', VaultVersion::query()->where('organisation_id', $sinceVersion->organisation_id)
+                    ->where('sequence', '>', $sinceVersion->sequence)->select('id'));
+            }
 
-        $freeze = $this->activeFreeze($perimeter);
+            $freeze = $this->activeFreeze($perimeter);
 
-        if ($freeze?->vaultVersion?->sequence !== null) {
-            $query->whereIn('vault_version_id', VaultVersion::query()->where('organisation_id', $freeze->vaultVersion->organisation_id)
-                ->where('sequence', '<=', $freeze->vaultVersion->sequence)->select('id'));
-        } elseif ($freeze !== null) {
-            $query->where('changed_at', '<=', $freeze->vaultVersion->created_at ?? CarbonImmutable::createFromTimestamp(0));
-        }
+            if ($freeze?->vaultVersion?->sequence !== null) {
+                $query->whereIn('vault_version_id', VaultVersion::query()->where('organisation_id', $freeze->vaultVersion->organisation_id)
+                    ->where('sequence', '<=', $freeze->vaultVersion->sequence)->select('id'));
+            } elseif ($freeze !== null) {
+                $query->where('changed_at', '<=', $freeze->vaultVersion->created_at ?? CarbonImmutable::createFromTimestamp(0));
+            }
 
-        if ($area !== null && $area !== '') {
-            $query->where('area', $area);
-        }
+            if ($area !== null && $area !== '') {
+                $query->where('area', $area);
+            }
 
-        if ($cursor !== null && $cursor !== '') {
-            $query->where('id', '>', $cursor);
-        }
+            if ($cursor !== null && $cursor !== '') {
+                $query->where('id', '>', $cursor);
+            }
 
-        $changes = $this->sourceTrust()->withCurrentLevel($query)->limit($limit + 1)->get();
-        $hasMore = $changes->count() > $limit;
-        $page = $changes->take($limit)->values();
+            $changes = $this->sourceTrust()->withCurrentLevel($query)->limit($limit + 1)->get();
+            $hasMore = $changes->count() > $limit;
+            $page = $changes->take($limit)->values();
 
-        $this->audit->record('instituta_changes', $perimeter, $apiKey, array_values(array_unique(array_map(
-            static fn (ItemChange $change): string => $change->item_id,
-            $page->all(),
-        ))));
+            $this->audit->record('instituta_changes', $perimeter, $apiKey, array_values(array_unique(array_map(
+                static fn (ItemChange $change): string => $change->item_id,
+                $page->all(),
+            ))));
 
-        return [
-            'since' => $since,
-            'changes' => $page->map(fn (ItemChange $change): array => [
-                'kind' => $change->kind->value,
-                'item' => $change->item_id,
-                'stable_key' => $change->stable_key,
-                'previous_path' => $change->getAttribute('visible_previous_path'),
-                'trust' => $this->trust($change),
-                'title' => $change->title,
-                'area' => $change->area,
-                'status' => $change->status->value,
-                'superseded_by' => $change->superseded_by,
-                'changed_sections' => $change->changed_sections,
-                'changed_at' => $change->changed_at->toIso8601String(),
-                'citation' => [
-                    'source' => $change->source_id,
-                    'path' => $change->path,
-                    'section' => null,
-                    'commit' => $change->commit,
-                    'uri' => Item::canonicalUri($change->source_id, $change->stable_key),
-                ],
-            ])->all(),
-            'next_cursor' => $hasMore ? $page->last()?->id : null,
-            ...$this->freezeMeta($perimeter),
-        ];
+            return [
+                'since' => $since,
+                'changes' => $page->map(fn (ItemChange $change): array => [
+                    'kind' => $change->kind->value,
+                    'item' => $change->item_id,
+                    'stable_key' => $change->stable_key,
+                    'previous_path' => $change->getAttribute('visible_previous_path'),
+                    'trust' => $this->trust($change),
+                    'title' => $change->title,
+                    'area' => $change->area,
+                    'status' => $change->status->value,
+                    'superseded_by' => $change->superseded_by,
+                    'changed_sections' => $change->changed_sections,
+                    'changed_at' => $change->changed_at->toIso8601String(),
+                    'citation' => [
+                        'source' => $change->source_id,
+                        'path' => $change->path,
+                        'section' => null,
+                        'commit' => $change->commit,
+                        'uri' => Item::canonicalUri($change->source_id, $change->stable_key),
+                    ],
+                ])->all(),
+                'next_cursor' => $hasMore ? $page->last()?->id : null,
+                ...$this->freezeMeta($perimeter),
+            ];
+        });
     }
 
     /**
@@ -562,11 +574,11 @@ final class IndexedContractService
     }
 
     /** @return array{mode: string, results: list<array<string, mixed>>} */
-    private function searchFor(PerimeterData $perimeter, string $query, ?string $area, ?string $productId, int $limit, string $mode, ?VaultVersion $snapshot): array
+    private function searchFor(PerimeterData $perimeter, string $query, ?string $area, ?string $productId, int $limit, string $mode, VaultReadData $read): array
     {
-        $items = $this->searchItemsQuery($perimeter, $area, $productId, $snapshot);
+        $items = $this->searchItemsQuery($perimeter, $area, $productId, $read);
 
-        if ($snapshot === null) {
+        if ($read->usesLiveIndex()) {
             /** @var Builder<Item> $items */
             return $this->runSearch($perimeter, $items, $query, $limit, $mode);
         }
@@ -680,59 +692,61 @@ final class IndexedContractService
      */
     public function get(PerimeterData $perimeter, ?ApiKey $apiKey, string $id, ?VaultVersion $snapshot = null): ?array
     {
-        $item = $this->findItem($perimeter, $id, $snapshot);
-        if ($item === null) {
-            $this->audit->record('instituta_get', $perimeter, $apiKey, []);
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id): ?array {
+            $item = $this->findItem($perimeter, $id, $read);
+            if ($item === null) {
+                $this->audit->record('instituta_get', $perimeter, $apiKey, []);
 
-            return null;
-        }
+                return null;
+            }
 
-        $item->loadMissing(['sections', 'structuredTables.rows']);
-        $summary = $this->summary($item);
-        $trust = $summary['trust'];
-        $frontmatter = $item->frontmatter ?? [];
+            $item->loadMissing(['sections', 'structuredTables.rows']);
+            $summary = $this->summary($item);
+            $trust = $summary['trust'];
+            $frontmatter = $item->frontmatter ?? [];
 
-        if ($trust !== TrustLevelEnum::Authoritative->value) {
-            unset($frontmatter['severity']);
-        }
+            if ($trust !== TrustLevelEnum::Authoritative->value) {
+                unset($frontmatter['severity']);
+            }
 
-        $payload = [
-            ...$summary,
-            'frontmatter' => $frontmatter ?: (object) [],
-            'sections' => $item->sections
-                ->sortBy('position')
-                ->values()
-                ->map(static fn (ItemSection $section): array => [
-                    'anchor' => $section->anchor,
-                    'heading' => $section->heading,
-                    'trust' => $trust,
-                    'level' => $section->level,
-                    'position' => $section->position,
-                    'body' => $section->body,
-                    'markdown' => $section->markdown,
-                    'section_hash' => ItemSection::hashOf($section->markdown),
-                    'token_estimate' => $section->token_estimate,
-                    'blocks' => $section->blocks ?? [],
-                ])
-                ->all(),
-            'tables' => $item->structuredTables
-                ->sortBy('position')
-                ->values()
-                ->map(static fn (StructuredTable $table): array => [
-                    'table_key' => $table->table_key,
-                    'trust' => $trust,
-                    'columns' => $table->columns,
-                    'rows' => $table->rows->sortBy('position')->values()->map(
-                        static fn ($row): array => $row->values,
-                    )->all(),
-                ])
-                ->all(),
-            ...$this->freezeMeta($perimeter),
-        ];
+            $payload = [
+                ...$summary,
+                'frontmatter' => $frontmatter ?: (object) [],
+                'sections' => $item->sections
+                    ->sortBy('position')
+                    ->values()
+                    ->map(static fn (ItemSection $section): array => [
+                        'anchor' => $section->anchor,
+                        'heading' => $section->heading,
+                        'trust' => $trust,
+                        'level' => $section->level,
+                        'position' => $section->position,
+                        'body' => $section->body,
+                        'markdown' => $section->markdown,
+                        'section_hash' => ItemSection::hashOf($section->markdown),
+                        'token_estimate' => $section->token_estimate,
+                        'blocks' => $section->blocks ?? [],
+                    ])
+                    ->all(),
+                'tables' => $item->structuredTables
+                    ->sortBy('position')
+                    ->values()
+                    ->map(static fn (StructuredTable $table): array => [
+                        'table_key' => $table->table_key,
+                        'trust' => $trust,
+                        'columns' => $table->columns,
+                        'rows' => $table->rows->sortBy('position')->values()->map(
+                            static fn ($row): array => $row->values,
+                        )->all(),
+                    ])
+                    ->all(),
+                ...$this->freezeMeta($perimeter),
+            ];
 
-        $this->audit->record('instituta_get', $perimeter, $apiKey, [$item->id]);
+            $this->audit->record('instituta_get', $perimeter, $apiKey, [$item->id]);
 
-        return $payload;
+            return $payload;
+        });
     }
 
     /**
@@ -747,10 +761,12 @@ final class IndexedContractService
         string $anchor,
         ?VaultVersion $snapshot = null,
     ): ?array {
-        $item = $this->findItem($perimeter, $id, $snapshot);
-        $this->audit->record('instituta_get_section', $perimeter, $apiKey, $item === null ? [] : [$item->id]);
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $anchor): ?array {
+            $item = $this->findItem($perimeter, $id, $read);
+            $this->audit->record('instituta_get_section', $perimeter, $apiKey, $item === null ? [] : [$item->id]);
 
-        return $item === null ? null : $this->sectionPayload($perimeter, $item, $anchor);
+            return $item === null ? null : $this->sectionPayload($perimeter, $item, $anchor);
+        });
     }
 
     /**
@@ -763,34 +779,36 @@ final class IndexedContractService
      */
     public function getSections(PerimeterData $perimeter, ?ApiKey $apiKey, array $requestedSections, ?VaultVersion $snapshot = null): array
     {
-        /** @var array<string, Item|null> $itemsByRequestedId */
-        $itemsByRequestedId = [];
-        $answeredSections = [];
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $requestedSections): array {
+            /** @var array<string, Item|null> $itemsByRequestedId */
+            $itemsByRequestedId = [];
+            $answeredSections = [];
 
-        foreach ($requestedSections as $requestedSection) {
-            $requestedId = $requestedSection['item'];
+            foreach ($requestedSections as $requestedSection) {
+                $requestedId = $requestedSection['item'];
 
-            if (! array_key_exists($requestedId, $itemsByRequestedId)) {
-                $itemsByRequestedId[$requestedId] = $this->findItem($perimeter, $requestedId, $snapshot);
+                if (! array_key_exists($requestedId, $itemsByRequestedId)) {
+                    $itemsByRequestedId[$requestedId] = $this->findItem($perimeter, $requestedId, $read);
+                }
+
+                $item = $itemsByRequestedId[$requestedId];
+                $section = $item === null ? null : $this->sectionPayload($perimeter, $item, $requestedSection['anchor']);
+
+                $answeredSections[] = [
+                    'item' => $requestedId,
+                    'anchor' => $requestedSection['anchor'],
+                    ...($section === null ? ['error' => ContractErrorCodeEnum::NotFound->value] : ['section' => $section]),
+                ];
             }
 
-            $item = $itemsByRequestedId[$requestedId];
-            $section = $item === null ? null : $this->sectionPayload($perimeter, $item, $requestedSection['anchor']);
+            $readItemIds = array_values(array_unique(array_map(
+                static fn (Item $item): string => $item->id,
+                array_filter($itemsByRequestedId),
+            )));
+            $this->audit->record('instituta_get_sections', $perimeter, $apiKey, $readItemIds);
 
-            $answeredSections[] = [
-                'item' => $requestedId,
-                'anchor' => $requestedSection['anchor'],
-                ...($section === null ? ['error' => ContractErrorCodeEnum::NotFound->value] : ['section' => $section]),
-            ];
-        }
-
-        $readItemIds = array_values(array_unique(array_map(
-            static fn (Item $item): string => $item->id,
-            array_filter($itemsByRequestedId),
-        )));
-        $this->audit->record('instituta_get_sections', $perimeter, $apiKey, $readItemIds);
-
-        return ['sections' => $answeredSections];
+            return ['sections' => $answeredSections];
+        });
     }
 
     /**
@@ -834,46 +852,48 @@ final class IndexedContractService
         ?array $filter = null,
         ?VaultVersion $snapshot = null,
     ): ?array {
-        $item = $this->findItem($perimeter, $id, $snapshot);
-        if ($item === null) {
-            $this->audit->record('instituta_table', $perimeter, $apiKey, []);
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $tableKey, $filter): ?array {
+            $item = $this->findItem($perimeter, $id, $read);
+            if ($item === null) {
+                $this->audit->record('instituta_table', $perimeter, $apiKey, []);
 
-            return null;
-        }
+                return null;
+            }
 
-        $table = $item->relationLoaded('structuredTables')
-            ? $item->structuredTables->firstWhere('table_key', $tableKey)
-            : $item->structuredTables()->where('table_key', $tableKey)->first();
-        if ($table === null) {
+            $table = $item->relationLoaded('structuredTables')
+                ? $item->structuredTables->firstWhere('table_key', $tableKey)
+                : $item->structuredTables()->where('table_key', $tableKey)->first();
+            if ($table === null) {
+                $this->audit->record('instituta_table', $perimeter, $apiKey, [$item->id]);
+
+                return null;
+            }
+
+            $rows = $table->loadMissing('rows')->rows->sortBy('position')->values();
+            if ($filter !== null && $filter !== []) {
+                $rows = $rows->filter(static function ($row) use ($filter): bool {
+                    foreach ($filter as $column => $expected) {
+                        if (($row->values[$column] ?? null) !== $expected) {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                })->values();
+            }
+
             $this->audit->record('instituta_table', $perimeter, $apiKey, [$item->id]);
 
-            return null;
-        }
-
-        $rows = $table->loadMissing('rows')->rows->sortBy('position')->values();
-        if ($filter !== null && $filter !== []) {
-            $rows = $rows->filter(static function ($row) use ($filter): bool {
-                foreach ($filter as $column => $expected) {
-                    if (($row->values[$column] ?? null) !== $expected) {
-                        return false;
-                    }
-                }
-
-                return true;
-            })->values();
-        }
-
-        $this->audit->record('instituta_table', $perimeter, $apiKey, [$item->id]);
-
-        return [
-            'id' => $item->id,
-            'table_key' => $table->table_key,
-            'trust' => $this->trust($item),
-            'columns' => $table->columns,
-            'rows' => $rows->map(static fn ($row): array => $row->values)->all(),
-            'citation' => $item->citation(),
-            ...$this->freezeMeta($perimeter),
-        ];
+            return [
+                'id' => $item->id,
+                'table_key' => $table->table_key,
+                'trust' => $this->trust($item),
+                'columns' => $table->columns,
+                'rows' => $rows->map(static fn ($row): array => $row->values)->all(),
+                'citation' => $item->citation(),
+                ...$this->freezeMeta($perimeter),
+            ];
+        });
     }
 
     /**
@@ -881,36 +901,38 @@ final class IndexedContractService
      */
     public function outline(PerimeterData $perimeter, ?ApiKey $apiKey, string $id, ?VaultVersion $snapshot = null): ?array
     {
-        $item = $this->findItem($perimeter, $id, $snapshot);
-        if ($item === null) {
-            $this->audit->record('instituta_outline', $perimeter, $apiKey, []);
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id): ?array {
+            $item = $this->findItem($perimeter, $id, $read);
+            if ($item === null) {
+                $this->audit->record('instituta_outline', $perimeter, $apiKey, []);
 
-            return null;
-        }
+                return null;
+            }
 
-        $sections = $item->loadMissing('sections')->sections->sortBy('position')->values();
+            $sections = $item->loadMissing('sections')->sections->sortBy('position')->values();
 
-        $this->audit->record('instituta_outline', $perimeter, $apiKey, [$item->id]);
+            $this->audit->record('instituta_outline', $perimeter, $apiKey, [$item->id]);
 
-        return [
-            'id' => $item->id,
-            'stable_key' => $item->stable_key,
-            'trust' => $this->trust($item),
-            'path' => $item->path,
-            'token_estimate' => $item->token_estimate,
-            'sections' => $sections->map(static fn (ItemSection $section): array => [
-                'anchor' => $section->anchor,
-                'heading' => $section->heading,
-                'level' => $section->level,
-                'token_estimate' => $section->token_estimate,
-                'block_types' => array_values(array_unique(array_map(
-                    static fn (array $block): string => (string) ($block['type'] ?? 'unknown'),
-                    $section->blocks ?? [],
-                ))),
-            ])->all(),
-            'citation' => $item->citation(),
-            ...$this->freezeMeta($perimeter),
-        ];
+            return [
+                'id' => $item->id,
+                'stable_key' => $item->stable_key,
+                'trust' => $this->trust($item),
+                'path' => $item->path,
+                'token_estimate' => $item->token_estimate,
+                'sections' => $sections->map(static fn (ItemSection $section): array => [
+                    'anchor' => $section->anchor,
+                    'heading' => $section->heading,
+                    'level' => $section->level,
+                    'token_estimate' => $section->token_estimate,
+                    'block_types' => array_values(array_unique(array_map(
+                        static fn (array $block): string => (string) ($block['type'] ?? 'unknown'),
+                        $section->blocks ?? [],
+                    ))),
+                ])->all(),
+                'citation' => $item->citation(),
+                ...$this->freezeMeta($perimeter),
+            ];
+        });
     }
 
     /**
@@ -929,23 +951,25 @@ final class IndexedContractService
         bool $includeInactive = false,
         ?VaultVersion $snapshot = null,
     ): ?array {
-        $entries = $this->resolvedEntries($perimeter, $productId, $area, $includeInactive, $this->effectiveSnapshot($perimeter, $snapshot));
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $productId, $area, $includeInactive): ?array {
+            $entries = $this->resolvedEntries($perimeter, $productId, $area, $includeInactive, $read);
 
-        if ($entries === null) {
-            $this->audit->record('instituta_resolve', $perimeter, $apiKey, []);
+            if ($entries === null) {
+                $this->audit->record('instituta_resolve', $perimeter, $apiKey, []);
 
-            return null;
-        }
+                return null;
+            }
 
-        $this->audit->record('instituta_resolve', $perimeter, $apiKey);
+            $this->audit->record('instituta_resolve', $perimeter, $apiKey);
 
-        return [
-            'product_id' => $productId,
-            'entries' => $entries,
-            // What reading every resolved entry in full costs (#230).
-            'token_estimate' => array_sum(array_column($entries, 'token_estimate')),
-            ...$this->freezeMeta($perimeter),
-        ];
+            return [
+                'product_id' => $productId,
+                'entries' => $entries,
+                // What reading every resolved entry in full costs (#230).
+                'token_estimate' => array_sum(array_column($entries, 'token_estimate')),
+                ...$this->freezeMeta($perimeter),
+            ];
+        });
     }
 
     /**
@@ -954,7 +978,7 @@ final class IndexedContractService
      *
      * @return list<array<string, mixed>>|null
      */
-    private function resolvedEntries(PerimeterData $perimeter, string $productId, ?string $area, bool $includeInactive, ?VaultVersion $snapshot): ?array
+    private function resolvedEntries(PerimeterData $perimeter, string $productId, ?string $area, bool $includeInactive, VaultReadData $read): ?array
     {
         $product = $this->visibleProduct($perimeter, $productId);
         $company = $product?->company;
@@ -969,9 +993,9 @@ final class IndexedContractService
 
         // Within the same trust tier the more specific layer can replace an inherited entry.
         foreach (array_reverse($layers) as $layer) {
-            $query = ($snapshot === null
+            $query = ($read->usesLiveIndex()
                 ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(Item::query()->withinPerimeter($perimeter), $perimeter))
-                : $this->snapshots()->revisions($perimeter, $snapshot))
+                : $this->readRevisions($perimeter, $read))
                 ->where('organisation_id', $company->organisation_id)
                 ->whereNotNull('resolution_key')
                 ->where('resolution_key', '!=', '');
@@ -1035,79 +1059,80 @@ final class IndexedContractService
         int $depth = 1,
         ?VaultVersion $snapshot = null,
     ): array {
-        $depth = max(1, min(2, $depth));
-        $snapshot = $this->effectiveSnapshot($perimeter, $snapshot);
-        $item = $this->findItem($perimeter, $id, $snapshot);
-        if ($item === null) {
-            $this->audit->record('instituta_graph', $perimeter, $apiKey, []);
+        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $depth): array {
+            $depth = max(1, min(2, $depth));
+            $item = $this->findItem($perimeter, $id, $read);
+            if ($item === null) {
+                $this->audit->record('instituta_graph', $perimeter, $apiKey, []);
 
-            return ['nodes' => [], 'edges' => [], ...$this->freezeMeta($perimeter)];
-        }
-
-        $nodes = [
-            $item->id => [
-                'id' => $item->id,
-                'title' => $item->title,
-                'trust' => $this->trust($item),
-                'area' => $item->area,
-            ],
-        ];
-        $edges = [];
-        $frontier = [$item];
-
-        for ($level = 0; $level < $depth; $level++) {
-            $next = [];
-            $links = $snapshot === null
-                ? ItemLink::query()->whereIn('from_item_id', array_map(static fn (Item $node): string => $node->id, $frontier))->get()
-                : collect($frontier)->flatMap(static fn (Item $node) => $node->outboundLinks);
-
-            foreach ($links as $link) {
-                $toId = $link->to_item_id;
-                if ($toId === null) {
-                    continue;
-                }
-
-                $neighbour = $this->findItem($perimeter, $toId, $snapshot);
-                if ($neighbour === null) {
-                    continue;
-                }
-
-                $nodes[$neighbour->id] = [
-                    'id' => $neighbour->id,
-                    'title' => $neighbour->title,
-                    'trust' => $this->trust($neighbour),
-                    'area' => $neighbour->area,
-                ];
-                $edges[] = [
-                    'from' => $link->from_item_id,
-                    'to' => $neighbour->id,
-                    'relation' => $link->relation,
-                    'origin' => $link->origin,
-                    'trust' => $nodes[$link->from_item_id]['trust'],
-                ];
-                $next[$neighbour->id] = $neighbour;
+                return ['nodes' => [], 'edges' => [], ...$this->freezeMeta($perimeter)];
             }
-            $frontier = $next;
-        }
 
-        $this->audit->record('instituta_graph', $perimeter, $apiKey, array_keys($nodes));
+            $nodes = [
+                $item->id => [
+                    'id' => $item->id,
+                    'title' => $item->title,
+                    'trust' => $this->trust($item),
+                    'area' => $item->area,
+                ],
+            ];
+            $edges = [];
+            $frontier = [$item];
 
-        return [
-            'nodes' => array_values($nodes),
-            'edges' => $edges,
-            ...$this->freezeMeta($perimeter),
-        ];
+            for ($level = 0; $level < $depth; $level++) {
+                $next = [];
+                $links = $read->usesLiveIndex()
+                    ? ItemLink::query()->whereIn('from_item_id', array_map(static fn (Item $node): string => $node->id, $frontier))->get()
+                    : collect($frontier)->flatMap(static fn (Item $node) => $node->outboundLinks);
+
+                foreach ($links as $link) {
+                    $toId = $link->to_item_id;
+                    if ($toId === null) {
+                        continue;
+                    }
+
+                    $neighbour = $this->findItem($perimeter, $toId, $read);
+                    if ($neighbour === null) {
+                        continue;
+                    }
+
+                    $nodes[$neighbour->id] = [
+                        'id' => $neighbour->id,
+                        'title' => $neighbour->title,
+                        'trust' => $this->trust($neighbour),
+                        'area' => $neighbour->area,
+                    ];
+                    $edges[] = [
+                        'from' => $link->from_item_id,
+                        'to' => $neighbour->id,
+                        'relation' => $link->relation,
+                        'origin' => $link->origin,
+                        'trust' => $nodes[$link->from_item_id]['trust'],
+                    ];
+                    $next[$neighbour->id] = $neighbour;
+                }
+                $frontier = $next;
+            }
+
+            $this->audit->record('instituta_graph', $perimeter, $apiKey, array_keys($nodes));
+
+            return [
+                'nodes' => array_values($nodes),
+                'edges' => $edges,
+                ...$this->freezeMeta($perimeter),
+            ];
+        });
     }
 
-    private function findItem(PerimeterData $perimeter, string $id, ?VaultVersion $snapshot): ?Item
+    private function findItem(PerimeterData $perimeter, string $id, VaultReadData $read): ?Item
     {
-        $snapshot = $this->effectiveSnapshot($perimeter, $snapshot);
-
-        if ($snapshot !== null) {
-            return $this->snapshots()->find($perimeter, $snapshot, $id, $perimeter->scopeType === ScopeTypeEnum::Product);
+        if ($read->usesLiveIndex()) {
+            return $this->liveItems($perimeter)->matchingReference($id, $perimeter)->first();
         }
 
-        return $this->liveItems($perimeter)->matchingReference($id, $perimeter)->first();
+        return $read->snapshot === null ? null : $this->snapshots()->find(
+            $perimeter, $read->snapshot, $id, $perimeter->scopeType === ScopeTypeEnum::Product, $read->isPublishedFallback,
+        );
     }
 
     private function readSection(Item $item, string $anchor): ?ItemSection
@@ -1127,10 +1152,20 @@ final class IndexedContractService
     }
 
     /** @return Builder<Item>|Builder<ItemRevision> */
-    private function itemsQuery(PerimeterData $perimeter, ?VaultVersion $snapshot): Builder
+    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read): Builder
     {
-        return $snapshot === null ? $this->liveItems($perimeter) : $this->snapshots()->revisions($perimeter, $snapshot)
+        return $read->usesLiveIndex() ? $this->liveItems($perimeter) : $this->readRevisions($perimeter, $read)
             ->when($perimeter->scopeType === ScopeTypeEnum::Product, fn (Builder $items) => $items->where('product_id', $perimeter->scopeId));
+    }
+
+    /** @return Builder<ItemRevision> */
+    private function readRevisions(PerimeterData $perimeter, VaultReadData $read): Builder
+    {
+        if ($read->snapshot === null) {
+            return ItemRevision::query()->whereRaw('1 = 0');
+        }
+
+        return $this->snapshots()->revisions($perimeter, $read->snapshot, $read->isPublishedFallback);
     }
 
     private function readItem(Item|ItemRevision $record): Item
@@ -1143,15 +1178,33 @@ final class IndexedContractService
         return app(VaultSnapshotService::class);
     }
 
-    private function effectiveSnapshot(PerimeterData $perimeter, ?VaultVersion $snapshot): ?VaultVersion
+    /**
+     * The shared organisation lock keeps the draft marker and the live-index choice aligned for
+     * an entire response. Draft creation and publication take the corresponding write lock.
+     *
+     * @template TResult
+     *
+     * @param  Closure(VaultReadData): TResult  $read
+     * @return TResult
+     */
+    private function readConsistently(PerimeterData $perimeter, ?VaultVersion $snapshot, Closure $read): mixed
     {
-        $freeze = $this->activeFreeze($perimeter);
+        return DB::transaction(function () use ($perimeter, $snapshot, $read) {
+            [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+            Organisation::query()->sharedLock()->find($organisationId, ['id']);
 
-        if ($freeze === null) {
-            return $snapshot;
-        }
+            $freeze = $this->activeFreeze($perimeter);
+            $published = $freeze === null ? $snapshot : $freeze->vaultVersion;
+            if ($published?->sequence !== null) {
+                return $read(new VaultReadData($published));
+            }
 
-        return $freeze->vaultVersion?->sequence === null ? null : $freeze->vaultVersion;
+            if ($organisationId !== null && $this->snapshots()->hasDraft($organisationId)) {
+                return $read(new VaultReadData($freeze === null ? $this->snapshots()->latest($perimeter) : null, isPublishedFallback: true));
+            }
+
+            return $read(new VaultReadData(null));
+        }, attempts: 3);
     }
 
     /**
@@ -1160,9 +1213,9 @@ final class IndexedContractService
      *
      * @return Builder<Item>|Builder<ItemRevision>
      */
-    private function searchItemsQuery(PerimeterData $perimeter, ?string $area, ?string $productId, ?VaultVersion $snapshot): Builder
+    private function searchItemsQuery(PerimeterData $perimeter, ?string $area, ?string $productId, VaultReadData $read): Builder
     {
-        $items = $this->itemsQuery($perimeter, $snapshot);
+        $items = $this->itemsQuery($perimeter, $read);
 
         if ($area !== null && $area !== '') {
             $items->where('area', $area);
