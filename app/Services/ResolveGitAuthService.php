@@ -38,7 +38,7 @@ final class ResolveGitAuthService
             }
 
             if ($credential->isExpired()) {
-                throw new RuntimeException('Git sync refused: the linked credential has expired. Renew it under Settings → Integrations.');
+                throw new RuntimeException('Git sync refused: the linked credential has expired. Renew it under Settings → Sources → Connections.');
             }
 
             return $this->fromCredential($credential);

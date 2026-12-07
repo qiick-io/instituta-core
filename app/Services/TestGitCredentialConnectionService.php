@@ -15,9 +15,8 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
-use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Qiick\Outbound\Ssrf\UnsafeUrlException;
-use Qiick\Outbound\Ssrf\UrlGuardOptions;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -28,6 +27,8 @@ use Throwable;
 final class TestGitCredentialConnectionService
 {
     private const int SOURCE_CHECK_TIMEOUT_SECONDS = 5;
+
+    private const int PROBE_OUTPUT_LIMIT_BYTES = 256 * 1024;
 
     public function __construct(
         private readonly GitSourceSyncService $gitSources = new GitSourceSyncService,
@@ -40,29 +41,43 @@ final class TestGitCredentialConnectionService
      */
     public function execute(TestGitCredentialConnectionData $data): array
     {
+        $result = $this->check($data->remoteUrl, $data);
+
+        return ['status' => $result['status'], 'message' => $result['message']];
+    }
+
+    /**
+     * The wizard also reads the symbolic HEAD and inspects a bounded, disposable tree.
+     *
+     * @return array{status: string, message: string, ref?: string, files?: list<string>, manifest?: string|null}
+     */
+    public function check(string $remoteUrl, ?TestGitCredentialConnectionData $data = null, bool $shouldInspect = false, ?string $ref = null, ?string $path = null): array
+    {
         try {
-            $remote = $this->gitSources->validateRemote($data->remoteUrl);
+            $remote = $this->gitSources->validateRemote($remoteUrl);
         } catch (InvalidArgumentException) {
             throw ValidationException::withMessages([
                 'remote_url' => __('git-credentials.test.approved_url'),
             ]);
         }
 
-        if (strtolower($remote['host']) !== $data->host) {
+        if ($data !== null && $remote['host'] !== $data->host) {
             throw ValidationException::withMessages([
                 'remote_url' => __('git-credentials.test.matching_host'),
             ]);
         }
 
-        $username = match ($data->kind) {
+        $username = match ($data?->kind) {
             GitCredentialKindEnum::UsernameToken => (string) $data->username,
             GitCredentialKindEnum::GithubFineGrained, GitCredentialKindEnum::HttpsToken => 'x-access-token',
+            null => null,
         };
 
         $timeout = min(30, max(5, Config::integer('instituta.ingest.git_timeout_seconds')));
+        $auth = $data === null || $username === null ? null : new ResolvedGitAuthData(username: $username, password: $data->secret);
 
         try {
-            return $this->probe($remote, new ResolvedGitAuthData(username: $username, password: $data->secret), $timeout);
+            return $this->probe($remote, $auth, $timeout, $shouldInspect, $ref, $path);
         } catch (UnsafeUrlException) {
             throw ValidationException::withMessages([
                 'remote_url' => __('git-credentials.test.approved_url'),
@@ -93,16 +108,11 @@ final class TestGitCredentialConnectionService
 
     /**
      * @param  array{url: string, host: string, port: int}  $remote
-     * @return array{status: string, message: string}
+     * @return array{status: string, message: string, ref?: string, files?: list<string>, manifest?: string|null}
      */
-    private function probe(array $remote, ?ResolvedGitAuthData $auth, int $timeout): array
+    private function probe(array $remote, ?ResolvedGitAuthData $auth, int $timeout, bool $shouldInspect = false, ?string $ref = null, ?string $path = null): array
     {
-        $destination = app(RemoteUrlGuard::class)->authorize($remote['url'], new UrlGuardOptions(
-            httpsOnly: true,
-            allowPrivateHosts: false,
-            enforceHostAllowlist: true,
-            hostAllowlist: [$remote['host']],
-        ));
+        $transport = $this->gitSources->pinnedHttpOptions($remote);
         $limit = max(1, Config::integer('instituta.ingest.git_max_mib')) * 1024 * 1024;
         $scratch = storage_path('app/instituta/git-credential-tests/'.Str::uuid7()->toString());
 
@@ -110,6 +120,7 @@ final class TestGitCredentialConnectionService
             File::ensureDirectoryExists($scratch);
             $environment = $this->gitSources->environment();
             $environment['HOME'] = $scratch;
+            $environment['GIT_CEILING_DIRECTORIES'] = dirname($scratch);
             $this->gitSources->requireCurloptResolveSupport($scratch, $environment, $limit);
 
             $authTransport = [];
@@ -122,15 +133,10 @@ final class TestGitCredentialConnectionService
                 );
             }
 
-            $address = $destination->pinnedAddress;
-            $curlAddress = str_contains($address, ':') ? '['.$address.']' : $address;
             $arguments = [
-                '-c', 'http.curloptResolve='.$destination->host.':'.$destination->port.':'.$curlAddress,
-                '-c', 'http.followRedirects=false',
-                '-c', 'http.proxy=',
-                '-c', 'http.sslVerify=true',
+                ...$transport,
                 ...$authTransport,
-                'ls-remote', '--', $remote['url'], 'HEAD',
+                'ls-remote', ...($shouldInspect ? ['--symref'] : []), '--', $remote['url'], 'HEAD',
             ];
 
             $command = [
@@ -141,7 +147,14 @@ final class TestGitCredentialConnectionService
             ];
 
             try {
-                $result = Process::path($scratch)->env($environment)->timeout($timeout)->run($command);
+                $outputBytes = 0;
+                $result = Process::path($scratch)->env($environment)->timeout($timeout)
+                    ->run($command, static function (string $type, string $output) use (&$outputBytes): void {
+                        $outputBytes += strlen($output);
+                        if ($outputBytes > self::PROBE_OUTPUT_LIMIT_BYTES) {
+                            throw new RuntimeException('Git connection metadata exceeds the probe output limit.');
+                        }
+                    });
             } catch (ProcessTimedOutException) {
                 return [
                     'status' => GitRemoteAuthFailureEnum::Unreachable->value,
@@ -150,9 +163,20 @@ final class TestGitCredentialConnectionService
             }
 
             if ($result->successful()) {
+                $metadata = [];
+                if ($shouldInspect) {
+                    preg_match('/^ref: refs\/heads\/(.+)\tHEAD$/m', $result->output(), $matches);
+                    $reference = $ref ?? $matches[1] ?? 'HEAD';
+                    $metadata = [
+                        'ref' => $reference,
+                        ...$this->gitSources->inspectTree($scratch, $remote['url'], $reference, $path, [...$transport, ...$authTransport], $environment, $timeout, $limit),
+                    ];
+                }
+
                 return [
                     'status' => 'ok',
                     'message' => 'Connection succeeded. The credential can read this repository.',
+                    ...$metadata,
                 ];
             }
 
@@ -163,6 +187,8 @@ final class TestGitCredentialConnectionService
                 'status' => $failure->value,
                 'message' => $failure->safeMessage(),
             ];
+        } catch (ValidationException $exception) {
+            throw $exception;
         } catch (Throwable) {
             return [
                 'status' => 'unavailable',

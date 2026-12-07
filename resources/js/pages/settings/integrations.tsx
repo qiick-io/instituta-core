@@ -1,51 +1,37 @@
-import { Head } from '@inertiajs/react';
-import { Plug } from 'lucide-react';
+import { Head, router } from '@inertiajs/react';
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-import { PageEmptyState } from '@/components/admin/page-empty-state';
-import { GitCredentialsSection } from '@/components/settings/git-credentials-section';
 import { McpOAuthSection } from '@/components/settings/mcp-oauth-section';
 import Heading from '@/components/heading';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import { edit as editProfile } from '@/routes/profile';
-
-export type GitCredentialRow = {
-    id: string;
-    name: string;
-    host: string;
-    kind: string;
-    username: string | null;
-    secret_hint: string;
-    expires_at: string;
-    last_used_at: string | null;
-    is_expired: boolean;
-    is_expiring_soon: boolean;
-    sources_count: number;
-};
+import { edit as integrations } from '@/routes/instance/integrations';
+import { index as sources } from '@/routes/repositories';
+import { useCan } from '@/hooks/use-can';
+import { PermissionEnum } from '@/enums/permission-enum';
 
 type Props = {
-    canManageGitCredentials: boolean;
-    credentials: GitCredentialRow[];
-    allowedHosts: string[];
-    hasOrganisation: boolean;
-    canAddSource: boolean;
-    integrationsUrl: string;
     mcpOAuth: { isAllowed: boolean; hasValidIssuer: boolean; url: string };
 };
 
-/**
- * Instance → Integrations: remote AI clients and organisation Git credentials.
- */
-export default function InstanceIntegrationsSettingsPage({
-    canManageGitCredentials,
-    credentials,
-    allowedHosts,
-    hasOrganisation,
-    canAddSource,
-    integrationsUrl,
-    mcpOAuth,
-}: Props) {
+/** Instance integrations manages remote AI clients. */
+export default function InstanceIntegrationsSettingsPage({ mcpOAuth }: Props) {
     const { t } = useTranslation();
+    const { can } = useCan();
+    const canManageConnections = can(PermissionEnum.CanManageGitCredentials);
+    useEffect(() => {
+        if (
+            canManageConnections &&
+            window.location.hash === '#git-credentials'
+        ) {
+            router.get(
+                sources.url({ query: { tab: 'connections' } }),
+                {},
+                { replace: true },
+            );
+        }
+    }, [canManageConnections]);
     const title = t('settingsNavigation.items.integrations');
 
     return (
@@ -57,7 +43,7 @@ export default function InstanceIntegrationsSettingsPage({
                 },
                 {
                     title: t('settingsNavigation.items.integrations'),
-                    href: integrationsUrl,
+                    href: integrations.url(),
                 },
             ]}
         >
@@ -69,23 +55,6 @@ export default function InstanceIntegrationsSettingsPage({
                     description={t('settings.integrations.description')}
                 />
                 <McpOAuthSection {...mcpOAuth} />
-                {canManageGitCredentials ? (
-                    <GitCredentialsSection
-                        credentials={credentials}
-                        allowedHosts={allowedHosts}
-                        hasOrganisation={hasOrganisation}
-                        canAddSource={canAddSource}
-                    />
-                ) : (
-                    <PageEmptyState
-                        compact
-                        icon={Plug}
-                        title={t('settings.integrations.emptyTitle')}
-                        description={t(
-                            'settings.integrations.emptyDescription',
-                        )}
-                    />
-                )}
             </SettingsLayout>
         </AppLayout>
     );

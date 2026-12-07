@@ -29,6 +29,10 @@ export type SourceGitCredentialOption = {
 export type SourceCreationOptions = {
     gitCredentials: SourceGitCredentialOption[];
     canManageGitCredentials: boolean;
+    canRegisterLocal: boolean;
+    canManageTrust: boolean;
+    canManagePersonalData: boolean;
+    allowedHosts: string[];
 };
 
 export type SourceDraft = {

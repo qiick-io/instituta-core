@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Enums\PermissionEnum;
+use App\Enums\SyncStatusEnum;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Source;
@@ -24,7 +25,7 @@ final class BrainSourcesService
     /**
      * Options are only sent to a user who can register a source in this scope.
      *
-     * @return array{gitCredentials: list<array{id: string, name: string, host: string, expires_at: string}>, canManageGitCredentials: bool}|null
+     * @return array{gitCredentials: list<array{id: string, name: string, host: string, expires_at: string}>, canManageGitCredentials: bool, canRegisterLocal: bool, canManageTrust: bool, canManagePersonalData: bool, allowedHosts: list<string>}|null
      */
     public function creationOptions(?PerimeterData $perimeter): ?array
     {
@@ -38,7 +39,20 @@ final class BrainSourcesService
         return [
             'gitCredentials' => $organisation === null ? [] : app(GitCredentialsService::class)->optionsFor($organisation),
             'canManageGitCredentials' => Gate::allows(PermissionEnum::CanManageGitCredentials->value),
+            'canRegisterLocal' => Gate::allows('registerLocal', Source::class),
+            'canManageTrust' => Gate::allows('manageTrustInPerimeter', [Source::class, $perimeter]),
+            'canManagePersonalData' => Gate::allows('managePersonalDataInPerimeter', [Source::class, $perimeter]),
+            'allowedHosts' => app(GitAllowedHostService::class)->allowedHosts(),
         ];
+    }
+
+    /** @return list<array<string, mixed>> */
+    public function connections(PerimeterData $perimeter): array
+    {
+        [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+        $organisation = $organisationId === null ? null : Organisation::query()->find($organisationId);
+
+        return $organisation === null ? [] : app(GitCredentialsService::class)->listFor($organisation);
     }
 
     /** A registered source counts before it indexes its first item. */
@@ -53,7 +67,7 @@ final class BrainSourcesService
     /**
      * Recheck scope on every read because the session can switch to another brain.
      *
-     * @return array{name: string, status: string}|null
+     * @return array<string, mixed>|null
      */
     public function firstSync(?PerimeterData $perimeter, mixed $sourceId): ?array
     {
@@ -61,9 +75,29 @@ final class BrainSourcesService
             return null;
         }
 
-        $source = $this->visibleSources($perimeter)->whereKey($sourceId)->first(['name', 'sync_status']);
+        $source = $this->directSources($perimeter)->whereKey($sourceId)->first();
+        if ($source === null) {
+            return null;
+        }
 
-        return $source === null ? null : ['name' => $source->name, 'status' => $source->sync_status->value];
+        $mayReadProgress = app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ);
+        $items = Item::query()->useWritePdo()->withinPerimeter($perimeter)->where('source_id', $source->id);
+        $isReady = $source->sync_status === SyncStatusEnum::Ok;
+        $progress = $source->sync_status === SyncStatusEnum::Syncing && $mayReadProgress
+            ? app(SourceSyncProgressService::class)->read($source)
+            : ['indexed' => null, 'total' => null];
+        $firstItem = $isReady ? (clone $items)->orderBy('path')->value('stable_key') : null;
+
+        return [
+            'id' => $source->id,
+            'name' => $source->name,
+            'status' => $source->sync_status->value,
+            ...$progress,
+            'itemCount' => $isReady ? $items->count() : null,
+            'firstItem' => $firstItem,
+            'canManage' => Gate::allows('update', $source),
+            'reason' => $mayReadProgress ? ($source->last_sync_report['reason'] ?? null) : null,
+        ];
     }
 
     /**

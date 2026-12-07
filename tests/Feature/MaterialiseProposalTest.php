@@ -344,12 +344,16 @@ it('refuses unsafe relative paths', function (): void {
     expect($proposal->fresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed);
 });
 
-it('refuses to publish without a valid credential from the source organisation', function (SourceProviderEnum $provider, bool $isForeignCredential): void {
+it('refuses to publish without a valid writable credential from the source organisation', function (SourceProviderEnum $provider, bool $isForeignCredential, bool $isReadOnly = false): void {
     // A worker with obsolete cached configuration must still ignore the old instance token.
     config(['instituta.ingest.github_token' => 'example-obsolete-instance-token']);
 
     $organisation = Organisation::factory()->create();
-    $credential = $isForeignCredential ? GitCredential::factory()->create() : null;
+    $credential = match (true) {
+        $isForeignCredential => GitCredential::factory()->create(),
+        $isReadOnly => GitCredential::factory()->for($organisation)->create(['is_read_only' => true]),
+        default => null,
+    };
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisation->id,
         'provider' => $provider,
@@ -384,6 +388,7 @@ it('refuses to publish without a valid credential from the source organisation',
     'GitHub without a linked credential' => [SourceProviderEnum::Github, false],
     'Git without a linked credential' => [SourceProviderEnum::Git, false],
     'GitHub with another organisation credential' => [SourceProviderEnum::Github, true],
+    'GitHub with an onboarding connection' => [SourceProviderEnum::Github, false, true],
 ]);
 
 it('refuses GitHub publishing on any other Git host', function (): void {

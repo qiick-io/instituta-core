@@ -35,10 +35,10 @@ it('requires the repository name and password to raise trust from the drawer', f
     $pending = visit(route('repositories.index', absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
     $page->click('button[aria-label="Edit"]')
-        ->assertSee('Currently applied to the index: Reference.')
+        ->assertSee('Currently applied to the index: Background.')
         ->click('#source-trust-ceiling')
         ->click('[role="listbox"] [role="option"]:last-child')
-        ->press('Save trust level')
+        ->press('Save agent use')
         ->assertSee('Raise trust for Operating Handbook?')
         ->assertDisabled('[data-test="confirm-destructive"]');
 
@@ -55,15 +55,15 @@ it('requires the repository name and password to raise trust from the drawer', f
         ->assertMissing('[role="alertdialog"]')
         ->assertScript('document.activeElement?.id', 'source-trust-ceiling');
 
-    $page->press('Save trust level')
+    $page->press('Save agent use')
         ->fill('[data-test="confirm-destructive-typed"]', 'Operating Handbook')
         ->press('Raise trust')
         ->assertSee('Enter your current password to confirm.')
         ->fill('[autocomplete="current-password"]', 'password')
         ->press('Raise trust')
         ->assertMissing('[role="alertdialog"]')
-        ->assertSee('The repository declares Reference')
-        ->assertSee('Currently applied to the index: Reference.')
+        ->assertSee('The repository declares Background')
+        ->assertSee('Currently applied to the index: Background.')
         ->assertNoJavaScriptErrors()
         ->assertNoAccessibilityIssues(1)
         ->assertScript("document.querySelector('[data-slot=drawer-header]').getBoundingClientRect().top >= 0");

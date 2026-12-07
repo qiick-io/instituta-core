@@ -1,7 +1,7 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { Head, Link, router, usePage } from '@inertiajs/react';
-import { Database, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Head, router } from '@inertiajs/react';
+import { Database, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
     DataTable,
@@ -15,7 +15,7 @@ import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import {
     SourceFormDrawer,
-    type SourceDraft,
+    type SourceCreationOptions,
     type SourceFormRow,
     type SourceGitCredentialOption,
 } from '@/components/brain/source-form-drawer';
@@ -24,7 +24,10 @@ import {
     type SourceTrustRow,
 } from '@/components/brain/source-trust-section';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { GitCredentialFormDrawer } from '@/components/settings/git-credential-form-drawer';
+import {
+    AddSourceDrawer,
+    type SourceReconnect,
+} from '@/components/brain/add-source-drawer';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import type { SourcePersonalDataRow } from '@/components/brain/source-personal-data-section';
@@ -32,13 +35,23 @@ import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Drawer } from '@/components/ui/drawer';
 import { Spinner } from '@/components/ui/spinner';
-import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
-import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import {
     isSourceSyncActive,
     useSourceSyncPoll,
 } from '@/hooks/use-source-sync-poll';
-import { index as integrationsIndex } from '@/routes/integrations';
+import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
+import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
+import { useAddSource } from '@/components/brain/add-source';
+import {
+    FirstSourceSyncStatus,
+    type FirstSourceSync,
+} from '@/components/brain/first-source-sync-status';
+import {
+    GitCredentialsSection,
+    type GitCredentialRow,
+} from '@/components/settings/git-credentials-section';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useDrawerDeepLink } from '@/hooks/use-drawer-deep-link';
 import { index as repositoriesIndex } from '@/routes/repositories';
 import type { BreadcrumbItem } from '@/types';
 import AppLayout from '@/layouts/app-layout';
@@ -46,7 +59,6 @@ import SettingsLayout from '@/layouts/settings/layout';
 import { edit as editProfile } from '@/routes/profile';
 import Heading from '@/components/heading';
 import { formatRelativeTime } from '@/lib/relative-time';
-import { toast } from '@/lib/toast';
 
 type SourceRow = SourceFormRow &
     SourcePersonalDataRow &
@@ -61,6 +73,10 @@ type SourceRow = SourceFormRow &
 
 type Props = {
     sources: SourceRow[];
+    sourceCreation: SourceCreationOptions | null;
+    connections: GitCredentialRow[];
+    activeTab: 'sources' | 'connections';
+    firstSync: FirstSourceSync | null;
     hasPerimeter: boolean;
     /** Owners add, edit, sync and remove sources (#201). */
     canManage: boolean;
@@ -74,26 +90,6 @@ function sourceNeedsCredential(source: SourceRow): boolean {
         source.sync_status === 'failed' &&
         source.last_sync_report?.reason === 'auth_required'
     );
-}
-
-function hostFromRemoteUrl(remoteUrl: string | null): string {
-    if (remoteUrl === null || remoteUrl === '') {
-        return '';
-    }
-
-    try {
-        return new URL(remoteUrl).hostname.toLowerCase();
-    } catch {
-        return '';
-    }
-}
-
-function hostFromSyncReport(source: SourceRow): string {
-    const reported = source.last_sync_report?.host;
-
-    return typeof reported === 'string' && reported !== ''
-        ? reported.toLowerCase()
-        : hostFromRemoteUrl(source.remote_url);
 }
 
 /** The server ignores `search`, so the shareable URL is its source of truth on mount. */
@@ -111,6 +107,10 @@ function initialSearchQuery(): string {
  */
 export default function BrainSources({
     sources,
+    sourceCreation,
+    connections,
+    activeTab,
+    firstSync,
     hasPerimeter,
     canManage,
     gitCredentials,
@@ -122,12 +122,8 @@ export default function BrainSources({
     // The server ignores `search`; track the last value written to the URL so the debounce
     // hook skips visits that would only repeat the current query.
     const [appliedSearch, setAppliedSearch] = useState(initialSearchQuery);
-    const flashedDraft = usePage().flash.sourceDraft as SourceDraft | undefined;
-    const [draft, setDraft] = useState<SourceDraft | null>(
-        flashedDraft ?? null,
-    );
-    const isSourceDraftOpen = canManage && flashedDraft !== undefined;
-    const [isDrawerOpen, setIsDrawerOpen] = useState(isSourceDraftOpen);
+    const addSource = useAddSource(sourceCreation, null);
+    const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const [editing, setEditing] = useState<SourceRow | null>(null);
     const trustRow =
         sources.find((source) => source.id === editing?.id) ?? null;
@@ -135,12 +131,9 @@ export default function BrainSources({
         null,
     );
     const [isRemoving, setIsRemoving] = useState(false);
-    const [isCredentialDrawerOpen, setIsCredentialDrawerOpen] = useState(false);
-    const [credentialOfferHost, setCredentialOfferHost] = useState('');
-    const [credentialOfferRemoteUrl, setCredentialOfferRemoteUrl] =
-        useState('');
-    const hasOfferedAuthToast = useRef(false);
-
+    const [reconnecting, setReconnecting] = useState<SourceReconnect | null>(
+        null,
+    );
     const openEdit = (source: SourceRow): void => {
         setEditing(source);
         setIsDrawerOpen(true);
@@ -149,39 +142,21 @@ export default function BrainSources({
     const closeDrawer = (): void => {
         setIsDrawerOpen(false);
         setEditing(null);
-        setDraft(null);
     };
 
-    const openCredentialOffer = (host: string, remoteUrl: string): void => {
-        setCredentialOfferHost(host);
-        setCredentialOfferRemoteUrl(remoteUrl);
-        setIsCredentialDrawerOpen(true);
+    const openReconnect = (source: SourceRow): void => {
+        if (
+            source.remote_url &&
+            (source.provider === 'github' || source.provider === 'git')
+        ) {
+            closeDrawer();
+            setReconnecting({
+                id: source.id,
+                provider: source.provider,
+                remoteUrl: source.remote_url,
+            });
+        }
     };
-
-    useEffect(() => {
-        if (!canManageGitCredentials || hasOfferedAuthToast.current) {
-            return;
-        }
-
-        const needing = sources.find(sourceNeedsCredential);
-
-        if (needing === undefined) {
-            return;
-        }
-
-        hasOfferedAuthToast.current = true;
-        toast.error(t('gitCredentials.offer.title'), {
-            description: t('gitCredentials.offer.description'),
-            action: {
-                label: t('gitCredentials.offer.add'),
-                onClick: () =>
-                    openCredentialOffer(
-                        hostFromSyncReport(needing),
-                        needing.remote_url ?? '',
-                    ),
-            },
-        });
-    }, [canManageGitCredentials, sources, t]);
 
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
@@ -206,25 +181,25 @@ export default function BrainSources({
 
     useDebouncedServerSearch(search, appliedSearch, onDebouncedSearch);
 
-    // The primary action sits in the header, or in the empty state when the list is empty,
-    // as in externa-core.
-    const primaryAction = useMemo(
-        () =>
-            canManage ? (
-                <Button
-                    type="button"
-                    onClick={() => {
-                        setEditing(null);
-                        setIsDrawerOpen(true);
-                    }}
-                >
-                    <Plus className="mr-1 size-4" />
-                    {t('brain.sources.create')}
-                </Button>
-            ) : undefined,
-        [canManage, t],
-    );
+    const primaryAction = addSource.action;
+    useDrawerDeepLink({
+        onEdit: (id) => {
+            const source = sources.find((row) => row.id === id);
+            if (source && canManage) {
+                openEdit(source);
+            }
+        },
+    });
 
+    const reconnectLink = useDrawerDeepLink({
+        editParam: 'reconnect',
+        onEdit: (id) => {
+            const source = sources.find((row) => row.id === id);
+            if (source && canManage) {
+                openReconnect(source);
+            }
+        },
+    });
     const layoutProps = { breadcrumbs };
 
     const filteredSources = useMemo(() => {
@@ -243,18 +218,18 @@ export default function BrainSources({
     }, [sources, search]);
 
     useSourceSyncPoll(
-        filteredSources.some((source) =>
-            isSourceSyncActive(source.sync_status),
-        ),
-        ['sources'],
+        activeTab === 'sources' &&
+            (filteredSources.some((source) =>
+                isSourceSyncActive(source.sync_status),
+            ) ||
+                (firstSync !== null && isSourceSyncActive(firstSync.status))),
+        ['sources', 'firstSync'],
     );
 
     const hasActiveFilters = search.trim() !== '';
     const isListEmpty = filteredSources.length === 0;
     // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
     const isFirstUse = sources.length === 0 && !hasActiveFilters;
-    // The header action moves into the empty state while there is no list to act on.
-    const hideListChrome = !hasPerimeter || isFirstUse;
     const hasExpandableReport = filteredSources.some(
         (source) => source.last_sync_report !== null,
     );
@@ -287,43 +262,61 @@ export default function BrainSources({
                 ),
         },
         {
-            id: 'provider',
-            header: t('brain.sources.colProvider'),
-            cell: ({ row }) => (
-                <Badge variant="outline">{row.original.provider}</Badge>
-            ),
-        },
-        {
             id: 'status',
             header: t('brain.sources.colStatus'),
             cell: ({ row }) => (
-                <Badge
-                    role="status"
-                    variant={
-                        row.original.sync_status === 'failed'
-                            ? 'destructive'
-                            : row.original.sync_status === 'ok'
-                              ? 'success'
-                              : 'secondary'
-                    }
-                >
-                    {isSourceSyncActive(row.original.sync_status) ? (
-                        <Spinner aria-hidden="true" />
+                <div className="space-y-1">
+                    <Badge
+                        role="status"
+                        variant={
+                            row.original.sync_status === 'failed'
+                                ? 'destructive'
+                                : row.original.sync_status === 'ok'
+                                  ? 'success'
+                                  : 'secondary'
+                        }
+                    >
+                        {isSourceSyncActive(row.original.sync_status) ? (
+                            <Spinner aria-hidden="true" />
+                        ) : null}
+                        {t(`brain.sources.status.${row.original.sync_status}`, {
+                            defaultValue: row.original.sync_status,
+                        })}
+                    </Badge>
+                    {sourceNeedsCredential(row.original) ? (
+                        <p className="text-sm text-muted-foreground">
+                            {t('brain.sources.firstSync.failure.auth')}
+                        </p>
                     ) : null}
-                    {t(`brain.sources.status.${row.original.sync_status}`, {
-                        defaultValue: row.original.sync_status,
-                    })}
-                </Badge>
+                </div>
             ),
         },
         {
-            id: 'commit',
-            header: t('brain.sources.colCommit'),
-            meta: { cellClassName: 'font-mono text-xs' },
+            id: 'trust',
+            header: t('brain.sources.trust.title'),
             cell: ({ row }) =>
-                row.original.last_synced_commit
-                    ? row.original.last_synced_commit.slice(0, 7)
-                    : '—',
+                t(`brain.sources.trust.levels.${row.original.trust_level}`),
+        },
+        {
+            id: 'personal-data',
+            header: t('brain.sources.wizard.personalData'),
+            cell: ({ row }) =>
+                row.original.allows_personal_data === null
+                    ? t('brain.sources.wizard.notAvailable')
+                    : t(
+                          row.original.allows_personal_data
+                              ? 'brain.sources.wizard.personalDataIncluded'
+                              : 'brain.sources.wizard.personalDataSkipped',
+                      ),
+        },
+        {
+            id: 'connection',
+            header: t('gitCredentials.columns.name'),
+            cell: ({ row }) =>
+                gitCredentials.find(
+                    (credential) =>
+                        credential.id === row.original.git_credential_id,
+                )?.name ?? t('brain.sources.wizard.notAvailable'),
         },
         {
             id: 'synced',
@@ -353,19 +346,27 @@ export default function BrainSources({
                                   type="button"
                                   variant="outline"
                                   size="icon-sm"
-                                  label={t('brain.sources.syncNow')}
+                                  label={t(
+                                      sourceNeedsCredential(row.original)
+                                          ? 'brain.sources.firstSync.reconnect'
+                                          : 'brain.sources.syncNow',
+                                  )}
                                   disabled={isSourceSyncActive(
                                       row.original.sync_status,
                                   )}
-                                  onClick={() =>
-                                      router.post(
-                                          SourceSyncController.url(
-                                              row.original.id,
-                                          ),
-                                          {},
-                                          { preserveScroll: true },
-                                      )
-                                  }
+                                  onClick={() => {
+                                      if (sourceNeedsCredential(row.original)) {
+                                          openReconnect(row.original);
+                                      } else {
+                                          router.post(
+                                              SourceSyncController.url(
+                                                  row.original.id,
+                                              ),
+                                              {},
+                                              { preserveScroll: true },
+                                          );
+                                      }
+                                  }}
                               >
                                   <RefreshCw className="size-3.5" />
                               </HeaderIconButton>
@@ -398,126 +399,129 @@ export default function BrainSources({
     ];
 
     return (
-        <AppLayout
-            {...layoutProps}
-            headerActions={hideListChrome ? undefined : primaryAction}
-        >
+        <AppLayout {...layoutProps} headerActions={primaryAction}>
             <Head title={t('settingsNavigation.items.repositories')} />
             <SettingsLayout wide>
                 <Heading
                     variant="small"
                     title={t('settingsNavigation.items.repositories')}
-                    description={t('settings.repositories.description')}
+                    description={t('brain.sources.description')}
                 />
-                {canManageGitCredentials ? (
-                    <p className="mb-4 text-sm text-muted-foreground">
-                        <Link
-                            href={integrationsIndex.url()}
-                            className="text-primary underline-offset-4 hover:underline"
-                        >
-                            {t('brain.sources.manageGitCredentialsLink')}
-                        </Link>
-                    </p>
-                ) : null}
-                <PageLayout
-                    className="p-0"
-                    filters={
-                        !hasPerimeter ? undefined : (
-                            <FilterBar
-                                isDisabled={isFirstUse}
-                                search={search}
-                                onSearchChange={setSearch}
-                                searchPlaceholder={t(
-                                    'brain.sources.searchPlaceholder',
-                                )}
-                            />
+                <Tabs
+                    value={activeTab}
+                    activationMode="manual"
+                    onValueChange={(tab) =>
+                        router.get(
+                            repositoriesIndex.url({
+                                query: tab === 'connections' ? { tab } : {},
+                            }),
                         )
                     }
                 >
-                    {!hasPerimeter ? (
-                        <p className="text-sm text-muted-foreground">
-                            {t('brain.scope.none')}
-                        </p>
-                    ) : isListEmpty && hasActiveFilters ? (
-                        <FilterBarNoResults
-                            onClearAll={() => {
-                                setSearch('');
-                                setAppliedSearch('');
-                                visit({ search: null });
-                            }}
+                    {canManageGitCredentials ? (
+                        <TabsList
+                            variant="line"
+                            aria-label={t('brain.sources.wizard.tabs')}
+                        >
+                            <TabsTrigger value="sources">
+                                {t('settingsNavigation.items.repositories')}
+                            </TabsTrigger>
+                            <TabsTrigger value="connections">
+                                {t('brain.sources.wizard.connections')}
+                            </TabsTrigger>
+                        </TabsList>
+                    ) : null}
+                    <TabsContent value="connections">
+                        <GitCredentialsSection
+                            credentials={connections}
+                            allowedHosts={allowedHosts}
+                            hasOrganisation={hasPerimeter}
+                            canAddSource={canManage}
+                            sourceNames={sources}
                         />
-                    ) : isListEmpty ? (
-                        <PageEmptyState
-                            icon={Database}
-                            title={t('emptyState.sources.title')}
-                            description={t('emptyState.sources.description')}
-                            action={primaryAction}
-                        />
-                    ) : (
-                        <DataTable
-                            columns={columns}
-                            data={filteredSources}
-                            getRowId={(source) => source.id}
-                            columnPinning={{
-                                left: hasExpandableReport
-                                    ? ['expand', 'name']
-                                    : ['name'],
-                                right: canManage ? ['actions'] : [],
-                            }}
-                            renderExpandedRow={
-                                hasExpandableReport
-                                    ? (source) =>
-                                          source.last_sync_report ? (
-                                              <div className="space-y-2">
-                                                  {sourceNeedsCredential(
-                                                      source,
-                                                  ) &&
-                                                  canManageGitCredentials ? (
-                                                      <div className="flex flex-wrap items-center gap-2 text-sm">
-                                                          <span>
-                                                              {t(
-                                                                  'gitCredentials.offer.description',
-                                                              )}
-                                                          </span>
-                                                          <Button
-                                                              type="button"
-                                                              size="sm"
-                                                              onClick={() =>
-                                                                  openCredentialOffer(
-                                                                      hostFromSyncReport(
-                                                                          source,
-                                                                      ),
-                                                                      source.remote_url ??
-                                                                          '',
-                                                                  )
-                                                              }
-                                                          >
-                                                              {t(
-                                                                  'gitCredentials.offer.add',
-                                                              )}
-                                                          </Button>
-                                                      </div>
-                                                  ) : null}
-                                                  <pre className="max-w-3xl overflow-x-auto rounded-md bg-muted/40 p-2 font-mono text-xs">
-                                                      {JSON.stringify(
-                                                          source.last_sync_report,
-                                                          null,
-                                                          2,
-                                                      )}
-                                                  </pre>
-                                              </div>
-                                          ) : null
-                                    : undefined
+                    </TabsContent>
+                    <TabsContent value="sources">
+                        {firstSync ? (
+                            <FirstSourceSyncStatus
+                                key={firstSync.id}
+                                sync={firstSync}
+                                contentProps={[]}
+                                shouldPoll={false}
+                            />
+                        ) : null}
+                        <PageLayout
+                            className="p-0"
+                            filters={
+                                !hasPerimeter ? undefined : (
+                                    <FilterBar
+                                        isDisabled={isFirstUse}
+                                        search={search}
+                                        onSearchChange={setSearch}
+                                        searchPlaceholder={t(
+                                            'brain.sources.searchPlaceholder',
+                                        )}
+                                    />
+                                )
                             }
-                        />
-                    )}
-                </PageLayout>
+                        >
+                            {!hasPerimeter ? (
+                                <p className="text-sm text-muted-foreground">
+                                    {t('brain.scope.none')}
+                                </p>
+                            ) : isListEmpty && hasActiveFilters ? (
+                                <FilterBarNoResults
+                                    onClearAll={() => {
+                                        setSearch('');
+                                        setAppliedSearch('');
+                                        visit({ search: null });
+                                    }}
+                                />
+                            ) : isListEmpty ? (
+                                <PageEmptyState
+                                    icon={Database}
+                                    title={t('emptyState.sources.title')}
+                                    description={t(
+                                        'emptyState.sources.description',
+                                    )}
+                                />
+                            ) : (
+                                <DataTable
+                                    columns={columns}
+                                    data={filteredSources}
+                                    getRowId={(source) => source.id}
+                                    columnPinning={{
+                                        left: hasExpandableReport
+                                            ? ['expand', 'name']
+                                            : ['name'],
+                                        right: canManage ? ['actions'] : [],
+                                    }}
+                                    renderExpandedRow={
+                                        hasExpandableReport
+                                            ? (source) =>
+                                                  source.last_sync_report ? (
+                                                      <div className="space-y-2">
+                                                          <pre className="max-w-3xl overflow-x-auto rounded-md bg-muted/40 p-2 font-mono text-xs">
+                                                              {JSON.stringify(
+                                                                  source.last_sync_report,
+                                                                  null,
+                                                                  2,
+                                                              )}
+                                                          </pre>
+                                                      </div>
+                                                  ) : null
+                                            : undefined
+                                    }
+                                />
+                            )}
+                        </PageLayout>
+                    </TabsContent>
+                </Tabs>
             </SettingsLayout>
 
-            {canManage ? (
+            {addSource.drawer}
+            {canManage && editing ? (
                 <SourceFormDrawer
                     editing={editing}
-                    draft={draft}
                     trustRow={trustRow}
                     open={isDrawerOpen}
                     onCancel={closeDrawer}
@@ -525,11 +529,8 @@ export default function BrainSources({
                     gitCredentials={gitCredentials}
                     canManageGitCredentials={canManageGitCredentials}
                     onOfferCredential={
-                        canManageGitCredentials
-                            ? (host, remoteUrl) => {
-                                  closeDrawer();
-                                  openCredentialOffer(host, remoteUrl);
-                              }
+                        editing.remote_url
+                            ? () => openReconnect(editing)
                             : undefined
                     }
                 />
@@ -547,41 +548,18 @@ export default function BrainSources({
                 </Drawer>
             ) : null}
 
-            {canManageGitCredentials ? (
-                <Drawer
-                    direction="right"
-                    open={isCredentialDrawerOpen}
-                    onOpenChange={(isOpen) => {
-                        setIsCredentialDrawerOpen(isOpen);
-
-                        if (!isOpen) {
-                            setCredentialOfferHost('');
-                            setCredentialOfferRemoteUrl('');
-                        }
+            {sourceCreation && reconnecting ? (
+                <AddSourceDrawer
+                    key={reconnecting.id}
+                    options={sourceCreation}
+                    open
+                    returnTo={null}
+                    reconnect={reconnecting}
+                    onClose={() => {
+                        setReconnecting(null);
+                        reconnectLink.syncClosed();
                     }}
-                >
-                    <GitCredentialFormDrawer
-                        editing={null}
-                        allowedHosts={allowedHosts}
-                        open={isCredentialDrawerOpen}
-                        canAddSource={canManage}
-                        initialHost={credentialOfferHost}
-                        testRemoteUrl={credentialOfferRemoteUrl}
-                        onCancel={() => setIsCredentialDrawerOpen(false)}
-                        onSuccess={(sourceDraft) => {
-                            setIsCredentialDrawerOpen(false);
-                            if (sourceDraft) {
-                                setEditing(null);
-                                setDraft(sourceDraft);
-                                setIsDrawerOpen(true);
-
-                                return;
-                            }
-
-                            router.reload({ only: ['gitCredentials'] });
-                        }}
-                    />
-                </Drawer>
+                />
             ) : null}
 
             <ConfirmDestructiveDialog

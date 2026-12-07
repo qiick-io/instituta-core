@@ -1,4 +1,4 @@
-import { ExternalLink } from 'lucide-react';
+import { ExternalLink } from '@/components/external-link';
 import { useTranslation } from 'react-i18next';
 import {
     GITHUB_FINE_GRAINED_TOKEN_URL,
@@ -9,18 +9,36 @@ import {
 export function GitCredentialHostGuide({
     host,
     expiresAt,
+    owner,
+    isOnboarding = false,
 }: {
     host: string;
     expiresAt: string;
+    owner?: string;
+    isOnboarding?: boolean;
 }) {
     const { t } = useTranslation();
     const guideId = gitCredentialHostGuideId(host);
+    const githubUrl = new URL(GITHUB_FINE_GRAINED_TOKEN_URL);
+    if (owner && /^[\w-]+$/.test(owner)) {
+        githubUrl.searchParams.set('target_name', owner);
+        githubUrl.searchParams.set('contents', 'read');
+    }
+    const expiryMarker = '{expiry}';
     const steps = t(`gitCredentials.guides.${guideId}.steps`, {
         returnObjects: true,
-        expiry: expiresAt || t('gitCredentials.guides.expiryPlaceholder'),
+        expiry: isOnboarding
+            ? expiryMarker
+            : expiresAt || t('gitCredentials.guides.expiryPlaceholder'),
     });
     const stepList = Array.isArray(steps)
-        ? steps.filter((step): step is string => typeof step === 'string')
+        ? steps
+              .filter((step): step is string => typeof step === 'string')
+              .map((step) =>
+                  step.includes(expiryMarker)
+                      ? t('brain.sources.wizard.chooseTokenExpiry')
+                      : step,
+              )
         : [];
 
     return (
@@ -30,15 +48,12 @@ export function GitCredentialHostGuide({
             </p>
             {guideId === 'github' ? (
                 <p className="mt-2">
-                    <a
-                        href={GITHUB_FINE_GRAINED_TOKEN_URL}
-                        target="_blank"
-                        rel="noreferrer"
+                    <ExternalLink
+                        href={githubUrl.toString()}
                         className="inline-flex items-center gap-1 text-primary underline-offset-4 hover:underline"
                     >
                         {t('gitCredentials.guides.github.openLink')}
-                        <ExternalLink className="size-3.5" aria-hidden />
-                    </a>
+                    </ExternalLink>
                 </p>
             ) : null}
             {stepList.length > 0 ? (

@@ -1,6 +1,12 @@
 import { Deferred, Head } from '@inertiajs/react';
 import { Brain } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { useAddSource } from '@/components/brain/add-source';
+import {
+    FirstSourceSyncStatus,
+    type FirstSourceSync,
+} from '@/components/brain/first-source-sync-status';
+import type { SourceCreationOptions } from '@/components/brain/source-form-drawer';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { DashboardOverviewPanel } from '@/components/dashboard/dashboard-overview-panel';
 import type { DashboardOverviewMetrics } from '@/components/dashboard/dashboard-types';
@@ -12,7 +18,8 @@ import AppLayout from '@/layouts/app-layout';
 type DashboardProps =
     | ({
           hasPerimeter: true;
-          canAddSource: boolean;
+          sourceCreation: SourceCreationOptions | null;
+          firstSync: FirstSourceSync | null;
       } & Partial<DashboardOverviewMetrics>)
     | { hasPerimeter: false };
 
@@ -24,6 +31,10 @@ type DashboardProps =
  */
 export default function Dashboard(props: DashboardProps) {
     const { t } = useTranslation();
+    const addSource = useAddSource(
+        props.hasPerimeter ? props.sourceCreation : null,
+        'dashboard',
+    );
 
     const layoutProps = {
         breadcrumbs: [{ title: t('dashboard.title'), href: dashboard() }],
@@ -33,6 +44,18 @@ export default function Dashboard(props: DashboardProps) {
         <AppLayout {...layoutProps}>
             <Head title={t('dashboard.title')} />
             <PageLayout scrollContent>
+                {props.hasPerimeter && props.firstSync ? (
+                    <FirstSourceSyncStatus
+                        key={props.firstSync.id}
+                        sync={props.firstSync}
+                        contentProps={[
+                            'sources',
+                            'contentStats',
+                            'areaCounts',
+                            'health',
+                        ]}
+                    />
+                ) : null}
                 {props.hasPerimeter ? (
                     <Deferred
                         data={[
@@ -47,7 +70,7 @@ export default function Dashboard(props: DashboardProps) {
                         fallback={<DashboardOverviewFallback />}
                     >
                         <DashboardOverviewPanel
-                            canAddSource={props.canAddSource}
+                            addSourceAction={addSource.action}
                             contentStats={props.contentStats!}
                             areaCounts={props.areaCounts!}
                             sources={props.sources!}
@@ -65,6 +88,7 @@ export default function Dashboard(props: DashboardProps) {
                     />
                 )}
             </PageLayout>
+            {addSource.drawer}
         </AppLayout>
     );
 }

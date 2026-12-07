@@ -1,0 +1,209 @@
+import type { RefObject } from 'react';
+import { useId } from 'react';
+import { useTranslation } from 'react-i18next';
+import { DatePicker } from '@/components/admin/date-picker';
+import InputError from '@/components/input-error';
+import PasswordInput from '@/components/password-input';
+import { GitCredentialHostGuide } from '@/components/settings/git-credential-host-guide';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import type { SourceKind } from './source-onboarding-fields';
+import type { AccessFields, CheckedSource } from './add-source-drawer';
+
+/** Presents the guarded link probe and the write-only token controls on the same step. */
+export function SourceAccessFields({
+    kind,
+    location,
+    locationField,
+    isBusy,
+    isLocationLocked,
+    errors,
+    canManageGitCredentials,
+    connectionHost,
+    connectionOwner,
+    secret,
+    username,
+    expiresAt,
+    checked,
+    failure,
+    onLocationChange,
+    onPaste,
+    onSecretChange,
+    onUsernameChange,
+    onExpiryChange,
+}: {
+    kind: SourceKind;
+    location: string;
+    locationField: RefObject<HTMLInputElement | null>;
+    isBusy: boolean;
+    isLocationLocked: boolean;
+    errors: Partial<Record<keyof AccessFields, string>>;
+    canManageGitCredentials: boolean;
+    connectionHost: string | null;
+    connectionOwner: string | null;
+    secret: string;
+    username: string;
+    expiresAt: string | null;
+    checked: CheckedSource | null;
+    failure: string | null;
+    onLocationChange: (location: string) => void;
+    onPaste: (location: string) => void;
+    onSecretChange: (secret: string) => void;
+    onUsernameChange: (username: string) => void;
+    onExpiryChange: (date: string | null) => void;
+}) {
+    const { t } = useTranslation();
+    const isLocal = kind === 'local';
+    const locationId = useId();
+    const secretId = useId();
+    const usernameId = useId();
+    const locationError = errors[isLocal ? 'local_path' : 'remote_url'];
+
+    return (
+        <>
+            <Field data-invalid={Boolean(locationError)}>
+                <FieldLabel htmlFor={locationId}>
+                    {t(
+                        isLocal
+                            ? 'brain.sources.wizard.localPath'
+                            : 'brain.sources.wizard.repositoryLink',
+                    )}
+                </FieldLabel>
+                <Input
+                    ref={locationField}
+                    id={locationId}
+                    name={isLocal ? 'local_path' : 'remote_url'}
+                    value={location}
+                    autoComplete="off"
+                    disabled={isBusy}
+                    readOnly={isLocationLocked}
+                    required
+                    aria-invalid={Boolean(locationError)}
+                    aria-describedby={`${locationId}-help`}
+                    onChange={(event) => onLocationChange(event.target.value)}
+                    onPaste={
+                        isLocal || isLocationLocked
+                            ? undefined
+                            : (event) => {
+                                  const pasted = event.clipboardData
+                                      .getData('text')
+                                      .trim();
+                                  if (pasted === '') {
+                                      return;
+                                  }
+                                  event.preventDefault();
+                                  onPaste(pasted);
+                              }
+                    }
+                />
+                <FieldDescription id={`${locationId}-help`}>
+                    {t(
+                        isLocal
+                            ? 'brain.sources.wizard.localHelp'
+                            : 'brain.sources.wizard.linkHelp',
+                    )}
+                </FieldDescription>
+                <InputError message={locationError} />
+            </Field>
+            {connectionHost ? (
+                <div className="grid gap-3 rounded-md border p-3">
+                    <p role="status" className="text-sm">
+                        {t(
+                            canManageGitCredentials
+                                ? 'brain.sources.wizard.privateHelp'
+                                : 'brain.sources.wizard.connectionPermission',
+                        )}
+                    </p>
+                    {canManageGitCredentials ? (
+                        <>
+                            <GitCredentialHostGuide
+                                isOnboarding
+                                host={connectionHost}
+                                expiresAt={expiresAt ?? ''}
+                                owner={connectionOwner ?? undefined}
+                            />
+                            {kind === 'git' ? (
+                                <Field>
+                                    <FieldLabel htmlFor={usernameId}>
+                                        {t('brain.sources.wizard.username')}
+                                    </FieldLabel>
+                                    <Input
+                                        id={usernameId}
+                                        value={username}
+                                        onChange={(event) =>
+                                            onUsernameChange(event.target.value)
+                                        }
+                                        autoComplete="off"
+                                    />
+                                    <InputError message={errors.username} />
+                                </Field>
+                            ) : null}
+                            <Field>
+                                <FieldLabel htmlFor={secretId}>
+                                    {t('brain.sources.wizard.token')}
+                                </FieldLabel>
+                                <PasswordInput
+                                    id={secretId}
+                                    name="secret"
+                                    value={secret}
+                                    disabled={isBusy}
+                                    onChange={(event) =>
+                                        onSecretChange(event.target.value)
+                                    }
+                                    autoComplete="off"
+                                    required
+                                    minLength={8}
+                                />
+                                <InputError message={errors.secret} />
+                            </Field>
+                            {expiresAt !== null ? (
+                                <DatePicker
+                                    label={t('brain.sources.wizard.expiration')}
+                                    value={expiresAt}
+                                    onChange={onExpiryChange}
+                                    error={errors.expires_at}
+                                    required
+                                />
+                            ) : null}
+                        </>
+                    ) : null}
+                </div>
+            ) : null}
+            {checked ? (
+                <Alert role="status">
+                    <AlertDescription>
+                        {t(
+                            checked.connection
+                                ? 'brain.sources.wizard.checkedConnection'
+                                : 'brain.sources.wizard.checked',
+                            {
+                                name: checked.name,
+                                connection: checked.connection?.name,
+                            },
+                        )}
+                        {checked.ref ? (
+                            <span>
+                                {t('brain.sources.wizard.defaultBranch', {
+                                    branch: checked.ref,
+                                })}
+                            </span>
+                        ) : null}
+                    </AlertDescription>
+                </Alert>
+            ) : null}
+            {failure ? (
+                <Alert variant="destructive">
+                    <AlertDescription>
+                        {t(
+                            failure === 'check_again' ||
+                                failure === 'unavailable'
+                                ? `brain.sources.wizard.${failure}`
+                                : `gitCredentials.test.results.${failure}`,
+                        )}
+                    </AlertDescription>
+                </Alert>
+            ) : null}
+        </>
+    );
+}

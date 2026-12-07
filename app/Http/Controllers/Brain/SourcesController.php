@@ -9,10 +9,10 @@ use App\Actions\RemoveSourceAction;
 use App\Actions\UpdateSourceAction;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Data\SourceFormData;
-use App\Enums\PermissionEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Brain\StoreSourceRequest;
 use App\Http\Requests\Brain\UpdateSourceRequest;
+use App\Models\GitCredential;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainSourcesService;
@@ -41,6 +41,9 @@ final class SourcesController extends Controller
     {
         $perimeter = $this->sessions->optionalPerimeter($request);
         $creation = $this->sources->creationOptions($perimeter);
+        $canManageConnections = Gate::allows('viewAny', GitCredential::class);
+        $isConnectionsTab = $request->query('tab') === 'connections';
+        abort_if($isConnectionsTab && ! $canManageConnections, 403);
 
         return Inertia::render('brain/sources', [
             'sources' => $perimeter === null ? [] : $this->sources->list(
@@ -50,8 +53,12 @@ final class SourcesController extends Controller
             ),
             'hasPerimeter' => $perimeter !== null,
             'canManage' => $creation !== null,
+            'sourceCreation' => $creation,
             'gitCredentials' => $creation['gitCredentials'] ?? [],
-            'canManageGitCredentials' => (bool) $request->user()?->can(PermissionEnum::CanManageGitCredentials->value),
+            'canManageGitCredentials' => $canManageConnections,
+            'connections' => $isConnectionsTab && $perimeter !== null ? $this->sources->connections($perimeter) : [],
+            'activeTab' => $isConnectionsTab ? 'connections' : 'sources',
+            'firstSync' => fn () => $this->sources->firstSync($perimeter, $request->session()->get(BrainSourcesService::FIRST_SYNC_SOURCE_SESSION_KEY)),
             'allowedHosts' => $this->gitHosts->allowedHosts(),
         ]);
     }

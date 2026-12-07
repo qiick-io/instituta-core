@@ -3,6 +3,7 @@ import {
     BookOpen,
     Building2,
     MoonStar,
+    Plus,
     ShieldCheck,
     Sparkles,
     Sun,
@@ -33,6 +34,7 @@ import {
 import { toUrl } from '@/lib/utils';
 import { search as searchRoute } from '@/routes';
 import { index as assistantIndex } from '@/routes/ai';
+import { index as explorerIndex } from '@/routes/explorer';
 import { index as reviewIndex } from '@/routes/review';
 import { edit as editProfile } from '@/routes/profile';
 
@@ -75,6 +77,7 @@ export function AppCommandPalette({
     const { t } = useTranslation();
     const { can } = useCan();
     const { auth } = usePage().props;
+    const canAddSource = auth.canAddSource;
     const { resolvedAppearance, updateAppearance } = useAppearance();
     const mainNavItems = useMainNavItems();
     const reviewViews = useReviewViews();
@@ -139,6 +142,21 @@ export function AppCommandPalette({
                 id: 'actions',
                 heading: t('commandPalette.groups.actions'),
                 items: [
+                    ...(canAddSource
+                        ? [
+                              {
+                                  id: 'action:add-source',
+                                  label: t('brain.sources.addSource'),
+                                  icon: Plus,
+                                  onSelect: () =>
+                                      router.get(
+                                          explorerIndex.url({
+                                              query: { new: 1 },
+                                          }),
+                                      ),
+                              },
+                          ]
+                        : []),
                     {
                         id: 'action:appearance',
                         label: isDark
@@ -154,6 +172,7 @@ export function AppCommandPalette({
     }, [
         t,
         can,
+        canAddSource,
         mainNavItems,
         reviewViews,
         settingsNavGroups,

@@ -56,7 +56,7 @@ class GitCredentialExpiringNotification extends Notification implements ShouldQu
                 'host' => $this->credential->host,
                 'date' => $this->expiresAtIso,
             ]))
-            ->action(__('Manage Git credentials'), route('integrations.index'))
+            ->action(__('Manage Git credentials'), route('repositories.index', ['tab' => 'connections', 'edit' => $this->credential->id]))
             ->line(__('Renew or replace it before syncs fail.'));
     }
 
@@ -73,7 +73,7 @@ class GitCredentialExpiringNotification extends Notification implements ShouldQu
             'host' => $this->credential->host,
             'expires_at' => $this->expiresAtIso,
             'days_remaining' => $this->daysRemaining,
-            'url' => route('integrations.index'),
+            'url' => route('repositories.index', ['tab' => 'connections', 'edit' => $this->credential->id]),
         ];
     }
 }

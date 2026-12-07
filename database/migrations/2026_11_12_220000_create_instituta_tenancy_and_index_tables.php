@@ -214,6 +214,7 @@ return new class extends Migration
             $table->string('username')->nullable();
             $table->text('secret');
             $table->string('secret_hint', 4);
+            $table->boolean('is_read_only')->default(false);
             $table->dateTime('expires_at');
             $table->dateTime('last_used_at')->nullable();
             $table->foreignId('created_by')->nullable()->index()->constrained('users')->nullOnDelete();

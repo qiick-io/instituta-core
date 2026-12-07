@@ -25,6 +25,7 @@ export type Auth = {
     roleNames: string[];
     isSuperAdmin: boolean;
     canManageSettings?: boolean;
+    canAddSource?: boolean;
 };
 
 export type Passkey = {

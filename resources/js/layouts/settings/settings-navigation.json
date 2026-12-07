@@ -83,7 +83,7 @@
             "items": [
                 {
                     "id": "repositories",
-                    "label": "Repositories",
+                    "label": "Sources",
                     "icon": "Database"
                 }
             ]

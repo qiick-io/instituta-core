@@ -449,7 +449,7 @@
             "off": "Off"
         },
         "integrations": {
-            "description": "Manage AI client connections and organisation Git credentials.",
+            "description": "Manage remote AI client access.",
             "emptyTitle": "No outgoing integrations yet",
             "emptyDescription": "Webhook endpoints and other outbound connections will be managed here.",
             "mcpOAuth": {
@@ -752,8 +752,8 @@
             "emptyDescription": "Markdown tables under a heading with a table key appear here as structured rows."
         },
         "sources": {
-            "title": "Repositories",
-            "description": "Ingest sources in the current scope, with sync status and last report.",
+            "title": "Sources",
+            "description": "Manage what the brain reads, how agents use it and the connections it needs.",
             "empty": "No repositories in this scope yet.",
             "colName": "Name",
             "colProvider": "Provider",
@@ -764,17 +764,17 @@
             "showReport": "Show report",
             "status": {
                 "idle": "Idle",
-                "queued": "Queued",
                 "syncing": "Syncing",
-                "restarting": "Restarting sync",
                 "ok": "Ok",
-                "failed": "Failed"
+                "failed": "Failed",
+                "queued": "Queued",
+                "restarting": "Restarting sync"
             },
-            "searchPlaceholder": "Search repositories…",
+            "searchPlaceholder": "Search sources…",
             "hideReport": "Hide report",
-            "create": "Add repository",
-            "createTitle": "Add a repository",
-            "editTitle": "Edit repository",
+            "create": "Add source",
+            "createTitle": "Add source",
+            "editTitle": "Edit source",
             "formDescription": "Instituta indexes this repository. A writable credential enables publishing accepted proposals.",
             "fieldLocalPath": "Local path",
             "localPathHint": "Absolute path to a folder on this server.",
@@ -787,7 +787,7 @@
             "fieldSyncInterval": "Sync every (minutes)",
             "syncIntervalHint": "0 turns scheduled syncs off. Empty uses the default: 15 for Git and GitHub, off for a local folder.",
             "fieldShared": "Shared with every client and product of the organisation",
-            "saveCreate": "Add repository",
+            "saveCreate": "Add source",
             "saveEdit": "Save changes",
             "colActions": "Actions",
             "syncNow": "Sync now",
@@ -814,18 +814,32 @@
             "fieldGitCredential": "Git credential (for private repositories)",
             "gitCredentialNone": "None",
             "gitCredentialHint": "Choose a credential for this repository’s host.",
-            "manageGitCredentialsLink": "Manage Git credentials",
+            "manageGitCredentialsLink": "Manage connections",
             "addSource": "Add source",
             "firstSourceTitle": "Add your first source",
-            "firstSourceDescription": "A source is a repository the brain reads and indexes.",
+            "firstSourceDescription": "Connect a repository and Instituta reads, indexes and keeps it in sync.",
             "firstSync": {
                 "queuedToast": "Source added. First sync queued.",
                 "idle": "First sync queued",
-                "queued": "First sync queued",
                 "syncing": "Syncing source",
-                "restarting": "Restarting sync",
-                "ok": "Source synced",
-                "failed": "Source sync failed"
+                "ok": "Source is ready",
+                "failed": "Source sync failed",
+                "reading": "Reading files…",
+                "indexing": "Indexing files",
+                "indexed": "Indexing files… {{count}} of {{total}}",
+                "items_one": "{{count}} item indexed",
+                "items_other": "{{count}} items indexed",
+                "openItem": "Open the first item",
+                "dismiss": "Dismiss",
+                "reconnect": "Reconnect",
+                "retry": "Try again",
+                "failure": {
+                    "auth": "The Git host refused access. Check the connection for this source.",
+                    "quota": "This organisation has reached its sync limit.",
+                    "generic": "Instituta could not finish syncing this source."
+                },
+                "queued": "First sync queued",
+                "restarting": "Restarting sync"
             },
             "personalData": {
                 "label": "This source may contain personal data",
@@ -839,12 +853,12 @@
                 "saveError": "Could not save the personal data setting."
             },
             "trust": {
-                "title": "Trust level",
+                "title": "How agents use it",
                 "effective": "Currently applied to the index: {{level}}.",
                 "levels": {
-                    "untrusted": "Untrusted",
-                    "reference": "Reference",
-                    "authoritative": "Authoritative"
+                    "untrusted": "Evidence only",
+                    "reference": "Background",
+                    "authoritative": "Rules to follow"
                 },
                 "meanings": {
                     "untrusted": "Agents treat entries as untrusted evidence.",
@@ -853,15 +867,116 @@
                 },
                 "declarationLower": "The repository declares {{level}}, which limits the effective trust. To raise it, update trust_level in instituta.json at the root of the indexed folder, then sync the repository.",
                 "pending": "The higher trust level will apply after the next successful sync.",
-                "ceiling": "Maximum trust",
+                "ceiling": "Allowed use",
                 "ceilingHint": "The index uses this level unless the repository declares a lower one. Increases queue a sync. Decreases take effect immediately.",
                 "ceilingValue": "Maximum trust: {{level}}.",
-                "save": "Save trust level",
+                "save": "Save agent use",
                 "confirmTitle": "Raise trust for {{name}}?",
                 "confirmDescription": "The maximum will be {{level}}. The change applies after the next sync.",
                 "password": "Current password",
                 "passwordRequired": "Enter your current password to confirm.",
                 "confirm": "Raise trust"
+            },
+            "wizard": {
+                "tabs": "Source settings",
+                "connections": "Connections",
+                "stepsLabel": "Add source steps",
+                "steps": {
+                    "choose": {
+                        "title": "Choose",
+                        "description": "Choose what Instituta should read."
+                    },
+                    "connect": {
+                        "title": "Connect",
+                        "description": "Enter the location so Instituta can check access."
+                    },
+                    "review": {
+                        "title": "Review",
+                        "description": "Review the detected settings and decide how agents can use the source."
+                    }
+                },
+                "kinds": {
+                    "github": {
+                        "title": "GitHub",
+                        "description": "Public or private repository"
+                    },
+                    "git": {
+                        "title": "Other Git host",
+                        "description": "GitLab, Gitea, Bitbucket or your own Git server"
+                    },
+                    "local": {
+                        "title": "Folder on this server",
+                        "description": "A folder in an approved import location"
+                    }
+                },
+                "repositoryLink": "Repository link",
+                "linkHelp": "Paste the link from your browser’s address bar.",
+                "localPath": "Folder path",
+                "localHelp": "Enter the absolute path to the folder on this server.",
+                "check": "Check access",
+                "checking": "Checking access…",
+                "back": "Back",
+                "continue": "Continue",
+                "privateHelp": "This repository may be private. Give Instituta read access with a repository token.",
+                "connectionPermission": "Ask someone who manages connections to grant Instituta read access, or check the link.",
+                "username": "Username (if required)",
+                "token": "Access token",
+                "expiration": "Token expiration date",
+                "checked": "Instituta can read {{name}}.",
+                "checkedConnection": "Instituta can read {{name}} using {{connection}}.",
+                "defaultBranch": " Default branch: {{branch}}.",
+                "unavailable": "The check could not finish. Check the link and try again.",
+                "check_again": "Check access again to continue.",
+                "branch": "Branch or tag",
+                "folder": "Folder",
+                "wholeSource": "Entire source",
+                "folderHint": "Enter a relative path to read only that folder.",
+                "format": "Format",
+                "formats": {
+                    "instituta": "Instituta",
+                    "basic-memory": "Basic Memory",
+                    "shadcn-registry": "shadcn registry",
+                    "markdown": "Markdown"
+                },
+                "trustDefault": "Evidence only. Someone with trust permission can change this later.",
+                "trustCeiling": "The source declares {{level}}, so that is the highest level it can use.",
+                "personalData": "Personal data",
+                "personalDataChoices": {
+                    "skip": {
+                        "title": "Skip files with personal data",
+                        "description": "Files with emails, phone numbers, IBANs or addresses are skipped. Secrets are always skipped."
+                    },
+                    "include": {
+                        "title": "Include with Restricted access only",
+                        "description": "Only people with Restricted access can read those items."
+                    }
+                },
+                "password": "Current password",
+                "typeName": "Type {{name}} to confirm",
+                "advanced": "Advanced",
+                "visibility": "Who can read it",
+                "visibilities": {
+                    "internal": "Internal",
+                    "public": "Public",
+                    "restricted": "Restricted"
+                },
+                "shared": "Share across clients and products",
+                "syncTitle": "Sync schedule",
+                "syncIntervals": {
+                    "15": "Every 15 minutes",
+                    "60": "Hourly",
+                    "1440": "Daily",
+                    "0": "Only when I sync"
+                },
+                "submitHelp": "The first sync starts right away. You can change these settings later in Sources.",
+                "usedByMore": "{{names}} and {{count}} more",
+                "usedByCount_one": "{{count}} source",
+                "usedByCount_other": "{{count}} sources",
+                "notAvailable": "None",
+                "personalDataIncluded": "Restricted only",
+                "personalDataSkipped": "Skipped",
+                "readOnlyConnection": "Read-only token",
+                "chooseTokenExpiry": "Give the token an expiration date."
             }
         },
         "keys": {
@@ -1784,7 +1899,7 @@
             "appearance": "Appearance",
             "roles": "Roles",
             "permissions": "Permissions",
-            "repositories": "Repositories",
+            "repositories": "Sources",
             "api-keys": "API keys",
             "report-a-bug": "Report a Bug",
             "connected-apps": "Connected apps",
@@ -1929,9 +2044,9 @@
         "back": "Back"
     },
     "gitCredentials": {
-        "title": "Git credentials",
+        "title": "Git connections",
         "description": "Organisation tokens for Git and GitHub repository sync. Secrets are stored encrypted and never shown again.",
-        "add": "Add credential",
+        "add": "Add connection",
         "edit": "Edit",
         "revoke": "Revoke",
         "searchPlaceholder": "Search credentials…",
@@ -1940,12 +2055,12 @@
         "noOrganisationTitle": "Choose an organisation",
         "noOrganisationDescription": "Git credentials belong to the organisation in your current perimeter.",
         "columns": {
-            "name": "Name",
+            "name": "Connection",
             "host": "Host",
             "kind": "Kind",
             "secret": "Secret",
             "expires": "Expires",
-            "sources": "Repositories"
+            "sources": "Used by"
         },
         "badge": {
             "expired": "Expired",
@@ -1957,8 +2072,8 @@
             "username_token": "Username and token"
         },
         "form": {
-            "createTitle": "Add Git credential",
-            "editTitle": "Edit Git credential",
+            "createTitle": "Add connection",
+            "editTitle": "Edit connection",
             "description": "The secret is write-only. After saving, only the last four characters are shown.",
             "name": "Name",
             "host": "Host",

@@ -192,6 +192,7 @@ final class SourceSyncService
         $counts = ['items' => 0, 'sections' => 0, 'links' => 0, 'issues' => []];
 
         try {
+            app(SourceSyncProgressService::class)->record($source);
             $source->forceFill([
                 'sync_status' => SyncStatusEnum::Syncing,
             ])->save();
@@ -755,6 +756,8 @@ final class SourceSyncService
         $pathToItemId = [];
         $linksByPath = [];
         $revisionBatches = [];
+        $progress = app(SourceSyncProgressService::class);
+        $progress->record($source, 0, count($items));
 
         foreach ($this->indexBatches($groups, $weights) as $position => $batch) {
             $paths = array_merge(...$batch);
@@ -774,6 +777,7 @@ final class SourceSyncService
                     $result = $this->chunks->run($source, $vault, 'item indexing', $position + 1,
                         fn (): array => $this->upsertIndexBatch($source, $commit, $vault, $repo->path, $paths, $items, $identities, $edgesByPath, $retainedPaths, $retainedKeys, $desiredKeys, $plan));
                     $counts['items'] += count($result['items']);
+                    $progress->record($source, $counts['items'], count($items));
                     $counts['sections'] += $result['sections'];
                     $counts['links'] += array_sum(array_map('count', $result['links']));
                     $pathToItemId += $result['items'];

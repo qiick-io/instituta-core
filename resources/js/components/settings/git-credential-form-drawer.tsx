@@ -7,7 +7,7 @@ import {
     GitCredentialFormFields,
     type GitCredentialTestFields,
 } from '@/components/settings/git-credential-form-fields';
-import type { GitCredentialRow } from '@/pages/settings/integrations';
+import type { GitCredentialRow } from '@/components/settings/git-credentials-section';
 import { FormFooterActions } from '@/components/form-footer-actions';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';

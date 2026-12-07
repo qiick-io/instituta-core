@@ -1,22 +1,24 @@
 import { Database, Plus } from 'lucide-react';
 import { useState } from 'react';
+import { usePage } from '@inertiajs/react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { Button } from '@/components/ui/button';
 import { useDrawerDeepLink } from '@/hooks/use-drawer-deep-link';
-import {
-    SourceFormDrawer,
-    type SourceCreationOptions,
-} from './source-form-drawer';
+import { AddSourceDrawer, type SourceReturnTo } from './add-source-drawer';
+import type { SourceCreationOptions, SourceDraft } from './source-form-drawer';
 
-/** Reuses the repository form and its deep link from either brain view. */
+/** Opens the source wizard in place and preserves its new-source deep link. */
 export function useAddSource(
     sourceCreation: SourceCreationOptions | null,
-    returnTo: 'explorer' | 'graph',
+    returnTo: SourceReturnTo,
 ) {
     const { t } = useTranslation();
     const [isOpen, setIsOpen] = useState(false);
+    const [instance, setInstance] = useState(0);
+    const draft = usePage().flash.sourceDraft as SourceDraft | undefined;
+    const [closedDraft, setClosedDraft] = useState<SourceDraft>();
     const deepLink = useDrawerDeepLink({
         onNew: () => {
             if (sourceCreation) {
@@ -25,12 +27,17 @@ export function useAddSource(
         },
     });
 
-    if (!sourceCreation) {
+    if (
+        !sourceCreation ||
+        (!sourceCreation.canRegisterLocal &&
+            sourceCreation.allowedHosts.length === 0)
+    ) {
         return { action: null, drawer: null };
     }
 
     const close = (): void => {
         setIsOpen(false);
+        setClosedDraft(draft);
         deepLink.syncClosed();
     };
 
@@ -39,6 +46,7 @@ export function useAddSource(
             <Button
                 type="button"
                 onClick={() => {
+                    setInstance((value) => value + 1);
                     setIsOpen(true);
                     deepLink.syncNew();
                 }}
@@ -48,12 +56,12 @@ export function useAddSource(
             </Button>
         ),
         drawer: (
-            <SourceFormDrawer
-                {...sourceCreation}
-                editing={null}
-                open={isOpen}
-                onCancel={close}
-                onSuccess={close}
+            <AddSourceDrawer
+                key={draft?.gitCredentialId ?? instance}
+                options={sourceCreation}
+                open={isOpen || (draft !== undefined && draft !== closedDraft)}
+                draft={draft}
+                onClose={close}
                 returnTo={returnTo}
             />
         ),

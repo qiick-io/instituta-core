@@ -21,7 +21,7 @@ final class CreateGitCredentialAction
         private readonly GitAllowedHostService $hosts = new GitAllowedHostService,
     ) {}
 
-    public function execute(Organisation $organisation, GitCredentialFormData $data, User $actor): GitCredential
+    public function execute(Organisation $organisation, GitCredentialFormData $data, User $actor, bool $isReadOnly = false): GitCredential
     {
         if ($data->secret === null || $data->secret === '') {
             throw new InvalidArgumentException('A secret is required when creating a Git credential.');
@@ -38,6 +38,7 @@ final class CreateGitCredentialAction
             'username' => $data->kind === GitCredentialKindEnum::UsernameToken ? $data->username : null,
             'secret' => $data->secret,
             'secret_hint' => substr($data->secret, -4),
+            'is_read_only' => $isReadOnly,
             'expires_at' => $data->expiresAt,
             'created_by' => $actor->id,
         ]);
@@ -51,6 +52,7 @@ final class CreateGitCredentialAction
                 'organisation_id' => $organisation->id,
                 'host' => $credential->host,
                 'kind' => $credential->kind->value,
+                'is_read_only' => $credential->is_read_only,
             ])
             ->log('Git credential created');
 

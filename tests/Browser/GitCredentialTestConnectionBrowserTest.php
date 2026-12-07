@@ -34,10 +34,10 @@ it('focuses test validation errors and shows a safe alert for a failed probe', f
         : Process::result(errorOutput: 'Authentication failed (raw probe output)', exitCode: 1));
 
     $this->actingAs($owner);
-    $pending = visit(route('integrations.index', absolute: false));
+    $pending = visit(route('repositories.index', ['tab' => 'connections'], absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
     $page->resize(1440, 1000)
-        ->click('Add credential')
+        ->click('Add connection')
         ->click('[data-test="git-credential-test"]')
         ->assertSee('Enter a secret to test the connection.')
         ->assertSee('Enter a repository URL to test the connection.')

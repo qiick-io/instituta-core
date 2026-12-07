@@ -223,6 +223,7 @@ export default function BrainExplorer({
                 subheader={
                     firstSync ? (
                         <FirstSourceSyncStatus
+                            key={firstSync.id}
                             sync={firstSync}
                             contentProps={EXPLORER_CONTENT_PROPS}
                         />

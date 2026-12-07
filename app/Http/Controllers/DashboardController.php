@@ -8,6 +8,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainHealthService;
+use App\Services\BrainSourcesService;
 use App\Services\Dashboard\DashboardOverviewMetricsService;
 use App\Services\SessionBootstrapService;
 use Illuminate\Http\Request;
@@ -29,6 +30,7 @@ final class DashboardController extends Controller
         private readonly SessionBootstrapService $bootstrap,
         private readonly DashboardOverviewMetricsService $metrics,
         private readonly BrainHealthService $health,
+        private readonly BrainSourcesService $sources,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -46,6 +48,8 @@ final class DashboardController extends Controller
         return Inertia::render('dashboard', [
             'hasPerimeter' => true,
             'canAddSource' => Gate::allows('create', [Source::class, $perimeter]),
+            'sourceCreation' => fn () => $this->sources->creationOptions($perimeter),
+            'firstSync' => fn () => $this->sources->firstSync($perimeter, $request->session()->get(BrainSourcesService::FIRST_SYNC_SOURCE_SESSION_KEY)),
             'contentStats' => Inertia::defer(fn (): array => $this->metrics->contentStats($perimeter), 'overview'),
             'areaCounts' => Inertia::defer(fn (): array => $this->metrics->areaCounts($perimeter), 'overview'),
             'sources' => Inertia::defer(fn (): array => $this->metrics->sources($perimeter), 'overview'),
