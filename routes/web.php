@@ -28,6 +28,7 @@ use App\Http\Controllers\Brain\ProposalsController;
 use App\Http\Controllers\Brain\ResolvedController;
 use App\Http\Controllers\Brain\ScopeSwitcherController;
 use App\Http\Controllers\Brain\SessionReplayController;
+use App\Http\Controllers\Brain\SourcePersonalDataController;
 use App\Http\Controllers\Brain\SourcesController;
 use App\Http\Controllers\Brain\SourceSyncController;
 use App\Http\Controllers\Brain\SourceTrustController;
@@ -135,6 +136,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::patch('settings/repositories/{source}/trust', SourceTrustController::class)
         ->middleware('throttle:6,1,source-trust')
         ->name('repositories.trust.update');
+    Route::patch('settings/repositories/{source}/personal-data', SourcePersonalDataController::class)
+        ->middleware('throttle:6,1,source-personal-data')
+        ->name('repositories.personal-data.update');
     Route::get('settings/api-keys', [KeysController::class, 'index'])->name('api-keys.index');
     Route::get('settings/api-keys/effective-access', PreviewApiKeyAccessController::class)->name('api-keys.effective-access');
     Route::post('settings/api-keys', [KeysController::class, 'store'])->name('api-keys.store');

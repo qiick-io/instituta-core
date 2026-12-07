@@ -39,6 +39,7 @@ use Illuminate\Support\Carbon;
  * @property RuleSeverityEnum|null $severity
  * @property array<string, list<string>>|null $applies_to
  * @property VisibilityEnum $visibility
+ * @property string|null $personal_data_consent_id
  * @property string|null $commit
  * @property string $content_hash
  * @property string|null $identity_hash Keyless documents use a path-independent exact-match hash.
@@ -65,6 +66,7 @@ use Illuminate\Support\Carbon;
     'title',
     'summary',
     'visibility',
+    'personal_data_consent_id',
     'trust_level',
     'severity',
     'applies_to',
@@ -85,7 +87,13 @@ class Item extends Model
     /** @use HasFactory<ItemFactory> */
     use AppliesPerimeterScopeTrait, HasFactory, HasUuids, MatchesItemReferenceTrait;
 
-    protected $attributes = ['trust_level' => 'untrusted'];
+    protected $attributes = ['trust_level' => 'untrusted', 'personal_data_consent_id' => null];
+
+    public function hasPersonalData(): bool
+    {
+        // Historical or partial projections can omit the marker.
+        return isset($this->getAttributes()['personal_data_consent_id']);
+    }
 
     public static function canonicalUri(string $sourceId, string $stableKey): string
     {

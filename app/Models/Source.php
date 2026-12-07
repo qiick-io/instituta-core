@@ -44,6 +44,7 @@ use Illuminate\Support\Carbon;
  * @property TrustLevelEnum $trust_level
  * @property VisibilityEnum $default_visibility
  * @property bool $is_shared
+ * @property string|null $personal_data_consent_id The current source approval, if any.
  * @property string|null $last_synced_commit
  * @property SyncStatusEnum $sync_status
  * @property Carbon|null $last_synced_at
@@ -75,7 +76,7 @@ use Illuminate\Support\Carbon;
     'last_synced_at',
     'last_sync_report',
 ])]
-#[Hidden(['webhook_secret'])]
+#[Hidden(['webhook_secret', 'personal_data_consent_id'])]
 class Source extends Model
 {
     /** @use HasFactory<SourceFactory> */
@@ -85,7 +86,7 @@ class Source extends Model
 
     public const string DECLARED_TRUST_REPORT_KEY = 'declared_trust_level';
 
-    protected $attributes = ['trust_level' => 'untrusted', 'maximum_trust_level' => 'untrusted'];
+    protected $attributes = ['trust_level' => 'untrusted', 'maximum_trust_level' => 'untrusted', 'personal_data_consent_id' => null];
 
     /**
      * @return array<string, string>
@@ -121,6 +122,14 @@ class Source extends Model
     {
         return hash('sha256', serialize(Arr::only($this->getRawOriginal(), [
             'id', 'name', ...self::LOCATION_FIELDS, 'maximum_trust_level',
+        ])));
+    }
+
+    /** Bind consent to both the source location and the policy state the operator reviewed. */
+    public function personalDataConfigurationFingerprint(): string
+    {
+        return hash('sha256', serialize(Arr::only($this->getRawOriginal(), [
+            'id', 'name', ...self::LOCATION_FIELDS, 'personal_data_consent_id',
         ])));
     }
 

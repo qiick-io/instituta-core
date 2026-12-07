@@ -3,6 +3,10 @@ import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Combobox } from '@/components/admin/combobox';
 import {
+    SourcePersonalDataSection,
+    type SourcePersonalDataRow,
+} from '@/components/brain/source-personal-data-section';
+import {
     SourceTrustSection,
     type SourceTrustRow,
 } from '@/components/brain/source-trust-section';
@@ -38,6 +42,8 @@ const ADAPTERS = [
     'shadcn-registry',
 ] as const;
 const VISIBILITIES = ['public', 'internal', 'restricted'] as const;
+
+export type SourceSettingsRow = SourceTrustRow & SourcePersonalDataRow;
 
 /** Host-matching credential picker for HTTPS Git remotes (#492). */
 function SourceGitCredentialField({
@@ -107,7 +113,7 @@ export function SourceFormFields({
     onManageCredentials,
 }: {
     form: InertiaFormProps<SourceForm>;
-    trustRow?: SourceTrustRow | null;
+    trustRow?: SourceSettingsRow | null;
     remoteHost: string;
     matchingCredentials: SourceGitCredentialOption[];
     canManageGitCredentials: boolean;
@@ -196,7 +202,12 @@ export function SourceFormFields({
             {textField('name', t('brain.sources.colName'), {
                 isRequired: true,
             })}
-            {trustRow ? <SourceTrustSection source={trustRow} /> : null}
+            {trustRow ? (
+                <>
+                    <SourceTrustSection source={trustRow} />
+                    <SourcePersonalDataSection source={trustRow} />
+                </>
+            ) : null}
             {selectField(
                 'provider',
                 t('brain.sources.colProvider'),

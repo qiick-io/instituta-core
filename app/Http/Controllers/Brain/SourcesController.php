@@ -46,6 +46,7 @@ final class SourcesController extends Controller
             'sources' => $perimeter === null ? [] : $this->sources->list(
                 $perimeter,
                 Gate::allows('manageTrustInPerimeter', [Source::class, $perimeter]),
+                Gate::allows('managePersonalDataInPerimeter', [Source::class, $perimeter]),
             ),
             'hasPerimeter' => $perimeter !== null,
             'canManage' => $creation !== null,

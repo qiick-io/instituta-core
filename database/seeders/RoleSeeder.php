@@ -47,10 +47,12 @@ class RoleSeeder extends Seeder
             ['is_system' => false, 'is_assignable' => true],
         );
 
-        $allPermissions = Permission::query()->where('guard_name', $guard)->pluck('name');
+        $defaultPermissions = Permission::query()->where('guard_name', $guard)
+            ->where('name', '!=', PermissionEnum::CanManageSourcePersonalData->value)
+            ->pluck('name');
 
-        $superAdmin->syncPermissions($allPermissions);
-        $admin->syncPermissions($allPermissions->diff(PermissionEnum::instanceOnlyValues()));
+        $superAdmin->syncPermissions($defaultPermissions);
+        $admin->syncPermissions($defaultPermissions->diff(PermissionEnum::instanceOnlyValues()));
         $reader->syncPermissions([]);
     }
 }

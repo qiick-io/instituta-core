@@ -35,7 +35,10 @@ beforeEach(function (): void {
     imagepng($image);
     File::put($this->brainPath.'/brand/logo.png', (string) ob_get_clean());
     File::put($this->brainPath.'/brand/mark.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><script>alert(1)</script></svg>');
-    File::put($this->brainPath.'/notes/kit.zip', "PK\x03\x04fake");
+    $archive = new ZipArchive;
+    $archive->open($this->brainPath.'/notes/kit.zip', ZipArchive::CREATE);
+    $archive->addFromString('readme.txt', 'A template kit.');
+    $archive->close();
     $docx = new ZipArchive;
     $docx->open($this->brainPath.'/notes/spec.docx', ZipArchive::CREATE);
     $docx->addFromString('word/document.xml', '<w:document><w:body><w:p><w:r><w:t>Ship on Fridays.</w:t></w:r></w:p></w:body></w:document>');

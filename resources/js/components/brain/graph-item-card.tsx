@@ -30,6 +30,7 @@ const LISTED_NEIGHBOURS = 8;
 
 type ItemPreview = {
     summary: string | null;
+    has_personal_data: boolean;
     /** Set for an image or a PDF (#311): it previews as itself. */
     asset: { url: string; mime: string; alt: string | null } | null;
     sections: Array<{
@@ -80,7 +81,9 @@ function useItemPreview(stableKey: string): PreviewState {
                 }
 
                 const preview = (await response.json()) as ItemPreview;
-                cache.current.set(stableKey, preview);
+                if (!preview.has_personal_data) {
+                    cache.current.set(stableKey, preview);
+                }
                 setState({
                     key: stableKey,
                     value: { status: 'ready', preview },
@@ -236,6 +239,12 @@ export function GraphItemCard({
                         />
                         {areaLabel(item.area)}
                     </Badge>
+                    {preview.status === 'ready' &&
+                    preview.preview.has_personal_data ? (
+                        <Badge variant="outline">
+                            {t('brain.reading.containsPersonalData')}
+                        </Badge>
+                    ) : null}
                     <span>
                         {t('brain.graph.links', { count: item.degree })}
                     </span>

@@ -2,9 +2,8 @@ import { router, useForm } from '@inertiajs/react';
 import { useEffect, useEffectEvent, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import SourcesController from '@/actions/App/Http/Controllers/Brain/SourcesController';
-import type { SourceTrustRow } from '@/components/brain/source-trust-section';
 import { FormFooterActions } from '@/components/form-footer-actions';
-import { SourceFormFields } from './source-form-fields';
+import { SourceFormFields, type SourceSettingsRow } from './source-form-fields';
 import {
     Drawer,
     DrawerBody,
@@ -98,7 +97,7 @@ export function SourceFormDrawer({
     draft,
 }: {
     editing: SourceFormRow | null;
-    trustRow?: SourceTrustRow | null;
+    trustRow?: SourceSettingsRow | null;
     open: boolean;
     onCancel: () => void;
     onSuccess: () => void;

@@ -350,6 +350,13 @@ export default function BrainExplorer({
                                                     <span className="font-mono text-xs break-all">
                                                         {item.citation.path}
                                                     </span>
+                                                    {item.has_personal_data ? (
+                                                        <Badge variant="outline">
+                                                            {t(
+                                                                'brain.reading.containsPersonalData',
+                                                            )}
+                                                        </Badge>
+                                                    ) : null}
                                                     {item.citation.commit ? (
                                                         <>
                                                             <span aria-hidden="true">

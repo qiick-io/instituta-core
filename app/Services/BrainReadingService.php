@@ -43,6 +43,7 @@ final class BrainReadingService
             'area' => $item->area,
             'type' => $item->type,
             'visibility' => $item->visibility->value,
+            'has_personal_data' => $item->hasPersonalData(),
             'path' => $item->path,
             'commit' => $item->commit,
             'content_hash' => $item->content_hash,
@@ -95,7 +96,7 @@ final class BrainReadingService
      * A quick look at one item for the graph's side card (#273): its summary and first sections,
      * rendered like the reading view. Null outside the perimeter.
      *
-     * @return array{id: string, summary: string|null, asset: array{url: string, mime: string, alt: string|null}|null, sections: array<int, array{anchor: string, heading: string, level: int, html: string, body: string}>, hasMore: bool}|null
+     * @return array{id: string, summary: string|null, has_personal_data: bool, asset: array{url: string, mime: string, alt: string|null}|null, sections: array<int, array{anchor: string, heading: string, level: int, html: string, body: string}>, hasMore: bool}|null
      */
     public function preview(PerimeterData $perimeter, string $id, int $sections = 4): ?array
     {
@@ -113,6 +114,7 @@ final class BrainReadingService
         return [
             'id' => $item->id,
             'summary' => $item->summary,
+            'has_personal_data' => $item->hasPersonalData(),
             // An image or PDF previews as itself (#311).
             'asset' => $asset === null ? null : [
                 'url' => route('brain.assets.show', $item->id, absolute: false),

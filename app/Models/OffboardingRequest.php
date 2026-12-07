@@ -21,12 +21,13 @@ use Illuminate\Support\Carbon;
  * @property string $company_id
  * @property OffboardingStatusEnum $status
  * @property string|null $export_path
+ * @property string|null $export_index_hash
  * @property Carbon $requested_at
  * @property Carbon|null $erased_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['company_id', 'status', 'export_path', 'requested_at', 'erased_at'])]
+#[Fillable(['company_id', 'status', 'export_path', 'export_index_hash', 'requested_at', 'erased_at'])]
 class OffboardingRequest extends Model
 {
     /** @use HasFactory<OffboardingRequestFactory> */

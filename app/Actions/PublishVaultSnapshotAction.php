@@ -82,7 +82,7 @@ final class PublishVaultSnapshotAction
             'item_id' => $item->id,
             'revision_hash' => hash('sha256', json_encode($metadata, JSON_THROW_ON_ERROR)),
         ], [
-            ...Arr::only($item->getAttributes(), ['source_id', 'organisation_id', 'company_id', 'product_id', 'stable_key', 'path', 'area', 'visibility', 'type', 'resolution_key', 'trust_level', 'severity']),
+            ...Arr::only($item->getAttributes(), ['source_id', 'organisation_id', 'company_id', 'product_id', 'stable_key', 'path', 'area', 'visibility', 'type', 'resolution_key', 'trust_level', 'severity', 'personal_data_consent_id']),
             'metadata' => $metadata,
             'created_at' => now(),
         ]);

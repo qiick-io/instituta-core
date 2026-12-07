@@ -35,6 +35,10 @@ it('creates folded columns on a fresh migrate', function (): void {
     ]))->toBeTrue();
 
     expect(Schema::hasColumn('agent_conversation_contexts', 'metadata'))->toBeTrue();
+    foreach (['sources', 'items', 'item_revisions', 'item_changes', 'item_aliases'] as $table) {
+        expect(Schema::hasColumn($table, 'personal_data_consent_id'))->toBeTrue();
+    }
+
     expect(Schema::hasColumns('companies', ['logo_path']))->toBeTrue();
     expect(Schema::hasColumns('products', ['logo_path']))->toBeTrue();
     expect(Schema::hasColumns('sources', [

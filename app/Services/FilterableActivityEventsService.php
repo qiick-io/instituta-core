@@ -29,6 +29,7 @@ final class FilterableActivityEventsService
             'source.synced',
             'source.sync_failed',
             'source.scanner_skip',
+            'source.personal_data_changed',
             'freeze.created',
             'freeze.lifted',
             'export.completed',

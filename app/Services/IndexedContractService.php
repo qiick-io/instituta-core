@@ -80,7 +80,7 @@ final class IndexedContractService
             ],
             'perimeter' => $perimeter->toArray(),
             'scopes' => [array_diff_key($perimeter->toArray(), ['principal_id' => true, 'principal_type' => true])],
-            'sources' => $this->sourceTrust()->sources($perimeter),
+            'sources' => app(BrainSourcesService::class)->contractState($perimeter),
             ...$this->freezeMeta($perimeter),
         ];
 

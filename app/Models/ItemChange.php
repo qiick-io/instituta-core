@@ -52,6 +52,7 @@ use Illuminate\Support\Carbon;
     'title',
     'area',
     'visibility',
+    'personal_data_consent_id',
     'trust_level',
     'status',
     'superseded_by',

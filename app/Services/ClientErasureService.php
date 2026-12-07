@@ -17,6 +17,7 @@ use App\Models\ContractCall;
 use App\Models\Item;
 use App\Models\ItemChange;
 use App\Models\OffboardingRequest;
+use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
@@ -35,6 +36,7 @@ final class ClientErasureService
         private readonly ActivityEventLoggerService $activity,
         private readonly RevokeApiKeyAction $revokeApiKey,
         private readonly PrincipalLifecycleService $principals,
+        private readonly ClientOffboardingInventoryService $inventory,
     ) {}
 
     /**
@@ -77,42 +79,37 @@ final class ClientErasureService
             &$deletedItems,
             &$revokedKeys,
         ): void {
+            Organisation::query()->lockForUpdate()->findOrFail($company->organisation_id);
+            $request = OffboardingRequest::query()->lockForUpdate()->findOrFail($request->id);
+            if ($request->status !== OffboardingStatusEnum::Exported) {
+                throw new InvalidArgumentException('Offboarding request must be exported before erase.');
+            }
+
+            $sources = $this->inventory->forClient(Source::query(), $company);
+            $lockedSources = (clone $sources)->orderBy('id')->lockForUpdate()->get();
+
+            $itemQuery = $this->inventory->forClient(Item::query(), $company);
+            $items = (clone $itemQuery)->get(['id', 'content_hash', 'updated_at']);
+            $this->inventory->assertExportCovers($request, $company, $items);
+
             $this->deleteContractCalls($company->id, $productIds);
             $this->invalidateAgentSessions($company->id, $productIds);
             $revokedKeys = $this->revokeScopedKeys($company->id, $productIds);
             $this->deactivateScopedAgentPrincipals($company->organisation_id, $company->id, $productIds);
 
-            $itemQuery = Item::query()->where(function ($query) use ($company, $productIds): void {
-                $query->where('company_id', $company->id);
-
-                if ($productIds !== []) {
-                    $query->orWhereIn('product_id', $productIds);
-                }
-            });
-
-            $deletedItems = (clone $itemQuery)->count();
+            $deletedItems = $items->count();
+            /** @var list<string> $itemIds */
+            $itemIds = array_values($items->modelKeys());
+            app(SearchIndexWriterService::class)->deleteByItemIds($itemIds);
             $itemQuery->delete();
 
             // The change log (#228) names erased items too: it goes with them.
-            ItemChange::query()
-                ->where(function ($query) use ($company, $productIds): void {
-                    $query->where('company_id', $company->id);
+            $this->inventory->forClient(ItemChange::query(), $company)->delete();
 
-                    if ($productIds !== []) {
-                        $query->orWhereIn('product_id', $productIds);
-                    }
-                })
-                ->delete();
-
-            Source::query()
-                ->where(function ($query) use ($company, $productIds): void {
-                    $query->where('company_id', $company->id);
-
-                    if ($productIds !== []) {
-                        $query->orWhereIn('product_id', $productIds);
-                    }
-                })
-                ->delete();
+            foreach ($lockedSources as $source) {
+                app(BrainAssetStorageService::class)->erasePersonalData($source);
+            }
+            $sources->delete();
 
             // Logos (#257) are the client's data too.
             $logos = app(LogoStorageService::class);
