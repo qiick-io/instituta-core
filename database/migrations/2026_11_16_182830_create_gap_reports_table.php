@@ -23,15 +23,15 @@ return new class extends Migration
             $table->uuid('scope_id');
             $table->string('kind', 16);
             $table->string('status', 16)->default('open')->index();
-            $table->text('summary');
+            $table->string('summary', 2000);
             $table->text('question')->nullable();
             $table->json('related')->nullable();
             $table->foreignUuid('reported_by_principal_id')->index()->constrained('principals')->cascadeOnDelete();
             $table->foreignUuid('api_key_id')->nullable()->index()->constrained('api_keys')->nullOnDelete();
             $table->foreignId('decided_by_user_id')->nullable()->index()->constrained('users')->nullOnDelete();
-            $table->timestamp('decided_at')->nullable();
+            $table->dateTime('decided_at')->nullable();
             $table->foreignUuid('proposal_id')->nullable()->index()->constrained('proposals')->nullOnDelete();
-            $table->timestamps();
+            $table->datetimes();
 
             $table->index(['scope_type', 'scope_id']);
         });

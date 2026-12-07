@@ -34,6 +34,7 @@ use App\Models\VaultVersion;
 use App\Services\ApiKeyEffectiveAccessService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\BrainRequestScopeService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Illuminate\Testing\TestResponse;
@@ -464,6 +465,33 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
     HttpBrainServer::resource(InstitutaItemGraphResource::class, ['reference' => $item->id, 'depth' => '1'])
         ->assertOk()
         ->assertSee([$item->id, $neighbour->id, 'links_to']);
+});
+
+it('loads the graph neighbours with one perimeter query per link batch', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $root = Item::factory()->create(['source_id' => $seed['source']->id]);
+    $neighbours = Item::factory()->count(5)->create(['source_id' => $seed['source']->id]);
+    foreach ($neighbours as $neighbour) {
+        ItemLink::factory()->create(['from_item_id' => $root->id, 'to_item_id' => $neighbour->id, 'target' => $neighbour->stable_key]);
+    }
+
+    $connection = DB::connection();
+    $connection->enableQueryLog();
+    try {
+        $response = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => 'instituta://items/'.$root->id.'/graph/1'])
+            ->assertOk()->json('result.contents.0.text');
+        $queries = $connection->getQueryLog();
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+
+    $graph = json_decode($response, true, flags: JSON_THROW_ON_ERROR);
+    expect(array_column($graph['nodes'], 'id'))->toEqualCanonicalizing([$root->id, ...$neighbours->modelKeys()])
+        ->and($graph['edges'])->toHaveCount(5)
+        ->and(array_filter($queries, fn (array $entry): bool => preg_match('/\bfrom \(select \* from ["`]?items["`]?\s+where /i', $entry['query']) === 1))
+        ->toHaveCount(2);
 });
 
 it('advertises exactly six tools with structured output and operation hints', function (): void {

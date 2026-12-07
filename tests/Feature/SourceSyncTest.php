@@ -101,7 +101,18 @@ it('syncs a local source and indexes fixture items', function (): void {
         isShared: true,
     );
 
-    $report = app(SourceSyncService::class)->sync($source->fresh());
+    $connection = DB::connection();
+    $connection->enableQueryLog();
+    try {
+        $report = app(SourceSyncService::class)->sync($source->fresh());
+        $queries = $connection->getQueryLog();
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+
+    expect(array_filter($queries, fn (array $entry): bool => preg_match('/^select .* from ["`]?item_sections["`]?\s+where .*["`]?anchor["`]?\s*=/i', $entry['query']) === 1))
+        ->toBeEmpty();
 
     $source->refresh();
 

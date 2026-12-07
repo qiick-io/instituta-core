@@ -37,11 +37,12 @@ return new class extends Migration
             $table->string('superseded_by')->nullable();
             $table->string('commit')->nullable();
             $table->json('changed_sections')->nullable();
-            $table->timestamp('changed_at')->index();
+            $table->dateTime('changed_at')->index();
             $table->uuid('personal_data_consent_id')->nullable();
 
             $table->index(['organisation_id', 'company_id', 'product_id']);
             $table->index('item_id');
+            $table->index(['organisation_id', 'item_id', 'changed_at']);
         });
 
         // MySQL's migrate:fresh leaves views unless --drop-views is passed.

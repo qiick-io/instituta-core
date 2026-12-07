@@ -5,15 +5,15 @@ declare(strict_types=1);
 namespace App\Contracts;
 
 use App\Brain\Data\PerimeterData;
+use Illuminate\Database\Query\Builder;
 
 /**
  * Full-text search behind the public contract. Perimeter is applied by the caller
- * (allowed item ids); drivers only rank and snippet within that set.
+ * (a query selecting eligible item IDs); drivers only rank and snippet within that set.
  */
 interface SearchIndexContract
 {
     /**
-     * @param  list<string>  $allowedItemIds
      * @return list<array{
      *     id: string,
      *     title: string,
@@ -30,7 +30,7 @@ interface SearchIndexContract
     public function search(
         PerimeterData $perimeter,
         string $query,
-        array $allowedItemIds,
+        Builder $allowedItems,
         ?string $area = null,
         int $limit = 20,
     ): array;

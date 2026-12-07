@@ -53,16 +53,9 @@ final class SessionPerimeterService
      */
     public function optionalPerimeter(Request $request): ?PerimeterData
     {
-        $user = $request->user();
-        abort_unless($user instanceof User, 401);
+        abort_unless($request->user() instanceof User, 401);
 
-        $principal = $this->personPrincipal($user);
-
-        if ($principal === null) {
-            return null;
-        }
-
-        return $this->resolve($request, $principal);
+        return app(SessionBootstrapService::class)->forRequest($request)->perimeter;
     }
 
     /**

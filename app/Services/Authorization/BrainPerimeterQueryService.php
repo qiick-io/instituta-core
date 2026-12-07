@@ -46,6 +46,12 @@ final readonly class BrainPerimeterQueryService
         if ($request === null || $candidateTable === null) {
             $eligible->whereRaw('1 = 0');
         } else {
+            // These candidate views expose the row's own boundary. Give the outer
+            // lookup that same equality so it can use the organisation-leading indexes.
+            if (in_array($table, ['items', 'item_changes', 'item_revisions', 'item_aliases', 'proposals', 'sources', 'gap_reports', 'companies'], true)) {
+                $eligible->where($table.'.organisation_id', $request->organisationId);
+            }
+
             // Authorize the typed candidate only: never scan the multi-type UNION ALL view.
             $keys = $this->evaluator->constraintFor($request, $table)->query()->selectRaw('1')
                 ->whereColumn('access_authorized.record_key', 'brain_records.record_key')

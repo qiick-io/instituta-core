@@ -9,6 +9,7 @@ use App\Ai\Tools\SearchBrainTool;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Brain\Support\TokenEstimator;
 use App\Contracts\SearchIndexContract;
 use App\Mcp\Prompts\InstitutaProductContextPrompt;
 use App\Mcp\Resources\InstitutaResolvedProductResource;
@@ -28,6 +29,7 @@ use App\Services\BrainRequestScopeService;
 use App\Services\BrainResolvedService;
 use App\Services\IndexedContractService;
 use App\Services\Search\UnsupportedSearchDriver;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Ai\Embeddings;
 use Laravel\Ai\Tools\Request;
@@ -396,6 +398,29 @@ it('ranks matching items inside the perimeter on the active driver', function ()
         ->and($ids)->not->toContain($foreign->id)
         ->and($payload['results'][0]['snippet'])->not->toBe('')
         ->and($payload['results'])->toBe($before['results']);
+});
+
+it('returns MySQL search snippets and context for matching megabyte sections', function (): void {
+    if (DB::getDriverName() !== 'mysql') {
+        $this->markTestSkipped('This regression exercises the MySQL keyword driver.');
+    }
+
+    $seed = searchSeed();
+    $body = " \t\n\r\x0Bword é漢 ".str_repeat('word ', 250_000);
+    $item = searchIndexItem($seed, 'Large section', $body, 'rules/large.md');
+    $item->sections()->update(['token_estimate' => TokenEstimator::forText($body)]);
+    $headers = ['Authorization' => 'Bearer '.$seed['plain']];
+    $query = http_build_query(['scope' => $seed['org']->id, 'q' => 'word']);
+
+    $this->getJson('/api/v1/search?'.$query, $headers)
+        ->assertOk()
+        ->assertJsonPath('results.0.id', $item->id)
+        ->assertJsonPath('results.0.snippet', mb_substr(trim($body), 0, 160));
+
+    $this->getJson('/api/v1/context?'.$query, $headers)
+        ->assertOk()
+        ->assertJsonPath('omitted.0.item', $item->id)
+        ->assertJsonPath('omitted.0.anchor', 'body');
 });
 
 it('refuses search on unsupported drivers', function (): void {

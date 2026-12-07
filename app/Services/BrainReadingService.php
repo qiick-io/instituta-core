@@ -22,17 +22,11 @@ final class BrainReadingService
     ) {}
 
     /**
-     * @return array<string, mixed>|null
+     * @return array<string, mixed>
      */
-    public function item(PerimeterData $perimeter, string $id): ?array
+    public function item(PerimeterData $perimeter, Item $item): array
     {
-        $item = $this->find($perimeter, $id);
-
-        if ($item === null) {
-            return null;
-        }
-
-        $item->load(['sections', 'structuredTables.rows', 'source']);
+        $item->load(['sections', 'structuredTables.rows', 'source:id,name']);
         $urlsByLinkTarget = $this->urlsByLinkTarget($perimeter, $item);
 
         return [
@@ -94,20 +88,15 @@ final class BrainReadingService
 
     /**
      * A quick look at one item for the graph's side card (#273): its summary and first sections,
-     * rendered like the reading view. Null outside the perimeter.
+     * rendered like the reading view.
      *
-     * @return array{id: string, summary: string|null, has_personal_data: bool, asset: array{url: string, mime: string, alt: string|null}|null, sections: array<int, array{anchor: string, heading: string, level: int, html: string, body: string}>, hasMore: bool}|null
+     * @return array{id: string, summary: string|null, has_personal_data: bool, asset: array{url: string, mime: string, alt: string|null}|null, sections: array<int, array{anchor: string, heading: string, level: int, html: string, body: string}>, hasMore: bool}
      */
-    public function preview(PerimeterData $perimeter, string $id, int $sections = 4): ?array
+    public function preview(PerimeterData $perimeter, Item $item, int $sections = 4): array
     {
-        $item = $this->find($perimeter, $id);
-
-        if ($item === null) {
-            return null;
-        }
-
         $urlsByLinkTarget = $this->urlsByLinkTarget($perimeter, $item);
-        $all = $item->sections()->orderBy('position')->get();
+        $previewSections = $item->sections()->orderBy('position')->limit($sections + 1)
+            ->get(['anchor', 'heading', 'level', 'markdown', 'body']);
 
         $asset = self::isAsset($item) && is_array($item->frontmatter['asset'] ?? null) ? $item->frontmatter['asset'] : null;
 
@@ -121,7 +110,7 @@ final class BrainReadingService
                 'mime' => (string) AssetReader::mimeType($item->path),
                 'alt' => is_string($asset['alt'] ?? null) ? $asset['alt'] : null,
             ],
-            'sections' => $all
+            'sections' => $previewSections
                 ->take($sections)
                 ->values()
                 ->map(fn (ItemSection $section): array => [
@@ -132,22 +121,16 @@ final class BrainReadingService
                     'body' => $section->body,
                 ])
                 ->all(),
-            'hasMore' => $all->count() > $sections,
+            'hasMore' => $previewSections->count() > $sections,
         ];
     }
 
     /**
      * One item by id, stable key or path, inside the perimeter.
      */
-    private function find(PerimeterData $perimeter, string $id): ?Item
+    public function find(PerimeterData $perimeter, string $id): ?Item
     {
-        /** @var Item|null $item */
-        $item = Item::query()
-            ->withinPerimeter($perimeter)
-            ->matchingReference($id, $perimeter)
-            ->first();
-
-        return $item;
+        return Item::firstMatchingReference(Item::query()->withinPerimeter($perimeter), $id, $perimeter);
     }
 
     /**
@@ -159,23 +142,14 @@ final class BrainReadingService
      */
     private function urlsByLinkTarget(PerimeterData $perimeter, Item $item): array
     {
-        $links = ItemLink::query()
-            ->where('from_item_id', $item->id)
-            ->whereIn('to_item_id', Item::query()->withinPerimeter($perimeter)->select('id'))
-            ->get(['target', 'to_item_id']);
-        // A link or picture pointing at an asset opens the file itself (#311).
-        $assetIds = Item::query()
-            ->whereKey($links->pluck('to_item_id')->unique()->all())
-            ->get(['id', 'path', 'frontmatter'])
-            ->filter(static fn (Item $target): bool => self::isAsset($target))
-            ->pluck('id')
-            ->all();
-
-        return $links
-            ->mapWithKeys(static fn (ItemLink $link): array => [
-                $link->target => in_array($link->to_item_id, $assetIds, true)
-                    ? route('brain.assets.show', (string) $link->to_item_id, absolute: false)
-                    : route('explorer.show', (string) $link->to_item_id, absolute: false),
+        return Item::query()->withinPerimeter($perimeter)
+            ->join('item_links', 'item_links.to_item_id', '=', 'items.id')
+            ->where('item_links.from_item_id', $item->id)
+            ->get(['items.id', 'items.path', 'items.frontmatter', 'item_links.target as link_target'])
+            ->mapWithKeys(static fn (Item $target): array => [
+                (string) $target->getAttribute('link_target') => self::isAsset($target)
+                    ? route('brain.assets.show', $target->id, absolute: false)
+                    : route('explorer.show', $target->id, absolute: false),
             ])
             ->all();
     }

@@ -21,7 +21,7 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->string('slug')->unique();
             $table->string('name');
-            $table->timestamps();
+            $table->datetimes();
         });
 
         Schema::create('companies', function (Blueprint $table): void {
@@ -31,7 +31,7 @@ return new class extends Migration
             $table->string('name');
             $table->string('kind');
             $table->string('logo_path')->nullable();
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['organisation_id', 'slug']);
             $table->index('kind');
@@ -44,7 +44,7 @@ return new class extends Migration
             $table->string('logo_path')->nullable();
             $table->string('name');
             $table->boolean('inherits_from_parent')->default(true);
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['company_id', 'slug']);
         });
@@ -72,7 +72,7 @@ return new class extends Migration
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
             $table->string('slug');
             $table->string('name');
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['organisation_id', 'slug']);
         });
@@ -80,7 +80,7 @@ return new class extends Migration
         Schema::create('product_group_product', function (Blueprint $table): void {
             $table->foreignUuid('product_group_id')->constrained('product_groups')->cascadeOnDelete();
             $table->foreignUuid('product_id')->index()->constrained('products')->cascadeOnDelete();
-            $table->timestamps();
+            $table->datetimes();
 
             $table->primary(['product_group_id', 'product_id']);
         });
@@ -138,11 +138,11 @@ return new class extends Migration
             $table->string('name');
             $table->text('description')->nullable();
             $keyPrefix = $table->string('key_prefix', 32)->unique();
-            $keyHash = $table->string('key_hash')->unique();
+            $keyHash = $table->string('key_hash', 64)->unique();
             $table->unsignedSmallInteger('token_version')->default(1);
             $table->string('hash_algorithm', 16)->default('sha256');
             $previousKeyPrefix = $table->string('previous_key_prefix', 32)->nullable()->index();
-            $previousKeyHash = $table->string('previous_key_hash')->nullable();
+            $previousKeyHash = $table->string('previous_key_hash', 64)->nullable();
             $table->dateTime('previous_key_valid_until')->nullable();
             $table->string('credential_kind', 16)->default('api_key');
             // Fleet: restrict (or null + revoke) — never cascade-erase keys with the principal.
@@ -200,7 +200,7 @@ return new class extends Migration
             $table->string('name');
             $table->string('version');
             $table->unsignedInteger('dimensions');
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['name', 'version']);
         });
@@ -217,7 +217,7 @@ return new class extends Migration
             $table->dateTime('expires_at');
             $table->dateTime('last_used_at')->nullable();
             $table->foreignId('created_by')->nullable()->index()->constrained('users')->nullOnDelete();
-            $table->timestamps();
+            $table->datetimes();
 
             $table->index(['organisation_id', 'host']);
             $table->index('expires_at');
@@ -245,9 +245,9 @@ return new class extends Migration
             $table->boolean('is_shared')->default(false);
             $table->string('last_synced_commit')->nullable();
             $table->string('sync_status')->default('idle');
-            $table->timestamp('last_synced_at')->nullable();
+            $table->dateTime('last_synced_at')->nullable();
             $table->json('last_sync_report')->nullable();
-            $table->timestamps();
+            $table->datetimes();
             $table->uuid('personal_data_consent_id')->nullable();
 
             $table->index(['organisation_id', 'company_id', 'product_id']);
@@ -259,7 +259,7 @@ return new class extends Migration
             $table->foreignUuid('source_id')->constrained('sources')->cascadeOnDelete();
             $table->string('label');
             $table->string('commit');
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['source_id', 'label']);
         });
@@ -270,7 +270,7 @@ return new class extends Migration
             $table->foreignUuid('source_id')->index()->constrained('sources')->cascadeOnDelete();
             $table->foreignUuid('source_version_id')->nullable()->index()->constrained('source_versions')->nullOnDelete();
             $table->string('pinned_commit')->nullable();
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['product_id', 'source_id']);
         });
@@ -306,12 +306,13 @@ return new class extends Migration
             $table->date('effective_date')->nullable();
             $table->date('review_date')->nullable();
             $table->string('resolution_key')->nullable();
-            $table->timestamps();
+            $table->datetimes();
             $table->uuid('personal_data_consent_id')->nullable();
 
             $table->unique(['source_id', 'path']);
             $table->unique(['source_id', 'stable_key']);
             $table->index(['organisation_id', 'company_id', 'product_id']);
+            $table->index(['organisation_id', 'path']);
             $table->index(['stable_key', 'resolution_key']);
             $table->index('visibility');
         });
@@ -328,7 +329,7 @@ return new class extends Migration
             $table->uuid('sync_run_id')->nullable();
             $table->uuid('sync_checkpoint')->nullable();
             $table->uuid('sync_job_id')->nullable()->unique();
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['organisation_id', 'label']);
             $table->unique(['organisation_id', 'sequence']);
@@ -365,9 +366,10 @@ return new class extends Migration
             $table->unsignedInteger('token_estimate')->default(0);
             $table->json('blocks')->nullable();
             $table->string('embedding_input_hash', 64);
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['item_id', 'anchor']);
+            $table->index(['item_id', 'position']);
             $table->index(['organisation_id', 'company_id', 'product_id']);
         });
 
@@ -401,7 +403,7 @@ return new class extends Migration
             $table->string('table_key');
             $table->json('columns');
             $table->unsignedInteger('position')->default(0);
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['item_id', 'table_key']);
             $table->index(['organisation_id', 'company_id', 'product_id']);
@@ -416,7 +418,7 @@ return new class extends Migration
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
             $table->json('values');
             $table->unsignedInteger('position')->default(0);
-            $table->timestamps();
+            $table->datetimes();
 
             $table->index(['organisation_id', 'company_id', 'product_id']);
             $table->index(['structured_table_id', 'position']);
@@ -432,7 +434,7 @@ return new class extends Migration
             $table->string('target');
             $table->enum('relation', ['links_to', 'embeds', 'supersedes', 'implements', 'applies_to', 'contradicts', 'depends_on', 'references', 'clarifies', 'related']);
             $table->enum('origin', ['explicit', 'derived'])->default('derived');
-            $table->timestamps();
+            $table->datetimes();
 
             $table->index(['from_item_id', 'relation']);
             $table->index(['organisation_id', 'company_id', 'product_id']);
@@ -485,9 +487,9 @@ return new class extends Migration
             $table->foreignUuid('vault_version_id')->index()->constrained('vault_versions')->restrictOnDelete();
             $table->text('reason');
             $table->foreignUuid('frozen_by_principal_id')->index()->constrained('principals')->restrictOnDelete();
-            $table->timestamp('frozen_at');
-            $table->timestamp('lifted_at')->nullable();
-            $table->timestamps();
+            $table->dateTime('frozen_at');
+            $table->dateTime('lifted_at')->nullable();
+            $table->datetimes();
 
             $table->index(['organisation_id', 'company_id', 'product_id']);
             $table->index('lifted_at');
@@ -501,7 +503,7 @@ return new class extends Migration
             $table->foreignUuid('vault_version_id')->index()->constrained('vault_versions')->restrictOnDelete();
             $table->dateTime('started_at')->index();
             $table->dateTime('invalidated_at')->nullable();
-            $table->timestamps();
+            $table->datetimes();
 
             $table->index(['scope_type', 'scope_id']);
             $table->index('invalidated_at');
@@ -520,8 +522,8 @@ return new class extends Migration
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
             $table->json('item_ids')->nullable();
             $table->unsignedInteger('token_estimate')->nullable();
-            $table->timestamp('called_at');
-            $table->timestamps();
+            $table->dateTime('called_at');
+            $table->datetimes();
 
             $table->index(['scope_type', 'scope_id']);
             $table->index('called_at');
@@ -540,7 +542,7 @@ return new class extends Migration
             $table->string('metric', 64);
             $table->unsignedBigInteger('limit_value');
             $table->string('period', 64);
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['scope_type', 'scope_id', 'metric', 'period']);
         });
@@ -549,9 +551,9 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('quota_id')->constrained('quotas')->cascadeOnDelete();
             $table->unsignedBigInteger('used')->default(0);
-            $table->timestamp('period_start');
-            $table->timestamp('period_end');
-            $table->timestamps();
+            $table->dateTime('period_start');
+            $table->dateTime('period_end');
+            $table->datetimes();
 
             $table->unique(['quota_id', 'period_start']);
         });
@@ -562,9 +564,9 @@ return new class extends Migration
             $table->string('status');
             $table->string('export_path')->nullable();
             $table->string('export_index_hash', 64)->nullable();
-            $table->timestamp('requested_at');
-            $table->timestamp('erased_at')->nullable();
-            $table->timestamps();
+            $table->dateTime('requested_at');
+            $table->dateTime('erased_at')->nullable();
+            $table->datetimes();
 
             $table->index('status');
         });
@@ -574,7 +576,7 @@ return new class extends Migration
             $table->foreignUuid('product_id')->constrained('products')->cascadeOnDelete();
             $table->string('system');
             $table->string('base_url');
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['product_id', 'system']);
         });

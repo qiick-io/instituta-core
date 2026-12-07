@@ -19,6 +19,7 @@ use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 
 /**
@@ -119,13 +120,25 @@ it('previews an item for the graph card without leaving the page', function (): 
         ]);
     }
 
-    $this->actingAs($seed['user'])
-        ->getJson(route('graph.preview', ['item' => $seed['item']->stable_key]))
-        ->assertOk()
-        ->assertJsonPath('summary', 'The root of the rules')
-        ->assertJsonCount(4, 'sections')
-        ->assertJsonPath('sections.0.heading', 'Part 1')
-        ->assertJsonPath('hasMore', true);
+    $connection = DB::connection();
+    $connection->enableQueryLog();
+    try {
+        $this->actingAs($seed['user'])
+            ->getJson(route('graph.preview', ['item' => $seed['item']->stable_key]))
+            ->assertOk()
+            ->assertJsonPath('summary', 'The root of the rules')
+            ->assertJsonCount(4, 'sections')
+            ->assertJsonPath('sections.0.heading', 'Part 1')
+            ->assertJsonPath('hasMore', true);
+        $queries = $connection->getQueryLog();
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+
+    $sectionQueries = array_values(array_filter($queries, fn (array $entry): bool => preg_match('/^select .* from ["`]?item_sections["`]?\s/i', $entry['query']) === 1));
+    expect($sectionQueries)->toHaveCount(1)
+        ->and($sectionQueries[0]['query'])->toEndWith('limit 5');
 });
 
 it('does not preview an item outside the perimeter', function (): void {

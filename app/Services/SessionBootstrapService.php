@@ -20,6 +20,8 @@ final class SessionBootstrapService
 {
     private ?SessionBootstrapData $resolved = null;
 
+    private ?Request $resolvedRequest = null;
+
     private int|string|null $resolvedUserId = null;
 
     private ?string $resolvedSessionFingerprint = null;
@@ -36,12 +38,14 @@ final class SessionBootstrapService
 
         if (
             $this->resolved instanceof SessionBootstrapData
+            && $this->resolvedRequest === $request
             && $this->resolvedUserId === $userId
             && $this->resolvedSessionFingerprint === $sessionFingerprint
         ) {
             return $this->resolved;
         }
 
+        $this->resolvedRequest = $request;
         $this->resolvedUserId = $userId;
         $this->resolvedSessionFingerprint = $sessionFingerprint;
 
@@ -57,6 +61,7 @@ final class SessionBootstrapService
 
         $scopes = $this->sessions->visibleScopes($principal);
         $perimeter = $this->sessions->resolve($request, $principal, $scopes);
+        $this->resolvedSessionFingerprint = $this->sessionFingerprint($request);
 
         return $this->resolved = new SessionBootstrapData(
             $principal,

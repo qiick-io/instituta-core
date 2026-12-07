@@ -30,7 +30,7 @@ return new class extends Migration
             $table->string('group', 64);
             $table->string('key', 191);
             $table->json('value')->nullable();
-            $table->timestamps();
+            $table->datetimes();
 
             $table->unique(['scope', 'scope_id', 'group', 'key'], 'settings_scope_unique');
             $table->index(['scope', 'scope_id', 'group'], 'settings_scope_group_index');
