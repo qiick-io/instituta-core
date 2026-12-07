@@ -11,14 +11,13 @@ return [
     | MCP (HTTP)
     |--------------------------------------------------------------------------
     |
-    | HTTP MCP is off by default. Writes are proposals gated by brain:write on the key.
+    | HTTP MCP is available by default. Writes are proposals gated by brain:write.
     |
     */
 
     'mcp' => [
         'api_key_max_lifetime_days' => (int) env('INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS', 365),
-        'oauth_allowed' => env('INSTITUTA_MCP_OAUTH_ALLOWED', false),
-        'enabled' => (bool) env('INSTITUTA_MCP_ENABLED', false),
+        'enabled' => (bool) env('INSTITUTA_MCP_ENABLED', true),
         'rate_limit_per_minute' => (int) env('INSTITUTA_MCP_RATE_LIMIT', 60),
     ],
 

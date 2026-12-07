@@ -38,12 +38,11 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
 | `API_KEYS_PRODUCT_PREFIX` | `ins` | Product prefix used by the API Keys deployment check |
-| `INSTITUTA_MCP_ENABLED` | (see config) | HTTP MCP at `/mcp` |
+| `INSTITUTA_MCP_ENABLED` | `true` | Set to `false` to disable HTTP MCP for the deployment |
 | `INSTITUTA_MCP_RATE_LIMIT` | `60` | Per-IP rate limit for unauthenticated / keyless contract traffic (`throttle:instituta-api`). Authenticated API keys are limited only by each key's `rate_limit_per_minute` (form max 10000; default from `API_DEFAULT_RATE_LIMIT_PER_MINUTE` when unset). |
 | `API_KEYS_FAILED_ATTEMPTS_PER_MINUTE` | `20` | Pre-auth per-IP limit for missing, unknown or invalid Bearer keys on `/api/v1` and `/mcp` (`FailedAttemptLimiter`). Returns 429 once the bucket is full. `0` disables. |
 | `INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS` | `365` | Maximum MCP API-key lifetime from issuance, configurable from 1 to 365 days |
-| `MCP_OAUTH_ENABLED` | `false` | Enable the OAuth authorization server for MCP |
-| `INSTITUTA_MCP_OAUTH_ALLOWED` | `false` | Administrator opt-in for MCP OAuth |
+| `MCP_OAUTH_ENABLED` | `true` | Set to `false` to disable OAuth for the deployment. Administrators can manage OAuth connections from Instance → Integrations. |
 | `MCP_OAUTH_CIMD_ENABLED` | `true` | Resolve public Client ID Metadata Documents when OAuth is enabled |
 | `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` | `15` | Lifetime of a newly issued MCP access token |
 | `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` | `false` | Let agent and service keys accept other principals' proposals over REST |
@@ -60,6 +59,10 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `AI_EMBEDDINGS_PROVIDER_MODEL` | `nomic-embed-text` | Model used by the local OpenAI-compatible provider. After switching models, run `php artisan instituta:embed` to restore semantic search coverage as sections are re-embedded. |
 | `AI_EMBEDDINGS_MODEL_VERSION` | `1` | Increase when changing the dimensions or replacing a model under the same name. |
 | `AI_EMBEDDINGS_DIMENSIONS` | `768` | Vector size of the embedding model (`nomic-embed-text`: 768) |
+
+Upgrades replace `INSTITUTA_MCP_OAUTH_ALLOWED` with the audited instance setting.
+Explicit deployment overrides on `MCP_OAUTH_ENABLED` and `INSTITUTA_MCP_ENABLED`
+continue to take effect.
 
 Full shapes: [`CONTRACTS.md`](CONTRACTS.md), [`config/instituta.php`](../config/instituta.php), [`config/ai.php`](../config/ai.php).
 

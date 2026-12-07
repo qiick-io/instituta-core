@@ -17,7 +17,7 @@ import { approve, deny } from '@/routes/passport/authorizations';
 type ConsentOption = {
     value: string;
     label: string;
-    grantable: boolean;
+    isGrantable: boolean;
     description: string | null;
 };
 
@@ -26,7 +26,7 @@ type AuthorizeProps = {
     client: {
         name: string;
         redirectHost: string;
-        nameIsSelfAsserted: boolean;
+        isNameSelfAsserted: boolean;
         isRedirectLoopback: boolean;
         operatorName?: string;
     };
@@ -52,7 +52,7 @@ export default function OAuthAuthorize({
     const [scope] = options.resources;
     const [organisation] = options.organisations;
     const canPropose = options.scopes.some(
-        (option) => option.value === 'brain:write' && option.grantable,
+        (option) => option.value === 'brain:write' && option.isGrantable,
     );
     const approval = useForm({
         auth_token: authToken,
@@ -72,7 +72,7 @@ export default function OAuthAuthorize({
                     host: client.redirectHost,
                 })}
             </p>
-            {client.nameIsSelfAsserted && (
+            {client.isNameSelfAsserted && (
                 <FieldDescription>
                     {t('oauth.authorize.claimedName')}
                 </FieldDescription>

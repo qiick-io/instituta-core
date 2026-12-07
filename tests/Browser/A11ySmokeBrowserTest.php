@@ -211,6 +211,24 @@ it('opens connected apps by keyboard and restores focus after cancelling revocat
         ->assertNoAccessibilityIssues(1);
 })->with(['light', 'dark']);
 
+it('labels the AI client setting and supports keyboard toggling', function (string $mode): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()));
+    $switch = exactA11yRole('switch', 'Allow AI clients to connect with OAuth');
+
+    visitA11y(route('instance.integrations.edit', absolute: false), $mode)
+        ->assertAttribute($switch, 'aria-checked', 'true')
+        ->keys($switch, 'Space')
+        ->assertAttribute($switch, 'aria-checked', 'false')
+        ->assertVisible(exactA11yRole('textbox', 'MCP URL'))
+        ->assertVisible(exactA11yRole('button', 'Copy MCP URL'))
+        ->assertSee('Claude.ai')
+        ->assertSee('ChatGPT')
+        ->assertSee('Claude Code')
+        ->assertNoAccessibilityIssues(1)
+        ->assertNoJavaScriptErrors();
+})->with(['light', 'dark']);
+
 it('makes overflowing dashboard and proposal content keyboard scrollable', function (string $mode): void {
     $seed = seededA11yOwner();
     $this->actingAs($seed['user']);

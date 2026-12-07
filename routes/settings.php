@@ -89,6 +89,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::put('settings/instance/sidebar', [SidebarSettingsController::class, 'update'])->name('instance.sidebar.update');
         Route::get('settings/instance/performance', [PerformanceSettingsController::class, 'edit'])->name('instance.performance.edit');
         Route::get('settings/instance/integrations', [IntegrationsSettingsController::class, 'edit'])->name('instance.integrations.edit');
+        Route::put('settings/instance/integrations/mcp-oauth', [IntegrationsSettingsController::class, 'updateMcpOAuth'])
+            ->middleware(RequirePassword::class)->name('instance.integrations.mcp-oauth.update');
 
         Route::put('settings/appearance', [AppearanceSettingsController::class, 'update'])->name('appearance.update');
 
