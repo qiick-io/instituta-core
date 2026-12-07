@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Models\VaultVersion;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\CreateMigrationSchemaService;
 use Illuminate\Console\Command;
@@ -56,6 +57,17 @@ class CheckCommand extends Command
 
         if ($problems === []) {
             $this->info('Instituta tables, columns and brain perimeter views are ready.');
+
+            $fallbackOrganisations = VaultVersion::query()->useWritePdo()->whereNotNull('sync_source_id')
+                ->distinct()->orderBy('organisation_id')->pluck('organisation_id');
+
+            if ($fallbackOrganisations->isEmpty()) {
+                $this->line('Published-vault fallback is inactive.');
+            }
+
+            foreach ($fallbackOrganisations as $organisationId) {
+                $this->warn('Published-vault fallback is active for organisation ['.OutputFormatter::escape($organisationId).']. Unpinned contract reads across this organisation serve only published vault content.');
+            }
 
             return self::SUCCESS;
         }

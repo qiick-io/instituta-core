@@ -17,6 +17,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Source sync item limits** (#556, #557). Each item can contain up to 768 KiB of encoded data and 500 index rows, including sections, links, structured tables, and their rows. Sync reports items that exceed either limit and keeps their previously indexed versions when available.
+
 - **Shared selection controls** (#519): short choices use Select and time zones and repository credentials use searchable Combobox. The current time zone appears first. The app-ui #414 pin enables the F50 check and supplies trailing selection checks.
 - **Git credential Test connection** reports success as a toast and failure as a destructive Alert at the top of the drawer body (forms.md test-action results); the Test control shows a spinner and disables the footer while running.
 - **API key create uses a right drawer** with sticky header / scrolling body / sticky footer (forms.md); the secret still opens once in `ApiKeySecretDialog` after save. Dialog and drawer primitives match the sticky overlay layout (full height on phones). Create and settings footers use shared `FormFooterActions` (one primary, Cancel outline, loading disables all; app-ui#408).

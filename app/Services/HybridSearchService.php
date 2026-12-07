@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Data\QueryEmbeddingData;
 use App\Models\Item;
 use App\Models\ItemSection;
 
@@ -40,13 +41,13 @@ final class HybridSearchService
      * @param  list<string>  $allowedItemIds
      * @return list<array<string, mixed>>
      */
-    public function semanticHits(PerimeterData $perimeter, string $query, array $allowedItemIds, int $limit): array
+    public function semanticHits(PerimeterData $perimeter, ?QueryEmbeddingData $embedding, array $allowedItemIds, int $limit): array
     {
-        if (! self::isSemanticAvailable()) {
+        if ($embedding === null || ! self::isSemanticAvailable()) {
             return [];
         }
 
-        $results = $this->embeddings->similar($perimeter, $query, $limit * 2, $allowedItemIds);
+        $results = $this->embeddings->similarTo($perimeter, $embedding, $limit * 2, $allowedItemIds);
 
         if ($results === []) {
             return [];

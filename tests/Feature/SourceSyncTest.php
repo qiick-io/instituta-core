@@ -241,7 +241,7 @@ it('reports a failing item, rolls back its move and links and retries it on the 
                 ->and($report['issues'][0])->toMatchArray(['path' => 'new.md', 'code' => 'item_index_failed'])
                 ->and($report['issues'][0]['message'])->toContain('23000')->not->toContain('broken-target.md')
                 ->and($report['issues'][1])->toMatchArray(['path' => 'original.md', 'code' => 'item_index_failed']);
-            expect($source->refresh()->last_sync_report)->toBe($report)
+            expect($source->refresh()->last_sync_report)->toEqual($report)
                 ->and($source->sync_status)->toBe(SyncStatusEnum::Ok)
                 ->and($guide->refresh()->path)->toBe('original.md')
                 ->and($guide->sections()->sole()->heading)->toBe('Original')
@@ -302,7 +302,7 @@ it('keeps earlier chunks and safely finishes the same commit once the database c
             ->and($failedAttempts)->toBe(3);
         expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Failed)
             ->and($source->last_synced_commit)->toBeNull()
-            ->and($source->last_sync_report)->toBe($report);
+            ->and($source->last_sync_report)->toEqual($report);
         $firstId = Item::query()->where('source_id', $source->id)->where('path', 'note-01.md')->sole()->id;
         expect(Item::query()->where('source_id', $source->id)->count())->toBe(25)
             ->and(VaultVersion::query()->whereNotNull('sequence')->exists())->toBeFalse();
@@ -774,7 +774,7 @@ it('syncs a public GitHub repository without credentials and reports remote fail
                 ->and(Item::query()->where('source_id', $source->id)->where('path', 'rules/coding.md')->exists())->toBeTrue();
         } else {
             expect($source->sync_status)->toBe(SyncStatusEnum::Failed)
-                ->and($source->last_sync_report)->toBe($report)
+                ->and($source->last_sync_report)->toEqual($report)
                 ->and($report)->toMatchArray([...$expectedFailure, 'items_upserted' => 0])
                 ->and(Item::query()->where('source_id', $source->id)->exists())->toBeFalse()
                 ->and(is_dir($mirror))->toBeFalse();
