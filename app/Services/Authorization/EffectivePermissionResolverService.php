@@ -23,6 +23,11 @@ final readonly class EffectivePermissionResolverService
         return $this->permissions->hasPermission($user, $permission);
     }
 
+    public function hasAssignedPermission(User $user, string $permission): bool
+    {
+        return $this->permissions->hasAssignedPermission($user, $permission);
+    }
+
     /** @return list<string> */
     public function roleNamesFor(User $user): array
     {

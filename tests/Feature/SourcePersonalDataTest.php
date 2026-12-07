@@ -135,8 +135,8 @@ it('requires the dedicated permission, explicit acknowledgement, and a fresh pas
     $payload = personalDataSetting($this->source);
     $target = $this->settingRoute;
     $reader = User::factory()->create();
-    app(GrantOrganisationAccessAction::class)->execute($reader, $this->organisation, RoleEnum::Owner);
-    assignOrganisationRole($reader, ApplicationRoleEnum::Reader, $this->organisation->id);
+    app(GrantOrganisationAccessAction::class)->execute($reader, $this->organisation, RoleEnum::Member);
+    assignOrganisationRole($reader, ApplicationRoleEnum::Admin, $this->organisation->id);
     $this->actingAs($reader)->patchJson($target, $payload)->assertForbidden();
 
     $this->actingAs($this->owner)->patchJson(
@@ -276,6 +276,19 @@ it('exports and erases protected client revisions and cached assets after a disa
     expect(array_column($index['items'], 'path'))->toBe(['operations.md'])
         ->and(array_column(array_column($index['personal_data_revisions'], 'item'), 'path'))->toContain('contacts.svg', 'directory.md')
         ->not->toContain('secrets.svg');
+    $exportedAsset = array_key_first($index['protected_assets']);
+    expect(File::get($export['path'].'/'.$exportedAsset))->toBe($svg);
+
+    $download = app(ClientExportService::class)->zipExportDirectory($export['request'], $company->slug);
+    $zip = new ZipArchive;
+    expect($zip->open($download, ZipArchive::RDONLY))->toBeTrue()
+        ->and($zip->getFromName($exportedAsset))->toBe($svg);
+    $zip->close();
+    File::delete($download, $export['path'].'/'.$exportedAsset);
+
+    expect(fn () => app(ClientErasureService::class)->erase($export['request'], $this->owner))
+        ->toThrow(InvalidArgumentException::class, 'A protected attachment is missing or changed in the export. Create a complete client export first.');
+    File::put($export['path'].'/'.$exportedAsset, $svg);
 
     $cache = 'organisations/'.$this->organisation->id.'/brain-assets/protected/'.$source->id;
     expect(Storage::disk('local')->allFiles($cache))->toHaveCount(1);

@@ -10,6 +10,9 @@ use App\Brain\Data\ManifestData;
 use App\Brain\Data\ReadRequestData;
 use App\Brain\Data\SectionData;
 use App\Brain\Enums\VisibilityEnum;
+use App\Brain\Exceptions\DocumentScanLimitException;
+use App\Brain\Scanners\AssetArchiveScanner;
+use App\Brain\Scanners\AssetMetadataScanner;
 use App\Brain\Scanners\SecretPiiScanner;
 use App\Brain\Support\DocumentTextExtractor;
 use App\Brain\Support\PathHelper;
@@ -36,10 +39,14 @@ final class AssetReader
     public function __construct(
         private readonly DocumentTextExtractor $textExtractor = new DocumentTextExtractor,
         private readonly SecretPiiScanner $secretPiiScanner = new SecretPiiScanner,
+        private readonly AssetArchiveScanner $archives = new AssetArchiveScanner,
+        private readonly AssetMetadataScanner $metadata = new AssetMetadataScanner,
     ) {}
 
     /** Larger files are skipped (`asset_too_large`): a brain holds references, not media archives. */
     public const int MAX_BYTES = 20 * 1024 * 1024;
+
+    private const array UNSCREENED_OFFICE_FORMATS = ['doc', 'xls', 'ppt'];
 
     /** @var array<string, string> Extension to the content type the app serves it with. */
     private const array MIME_TYPES = [
@@ -147,6 +154,10 @@ final class AssetReader
         }
 
         $extension = PathHelper::extension($relativePath);
+        if (in_array($extension, self::UNSCREENED_OFFICE_FORMATS, true)) {
+            return ['item' => null, 'skip_reason' => 'asset_unscannable'];
+        }
+
         $mime = self::MIME_TYPES[$extension];
         $kind = self::DOWNLOAD_KINDS[$extension] ?? null;
         [$sidecar, $sidecarContents] = $this->sidecar($absolutePath);
@@ -165,23 +176,39 @@ final class AssetReader
             static fn (mixed $tag): bool => is_string($tag) && $tag !== '',
         ));
 
-        // A blocked asset must not remain downloadable after its text was withheld.
-        $sections = [];
-        $parts = DocumentTextExtractor::supports($extension) ? $this->textExtractor->extract($absolutePath, $extension) ?? [] : [];
-        $text = implode("\n\n", array_column($parts, 'text'));
+        $isDocument = DocumentTextExtractor::supports($extension);
         $hits = $this->secretPiiScanner->classify(implode("\n", [
             $sidecarContents,
             json_encode($sidecar, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
-            implode("\n", array_column($parts, 'heading')),
-            $text,
             $extension === 'svg' ? html_entity_decode($contents, ENT_QUOTES | ENT_XML1, 'UTF-8') : '',
         ]));
+        if ($extension === 'zip' || ($isDocument && $extension !== 'pdf')) {
+            $hits = $hits->including($this->archives->classify($absolutePath, $isDocument));
+        } elseif (str_starts_with($mime, 'image/') && $extension !== 'svg') {
+            $hits = $hits->including($this->metadata->classify($contents, $extension));
+        }
+
+        // Screen archives before the display extractor opens them. A blocked asset must not
+        // remain downloadable if its bytes exceed the screening limits.
+        if ($hits->secrets !== []) {
+            return ['item' => null, 'skip_reason' => $hits->skipReason()];
+        }
+
+        try {
+            $parts = $isDocument ? $this->textExtractor->extract($absolutePath, $extension) ?? [] : [];
+        } catch (DocumentScanLimitException) {
+            return ['item' => null, 'skip_reason' => 'asset_unscannable'];
+        }
+
+        $text = implode("\n\n", array_column($parts, 'text'));
+        $hits = $hits->including($this->secretPiiScanner->classify(implode("\n", [implode("\n", array_column($parts, 'heading')), $text])));
         $skipReason = $hits->skipReason($request->allowsPersonalData);
 
         if ($skipReason !== null) {
             return ['item' => null, 'skip_reason' => $skipReason];
         }
 
+        $sections = [];
         foreach ($parts as $position => $part) {
             $sections[] = new SectionData(
                 anchor: Str::slug($part['heading']) ?: 'text',

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Brain\Support;
 
+use App\Brain\Exceptions\DocumentScanLimitException;
 use Smalot\PdfParser\Parser as PdfParser;
 use Throwable;
 use ZipArchive;
@@ -16,7 +17,7 @@ use ZipArchive;
  *
  * Safety: the XML is never parsed as a document (no entity expansion, no XXE): tags are turned into
  * breaks or dropped with patterns. An entry larger than MAX_ENTRY_BYTES uncompressed is not read,
- * so a zip bomb cannot fill memory; the text is capped at MAX_TEXT_CHARS.
+ * so a zip bomb cannot fill memory. The reader rejects text that exceeds MAX_TEXT_CHARS.
  */
 final class DocumentTextExtractor
 {
@@ -24,7 +25,7 @@ final class DocumentTextExtractor
 
     public const int MAX_TEXT_CHARS = 500_000;
 
-    /** Pages read from a PDF; the rest stays in the file. */
+    /** The maximum number of pages that can be screened. */
     private const int MAX_PDF_PAGES = 500;
 
     /**
@@ -38,7 +39,7 @@ final class DocumentTextExtractor
         if ($extension === 'pdf') {
             $pages = $this->pdfPages($absolutePath);
 
-            return $pages === null ? null : $this->capped($pages);
+            return $pages === null ? null : $this->withinTextLimit($pages);
         }
 
         if (! class_exists(ZipArchive::class)) {
@@ -63,7 +64,7 @@ final class DocumentTextExtractor
             $zip->close();
         }
 
-        return $parts === null ? null : $this->capped($parts);
+        return $parts === null ? null : $this->withinTextLimit($parts);
     }
 
     /**
@@ -85,9 +86,14 @@ final class DocumentTextExtractor
     {
         try {
             $document = (new PdfParser)->parseFile($absolutePath);
+            $pages = $document->getPages();
             $parts = [];
 
-            foreach (array_slice($document->getPages(), 0, self::MAX_PDF_PAGES) as $index => $page) {
+            if (count($pages) > self::MAX_PDF_PAGES) {
+                throw new DocumentScanLimitException('The PDF exceeds the page screening limit.');
+            }
+
+            foreach ($pages as $index => $page) {
                 $text = $this->clean($page->getText());
 
                 if ($text !== '') {
@@ -96,6 +102,8 @@ final class DocumentTextExtractor
             }
 
             return $parts === [] ? null : $parts;
+        } catch (DocumentScanLimitException $exception) {
+            throw $exception;
         } catch (Throwable) {
             return null;
         }
@@ -224,21 +232,18 @@ final class DocumentTextExtractor
      * @param  list<array{heading: string, text: string}>  $parts
      * @return list<array{heading: string, text: string}>
      */
-    private function capped(array $parts): array
+    private function withinTextLimit(array $parts): array
     {
         $remaining = self::MAX_TEXT_CHARS;
-        $capped = [];
 
         foreach ($parts as $part) {
-            if ($remaining <= 0) {
-                break;
-            }
+            $remaining -= mb_strlen($part['text']);
 
-            $text = mb_substr($part['text'], 0, $remaining);
-            $remaining -= mb_strlen($text);
-            $capped[] = ['heading' => $part['heading'], 'text' => $text];
+            if ($remaining <= 0) {
+                throw new DocumentScanLimitException('Document text exceeds the screening limit.');
+            }
         }
 
-        return $capped;
+        return $parts;
     }
 }

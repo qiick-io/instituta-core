@@ -553,6 +553,7 @@ return new class extends Migration
             $table->foreignUuid('company_id')->index()->constrained('companies')->cascadeOnDelete();
             $table->string('status');
             $table->string('export_path')->nullable();
+            $table->string('export_index_hash', 64)->nullable();
             $table->timestamp('requested_at');
             $table->timestamp('erased_at')->nullable();
             $table->timestamps();

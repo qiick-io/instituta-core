@@ -6,6 +6,7 @@ namespace App\Policies;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\PrincipalTypeEnum;
+use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\PermissionEnum;
 use App\Models\Principal;
@@ -14,7 +15,9 @@ use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Authorization\EffectivePermissionResolverService;
+use App\Services\BrainClientsService;
 use App\Services\BrainRequestScopeService;
+use App\Services\PerimeterScopeColumnsService;
 
 /**
  * Managing sources (#201) is for owners of the source's organisation: they decide what the
@@ -56,8 +59,16 @@ class SourcePolicy
 
     public function managePersonalDataInPerimeter(User $user, PerimeterData $perimeter): bool
     {
-        return $perimeter->principalType === PrincipalTypeEnum::Person
-            && app(EffectivePermissionResolverService::class)->hasPermission($user, PermissionEnum::CanManageSourcePersonalData->value);
+        if ($perimeter->principalType !== PrincipalTypeEnum::Person || $perimeter->credentialId !== null) {
+            return false;
+        }
+
+        [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+
+        return $organisationId !== null && (
+            app(BrainClientsService::class)->ownerPerimeter($user, $organisationId)?->role === RoleEnum::Owner
+            || app(EffectivePermissionResolverService::class)->hasAssignedPermission($user, PermissionEnum::CanManageSourcePersonalData->value)
+        );
     }
 
     public function managePersonalData(User $user, Source $source, PerimeterData $perimeter): bool

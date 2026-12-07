@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Models\Source;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Str;
 use RuntimeException;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -75,6 +76,42 @@ final class BrainAssetStorageService
 
         if (! $this->files->disk()->deleteDirectory($path)) {
             throw new RuntimeException('Could not erase private source assets.');
+        }
+    }
+
+    /** Copies a protected asset into an authorised export and verifies the exported bytes. */
+    public function copyForExport(string $organisationId, string $sourceId, string $sha256, string $destination): void
+    {
+        if (! $this->isValidHash($sha256)) {
+            throw new RuntimeException('The protected attachment has an invalid digest.');
+        }
+
+        $object = $this->files->scopedPath($organisationId, $this->relativePath($sha256, $sourceId), self::PREFIX);
+        File::ensureDirectoryExists(dirname($destination));
+        $input = $this->files->disk()->readStream($object);
+        if (! is_resource($input)) {
+            throw new RuntimeException('The protected attachment cannot be read for export.');
+        }
+
+        try {
+            $output = fopen($destination, 'wb');
+            if ($output === false) {
+                throw new RuntimeException('The protected attachment could not be written to the export.');
+            }
+
+            try {
+                if (stream_copy_to_stream($input, $output) === false) {
+                    throw new RuntimeException('The protected attachment could not be written to the export.');
+                }
+            } finally {
+                fclose($output);
+            }
+        } finally {
+            fclose($input);
+        }
+
+        if (hash_file('sha256', $destination) !== $sha256) {
+            throw new RuntimeException('The exported attachment does not match the protected original.');
         }
     }
 

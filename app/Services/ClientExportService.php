@@ -13,6 +13,7 @@ use App\Models\ItemLink;
 use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\OffboardingRequest;
+use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Source;
 use App\Models\StructuredRow;
@@ -20,7 +21,10 @@ use App\Models\StructuredTable;
 use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
+use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use RuntimeException;
 use ZipArchive;
@@ -30,7 +34,10 @@ use ZipArchive;
  */
 final class ClientExportService
 {
-    public function __construct(private readonly BrainPerimeterQueryService $perimeters) {}
+    public function __construct(
+        private readonly BrainPerimeterQueryService $perimeters,
+        private readonly ClientOffboardingInventoryService $inventory,
+    ) {}
 
     /**
      * @return array{path: string, request: OffboardingRequest, manifest: array<string, mixed>}
@@ -41,37 +48,38 @@ final class ClientExportService
             throw new InvalidArgumentException('Client company is outside the export perimeter.');
         }
 
+        return DB::transaction(function () use ($company, $perimeter, $destination, $causer): array {
+            // Sync publishes under this lock, so the inventory and the exported content agree.
+            Organisation::query()->lockForUpdate()->findOrFail($company->organisation_id);
+
+            return $this->exportLocked($company, $perimeter, $destination, $causer);
+        });
+    }
+
+    /** @return array{path: string, request: OffboardingRequest, manifest: array<string, mixed>} */
+    private function exportLocked(Company $company, PerimeterData $perimeter, ?string $destination, ?User $causer): array
+    {
         $company->loadMissing('organisation');
         $products = $this->perimeters->restrict(Product::query(), $perimeter, BrainResourceRegistryService::EXPORT)->where('company_id', $company->id);
-        $productIds = (clone $products)->pluck('id')->all();
-
-        $sources = $this->perimeters->restrict(Source::query(), $perimeter, BrainResourceRegistryService::EXPORT)
-            ->where('organisation_id', $company->organisation_id)
-            ->where(function ($query) use ($company, $productIds): void {
-                $query->where('company_id', $company->id);
-                if ($productIds !== []) {
-                    $query->orWhereIn('product_id', $productIds);
-                }
-            })
-            ->orderBy('name')
-            ->get();
-
-        $authorizedItems = $this->perimeters->restrict(Item::query(), $perimeter, BrainResourceRegistryService::EXPORT)
-            ->where('organisation_id', $company->organisation_id)
-            ->where(function ($query) use ($company, $productIds): void {
-                $query->where('company_id', $company->id);
-                if ($productIds !== []) {
-                    $query->orWhereIn('product_id', $productIds);
-                }
-            })
-            ->orderBy('path');
-        $items = $authorizedItems->get();
+        $sources = $this->inventory->forClient($this->perimeters->restrict(Source::query(), $perimeter, BrainResourceRegistryService::EXPORT), $company)
+            ->orderBy('name')->get();
+        $items = $this->inventory->forClient($this->perimeters->restrict(Item::query(), $perimeter, BrainResourceRegistryService::EXPORT), $company)
+            ->orderBy('path')->get();
 
         $itemIds = $items->pluck('id')->all();
-        $personalDataRevisions = $this->perimeters->restrict(ItemRevision::query(), $perimeter, BrainResourceRegistryService::EXPORT)
+        $personalDataRevisions = $this->inventory->protectedRevisions($this->perimeters->restrict(ItemRevision::query(), $perimeter, BrainResourceRegistryService::EXPORT), $company)
             ->whereIn('source_id', $sources->pluck('id')->all())
-            ->whereNotNull('personal_data_consent_id')
             ->orderBy('created_at')->orderBy('id')->get();
+
+        $omittedItems = $this->inventory->forClient(Item::query(), $company)->count() - $items->count();
+        $omittedRevisions = $this->inventory->protectedRevisions(ItemRevision::query(), $company)->count() - $personalDataRevisions->count();
+        if ($omittedItems > 0 || $omittedRevisions > 0) {
+            throw new InvalidArgumentException(sprintf(
+                'Client export would omit %d item(s) and %d protected revision(s). Use an organisation owner session with access to the full client scope.',
+                $omittedItems,
+                $omittedRevisions,
+            ));
+        }
 
         $sections = $itemIds === []
             ? collect()
@@ -89,7 +97,7 @@ final class ClientExportService
             : StructuredRow::query()->whereIn('structured_table_id', $tableIds)->orderBy('position')->get();
 
         $stamp = now()->format('YmdHis');
-        $root = $destination ?? storage_path('instituta/exports/'.$company->slug.'-'.$stamp);
+        $root = $destination ?? storage_path('instituta/exports/'.$company->slug.'-'.$stamp.'-'.Str::uuid7());
         File::ensureDirectoryExists($root);
 
         $manifest = [
@@ -151,6 +159,7 @@ final class ClientExportService
                 'has_personal_data' => $item->hasPersonalData(),
                 'commit' => $item->commit,
                 'content_hash' => $item->content_hash,
+                'updated_at' => $item->updated_at?->toISOString(),
                 'frontmatter' => $item->frontmatter,
                 'decision_date' => $item->decision_date?->toDateString(),
                 'effective_date' => $item->effective_date?->toDateString(),
@@ -164,6 +173,7 @@ final class ClientExportService
 
                 return ['id' => $revision->id, ...$metadata];
             })->values()->all(),
+            'protected_assets' => $this->exportProtectedAssets($root, $items, $personalDataRevisions),
             'sections' => $sections->map(fn (ItemSection $section): array => $section->only([
                 'id', 'item_id', 'organisation_id', 'company_id', 'product_id',
                 'anchor', 'heading', 'level', 'position', 'body', 'blocks',
@@ -188,7 +198,8 @@ final class ClientExportService
         if (File::put($manifestPath, json_encode($manifest, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n") === false) {
             throw new RuntimeException('Failed to write manifest.json');
         }
-        if (File::put($indexPath, json_encode($index, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n") === false) {
+        $indexContents = json_encode($index, JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR)."\n";
+        if (File::put($indexPath, $indexContents) !== strlen($indexContents)) {
             throw new RuntimeException('Failed to write index.json');
         }
 
@@ -196,6 +207,7 @@ final class ClientExportService
             'company_id' => $company->id,
             'status' => OffboardingStatusEnum::Exported,
             'export_path' => $root,
+            'export_index_hash' => hash('sha256', $indexContents),
             'requested_at' => now(),
         ]);
 
@@ -209,10 +221,42 @@ final class ClientExportService
     }
 
     /**
-     * Packs manifest.json and index.json into a temporary zip for download.
+     * @param  Collection<int, Item>  $items
+     * @param  Collection<int, ItemRevision>  $revisions
+     * @return array<string, string> Expected SHA-256 digest by export path.
      */
-    public function zipExportDirectory(string $exportPath, string $slug): string
+    private function exportProtectedAssets(string $root, Collection $items, Collection $revisions): array
     {
+        $assets = [];
+        $protected = $items->filter(static fn (Item $item): bool => $item->hasPersonalData())
+            ->concat($revisions->map(static fn (ItemRevision $revision): Item => (new Item)->newFromBuilder($revision->metadata['item'])));
+
+        foreach ($protected as $item) {
+            $metadata = $item->frontmatter['asset'] ?? null;
+            $sha256 = is_array($metadata) ? ($metadata['sha256'] ?? null) : null;
+            if (! is_string($sha256)) {
+                continue;
+            }
+
+            $path = 'assets/'.$item->source_id.'/'.$sha256;
+            if (! isset($assets[$path])) {
+                app(BrainAssetStorageService::class)->copyForExport($item->organisation_id, $item->source_id, $sha256, $root.'/'.$path);
+                $assets[$path] = $sha256;
+            }
+        }
+
+        return $assets;
+    }
+
+    /**
+     * Packs the index and its protected attachments into a temporary zip for download.
+     */
+    public function zipExportDirectory(OffboardingRequest $offboarding, string $slug): string
+    {
+        $index = $this->inventory->readExportIndex($offboarding);
+        $exportPath = (string) $offboarding->export_path;
+        $assets = $this->inventory->verifiedAssetPaths($exportPath, $index['protected_assets']);
+
         $zipPath = storage_path('framework/cache/'.$slug.'-export-'.uniqid('', true).'.zip');
         File::ensureDirectoryExists(dirname($zipPath));
 
@@ -222,7 +266,7 @@ final class ClientExportService
             throw new RuntimeException('Failed to create export archive.');
         }
 
-        foreach (['manifest.json', 'index.json'] as $fileName) {
+        foreach (['manifest.json', 'index.json', ...$assets] as $fileName) {
             $absolute = $exportPath.'/'.$fileName;
 
             if (File::isFile($absolute)) {

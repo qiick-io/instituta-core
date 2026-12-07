@@ -213,13 +213,8 @@ it('erases client A content and keys without touching client B or own company', 
     $agent->refresh();
     expect($agent->deactivated_at)->toBeNull();
 
-    $this->artisan('instituta:erase', [
-        'offboarding' => OffboardingRequest::factory()->create([
-            'company_id' => $clientB->id,
-            'status' => OffboardingStatusEnum::Exported,
-            'export_path' => storage_path('framework/testing/exports/erase-b'),
-        ])->id,
-    ])->assertSuccessful();
+    $otherExport = app(ClientExportService::class)->export($clientB, $perimeter, storage_path('framework/testing/exports/erase-b'));
+    $this->artisan('instituta:erase', ['offboarding' => $otherExport['request']->id])->assertSuccessful();
 
     expect(Item::query()->where('title', 'B only')->exists())->toBeFalse()
         ->and(Item::query()->where('title', 'Own only')->exists())->toBeTrue();

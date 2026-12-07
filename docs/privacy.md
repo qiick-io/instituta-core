@@ -61,11 +61,11 @@ Out of the box (Art. 25):
 
 ## Personal data in imported repositories
 
-The source scanner recognises emails, phone numbers, IBANs and postal addresses in supported text. Files with detected personal data are skipped by default. In **Settings → Repositories**, an authorised operator can approve an individual source after re-entering their password. Detected secrets always cause a skip. The audit trail records the actor, time, source and both settings.
+The source scanner recognises emails, phone numbers, IBANs and postal addresses in supported text. Files with detected personal data are skipped by default. In **Settings → Repositories**, an authorised operator can approve an individual source after re-entering their password. Organisation owners have the permission by default. Administrators can be granted it explicitly. Detected secrets always cause a skip. The audit trail records the actor, time, source and both settings.
 
 The brain stores approved content in its item, section, table, search and revision records. It stores copies of protected attachments on the private files disk under their source. Only people whose grants include Restricted visibility can read these records while the approval is current. The assistant, embedding providers and API/MCP agents receive none of this imported content. Disabling approval hides live and historical records immediately. The next sync removes affected items from the live index.
 
-The client offboarding export includes protected items and retained revisions available under the operator's grants. Client offboarding and source removal erase the index, revisions and protected attachment copies. Source content can refer to people who have no Instituta account. The operator uses the source and client controls to fulfil requests about imported files and handles upstream copies separately.
+The client offboarding export includes protected items, retained protected revisions and their attachments when the operator has access to the full client scope. An offboarding key that cannot read protected content receives counts of omitted items and revisions and must use the authorised web export. Erasure checks the exported index and attachments against the data it would delete. Client offboarding and source removal erase the index, revisions and private attachment copies. Source content can refer to people who have no Instituta account. The operator uses the source and client controls to fulfil requests about imported files and handles upstream copies separately.
 
 ## Export
 

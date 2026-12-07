@@ -18,6 +18,14 @@ final readonly class SensitiveContentData
         return $this->personalData !== [];
     }
 
+    public function including(self $hits): self
+    {
+        return new self(
+            array_values(array_unique([...$this->secrets, ...$hits->secrets])),
+            array_values(array_unique([...$this->personalData, ...$hits->personalData])),
+        );
+    }
+
     public function skipReason(bool $allowsPersonalData = false): ?string
     {
         $reason = $this->secrets[0] ?? ($allowsPersonalData ? null : ($this->personalData[0] ?? null));

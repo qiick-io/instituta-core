@@ -94,9 +94,14 @@ it('skips an asset over the size limit', function (): void {
 
 it('reads archives, fonts and Office files as download-only files', function (): void {
     $root = assetBrain();
-    file_put_contents($root.'/notes/kit.zip', "PK\x03\x04fake");
+    $archive = new ZipArchive;
+    $archive->open($root.'/notes/kit.zip', ZipArchive::CREATE);
+    $archive->addFromString('readme.txt', 'A template kit.');
+    $archive->close();
     file_put_contents($root.'/brand/inter.woff2', 'wOF2fake');
-    file_put_contents($root.'/notes/budget.xlsx', "PK\x03\x04fake");
+    $archive->open($root.'/notes/budget.xlsx', ZipArchive::CREATE);
+    $archive->addFromString('xl/sharedStrings.xml', '<sst><si><t>Budget</t></si></sst>');
+    $archive->close();
 
     $result = BrainReader::withDefaults()->read(new ReadRequestData(path: $root));
 

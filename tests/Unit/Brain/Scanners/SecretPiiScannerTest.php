@@ -20,7 +20,7 @@ it('classifies all matched secret and personal data rule codes without returning
         ->and($personal->skipReason(true))->toBeNull();
 
     $mixed = $scanner->classify($text."\nPASSWORD=synthetic-local-password");
-    expect($mixed->secrets)->toBe(['env_assignment'])
+    expect($mixed->secrets)->toBe(['env_assignment', 'credential_assignment'])
         ->and($mixed->personalData)->toBe($personal->personalData)
         ->and($mixed->skipReason(true))->toBe('secret_pii:env_assignment');
 });
