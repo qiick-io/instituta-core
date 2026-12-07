@@ -50,11 +50,21 @@ final class BrainWriteGateService
     {
         unset($surface);
 
-        if (! $key->hasScope(ApiKeyScopeEnum::BrainWrite)) {
+        return $this->refusalForSelection($key->scopes ?? [], $perimeter->role);
+    }
+
+    /**
+     * The same proposal gate can describe an unissued key after issuance has narrowed its grant.
+     *
+     * @param  list<string>  $scopes
+     */
+    public function refusalForSelection(array $scopes, RoleEnum $role): ?ContractException
+    {
+        if (! ApiKeyScopeEnum::grants($scopes, ApiKeyScopeEnum::BrainWrite)) {
             return new ContractException(ContractErrorCodeEnum::AbilityMissing, 'Ability brain:write is required.');
         }
 
-        if ($perimeter->role === RoleEnum::Guest) {
+        if ($role === RoleEnum::Guest) {
             return new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guest keys cannot write.');
         }
 

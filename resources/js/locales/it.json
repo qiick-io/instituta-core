@@ -410,6 +410,10 @@
             "description": "Le cartelle e i repository Git da cui viene letto il cervello, e quando si sincronizzano."
         },
         "apiKeys": {
+            "effectiveAccess": {
+                "loading": "Verifica delle autorizzazioni della chiave…",
+                "unavailable": "Impossibile verificare le autorizzazioni di questa chiave."
+            },
             "description": "Le chiavi con cui agenti e script leggono il cervello via MCP e API, ognuna limitata a un ambito."
         },
         "sidebar": {

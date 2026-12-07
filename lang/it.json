@@ -1,0 +1,12 @@
+{
+    "This key has no effective access.": "Questa chiave non ha accesso effettivo.",
+    "It cannot read the brain, open proposals or change settings.": "Non può leggere il Brain, aprire proposte o modificare le impostazioni.",
+    "This key can read the brain, report gaps and open or edit its change proposals.": "Questa chiave può leggere il Brain, segnalare lacune e aprire o modificare le proprie proposte.",
+    "This key can read the brain and report gaps.": "Questa chiave può leggere il Brain e segnalare lacune.",
+    " Access follows the key’s current perimeter and visibility limit.": " L’accesso segue l’ambito attuale e il limite di visibilità della chiave.",
+    " Gap reports count towards the key’s request rate limit.": " Le segnalazioni di lacune contano ai fini del limite di richieste della chiave.",
+    " Areas: :areas.": " Aree: :areas.",
+    " Folders: :folders.": " Cartelle: :folders.",
+    "It cannot approve proposals, change settings or act as you.": "Non può approvare proposte, modificare le impostazioni o agire al posto tuo.",
+    "It cannot open or approve proposals, change settings or act as you.": "Non può aprire o approvare proposte, modificare le impostazioni o agire al posto tuo."
+}

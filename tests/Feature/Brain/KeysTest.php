@@ -88,3 +88,20 @@ it('hides keys from non-owners', function (): void {
 it('requires authentication for keys', function (): void {
     $this->get(route('api-keys.index'))->assertRedirect();
 });
+
+it('previews proposal access from the selected scope and role without issuing an agent key', function (string $visibility): void {
+    $seed = keysSeed();
+    $selection = ['principal' => 'agent', 'role' => 'member', 'max_visibility' => $visibility, 'scopes' => ['brain:write']];
+    $this->actingAs($seed['user'])->getJson(route('api-keys.effective-access', $selection))
+        ->assertOk()
+        ->assertHeaderContains('Cache-Control', 'no-store')
+        ->assertJsonPath('can', fn (string $summary): bool => str_contains($summary, 'open or edit its change proposals'))
+        ->assertJsonPath('cannot', 'It cannot approve proposals, change settings or act as you.');
+
+    $this->getJson(route('api-keys.effective-access', [...$selection, 'role' => 'guest']))
+        ->assertOk()
+        ->assertJsonPath('cannot', 'It cannot open or approve proposals, change settings or act as you.');
+
+    expect(ApiKey::query()->count())->toBe(1)
+        ->and(Principal::query()->where('type', 'agent')->exists())->toBeFalse();
+})->with(['internal', 'public']);

@@ -86,6 +86,19 @@ beforeEach(function (): void {
         ->withSession(['auth.password_confirmed_at' => time()]);
 });
 
+it('updates the API key access preview when the selected scope changes', function (string $mode): void {
+    $pending = visit(route('api-keys.index', absolute: false));
+    $page = $mode === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+
+    $page->click('[data-test="api-key-create-open"]')->click('button[id$="-brain"]');
+    $page->page()->getByRole('option', ['name' => 'Read', 'exact' => true])->click();
+    $page->waitForText('It cannot open or approve proposals, change settings or act as you.')
+        ->click('button[id$="-brain"]');
+    $page->page()->getByRole('option', ['name' => 'Write', 'exact' => true])->click();
+    $page->waitForText('This key can read the brain, report gaps and open or edit its change proposals.')
+        ->assertNoJavaScriptErrors();
+})->with(['light', 'dark']);
+
 it('keeps settings pages from scrolling horizontally at desktop and 390px', function (string $mode, string $pathName): void {
     $paths = [
         'profile' => route('profile.edit', absolute: false),

@@ -410,6 +410,10 @@
             "description": "Die Ordner und Git-Repositories, aus denen das Gehirn gelesen wird, und wann sie synchronisieren."
         },
         "apiKeys": {
+            "effectiveAccess": {
+                "loading": "Berechtigungen dieses Schlüssels werden geprüft…",
+                "unavailable": "Die Berechtigungen dieses Schlüssels konnten nicht geprüft werden."
+            },
             "description": "Schlüssel, mit denen Agenten und Skripte das Gehirn über MCP und API lesen, jeweils auf einen Bereich begrenzt."
         },
         "sidebar": {

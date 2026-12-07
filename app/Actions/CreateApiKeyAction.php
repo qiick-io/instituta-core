@@ -200,19 +200,10 @@ final class CreateApiKeyAction
     private function credentialGrant(Principal $principal, BrainGrantData $requested): BrainGrantData
     {
         foreach ($this->grants->covering($principal, $requested->scopeType, $requested->scopeId) as $grant) {
-            $roles = RoleEnum::cases();
-            $visibilities = VisibilityEnum::cases();
+            $credentialGrant = $grant->narrowForCredential($requested);
 
-            if (array_search($requested->role, $roles, true) < array_search($grant->role, $roles, true)
-                || array_search($requested->visibility, $visibilities, true) > array_search($grant->visibility, $visibilities, true)) {
-                continue;
-            }
-
-            $areas = BrainGrantData::narrowAreas($grant->areas, $requested->areas);
-            $paths = BrainGrantData::narrowPathPrefixes($grant->pathPrefixes, $requested->pathPrefixes);
-
-            if ($areas !== null && $paths !== null) {
-                return new BrainGrantData($requested->scopeId, $requested->scopeType, $requested->role, $requested->visibility, $areas, $paths, $requested->expiresAt);
+            if ($credentialGrant !== null) {
+                return $credentialGrant;
             }
         }
 
