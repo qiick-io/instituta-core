@@ -43,7 +43,7 @@ function officeBrain(): string
         'content.xml' => '<office:document-content><office:body><office:text><text:h>Minutes</text:h><text:p>We agreed<text:tab/>to ship.</text:p></office:text></office:body></office:document-content>',
     ]);
     officeFile($root.'/notes/contacts.docx', [
-        'word/document.xml' => '<w:document><w:body><w:p><w:r><w:t>Write to jane.doe@example.com</w:t></w:r></w:p></w:body></w:document>',
+        'word/document.xml' => '<w:document><w:body><w:p><w:r><w:t>Write to scanner-fixture@workplace.local</w:t></w:r></w:p></w:body></w:document>',
     ]);
 
     return $root;
@@ -84,7 +84,7 @@ it('keeps the file but withholds text that holds personal data, reported without
     $skip = collect($result->skipped)->first(fn ($skipped) => $skipped->path === 'notes/contacts.docx');
 
     expect($contacts->sections)->toBe([])
-        ->and($contacts->body)->not->toContain('jane.doe')
+        ->and($contacts->body)->not->toContain('scanner-fixture')
         ->and($contacts->frontmatter['asset']['has_text'])->toBeFalse()
         ->and($skip?->reason)->toBe('text_withheld:secret_pii:email_address');
 });

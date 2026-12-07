@@ -101,7 +101,7 @@ it('skips secret and pii content without storing the match', function (): void {
         ->and(implode("\n", array_map(
             static fn ($skip) => $skip->path.' '.$skip->reason,
             $result->skipped,
-        )))->not->toContain('person@example.com')
+        )))->not->toContain('scanner-fixture@workplace.local')
         ->and(implode("\n", array_map(
             static fn ($skip) => $skip->reason,
             $result->skipped,
@@ -158,6 +158,6 @@ it('reports path hygiene skips for vendor and env files', function (): void {
         ->and($scanner->skipReasonForContent('hello world'))->toBeNull()
         ->and($scanner->skipReasonForContent('TOKEN=ghp_abcdefghijklmnopqrstuvwxyz0123456789'))->toBe('secret_pii:api_token')
         ->and($scanner->skipReasonForContent('export DB_PASSWORD=s3cret'))->toBe('secret_pii:env_assignment')
-        ->and($scanner->skipReasonForContent('clone https://user:pass@example.com/repo.git'))->toBe('secret_pii:password_in_url')
+        ->and($scanner->skipReasonForContent('clone https://user:synthetic-password@example.com/repo.git'))->toBe('secret_pii:password_in_url')
         ->and($scanner->skipReasonForContent('Call +1 415-555-2671 tomorrow'))->toBe('secret_pii:phone_number');
 });
