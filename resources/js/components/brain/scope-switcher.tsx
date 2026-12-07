@@ -188,7 +188,7 @@ export function ScopeSwitcher() {
                 <Button
                     variant="outline"
                     aria-label={`${t('brain.scope.label')}: ${currentAccessibleName}`}
-                    className="max-w-56 justify-between gap-2 sm:max-w-72"
+                    className="max-w-56 min-w-0 justify-between gap-2 sm:max-w-72"
                     data-test="scope-switcher"
                 >
                     <TypeIcon typeKey={currentTypeKey} />
