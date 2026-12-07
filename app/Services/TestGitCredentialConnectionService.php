@@ -72,19 +72,15 @@ final class TestGitCredentialConnectionService
     }
 
     /**
-     * The GitHub provider requires authentication. Other HTTPS Git sources can be public.
-     * An unreachable host gives no evidence that a selected credential would help.
+     * Use the same fallback as sync and check whether an additional credential would help.
+     * An unreachable host gives no evidence about anonymous repository access.
      */
     public function requiresCredential(SourceProviderEnum $provider, string $remoteUrl): bool
     {
         $remote = $this->gitSources->validateRemote($remoteUrl);
-        $auth = null;
-        if ($provider === SourceProviderEnum::Github && $remote['host'] === 'github.com') {
-            $auth = app(ResolveGitAuthService::class)->githubFallback();
-            if ($auth === null) {
-                return true;
-            }
-        }
+        $auth = $provider === SourceProviderEnum::Github && $remote['host'] === 'github.com'
+            ? app(ResolveGitAuthService::class)->githubFallback()
+            : null;
 
         try {
             $result = $this->probe($remote, $auth, self::SOURCE_CHECK_TIMEOUT_SECONDS);

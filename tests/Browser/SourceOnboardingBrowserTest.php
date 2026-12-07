@@ -29,6 +29,21 @@ function sourceOnboardingAccount(RoleEnum $role): array
     return [$user, $organisation];
 }
 
+/** Reproduce GitHub access responses with the application's network safeguards still active. */
+function fakeBrowserSourceProbe(bool $requiresCredential = false): void
+{
+    config(['instituta.ingest.github_token' => null]);
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
+    app()->instance(HostResolverContract::class, $resolver);
+    app()->forgetInstance(RemoteUrlGuard::class);
+    Process::fake(fn (PendingProcess $process) => match (true) {
+        in_array('help', (array) $process->command, true) => Process::result(output: "http.curloptResolve\n"),
+        $requiresCredential => Process::result(errorOutput: 'fatal: could not read Username for https://github.com: terminal prompts disabled', exitCode: 128),
+        default => Process::result(),
+    });
+}
+
 it('opens the same repository drawer in place, with visible header and footer', function (string $route, string $mode, int $width): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     [$user] = sourceOnboardingAccount(RoleEnum::Owner);
@@ -97,6 +112,7 @@ it('keeps the filtered empty state separate from first use', function (string $r
 
 it('links the Dashboard first step to the Explorer drawer and updates status when content arrives', function (): void {
     Queue::fake([SyncSourceJob::class]);
+    fakeBrowserSourceProbe(requiresCredential: true);
     [$user, $organisation] = sourceOnboardingAccount(RoleEnum::Owner);
     $credential = GitCredential::factory()->create([
         'organisation_id' => $organisation->id,
@@ -143,13 +159,7 @@ it('offers a prefilled repository drawer after testing and saving a credential',
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     [$user] = sourceOnboardingAccount(RoleEnum::Owner);
     $this->actingAs(grantInstanceSuperAdmin($user));
-    $resolver = Mockery::mock(HostResolverContract::class);
-    $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
-    $this->app->instance(HostResolverContract::class, $resolver);
-    $this->app->forgetInstance(RemoteUrlGuard::class);
-    Process::fake(fn (PendingProcess $process) => in_array('help', (array) $process->command, true)
-        ? Process::result(output: "http.curloptResolve\n")
-        : Process::result());
+    fakeBrowserSourceProbe();
     $url = 'https://github.com/example/knowledge';
 
     $page = visit(route('instance.integrations.edit', absolute: false))->inLightMode()

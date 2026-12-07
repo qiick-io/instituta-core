@@ -74,11 +74,12 @@ it('lets owners add a source with the provider defaults and refuses members', fu
         ->and($source->scope_type)->toBe(ScopeTypeEnum::Organisation)
         ->and($source->sync_interval_minutes)->toBe(15)
         ->and($source->is_shared)->toBeTrue();
-    Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id);
-
     $member = organisationMember($this->organisation);
     $this->actingAs($member)->get(route('repositories.index'))->assertInertia(fn (Assert $page) => $page->where('canManage', false));
     $this->actingAs($member)->post(route('repositories.store'), githubSourcePayload(['name' => 'Other']))->assertForbidden();
+
+    Queue::assertPushed(SyncSourceJob::class, 1);
+    Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id && $job->afterCommit === true);
 });
 
 it('offers source creation in the brain only to an owner', function (string $route): void {
@@ -126,7 +127,7 @@ it('shows a Credential field error instead of saving a source without the requir
         'name' => 'Knowledge',
     ]);
     Queue::fake([SyncSourceJob::class]);
-    config(['instituta.ingest.github_token' => null]);
+    fakeSourceCredentialProbe(requiresCredential: true);
 
     $this->actingAs($this->owner)->fromRoute('explorer.index')
         ->post(route('repositories.store'), githubSourcePayload(['return_to' => 'explorer']))
@@ -137,19 +138,27 @@ it('shows a Credential field error instead of saving a source without the requir
     Queue::assertNotPushed(SyncSourceJob::class);
 });
 
-it('allows public Git repositories and blocks an anonymous authentication challenge', function (bool $requiresCredential): void {
-    Queue::fake([SyncSourceJob::class]);
+/** Fake the host resolution and access result so a source form never contacts GitHub in tests. */
+function fakeSourceCredentialProbe(bool $requiresCredential): void
+{
+    config(['instituta.ingest.github_token' => null]);
     $resolver = Mockery::mock(HostResolverContract::class);
     $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
-    $this->app->instance(HostResolverContract::class, $resolver);
-    $this->app->forgetInstance(RemoteUrlGuard::class);
+    app()->instance(HostResolverContract::class, $resolver);
+    app()->forgetInstance(RemoteUrlGuard::class);
     Process::fake(fn (PendingProcess $process) => match (true) {
         in_array('help', (array) $process->command, true) => Process::result(output: "http.curloptResolve\n"),
-        $requiresCredential => Process::result(errorOutput: 'fatal: could not read Username: terminal prompts disabled', exitCode: 128),
+        $requiresCredential => Process::result(errorOutput: 'fatal: could not read Username for https://github.com: terminal prompts disabled', exitCode: 128),
         default => Process::result(),
     });
 
-    $response = $this->actingAs($this->owner)->post(route('repositories.store'), githubSourcePayload(['provider' => 'git']));
+}
+
+it('allows public Git repositories and blocks an anonymous authentication challenge', function (string $provider, bool $requiresCredential): void {
+    Queue::fake([SyncSourceJob::class]);
+    fakeSourceCredentialProbe($requiresCredential);
+
+    $response = $this->actingAs($this->owner)->post(route('repositories.store'), githubSourcePayload(['provider' => $provider]));
 
     if ($requiresCredential) {
         $response->assertSessionHasErrors('git_credential_id');
@@ -160,7 +169,7 @@ it('allows public Git repositories and blocks an anonymous authentication challe
     }
 
     Process::assertRan(fn (PendingProcess $process): bool => in_array('ls-remote', (array) $process->command, true));
-})->with([true, false]);
+})->with(['git', 'github'])->with([true, false]);
 
 it('validates the location and refuses denylisted sources', function (): void {
     $this->actingAs($this->owner)

@@ -102,7 +102,7 @@ export function GitCredentialFormFields({
                 >
                     <SelectTrigger
                         id="git_credential_host"
-                        data-git-test-field="host"
+                        data-git-test-invalid={Boolean(testErrors.host)}
                         aria-invalid={Boolean(hostError)}
                         aria-describedby={
                             hostError ? 'git-credential-host-error' : undefined
@@ -143,7 +143,7 @@ export function GitCredentialFormFields({
                 >
                     <SelectTrigger
                         id="git_credential_kind"
-                        data-git-test-field="kind"
+                        data-git-test-invalid={Boolean(testErrors.kind)}
                         aria-invalid={Boolean(kindError)}
                         aria-describedby={
                             kindError ? 'git-credential-kind-error' : undefined
@@ -172,7 +172,7 @@ export function GitCredentialFormFields({
                     <Input
                         id="git_credential_username"
                         name="username"
-                        data-git-test-field="username"
+                        data-git-test-invalid={Boolean(testErrors.username)}
                         value={form.data.username}
                         onChange={(event) => {
                             form.setData('username', event.target.value);
@@ -201,7 +201,7 @@ export function GitCredentialFormFields({
                 <Input
                     id="git_credential_secret"
                     name="secret"
-                    data-git-test-field="secret"
+                    data-git-test-invalid={Boolean(testErrors.secret)}
                     type="password"
                     autoComplete="new-password"
                     value={form.data.secret}
@@ -244,7 +244,7 @@ export function GitCredentialFormFields({
                 <Input
                     id="git_credential_test_url"
                     name="remote_url"
-                    data-git-test-field="remote_url"
+                    data-git-test-invalid={Boolean(testErrors.remote_url)}
                     value={remoteUrl}
                     onChange={(event) => {
                         onRemoteUrlChange(event.target.value);

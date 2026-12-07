@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use App\Services\Upgrade\UpgradeCacheWorkflow;
+use Illuminate\Console\Command;
 use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -85,6 +87,26 @@ it('clears a stale config cache and re-runs upgrade in a fresh process before mi
         && str_contains(implode(' ', (array) $process->command), '--no-migrate'));
 });
 
+it('reports beta schema drift when the fresh upgrade worker fails the schema check', function (): void {
+    $cachedConfigurationPath = temporaryCachedConfigurationPath();
+    File::put($cachedConfigurationPath, "<?php return ['app' => ['env' => 'testing']];\n");
+    $previous = withUpgradeEnvironment(['APP_CONFIG_CACHE' => $cachedConfigurationPath]);
+    $this->app->instance('config_loaded_from_cache', true);
+    Process::fake(fn (PendingProcess $process): FakeProcessResult => ranConfigClear()($process)
+        ? Process::result()
+        : Process::result(output: 'Internal worker output', exitCode: 3));
+
+    try {
+        $this->artisan('instituta:upgrade')
+            ->expectsOutputToContain('beta schema drift: reset the database (docs/upgrade.md)')
+            ->doesntExpectOutputToContain('Internal worker output')
+            ->assertExitCode(3);
+    } finally {
+        restoreUpgradeEnvironment($previous);
+        File::delete($cachedConfigurationPath);
+    }
+});
+
 it('runs the upgrade steps and queue:restart in a fresh worker without rebuilding config', function (): void {
     $previous = withUpgradeEnvironment([UpgradeCacheWorkflow::WORKER_ENVIRONMENT_VARIABLE => '1']);
     Process::fake();
@@ -106,7 +128,15 @@ it('runs the upgrade steps and queue:restart in a fresh worker without rebuildin
 
 it('stops before restarting workers when the AI conversation check fails', function (): void {
     Process::fake();
-    config(['ai.conversations.tables.conversations' => 'missing_upgrade_conversations']);
+    Artisan::registerCommand(new class extends Command
+    {
+        protected $signature = 'ai-conversations:check';
+
+        public function handle(): int
+        {
+            return self::FAILURE;
+        }
+    });
 
     $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])
         ->expectsOutputToContain('Run php artisan ai-conversations:check for details.')

@@ -87,6 +87,7 @@ class InstitutaSourceAddCommand extends Command
                 companyId: $companyId,
                 productId: $productId,
                 syncIntervalMinutes: $this->syncIntervalOption(),
+                shouldQueueInitialSync: true,
             );
         } catch (DenylistHitException|InvalidArgumentException|ValueError $exception) {
             $this->error($exception->getMessage());

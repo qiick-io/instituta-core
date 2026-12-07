@@ -38,6 +38,10 @@ it('focuses test validation errors and shows a safe alert for a failed probe', f
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
     $page->resize(1440, 1000)
         ->click('Add credential')
+        ->click('[data-test="git-credential-test"]')
+        ->assertSee('Enter a secret to test the connection.')
+        ->assertSee('Enter a repository URL to test the connection.')
+        ->assertPresent('#git_credential_secret:focus')
         ->fill('#git_credential_secret', 'sample-typed-secret')
         ->click('[data-test="git-credential-test"]')
         ->assertSee('Enter a repository URL to test the connection.')

@@ -6,7 +6,6 @@ namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
 use App\Data\SourceFormData;
-use App\Jobs\SyncSourceJob;
 use App\Models\Organisation;
 use App\Models\Source;
 use App\Services\DenylistGuardService;
@@ -32,7 +31,7 @@ final readonly class RegisterSourceAction
         $this->denylist->assertAllowed($form->name, $form->remoteUrl, $form->localPath);
         $this->credentialRequirement->validate($form, $organisation->id);
 
-        $source = $this->registry->add(
+        return $this->registry->add(
             organisation: $organisation,
             name: $form->name,
             provider: $form->provider,
@@ -48,10 +47,7 @@ final readonly class RegisterSourceAction
             productId: $productId,
             syncIntervalMinutes: $form->syncIntervalMinutes,
             gitCredentialId: $form->gitCredentialId,
+            shouldQueueInitialSync: true,
         );
-
-        SyncSourceJob::dispatch($source->id)->afterCommit();
-
-        return $source;
     }
 }

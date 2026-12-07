@@ -35,14 +35,6 @@ type TestResult = {
     status: string;
 };
 
-const TEST_FIELD_ORDER = [
-    'remote_url',
-    'host',
-    'kind',
-    'username',
-    'secret',
-] as const satisfies readonly (keyof GitCredentialTestFields)[];
-
 const EMPTY_FORM: FormState = {
     name: '',
     host: 'github.com',
@@ -93,8 +85,7 @@ export function GitCredentialFormDrawer({
         null,
     );
     const [testFailureAttempt, setTestFailureAttempt] = useState(0);
-    const [fieldToFocus, setFieldToFocus] =
-        useState<keyof GitCredentialTestFields>();
+    const [shouldFocusTestError, setShouldFocusTestError] = useState(false);
     const formRef = useRef<HTMLFormElement>(null);
     const testFailureAlertRef = useRef<HTMLDivElement>(null);
     const sourceOfferRef = useRef<HTMLDivElement>(null);
@@ -135,7 +126,7 @@ export function GitCredentialFormDrawer({
         form.setData(payload);
         form.clearErrors();
         test.clearErrors();
-        setFieldToFocus(undefined);
+        setShouldFocusTestError(false);
         setRemoteUrl(testRemoteUrl);
         setTestFailureMessage(null);
         setTestFailureAttempt(0);
@@ -162,15 +153,13 @@ export function GitCredentialFormDrawer({
     }, [canOfferSource]);
 
     useEffect(() => {
-        if (fieldToFocus !== undefined) {
+        if (shouldFocusTestError) {
             formRef.current
-                ?.querySelector<HTMLElement>(
-                    `[data-git-test-field="${fieldToFocus}"]`,
-                )
+                ?.querySelector<HTMLElement>('[data-git-test-invalid="true"]')
                 ?.focus();
-            setFieldToFocus(undefined);
+            setShouldFocusTestError(false);
         }
-    }, [fieldToFocus]);
+    }, [shouldFocusTestError]);
 
     useEffect(() => {
         if (testFailureMessage === null || testFailureAttempt === 0) {
@@ -252,10 +241,8 @@ export function GitCredentialFormDrawer({
                         showRequestFailure();
                     }
                 },
-                onError: (errors) => {
-                    setFieldToFocus(
-                        TEST_FIELD_ORDER.find((field) => errors[field]),
-                    );
+                onError: () => {
+                    setShouldFocusTestError(true);
                 },
                 onHttpException: showRequestFailure,
                 onNetworkError: showRequestFailure,

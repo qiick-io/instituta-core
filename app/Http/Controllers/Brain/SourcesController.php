@@ -63,7 +63,7 @@ final class SourcesController extends Controller
         }
 
         $request->session()->put(BrainSourcesService::FIRST_SYNC_SOURCE_SESSION_KEY, $source->id);
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Source added. First sync queued.')]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Source added. Its first sync was queued.')]);
 
         return to_route(match ($request->validated('return_to')) {
             'explorer' => 'explorer.index',

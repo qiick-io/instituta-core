@@ -9,6 +9,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceAdapterEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
+use App\Jobs\SyncSourceJob;
 use App\Models\Organisation;
 use App\Models\Source;
 use InvalidArgumentException;
@@ -24,6 +25,7 @@ final class SourceRegistryService
         private readonly DenylistGuardService $denylist = new DenylistGuardService,
     ) {}
 
+    /** Entry points can queue the first sync after the new source is visible to the worker. */
     public function add(
         Organisation $organisation,
         string $name,
@@ -40,6 +42,7 @@ final class SourceRegistryService
         ?string $productId = null,
         ?int $syncIntervalMinutes = null,
         ?string $gitCredentialId = null,
+        bool $shouldQueueInitialSync = false,
     ): Source {
         // $syncIntervalMinutes: null = provider default, 0 = no scheduled sync.
         $name = trim($name);
@@ -88,6 +91,10 @@ final class SourceRegistryService
 
         app(ActivityEventLoggerService::class)->sourceAdded($source);
 
+        if ($shouldQueueInitialSync) {
+            SyncSourceJob::dispatch($source->id)->afterCommit();
+        }
+
         return $source;
     }
 
@@ -103,8 +110,8 @@ final class SourceRegistryService
     }
 
     /**
-     * Remote sources are re-synced on a schedule by default (#199); a local folder is synced on
-     * demand, since nothing tells us when it changes.
+     * Remote sources are re-synced on a schedule by default (#199). Local folders only
+     * sync again on demand unless given an interval.
      */
     public static function defaultSyncIntervalFor(SourceProviderEnum $provider): ?int
     {
