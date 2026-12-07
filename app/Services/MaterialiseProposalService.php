@@ -16,10 +16,14 @@ use App\Exceptions\ProposalTargetUnavailableException;
 use App\Models\ItemSection;
 use App\Models\Proposal;
 use App\Models\Source;
+use Illuminate\Contracts\Process\ProcessResult;
+use Illuminate\Process\Exceptions\ProcessTimedOutException;
+use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use InvalidArgumentException;
+use Qiick\Outbound\Ssrf\UnsafeUrlException;
 use RuntimeException;
 use Throwable;
 
@@ -33,10 +37,14 @@ use Throwable;
  * written (#198): a whole-file change needs the file's content hash to match, a one-section
  * edit only that section's hash (other sections may have changed). A mismatch ends in
  * `conflict`, never in an overwrite.
+ *
+ * @phpstan-type GitPublishingTarget array{remote: array{url: string, host: string, port: int}, auth: ResolvedGitAuthData, githubRepository: array{string, string}|null}
  */
 final class MaterialiseProposalService
 {
     private const string NO_WRITABLE_SOURCE = 'No writable source is configured for this proposal. Add a writable source under Settings → Repositories, then retry.';
+
+    private const string NEEDS_WRITABLE_CREDENTIAL = 'This proposal needs a writable source credential. Link a Git credential with write access under Settings → Repositories, then retry.';
 
     public function __construct(
         private readonly DenylistGuardService $denylist = new DenylistGuardService,
@@ -44,6 +52,7 @@ final class MaterialiseProposalService
         private readonly MarkdownStructureParser $structure = new MarkdownStructureParser,
         private readonly FrontmatterEditorService $frontmatterEditor = new FrontmatterEditorService,
         private readonly ActivityEventLoggerService $activity = new ActivityEventLoggerService,
+        private readonly GitSourceSyncService $git = new GitSourceSyncService,
     ) {}
 
     /**
@@ -69,6 +78,7 @@ final class MaterialiseProposalService
 
             $this->denylist->assertAllowed($proposal->title.' '.$proposal->path, $source->remote_url, $source->local_path);
             $this->assertSafeRelativePath($proposal->path);
+            $target = $source->provider === SourceProviderEnum::Local ? null : $this->publishingTarget($source);
 
             $branch = 'instituta/proposal-'.$proposal->id;
             // A failed attempt can already have published a commit on its review branch.
@@ -81,7 +91,9 @@ final class MaterialiseProposalService
             $this->checkoutBranch($repoRoot, $branch, $source->ref ?? 'main');
             $this->applyChange($contentRoot, $proposal);
             $commit = $this->commitChange($repoRoot, $proposal, $source->path);
-            $result = $this->publish($repoRoot, $proposal, $source, $branch);
+            $result = $target === null
+                ? ['status' => ProposalMaterialisationStatusEnum::LocalReview, 'pr_url' => null]
+                : $this->publish($repoRoot, $proposal, $source, $branch, $target);
 
             $proposal->forceFill([
                 'source_id' => $source->id,
@@ -199,7 +211,6 @@ final class MaterialiseProposalService
             $this->denylist->assertAllowed($source->name, null, $origin);
             $paths->copyLocalTree($origin, $repoRoot, $originState);
         } else {
-            $paths->assertNetworkRemote($source->remote_url);
             $paths->assertNoSymlinks($origin);
             File::copyDirectory($origin, $repoRoot);
         }
@@ -213,23 +224,23 @@ final class MaterialiseProposalService
             return;
         }
 
-        $init = Process::path($workspace)->run(['git', 'init']);
+        $init = $this->runGit($workspace, ['init']);
         if ($init->failed()) {
             throw new RuntimeException('git init failed: '.trim($init->errorOutput().' '.$init->output()));
         }
 
-        Process::path($workspace)->run(['git', 'config', 'user.email', 'instituta@localhost']);
-        Process::path($workspace)->run(['git', 'config', 'user.name', 'Instituta']);
+        $this->runGit($workspace, ['config', 'user.email', 'instituta@localhost']);
+        $this->runGit($workspace, ['config', 'user.name', 'Instituta']);
     }
 
     private function checkoutBranch(string $workspace, string $branch, string $baseRef): void
     {
-        $checkoutBase = Process::path($workspace)->run(['git', 'checkout', $baseRef]);
+        $checkoutBase = $this->runGit($workspace, ['checkout', $baseRef]);
         if ($checkoutBase->failed()) {
             // Fresh init / fixture without the named ref: stay on current HEAD.
         }
 
-        $checkout = Process::path($workspace)->run(['git', 'checkout', '-B', $branch]);
+        $checkout = $this->runGit($workspace, ['checkout', '-B', $branch]);
         if ($checkout->failed()) {
             throw new RuntimeException('git checkout failed: '.trim($checkout->errorOutput().' '.$checkout->output()));
         }
@@ -370,14 +381,13 @@ final class MaterialiseProposalService
             ? trim($sourceSubdir, '/').'/'.$proposal->path
             : $proposal->path;
 
-        $add = Process::path($repoRoot)->run(['git', 'add', '-A', '--', $relativePath]);
+        $add = $this->runGit($repoRoot, ['add', '-A', '--', $relativePath]);
         if ($add->failed()) {
             throw new RuntimeException('git add failed: '.trim($add->errorOutput().' '.$add->output()));
         }
 
         $message = 'instituta: '.$proposal->action->value.' '.$proposal->stable_key;
-        $commit = Process::path($repoRoot)->run([
-            'git',
+        $commit = $this->runGit($repoRoot, [
             '-c',
             'user.email=instituta@localhost',
             '-c',
@@ -391,7 +401,7 @@ final class MaterialiseProposalService
             throw new RuntimeException('git commit failed: '.trim($commit->errorOutput().' '.$commit->output()));
         }
 
-        $rev = Process::path($repoRoot)->run(['git', 'rev-parse', 'HEAD']);
+        $rev = $this->runGit($repoRoot, ['rev-parse', 'HEAD']);
         if ($rev->failed()) {
             throw new RuntimeException('git rev-parse failed: '.trim($rev->errorOutput().' '.$rev->output()));
         }
@@ -402,65 +412,70 @@ final class MaterialiseProposalService
     }
 
     /**
-     * @return array{status: ProposalMaterialisationStatusEnum, pr_url: string|null}
+     * Local Git steps also run with isolated config so host hooks and filters stay out of the review workspace.
+     *
+     * @param  list<string>  $arguments
      */
-    private function publish(string $workspace, Proposal $proposal, Source $source, string $branch): array
+    private function runGit(string $workspace, array $arguments): ProcessResult
     {
-        return match ($source->provider) {
-            SourceProviderEnum::Local => [
-                'status' => ProposalMaterialisationStatusEnum::LocalReview,
-                'pr_url' => null,
-            ],
-            SourceProviderEnum::Git => $this->pushBranch($workspace, $source, $branch),
-            SourceProviderEnum::Github => $this->pushAndOpenGithubPullRequest($workspace, $proposal, $source, $branch),
-        };
+        return Process::path($workspace)->env($this->git->environment())
+            ->run(['git', '-c', 'core.hooksPath=/dev/null', ...$arguments]);
     }
 
     /**
-     * @return array{status: ProposalMaterialisationStatusEnum, pr_url: string|null}
+     * Fail before opening a review workspace when the source cannot authorise a write.
+     *
+     * @return GitPublishingTarget
      */
-    private function pushBranch(string $workspace, Source $source, string $branch): array
+    private function publishingTarget(Source $source): array
     {
-        $remote = $source->remote_url;
-        if ($remote === null || $remote === '') {
-            throw new ProposalTargetUnavailableException('The Git repository has no remote URL. Configure it under Settings → Repositories, then retry.');
+        try {
+            $remote = $this->git->validateRemote($source->remote_url);
+        } catch (InvalidArgumentException) {
+            throw new ProposalTargetUnavailableException('Configure an approved HTTPS repository URL under Settings → Repositories, then retry.');
         }
 
-        $this->pushReviewBranch($workspace, $remote, $branch);
+        try {
+            $auth = app(ResolveGitAuthService::class)->forSource($source, $remote['host']);
+        } catch (RuntimeException) {
+            throw new ProposalTargetUnavailableException(self::NEEDS_WRITABLE_CREDENTIAL);
+        }
+
+        if ($auth === null) {
+            throw new ProposalTargetUnavailableException(self::NEEDS_WRITABLE_CREDENTIAL);
+        }
 
         return [
-            'status' => ProposalMaterialisationStatusEnum::Materialised,
-            'pr_url' => null,
+            'remote' => $remote,
+            'auth' => $auth,
+            'githubRepository' => $source->provider === SourceProviderEnum::Github ? $this->githubRepository($remote) : null,
         ];
     }
 
     /**
+     * @param  GitPublishingTarget  $target
      * @return array{status: ProposalMaterialisationStatusEnum, pr_url: string|null}
      */
-    private function pushAndOpenGithubPullRequest(
+    private function publish(
         string $workspace,
         Proposal $proposal,
         Source $source,
         string $branch,
+        array $target,
     ): array {
-        $token = $this->githubToken();
-        if ($token === null) {
-            throw new ProposalTargetUnavailableException('Configure INSTITUTA_GITHUB_TOKEN with write access to this repository, then retry.');
+        $this->pushReviewBranch($workspace, $target['remote'], $branch, $target['auth']);
+
+        if ($target['githubRepository'] === null) {
+            return ['status' => ProposalMaterialisationStatusEnum::Materialised, 'pr_url' => null];
         }
 
-        $remote = $source->remote_url;
-        if ($remote === null || $remote === '') {
-            throw new ProposalTargetUnavailableException('The GitHub repository has no remote URL. Configure it under Settings → Repositories, then retry.');
-        }
-
-        $this->pushReviewBranch($workspace, $remote, $branch, $token);
-
-        [$owner, $repo] = $this->parseGithubOwnerRepo($remote);
+        [$owner, $repo] = $target['githubRepository'];
         $base = $source->ref !== null && $source->ref !== '' ? $source->ref : 'main';
 
         $response = Http::connectTimeout(3)
             ->timeout(20)
-            ->withToken($token)
+            ->withoutRedirecting()
+            ->withToken($target['auth']->password)
             ->acceptJson()
             ->asJson()
             ->post("https://api.github.com/repos/{$owner}/{$repo}/pulls", [
@@ -471,7 +486,7 @@ final class MaterialiseProposalService
             ]);
 
         if (in_array($response->status(), [401, 403, 404], true)) {
-            throw new ProposalTargetUnavailableException('GitHub refused to open a pull request. Check that the repository token can create pull requests, then retry.');
+            throw new ProposalTargetUnavailableException('GitHub refused to open a pull request. Give the linked Git credential permission to create pull requests, then retry.');
         }
 
         if ($response->failed()) {
@@ -489,46 +504,54 @@ final class MaterialiseProposalService
         ];
     }
 
-    /** Queue workers cannot answer prompts, and process errors must not include credentials. */
-    private function pushReviewBranch(string $workspace, string $remote, string $branch, #[\SensitiveParameter] ?string $token = null): void
+    /**
+     * Use the same HTTPS pin and isolated environment as source sync, with no inherited credential helpers.
+     *
+     * @param  array{url: string, host: string, port: int}  $remote
+     */
+    private function pushReviewBranch(string $workspace, array $remote, string $branch, #[\SensitiveParameter] ResolvedGitAuthData $auth): void
     {
-        $environment = ['GIT_TERMINAL_PROMPT' => '0'];
-        $transport = [];
-
-        if ($token !== null && str_starts_with($remote, 'https://github.com/')) {
-            [$environment, $transport] = app(GitCredentialAuthEnvironmentService::class)->apply(
-                $environment,
-                new ResolvedGitAuthData(username: 'x-access-token', password: $token),
-                'github.com',
-                443,
-            );
+        try {
+            $transport = $this->git->pinnedHttpOptions($remote);
+        } catch (UnsafeUrlException) {
+            throw new ProposalTargetUnavailableException('The Git repository destination was refused. Check the repository URL, then retry.');
         }
 
-        $push = Process::path($workspace)->env($environment)->run(['git', ...$transport, 'push', '-u', $remote, 'HEAD:'.$branch]);
+        $environment = $this->git->environment();
+        $this->git->requireCurloptResolveSupport($workspace, $environment, Config::integer('instituta.ingest.git_max_mib') * 1024 * 1024);
+        [$environment, $authOptions] = app(GitCredentialAuthEnvironmentService::class)->apply($environment, $auth, $remote['host'], $remote['port']);
+
+        try {
+            $push = Process::path($workspace)->env($environment)->timeout(Config::integer('instituta.ingest.git_timeout_seconds'))
+                ->quietly()->run([
+                    'git', '-c', 'core.hooksPath=/dev/null', '-c', 'credential.helper=',
+                    ...$transport, ...$authOptions,
+                    'push', '-u', '--no-recurse-submodules', '--', $remote['url'], 'HEAD:'.$branch,
+                ]);
+        } catch (ProcessTimedOutException) {
+            throw new ProposalTargetUnavailableException('The Git push timed out. Check the repository connection, then retry.');
+        }
+
         if ($push->failed()) {
-            throw new ProposalTargetUnavailableException('Instituta could not push a review branch. Check that the repository allows writes, then retry.');
+            throw new ProposalTargetUnavailableException('Instituta could not push a review branch. Check that the linked Git credential can write to the repository, then retry.');
         }
     }
 
     /**
-     * @return array{0: string, 1: string}
+     * Only use a github.com credential for the public GitHub API and the matching repository.
+     *
+     * @param  array{url: string, host: string, port: int}  $remote
+     * @return array{string, string}
      */
-    private function parseGithubOwnerRepo(string $remote): array
+    private function githubRepository(array $remote): array
     {
-        if (preg_match('#github\.com[:/](?P<owner>[^/]+)/(?P<repo>[^/]+?)(?:\.git)?/?$#', $remote, $matches) !== 1) {
-            throw new InvalidArgumentException('Could not parse GitHub owner/repo from remote_url.');
+        $path = parse_url($remote['url'], PHP_URL_PATH);
+        if ($remote['host'] !== 'github.com' || $remote['port'] !== 443 || ! is_string($path)
+            || preg_match('#\A/(?P<owner>[a-zA-Z0-9-]+)/(?P<repo>[a-zA-Z0-9_.-]+?)(?:\.git)?/?\z#', $path, $matches) !== 1
+            || in_array($matches['repo'], ['.', '..'], true)) {
+            throw new ProposalTargetUnavailableException('Configure a github.com repository URL under Settings → Repositories, then retry.');
         }
 
         return [$matches['owner'], $matches['repo']];
-    }
-
-    private function githubToken(): ?string
-    {
-        $token = config('instituta.ingest.github_token');
-        if (! is_string($token) || trim($token) === '') {
-            return null;
-        }
-
-        return trim($token);
     }
 }

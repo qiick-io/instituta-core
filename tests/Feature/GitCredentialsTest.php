@@ -9,6 +9,7 @@ use App\Enums\GitCredentialKindEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\SourceProviderEnum;
+use App\Enums\SyncStatusEnum;
 use App\Models\GitCredential;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -78,6 +79,25 @@ it('encrypts the secret at rest and never returns it in the UI payload', functio
             ->has('credentials', 1)
             ->where('credentials.0.secret_hint', 'alue')
             ->missing('credentials.0.secret'));
+});
+
+it('hands off the tested repository URL and credential ID without adding the source', function (): void {
+    $seed = gitCredentialsAdmin();
+    $remoteUrl = 'https://github.com/example/knowledge';
+
+    $this->actingAs($seed['user'])->post(route('integrations.git-credentials.store'), [
+        'name' => 'Knowledge',
+        'host' => 'github.com',
+        'kind' => 'github_fine_grained',
+        'secret' => 'draft-credential-secret',
+        'expires_at' => now()->addMonth()->toDateString(),
+        'source_remote_url' => $remoteUrl,
+    ])->assertRedirect(route('repositories.index'));
+
+    $credential = GitCredential::query()->sole();
+    $this->get(route('repositories.index'))->assertInertia(fn ($page) => $page
+        ->hasFlash('sourceDraft', ['remoteUrl' => $remoteUrl, 'gitCredentialId' => $credential->id, 'provider' => 'github'])
+        ->has('sources', 0));
 });
 
 it('shows the Git credentials section on Instance Integrations for managers', function (): void {
@@ -362,7 +382,7 @@ it('refuses sync when the credential host does not match the remote', function (
     Process::assertNothingRan();
 });
 
-it('falls back to INSTITUTA_GITHUB_TOKEN when no credential is linked', function (): void {
+it('syncs anonymously without a linked credential even when an instance token is configured', function (): void {
     config([
         'instituta.ingest.github_token' => 'env-fallback-token',
         'instituta.ingest.git_max_mib' => 1,
@@ -385,17 +405,20 @@ it('falls back to INSTITUTA_GITHUB_TOKEN when no credential is linked', function
             return Process::result(output: "http.curloptResolve\n");
         }
 
-        return Process::result(errorOutput: 'denied', exitCode: 1);
+        return Process::result(errorOutput: 'remote: Repository not found.', exitCode: 1);
     });
 
     $report = app(SourceSyncService::class)->sync($source);
 
-    expect($report['message'])->not->toContain('env-fallback-token');
+    expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Failed)
+        ->and($report['reason'])->toBe('auth_required')
+        ->and($report['message'])->not->toContain('env-fallback-token');
 
     Process::assertRan(function (PendingProcess $process): bool {
         return in_array('clone', (array) $process->command, true)
-            && ($process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] ?? null) === 'env-fallback-token'
-            && ($process->environment['INSTITUTA_GIT_ASKPASS_USERNAME'] ?? null) === 'x-access-token';
+            && ($process->environment['HOME'] ?? null) === '/dev/null'
+            && ! is_string($process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] ?? null)
+            && ! is_string($process->environment['INSTITUTA_GIT_AUTH_HEADER'] ?? null);
     });
 });
 
@@ -599,12 +622,15 @@ it('keeps a stored secret scoped to its saved host', function (): void {
 it('records auth_required when git sync fails authentication', function (): void {
     config(['instituta.ingest.git_max_mib' => 1]);
     $organisation = Organisation::factory()->create();
+    $credential = GitCredential::factory()->create([
+        'organisation_id' => $organisation->id,
+        'secret' => 'example-organisation-token',
+    ]);
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisation->id,
         'remote_url' => 'https://github.com/acme/private-brain.git',
-        'git_credential_id' => null,
+        'git_credential_id' => $credential->id,
     ]);
-    config(['instituta.ingest.github_token' => 'env-fallback-token']);
 
     $resolver = Mockery::mock(HostResolverContract::class);
     $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
@@ -623,7 +649,7 @@ it('records auth_required when git sync fails authentication', function (): void
 
     expect($report['reason'])->toBe('auth_required')
         ->and($report['auth_failure'])->toBe('not_visible')
-        ->and($report['message'])->not->toContain('env-fallback-token');
+        ->and($report['message'])->not->toContain('example-organisation-token');
 });
 
 it('refuses a test connection when the repository host does not match the credential host', function (): void {

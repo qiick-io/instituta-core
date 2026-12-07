@@ -6,12 +6,14 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\MaterialiseProposalAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Support\FrontmatterParser;
+use App\Enums\GitCredentialKindEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Jobs\MaterialiseProposalJob;
 use App\Models\Activity;
+use App\Models\GitCredential;
 use App\Models\Organisation;
 use App\Models\Proposal;
 use App\Models\Source;
@@ -22,7 +24,18 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Qiick\Outbound\Contracts\HostResolverContract;
+use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Symfony\Component\Process\Process as GitProcess;
+
+/** Use a fixed public address for the Git transport without performing DNS or a network push. */
+function fakeProposalGitResolution(string $host, int $attempts = 1): void
+{
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with($host)->times($attempts)->andReturn(['8.8.8.8']);
+    app()->instance(HostResolverContract::class, $resolver);
+    app()->forgetInstance(RemoteUrlGuard::class);
+}
 
 it('queues materialisation when a proposal is accepted via the API path job', function (): void {
     Queue::fake();
@@ -80,12 +93,12 @@ it('records a worker failure once without exposing the exception to the reviewer
 });
 
 it('materialises a github proposal as a pushed branch and pull request', function (): void {
-    config(['instituta.ingest.github_token' => 'test-token']);
-
     $organisation = Organisation::factory()->create();
+    $credential = GitCredential::factory()->for($organisation)->create(['secret' => 'example-organisation-token']);
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisation->id,
-        'remote_url' => 'https://github.com/example/knowledge',
+        'git_credential_id' => $credential->id,
+        'remote_url' => 'https://GitHub.com/example/knowledge.git',
         'ref' => 'main',
         'path' => null,
     ]);
@@ -108,10 +121,15 @@ it('materialises a github proposal as a pushed branch and pull request', functio
         'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
     ]);
 
+    fakeProposalGitResolution('github.com');
     Process::fake(function (PendingProcess $process) {
         $command = is_array($process->command)
             ? implode(' ', $process->command)
             : (string) $process->command;
+
+        if (str_contains($command, 'help --config')) {
+            return Process::result(output: "http.curloptResolve\n");
+        }
 
         if (str_contains($command, 'rev-parse')) {
             return Process::result(output: "abcdef0123456789abcdef0123456789abcdef01\n");
@@ -120,7 +138,7 @@ it('materialises a github proposal as a pushed branch and pull request', functio
         return Process::result();
     });
 
-    Http::fake([
+    Http::preventStrayRequests()->fake([
         'api.github.com/repos/example/knowledge/pulls' => Http::response([
             'html_url' => 'https://github.com/example/knowledge/pull/42',
         ], 201),
@@ -141,14 +159,15 @@ it('materialises a github proposal as a pushed branch and pull request', functio
     expect(File::exists($mirror.'/rules/new-from-proposal.md'))->toBeFalse();
 
     Http::assertSent(fn ($request): bool => $request->url() === 'https://api.github.com/repos/example/knowledge/pulls'
+        && $request->hasHeader('Authorization', 'Bearer example-organisation-token')
         && $request['head'] === 'instituta/proposal-'.$proposal->id
         && $request['base'] === 'main');
 
     Process::assertRan(function (PendingProcess $process): bool {
         return is_array($process->command)
             && in_array('push', $process->command, true)
-            && in_array('https://github.com/example/knowledge', $process->command, true)
-            && $process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] === 'test-token';
+            && in_array('https://github.com:443/example/knowledge.git', $process->command, true)
+            && $process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] === 'example-organisation-token';
     });
 
     MaterialiseProposalJob::dispatchSync($proposal->id);
@@ -161,13 +180,14 @@ it('materialises a github proposal as a pushed branch and pull request', functio
 });
 
 it('pushes a fresh branch on retry when GitHub refused the first pull request after its branch was pushed', function (): void {
-    config(['instituta.ingest.github_token' => 'test-token']);
     $reviewer = User::factory()->create();
     $organisation = Organisation::factory()->create();
+    $credential = GitCredential::factory()->for($organisation)->create();
     $principal = app(GrantOrganisationAccessAction::class)->execute($reviewer, $organisation, RoleEnum::Owner);
-    $remoteUrl = 'https://github.com/example/knowledge';
+    $remoteUrl = 'https://github.com:443/example/knowledge';
     $source = Source::factory()->github()->for($organisation)->create([
         'remote_url' => $remoteUrl,
+        'git_credential_id' => $credential->id,
         'ref' => 'main',
         'path' => null,
     ]);
@@ -206,7 +226,12 @@ it('pushes a fresh branch on retry when GitHub refused the first pull request af
 
         // Different commit times reproduce a non-fast-forward push if both attempts reuse a ref.
         $commitDate = '2026-12-06T12:00:00Z';
+        fakeProposalGitResolution('github.com', attempts: 2);
         Process::fake(function (PendingProcess $pending) use ($git, &$commitDate): FakeProcessResult {
+            if (in_array('help', (array) $pending->command, true)) {
+                return Process::result(output: "http.curloptResolve\n");
+            }
+
             expect($pending->command)->toBeArray()->and($pending->command[0])->toBe('git');
             $process = $git($pending->command, $pending->path, [
                 'GIT_AUTHOR_DATE' => $commitDate,
@@ -216,8 +241,8 @@ it('pushes a fresh branch on retry when GitHub refused the first pull request af
 
             return Process::result($process->getOutput(), $process->getErrorOutput(), $process->getExitCode());
         });
-        $pullRequestUrl = $remoteUrl.'/pull/42';
-        Http::fake(['api.github.com/repos/example/knowledge/pulls' => Http::sequence()
+        $pullRequestUrl = 'https://github.com/example/knowledge/pull/42';
+        Http::preventStrayRequests()->fake(['api.github.com/repos/example/knowledge/pulls' => Http::sequence()
             ->pushStatus(403)
             ->push(['html_url' => $pullRequestUrl], 201)]);
         $initialBranch = 'instituta/proposal-'.$proposal->id;
@@ -319,12 +344,16 @@ it('refuses unsafe relative paths', function (): void {
     expect($proposal->fresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed);
 });
 
-it('refuses github materialisation without a token', function (): void {
-    config(['instituta.ingest.github_token' => null]);
+it('refuses to publish without a valid credential from the source organisation', function (SourceProviderEnum $provider, bool $isForeignCredential): void {
+    // A worker with obsolete cached configuration must still ignore the old instance token.
+    config(['instituta.ingest.github_token' => 'example-obsolete-instance-token']);
 
     $organisation = Organisation::factory()->create();
+    $credential = $isForeignCredential ? GitCredential::factory()->create() : null;
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisation->id,
+        'provider' => $provider,
+        'git_credential_id' => $credential?->id,
         'remote_url' => 'https://github.com/example/knowledge',
         'path' => null,
     ]);
@@ -343,17 +372,56 @@ it('refuses github materialisation without a token', function (): void {
     ]);
 
     Process::fake();
+    Http::preventStrayRequests()->fake();
 
     MaterialiseProposalJob::dispatchSync($proposal->id);
 
     expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed)
-        ->and($proposal->materialisation_error)->toContain('INSTITUTA_GITHUB_TOKEN with write access');
-    Process::assertDidntRun(fn (PendingProcess $process): bool => is_array($process->command) && in_array('push', $process->command, true));
+        ->and($proposal->materialisation_error)->toContain('needs a writable source credential');
+    Process::assertNothingRan();
+    Http::assertNothingSent();
+})->with([
+    'GitHub without a linked credential' => [SourceProviderEnum::Github, false],
+    'Git without a linked credential' => [SourceProviderEnum::Git, false],
+    'GitHub with another organisation credential' => [SourceProviderEnum::Github, true],
+]);
+
+it('refuses GitHub publishing on any other Git host', function (): void {
+    config(['instituta.ingest.git_allowed_hosts' => 'git.example.com:443']);
+    $credential = GitCredential::factory()->forHost('git.example.com')->create();
+    $source = Source::factory()->github()->create([
+        'organisation_id' => $credential->organisation_id,
+        'git_credential_id' => $credential->id,
+        'remote_url' => 'https://git.example.com/team/knowledge',
+    ]);
+    $proposal = Proposal::factory()->accepted()->for($source)->create([
+        'organisation_id' => $source->organisation_id,
+        'scope_id' => $source->organisation_id,
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
+    ]);
+    Process::fake();
+    Http::preventStrayRequests()->fake();
+
+    MaterialiseProposalJob::dispatchSync($proposal->id);
+
+    expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed)
+        ->and($proposal->materialisation_error)->toContain('Configure a github.com repository URL');
+    Process::assertNothingRan();
+    Http::assertNothingSent();
 });
 
 it('retains the proposal with a safe error when a Git repository refuses the review branch', function (): void {
+    config(['instituta.ingest.git_allowed_hosts' => 'git.example.com:443']);
+    $credential = GitCredential::factory()->forHost('git.example.com')->create([
+        'kind' => GitCredentialKindEnum::UsernameToken,
+        'username' => 'example-reviewer',
+        'secret' => 'example-git-publish-token',
+    ]);
     $source = Source::factory()->github()->create([
+        'organisation_id' => $credential->organisation_id,
         'provider' => SourceProviderEnum::Git,
+        'remote_url' => 'https://git.example.com/team/knowledge',
+        'git_credential_id' => $credential->id,
         'path' => null,
     ]);
     $mirror = storage_path('app/instituta/sources/'.$source->id);
@@ -365,15 +433,32 @@ it('retains the proposal with a safe error when a Git repository refuses the rev
         'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
     ]);
 
-    Process::fake(fn (PendingProcess $process) => is_array($process->command) && in_array('push', $process->command, true)
-        ? Process::result(errorOutput: 'Repository is read-only. Remote diagnostic.', exitCode: 1)
-        : Process::result());
+    fakeProposalGitResolution('git.example.com');
+    Process::fake(fn (PendingProcess $process) => match (true) {
+        in_array('help', (array) $process->command, true) => Process::result(output: "http.curloptResolve\n"),
+        in_array('push', (array) $process->command, true) => Process::result(errorOutput: 'Repository is read-only. Remote diagnostic.', exitCode: 1),
+        default => Process::result(),
+    });
+    Http::preventStrayRequests()->fake();
 
     MaterialiseProposalJob::dispatchSync($proposal->id);
     MaterialiseProposalJob::dispatchSync($proposal->id);
 
     expect($proposal->refresh()->status)->toBe(ProposalStatusEnum::Accepted)
         ->and($proposal->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed)
-        ->and($proposal->materialisation_error)->toBe('Instituta could not push a review branch. Check that the repository allows writes, then retry.');
+        ->and($proposal->materialisation_error)->toBe('Instituta could not push a review branch. Check that the linked Git credential can write to the repository, then retry.');
     Process::assertRanTimes(fn (PendingProcess $process): bool => is_array($process->command) && in_array('push', $process->command, true), 1);
+    Process::assertRan(fn (PendingProcess $process): bool => is_array($process->command)
+        && in_array('push', $process->command, true)
+        && in_array('http.curloptResolve=git.example.com:443:8.8.8.8', $process->command, true)
+        && in_array('http.followRedirects=false', $process->command, true)
+        && in_array('credential.helper=', $process->command, true)
+        && ! str_contains(implode(' ', $process->command), 'example-git-publish-token')
+        && $process->environment['HOME'] === '/dev/null'
+        && $process->environment['GIT_CONFIG_GLOBAL'] === '/dev/null'
+        && $process->environment['GIT_CONFIG_NOSYSTEM'] === '1'
+        && $process->environment['GIT_ALLOW_PROTOCOL'] === 'https'
+        && $process->environment['INSTITUTA_GIT_ASKPASS_USERNAME'] === 'example-reviewer'
+        && $process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] === 'example-git-publish-token');
+    Http::assertNothingSent();
 });

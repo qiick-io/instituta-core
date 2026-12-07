@@ -43,7 +43,7 @@ Optional. When present:
 }
 ```
 
-The source declares `trust_level` as `untrusted`, `reference`, or `authoritative`. An omitted or invalid value defaults to `untrusted`. The installation operator sets a ceiling with `php artisan instituta:source-trust <source-uuid> <level>`. Indexing uses the lower level. A promotion takes effect on the next sync. A demotion applies immediately, including to historical reads. Changing the source location or ref resets the ceiling.
+New sources default to `untrusted`. The operator sets the maximum trust level in the repository settings or with `php artisan instituta:source-trust <source-uuid> <level>`. The optional `trust_level` declaration accepts `untrusted`, `reference`, or `authoritative`. When the declaration is valid, indexing uses the lower of the declared and operator levels. If the manifest or declaration is missing, or the declaration is invalid, indexing uses the operator level. A promotion takes effect on the next sync. A demotion applies immediately, including to historical reads. Changing the source location or ref resets the ceiling.
 
 Unknown keys are ignored by readers on a best-effort basis. `format_version` is an integer; readers MUST reject unsupported major versions explicitly.
 

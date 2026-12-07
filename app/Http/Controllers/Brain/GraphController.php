@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Brain;
 
 use App\Http\Controllers\Controller;
 use App\Services\BrainGraphService;
+use App\Services\BrainSourcesService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -23,6 +24,7 @@ final class GraphController extends Controller
     public function __construct(
         private readonly SessionPerimeterService $sessions,
         private readonly BrainGraphService $graph,
+        private readonly BrainSourcesService $sources,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -36,10 +38,21 @@ final class GraphController extends Controller
             ->unique()
             ->values()
             ->all();
+        $graphData = null;
+        $readGraph = function () use ($perimeter, &$graphData): array {
+            return $graphData ??= $perimeter === null ? ['nodes' => [], 'edges' => []] : $this->graph->whole($perimeter);
+        };
 
         return Inertia::render('brain/graph', [
-            ...($perimeter === null ? ['nodes' => [], 'edges' => []] : $this->graph->whole($perimeter)),
+            'firstSync' => fn (): ?array => $this->sources->firstSync(
+                $perimeter,
+                $request->session()->get(BrainSourcesService::FIRST_SYNC_SOURCE_SESSION_KEY),
+            ),
+            'nodes' => fn (): array => $readGraph()['nodes'],
+            'edges' => fn (): array => $readGraph()['edges'],
             'hasPerimeter' => $perimeter !== null,
+            'hasSources' => $this->sources->hasSources($perimeter),
+            'sourceCreation' => fn (): ?array => $this->sources->creationOptions($perimeter),
             'focus' => $focus === '' ? null : $focus,
             'view' => [
                 'areas' => $areas,

@@ -2,6 +2,7 @@ import { useForm, useHttp } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import GitCredentialsController from '@/actions/App/Http/Controllers/Settings/GitCredentialsController';
+import type { SourceDraft } from '@/components/brain/source-form-drawer';
 import {
     GitCredentialFormFields,
     type GitCredentialTestFields,
@@ -9,6 +10,7 @@ import {
 import type { GitCredentialRow } from '@/pages/settings/integrations';
 import { FormFooterActions } from '@/components/form-footer-actions';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import {
     DrawerBody,
     DrawerContent,
@@ -26,6 +28,7 @@ type FormState = {
     username: string;
     secret: string;
     expires_at: string;
+    source_remote_url?: string | null;
 };
 
 type TestResult = {
@@ -61,19 +64,23 @@ export function GitCredentialFormDrawer({
     onSuccess,
     initialHost,
     testRemoteUrl = '',
+    canAddSource = false,
 }: {
     editing: GitCredentialRow | null;
     allowedHosts: string[];
     open: boolean;
     onCancel: () => void;
-    onSuccess: () => void;
+    onSuccess: (sourceDraft: SourceDraft | undefined) => void;
     initialHost?: string;
     testRemoteUrl?: string;
+    canAddSource?: boolean;
 }) {
     const { t } = useTranslation();
     const form = useForm<FormState>({ ...EMPTY_FORM });
     const test = useHttp<GitCredentialTestFields, TestResult>();
     const [remoteUrl, setRemoteUrl] = useState(testRemoteUrl);
+    const [hasSuccessfulTest, setHasSuccessfulTest] = useState(false);
+    const activeProbe = useRef<symbol | null>(null);
     const [testFailureMessage, setTestFailureMessage] = useState<string | null>(
         null,
     );
@@ -81,6 +88,7 @@ export function GitCredentialFormDrawer({
     const [shouldFocusTestError, setShouldFocusTestError] = useState(false);
     const formRef = useRef<HTMLFormElement>(null);
     const testFailureAlertRef = useRef<HTMLDivElement>(null);
+    const sourceOfferRef = useRef<HTMLDivElement>(null);
     const isCreate = editing === null;
     const isFooterBusy = test.processing || form.processing;
 
@@ -126,6 +134,25 @@ export function GitCredentialFormDrawer({
     }, [editing, open, allowedHosts, initialHost, testRemoteUrl]);
 
     useEffect(() => {
+        activeProbe.current = null;
+        setHasSuccessfulTest(false);
+    }, [
+        open,
+        remoteUrl,
+        form.data.host,
+        form.data.kind,
+        form.data.username,
+        form.data.secret,
+    ]);
+
+    const canOfferSource = canAddSource && hasSuccessfulTest;
+    useEffect(() => {
+        if (canOfferSource) {
+            sourceOfferRef.current?.scrollIntoView({ block: 'nearest' });
+        }
+    }, [canOfferSource]);
+
+    useEffect(() => {
         if (shouldFocusTestError) {
             formRef.current
                 ?.querySelector<HTMLElement>('[data-git-test-invalid="true"]')
@@ -144,19 +171,23 @@ export function GitCredentialFormDrawer({
         });
     }, [testFailureMessage, testFailureAttempt]);
 
-    const submit = (): void => {
+    const submit = (shouldAddSource = false): void => {
         if (isFooterBusy) {
             return;
         }
 
         test.clearErrors();
         setTestFailureMessage(null);
+        form.transform((payload) => ({
+            ...payload,
+            source_remote_url: shouldAddSource ? remoteUrl.trim() : null,
+        }));
 
         const options = {
             preserveScroll: true,
-            onSuccess: () => {
+            onSuccess: (page: { flash: Record<string, unknown> }) => {
                 form.reset();
-                onSuccess();
+                onSuccess(page.flash.sourceDraft as SourceDraft | undefined);
             },
         };
 
@@ -169,15 +200,19 @@ export function GitCredentialFormDrawer({
 
     const runTest = (): void => {
         test.clearErrors();
+        setHasSuccessfulTest(false);
         setTestFailureMessage(null);
 
-        test.transform(() => ({
+        const probe = {
             host: form.data.host,
             kind: form.data.kind,
             username: form.data.username || null,
             secret: form.data.secret || null,
             remote_url: remoteUrl.trim(),
-        }));
+        };
+        const probeIdentifier = Symbol();
+        activeProbe.current = probeIdentifier;
+        test.transform(() => probe);
 
         const showRequestFailure = (): void => {
             toast.error(t('gitCredentials.test.unreachable'));
@@ -191,6 +226,9 @@ export function GitCredentialFormDrawer({
                             t('gitCredentials.test.connectionWorks', {
                                 host: form.data.host,
                             }),
+                        );
+                        setHasSuccessfulTest(
+                            activeProbe.current === probeIdentifier,
                         );
                     } else if (
                         KNOWN_TEST_FAILURE_STATUSES.has(result?.status)
@@ -267,6 +305,24 @@ export function GitCredentialFormDrawer({
                         testErrors={test.errors}
                         onClearTestError={test.clearErrors}
                     />
+                    {canOfferSource ? (
+                        <div ref={sourceOfferRef} className="mt-4 space-y-2">
+                            <p
+                                className="text-sm text-muted-foreground"
+                                role="status"
+                            >
+                                {t('gitCredentials.test.sourceHandoffHint')}
+                            </p>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={isFooterBusy}
+                                onClick={() => submit(true)}
+                            >
+                                {t('gitCredentials.test.addRepositorySource')}
+                            </Button>
+                        </div>
+                    ) : null}
                 </DrawerBody>
 
                 <DrawerFooter>

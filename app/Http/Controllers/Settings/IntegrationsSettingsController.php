@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Settings;
 use App\Enums\PermissionEnum;
 use App\Http\Controllers\Controller;
 use App\Models\Organisation;
+use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\GitAllowedHostService;
@@ -14,6 +15,7 @@ use App\Services\GitCredentialsService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -43,6 +45,8 @@ final class IntegrationsSettingsController extends Controller
             'credentials' => $organisation === null ? [] : $this->credentials->listFor($organisation),
             'allowedHosts' => $canManageGitCredentials ? $this->hosts->allowedHosts() : [],
             'hasOrganisation' => $organisation !== null,
+            'canAddSource' => $organisation !== null
+                && Gate::allows('create', [Source::class, $this->sessions->optionalPerimeter($request)]),
             'integrationsUrl' => route('instance.integrations.edit'),
         ]);
     }

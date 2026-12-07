@@ -5,16 +5,19 @@ import {
     FolderOpen,
     HeartPulse,
     Inbox,
+    Plus,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
+import { FirstSourceEmptyState } from '@/components/brain/add-source';
 import type {
     DashboardActivityEvent,
     DashboardOverviewMetrics,
 } from '@/components/dashboard/dashboard-types';
 import { StatCard } from '@/components/stat-card';
 import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
 import {
     Card,
     CardContent,
@@ -49,7 +52,8 @@ export function DashboardOverviewPanel({
     apiKeys,
     latestActivity,
     health,
-}: DashboardOverviewMetrics) {
+    canAddSource,
+}: DashboardOverviewMetrics & { canAddSource: boolean }) {
     const { t, i18n } = useTranslation();
     const syncedSourcesCount = sources.filter(
         (source) => source.sync_status === 'ok',
@@ -61,6 +65,23 @@ export function DashboardOverviewPanel({
 
     return (
         <div className="flex flex-col gap-4">
+            {canAddSource && sources.length === 0 ? (
+                <FirstSourceEmptyState
+                    compact
+                    action={
+                        <Button asChild>
+                            <Link
+                                href={explorerRoutes.index.url({
+                                    query: { new: 1 },
+                                })}
+                            >
+                                <Plus />
+                                {t('brain.sources.addSource')}
+                            </Link>
+                        </Button>
+                    }
+                />
+            ) : null}
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-12">
                 <StatCard
                     className="xl:col-span-3"

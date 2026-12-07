@@ -1,4 +1,38 @@
-import type { BrainGraphEdgeInput } from '@/lib/brain-force-layout';
+import type {
+    BrainGraphEdgeInput,
+    BrainGraphNodeInput,
+} from '@/lib/brain-force-layout';
+
+/** Restore a shared path using the same area filter as the graph. */
+export function initialGraphPath(
+    nodes: BrainGraphNodeInput[],
+    edges: BrainGraphEdgeInput[],
+    fromKey: string | null,
+    toKey: string | null,
+    areas: string[],
+): { fromId: string; toId: string; ids: string[] | null } | null {
+    const from = nodes.find((node) => node.stable_key === fromKey);
+    const to = nodes.find((node) => node.stable_key === toKey);
+
+    if (from === undefined || to === undefined || from.id === to.id) {
+        return null;
+    }
+
+    const areaById = new Map(nodes.map((node) => [node.id, node.area]));
+
+    return {
+        fromId: from.id,
+        toId: to.id,
+        ids: shortestPath(from.id, to.id, edges, (id) => {
+            const area = areaById.get(id);
+
+            return (
+                area !== undefined &&
+                (areas.length === 0 || areas.includes(area))
+            );
+        }),
+    };
+}
 
 /**
  * The shortest chain of links from one item to another (#275), as item ids from `fromId` to

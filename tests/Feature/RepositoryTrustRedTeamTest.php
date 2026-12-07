@@ -17,7 +17,11 @@ use App\Models\User;
 use App\Services\SessionPerimeterService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Qiick\Outbound\Contracts\HostResolverContract;
+use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Spatie\Activitylog\Models\Activity;
 
 beforeEach(function (): void {
@@ -81,6 +85,14 @@ it('refuses an admin of another organisation who is only a member here', functio
 });
 
 it('ignores trust fields when a repository is created', function (): void {
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
+    Process::fake(fn (PendingProcess $process) => in_array('help', (array) $process->command, true)
+        ? Process::result(output: "http.curloptResolve\n")
+        : Process::result());
+
     $this->actingAs($this->owner)->postJson(route('repositories.store'), [
         'name' => 'Injected',
         'provider' => 'github',

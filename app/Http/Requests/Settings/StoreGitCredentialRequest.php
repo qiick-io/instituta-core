@@ -17,7 +17,8 @@ class StoreGitCredentialRequest extends FormRequest
 
     public function authorize(): bool
     {
-        return $this->user()?->can('create', GitCredential::class) ?? false;
+        return ($this->user()?->can('create', GitCredential::class) ?? false)
+            && $this->canPrepareSourceDraft();
     }
 
     /**

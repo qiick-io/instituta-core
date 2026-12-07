@@ -6,13 +6,12 @@ namespace App\Services;
 
 use App\Data\ResolvedGitAuthData;
 use App\Enums\GitCredentialKindEnum;
-use App\Enums\SourceProviderEnum;
 use App\Models\GitCredential;
 use App\Models\Source;
 use RuntimeException;
 
 /**
- * Picks the credential or env fallback for a source sync, or allows an anonymous read.
+ * Resolves the source's linked organisation credential for Git operations.
  */
 final class ResolveGitAuthService
 {
@@ -45,14 +44,6 @@ final class ResolveGitAuthService
             return $this->fromCredential($credential);
         }
 
-        if ($source->provider === SourceProviderEnum::Github && strtolower($remoteHost) === 'github.com') {
-            $token = $this->envGithubToken();
-
-            if ($token !== null) {
-                return new ResolvedGitAuthData(username: 'x-access-token', password: $token);
-            }
-        }
-
         return null;
     }
 
@@ -68,16 +59,5 @@ final class ResolveGitAuthService
             password: $credential->secret,
             credential: $credential,
         );
-    }
-
-    private function envGithubToken(): ?string
-    {
-        $token = config('instituta.ingest.github_token');
-
-        if (! is_string($token) || trim($token) === '') {
-            return null;
-        }
-
-        return trim($token);
     }
 }

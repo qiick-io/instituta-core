@@ -42,7 +42,9 @@ export default function AppSidebarLayout({
                         }
                         actions={
                             <>
-                                <ScopeSwitcher />
+                                <ScopeSwitcher
+                                    isCompact={Boolean(headerActions)}
+                                />
                                 {headerActions}
                             </>
                         }

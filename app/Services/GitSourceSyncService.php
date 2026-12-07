@@ -80,12 +80,7 @@ final class GitSourceSyncService
 
         $limit = $limitMiB * 1024 * 1024;
         try {
-            $destination = app(RemoteUrlGuard::class)->authorize($remote['url'], new UrlGuardOptions(
-                httpsOnly: true,
-                allowPrivateHosts: false,
-                enforceHostAllowlist: true,
-                hostAllowlist: [$remote['host']],
-            ));
+            $transport = $this->pinnedHttpOptions($remote);
         } catch (UnsafeUrlException $exception) {
             throw new RuntimeException('Git source destination refused: '.$exception->reason());
         }
@@ -96,17 +91,11 @@ final class GitSourceSyncService
         File::ensureDirectoryExists(dirname($mirror));
         $this->requireCurloptResolveSupport(dirname($mirror), $environment, $limit);
 
-        $address = $destination->pinnedAddress;
-        $curlAddress = str_contains($address, ':') ? '['.$address.']' : $address;
-        $transport = [
-            '-c', 'http.curloptResolve='.$destination->host.':'.$destination->port.':'.$curlAddress,
-            '-c', 'http.followRedirects=false',
-            '-c', 'http.proxy=',
-            '-c', 'http.sslVerify=true',
+        array_push($transport,
             '-c', 'http.lowSpeedLimit=1024',
             '-c', 'http.lowSpeedTime=20',
             '-c', 'fetch.unpackLimit=1',
-        ];
+        );
         $networkEnvironment = $environment;
 
         if ($auth !== null) {
@@ -174,6 +163,33 @@ final class GitSourceSyncService
         return [$mirror, $commit, $versions === [] ? [['label' => 'HEAD', 'commit' => $commit]] : $versions];
     }
 
+    /**
+     * Keep Git HTTPS operations on the same approved address without forwarding credentials.
+     *
+     * @param  array{url: string, host: string, port: int}  $remote
+     * @return list<string>
+     *
+     * @throws UnsafeUrlException
+     */
+    public function pinnedHttpOptions(array $remote): array
+    {
+        $destination = app(RemoteUrlGuard::class)->authorize($remote['url'], new UrlGuardOptions(
+            httpsOnly: true,
+            allowPrivateHosts: false,
+            enforceHostAllowlist: true,
+            hostAllowlist: [$remote['host']],
+        ));
+        $address = $destination->pinnedAddress;
+        $curlAddress = str_contains($address, ':') ? '['.$address.']' : $address;
+
+        return [
+            '-c', 'http.curloptResolve='.$destination->host.':'.$destination->port.':'.$curlAddress,
+            '-c', 'http.followRedirects=false',
+            '-c', 'http.proxy=',
+            '-c', 'http.sslVerify=true',
+        ];
+    }
+
     /** @param array<string, string|false> $environment */
     private function resolveCommit(string $mirror, ?string $reference, bool $isExisting, array $environment, int $limit): string
     {
@@ -232,6 +248,7 @@ final class GitSourceSyncService
     /**
      * Git can fall back to SSH_ASKPASS over HTTPS even with terminal prompts disabled.
      * Strip ambient credentials, helpers, Git config and proxies before adding scoped auth.
+     * Redirect HOME so Git's HTTP transport cannot load the worker's .netrc.
      *
      * Shared with the credential test probe so egress matches sync (#493 red team).
      *
@@ -254,6 +271,7 @@ final class GitSourceSyncService
         }
 
         return array_replace($environment, [
+            'HOME' => '/dev/null',
             'GIT_CONFIG_NOSYSTEM' => '1',
             'GIT_CONFIG_GLOBAL' => '/dev/null',
             'GIT_TERMINAL_PROMPT' => '0',

@@ -4,6 +4,8 @@
  * so they stay small and testable.
  */
 
+import type { BrainGraphNodeInput } from './brain-force-layout';
+
 export type Rgb = [number, number, number];
 
 export type Palette = {
@@ -28,6 +30,34 @@ export const AREA_TOKENS = [
 
 export function areaIndex(area: string, areas: string[]): number {
     return Math.max(0, areas.indexOf(area)) % AREA_TOKENS.length;
+}
+
+/** The legend dot uses the same softened area colour as the canvas. */
+export function legendColour(area: string, areas: string[]): string {
+    return `color-mix(in oklab, var(${AREA_TOKENS[areaIndex(area, areas)]}) 78%, var(--card))`;
+}
+
+/** Node ids matching a search, highest degree first, among the areas currently shown. */
+export function matchingNodeIds(
+    nodes: BrainGraphNodeInput[],
+    hiddenAreas: string[],
+    value: string,
+): string[] {
+    const needle = value.trim().toLowerCase();
+
+    if (needle === '') {
+        return [];
+    }
+
+    return nodes
+        .filter(
+            (node) =>
+                !hiddenAreas.includes(node.area) &&
+                (node.title.toLowerCase().includes(needle) ||
+                    node.stable_key.toLowerCase().includes(needle)),
+        )
+        .sort((first, second) => second.degree - first.degree)
+        .map((node) => node.id);
 }
 
 /** `amount` of `target` mixed into `base`, channel by channel. */

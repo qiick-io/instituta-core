@@ -25,6 +25,11 @@ use App\Services\PerimeterScopeColumnsService;
  */
 class SourcePolicy
 {
+    public function create(User $user, ?PerimeterData $perimeter): bool
+    {
+        return $perimeter?->role === RoleEnum::Owner;
+    }
+
     public function registerLocal(User $user): bool
     {
         return app(EffectivePermissionResolverService::class)->isSuperAdmin($user);

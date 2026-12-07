@@ -5,17 +5,67 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Enums\PermissionEnum;
 use App\Models\Item;
+use App\Models\Organisation;
 use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Gate;
 
 /**
  * Sources list for the human UI inside the session perimeter.
  */
 final class BrainSourcesService
 {
+    public const string FIRST_SYNC_SOURCE_SESSION_KEY = 'instituta.first_sync_source';
+
+    /**
+     * Options are only sent to a user who can register a source in this scope.
+     *
+     * @return array{gitCredentials: list<array{id: string, name: string, host: string, expires_at: string}>, canManageGitCredentials: bool}|null
+     */
+    public function creationOptions(?PerimeterData $perimeter): ?array
+    {
+        if ($perimeter === null || Gate::denies('create', [Source::class, $perimeter])) {
+            return null;
+        }
+
+        [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+        $organisation = $organisationId === null ? null : Organisation::query()->find($organisationId);
+
+        return [
+            'gitCredentials' => $organisation === null ? [] : app(GitCredentialsService::class)->optionsFor($organisation),
+            'canManageGitCredentials' => Gate::allows(PermissionEnum::CanManageGitCredentials->value),
+        ];
+    }
+
+    /** A registered source counts before it indexes its first item. */
+    public function hasSources(?PerimeterData $perimeter): bool
+    {
+        return $perimeter !== null && (
+            $this->directSources($perimeter)->value('sources.id') !== null
+            || Item::query()->withinPerimeter($perimeter)->value('source_id') !== null
+        );
+    }
+
+    /**
+     * Recheck scope on every read because the session can switch to another brain.
+     *
+     * @return array{name: string, status: string}|null
+     */
+    public function firstSync(?PerimeterData $perimeter, mixed $sourceId): ?array
+    {
+        if ($perimeter === null || ! is_string($sourceId)) {
+            return null;
+        }
+
+        $source = $this->visibleSources($perimeter)->whereKey($sourceId)->first(['name', 'sync_status']);
+
+        return $source === null ? null : ['name' => $source->name, 'status' => $source->sync_status->value];
+    }
+
     /**
      * Source policy state for REST and MCP. Locations and confirmation fingerprints stay in the web UI.
      *
@@ -61,12 +111,10 @@ final class BrainSourcesService
         $perimeters = app(BrainPerimeterQueryService::class);
         $trust = app(SourceTrustService::class);
         $canReadReports = $perimeters->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ);
-        $directSources = $perimeters->restrict(Source::query(), $perimeter)->select('sources.id');
-        $itemSources = Item::query()->withinPerimeter($perimeter)->select('source_id');
-        $query = Source::query()->useWritePdo()->select('sources.*')
+        $directSources = $this->directSources($perimeter)->select('sources.id');
+        $query = $this->visibleSources($perimeter)->select('sources.*')
             ->selectSub(Source::query()->fromSub($directSources, 'direct_sources')->select('direct_sources.id')
                 ->whereColumn('direct_sources.id', 'sources.id'), 'authorized_source_id')
-            ->where(fn (Builder $sources) => $sources->whereIn('sources.id', $directSources)->orWhereIn('sources.id', $itemSources))
             ->orderBy('name');
 
         /** @var list<Source> $sources */
@@ -103,5 +151,21 @@ final class BrainSourcesService
         }
 
         return $rows;
+    }
+
+    /** @return Builder<Source> */
+    private function visibleSources(PerimeterData $perimeter): Builder
+    {
+        $directSources = $this->directSources($perimeter)->select('sources.id');
+        $itemSources = Item::query()->withinPerimeter($perimeter)->select('source_id');
+
+        return Source::query()->useWritePdo()
+            ->where(fn (Builder $sources) => $sources->whereIn('sources.id', $directSources)->orWhereIn('sources.id', $itemSources));
+    }
+
+    /** @return Builder<Source> */
+    private function directSources(PerimeterData $perimeter): Builder
+    {
+        return app(BrainPerimeterQueryService::class)->restrict(Source::query()->useWritePdo(), $perimeter);
     }
 }

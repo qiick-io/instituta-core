@@ -11,7 +11,7 @@ type UseDrawerDeepLinkOptions = {
     editParam?: string;
     /** e.g. `new` → `?new=1` */
     newParam?: string;
-    onEdit: (id: string) => void;
+    onEdit?: (id: string) => void;
     onNew?: () => void;
 };
 
@@ -30,7 +30,7 @@ export function useDrawerDeepLink({
 } {
     const { url } = usePage();
     const booted = useRef(false);
-    const onEditLatest = useEffectEvent(onEdit);
+    const onEditLatest = useEffectEvent((id: string) => onEdit?.(id));
     const onNewLatest = useEffectEvent(onNew ?? (() => {}));
 
     useEffect(() => {
@@ -42,7 +42,7 @@ export function useDrawerDeepLink({
         const pageUrl = locationPageUrl() || url;
         const editVal = getQueryParam(pageUrl, editParam);
 
-        if (editVal) {
+        if (editVal && onEdit) {
             onEditLatest(editVal);
 
             return;
@@ -53,7 +53,7 @@ export function useDrawerDeepLink({
         if (newVal === '1' || newVal === 'true') {
             onNewLatest();
         }
-    }, [url, editParam, newParam]);
+    }, [url, editParam, newParam, onEdit]);
 
     return {
         syncEdit: (id) => {

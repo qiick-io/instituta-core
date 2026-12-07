@@ -298,7 +298,7 @@ final class BrainReader
             name: is_string($decoded['name'] ?? null) ? $decoded['name'] : null,
             defaultVisibility: VisibilityEnum::tryFromLoose($decoded['default_visibility'] ?? null) ?? VisibilityEnum::Internal,
             areas: $areas,
-            trustLevel: $trust ?? TrustLevelEnum::Untrusted,
+            trustLevel: $trust,
         );
     }
 
