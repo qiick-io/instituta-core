@@ -2,17 +2,23 @@
 
 declare(strict_types=1);
 
+use App\Actions\PruneVaultHistoryAction;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\SourceProviderEnum;
+use App\Enums\SyncStatusEnum;
 use App\Jobs\EmbedItemSectionJob;
 use App\Jobs\SyncSourceJob;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\Source;
 use App\Models\VaultVersion;
+use App\Services\IngestFingerprintService;
 use App\Services\SourceSyncService;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -20,6 +26,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Qiick\Outbound\Contracts\HostResolverContract;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
+use Symfony\Component\Finder\SplFileInfo;
 
 /**
  * Exercise the production Git entry point with recorded tree and ancestry responses
@@ -27,8 +34,9 @@ use Qiick\Outbound\Ssrf\RemoteUrlGuard;
  *
  * @param  array<string, array<string, string>>  $commits
  * @param  array<string, string>  $parents
+ * @param  list<string>  $unavailableTrees
  */
-function fakeIncrementalGitCheckout(Source $source, array $commits, array $parents, string &$head): string
+function fakeIncrementalGitCheckout(Source $source, array $commits, array $parents, string &$head, array $unavailableTrees = []): string
 {
     config(['instituta.ingest.git_allowed_hosts' => 'example.test:443']);
     $resolver = Mockery::mock(HostResolverContract::class);
@@ -39,9 +47,13 @@ function fakeIncrementalGitCheckout(Source $source, array $commits, array $paren
     $mirror = storage_path('app/instituta/sources/'.$source->id);
     File::ensureDirectoryExists($mirror.'/.git');
 
-    Process::fake(function (PendingProcess $process) use ($commits, $parents, &$head, $mirror) {
+    Process::fake(function (PendingProcess $process) use ($commits, $parents, &$head, $mirror, $unavailableTrees) {
         $command = (array) $process->command;
         if (in_array('ls-tree', $command, true)) {
+            if (! in_array('-l', $command, true) && in_array(last($command), $unavailableTrees, true)) {
+                return Process::result(exitCode: 128);
+            }
+
             $entries = '';
             foreach ($commits[last($command)] as $path => $contents) {
                 $sha = sha1('blob '.strlen($contents)."\0".$contents);
@@ -148,6 +160,193 @@ it('reads only affected Git inputs and preserves or updates the correct publishe
             ->and($links['New Target']->fresh()->to_item_id)->toBeNull()
             ->and($revision($items['untouched.md']->id))->toBe($untouchedRevision)
             ->and(Item::query()->where('source_id', $source->id)->count())->toBe(4);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
+
+it('falls back to stored blob metadata when the ancestor tree cannot be listed', function (): void {
+    $source = Source::factory()->create(['provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test/brain.git', 'path' => null]);
+    $first = str_repeat('a', 40);
+    $second = str_repeat('b', 40);
+    $head = $first;
+    $mirror = fakeIncrementalGitCheckout($source, [
+        $first => ['keep.md' => '# Keep', 'edit.md' => '# First'],
+        $second => ['keep.md' => '# Keep', 'edit.md' => '# Second'],
+    ], [$second => $first], $head, unavailableTrees: [$first]);
+    $sync = app(SourceSyncService::class);
+
+    try {
+        expect($sync->sync($source))->toMatchArray(['commit' => $first, 'files_read' => 2]);
+        $head = $second;
+        expect($sync->sync($source))->toMatchArray(['git_sync_mode' => 'full', 'commit' => $second, 'files_read' => 1])
+            ->and(Item::query()->where('source_id', $source->id)->orderBy('path')->pluck('title')->all())->toBe(['Second', 'Keep']);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
+
+it('re-screens an unchanged Git commit when ingest inputs change', function (string $changedInput): void {
+    $source = Source::factory()->create(['provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test/brain.git', 'path' => null]);
+    $head = str_repeat('a', 40);
+    $mirror = fakeIncrementalGitCheckout($source, [$head => ['keep.md' => '# Keep']], [], $head);
+    $fixture = storage_path('framework/testing/ingest-'.Str::uuid7().'.php');
+    $fingerprints = new class extends IngestFingerprintService
+    {
+        public bool $hasSimulatedZip = true;
+
+        public ?string $changedParser = null;
+
+        protected function extensionVersion(string $extension): array
+        {
+            return $extension === 'zip'
+                ? ($this->hasSimulatedZip ? [true, '1.22.0'] : [false, false])
+                : parent::extensionVersion($extension);
+        }
+
+        protected function parserVersion(string $package): array
+        {
+            $version = parent::parserVersion($package);
+            if ($package === $this->changedParser) {
+                $version[1] = str_repeat('0', 40);
+            }
+
+            return $version;
+        }
+    };
+    app()->instance(IngestFingerprintService::class, $fingerprints);
+    $sync = app(SourceSyncService::class);
+
+    try {
+        if (str_ends_with($changedInput, '.php')) {
+            File::ensureDirectoryExists(dirname($fixture));
+            File::put($fixture, "<?php\n// Initial fingerprint input.\n");
+            File::partialMock()->shouldReceive('allFiles')->with(app_path('Brain'))
+                ->andReturn([new SplFileInfo($fixture, dirname($changedInput), $changedInput)]);
+        }
+
+        expect($sync->sync($source))->toMatchArray(['git_sync_mode' => 'full', 'files_read' => 1])
+            ->and($sync->sync($source, isForced: false))->toMatchArray(['skipped_unchanged' => true, 'files_read' => 0]);
+        $fingerprintBefore = $source->refresh()->last_sync_report['git_index_fingerprint'];
+
+        if (str_ends_with($changedInput, '.php')) {
+            File::put($fixture, "<?php\n// Revised fingerprint input.\n");
+        } elseif ($changedInput === 'zip') {
+            $fingerprints->hasSimulatedZip = false;
+        } else {
+            $fingerprints->changedParser = $changedInput;
+        }
+
+        expect($sync->sync($source, isForced: false))->toMatchArray(['git_sync_mode' => 'full', 'files_read' => 1, 'commit' => $head])
+            ->and($source->refresh()->last_sync_report['git_index_fingerprint'])->not->toBe($fingerprintBefore);
+    } finally {
+        File::delete($fixture);
+        File::deleteDirectory($mirror);
+    }
+})->with([
+    'screening rules' => 'Scanners/SecretPiiScanner.php',
+    'adapter' => 'Adapters/MarkdownAdapter.php',
+    'parser' => 'Support/MarkdownStructureParser.php',
+    'CommonMark' => 'league/commonmark',
+    'YAML' => 'symfony/yaml',
+    'PDF parser' => 'smalot/pdfparser',
+    'ZIP extension availability' => 'zip',
+]);
+
+it('keeps the previous vault published when another source publishes and prunes the pinned base', function (): void {
+    $source = Source::factory()->create(['provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test/brain.git', 'path' => null]);
+    $first = str_repeat('a', 40);
+    $second = str_repeat('b', 40);
+    $third = str_repeat('c', 40);
+    $head = $first;
+    $mirror = fakeIncrementalGitCheckout($source, [
+        $first => ['keep.md' => '# Keep', 'edit.md' => "# Edit\n\nFirst."],
+        $second => ['keep.md' => '# Keep', 'edit.md' => "# Edit\n\nSecond."],
+        $third => ['keep.md' => '# Keep', 'edit.md' => "# Edit\n\nThird."],
+    ], [$second => $first, $third => $second], $head);
+    $sync = app(SourceSyncService::class);
+    $latest = fn (): VaultVersion => VaultVersion::query()->where('organisation_id', $source->organisation_id)
+        ->whereNotNull('sequence')->orderByDesc('sequence')->firstOrFail();
+    $paths = fn (VaultVersion $vault): array => DB::table('vault_version_items as memberships')
+        ->join('item_revisions as revisions', 'revisions.id', '=', 'memberships.item_revision_id')
+        ->where('memberships.vault_version_id', $vault->id)->orderBy('revisions.path')->pluck('revisions.path')->all();
+
+    try {
+        expect($sync->sync($source))->toMatchArray(['commit' => $first, 'files_read' => 2]);
+        $base = $latest();
+        $base->forceFill(['created_at' => now()->subDays(200)])->save();
+        $didPublish = false;
+        $otherVault = null;
+        DB::listen(function (QueryExecuted $query) use ($base, &$didPublish, &$otherVault): void {
+            $sql = str_replace(['"', chr(96)], '', $query->sql);
+            if ($didPublish || ! str_contains($sql, 'from vault_versions where organisation_id = ? and sequence is not null order by sequence desc')) {
+                return;
+            }
+
+            $didPublish = true;
+            $otherVault = VaultVersion::factory()->create([
+                'organisation_id' => $base->organisation_id,
+                'label' => 'instituta@v2',
+                'sequence' => 2,
+                'source_commits' => $base->source_commits,
+            ]);
+            foreach (DB::table('vault_version_items')->where('vault_version_id', $base->id)->get() as $membership) {
+                DB::table('vault_version_items')->insert([
+                    'vault_version_id' => $otherVault->id,
+                    'item_id' => $membership->item_id,
+                    'item_revision_id' => $membership->item_revision_id,
+                ]);
+            }
+
+            app(PruneVaultHistoryAction::class)->execute(false);
+        });
+
+        $head = $second;
+        expect($sync->sync($source))->toMatchArray(['reason' => 'sync_failed'])
+            ->and($base->fresh()->pruned_at)->not->toBeNull()
+            ->and($source->refresh()->sync_status)->toBe(SyncStatusEnum::Failed)
+            ->and($source->last_synced_commit)->toBe($first)
+            ->and($latest()->id)->toBe($otherVault->id)
+            ->and($paths($latest()))->toBe(['edit.md', 'keep.md']);
+
+        $head = $third;
+        expect($sync->sync($source))->toMatchArray(['git_sync_mode' => 'full', 'commit' => $third, 'files_read' => 2])
+            ->and($paths($latest()))->toBe(['edit.md', 'keep.md']);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
+
+it('rejects publication when a carried membership is missing from the completed draft', function (): void {
+    $source = Source::factory()->create(['provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test/brain.git', 'path' => null]);
+    $first = str_repeat('a', 40);
+    $second = str_repeat('b', 40);
+    $head = $first;
+    $mirror = fakeIncrementalGitCheckout($source, [
+        $first => ['keep.md' => '# Keep', 'edit.md' => '# First'],
+        $second => ['keep.md' => '# Keep', 'edit.md' => '# Second'],
+    ], [$second => $first], $head);
+    $sync = app(SourceSyncService::class);
+
+    try {
+        expect($sync->sync($source))->toMatchArray(['commit' => $first, 'files_read' => 2]);
+        $kept = Item::query()->where('source_id', $source->id)->where('path', 'keep.md')->sole();
+        $didRemoveMembership = false;
+        Event::listen(TransactionCommitted::class, function () use ($source, $kept, &$didRemoveMembership): void {
+            if ($didRemoveMembership) {
+                return;
+            }
+
+            $draftId = VaultVersion::query()->where('sync_source_id', $source->id)->value('id');
+            $didRemoveMembership = $draftId !== null && DB::table('vault_version_items')
+                ->where('vault_version_id', $draftId)->where('item_id', $kept->id)->delete() === 1;
+        });
+
+        $head = $second;
+        expect($sync->sync($source))->toMatchArray(['reason' => 'sync_failed', 'message' => 'The draft vault is missing source items. Retry the source sync.'])
+            ->and($didRemoveMembership)->toBeTrue()
+            ->and($source->refresh()->last_synced_commit)->toBe($first)
+            ->and(VaultVersion::query()->where('organisation_id', $source->organisation_id)->whereNotNull('sequence')->count())->toBe(1);
     } finally {
         File::deleteDirectory($mirror);
     }

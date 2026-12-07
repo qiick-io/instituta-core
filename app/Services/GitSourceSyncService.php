@@ -179,9 +179,16 @@ final class GitSourceSyncService
         $limit = Config::integer('instituta.ingest.git_max_mib') * 1024 * 1024;
         $ancestor = trim($this->git($mirror, ['merge-base', $previous, $commit], $environment, 30, $limit, canFail: true));
 
-        return $ancestor === $previous
-            ? $this->checkoutBlobs($mirror, $previous, $limit, $environment, shouldCheckSize: false)
-            : null;
+        if ($ancestor !== $previous) {
+            return null;
+        }
+
+        try {
+            return $this->checkoutBlobs($mirror, $previous, $limit, $environment, shouldCheckSize: false);
+        } catch (RuntimeException) {
+            // The new checkout is valid even when the mirror cannot enumerate the old tree.
+            return null;
+        }
     }
 
     /**

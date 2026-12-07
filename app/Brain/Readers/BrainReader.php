@@ -31,9 +31,6 @@ use SplFileInfo;
  */
 final class BrainReader
 {
-    /** Bump when adapter, parser or screening behavior changes cached Git results. */
-    public const int INDEX_VERSION = 1;
-
     private const SUPPORTED_MANIFEST_VERSION = 1;
 
     /** @var list<BrainAdapterContract> */

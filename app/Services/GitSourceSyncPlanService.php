@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Brain\Data\ManifestData;
 use App\Brain\Enums\VisibilityEnum;
-use App\Brain\Readers\BrainReader;
 use App\Data\GitSourceSyncPlanData;
 use App\Models\Item;
 use App\Models\Source;
@@ -24,7 +23,7 @@ final class GitSourceSyncPlanService
         $attributes = array_filter($blobs, static fn (string $path): bool => basename($path) === '.gitattributes', ARRAY_FILTER_USE_KEY);
 
         return hash('sha256', serialize([
-            BrainReader::INDEX_VERSION,
+            app(IngestFingerprintService::class)->fingerprint(),
             $source->getAttributes()['adapter'],
             $source->maximum_trust_level->value,
             $source->personal_data_consent_id,

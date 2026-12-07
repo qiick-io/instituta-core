@@ -17,6 +17,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 /** Serializes publication and records immutable item membership alongside the live index. */
 final class PublishVaultSnapshotAction
@@ -34,20 +35,28 @@ final class PublishVaultSnapshotAction
         return $draft;
     }
 
-    public function latest(Source $source): ?VaultVersion
+    public function latest(Source $source, bool $shouldLock = false): ?VaultVersion
     {
-        return VaultVersion::query()->useWritePdo()->where('organisation_id', $source->organisation_id)
-            ->whereNotNull('sequence')->orderByDesc('sequence')->first();
+        $versions = VaultVersion::query()->useWritePdo()->where('organisation_id', $source->organisation_id)
+            ->whereNotNull('sequence')->orderByDesc('sequence');
+
+        return ($shouldLock ? $versions->lockForUpdate() : $versions)->first();
     }
 
     /** The caller copies memberships first, then verifies their base under the publication lock. */
-    public function complete(VaultVersion $vault, Source $source, string $commit, ?VaultVersion $previous): bool
+    public function complete(VaultVersion $vault, Source $source, string $commit, ?VaultVersion $previous, bool $shouldVerifySourceMemberships = false): bool
     {
         Organisation::query()->lockForUpdate()->findOrFail($source->organisation_id);
-        $latest = $this->latest($source);
+        $latest = $this->latest($source, shouldLock: true);
 
         if ($latest?->id !== $previous?->id) {
             return false;
+        }
+
+        if ($shouldVerifySourceMemberships && DB::table('items')->where('source_id', $source->id)
+            ->whereNotExists(fn (Builder $memberships): Builder => $memberships->from('vault_version_items')
+                ->where('vault_version_id', $vault->id)->whereColumn('vault_version_items.item_id', 'items.id'))->exists()) {
+            throw new RuntimeException('The draft vault is missing source items. Retry the source sync.');
         }
 
         $sequence = ($latest->sequence ?? 0) + 1;
@@ -89,20 +98,27 @@ final class PublishVaultSnapshotAction
     }
 
     /**
-     * Reuse published revisions for unchanged items. Fetch the bounded batch before inserting
-     * because MySQL materialises a temporary table for an INSERT SELECT on the same table.
+     * Reuse revisions from the diff's published base. The publication lock also serializes
+     * history pruning. Keep each copy bounded so a large source can release the lock between batches.
      *
      * @param  list<string>  $itemIds
      */
     public function carryForwardMemberships(VaultVersion $vault, VaultVersion $previous, array $itemIds): void
     {
+        Organisation::query()->lockForUpdate()->findOrFail($vault->organisation_id);
+
+        // Fetch before inserting to avoid MySQL's temporary table for INSERT SELECT on the same table.
         $memberships = DB::table('vault_version_items')->where('vault_version_id', $previous->id)
-            ->whereIn('item_id', $itemIds)->get(['item_id', 'item_revision_id'])
+            ->whereIn('item_id', $itemIds)->lockForUpdate()->get(['item_id', 'item_revision_id'])
             ->map(static fn (object $membership): array => [
                 'vault_version_id' => $vault->id,
                 'item_id' => $membership->item_id,
                 'item_revision_id' => $membership->item_revision_id,
             ])->all();
+
+        if (count($memberships) !== count($itemIds)) {
+            throw new RuntimeException('The Git sync base is missing vault memberships. Retry the source sync.');
+        }
 
         DB::table('vault_version_items')->insert($memberships);
     }

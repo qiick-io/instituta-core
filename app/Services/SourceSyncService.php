@@ -238,6 +238,7 @@ final class SourceSyncService
                 $paths->assertNoSymlinks(is_dir($readRoot) ? $readRoot : ($git['mirror'] ?? $readRoot));
             }
 
+            $base = $git !== null && $canReuse ? $this->snapshots->latest($source) : null;
             $current = $this->currentItems($source);
             $plan = $git !== null && $fingerprint !== null
                 ? $this->gitPlans->plan($source, $git['mirror'], $readRoot, $commit, $git['blobs'], $current, $fingerprint, $canReuse)
@@ -258,7 +259,7 @@ final class SourceSyncService
 
             $declared = $repo->manifest?->trustLevel;
             $source->trust_level = $declared?->cappedBy($source->maximum_trust_level) ?? $source->maximum_trust_level;
-            $vault = $this->upsertIndex($source, $repo, $commit, $counts, $jobId, $current, $plan);
+            $vault = $this->upsertIndex($source, $repo, $commit, $counts, $jobId, $current, $plan, $base);
 
             $versionCount = 0;
             foreach (array_chunk($versions ?: [['label' => 'HEAD', 'commit' => $commit]], SourceSyncChunkService::ITEM_LIMIT) as $position => $batch) {
@@ -288,7 +289,7 @@ final class SourceSyncService
                 Source::DECLARED_TRUST_REPORT_KEY => $declared?->value,
                 self::TRUST_DECLARATION_CHECKED => true,
             ];
-            $this->publish($source, $vault, $commit, $report);
+            $this->publish($source, $vault, $commit, $report, ($plan->preservedPaths ?? []) !== []);
         } catch (DenylistHitException $exception) {
             return $this->fail($source, [
                 'reason' => 'denylist_hit',
@@ -412,7 +413,7 @@ final class SourceSyncService
     }
 
     /** @param array<string, mixed> $report */
-    private function publish(Source $source, VaultVersion $vault, string $commit, array $report): void
+    private function publish(Source $source, VaultVersion $vault, string $commit, array $report, bool $shouldVerifySourceMemberships): void
     {
         for ($attempt = 1; $attempt <= self::PUBLICATION_ATTEMPTS; $attempt++) {
             $previous = $this->snapshots->latest($source);
@@ -436,8 +437,8 @@ final class SourceSyncService
                 }
             }
 
-            $isPublished = $this->chunks->run($source, $vault, 'vault publication', $attempt, function (Source $current) use ($source, $vault, $commit, $previous, $report): bool {
-                if (! $this->snapshots->complete($vault, $current, $commit, $previous)) {
+            $isPublished = $this->chunks->run($source, $vault, 'vault publication', $attempt, function (Source $current) use ($source, $vault, $commit, $previous, $report, $shouldVerifySourceMemberships): bool {
+                if (! $this->snapshots->complete($vault, $current, $commit, $previous, $shouldVerifySourceMemberships)) {
                     return false;
                 }
 
@@ -678,7 +679,7 @@ final class SourceSyncService
      * @param  array{items: int, sections: int, links: int, issues: list<ValidationIssueData>}  $counts
      * @param  Collection<string, Item>  $current
      */
-    private function upsertIndex(Source $source, BrainRepositoryData $repo, string $commit, array &$counts, ?string $jobId, Collection $current, ?GitSourceSyncPlanData $plan): VaultVersion
+    private function upsertIndex(Source $source, BrainRepositoryData $repo, string $commit, array &$counts, ?string $jobId, Collection $current, ?GitSourceSyncPlanData $plan, ?VaultVersion $base): VaultVersion
     {
         $preservedPaths = $plan->preservedPaths ?? [];
         $preservedItems = $current->only(array_keys($preservedPaths));
@@ -818,11 +819,14 @@ final class SourceSyncService
         }
 
         $unchangedItemIds = array_values(array_diff($preservedItems->map(static fn (Item $item): string => $item->id)->all(), $revisedBacklinks));
-        $previous = $unchangedItemIds === [] ? null : $this->snapshots->latest($source);
-        if ($previous !== null) {
+        if ($unchangedItemIds !== []) {
+            if ($base === null || ($base->source_commits[$source->id] ?? null) !== $source->last_synced_commit) {
+                throw new RuntimeException('The Git sync base is missing its published source commit. Retry the source sync.');
+            }
+
             foreach (array_chunk($unchangedItemIds, SourceSyncChunkService::ITEM_LIMIT) as $position => $ids) {
                 $this->chunks->run($source, $vault, 'unchanged vault memberships', $position + 1,
-                    fn () => $this->snapshots->carryForwardMemberships($vault, $previous, $ids));
+                    fn () => $this->snapshots->carryForwardMemberships($vault, $base, $ids));
             }
         }
 
