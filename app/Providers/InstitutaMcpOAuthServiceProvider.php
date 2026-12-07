@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\Mcp\McpOAuthConsentService;
 use App\Services\Mcp\McpOAuthCredentialService;
 use App\Services\Mcp\McpOAuthGrantService;
+use App\Services\SettingsRepositoryService;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\ServiceProvider;
 use Qiick\McpOAuth\Contracts\AdminSwitchContract;
@@ -35,11 +36,13 @@ final class InstitutaMcpOAuthServiceProvider extends ServiceProvider
             $this->app->bind($contract, McpOAuthCredentialService::class);
         }
 
-        $this->app->singleton(AdminSwitchContract::class, fn (): AdminSwitchContract => new class implements AdminSwitchContract
+        $this->app->singleton(AdminSwitchContract::class, fn (): AdminSwitchContract => new class($this->app->make(SettingsRepositoryService::class)) implements AdminSwitchContract
         {
-            public function enabled(): bool
+            public function __construct(private readonly SettingsRepositoryService $settings) {}
+
+            public function isEnabled(): bool
             {
-                return config('instituta.mcp.oauth_allowed') === true;
+                return $this->settings->isMcpOAuthAllowed();
             }
         });
         $this->app->bind(OAuthUserResolverContract::class, fn (): OAuthUserResolverContract => new class implements OAuthUserResolverContract

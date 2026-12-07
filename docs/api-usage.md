@@ -21,7 +21,7 @@ Proposal bodies are not echoed in list responses or activity logs.
 
 ## MCP (HTTP `/mcp`)
 
-Enable with `instituta.mcp.enabled`. Same perimeter as REST. The server's instructions tell agents how to read progressively.
+HTTP MCP is available by default and uses the same perimeter as REST. The server's instructions tell agents how to read progressively.
 
 - **Tools:** `instituta_context` starts a task, `instituta_search` finds sections, `instituta_read` opens exact items or batches of sections, and `instituta_changes` refreshes them. `instituta_propose` requires `brain:write`. A read-only key with `brain:read` may call `instituta_feedback` to file a gap report. Filing the report leaves the brain unchanged and counts toward the key’s existing rate limit of 60 requests per minute by default.
 - **Resources:** start with `instituta://map`, `instituta://me` or the resolved product template `instituta://products/{product_id}/resolved`. The operation table lists the other views. See [Contracts](CONTRACTS.md#3-operations).
@@ -31,7 +31,11 @@ Local stdio (`php artisan instituta:mcp --path=<folder>`) serves its existing of
 
 ## MCP authentication
 
-Remote clients may connect using OAuth 2.1 with PKCE S256 and RFC 8707 resource binding. For a self-hosted install, set `INSTITUTA_MCP_ENABLED=true`, `MCP_OAUTH_ENABLED=true` and `INSTITUTA_MCP_OAUTH_ALLOWED=true`, install the Passport keys with `php artisan passport:keys`, and run `php artisan mcp-oauth:check`. Rebuild any deployment config cache after changing these values. The public issuer is the HTTPS `APP_URL`. Advertised access tokens are scoped to `APP_URL/mcp` and expire after 15 minutes by default.
+Remote clients can connect using OAuth 2.1 with PKCE S256 and RFC 8707 resource binding. In **Settings → Instance → Integrations**, copy the MCP URL and follow the instructions for Claude.ai, ChatGPT, or Claude Code. The public issuer is the HTTPS `APP_URL`. Access tokens are scoped to `APP_URL/mcp` and expire after 15 minutes by default.
+
+OAuth connections are enabled by default. Instance administrators can turn them off from the same page. While off, Instituta blocks authorization, refresh, and access-token use. Unexpired credentials can work again when connections are re-enabled. Revoke a grant to disconnect it permanently.
+
+After deploying and migrating, run `php artisan mcp-oauth:check` to verify the issuer and signing keys. Without configured Passport keys, the check or first request provisions a key encrypted in the shared database. Existing Passport keys still take precedence.
 
 The consent screen offers the active brain scope. It defaults to `brain:read`. Users may grant proposal access (`brain:write`) when their current scope role may propose (owner or member). The connection is limited to Internal visibility or the user's lower ceiling. Grant removal takes effect on the next request. Signed-in users can list and revoke grants through the connected-app settings endpoints.
 

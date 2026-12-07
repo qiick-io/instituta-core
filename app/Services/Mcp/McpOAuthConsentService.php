@@ -51,7 +51,7 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
                     implode(' · ', [...$perimeter->areas, ...$perimeter->pathPrefixes]),
                 ),
             ] : [],
-            resourcesRequired: $canGrant,
+            isResourceSelectionRequired: $canGrant,
             canGrant: $canGrant,
             organisations: $organisationId === null ? [] : [new ConsentOptionData($organisationId, (string) Organisation::query()->whereKey($organisationId)->value('name'), true)],
             consentVersion: $perimeter === null ? null : '1-'.substr(hash('sha256', json_encode($perimeter->toArray(), JSON_THROW_ON_ERROR)), 0, 30),
@@ -64,7 +64,7 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
         $hasWrite = in_array(ApiKeyScopeEnum::BrainWrite->value, $decision->scopes, true);
 
         if ($perimeter === null || $decision->organisationId !== $this->organisation($perimeter)
-            || $decision->allResources || $decision->resources !== [$perimeter->scopeType->value.':'.$perimeter->scopeId]
+            || $decision->hasAllResources || $decision->resources !== [$perimeter->scopeType->value.':'.$perimeter->scopeId]
             || ! in_array(ApiKeyScopeEnum::BrainRead->value, $decision->scopes, true)
             || ($hasWrite && ! $this->canWrite($perimeter))) {
             throw new AccessDeniedHttpException('Your current brain scope cannot authorize this connection.');

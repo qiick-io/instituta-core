@@ -19,6 +19,8 @@ use Symfony\Component\HttpFoundation\Response;
  */
 final readonly class AuthenticateMcpMiddleware
 {
+    private const int JWT_SEGMENT_SEPARATORS = 2;
+
     public function __construct(
         private McpOAuthServer $oauth,
         private AuthenticateApiKeyMiddleware $apiKeys,
@@ -30,6 +32,20 @@ final readonly class AuthenticateMcpMiddleware
     {
         if (! $this->oauth->isEnabled()) {
             return $this->apiKeys->handle($request, $next);
+        }
+
+        $bearer = $request->bearerToken();
+
+        if ($bearer === null || substr_count($bearer, '.') !== self::JWT_SEGMENT_SEPARATORS) {
+            // API keys retain their original contract errors and failed-attempt limit.
+            $response = $this->apiKeys->handle($request, $next);
+
+            if ($bearer === null || $bearer === '') {
+                // The outer middleware adds the discovery challenge for an unauthenticated client.
+                $response->headers->remove('WWW-Authenticate');
+            }
+
+            return $response;
         }
 
         return app(McpBearerAuthenticationMiddleware::class)->handle($request, function (Request $authenticated) use ($next): Response {

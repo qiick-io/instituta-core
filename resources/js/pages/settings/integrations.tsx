@@ -3,6 +3,7 @@ import { Plug } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { GitCredentialsSection } from '@/components/settings/git-credentials-section';
+import { McpOAuthSection } from '@/components/settings/mcp-oauth-section';
 import Heading from '@/components/heading';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
@@ -29,10 +30,11 @@ type Props = {
     hasOrganisation: boolean;
     canAddSource: boolean;
     integrationsUrl: string;
+    mcpOAuth: { isAllowed: boolean; hasValidIssuer: boolean; url: string };
 };
 
 /**
- * Instance → Integrations: Git credentials for permitted users; other outbound connectors TBD (#492).
+ * Instance → Integrations: remote AI clients and organisation Git credentials.
  */
 export default function InstanceIntegrationsSettingsPage({
     canManageGitCredentials,
@@ -41,6 +43,7 @@ export default function InstanceIntegrationsSettingsPage({
     hasOrganisation,
     canAddSource,
     integrationsUrl,
+    mcpOAuth,
 }: Props) {
     const { t } = useTranslation();
     const title = t('settingsNavigation.items.integrations');
@@ -65,6 +68,7 @@ export default function InstanceIntegrationsSettingsPage({
                     title={title}
                     description={t('settings.integrations.description')}
                 />
+                <McpOAuthSection {...mcpOAuth} />
                 {canManageGitCredentials ? (
                     <GitCredentialsSection
                         credentials={credentials}

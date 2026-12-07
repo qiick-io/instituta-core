@@ -13,6 +13,8 @@ use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Source;
 use App\Models\User;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\Fluent\AssertableJson;
@@ -40,7 +42,7 @@ function mcpOAuthCall(string $method, array $parameters): array
 }
 
 it('requires a dated CI API key on MCP and keeps REST key lifetime compatibility', function (): void {
-    config(['instituta.mcp.enabled' => true]);
+    config(['mcp-oauth.enabled' => false]);
     $organisation = Organisation::factory()->create();
     $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
     $issued = app(CreateApiKeyAction::class)->execute(
@@ -90,9 +92,6 @@ it('limits the original lifetime of MCP API keys and lets operators lower it', f
 it('preserves API-key contract errors and the discovery challenge when OAuth is enabled', function (): void {
     config([
         'app.url' => 'https://brain.example.com',
-        'instituta.mcp.enabled' => true,
-        'instituta.mcp.oauth_allowed' => true,
-        'mcp-oauth.enabled' => true,
     ]);
     $organisation = Organisation::factory()->create();
     $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
@@ -118,38 +117,44 @@ it('preserves API-key contract errors and the discovery challenge when OAuth is 
         ->assertHeader('WWW-Authenticate', 'Bearer realm="mcp", error="invalid_token", resource_metadata="'.$metadata.'"');
 });
 
-it('binds a CIMD PKCE token to the MCP audience and the live human perimeter', function (): void {
-    $signingKey = openssl_pkey_new(['private_key_bits' => 2048]);
-    expect($signingKey)->not->toBeFalse();
-    expect(openssl_pkey_export($signingKey, $privateKey))->toBeTrue();
-    $publicKey = openssl_pkey_get_details($signingKey)['key'];
-    config([
-        'app.url' => 'https://brain.example.com',
-        'instituta.mcp.enabled' => true,
-        'instituta.mcp.oauth_allowed' => true,
-        'mcp-oauth.enabled' => true,
-        'mcp-oauth.cimd.enabled' => true,
-        'passport.private_key' => $privateKey,
-        'passport.public_key' => $publicKey,
-    ]);
-    $client = 'https://client.example.com/metadata.json';
+it('binds a PKCE token to the MCP audience and live human perimeter', function (bool $isCimd): void {
+    config(['app.url' => 'https://brain.example.com']);
     $callback = 'https://client.example.com/callback';
     $resource = app(McpOAuthServer::class)->resourceIdentifier();
 
-    $fetcher = Mockery::mock(ClientMetadataDocumentFetcherContract::class);
-    $fetcher->shouldReceive('fetch')->with($client, null)->once()->andReturn(new ClientMetadataDocumentData(
-        ClientMetadataFetchStatusEnum::Fetched,
-        [
-            'client_id' => $client,
+    if ($isCimd) {
+        $signingKey = openssl_pkey_new(['private_key_bits' => 2048]);
+        expect($signingKey)->not->toBeFalse();
+        expect(openssl_pkey_export($signingKey, $privateKey))->toBeTrue();
+        config([
+            'passport.private_key' => $privateKey,
+            'passport.public_key' => openssl_pkey_get_details($signingKey)['key'],
+        ]);
+        $client = 'https://client.example.com/metadata.json';
+        $fetcher = Mockery::mock(ClientMetadataDocumentFetcherContract::class);
+        $fetcher->shouldReceive('fetch')->with($client, null)->once()->andReturn(new ClientMetadataDocumentData(
+            ClientMetadataFetchStatusEnum::Fetched,
+            [
+                'client_id' => $client,
+                'client_name' => 'Test MCP client',
+                'redirect_uris' => [$callback],
+                'token_endpoint_auth_method' => 'none',
+                'grant_types' => ['authorization_code', 'refresh_token'],
+                'response_types' => ['code'],
+            ],
+            maxAgeSeconds: 300,
+        ));
+        app()->instance(ClientMetadataDocumentFetcherContract::class, $fetcher);
+    } else {
+        $client = $this->postJson('/oauth/register', [
             'client_name' => 'Test MCP client',
             'redirect_uris' => [$callback],
             'token_endpoint_auth_method' => 'none',
             'grant_types' => ['authorization_code', 'refresh_token'],
             'response_types' => ['code'],
-        ],
-        maxAgeSeconds: 300,
-    ));
-    app()->instance(ClientMetadataDocumentFetcherContract::class, $fetcher);
+        ])->assertCreated()->json('client_id');
+        $this->getJson('/oauth/jwks')->assertOk()->assertJsonCount(1, 'keys');
+    }
 
     $organisation = Organisation::factory()->create();
     $owner = User::factory()->create();
@@ -224,6 +229,19 @@ it('binds a CIMD PKCE token to the MCP audience and the live human perimeter', f
     );
     $this->getJson('/api/v1/scopes', $tokenHeaders)->assertUnauthorized();
 
+    if (! $isCimd) {
+        $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+        $admin = grantInstanceSuperAdmin(User::factory()->create());
+        $settingsUrl = route('instance.integrations.mcp-oauth.update');
+        $this->actingAs($admin)->withSession(['auth.password_confirmed_at' => time()]);
+        $this->put($settingsUrl, ['is_allowed' => false])->assertRedirect();
+        $this->postJson('/mcp', mcpOAuthCall('tools/list', []), $tokenHeaders)->assertUnauthorized();
+        $this->postJson('/oauth/token', ['grant_type' => 'refresh_token', 'refresh_token' => $token->json('refresh_token')])->assertNotFound();
+        $this->put($settingsUrl, ['is_allowed' => true])->assertRedirect();
+        $this->actingAs($owner);
+        $this->postJson('/mcp', mcpOAuthCall('tools/list', []), $tokenHeaders)->assertOk();
+    }
+
     $connectedApps = route('mcp-oauth.connected-apps.index');
     $this->getJson($connectedApps)->assertOk()
         ->assertJsonPath('connectedApps.0.id', (string) $credential->id);
@@ -237,4 +255,4 @@ it('binds a CIMD PKCE token to the MCP audience and the live human perimeter', f
     $this->deleteJson('/settings/connected-apps/'.$credential->id)->assertNoContent();
     $this->getJson($connectedApps)->assertExactJson(['connectedApps' => []]);
     $this->postJson('/mcp', mcpOAuthCall('tools/list', []), $tokenHeaders)->assertUnauthorized();
-});
+})->with(['CIMD with external keys' => true, 'DCR with managed keys on a fresh install' => false]);
