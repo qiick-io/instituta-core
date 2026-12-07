@@ -200,3 +200,267 @@ export function formatFileSize(bytes: number | null): string {
 
     return formatBytes(bytes);
 }
+
+/**
+ * Relative phrasing for dense feeds (notifications, activity). Pair with an absolute
+ * `dateTime` attribute or tooltip from `formatDateTime`. Uses numeric units
+ * (`"1 day ago"`, never `"yesterday"`) so calendar words cannot disagree with the
+ * user's IANA zone.
+ *
+ * @param value - Instant as Date, ISO string or epoch milliseconds
+ * @param language - Active UI language (defaults to i18n)
+ * @param now - Reference instant for tests (defaults to Date.now())
+ * @returns Relative string, or empty when the value is invalid
+ */
+export function formatRelativeTime(
+    value: Date | string | number,
+    language = i18n.language,
+    now: number = Date.now(),
+): string {
+    const date = value instanceof Date ? value : new Date(value);
+
+    if (Number.isNaN(date.getTime())) {
+        return '';
+    }
+
+    const seconds = Math.round((date.getTime() - now) / 1000);
+    const absoluteSeconds = Math.abs(seconds);
+    const formatter = new Intl.RelativeTimeFormat(appLocale(language), {
+        numeric: 'always',
+    });
+
+    if (absoluteSeconds < 60) {
+        return formatter.format(seconds, 'second');
+    }
+
+    const minutes = Math.round(seconds / 60);
+
+    if (Math.abs(minutes) < 60) {
+        return formatter.format(minutes, 'minute');
+    }
+
+    const hours = Math.round(minutes / 60);
+
+    if (Math.abs(hours) < 24) {
+        return formatter.format(hours, 'hour');
+    }
+
+    const days = Math.round(hours / 24);
+
+    if (Math.abs(days) < 30) {
+        return formatter.format(days, 'day');
+    }
+
+    const months = Math.round(days / 30);
+
+    if (Math.abs(months) < 12) {
+        return formatter.format(months, 'month');
+    }
+
+    return formatter.format(Math.round(months / 12), 'year');
+}
+
+/** Whole major-unit decimal from the API (`12.50`, `-3`); rejects junk suffixes. */
+const MONEY_AMOUNT_PATTERN = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/;
+
+/**
+ * Parse a money amount without accepting `parseFloat` junk (`12.50xyz`).
+ * Prefer `formatMoney` with a decimal string so cents stay exact past the
+ * safe-integer range; this helper still returns a `number` when that is safe.
+ *
+ * @param amount - Major units as a decimal string or finite number
+ * @returns The numeric amount, or null when invalid / unsafe for `Number`
+ */
+export function parseMoneyAmount(amount: string | number): number | null {
+    if (typeof amount === 'number') {
+        return Number.isFinite(amount) ? amount : null;
+    }
+
+    const trimmedAmount = amount.trim();
+
+    if (!MONEY_AMOUNT_PATTERN.test(trimmedAmount)) {
+        return null;
+    }
+
+    const absoluteWhole = trimmedAmount.replace(/^-/, '').split('.')[0] ?? '';
+
+    if (absoluteWhole.length > 15) {
+        return null;
+    }
+
+    const numericAmount = Number(trimmedAmount);
+
+    if (!Number.isFinite(numericAmount)) {
+        return null;
+    }
+
+    if (!trimmedAmount.includes('.') && !Number.isSafeInteger(numericAmount)) {
+        return null;
+    }
+
+    return numericAmount;
+}
+
+/**
+ * Round a major-unit decimal string to the currency's fraction digits with
+ * half-up (away from zero), matching `Intl.NumberFormat` currency rounding,
+ * without converting through `Number`.
+ *
+ * @returns Absolute whole and fraction digit strings after rounding
+ */
+function roundMoneyDecimalParts(
+    absoluteAmount: string,
+    fractionDigits: number,
+): { wholePart: string; fractionPart: string } {
+    const [wholePartRaw, fractionPartRaw = ''] = absoluteAmount.split('.');
+    const wholePart = wholePartRaw.replace(/^0+(?=\d)/, '') || '0';
+    const scale = BigInt(fractionDigits);
+    const power = 10n ** scale;
+    const paddedFraction = fractionPartRaw.padEnd(fractionDigits + 1, '0');
+    const keptFraction = paddedFraction.slice(0, fractionDigits);
+    const remainder = paddedFraction.slice(fractionDigits);
+    let minorUnits =
+        BigInt(wholePart) * power +
+        BigInt(keptFraction === '' ? '0' : keptFraction);
+
+    if (remainder !== '' && remainder[0]! >= '5') {
+        minorUnits += 1n;
+    }
+
+    if (fractionDigits === 0) {
+        return { wholePart: minorUnits.toString(), fractionPart: '' };
+    }
+
+    const roundedWhole = minorUnits / power;
+    const roundedFraction = minorUnits % power;
+
+    return {
+        wholePart: roundedWhole.toString(),
+        fractionPart: roundedFraction.toString().padStart(fractionDigits, '0'),
+    };
+}
+
+/**
+ * Format a validated major-unit decimal string as currency without `Number`
+ * conversion, so amounts past `Number.MAX_SAFE_INTEGER` keep their cents while
+ * still applying the currency's Intl rounding for extra fractional digits.
+ */
+function formatMoneyDecimalString(
+    amount: string,
+    currencyCode: string,
+    locale: string,
+): string {
+    let formatter: Intl.NumberFormat;
+
+    try {
+        formatter = new Intl.NumberFormat(locale, {
+            style: 'currency',
+            currency: currencyCode,
+        });
+    } catch {
+        return '';
+    }
+
+    const maximumFractionDigits =
+        formatter.resolvedOptions().maximumFractionDigits ?? 2;
+    const minimumFractionDigits =
+        formatter.resolvedOptions().minimumFractionDigits ??
+        maximumFractionDigits;
+    const isNegative = amount.startsWith('-');
+    const absoluteAmount = isNegative ? amount.slice(1) : amount;
+    const { wholePart, fractionPart: roundedFraction } = roundMoneyDecimalParts(
+        absoluteAmount,
+        maximumFractionDigits,
+    );
+    const fractionPart = roundedFraction.padEnd(minimumFractionDigits, '0');
+
+    let groupedWhole: string;
+
+    try {
+        groupedWhole = new Intl.NumberFormat(
+            formatter.resolvedOptions().locale,
+            {
+                maximumFractionDigits: 0,
+                useGrouping: true,
+            },
+        ).format(BigInt(wholePart));
+    } catch {
+        groupedWhole = wholePart;
+    }
+
+    const currencyParts = formatter.formatToParts(isNegative ? -1.1 : 1.1);
+    const decimalSeparator =
+        currencyParts.find((part) => part.type === 'decimal')?.value ?? '.';
+    const formattedAmount =
+        fractionPart.length > 0
+            ? `${groupedWhole}${decimalSeparator}${fractionPart}`
+            : groupedWhole;
+
+    let result = '';
+    let hasEmittedAmount = false;
+
+    for (const part of currencyParts) {
+        if (
+            part.type === 'integer' ||
+            part.type === 'group' ||
+            part.type === 'decimal' ||
+            part.type === 'fraction'
+        ) {
+            if (!hasEmittedAmount) {
+                result += formattedAmount;
+                hasEmittedAmount = true;
+            }
+
+            continue;
+        }
+
+        result += part.value;
+    }
+
+    return result;
+}
+
+/**
+ * Money display from a major-unit decimal string or number and an ISO 4217 code.
+ * Never hard-code currency symbols in copy; the server supplies the code.
+ * Decimal strings keep exact cents (no `Number` conversion).
+ *
+ * @param amount - Major units (for example `"12.50"` or `12.5`)
+ * @param currencyCode - ISO 4217 code from the server (`EUR`, `USD`, …)
+ * @param language - Active UI language (defaults to i18n)
+ * @returns Locale currency string, or empty when the amount is invalid
+ */
+export function formatMoney(
+    amount: string | number,
+    currencyCode: string,
+    language = i18n.language,
+): string {
+    if (currencyCode.trim() === '') {
+        return '';
+    }
+
+    const locale = appLocale(language);
+
+    if (typeof amount === 'string') {
+        const trimmedAmount = amount.trim();
+
+        if (!MONEY_AMOUNT_PATTERN.test(trimmedAmount)) {
+            return '';
+        }
+
+        return formatMoneyDecimalString(trimmedAmount, currencyCode, locale);
+    }
+
+    if (!Number.isFinite(amount)) {
+        return '';
+    }
+
+    try {
+        return new Intl.NumberFormat(locale, {
+            style: 'currency',
+            currency: currencyCode,
+        }).format(amount);
+    } catch {
+        return '';
+    }
+}

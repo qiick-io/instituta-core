@@ -1,6 +1,6 @@
 {
-    "$comment": "qiick standards pack: https://github.com/qiick-io/app-ui/tree/7b8c49835668bde2c87d0a1cfcd0c8e2e45f014e/standards. Sync: node <app-ui>/scripts/sync-standards.mjs --target .",
-    "ref": "7b8c49835668bde2c87d0a1cfcd0c8e2e45f014e",
+    "$comment": "qiick standards pack: https://github.com/qiick-io/app-ui/tree/2ef7bc11a524012adfd854dc6ac907fba60e2699/standards. Sync: node <app-ui>/scripts/sync-standards.mjs --target .",
+    "ref": "2ef7bc11a524012adfd854dc6ac907fba60e2699",
     "uiPreset": "Teal",
     "php": true,
     "frontendRoots": ["resources/js"],
@@ -33,6 +33,8 @@
         "date-picker",
         "date-range-picker",
         "unsaved-changes-guard",
+        "select",
+        "combobox",
         "text-preferences",
         "api-key-form",
         "api-key-scope-picker",

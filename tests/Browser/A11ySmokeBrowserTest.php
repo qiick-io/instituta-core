@@ -267,8 +267,8 @@ it('names both editable hex fields and preserves reading preferences and their k
         ->assertValue($light, '#5c7653')
         ->navigate(route('profile.edit', absolute: false))
         ->assertMissing($light)
-        ->assertValue($textSize, 'default')
-        ->assertValue($readingFont, 'default')
+        ->assertSee('Default size')
+        ->assertSee('Default font')
         ->keys($textSize, 'Tab')
         ->assertVisible(exactA11yRole('combobox', 'Text font', isFocused: true))
         ->keys($readingFont, 'Shift+Tab')
@@ -282,8 +282,8 @@ it('names both editable hex fields and preserves reading preferences and their k
         }
         JS);
     $page->refresh()
-        ->assertValue($textSize, 'larger')
-        ->assertValue($readingFont, 'verdana')
+        ->assertSee('Larger (125%)')
+        ->assertSee('Verdana')
         ->assertScript('() => getComputedStyle(document.documentElement).fontSize === "20px"')
         ->assertScript('() => getComputedStyle(document.body).fontFamily.includes("Verdana") === true')
         ->assertNoAccessibilityIssues(1);
@@ -291,11 +291,13 @@ it('names both editable hex fields and preserves reading preferences and their k
     $page->resize(320, 740)
         ->assertScript('() => document.documentElement.scrollWidth <= window.innerWidth')
         ->assertNoAccessibilityIssues(1)
-        ->select($textSize, 'default')
-        ->select($readingFont, 'default')
+        ->click($textSize)
+        ->click(exactA11yRole('option', 'Default size'))
+        ->click($readingFont)
+        ->click(exactA11yRole('option', 'Default font'))
         ->refresh()
-        ->assertValue($textSize, 'default')
-        ->assertValue($readingFont, 'default')
+        ->assertSee('Default size')
+        ->assertSee('Default font')
         ->assertScript('() => document.documentElement.hasAttribute("data-larger-text") === false')
         ->assertScript('() => document.documentElement.hasAttribute("data-verdana-font") === false');
 })->with(['light', 'dark']);

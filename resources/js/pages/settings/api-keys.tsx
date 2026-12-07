@@ -92,7 +92,10 @@ export default function ApiKeys({
     keyExpiry,
 }: Props) {
     const { t, i18n } = useTranslation();
-    const { flash } = usePage();
+    const {
+        flash,
+        props: { auth },
+    } = usePage();
     const [search, setSearch] = useState(initialSearchQuery);
     const [appliedSearch, setAppliedSearch] = useState(initialSearchQuery);
     const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -167,6 +170,7 @@ export default function ApiKeys({
     const baselineColumns = useApiKeyColumns<KeyRow>({
         onRotate: rotateKey,
         onRevoke: setPendingRevoke,
+        timeZone: auth.user?.timezone || 'UTC',
     });
     const columns: ColumnDef<KeyRow>[] = [
         ...baselineColumns.slice(0, -1),

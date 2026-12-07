@@ -1,7 +1,8 @@
 import { Form, Head, Link, usePage } from '@inertiajs/react';
 import { CircleCheck } from 'lucide-react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Combobox } from '@/components/admin/combobox';
 import NotificationPreferencesController from '@/actions/App/Http/Controllers/Settings/NotificationPreferencesController';
 import ProfileController from '@/actions/App/Http/Controllers/Settings/ProfileController';
 import DeleteUser from '@/components/delete-user';
@@ -32,9 +33,13 @@ import type { Auth } from '@/types';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { timezoneComboboxOptions } from '@/lib/timezone-combobox-options';
 
 type PageProps = {
     auth: Auth;
@@ -69,6 +74,12 @@ export default function Profile({
     const { auth, availableLocales, notifications } =
         usePage<PageProps>().props;
     const user = auth.user;
+    const [locale, setLocale] = useState(user?.locale ?? 'en');
+    const [timezone, setTimezone] = useState(user?.timezone ?? 'UTC');
+    const timezoneOptions = useMemo(
+        () => timezoneComboboxOptions(timezones, timezone),
+        [timezones, timezone],
+    );
     const [isSoundEnabled, setIsSoundEnabled] = useState(
         notifications?.sound_enabled ?? false,
     );
@@ -101,6 +112,18 @@ export default function Profile({
                             }}
                             className="space-y-6"
                             noValidate
+                            onSubmitCapture={(event) => {
+                                const timezoneField =
+                                    event.currentTarget.querySelector<HTMLInputElement>(
+                                        'input[name="timezone"]',
+                                    );
+
+                                // Keep server validation for the other profile fields.
+                                if (timezoneField?.checkValidity() === false) {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                }
+                            }}
                         >
                             {({ processing, recentlySuccessful, errors }) => (
                                 <>
@@ -269,36 +292,41 @@ export default function Profile({
                                                 {t('settings.profile.locale')}
                                             </FieldLabel>
 
-                                            <NativeSelect
-                                                id="locale"
+                                            <Select
                                                 name="locale"
                                                 required
-                                                defaultValue={
-                                                    user.locale ?? 'en'
-                                                }
-                                                className="w-full"
-                                                aria-invalid={
-                                                    errors.locale
-                                                        ? true
-                                                        : undefined
-                                                }
-                                                aria-describedby={
-                                                    errors.locale
-                                                        ? 'locale-error'
-                                                        : undefined
-                                                }
+                                                value={locale}
+                                                onValueChange={setLocale}
                                             >
-                                                {Object.entries(
-                                                    availableLocales,
-                                                ).map(([code, label]) => (
-                                                    <NativeSelectOption
-                                                        key={code}
-                                                        value={code}
-                                                    >
-                                                        {label}
-                                                    </NativeSelectOption>
-                                                ))}
-                                            </NativeSelect>
+                                                <SelectTrigger
+                                                    id="locale"
+                                                    className="w-full"
+                                                    aria-invalid={
+                                                        errors.locale
+                                                            ? true
+                                                            : undefined
+                                                    }
+                                                    aria-describedby={
+                                                        errors.locale
+                                                            ? 'locale-error'
+                                                            : undefined
+                                                    }
+                                                >
+                                                    <SelectValue />
+                                                </SelectTrigger>
+                                                <SelectContent>
+                                                    {Object.entries(
+                                                        availableLocales,
+                                                    ).map(([code, label]) => (
+                                                        <SelectItem
+                                                            key={code}
+                                                            value={code}
+                                                        >
+                                                            {label}
+                                                        </SelectItem>
+                                                    ))}
+                                                </SelectContent>
+                                            </Select>
 
                                             <FieldError id="locale-error">
                                                 {errors.locale}
@@ -316,14 +344,13 @@ export default function Profile({
                                                 {t('settings.profile.timezone')}
                                             </FieldLabel>
 
-                                            <NativeSelect
+                                            <Combobox
                                                 id="timezone"
                                                 name="timezone"
                                                 required
-                                                defaultValue={
-                                                    user.timezone ?? 'UTC'
-                                                }
-                                                className="w-full"
+                                                options={timezoneOptions}
+                                                value={timezone}
+                                                onValueChange={setTimezone}
                                                 aria-invalid={
                                                     errors.timezone
                                                         ? true
@@ -334,16 +361,8 @@ export default function Profile({
                                                         ? 'timezone-error'
                                                         : undefined
                                                 }
-                                            >
-                                                {timezones.map((timezone) => (
-                                                    <NativeSelectOption
-                                                        key={timezone}
-                                                        value={timezone}
-                                                    >
-                                                        {timezone}
-                                                    </NativeSelectOption>
-                                                ))}
-                                            </NativeSelect>
+                                                className="w-full"
+                                            />
 
                                             <FieldError id="timezone-error">
                                                 {errors.timezone}
