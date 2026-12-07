@@ -14,7 +14,6 @@ use App\Brain\Data\SkippedFileData;
 use App\Brain\Data\StructuredTableData;
 use App\Brain\Data\ValidationIssueData;
 use App\Brain\Enums\ItemStatusEnum;
-use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Readers\BrainReader;
 use App\Enums\ItemChangeKindEnum;
@@ -61,6 +60,8 @@ use Throwable;
 final class SourceSyncService
 {
     private const int LOCK_SECONDS = 900;
+
+    private const string TRUST_DECLARATION_CHECKED = 'trust_declaration_checked';
 
     /** @var list<string> Sections created or changed by the running sync, embedded once it commits (#226). */
     private array $sectionsToEmbed = [];
@@ -198,9 +199,10 @@ final class SourceSyncService
                     throw new RuntimeException('Source location changed while preparing the sync.');
                 }
 
-                $declared = $repo->manifest->trustLevel ?? TrustLevelEnum::Untrusted;
+                $declared = $repo->manifest?->trustLevel;
                 $source = $current;
-                $source->trust_level = $declared->cappedBy($source->maximum_trust_level);
+                $ceiling = $source->maximum_trust_level;
+                $source->trust_level = $declared?->cappedBy($ceiling) ?? $ceiling;
                 $counts = $this->upsertIndex($source, $repo, $commit, $vault);
                 $versionCount = $this->upsertVersions($source, $versions, $commit);
                 $this->snapshots->complete($vault, $source);
@@ -221,7 +223,8 @@ final class SourceSyncService
                     'versions_upserted' => $versionCount,
                     'commit' => $commit,
                     'read_path' => $snapshot === null ? $repo->path : $readRoot,
-                    Source::DECLARED_TRUST_REPORT_KEY => $declared->value,
+                    Source::DECLARED_TRUST_REPORT_KEY => $declared?->value,
+                    self::TRUST_DECLARATION_CHECKED => true,
                 ];
 
                 $source->forceFill([
@@ -330,12 +333,13 @@ final class SourceSyncService
     /**
      * A scheduled or webhook sync has nothing to do when the source is still at the commit
      * the index was built from. Only real git commits count: a plain folder reports `HEAD`
-     * and is always re-read.
+     * and is always re-read. Reports from before optional declarations need one re-read
+     * because they recorded missing or invalid values as explicit untrusted declarations.
      */
     private function isUnchanged(Source $source, string $commit, SyncStatusEnum $statusBeforeSync): bool
     {
         return $statusBeforeSync === SyncStatusEnum::Ok
-            && $source->declaredTrustLevel() !== null
+            && ($source->last_sync_report[self::TRUST_DECLARATION_CHECKED] ?? false) === true
             && preg_match('/\A[0-9a-f]{40}\z/', $commit) === 1
             && $source->last_synced_commit === $commit;
     }

@@ -17,6 +17,8 @@ final class InstitutaSourceTrustCommand extends Command
 
     protected $description = 'Set the maximum trust level permitted for a source';
 
+    protected $help = 'The source uses this level if its trust declaration is missing or invalid. A valid declaration can only lower this level. New sources default to untrusted. Promotions apply on the next sync. Demotions take effect immediately.';
+
     public function handle(SetSourceTrustAction $setTrust): int
     {
         $reference = (string) $this->argument('source');

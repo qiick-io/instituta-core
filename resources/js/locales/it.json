@@ -806,11 +806,10 @@
                     "reference": "Gli agenti possono usare i contenuti come informazioni di contesto.",
                     "authoritative": "Le regole applicabili diventano istruzioni che gli agenti devono seguire."
                 },
-                "declarationUnknown": "Il livello dichiarato dal repository sarà disponibile dopo una sincronizzazione riuscita.",
                 "declarationLower": "Il repository dichiara il livello {{level}}, che limita l’attendibilità effettiva. Per aumentarla, aggiorna trust_level in instituta.json nella cartella indicizzata e sincronizza il repository.",
                 "pending": "Il livello superiore si applicherà dopo la prossima sincronizzazione riuscita.",
                 "ceiling": "Attendibilità massima",
-                "ceilingHint": "L’indice usa il livello più basso tra questo limite e quello dichiarato dal repository. Gli aumenti avviano una sincronizzazione. Le riduzioni hanno effetto immediato.",
+                "ceilingHint": "L’indice usa questo livello a meno che il repository ne dichiari uno più basso. Gli aumenti avviano una sincronizzazione. Le riduzioni hanno effetto immediato.",
                 "ceilingValue": "Attendibilità massima: {{level}}.",
                 "save": "Salva livello di attendibilità",
                 "confirmTitle": "Aumentare l’attendibilità di {{name}}?",

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
@@ -130,6 +131,24 @@ it('stops after the fetch when an unforced sync finds the same commit', function
     expect($resynced['skipped_unchanged'] ?? false)->toBeFalse()
         ->and($source->fresh()->last_synced_commit)->toBe(str_repeat('b', 40))
         ->and(Item::query()->where('source_id', $source->id)->where('title', 'Untouched by a skipped sync')->exists())->toBeFalse();
+});
+
+it('rechecks legacy trust reports on the next sync even when the commit is unchanged', function (): void {
+    $source = gitLikeLocalSource(Organisation::factory()->create());
+    $commit = str_repeat('a', 40);
+    fakeLocalCommit($commit);
+    $source->update([
+        'maximum_trust_level' => TrustLevelEnum::Authoritative,
+        'last_synced_commit' => $commit,
+        'sync_status' => SyncStatusEnum::Ok,
+        'last_sync_report' => [Source::DECLARED_TRUST_REPORT_KEY => 'untrusted'],
+    ]);
+    $sync = app(SourceSyncService::class);
+
+    expect($sync->sync($source, isForced: false)['items_upserted'])->toBeGreaterThan(0)
+        ->and($source->refresh()->declaredTrustLevel())->toBeNull()
+        ->and($source->trust_level)->toBe(TrustLevelEnum::Authoritative)
+        ->and($sync->sync($source, isForced: false)['skipped_unchanged'] ?? false)->toBeTrue();
 });
 
 it('queues an unforced sync for a correctly signed push webhook only', function (): void {

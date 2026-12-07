@@ -85,12 +85,11 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
         declared !== null &&
         TRUST_LEVELS.indexOf(declared) < TRUST_LEVELS.indexOf(ceiling);
     const hasPendingPromotion =
-        declared !== null &&
         TRUST_LEVELS.indexOf(current) <
-            Math.min(
-                TRUST_LEVELS.indexOf(declared),
-                TRUST_LEVELS.indexOf(ceiling),
-            );
+        Math.min(
+            TRUST_LEVELS.indexOf(declared ?? ceiling),
+            TRUST_LEVELS.indexOf(ceiling),
+        );
 
     const levelLabel = (level: TrustLevel): string =>
         t(`brain.sources.trust.levels.${level}`);
@@ -179,11 +178,7 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
                     </li>
                 ))}
             </ul>
-            {declared === null ? (
-                <p className="text-sm text-muted-foreground">
-                    {t('brain.sources.trust.declarationUnknown')}
-                </p>
-            ) : isLimitedByDeclaration ? (
+            {isLimitedByDeclaration ? (
                 <p className="text-sm text-muted-foreground">
                     {t('brain.sources.trust.declarationLower', {
                         level: levelLabel(declared),

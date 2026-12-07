@@ -108,7 +108,7 @@ class Source extends Model
         ];
     }
 
-    /** Older sources have no recorded declaration until a successful sync reads their manifest. */
+    /** A successful sync records the valid declaration, if the repository provides one. */
     public function declaredTrustLevel(): ?TrustLevelEnum
     {
         $declared = $this->last_sync_report[self::DECLARED_TRUST_REPORT_KEY] ?? null;
