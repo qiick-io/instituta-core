@@ -104,3 +104,15 @@ it('correct password must be provided to update password', function (): void {
         ->assertSessionHasErrors('current_password')
         ->assertRedirect(route('security.edit'));
 });
+
+it('rejects a malformed current password before changing it', function (mixed $password): void {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->putJson(route('user-password.update'), [
+        'current_password' => $password,
+        'password' => 'new-password',
+        'password_confirmation' => 'new-password',
+    ])->assertUnprocessable()->assertJsonValidationErrors('current_password');
+
+    expect(Hash::check('password', $user->refresh()->password))->toBeTrue();
+})->with(['whitespace' => ['   '], 'array' => [['password']]]);

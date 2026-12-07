@@ -45,8 +45,7 @@ class SourcePolicy
     public function manageTrustInPerimeter(User $user, PerimeterData $perimeter): bool
     {
         return $perimeter->principalType === PrincipalTypeEnum::Person
-            && (app(BrainPerimeterQueryService::class)->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::MANAGE)
-                || app(EffectivePermissionResolverService::class)->hasPermission($user, PermissionEnum::CanManageSourceTrust->value));
+            && app(EffectivePermissionResolverService::class)->hasPermission($user, PermissionEnum::CanManageSourceTrust->value);
     }
 
     public function manageTrust(User $user, Source $source, PerimeterData $perimeter): bool

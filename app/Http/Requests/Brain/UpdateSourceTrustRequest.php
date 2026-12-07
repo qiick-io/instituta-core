@@ -33,7 +33,7 @@ final class UpdateSourceTrustRequest extends FormRequest
             'trust_configuration' => ['required', 'string', 'size:64'],
             'confirmed' => ['sometimes', 'boolean'],
             'source_name_confirmation' => ['nullable', 'string', 'max:255'],
-            'password' => ['nullable', 'string', 'max:1024', 'current_password:web'],
+            'password' => ['bail', 'nullable', 'string', 'max:1024', 'current_password:web'],
         ];
     }
 
@@ -51,7 +51,7 @@ final class UpdateSourceTrustRequest extends FormRequest
             actor: $actor,
             fingerprint: (string) $this->validated('trust_configuration'),
             isConfirmed: $this->boolean('confirmed'),
-            hasConfirmedPassword: $this->validated('password') !== null,
+            hasConfirmedPassword: $this->filled('password'),
             sourceName: $this->validated('source_name_confirmation'),
         );
     }

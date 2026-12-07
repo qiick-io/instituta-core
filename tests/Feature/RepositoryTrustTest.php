@@ -27,9 +27,11 @@ use Laravel\Mcp\Enums\ProtocolVersion;
 use Spatie\Activitylog\Models\Activity;
 
 beforeEach(function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     $this->organisation = Organisation::factory()->create();
     $this->owner = User::factory()->create();
     $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    assignOrganisationRole($this->owner, ApplicationRoleEnum::Admin, $this->organisation->id);
     $this->source = Source::factory()->github()->shared()->create([
         'organisation_id' => $this->organisation->id,
         'name' => 'Operating Handbook',
@@ -47,8 +49,7 @@ function sourceTrustPayload(Source $source, TrustLevelEnum $level, array $overri
     ];
 }
 
-it('allows owners and organisation admins, and refuses ordinary readers and cross-organisation requests', function (): void {
-    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+it('allows organisation admins and refuses ordinary readers and cross-organisation requests', function (): void {
     $reader = assignOrganisationRole(User::factory()->create(), ApplicationRoleEnum::Reader, $this->organisation->id);
     $admin = assignOrganisationRole(User::factory()->create(), ApplicationRoleEnum::Admin, $this->organisation->id);
 

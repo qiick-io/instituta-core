@@ -262,3 +262,13 @@ it('correct password must be provided to delete account', function (): void {
 
     $this->assertNotNull($user->fresh());
 });
+
+it('rejects a malformed password before deleting an account', function (mixed $password): void {
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->deleteJson(route('profile.destroy'), [
+        'password' => $password,
+    ])->assertUnprocessable()->assertJsonValidationErrors('password');
+
+    $this->assertNotSoftDeleted($user);
+})->with(['whitespace' => ['   '], 'array' => [['password']]]);

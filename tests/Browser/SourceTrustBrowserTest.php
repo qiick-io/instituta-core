@@ -5,17 +5,22 @@ declare(strict_types=1);
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Enums\RoleEnum as ApplicationRoleEnum;
 use App\Jobs\SyncSourceJob;
 use App\Models\Organisation;
 use App\Models\Source;
 use App\Models\User;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Queue;
 
 it('requires the repository name and password to raise trust from the drawer', function (string $scheme): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     Queue::fake();
     $organisation = Organisation::factory()->create(['name' => 'Example organisation']);
     $owner = User::factory()->create(['first_name' => 'Example', 'last_name' => 'Operator', 'locale' => 'en']);
     app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    assignOrganisationRole($owner, ApplicationRoleEnum::Admin, $organisation->id);
     $source = Source::factory()->github()->shared()->create([
         'organisation_id' => $organisation->id,
         'name' => 'Operating Handbook',
