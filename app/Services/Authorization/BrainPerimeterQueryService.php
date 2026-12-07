@@ -84,24 +84,26 @@ final readonly class BrainPerimeterQueryService
             $blockedItem = $eligible->getConnection()->table('items')->selectRaw('1')
                 ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path')
                 ->whereNotNull('items.personal_data_consent_id');
-            $blockedRevision = $eligible->getConnection()->table('item_revisions')->selectRaw('1')
-                ->whereColumn('item_revisions.id', 'proposals.item_revision_id')
-                ->whereNotNull('item_revisions.personal_data_consent_id');
+            $blockedRevision = $eligible->getConnection()->table('item_revisions as base_revision')->selectRaw('1')
+                ->whereColumn('base_revision.id', 'proposals.item_revision_id')
+                ->whereNotNull('base_revision.personal_data_consent_id');
 
             if ($canReadPersonalData) {
                 $blockedItem->whereNotExists($this->activePersonalDataConsent($eligible, 'items'));
-                $blockedRevision->whereNotExists($this->activePersonalDataConsent($eligible, 'item_revisions'));
+                // Check the referenced revision by primary key. Materializing all visible
+                // revisions makes the cost of showing a proposal grow with unrelated history.
+                $allowedRevision = $this->restrict(ItemRevision::query(), $perimeter, $action)
+                    ->selectRaw('1')
+                    ->whereColumn('item_revisions.id', 'base_revision.id');
+
+                if (! $requiresCurrentConsent) {
+                    $allowedRevision->whereExists($this->activePersonalDataConsent($eligible, 'item_revisions'));
+                }
+
+                $blockedRevision->whereNotExists($allowedRevision->toBase());
             }
 
             $eligible->whereNotExists($blockedItem)->whereNotExists($blockedRevision);
-            // The grant evaluator uses the live item's visibility. For a historical base, also
-            // check its original visibility when the live item disappeared or was made public.
-            if ($canReadPersonalData) {
-                $eligible->whereNotExists($eligible->getConnection()->table('item_revisions')->selectRaw('1')
-                    ->whereColumn('item_revisions.id', 'proposals.item_revision_id')
-                    ->whereNotNull('item_revisions.personal_data_consent_id')
-                    ->whereNotIn('item_revisions.id', $this->restrict(ItemRevision::query(), $perimeter, $action)->select('item_revisions.id')->toBase()));
-            }
         }
     }
 

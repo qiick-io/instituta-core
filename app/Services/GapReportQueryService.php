@@ -9,8 +9,10 @@ use App\Enums\GapReportStatusEnum;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\ReviewPerimeterCountService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 
 /**
  * Gap reports of the perimeter's own scope (#229), for the owners' Gaps page, within its area
@@ -31,10 +33,12 @@ final class GapReportQueryService
      */
     public function openCount(PerimeterData $perimeter): int
     {
-        return $this->visibilityQuery(
+        $reports = $this->visibilityQuery(
             $perimeter,
             GapReport::query()->where('status', GapReportStatusEnum::Open),
-        )->count();
+        );
+
+        return app(ReviewPerimeterCountService::class)->count($reports, $perimeter, 'items');
     }
 
     /**
@@ -79,16 +83,17 @@ final class GapReportQueryService
         $allowedItems = Item::query()->withinPerimeter($perimeter)->select('id');
         $driver = $query->getModel()->getConnection()->getDriverName();
 
-        match ($driver) {
-            'pgsql' => $allowedItems->whereRaw("CAST(gap_reports.related AS jsonb) @> jsonb_build_array(jsonb_build_object('item', items.id))"),
-            'mysql', 'mariadb' => $allowedItems->whereRaw("JSON_CONTAINS(gap_reports.related, JSON_OBJECT('item', items.id))"),
-            default => $allowedItems->whereRaw("EXISTS (SELECT 1 FROM json_each(gap_reports.related) reference WHERE json_extract(reference.value, '$.item') = items.id)"),
+        $visibleReference = match ($driver) {
+            'mysql' => $this->mysqlVisibleReference($allowedItems),
+            'pgsql' => $allowedItems->whereRaw("CAST(gap_reports.related AS jsonb) @> jsonb_build_array(jsonb_build_object('item', items.id))")->toBase(),
+            'mariadb' => $allowedItems->whereRaw("JSON_CONTAINS(gap_reports.related, JSON_OBJECT('item', items.id))")->toBase(),
+            default => $allowedItems->whereRaw("EXISTS (SELECT 1 FROM json_each(gap_reports.related) reference WHERE json_extract(reference.value, '$.item') = items.id)")->toBase(),
         };
 
         return $query
             ->where('scope_type', $perimeter->scopeType)
             ->where('scope_id', $perimeter->scopeId)
-            ->where(function (Builder $reports) use ($allowedReports, $allowedItems): void {
+            ->where(function (Builder $reports) use ($allowedReports, $visibleReference): void {
                 $reports
                     ->where(function (Builder $authorizedEmpty) use ($allowedReports): void {
                         $authorizedEmpty
@@ -99,8 +104,25 @@ final class GapReportQueryService
                                     ->orWhereJsonLength('gap_reports.related', 0);
                             });
                     })
-                    ->orWhereExists($allowedItems->toBase());
+                    ->orWhereExists($visibleReference);
             });
+    }
+
+    /**
+     * Drive the lookup from the report's small reference list. The JSON comparison preserves
+     * exact identifier matching even if the primary key uses a case-insensitive collation.
+     *
+     * @param  Builder<Item>  $allowedItems
+     */
+    private function mysqlVisibleReference(Builder $allowedItems): QueryBuilder
+    {
+        $allowedItems->whereColumn('items.id', 'gap_reference.item_id')
+            ->whereRaw("JSON_CONTAINS(gap_reports.related, JSON_OBJECT('item', items.id))");
+
+        return $allowedItems->getModel()->getConnection()->query()
+            ->fromRaw("JSON_TABLE(JSON_EXTRACT(gap_reports.related, '$**.item'), '$[*]' COLUMNS (item_id VARCHAR(36) PATH '$')) AS gap_reference")
+            ->selectRaw('1')
+            ->whereExists($allowedItems->toBase());
     }
 
     /**

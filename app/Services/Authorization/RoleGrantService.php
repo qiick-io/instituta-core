@@ -19,7 +19,7 @@ use Spatie\Permission\Models\Permission;
  * The same rule decides who may manage whom: users whose roles the actor could not grant
  * are "above" the actor and cannot be edited or deleted by them.
  *
- * ponytail: no cache, a few small queries per check (see EffectivePermissionResolverService).
+ * Permission resolution relies on the scoped EffectivePermissionResolverService.
  */
 class RoleGrantService
 {
@@ -107,8 +107,12 @@ class RoleGrantService
      */
     public function isAtOrBelow(User $actor, User $target): bool
     {
+        if ($this->permissionResolver->isSuperAdmin($actor)) {
+            return true;
+        }
+
         if ($this->permissionResolver->isSuperAdmin($target)) {
-            return $this->permissionResolver->isSuperAdmin($actor);
+            return false;
         }
 
         return $this->canGrantRoles($actor, $this->permissionResolver->roleNamesFor($target));
