@@ -1,7 +1,8 @@
 import { Head, router, usePage } from '@inertiajs/react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { KeyRound } from 'lucide-react';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type { MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
 import { DataTable } from '@/components/admin/data-table';
@@ -91,7 +92,10 @@ export default function ApiKeys({
     keyExpiry,
 }: Props) {
     const { t, i18n } = useTranslation();
-    const { flash } = usePage();
+    const {
+        flash,
+        props: { auth },
+    } = usePage();
     const [search, setSearch] = useState(initialSearchQuery);
     const [appliedSearch, setAppliedSearch] = useState(initialSearchQuery);
     const [isCreateOpen, setIsCreateOpen] = useState(false);
@@ -112,7 +116,18 @@ export default function ApiKeys({
 
     useDebouncedServerSearch(search, appliedSearch, onDebouncedSearch);
 
+    const returnFocusRef = useRef<HTMLElement | null>(null);
+    const secretReturnFocusRef = useRef<HTMLElement | null>(null);
+    const headerCreateRef = useRef<HTMLButtonElement>(null);
+
+    const openCreate = (event: MouseEvent<HTMLButtonElement>): void => {
+        returnFocusRef.current = event.currentTarget;
+        setIsCreateOpen(true);
+    };
+
     const showIssuedKey = useCallback((receipt: Record<string, unknown>) => {
+        secretReturnFocusRef.current = returnFocusRef.current;
+        returnFocusRef.current = null;
         setIssuedKey(issuedKeyFromFlash(receipt));
     }, []);
 
@@ -155,6 +170,7 @@ export default function ApiKeys({
     const baselineColumns = useApiKeyColumns<KeyRow>({
         onRotate: rotateKey,
         onRevoke: setPendingRevoke,
+        timeZone: auth.user?.timezone || 'UTC',
     });
     const columns: ColumnDef<KeyRow>[] = [
         ...baselineColumns.slice(0, -1),
@@ -219,7 +235,12 @@ export default function ApiKeys({
     const hasActiveFilters = search.trim() !== '';
     const isFirstUse = keys.length === 0 && !hasActiveFilters;
     const primaryAction = is_owner ? (
-        <Button type="button" onClick={() => setIsCreateOpen(true)}>
+        <Button
+            ref={headerCreateRef}
+            type="button"
+            data-test="api-key-create-open"
+            onClick={openCreate}
+        >
             <KeyRound />
             {t('brain.keys.create')}
         </Button>
@@ -318,6 +339,15 @@ export default function ApiKeys({
 
                         return remaining;
                     });
+
+                    const opener = secretReturnFocusRef.current;
+                    secretReturnFocusRef.current = null;
+                    window.setTimeout(() =>
+                        (opener?.isConnected
+                            ? opener
+                            : headerCreateRef.current
+                        )?.focus(),
+                    );
                 }}
             />
 

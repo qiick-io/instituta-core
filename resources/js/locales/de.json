@@ -1952,7 +1952,9 @@
                 "expired": "Das Token ist abgelaufen. Ein neues erstellen.",
                 "not_visible": "Das Repository ist mit diesen Anmeldedaten nicht sichtbar.",
                 "unreachable": "Das Remote war nicht erreichbar. URL und Allowlist prüfen."
-            }
+            },
+            "connectionWorks": "Verbindung funktioniert für {{host}}",
+            "failureTitle": "Verbindung fehlgeschlagen"
         },
         "offer": {
             "title": "Dieses Repository braucht Anmeldedaten",

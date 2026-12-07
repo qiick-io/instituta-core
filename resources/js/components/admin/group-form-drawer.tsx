@@ -1,6 +1,7 @@
 import { useForm } from '@inertiajs/react';
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Combobox } from '@/components/admin/combobox';
 import { PaginatedMultiSelect } from '@/components/admin/paginated-multi-select';
 import {
     RoleMultiSelect,
@@ -313,51 +314,51 @@ export function GroupFormDrawer({
                         )}
 
                         {brainScopes.length > 0 ? (
-                            <Field>
+                            <Field
+                                data-invalid={
+                                    form.errors.brain_scope || form.errors.brain_role
+                                        ? true
+                                        : undefined
+                                }
+                            >
                                 <FieldLabel htmlFor="group_brain_scope">
                                     {t('groups.form.brainAccess')}
                                 </FieldLabel>
                                 <div className="flex flex-wrap gap-2">
-                                    <Select
-                                        value={form.data.brain_scope || 'none'}
+                                    <Combobox
+                                        id="group_brain_scope"
+                                        name="brain_scope"
+                                        className="min-w-48 flex-1"
+                                        value={form.data.brain_scope}
                                         disabled={readOnly}
+                                        options={[
+                                            {
+                                                value: '',
+                                                label: t('groups.form.noBrainAccess'),
+                                            },
+                                            ...brainScopes.map((scope) => ({
+                                                value: scope.value,
+                                                label:
+                                                    scope.scope_type === 'company'
+                                                        ? t('brain.scope.clientLabel', {
+                                                              name: scope.label,
+                                                          })
+                                                        : scope.label,
+                                            })),
+                                        ]}
                                         onValueChange={(value) =>
-                                            form.setData(
-                                                'brain_scope',
-                                                value === 'none' ? '' : value,
-                                            )
+                                            form.setData('brain_scope', value)
                                         }
-                                    >
-                                        <SelectTrigger
-                                            id="group_brain_scope"
-                                            className="min-w-48 flex-1"
-                                            aria-describedby="group-brain-access-hint"
-                                        >
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="none">
-                                                {t('groups.form.noBrainAccess')}
-                                            </SelectItem>
-                                            {brainScopes.map((scope) => (
-                                                <SelectItem
-                                                    key={scope.value}
-                                                    value={scope.value}
-                                                >
-                                                    {scope.scope_type ===
-                                                    'company'
-                                                        ? t(
-                                                              'brain.scope.clientLabel',
-                                                              {
-                                                                  name: scope.label,
-                                                              },
-                                                          )
-                                                        : scope.label}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
+                                        aria-invalid={Boolean(form.errors.brain_scope)}
+                                        aria-describedby={
+                                            form.errors.brain_scope
+                                                ? 'group-brain-access-hint group-brain-scope-error'
+                                                : 'group-brain-access-hint'
+                                        }
+                                    />
                                     <Select
+                                        name="brain_role"
+                                        required={form.data.brain_scope !== ''}
                                         value={form.data.brain_role}
                                         disabled={
                                             readOnly ||
@@ -372,6 +373,12 @@ export function GroupFormDrawer({
                                             aria-label={t(
                                                 'groups.form.brainRole',
                                             )}
+                                            aria-invalid={Boolean(form.errors.brain_role)}
+                                            aria-describedby={
+                                                form.errors.brain_role
+                                                    ? 'group-brain-role-error'
+                                                    : undefined
+                                            }
                                         >
                                             <SelectValue />
                                         </SelectTrigger>
@@ -398,9 +405,11 @@ export function GroupFormDrawer({
                                 <FieldDescription id="group-brain-access-hint">
                                     {t('groups.form.brainAccessHint')}
                                 </FieldDescription>
-                                <FieldError>
-                                    {form.errors.brain_scope ??
-                                        form.errors.brain_role}
+                                <FieldError id="group-brain-scope-error">
+                                    {form.errors.brain_scope}
+                                </FieldError>
+                                <FieldError id="group-brain-role-error">
+                                    {form.errors.brain_role}
                                 </FieldError>
                             </Field>
                         ) : null}
@@ -418,6 +427,7 @@ export function GroupFormDrawer({
                                         {t('brain.access.maxVisibilityLabel')}
                                     </FieldLabel>
                                     <Select
+                                        name="brain_max_visibility"
                                         value={
                                             form.data.brain_max_visibility ||
                                             'none'
@@ -430,7 +440,15 @@ export function GroupFormDrawer({
                                             )
                                         }
                                     >
-                                        <SelectTrigger id="group_brain_max_visibility">
+                                        <SelectTrigger
+                                            id="group_brain_max_visibility"
+                                            aria-invalid={Boolean(form.errors.brain_max_visibility)}
+                                            aria-describedby={
+                                                form.errors.brain_max_visibility
+                                                    ? 'group-brain-max-visibility-error'
+                                                    : undefined
+                                            }
+                                        >
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -455,7 +473,7 @@ export function GroupFormDrawer({
                                             ))}
                                         </SelectContent>
                                     </Select>
-                                    <FieldError>
+                                    <FieldError id="group-brain-max-visibility-error">
                                         {form.errors.brain_max_visibility}
                                     </FieldError>
                                 </Field>

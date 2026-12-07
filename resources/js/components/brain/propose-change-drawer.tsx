@@ -343,11 +343,14 @@ export function ProposeChangeDrawer({
 
                         {target?.mode === 'item' ? (
                             <div className="grid gap-4 sm:grid-cols-2">
-                                <Field>
+                                <Field
+                                    data-invalid={Boolean(form.errors.status)}
+                                >
                                     <FieldLabel htmlFor="proposal_status">
                                         {t('brain.propose.fieldStatus')}
                                     </FieldLabel>
                                     <Select
+                                        name="status"
                                         value={form.data.status || 'none'}
                                         onValueChange={(value) =>
                                             form.setData(
@@ -356,7 +359,17 @@ export function ProposeChangeDrawer({
                                             )
                                         }
                                     >
-                                        <SelectTrigger id="proposal_status">
+                                        <SelectTrigger
+                                            id="proposal_status"
+                                            aria-invalid={Boolean(
+                                                form.errors.status,
+                                            )}
+                                            aria-describedby={
+                                                form.errors.status
+                                                    ? 'proposal-status-error'
+                                                    : undefined
+                                            }
+                                        >
                                             <SelectValue />
                                         </SelectTrigger>
                                         <SelectContent>
@@ -384,6 +397,9 @@ export function ProposeChangeDrawer({
                                             ))}
                                         </SelectContent>
                                     </Select>
+                                    <FieldError id="proposal-status-error">
+                                        {form.errors.status}
+                                    </FieldError>
                                 </Field>
                                 <Field>
                                     <FieldLabel htmlFor="proposal_superseded_by">

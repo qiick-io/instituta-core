@@ -30,11 +30,6 @@ type FormState = {
     expires_at: string;
 };
 
-type TestResult = {
-    status: string;
-    message: string;
-};
-
 /** Fields for create/edit plus optional connection test inputs (#492, #496). */
 export function GitCredentialFormFields({
     form,
@@ -43,7 +38,6 @@ export function GitCredentialFormFields({
     secretHint,
     remoteUrl,
     onRemoteUrlChange,
-    testResult,
 }: {
     form: InertiaFormProps<FormState>;
     allowedHosts: string[];
@@ -51,7 +45,6 @@ export function GitCredentialFormFields({
     secretHint: string;
     remoteUrl: string;
     onRemoteUrlChange: (value: string) => void;
-    testResult: TestResult | null;
 }) {
     const { t } = useTranslation();
     const needsUsername = form.data.kind === 'username_token';
@@ -80,10 +73,20 @@ export function GitCredentialFormFields({
                     {t('gitCredentials.form.host')} *
                 </FieldLabel>
                 <Select
+                    name="host"
+                    required
                     value={form.data.host}
                     onValueChange={(value) => form.setData('host', value)}
                 >
-                    <SelectTrigger id="git_credential_host">
+                    <SelectTrigger
+                        id="git_credential_host"
+                        aria-invalid={Boolean(form.errors.host)}
+                        aria-describedby={
+                            form.errors.host
+                                ? 'git-credential-host-error'
+                                : undefined
+                        }
+                    >
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -94,7 +97,9 @@ export function GitCredentialFormFields({
                         ))}
                     </SelectContent>
                 </Select>
-                <FieldError>{form.errors.host}</FieldError>
+                <FieldError id="git-credential-host-error">
+                    {form.errors.host}
+                </FieldError>
             </Field>
 
             <GitCredentialHostGuide
@@ -107,10 +112,20 @@ export function GitCredentialFormFields({
                     {t('gitCredentials.form.kind')} *
                 </FieldLabel>
                 <Select
+                    name="kind"
+                    required
                     value={form.data.kind}
                     onValueChange={(value) => form.setData('kind', value)}
                 >
-                    <SelectTrigger id="git_credential_kind">
+                    <SelectTrigger
+                        id="git_credential_kind"
+                        aria-invalid={Boolean(form.errors.kind)}
+                        aria-describedby={
+                            form.errors.kind
+                                ? 'git-credential-kind-error'
+                                : undefined
+                        }
+                    >
                         <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
@@ -121,7 +136,9 @@ export function GitCredentialFormFields({
                         ))}
                     </SelectContent>
                 </Select>
-                <FieldError>{form.errors.kind}</FieldError>
+                <FieldError id="git-credential-kind-error">
+                    {form.errors.kind}
+                </FieldError>
             </Field>
 
             {needsUsername ? (
@@ -190,22 +207,6 @@ export function GitCredentialFormFields({
                     {t('gitCredentials.test.remoteUrlHint')}
                 </FieldDescription>
             </Field>
-
-            {testResult ? (
-                <p
-                    className={
-                        testResult.status === 'ok'
-                            ? 'text-sm text-muted-foreground'
-                            : 'text-sm text-destructive'
-                    }
-                    role="status"
-                    data-test-status={testResult.status}
-                >
-                    {t(`gitCredentials.test.results.${testResult.status}`, {
-                        defaultValue: testResult.message,
-                    })}
-                </p>
-            ) : null}
         </FieldGroup>
     );
 }

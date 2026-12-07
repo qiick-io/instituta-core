@@ -162,10 +162,18 @@ function SourceFormSelectField({
     return (
         <Field data-invalid={error ? true : undefined}>
             <FieldLabel htmlFor={`source_${formKey}`}>{label} *</FieldLabel>
-            <Select value={value} onValueChange={onChange}>
+            <Select
+                name={formKey}
+                required
+                value={value}
+                onValueChange={onChange}
+            >
                 <SelectTrigger
                     id={`source_${formKey}`}
                     aria-invalid={error ? true : undefined}
+                    aria-describedby={
+                        error ? `source-${formKey}-error` : undefined
+                    }
                 >
                     <SelectValue />
                 </SelectTrigger>
@@ -177,7 +185,7 @@ function SourceFormSelectField({
                     ))}
                 </SelectContent>
             </Select>
-            <FieldError>{error}</FieldError>
+            <FieldError id={`source-${formKey}-error`}>{error}</FieldError>
         </Field>
     );
 }
@@ -220,16 +228,19 @@ function SourceGitCredentialField({
             </FieldLabel>
             <Combobox
                 id="source_git_credential_id"
+                name="git_credential_id"
                 options={credentialOptions}
                 value={value}
                 onValueChange={onChange}
                 aria-invalid={error ? true : undefined}
                 aria-describedby={
-                    error ? 'source-git-credential-error' : undefined
+                    error
+                        ? 'source-git-credential-hint source-git-credential-error'
+                        : 'source-git-credential-hint'
                 }
                 className="w-full"
             />
-            <FieldDescription>
+            <FieldDescription id="source-git-credential-hint">
                 {canManageGitCredentials
                     ? t('brain.sources.gitCredentialHintManage')
                     : t('brain.sources.gitCredentialHint')}

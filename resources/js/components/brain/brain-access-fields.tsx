@@ -57,48 +57,58 @@ export function BrainAccessFields({
         label: string,
         options: { value: string; label: string }[],
         hint?: string,
-    ) => (
-        <Field data-invalid={errors[key] ? true : undefined}>
-            <FieldLabel htmlFor={`api_key_${key}`}>
-                {label}
-                {key === 'role' ? <span aria-hidden="true">{' *'}</span> : null}
-            </FieldLabel>
-            <Select
-                value={values[key]}
-                disabled={isProcessing}
-                onValueChange={(value) => {
-                    onFieldChange(key, value);
+    ) => {
+        const hintId = `api-key-${key}-hint`;
+        const errorId = `api-key-${key}-error`;
+        const descriptionIds = [hint && hintId, errors[key] && errorId]
+            .filter(Boolean)
+            .join(' ');
 
-                    if (key === 'role') {
-                        onClearErrors('role', 'scopes');
-                    } else {
-                        onClearErrors(key);
-                    }
-                }}
-            >
-                <SelectTrigger
-                    id={`api_key_${key}`}
-                    aria-required={key === 'role' ? 'true' : undefined}
-                    aria-describedby={hint ? `api-key-${key}-hint` : undefined}
+        return (
+            <Field data-invalid={errors[key] ? true : undefined}>
+                <FieldLabel htmlFor={`api_key_${key}`}>
+                    {label}
+                    {key === 'role' ? (
+                        <span aria-hidden="true">{' *'}</span>
+                    ) : null}
+                </FieldLabel>
+                <Select
+                    name={key}
+                    required={key !== 'max_visibility'}
+                    value={values[key]}
+                    disabled={isProcessing}
+                    onValueChange={(value) => {
+                        onFieldChange(key, value);
+
+                        if (key === 'role') {
+                            onClearErrors('role', 'scopes');
+                        } else {
+                            onClearErrors(key);
+                        }
+                    }}
                 >
-                    <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                    {options.map((option) => (
-                        <SelectItem key={option.value} value={option.value}>
-                            {option.label}
-                        </SelectItem>
-                    ))}
-                </SelectContent>
-            </Select>
-            {hint ? (
-                <FieldDescription id={`api-key-${key}-hint`}>
-                    {hint}
-                </FieldDescription>
-            ) : null}
-            <FieldError>{errors[key]}</FieldError>
-        </Field>
-    );
+                    <SelectTrigger
+                        id={`api_key_${key}`}
+                        aria-invalid={Boolean(errors[key])}
+                        aria-describedby={descriptionIds || undefined}
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        {options.map((option) => (
+                            <SelectItem key={option.value} value={option.value}>
+                                {option.label}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+                {hint ? (
+                    <FieldDescription id={hintId}>{hint}</FieldDescription>
+                ) : null}
+                <FieldError id={errorId}>{errors[key]}</FieldError>
+            </Field>
+        );
+    };
 
     return (
         <FieldSet className="gap-4">

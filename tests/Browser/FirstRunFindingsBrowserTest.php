@@ -27,6 +27,42 @@ it('shows a guest permission error title and description once', function (string
         ->assertNoAccessibilityIssues(1);
 })->with(['light', 'dark']);
 
+it('focuses an empty required time zone and saves the searched value', function (string $scheme): void {
+    $account = User::factory()->create(['locale' => 'en', 'timezone' => '']);
+    $this->actingAs($account);
+
+    $pending = visit(route('profile.edit', absolute: false));
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $save = '[data-test="update-profile-button"]';
+
+    $page->assertAttribute('#timezone', 'aria-required', 'true')
+        ->click($save)
+        ->assertScript('() => document.activeElement.id === "timezone"', true)
+        ->assertMissing('#timezone-error')
+        ->click('#timezone');
+
+    $browserPage = $page->page();
+    $browserPage->getByRole('dialog')->getByRole('combobox')->fill('Europe/Rome');
+    $browserPage->getByRole('option', ['name' => 'Europe/Rome', 'exact' => true])->click();
+    $page->click('#locale');
+    $browserPage->getByRole('option', ['name' => 'Italiano', 'exact' => true])->click();
+
+    $page->assertScript(<<<'JS'
+        () => {
+            const form = document.getElementById('timezone').form;
+            const fields = new FormData(form);
+            return fields.get('locale') === 'it' && fields.get('timezone') === 'Europe/Rome';
+        }
+        JS, true)
+        ->click($save)
+        ->waitForText('Saved')
+        ->assertNoJavaScriptErrors();
+
+    $account->refresh();
+    expect($account->timezone)->toBe('Europe/Rome')
+        ->and($account->locale)->toBe('it');
+})->with(['light', 'dark']);
+
 it('issues, rotates and revokes an agent key with one-time secrets and a fresh create form', function (string $scheme): void {
     config(['instituta.mcp.api_key_max_lifetime_days' => 365]);
     $account = User::factory()->create(['locale' => 'en']);
