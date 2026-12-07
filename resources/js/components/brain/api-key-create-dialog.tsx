@@ -3,6 +3,7 @@ import { KeyRound } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
+import { ApiKeyEffectiveAccessPreview } from '@/components/api-keys/api-key-effective-access';
 import { ApiKeyForm } from '@/components/api-keys/api-key-form';
 import type { ApiKeyFormValues } from '@/components/api-keys/api-key-form';
 import { BrainAccessFields } from '@/components/brain/brain-access-fields';
@@ -19,6 +20,7 @@ import {
 } from '@/components/ui/drawer';
 import { useReturnFocus } from '@/hooks/use-return-focus';
 import { apiKeyAccessLevel } from '@/lib/api-key-scopes';
+import { effectiveAccess } from '@/routes/api-keys';
 
 type BrainKeyFormValues = ApiKeyFormValues & {
     principal: string;
@@ -120,6 +122,21 @@ export function ApiKeyCreateDialog({
         expiryWindow(keyExpiry.maximumDays),
     );
     const canGrantWrite = canIssueWriteKey && form.data.role !== 'guest';
+    const previewQuery = new URLSearchParams({
+        principal: form.data.principal,
+        role: form.data.role,
+        max_visibility: form.data.max_visibility,
+        path_prefix: form.data.path_prefix,
+    });
+
+    for (const scope of form.data.scopes) {
+        previewQuery.append('scopes[]', scope);
+    }
+
+    for (const area of form.data.areas) {
+        previewQuery.append('areas[]', area);
+    }
+
     const scopeDescription =
         form.data.role === 'guest'
             ? t('brain.keys.guestWriteDisabled')
@@ -282,23 +299,28 @@ export function ApiKeyCreateDialog({
                                 }}
                                 onSubmit={submit}
                                 afterPermissions={
-                                    <BrainAccessFields
-                                        values={form.data}
-                                        errors={form.errors}
-                                        areaOptions={areaOptions}
-                                        isProcessing={form.processing}
-                                        onFieldChange={(field, value) => {
-                                            form.setData(
-                                                field,
-                                                value as BrainKeyFormValues[typeof field],
-                                            );
-                                        }}
-                                        onClearErrors={(...fields) => {
-                                            form.clearErrors(
-                                                ...(fields as (keyof BrainKeyFormValues)[]),
-                                            );
-                                        }}
-                                    />
+                                    <>
+                                        <BrainAccessFields
+                                            values={form.data}
+                                            errors={form.errors}
+                                            areaOptions={areaOptions}
+                                            isProcessing={form.processing}
+                                            onFieldChange={(field, value) => {
+                                                form.setData(
+                                                    field,
+                                                    value as BrainKeyFormValues[typeof field],
+                                                );
+                                            }}
+                                            onClearErrors={(...fields) => {
+                                                form.clearErrors(
+                                                    ...(fields as (keyof BrainKeyFormValues)[]),
+                                                );
+                                            }}
+                                        />
+                                        <ApiKeyEffectiveAccessPreview
+                                            url={`${effectiveAccess.url()}?${previewQuery}`}
+                                        />
+                                    </>
                                 }
                             />
                         </DrawerBody>

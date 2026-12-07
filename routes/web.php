@@ -38,6 +38,7 @@ use App\Http\Controllers\GlobalSearchController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\Settings\GitCredentialsController;
 use App\Http\Controllers\Settings\KeysController;
+use App\Http\Controllers\Settings\PreviewApiKeyAccessController;
 use App\Http\Middleware\EnsureAiAssistantEnabledMiddleware;
 use Illuminate\Support\Facades\Route;
 
@@ -135,6 +136,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:6,1,source-trust')
         ->name('repositories.trust.update');
     Route::get('settings/api-keys', [KeysController::class, 'index'])->name('api-keys.index');
+    Route::get('settings/api-keys/effective-access', PreviewApiKeyAccessController::class)->name('api-keys.effective-access');
     Route::post('settings/api-keys', [KeysController::class, 'store'])->name('api-keys.store');
     Route::post('settings/api-keys/{key}/rotate', [KeysController::class, 'rotate'])->name('api-keys.rotate');
     Route::delete('settings/api-keys/{key}', [KeysController::class, 'destroy'])->name('api-keys.destroy');

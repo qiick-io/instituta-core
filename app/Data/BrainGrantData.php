@@ -29,6 +29,25 @@ final readonly class BrainGrantData
         public int|string|null $subjectId = null,
     ) {}
 
+    /** A credential can adopt a narrower role, visibility, set of areas and folders. */
+    public function narrowForCredential(self $requested): ?self
+    {
+        $roles = RoleEnum::cases();
+        $visibilities = VisibilityEnum::cases();
+
+        if (array_search($requested->role, $roles, true) < array_search($this->role, $roles, true)
+            || array_search($requested->visibility, $visibilities, true) > array_search($this->visibility, $visibilities, true)) {
+            return null;
+        }
+
+        $areas = self::narrowAreas($this->areas, $requested->areas);
+        $paths = self::narrowPathPrefixes($this->pathPrefixes, $requested->pathPrefixes);
+
+        return $areas === null || $paths === null ? null : new self(
+            $requested->scopeId, $requested->scopeType, $requested->role, $requested->visibility, $areas, $paths, $requested->expiresAt,
+        );
+    }
+
     /**
      * The areas both lists allow, where an empty list allows every area. Null when nothing is
      * left: the narrowing asked only for areas the grant does not reach.

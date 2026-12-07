@@ -23,6 +23,8 @@ use Illuminate\Database\Eloquent\Builder;
  */
 final class BrainKeysService
 {
+    public function __construct(private readonly ApiKeyEffectiveAccessService $effectiveAccess) {}
+
     /**
      * @return array{is_owner: bool, keys: list<array<string, mixed>>}
      */
@@ -76,6 +78,7 @@ final class BrainKeysService
                 'display_prefix' => $key->key_prefix,
                 'key_prefix' => $key->key_prefix,
                 'scopes' => $key->scopes,
+                'effective_access' => $this->effectiveAccess->forKey($key),
                 'scope_type' => $key->scope_type->value,
                 'scope_id' => $key->scope_id,
                 'role' => $key->role->value,
