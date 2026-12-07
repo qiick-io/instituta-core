@@ -13,6 +13,8 @@ it('allows documentation examples and structured numbers', function (string $con
     'reserved example.org subdomain' => 'Write to person@mail.Example.ORG.',
     'reserved example.net' => 'Write to person@example.net.',
     'test domain' => 'Sign in as person@portal.test.',
+    'Unicode subdomain on reserved domain' => 'Sign in as fixture@büro.example.org.',
+    'Unicode test domain' => 'Sign in as fixture@büro.test.',
     'example top-level domain' => 'Sign in as person@portal.example.',
     'invalid top-level domain' => 'Write to person@portal.invalid.',
     'GitHub no-reply address with ID' => 'Git author is 123456+sample-username@users.noreply.github.com.',
@@ -30,6 +32,9 @@ it('allows documentation examples and structured numbers', function (string $con
     'IPv4' => 'Documentation IP is 192.168.100.220.',
     'IPv4-mapped IPv6' => 'Documentation IP is ::ffff:192.168.100.220.',
     'octal IPv4' => 'Documentation IP in octal is 0300.0000.0002.0206.',
+    'short plus-prefixed number' => 'Increase the quota by +1024.',
+    'number longer than E.164' => 'Reference +1234567890123456.',
+    'number embedded in an identifier' => 'Revision r0049000000000.',
     'SVG viewBox' => 'Crop to viewBox `20 40 400 600`.',
     'SVG viewBox attribute' => '<svg viewBox="20 40 400 600">',
 ]);
@@ -48,6 +53,11 @@ it('still skips private data alongside documentation examples', function (string
     'reserved domain in the local part' => ['Write to example.com@workplace.local.', 'email_address'],
     'address after an additional at-sign' => ['Write to fixture@example.com@workplace.local.', 'email_address'],
     'test label under an ordinary domain' => ['Write to scanner-fixture@foo.test.local.', 'email_address'],
+    'email with a Unicode domain label' => ['Write to fixture@büro.local.', 'email_address'],
+    'email with a decomposed Unicode domain label' => ["Write to fixture@bu\u{0308}ro.local.", 'email_address'],
+    'email with a Unicode local part and top-level domain' => ['Write to prüfung@büro.рф.', 'email_address'],
+    'email with a punycode top-level domain' => ['Write to fixture@büro.xn--p1ai.', 'email_address'],
+    'email with a Unicode suffix beyond a reserved name' => ['Write to fixture@example.org.рф.', 'email_address'],
     'placeholder credentials on an ordinary host' => ['Open https://user:pass@workplace.local/path.', 'password_in_url'],
     'placeholder host followed by an ordinary domain' => ['Open https://u:p@host.workplace.local/.', 'password_in_url'],
     'ordinary password on a reserved host' => ['Open https://fixture:synthetic-value@example.com/.', 'password_in_url'],
@@ -60,6 +70,11 @@ it('still skips private data alongside documentation examples', function (string
     'phone after a date' => ['On 2026-03-16 call +39 347 123 4567.', 'phone_number'],
     'Italian dashed landline' => ['Call +39 06-1234-5678.', 'phone_number'],
     'German mobile' => ['Call +49 151 2345 6789.', 'phone_number'],
+    'compact E.164' => ['Call +14155550132.', 'phone_number'],
+    'Italian international dialling prefix' => ['Call 0039 347 1234567.', 'phone_number'],
+    'Italian international dialling prefix without spaces' => ['Call 00393471234567.', 'phone_number'],
+    'German international dialling prefix' => ['Call 0049-151-23456789.', 'phone_number'],
+    'German international dialling prefix without spaces' => ['Call 004915123456789.', 'phone_number'],
     'caller ID' => ['Caller ID: 415 555 0132.', 'phone_number'],
     'mobile ID' => ['Mobile id: 347 123 4567.', 'phone_number'],
     'customer ID' => ['Customer ID: 089 1234 5678.', 'phone_number'],
@@ -69,6 +84,7 @@ it('still skips private data alongside documentation examples', function (string
     'ambiguous unlabelled dotted number' => ['Call 415.555.123.', 'phone_number'],
     'private key label' => ['Example user person@example.org. -----BEGIN OPENSSH PRIVATE KEY-----', 'private_key'],
     'PKCS#8 private key label' => ['-----BEGIN PRIVATE KEY-----', 'private_key'],
+    'encrypted PKCS#8 private key label' => ['-----BEGIN ENCRYPTED PRIVATE KEY-----', 'private_key'],
     'classic GitHub token' => ['GitHub credential: '.'ghp_'.str_repeat('A1b2', 9), 'api_token'],
     'environment credential' => ["Example user person@example.org.\nexport DB_PASSWORD=synthetic-value", 'env_assignment'],
 ]);
@@ -102,6 +118,8 @@ it('withholds provider credentials and compact account numbers', function (strin
 })->with([
     'Stripe live key' => ['Stripe credential: '.'sk_live_'.str_repeat('a1B2', 6), 'api_token'],
     'Stripe restricted live key' => ['Stripe credential: '.'rk_live_'.str_repeat('C3d4', 6), 'api_token'],
+    'Stripe test key' => ['Stripe credential: '.'sk_test_'.str_repeat('a1B2', 6), 'api_token'],
+    'Stripe restricted test key' => ['Stripe credential: '.'rk_test_'.str_repeat('C3d4', 6), 'api_token'],
     'AWS access key ID' => ['AWS key: '.'AKIA'.str_repeat('A1', 8), 'api_token'],
     'AWS temporary credential pair' => ['aws_access_key_id = '.'ASIA'.str_repeat('B2', 8)."\naws_secret_access_key = ".str_repeat('C3d/', 10), 'api_token'],
     'AWS secret access key in JSON' => ['"SecretAccessKey": "'.str_repeat('A1b/', 10).'"', 'api_token'],
@@ -110,9 +128,15 @@ it('withholds provider credentials and compact account numbers', function (strin
     'encrypted JWT' => ['Bearer '.implode('.', ['eyJhbGciOiJkaXIiLCJlbmMiOiJBMTI4R0NNIn0', '', 'fixtureIV', 'fixtureCiphertext', 'fixtureTag']), 'api_token'],
     'German compact IBAN' => ['IBAN '.implode('', ['DE89', '37040044', '0532013000']), 'iban'],
     'UK compact IBAN with an alphanumeric account' => ['IBAN '.implode('', ['GB29', 'NWBK', '60161331926819']), 'iban'],
+    'Norwegian compact IBAN with the shortest registered length' => ['IBAN NO1300000000000', 'iban'],
+    'Kosovo compact IBAN with a registered prefix' => ['IBAN XK320000000000000000', 'iban'],
     'valid IBAN after invalid reference' => ['Reference DE88370400440532013000. IBAN '.implode('', ['DE89', '37040044', '0532013000']), 'iban'],
 ]);
 
-it('allows a compact reference that fails the IBAN checksum', function (): void {
-    expect((new SecretPiiScanner)->skipReasonForContent('Reference DE88370400440532013000.'))->toBeNull();
-});
+it('allows compact references that do not meet the IBAN format', function (string $reference): void {
+    expect((new SecretPiiScanner)->skipReasonForContent('Reference '.$reference.'.'))->toBeNull();
+})->with([
+    'incorrect checksum' => 'DE88370400440532013000',
+    'valid checksum with an unregistered prefix' => 'ZZ66000000000000000000',
+    'valid checksum with the wrong length for Germany' => 'DE3600000000000000000',
+]);
