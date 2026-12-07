@@ -145,7 +145,7 @@ case "$role" in
     run_worker php artisan pulse:work
     ;;
   queue)
-    run_worker php artisan queue:work --sleep=1 --tries=3 --timeout=90
+    run_worker php artisan queue:work --sleep=1 --tries=3 --timeout=300
     ;;
   *)
     exec "$@"
