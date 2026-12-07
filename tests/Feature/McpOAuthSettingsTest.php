@@ -35,6 +35,20 @@ it('blocks non-admin OAuth settings writes', function (): void {
     expect(Activity::query()->where('event', 'mcp_oauth_disabled')->exists())->toBeFalse();
 });
 
+it('explains why OAuth is unavailable on a public HTTP instance', function (): void {
+    config(['app.url' => 'http://brain.example.com']);
+    $admin = grantInstanceSuperAdmin(User::factory()->create());
+
+    $this->getJson('/.well-known/oauth-authorization-server')->assertNotFound();
+    $this->actingAs($admin)->get(route('instance.integrations.edit'))
+        ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('mcpOAuth.hasValidIssuer', false));
+
+    $this->withSession(['auth.password_confirmed_at' => time()])
+        ->put(route('instance.integrations.mcp-oauth.update'), ['is_allowed' => true])
+        ->assertSessionHasErrors(['is_allowed' => 'APP_URL must be an HTTPS origin. HTTP is allowed only on localhost, 127.0.0.1 or [::1].']);
+});
+
 it('audits a validated administrator change and refuses new OAuth requests while off', function (): void {
     $admin = grantInstanceSuperAdmin(User::factory()->create());
     $url = route('instance.integrations.mcp-oauth.update');

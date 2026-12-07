@@ -52,6 +52,7 @@ final class IntegrationsSettingsController extends Controller
             'integrationsUrl' => route('instance.integrations.edit'),
             'mcpOAuth' => [
                 'isAllowed' => $settings->isMcpOAuthAllowed(),
+                'hasValidIssuer' => $oauth->hasAbsoluteIssuer(),
                 'url' => $oauth->resourceIdentifier(),
             ],
         ]);

@@ -29,7 +29,7 @@ type Props = {
     allowedHosts: string[];
     hasOrganisation: boolean;
     integrationsUrl: string;
-    mcpOAuth: { isAllowed: boolean; url: string };
+    mcpOAuth: { isAllowed: boolean; hasValidIssuer: boolean; url: string };
 };
 
 /**
