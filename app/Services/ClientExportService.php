@@ -71,7 +71,8 @@ final class ClientExportService
             ->whereIn('source_id', $sources->pluck('id')->all())
             ->orderBy('created_at')->orderBy('id')->get();
 
-        $omittedItems = $this->inventory->forClient(Item::query(), $company)->count() - $items->count();
+        $omittedItems = $this->inventory->forClient(Item::query(), $company)->whereNotNull('personal_data_consent_id')->count()
+            - $items->filter(static fn (Item $item): bool => $item->hasPersonalData())->count();
         $omittedRevisions = $this->inventory->protectedRevisions(ItemRevision::query(), $company)->count() - $personalDataRevisions->count();
         if ($omittedItems > 0 || $omittedRevisions > 0) {
             throw new InvalidArgumentException(sprintf(

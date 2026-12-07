@@ -102,7 +102,7 @@ final class SecretPiiScanner
                 .'(?:password|passwd|api[_-]?key|access[_-]?token|client[_-]?secret)["\x27]?'
                 .'(?:\*\*|__)?\h*[:=](?:\*\*|__)?\h*["\x27]?[^\s"\x27,}]+~im',
         ],
-        ['reason' => 'authorization_header', 'pattern' => '~\bauthorization["\x27]?\h*:\h*["\x27]?(?:basic|bearer)\h+[a-z0-9._\~+/-]{8,}~im'],
+        ['reason' => 'authorization_header', 'pattern' => '~\bauthorization["\x27]?\h*:\h*["\x27]?(?:basic|bearer)\h+[a-z0-9._\~+/-]+~im'],
         [
             'reason' => 'password_in_url',
             'pattern' => '~'.self::URL_SCHEME

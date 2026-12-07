@@ -131,7 +131,7 @@ it('keeps personal data in a zip out of an unapproved source', function (): void
 
 it('skips a document when its extracted text exceeds the screening limit', function (): void {
     probeZip($this->brainPath.'/too-long.docx', [
-        'word/document.xml' => '<w:document><w:p><w:t>'.str_repeat('x', DocumentTextExtractor::MAX_TEXT_CHARS).'</w:t></w:p></w:document>',
+        'word/document.xml' => '<w:document><w:p><w:t>Start'.str_repeat(' ', DocumentTextExtractor::MAX_TEXT_CHARS).'End</w:t></w:p></w:document>',
     ]);
 
     $report = app(SourceSyncService::class)->sync($this->source);
@@ -154,6 +154,7 @@ it('blocks common plain password notations even with the flag on', function (str
     'html entity token' => '&#103;hp_aB2aB2aB2aB2aB2aB2aB2aB2aB2aB2aB2aB2',
     'fenced env' => "```\nexport DEMO_PASSWORD=local-fixture-password\n```",
     'basic auth header' => 'Authorization: Basic dXNlcjpwYXNzd29yZA==',
+    'short basic auth header' => 'Authorization: Basic dTpw',
     'bearer header' => 'Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345',
 ]);
 
