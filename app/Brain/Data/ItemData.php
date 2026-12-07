@@ -37,7 +37,18 @@ final readonly class ItemData
         public array $edges = [],
         public string $body = '',
         public ?RuleApplicabilityData $applicability = null,
+        public bool $hasPersonalData = false,
     ) {}
+
+    /** A file's requested visibility cannot lower the personal data restriction. */
+    public function withPersonalData(): self
+    {
+        return new self(...[
+            ...get_object_vars($this),
+            'visibility' => VisibilityEnum::Restricted,
+            'hasPersonalData' => true,
+        ]);
+    }
 
     /**
      * What reading the whole item costs (#230): the sum of its sections, so outline, section and

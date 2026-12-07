@@ -54,6 +54,18 @@ class SourcePolicy
             && app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)->whereKey($source->id)->exists();
     }
 
+    public function managePersonalDataInPerimeter(User $user, PerimeterData $perimeter): bool
+    {
+        return $perimeter->principalType === PrincipalTypeEnum::Person
+            && app(EffectivePermissionResolverService::class)->hasPermission($user, PermissionEnum::CanManageSourcePersonalData->value);
+    }
+
+    public function managePersonalData(User $user, Source $source, PerimeterData $perimeter): bool
+    {
+        return $this->managePersonalDataInPerimeter($user, $perimeter)
+            && app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)->whereKey($source->id)->exists();
+    }
+
     private function canManageSource(User $user, Source $source): bool
     {
         $principal = $user->principals()->active()->where('type', Principal::HUMAN_TYPE)->where('organisation_id', $source->organisation_id)->first();

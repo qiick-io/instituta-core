@@ -82,6 +82,16 @@ final class ClientErasureService
             $revokedKeys = $this->revokeScopedKeys($company->id, $productIds);
             $this->deactivateScopedAgentPrincipals($company->organisation_id, $company->id, $productIds);
 
+            $sources = Source::query()
+                ->where(function ($query) use ($company, $productIds): void {
+                    $query->where('company_id', $company->id);
+
+                    if ($productIds !== []) {
+                        $query->orWhereIn('product_id', $productIds);
+                    }
+                });
+            $lockedSources = (clone $sources)->orderBy('id')->lockForUpdate()->get();
+
             $itemQuery = Item::query()->where(function ($query) use ($company, $productIds): void {
                 $query->where('company_id', $company->id);
 
@@ -91,6 +101,9 @@ final class ClientErasureService
             });
 
             $deletedItems = (clone $itemQuery)->count();
+            /** @var list<string> $itemIds */
+            $itemIds = $itemQuery->pluck('id')->all();
+            app(SearchIndexWriterService::class)->deleteByItemIds($itemIds);
             $itemQuery->delete();
 
             // The change log (#228) names erased items too: it goes with them.
@@ -104,15 +117,10 @@ final class ClientErasureService
                 })
                 ->delete();
 
-            Source::query()
-                ->where(function ($query) use ($company, $productIds): void {
-                    $query->where('company_id', $company->id);
-
-                    if ($productIds !== []) {
-                        $query->orWhereIn('product_id', $productIds);
-                    }
-                })
-                ->delete();
+            foreach ($lockedSources as $source) {
+                app(BrainAssetStorageService::class)->erasePersonalData($source);
+            }
+            $sources->delete();
 
             // Logos (#257) are the client's data too.
             $logos = app(LogoStorageService::class);

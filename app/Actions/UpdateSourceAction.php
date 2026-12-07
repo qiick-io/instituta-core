@@ -9,6 +9,7 @@ use App\Data\SourceFormData;
 use App\Enums\SourceProviderEnum;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\ActivityEventLoggerService;
 use App\Services\DenylistGuardService;
 use App\Services\SourcePathService;
 use App\Services\SourceTrustService;
@@ -66,12 +67,14 @@ final class UpdateSourceAction
             ]);
 
             $hasMoved = $current->isDirty(Source::LOCATION_FIELDS);
+            $hadPersonalDataConsent = $current->personal_data_consent_id !== null;
 
             if ($hasMoved) {
                 $report = $current->last_sync_report;
                 $current->forceFill([
                     'maximum_trust_level' => TrustLevelEnum::Untrusted,
                     'trust_level' => TrustLevelEnum::Untrusted,
+                    'personal_data_consent_id' => null,
                     'last_sync_report' => $report === null ? null : Arr::except($report, [Source::DECLARED_TRUST_REPORT_KEY]),
                     'last_synced_commit' => null,
                 ]);
@@ -81,6 +84,10 @@ final class UpdateSourceAction
 
             if ($hasMoved && $previous !== TrustLevelEnum::Untrusted) {
                 app(SourceTrustService::class)->recordCeilingChange($current, $previous, $actor);
+            }
+
+            if ($hasMoved && $hadPersonalDataConsent) {
+                app(ActivityEventLoggerService::class)->sourcePersonalDataChanged($current, true, $actor);
             }
 
             return $current;

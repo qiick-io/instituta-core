@@ -77,16 +77,20 @@ it('reads the text of Word, PowerPoint, Excel and OpenDocument files into sectio
         ->and(officeItem($result->items, 'notes/minutes.odt')->sections[0]->body)->toBe("Minutes\n\nWe agreed\tto ship.");
 });
 
-it('keeps the file but withholds text that holds personal data, reported without the match', function (): void {
+it('skips the entire document containing personal data unless the source allows it', function (): void {
     $result = BrainReader::withDefaults()->read(new ReadRequestData(path: officeBrain()));
 
-    $contacts = officeItem($result->items, 'notes/contacts.docx');
     $skip = collect($result->skipped)->first(fn ($skipped) => $skipped->path === 'notes/contacts.docx');
 
-    expect($contacts->sections)->toBe([])
-        ->and($contacts->body)->not->toContain('scanner-fixture')
-        ->and($contacts->frontmatter['asset']['has_text'])->toBeFalse()
-        ->and($skip?->reason)->toBe('text_withheld:secret_pii:email_address');
+    expect(array_column($result->items, 'path'))->not->toContain('notes/contacts.docx')
+        ->and($skip?->reason)->toBe('secret_pii:email_address');
+
+    $approved = BrainReader::withDefaults()->read(new ReadRequestData(path: officeBrain(), allowsPersonalData: true));
+    $contacts = officeItem($approved->items, 'notes/contacts.docx');
+
+    expect($contacts->hasPersonalData)->toBeTrue()
+        ->and($contacts->visibility->value)->toBe('restricted')
+        ->and($contacts->body)->toContain('scanner-fixture');
 });
 
 it('does not read legacy binary Office formats', function (): void {

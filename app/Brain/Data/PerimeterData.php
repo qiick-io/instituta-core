@@ -29,7 +29,18 @@ final readonly class PerimeterData
         public array $pathPrefixes = [],
         public array $areas = [],
         public ?string $credentialId = null,
+        public bool $isAgentRequest = false,
     ) {}
+
+    public function forAgent(): self
+    {
+        return new self(...[...get_object_vars($this), 'isAgentRequest' => true]);
+    }
+
+    public function canReadPersonalData(): bool
+    {
+        return $this->principalType === PrincipalTypeEnum::Person && $this->credentialId === null && ! $this->isAgentRequest;
+    }
 
     /**
      * Whether an area or path limit narrows this perimeter inside its scope.

@@ -57,4 +57,6 @@ Instituta keeps Laravel's stock lost-connection handling (one reconnect, then on
 - **Code only** (the new release broke something, its migrations were expand-only, F21): put the previous release back, `composer install`, `php artisan optimize:clear`, `php artisan queue:restart`. The schema stays; the previous release works with it. If the failed deploy wrote a config cache, clear it too before booting the previous release.
 - **Code and data** (a migration damaged data, or the release contracted a column): put the app in maintenance mode (`php artisan down`), restore the backup taken in step 1 ([backup](../backup.md)), put the previous release back, `php artisan up`.
 
+After a source imports personal data, a code-only rollback must use a build that enforces source approvals. For a build from before that feature, use a backup from before the first approval. Disabling an approval still leaves protected revisions that an older build cannot guard.
+
 Write down what happened in the incident record for the release.

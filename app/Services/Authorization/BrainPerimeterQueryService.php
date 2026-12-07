@@ -8,9 +8,11 @@ use App\Actions\WriteBrainGrantAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Models\ItemRevision;
 use App\Services\PerimeterScopeColumnsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Data\PerimeterRequestData;
 use Qiick\Access\Data\ResourceScopeData;
@@ -52,12 +54,71 @@ final readonly class BrainPerimeterQueryService
                 ->whereColumn('brain_records.record_id', $model->getQualifiedKeyName())
                 ->whereExists($keys);
             $eligible->whereExists($records);
+            $this->restrictPersonalData($eligible, $table, $perimeter, $action);
         }
 
         // Restrict the input relation itself so caller disjunctions cannot escape it.
         $query->fromSub($eligible, $table)->useWritePdo();
 
         return $query;
+    }
+
+    /** Match the current approval on live and historical records before returning any content. */
+    private function restrictPersonalData(QueryBuilder $eligible, string $table, PerimeterData $perimeter, string $action): void
+    {
+        $canReadPersonalData = $perimeter->canReadPersonalData();
+        $requiresCurrentConsent = $action !== BrainResourceRegistryService::EXPORT;
+
+        if (in_array($table, ['items', 'item_changes', 'item_revisions', 'item_aliases'], true)) {
+            $this->applyPersonalDataConsent($eligible, $table, $canReadPersonalData, $requiresCurrentConsent);
+        }
+
+        if ($table === 'proposals') {
+            // Proposals can point at protected content even after the live item was removed.
+            $blockedItem = $eligible->getConnection()->table('items')->selectRaw('1')
+                ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path')
+                ->whereNotNull('items.personal_data_consent_id');
+            $blockedRevision = $eligible->getConnection()->table('item_revisions')->selectRaw('1')
+                ->whereColumn('item_revisions.id', 'proposals.item_revision_id')
+                ->whereNotNull('item_revisions.personal_data_consent_id');
+
+            if ($canReadPersonalData) {
+                $blockedItem->whereNotExists($this->activePersonalDataConsent($eligible, 'items'));
+                $blockedRevision->whereNotExists($this->activePersonalDataConsent($eligible, 'item_revisions'));
+            }
+
+            $eligible->whereNotExists($blockedItem)->whereNotExists($blockedRevision);
+            // The grant evaluator uses the live item's visibility. For a historical base, also
+            // check its original visibility when the live item disappeared or was made public.
+            if ($canReadPersonalData) {
+                $eligible->whereNotExists($eligible->getConnection()->table('item_revisions')->selectRaw('1')
+                    ->whereColumn('item_revisions.id', 'proposals.item_revision_id')
+                    ->whereNotNull('item_revisions.personal_data_consent_id')
+                    ->whereNotIn('item_revisions.id', $this->restrict(ItemRevision::query(), $perimeter, $action)->select('item_revisions.id')->toBase()));
+            }
+        }
+    }
+
+    private function applyPersonalDataConsent(QueryBuilder $eligible, string $table, bool $canReadPersonalData, bool $requiresCurrentConsent): void
+    {
+        if (! $canReadPersonalData) {
+            $eligible->whereNull($table.'.personal_data_consent_id');
+        } elseif ($requiresCurrentConsent) {
+            $eligible->where(fn (QueryBuilder $query) => $query->whereNull($table.'.personal_data_consent_id')
+                ->orWhereExists($this->activePersonalDataConsent($eligible, $table)));
+        }
+    }
+
+    private function activePersonalDataConsent(QueryBuilder $eligible, string $table): QueryBuilder
+    {
+        $sources = $eligible->getConnection()->table('sources')->selectRaw('1')
+            ->whereColumn('sources.personal_data_consent_id', $table.'.personal_data_consent_id');
+
+        if ($table === 'item_aliases') {
+            return $sources->join('items', 'items.source_id', '=', 'sources.id')->whereColumn('items.id', 'item_aliases.item_id');
+        }
+
+        return $sources->whereColumn('sources.id', $table.'.source_id');
     }
 
     public function request(PerimeterData $perimeter, string $action): ?PerimeterRequestData

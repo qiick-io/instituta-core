@@ -5,10 +5,10 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Before the first stable release, fold changes into create migrations. The assistant
- * adoption preserves the existing SDK migration and upgrades already migrated installs.
+ * The listed upgrades preserve already migrated installs. Source approvals must add their
+ * access markers without resetting a live brain or its history.
  */
-it('keeps the migration history folded apart from the assistant context upgrade', function (): void {
+it('keeps the migration history folded apart from the explicit compatibility upgrades', function (): void {
     $migrationDirectory = database_path('migrations');
     $migrationFiles = collect(scandir($migrationDirectory) ?: [])
         ->filter(fn (string $name): bool => str_ends_with($name, '.php'))
@@ -19,6 +19,7 @@ it('keeps the migration history folded apart from the assistant context upgrade'
         $name,
     ))->values()->all())->toBe([
         '2026_12_03_180000_add_metadata_to_agent_conversation_contexts_table.php',
+        '2026_12_07_094430_add_source_personal_data_consent.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
@@ -35,6 +36,10 @@ it('creates folded columns on a fresh migrate', function (): void {
     ]))->toBeTrue();
 
     expect(Schema::hasColumn('agent_conversation_contexts', 'metadata'))->toBeTrue();
+    foreach (['sources', 'items', 'item_revisions', 'item_changes', 'item_aliases'] as $table) {
+        expect(Schema::hasColumn($table, 'personal_data_consent_id'))->toBeTrue();
+    }
+
     expect(Schema::hasColumns('companies', ['logo_path']))->toBeTrue();
     expect(Schema::hasColumns('products', ['logo_path']))->toBeTrue();
     expect(Schema::hasColumns('sources', [

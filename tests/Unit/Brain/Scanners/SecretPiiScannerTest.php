@@ -4,6 +4,27 @@ declare(strict_types=1);
 
 use App\Brain\Scanners\SecretPiiScanner;
 
+it('classifies all matched secret and personal data rule codes without returning values', function (): void {
+    $scanner = new SecretPiiScanner;
+    $text = implode("\n", [
+        'Contact coordinator@fixture.localhost.',
+        'Phone +12025550123.',
+        'IBAN GB82 WEST 1234 5698 7654 32.',
+        'Post 123 Sample Street.',
+    ]);
+
+    $personal = $scanner->classify($text);
+    expect($personal->secrets)->toBe([])
+        ->and($personal->personalData)->toBe(['email_address', 'phone_number', 'postal_address', 'iban'])
+        ->and($personal->skipReason())->toBe('secret_pii:email_address')
+        ->and($personal->skipReason(true))->toBeNull();
+
+    $mixed = $scanner->classify($text."\nPASSWORD=synthetic-local-password");
+    expect($mixed->secrets)->toBe(['env_assignment'])
+        ->and($mixed->personalData)->toBe($personal->personalData)
+        ->and($mixed->skipReason(true))->toBe('secret_pii:env_assignment');
+});
+
 it('allows documentation examples and structured numbers', function (string $contents): void {
     $reason = (new SecretPiiScanner)->skipReasonForContent($contents);
 
@@ -61,6 +82,7 @@ it('still skips private data alongside documentation examples', function (string
     'placeholder credentials on an ordinary host' => ['Open https://user:pass@workplace.local/path.', 'password_in_url'],
     'placeholder host followed by an ordinary domain' => ['Open https://u:p@host.workplace.local/.', 'password_in_url'],
     'ordinary password on a reserved host' => ['Open https://fixture:synthetic-value@example.com/.', 'password_in_url'],
+    'token as URL user info' => ['Open https://synthetic-token@portal.test/.', 'password_in_url'],
     'password with an email as URL username' => ['Open https://fixture@example.org:synthetic-value@portal.test/.', 'password_in_url'],
     'placeholder followed by another authority separator' => ['Open https://user:pass@example.com@workplace.local/.', 'password_in_url'],
     'credential after a documentation URL' => ['Compare https://user:pass@example.com/ with https://service:synthetic-value@portal.test/.', 'password_in_url'],
@@ -103,11 +125,10 @@ it('withholds the file if a scanner rule cannot finish', function (): void {
     $previousLimit = ini_set('pcre.backtrack_limit', '0');
 
     try {
-        $skipReason = (new SecretPiiScanner)->skipReasonForContent('A release note.');
-        $regexError = preg_last_error();
+        $hits = (new SecretPiiScanner)->classify('A release note.');
 
-        expect($skipReason)->toStartWith('secret_pii:')
-            ->and($regexError)->toBe(PREG_BACKTRACK_LIMIT_ERROR);
+        expect($hits->secrets)->toContain('scan_failed')
+            ->and($hits->skipReason(true))->toBe('secret_pii:scan_failed');
     } finally {
         ini_set('pcre.backtrack_limit', (string) $previousLimit);
     }

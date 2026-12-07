@@ -10,6 +10,7 @@ use App\Enums\OffboardingStatusEnum;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\ItemLink;
+use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\OffboardingRequest;
 use App\Models\Product;
@@ -67,6 +68,10 @@ final class ClientExportService
         $items = $authorizedItems->get();
 
         $itemIds = $items->pluck('id')->all();
+        $personalDataRevisions = $this->perimeters->restrict(ItemRevision::query(), $perimeter, BrainResourceRegistryService::EXPORT)
+            ->whereIn('source_id', $sources->pluck('id')->all())
+            ->whereNotNull('personal_data_consent_id')
+            ->orderBy('created_at')->orderBy('id')->get();
 
         $sections = $itemIds === []
             ? collect()
@@ -143,6 +148,7 @@ final class ClientExportService
                 'title' => $item->title,
                 'summary' => $item->summary,
                 'visibility' => $item->visibility->value,
+                'has_personal_data' => $item->hasPersonalData(),
                 'commit' => $item->commit,
                 'content_hash' => $item->content_hash,
                 'frontmatter' => $item->frontmatter,
@@ -151,6 +157,13 @@ final class ClientExportService
                 'review_date' => $item->review_date?->toDateString(),
                 'resolution_key' => $item->resolution_key,
             ])->values()->all(),
+            // Protected history stays reachable for offboarding after a disable and re-sync.
+            'personal_data_revisions' => $personalDataRevisions->map(static function (ItemRevision $revision): array {
+                $metadata = $revision->metadata;
+                unset($metadata['item']['personal_data_consent_id']);
+
+                return ['id' => $revision->id, ...$metadata];
+            })->values()->all(),
             'sections' => $sections->map(fn (ItemSection $section): array => $section->only([
                 'id', 'item_id', 'organisation_id', 'company_id', 'product_id',
                 'anchor', 'heading', 'level', 'position', 'body', 'blocks',

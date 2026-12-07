@@ -678,6 +678,7 @@
             "notes": "Note"
         },
         "reading": {
+            "containsPersonalData": "Contiene dati personali",
             "description": "Vista estesa di un concetto nell'ambito corrente.",
             "outline": "Indice",
             "neighbourhood": "Vicini",
@@ -793,6 +794,17 @@
             "gitCredentialOption": "{{name}}",
             "gitCredentialHint": "Opzionale. Deve corrispondere all'host e all'organizzazione del repository.",
             "gitCredentialHintManage": "Opzionale. Gestisci le credenziali in Istanza → Integrazioni.",
+            "personalData": {
+                "label": "Questa fonte può contenere dati personali",
+                "enabled": "Consentiti dalla prossima sincronizzazione. La disattivazione nasconde subito gli elementi interessati.",
+                "disabled": "I file che contengono dati personali vengono ignorati.",
+                "enable": "Consenti dati personali",
+                "disable": "Disattiva i dati personali",
+                "confirmTitle": "Consentire i dati personali in {{source}}?",
+                "consequence": "La prossima sincronizzazione può importare file con indirizzi email, numeri di telefono, IBAN o indirizzi postali. Solo le persone con accesso riservato possono leggere questi elementi. I file con credenziali vengono sempre ignorati.",
+                "password": "Password attuale",
+                "saveError": "Impossibile salvare l’impostazione per i dati personali."
+            },
             "trust": {
                 "title": "Livello di attendibilità",
                 "effective": "Livello applicato all’indice: {{level}}.",

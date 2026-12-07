@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Models\Item;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\BrainAssetStorageService;
 use App\Services\SearchIndexWriterService;
 use Illuminate\Support\Facades\DB;
 
@@ -26,9 +27,11 @@ final class RemoveSourceAction
     public function execute(Source $source, ?User $actor = null): void
     {
         DB::transaction(function () use ($source, $actor): void {
+            $source = Source::query()->lockForUpdate()->findOrFail($source->id);
             /** @var list<string> $itemIds */
             $itemIds = Item::query()->where('source_id', $source->id)->pluck('id')->all();
             $this->searchIndex->deleteByItemIds($itemIds);
+            app(BrainAssetStorageService::class)->erasePersonalData($source);
 
             activity('ingest')
                 ->causedBy($actor)

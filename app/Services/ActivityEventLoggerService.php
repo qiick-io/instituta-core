@@ -65,6 +65,18 @@ final class ActivityEventLoggerService
         );
     }
 
+    public function sourcePersonalDataChanged(Source $source, bool $previous, ?User $causer): void
+    {
+        $event = activity('sources')->performedOn($source)->event('source.personal_data_changed')
+            ->withProperties([
+                'organisation_id' => $source->organisation_id,
+                'from' => $previous,
+                'to' => $source->personal_data_consent_id !== null,
+            ]);
+
+        ($causer === null ? $event->causedByAnonymous() : $event->causedBy($causer))->log('source.personal_data_changed');
+    }
+
     /**
      * One entry per sync, not per file (#244): a large source skips hundreds of files and filled
      * the activity log with one row each. Keeps the count, the count per reason and the first

@@ -7,6 +7,8 @@ import {
     SourceTrustSection,
     type SourceTrustRow,
 } from '@/components/brain/source-trust-section';
+import { SourcePersonalDataSection } from '@/components/brain/source-personal-data-section';
+import type { SourcePersonalDataRow } from '@/components/brain/source-personal-data-section';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import {
@@ -269,7 +271,7 @@ export function SourceFormDrawer({
     onOfferCredential,
 }: {
     editing: SourceFormRow | null;
-    trustRow: SourceTrustRow | null;
+    trustRow: (SourceTrustRow & SourcePersonalDataRow) | null;
     open: boolean;
     onCancel: () => void;
     onSuccess: () => void;
@@ -369,7 +371,10 @@ export function SourceFormDrawer({
                             isRequired
                         />
                         {trustRow ? (
-                            <SourceTrustSection source={trustRow} />
+                            <>
+                                <SourceTrustSection source={trustRow} />
+                                <SourcePersonalDataSection source={trustRow} />
+                            </>
                         ) : null}
                         <SourceFormSelectField
                             formKey="provider"

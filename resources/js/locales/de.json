@@ -678,6 +678,7 @@
             "notes": "Notizen"
         },
         "reading": {
+            "containsPersonalData": "Enthält personenbezogene Daten",
             "description": "Langform-Ansicht eines Konzepts im aktuellen Scope.",
             "outline": "Gliederung",
             "neighbourhood": "Nachbarschaft",
@@ -793,6 +794,17 @@
             "gitCredentialOption": "{{name}}",
             "gitCredentialHint": "Optional. Muss zu Host und Organisation dieses Repositories passen.",
             "gitCredentialHintManage": "Optional. Anmeldedaten unter Instanz → Integrationen verwalten.",
+            "personalData": {
+                "label": "Diese Quelle darf personenbezogene Daten enthalten",
+                "enabled": "Beim nächsten Abgleich erlaubt. Beim Deaktivieren werden betroffene Einträge sofort ausgeblendet.",
+                "disabled": "Dateien mit personenbezogenen Daten werden übersprungen.",
+                "enable": "Personenbezogene Daten erlauben",
+                "disable": "Personenbezogene Daten deaktivieren",
+                "confirmTitle": "Personenbezogene Daten in {{source}} erlauben?",
+                "consequence": "Beim nächsten Abgleich können Dateien mit E-Mail-Adressen, Telefonnummern, IBANs oder Postanschriften importiert werden. Nur Personen mit Zugriff auf eingeschränkte Einträge können diese lesen. Dateien mit Zugangsdaten werden immer übersprungen.",
+                "password": "Aktuelles Passwort",
+                "saveError": "Die Einstellung für personenbezogene Daten konnte nicht gespeichert werden."
+            },
             "trust": {
                 "title": "Vertrauensstufe",
                 "effective": "Derzeit im Index angewendet: {{level}}.",

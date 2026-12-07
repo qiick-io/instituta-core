@@ -63,7 +63,7 @@ final class AiChatController extends Controller
         }
 
         $message = (string) $validated['message'];
-        $agent = new AppAssistant($perimeter);
+        $agent = new AppAssistant($perimeter->forAgent());
         $conversationId !== null ? $agent->continue($conversationId, as: $user) : $agent->forUser($user);
 
         $stream = $agent->stream($message)->then(function (StreamedAgentResponse $response) use ($user, $organisationId): void {

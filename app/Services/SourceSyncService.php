@@ -15,6 +15,7 @@ use App\Brain\Data\StructuredTableData;
 use App\Brain\Data\ValidationIssueData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Readers\BrainReader;
 use App\Enums\ItemChangeKindEnum;
@@ -181,10 +182,11 @@ final class SourceSyncService
                 source: $source->name,
                 commit: $commit,
                 denylist: $this->denylist->tokens(),
+                allowsPersonalData: $source->personal_data_consent_id !== null,
             ));
 
             foreach ($repo->items as $item) {
-                if ($item->adapter === 'asset') {
+                if ($item->adapter === 'asset' && ! $item->hasPersonalData) {
                     $this->assets->store($source->organisation_id, rtrim($repo->path, '/').'/'.$item->path, $this->assetHash($item));
                 }
             }
@@ -196,6 +198,16 @@ final class SourceSyncService
                 $current = Source::query()->lockForUpdate()->findOrFail($source->id);
                 if (Arr::only($source->getAttributes(), Source::LOCATION_FIELDS) !== Arr::only($current->getAttributes(), Source::LOCATION_FIELDS)) {
                     throw new RuntimeException('Source location changed while preparing the sync.');
+                }
+
+                if ($source->personal_data_consent_id !== $current->personal_data_consent_id) {
+                    throw new RuntimeException('Source personal data approval changed while preparing the sync.');
+                }
+
+                foreach ($repo->items as $item) {
+                    if ($item->adapter === 'asset' && $item->hasPersonalData) {
+                        $this->assets->store($source->organisation_id, rtrim($repo->path, '/').'/'.$item->path, $this->assetHash($item), $source->id);
+                    }
                 }
 
                 $declared = $repo->manifest->trustLevel ?? TrustLevelEnum::Untrusted;
@@ -520,7 +532,7 @@ final class SourceSyncService
 
             // MySQL/MariaDB JSON columns often report frontmatter dirty after a no-op
             // round-trip; compare the decoded value so unchanged items stay quiet.
-            $isItemChanged = $item->wasChanged(['content_hash', 'title', 'summary', 'area', 'visibility', 'status', 'superseded_by', 'trust_level'])
+            $isItemChanged = $item->wasChanged(['content_hash', 'title', 'summary', 'area', 'visibility', 'status', 'superseded_by', 'trust_level', 'personal_data_consent_id'])
                 || ($item->wasChanged('frontmatter')
                     && json_encode($item->getOriginal('frontmatter')) !== json_encode($item->frontmatter));
             $pathToItemId[$itemData->path] = $item->id;
@@ -689,6 +701,7 @@ final class SourceSyncService
                 'path' => $item->path,
                 'area' => $item->area,
                 'visibility' => $item->visibility->value,
+                'personal_data_consent_id' => $item->personal_data_consent_id,
                 'vault_sequence' => $vault->sequence,
             ]);
             $item->forceFill(['path' => '/'.$item->id])->save();
@@ -704,6 +717,9 @@ final class SourceSyncService
      */
     private function recordChange(VaultVersion $vault, Item $item, ItemChangeKindEnum $kind, ?array $changedAnchors, ?string $previousPath = null): void
     {
+        // A move or edit can still mention a previous sensitive path or removed section anchor.
+        $consentId = $item->personal_data_consent_id ?? ($item->getPrevious()['personal_data_consent_id'] ?? null);
+
         ItemChange::query()->create([
             'organisation_id' => $item->organisation_id,
             'company_id' => $item->company_id,
@@ -717,7 +733,8 @@ final class SourceSyncService
             'previous_path' => $previousPath,
             'title' => $item->title,
             'area' => $item->area,
-            'visibility' => $item->visibility,
+            'visibility' => $consentId === null ? $item->visibility : VisibilityEnum::Restricted,
+            'personal_data_consent_id' => $consentId,
             'trust_level' => $item->trust_level,
             'status' => $item->status,
             'superseded_by' => $item->superseded_by,
@@ -743,6 +760,7 @@ final class SourceSyncService
             'title' => $itemData->title,
             'summary' => $itemData->summary,
             'visibility' => $itemData->visibility,
+            'personal_data_consent_id' => $itemData->hasPersonalData ? $source->personal_data_consent_id : null,
             'trust_level' => $source->trust_level,
             'severity' => $itemData->applicability?->severity,
             'applies_to' => $itemData->applicability?->conditions,
@@ -808,7 +826,7 @@ final class SourceSyncService
                 ],
             );
             // New or changed text needs a fresh embedding (#226); unchanged sections keep theirs.
-            if ($stored->wasRecentlyCreated || $stored->wasChanged(['heading', 'body'])) {
+            if (! $item->hasPersonalData() && ($stored->wasRecentlyCreated || $stored->wasChanged(['heading', 'body']))) {
                 $this->sectionsToEmbed[] = $stored->id;
             }
 

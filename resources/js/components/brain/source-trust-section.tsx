@@ -3,6 +3,8 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import SourceTrustController from '@/actions/App/Http/Controllers/Brain/SourceTrustController';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
+import { SourcePersonalDataSection } from '@/components/brain/source-personal-data-section';
+import type { SourcePersonalDataRow } from '@/components/brain/source-personal-data-section';
 import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import {
@@ -45,7 +47,11 @@ export type SourceTrustRow = {
 };
 
 /** A source details drawer for people who cannot edit its repository settings. */
-export function SourceTrustDrawer({ source }: { source: SourceTrustRow }) {
+export function SourceTrustDrawer({
+    source,
+}: {
+    source: SourceTrustRow & SourcePersonalDataRow;
+}) {
     const { t } = useTranslation();
 
     return (
@@ -58,6 +64,7 @@ export function SourceTrustDrawer({ source }: { source: SourceTrustRow }) {
             </DrawerHeader>
             <DrawerBody>
                 <SourceTrustSection source={source} />
+                <SourcePersonalDataSection source={source} />
             </DrawerBody>
         </DrawerContent>
     );

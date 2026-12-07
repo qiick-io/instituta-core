@@ -121,7 +121,7 @@ final class AssetReader
 
     /**
      * @param  callable(string): string  $areaFromPath  The area rule of the markdown adapter.
-     * @return array{item: ItemData|null, skip_reason: string|null, text_withheld: string|null}
+     * @return array{item: ItemData|null, skip_reason: string|null}
      */
     public function read(
         string $absolutePath,
@@ -133,23 +133,23 @@ final class AssetReader
         $bytes = @filesize($absolutePath);
 
         if ($bytes === false) {
-            return ['item' => null, 'skip_reason' => 'unreadable', 'text_withheld' => null];
+            return ['item' => null, 'skip_reason' => 'unreadable'];
         }
 
         if ($bytes > self::MAX_BYTES) {
-            return ['item' => null, 'skip_reason' => 'asset_too_large', 'text_withheld' => null];
+            return ['item' => null, 'skip_reason' => 'asset_too_large'];
         }
 
         $contents = @file_get_contents($absolutePath);
 
         if ($contents === false) {
-            return ['item' => null, 'skip_reason' => 'unreadable', 'text_withheld' => null];
+            return ['item' => null, 'skip_reason' => 'unreadable'];
         }
 
         $extension = PathHelper::extension($relativePath);
         $mime = self::MIME_TYPES[$extension];
         $kind = self::DOWNLOAD_KINDS[$extension] ?? null;
-        $sidecar = $this->sidecar($absolutePath);
+        [$sidecar, $sidecarContents] = $this->sidecar($absolutePath);
         [$width, $height] = match (true) {
             $kind !== null, $mime === 'application/pdf' => [null, null],
             $extension === 'svg' => $this->svgSize($contents),
@@ -165,31 +165,31 @@ final class AssetReader
             static fn (mixed $tag): bool => is_string($tag) && $tag !== '',
         ));
 
-        // The text of an Office or OpenDocument file, read locally, becomes sections people and
-        // agents can search and read (#317). It passes the same secret / PII scan as markdown:
-        // a hit keeps the file (still downloadable) and withholds its text.
+        // A blocked asset must not remain downloadable after its text was withheld.
         $sections = [];
-        $text = '';
-        $textWithheld = null;
-        $parts = DocumentTextExtractor::supports($extension) ? $this->textExtractor->extract($absolutePath, $extension) : null;
+        $parts = DocumentTextExtractor::supports($extension) ? $this->textExtractor->extract($absolutePath, $extension) ?? [] : [];
+        $text = implode("\n\n", array_column($parts, 'text'));
+        $hits = $this->secretPiiScanner->classify(implode("\n", [
+            $sidecarContents,
+            json_encode($sidecar, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+            implode("\n", array_column($parts, 'heading')),
+            $text,
+            $extension === 'svg' ? html_entity_decode($contents, ENT_QUOTES | ENT_XML1, 'UTF-8') : '',
+        ]));
+        $skipReason = $hits->skipReason($request->allowsPersonalData);
 
-        if ($parts !== null) {
-            $text = implode("\n\n", array_column($parts, 'text'));
-            $textWithheld = $this->secretPiiScanner->skipReasonForContent($text);
+        if ($skipReason !== null) {
+            return ['item' => null, 'skip_reason' => $skipReason];
+        }
 
-            if ($textWithheld !== null) {
-                $text = '';
-            } else {
-                foreach ($parts as $position => $part) {
-                    $sections[] = new SectionData(
-                        anchor: Str::slug($part['heading']) ?: 'text',
-                        heading: $part['heading'],
-                        level: 2,
-                        position: $position + 1,
-                        body: $part['text'],
-                    );
-                }
-            }
+        foreach ($parts as $position => $part) {
+            $sections[] = new SectionData(
+                anchor: Str::slug($part['heading']) ?: 'text',
+                heading: $part['heading'],
+                level: 2,
+                position: $position + 1,
+                body: $part['text'],
+            );
         }
 
         $item = new ItemData(
@@ -231,7 +231,7 @@ final class AssetReader
             body: implode("\n", array_filter([$title, $alt, $caption, $description, $relativePath, $text])),
         );
 
-        return ['item' => $item, 'skip_reason' => null, 'text_withheld' => $textWithheld];
+        return ['item' => $hits->hasPersonalData() ? $item->withPersonalData() : $item, 'skip_reason' => null];
     }
 
     /**
@@ -298,7 +298,7 @@ final class AssetReader
     }
 
     /**
-     * @return array<string, mixed>
+     * @return array{array<string, mixed>, string}
      */
     private function sidecar(string $absolutePath): array
     {
@@ -309,16 +309,17 @@ final class AssetReader
                 continue;
             }
 
+            $contents = (string) file_get_contents($path);
             try {
-                $parsed = Yaml::parse((string) file_get_contents($path));
+                $parsed = Yaml::parse($contents);
             } catch (ParseException) {
-                return [];
+                return [[], $contents];
             }
 
-            return is_array($parsed) ? $parsed : [];
+            return [is_array($parsed) ? $parsed : [], $contents];
         }
 
-        return [];
+        return [[], ''];
     }
 
     /**

@@ -107,6 +107,7 @@ export type Item = {
     area: string;
     type: string;
     visibility: string;
+    has_personal_data: boolean;
     path: string;
     commit: string | null;
     content_hash: string;
