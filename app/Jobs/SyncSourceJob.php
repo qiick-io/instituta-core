@@ -12,6 +12,7 @@ use App\Services\SourceSyncService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Illuminate\Queue\Jobs\SyncJob;
 use Throwable;
 
 /**
@@ -25,7 +26,9 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
     use Queueable;
 
     /** Seconds the uniqueness lock lives if a run dies without releasing it. */
-    public int $uniqueFor = 1_800;
+    public const int UNIQUE_FOR_SECONDS = 1_800;
+
+    public int $uniqueFor = self::UNIQUE_FOR_SECONDS;
 
     /** A timed-out worker must settle the sync before it exits. */
     public bool $failOnTimeout = true;
@@ -95,7 +98,7 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
 
     public function handle(SourceSyncService $sync): void
     {
-        $source = Source::query()->find($this->sourceId);
+        $source = Source::query()->useWritePdo()->find($this->sourceId);
         if ($source === null || ($this->trustPromotionId !== null && $source->last_synced_commit !== null)) {
             return;
         }
@@ -106,6 +109,18 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
         }
 
         $report = $sync->sync($source, $this->isForced, $this->lockOwner(), $jobId, $this->shouldRebuild);
+
+        if (($report['reason'] ?? null) === 'sync_restarting') {
+            if ($this->attempts() < $this->tries() && ! $this->job instanceof SyncJob) {
+                $this->release(self::SYNC_BUSY_RETRY_SECONDS);
+            } else {
+                // Laravel dispatches the next job after releasing this job's uniqueness lock.
+                $this->prependToChain((new self($this->sourceId, $this->isForced, $this->trustPromotionId, $this->shouldRebuild))
+                    ->onConnection($this->connection)->onQueue($this->queue));
+            }
+
+            return;
+        }
 
         if (($report['is_retryable'] ?? false) === true) {
             throw new SourceSyncChunkException(

@@ -111,7 +111,7 @@ it('returns to the originating brain page and reports the first sync there', fun
     $this->get(route($route))->assertInertia(fn (Assert $page) => $page
         ->where('hasSources', true)
         ->where('firstSync.name', $source->name)
-        ->where('firstSync.status', 'idle'));
+        ->where('firstSync.status', 'queued'));
 
     $source->update(['sync_status' => SyncStatusEnum::Ok]);
     Item::factory()->create(['organisation_id' => $this->organisation->id, 'source_id' => $source->id]);

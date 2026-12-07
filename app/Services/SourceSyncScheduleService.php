@@ -22,11 +22,23 @@ final class SourceSyncScheduleService
     {
         return Source::query()
             ->whereNotNull('sync_interval_minutes')
-            ->where('sync_status', '!=', SyncStatusEnum::Syncing)
+            ->whereNotIn('sync_status', [SyncStatusEnum::Syncing, ...SyncStatusEnum::AWAITING_WORKER])
             ->orderBy('last_synced_at')
             ->get()
             ->filter(fn (Source $source): bool => $source->last_synced_at === null
                 || $source->last_synced_at->lessThanOrEqualTo($now->copy()->subMinutes((int) $source->sync_interval_minutes)))
             ->values();
+    }
+
+    /**
+     * Manual requests can stall too, so recovery is independent of the sync interval.
+     *
+     * @return Collection<int, Source>
+     */
+    public function stalledSources(CarbonInterface $staleBefore): Collection
+    {
+        return Source::query()->useWritePdo()->whereIn('sync_status', SyncStatusEnum::AWAITING_WORKER)
+            ->where(fn ($sources) => $sources->where('updated_at', '<=', $staleBefore)->orWhereNull('updated_at'))
+            ->get();
     }
 }

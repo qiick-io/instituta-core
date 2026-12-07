@@ -10,6 +10,7 @@ use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\RoleEnum as ApplicationRoleEnum;
+use App\Enums\SyncStatusEnum;
 use App\Jobs\SyncSourceJob;
 use App\Models\Organisation;
 use App\Models\Source;
@@ -17,7 +18,9 @@ use App\Models\User;
 use App\Services\SourceSyncService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -182,13 +185,16 @@ it('audits both directions and applies promotions on sync and demotions immediat
         ]))->assertRedirect($list)->assertSessionHasNoErrors();
 
         expect($this->source->refresh()->maximum_trust_level)->toBe(TrustLevelEnum::Authoritative)
+            ->and($this->source->sync_status)->toBe(SyncStatusEnum::Queued)
             ->and($this->source->trust_level)->toBe(TrustLevelEnum::Untrusted);
 
         $promotion = Queue::pushed(SyncSourceJob::class)->sole();
         expect($promotion->sourceId)->toBe($this->source->id)
             ->and($promotion->isForced)->toBeTrue();
         $promotion->handle($sync);
-        expect($this->source->refresh()->trust_level)->toBe(TrustLevelEnum::Authoritative);
+        expect($this->source->refresh()->trust_level)->toBe(TrustLevelEnum::Authoritative)
+            ->and($this->source->sync_status)->toBe(SyncStatusEnum::Ok)
+            ->and($this->source->personal_data_consent_id)->toBeNull();
 
         $this->from($list)->patch($target, sourceTrustPayload($this->source, TrustLevelEnum::Reference))
             ->assertRedirect($list)->assertSessionHasNoErrors();
@@ -214,6 +220,76 @@ it('audits both directions and applies promotions on sync and demotions immediat
     } finally {
         File::deleteDirectory($root);
     }
+});
+
+it('restarts an in-progress sync after the operator promotes source trust', function (): void {
+    $root = storage_path('framework/testing/trust-'.Str::uuid7());
+    File::ensureDirectoryExists($root);
+
+    try {
+        File::put($root.'/note.md', '# Operating note');
+        $this->source->update(['provider' => 'local', 'local_path' => $root, 'remote_url' => null, 'ref' => null, 'path' => null]);
+        $source = $this->source;
+        $hasPromoted = false;
+        Event::listen(TransactionCommitted::class, function () use ($source, &$hasPromoted): void {
+            if ($hasPromoted || ! $source->items()->exists()) {
+                return;
+            }
+
+            $hasPromoted = true;
+            $this->actingAs($this->owner)->fromRoute('repositories.index')
+                ->patch(route('repositories.trust.update', $source), sourceTrustPayload($source->refresh(), TrustLevelEnum::Authoritative, [
+                    'confirmed' => true,
+                    'password' => 'password',
+                    'source_name_confirmation' => $source->name,
+                ]))->assertRedirect(route('repositories.index'))->assertSessionHasNoErrors();
+        });
+
+        $sync = app(SourceSyncService::class);
+        $job = (new SyncSourceJob($source->id))->withFakeQueueInteractions();
+        $job->handle($sync);
+
+        $job->assertReleased()->assertNotFailed();
+        expect($hasPromoted)->toBeTrue()
+            ->and($source->refresh()->sync_status)->toBe(SyncStatusEnum::Restarting)
+            ->and($source->personal_data_consent_id)->toBeNull()
+            ->and($source->last_synced_at)->toBeNull();
+
+        $job->handle($sync);
+
+        expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok)
+            ->and($source->trust_level)->toBe(TrustLevelEnum::Authoritative)
+            ->and($source->items()->sole()->trust_level)->toBe(TrustLevelEnum::Authoritative)
+            ->and(Activity::query()->where('event', 'source.sync_failed')->exists())->toBeFalse();
+    } finally {
+        File::deleteDirectory($root);
+    }
+});
+
+it('syncs an idle source after the edit form promotes its trust', function (): void {
+    $this->source->update([
+        'provider' => 'local',
+        'local_path' => base_path('tests/Unit/Brain/Fixtures/native'),
+        'remote_url' => null,
+        'ref' => null,
+        'path' => null,
+    ]);
+    expect($this->source->sync_status)->toBe(SyncStatusEnum::Idle);
+
+    $this->actingAs($this->owner)->fromRoute('repositories.index')
+        ->patch(route('repositories.trust.update', $this->source), sourceTrustPayload($this->source->refresh(), TrustLevelEnum::Authoritative, [
+            'confirmed' => true,
+            'password' => 'password',
+            'source_name_confirmation' => $this->source->name,
+        ]))->assertRedirect(route('repositories.index'))->assertSessionHasNoErrors();
+
+    expect($this->source->refresh()->sync_status)->toBe(SyncStatusEnum::Queued);
+    Queue::pushed(SyncSourceJob::class)->sole()->handle(app(SourceSyncService::class));
+
+    expect($this->source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok)
+        ->and($this->source->trust_level)->toBe(TrustLevelEnum::Authoritative)
+        ->and($this->source->personal_data_consent_id)->toBeNull()
+        ->and($this->source->items()->where('path', 'rules/coding.md')->sole()->trust_level)->toBe(TrustLevelEnum::Authoritative);
 });
 
 it('retries the promotion sync if another sync still holds the source lock', function (): void {

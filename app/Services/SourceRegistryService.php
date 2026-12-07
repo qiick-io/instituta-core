@@ -86,7 +86,7 @@ final class SourceRegistryService
             'adapter' => $adapter,
             'default_visibility' => $defaultVisibility,
             'is_shared' => $isShared,
-            'sync_status' => SyncStatusEnum::Idle,
+            'sync_status' => $shouldQueueInitialSync ? SyncStatusEnum::Queued : SyncStatusEnum::Idle,
         ]);
 
         app(ActivityEventLoggerService::class)->sourceAdded($source);

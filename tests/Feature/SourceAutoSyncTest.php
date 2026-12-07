@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\QueueSourceSyncAction;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
@@ -23,9 +24,11 @@ use App\Services\SourceRegistryService;
 use App\Services\SourceSyncScheduleService;
 use App\Services\SourceSyncService;
 use App\Services\SourceWebhookService;
+use Illuminate\Bus\UniqueLock;
 use Illuminate\Contracts\Bus\Dispatcher;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
@@ -106,6 +109,85 @@ it('finds the sources whose interval has passed and queues them unforced', funct
 
     Queue::assertPushed(SyncSourceJob::class, 2);
     Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $stale->id && ! $job->isForced);
+});
+
+it('keeps a published source eligible for scheduled sync when the prior job still owns uniqueness', function (): void {
+    config(['queue.default' => 'database']);
+    $source = Source::factory()->create([
+        'sync_status' => SyncStatusEnum::Ok,
+        'sync_interval_minutes' => 15,
+        'last_synced_at' => now()->subMinutes(20),
+    ]);
+    $priorJob = new SyncSourceJob($source->id);
+    $locks = new UniqueLock(Cache::store());
+    expect($locks->acquire($priorJob))->toBeTrue();
+
+    $queueSync = app(QueueSourceSyncAction::class);
+    $queueSync->execute($source);
+
+    expect(DB::table('jobs')->count())->toBe(0)
+        ->and($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok)
+        ->and(app(SourceSyncScheduleService::class)->dueSources(now())->modelKeys())->toBe([$source->id]);
+
+    $locks->release($priorJob);
+    $queueSync->execute($source);
+    $queueSync->execute($source);
+
+    expect(DB::table('jobs')->count())->toBe(1)
+        ->and($source->refresh()->sync_status)->toBe(SyncStatusEnum::Queued);
+});
+
+it('preserves the source status and lets a later request retry when the queue push fails', function (): void {
+    Queue::fake()->beforePushing(fn () => throw new RuntimeException('Queue unavailable'));
+    $source = Source::factory()->failed()->create();
+    $queueSync = app(QueueSourceSyncAction::class);
+
+    expect(fn () => $queueSync->execute($source))->toThrow(RuntimeException::class, 'Queue unavailable')
+        ->and($source->refresh()->sync_status)->toBe(SyncStatusEnum::Failed);
+
+    Queue::fake();
+    $queueSync->execute($source);
+
+    Queue::assertPushed(SyncSourceJob::class, 1);
+    expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Queued);
+});
+
+it('keeps the result of a sync run by the synchronous queue', function (): void {
+    $source = gitLikeLocalSource(Organisation::factory()->create());
+    fakeLocalCommit(str_repeat('a', 40));
+
+    app(QueueSourceSyncAction::class)->execute($source);
+
+    expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok);
+});
+
+it('requeues stalled manual syncs only when their unique lock is available', function (): void {
+    Queue::fake();
+    $this->travelTo(now()->startOfMinute());
+    $stalledAt = now()->subHour();
+    $queued = Source::factory()->create(['sync_status' => SyncStatusEnum::Queued, 'updated_at' => $stalledAt]);
+    $restarting = Source::factory()->create(['sync_status' => SyncStatusEnum::Restarting, 'updated_at' => $stalledAt]);
+    $locked = Source::factory()->create(['sync_status' => SyncStatusEnum::Queued, 'updated_at' => $stalledAt]);
+    Source::factory()->create(['sync_status' => SyncStatusEnum::Queued]);
+    Source::factory()->create(['sync_status' => SyncStatusEnum::Syncing, 'updated_at' => $stalledAt]);
+    $priorJob = new SyncSourceJob($locked->id);
+    $locks = new UniqueLock(Cache::store());
+    expect($locks->acquire($priorJob))->toBeTrue();
+
+    $this->artisan('instituta:sync-due')->assertSuccessful();
+
+    Queue::assertPushed(SyncSourceJob::class, 2);
+    Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $queued->id && $job->isForced);
+    Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $restarting->id && $job->isForced);
+    expect($queued->refresh()->updated_at->equalTo(now()))->toBeTrue()
+        ->and($restarting->refresh()->sync_status)->toBe(SyncStatusEnum::Restarting)
+        ->and($locked->refresh()->updated_at->equalTo($stalledAt))->toBeTrue();
+
+    $locks->release($priorJob);
+    $this->artisan('instituta:sync-due')->assertSuccessful();
+
+    Queue::assertPushed(SyncSourceJob::class, 3);
+    Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $locked->id && $job->isForced);
 });
 
 it('stops after the fetch when an unforced sync finds the same commit', function (): void {

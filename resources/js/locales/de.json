@@ -764,7 +764,9 @@
             "showReport": "Report zeigen",
             "status": {
                 "idle": "Leerlauf",
+                "queued": "In Warteschlange",
                 "syncing": "Sync läuft",
+                "restarting": "Sync wird neu gestartet",
                 "ok": "Ok",
                 "failed": "Fehlgeschlagen"
             },
@@ -819,7 +821,9 @@
             "firstSync": {
                 "queuedToast": "Quelle hinzugefügt. Erster Abgleich in der Warteschlange.",
                 "idle": "Erster Abgleich in der Warteschlange",
+                "queued": "Erster Abgleich in der Warteschlange",
                 "syncing": "Quelle wird synchronisiert",
+                "restarting": "Sync wird neu gestartet",
                 "ok": "Quelle synchronisiert",
                 "failed": "Synchronisierung fehlgeschlagen"
             },
