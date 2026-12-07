@@ -13,6 +13,7 @@ import {
     useApiKeyColumns,
 } from '@/components/api-keys/api-key-list-row';
 import type { ApiKeyListRow } from '@/components/api-keys/api-key-list-row';
+import { ApiKeyDetailDrawer } from '@/components/api-keys/api-key-detail-drawer';
 import { ApiKeySecretDialog } from '@/components/api-keys/api-key-secret-dialog';
 import { ApiKeyCreateDialog } from '@/components/brain/api-key-create-dialog';
 import type { ApiKeyExpiry } from '@/components/brain/api-key-create-dialog';
@@ -25,6 +26,7 @@ import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
+import { isDatePickerTimeZone } from '@/lib/date-picker';
 import { isApiKeyScope } from '@/lib/api-key-scopes';
 import { toast } from '@/lib/toast';
 import { index as apiKeysIndex } from '@/routes/api-keys';
@@ -96,8 +98,13 @@ export default function ApiKeys({
         flash,
         props: { auth },
     } = usePage();
+    const profileTimeZone = auth.user?.timezone ?? 'UTC';
+    const timeZone = isDatePickerTimeZone(profileTimeZone)
+        ? profileTimeZone
+        : 'UTC';
     const [search, setSearch] = useState(initialSearchQuery);
     const [appliedSearch, setAppliedSearch] = useState(initialSearchQuery);
+    const [selectedKey, setSelectedKey] = useState<KeyRow | null>(null);
     const [isCreateOpen, setIsCreateOpen] = useState(false);
     const [issuedKey, setIssuedKey] = useState(() => issuedKeyFromFlash(flash));
     const [pendingRevoke, setPendingRevoke] = useState<KeyRow | null>(null);
@@ -170,7 +177,7 @@ export default function ApiKeys({
     const baselineColumns = useApiKeyColumns<KeyRow>({
         onRotate: rotateKey,
         onRevoke: setPendingRevoke,
-        timeZone: auth.user?.timezone || 'UTC',
+        timeZone,
     });
     const columns: ColumnDef<KeyRow>[] = [
         ...baselineColumns.slice(0, -1),
@@ -242,7 +249,7 @@ export default function ApiKeys({
             onClick={openCreate}
         >
             <KeyRound />
-            {t('brain.keys.create')}
+            {t('apiKeys.form.create')}
         </Button>
     ) : undefined;
     const previousSecretValidUntil = issuedKey?.previousSecretValidUntil;
@@ -287,6 +294,11 @@ export default function ApiKeys({
                             columns={columns}
                             data={filteredKeys}
                             getRowId={(key) => key.id}
+                            onRowClick={setSelectedKey}
+                            columnPinning={{
+                                left: ['name'],
+                                right: ['actions'],
+                            }}
                         />
                     ) : hasActiveFilters ? (
                         <FilterBarNoResults
@@ -314,9 +326,17 @@ export default function ApiKeys({
                     areaOptions={areaOptions}
                     canIssueWriteKey={canIssueWriteKey}
                     keyExpiry={keyExpiry}
+                    timeZone={timeZone}
                     onIssued={showIssuedKey}
                 />
             ) : null}
+
+            <ApiKeyDetailDrawer
+                key={selectedKey?.id}
+                apiKey={selectedKey}
+                timeZone={timeZone}
+                onClose={() => setSelectedKey(null)}
+            />
 
             <ApiKeySecretDialog
                 secret={issuedKey?.secret ?? null}
