@@ -342,7 +342,7 @@ return new class extends Migration
             $table->string('path');
             $table->string('area');
             $table->string('visibility');
-            $table->foreignUuid('vault_version_id')->constrained('vault_versions')->cascadeOnDelete();
+            $table->foreignUuid('vault_version_id')->index()->constrained('vault_versions')->cascadeOnDelete();
             $table->uuid('personal_data_consent_id')->nullable();
             $table->unique(['item_id', 'path', 'vault_version_id']);
         });
