@@ -1,5 +1,5 @@
-import { usePoll } from '@inertiajs/react';
-import { useEffect } from 'react';
+import { router, usePoll } from '@inertiajs/react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Spinner } from '@/components/ui/spinner';
@@ -11,23 +11,34 @@ export type FirstSourceSync = {
 
 const SYNC_STATUS_POLL_INTERVAL_MS = 3000;
 
-/** Refreshes the Explorer tree until the new source finishes its first import. */
-export function FirstSourceSyncStatus({ sync }: { sync: FirstSourceSync }) {
+/** Polls first-sync status and refreshes the brain view once its new content is ready. */
+export function FirstSourceSyncStatus({
+    sync,
+    contentProps,
+}: {
+    sync: FirstSourceSync;
+    contentProps: string[];
+}) {
     const { t } = useTranslation();
+    const wasPending = useRef(false);
     const isPending = sync.status === 'idle' || sync.status === 'syncing';
+    const isSuccessful = sync.status === 'ok';
     const { start, stop } = usePoll(
         SYNC_STATUS_POLL_INTERVAL_MS,
-        { only: ['firstSync', 'hasSources', 'nodes', 'total'] },
+        { only: ['firstSync', 'hasSources'] },
         { autoStart: false },
     );
 
     useEffect(() => {
         if (isPending) {
             start();
+        } else if (wasPending.current && isSuccessful) {
+            router.reload({ only: contentProps });
         }
+        wasPending.current = isPending;
 
         return stop;
-    }, [isPending, start, stop]);
+    }, [contentProps, isPending, isSuccessful, start, stop]);
 
     return (
         <div

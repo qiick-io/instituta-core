@@ -18,7 +18,7 @@ final readonly class SourceCredentialRequirementService
     public function validate(SourceFormData $form, string $organisationId): void
     {
         if ($form->provider === SourceProviderEnum::Local || $form->remoteUrl === null || $form->gitCredentialId !== null
-            || ! $this->tester->requiresCredential($form->provider, $form->remoteUrl)) {
+            || ! $this->tester->requiresCredential($form->remoteUrl)) {
             return;
         }
 

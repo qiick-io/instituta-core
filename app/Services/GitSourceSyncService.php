@@ -232,6 +232,7 @@ final class GitSourceSyncService
     /**
      * Git can fall back to SSH_ASKPASS over HTTPS even with terminal prompts disabled.
      * Strip ambient credentials, helpers, Git config and proxies before adding scoped auth.
+     * Redirect HOME so Git's HTTP transport cannot load the worker's .netrc.
      *
      * Shared with the credential test probe so egress matches sync (#493 red team).
      *
@@ -254,6 +255,7 @@ final class GitSourceSyncService
         }
 
         return array_replace($environment, [
+            'HOME' => '/dev/null',
             'GIT_CONFIG_NOSYSTEM' => '1',
             'GIT_CONFIG_GLOBAL' => '/dev/null',
             'GIT_TERMINAL_PROMPT' => '0',

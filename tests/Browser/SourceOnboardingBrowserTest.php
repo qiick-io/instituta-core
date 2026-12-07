@@ -155,6 +155,38 @@ it('links the Dashboard first step to the Explorer drawer and updates status whe
         ->assertNoJavaScriptErrors();
 });
 
+it('shows first-sync progress on Graph and redraws with the imported items', function (string $mode): void {
+    Queue::fake([SyncSourceJob::class]);
+    [$user, $organisation] = sourceOnboardingAccount(RoleEnum::Owner);
+    GitCredential::factory()->create(['organisation_id' => $organisation->id, 'host' => 'github.com']);
+    $this->actingAs($user);
+
+    $browser = visit(route('graph', absolute: false));
+    $page = $mode === 'dark' ? $browser->inDarkMode() : $browser->inLightMode();
+    $status = '[data-slot="page-header"] [role="status"]';
+
+    $page->click('header button:has-text("Add source")')
+        ->fill('#source_name', 'Team knowledge')
+        ->fill('#source_remote_url', 'https://github.com/example/knowledge')
+        ->click('[data-slot="drawer-footer"] button[type="submit"]')
+        ->waitForText('Source added. First sync queued.')
+        ->assertPathIs('/graph')
+        ->assertSeeIn($status, 'First sync queued');
+
+    $source = Source::query()->sole();
+    $source->update(['sync_status' => SyncStatusEnum::Syncing]);
+    $page->waitForText('Syncing source');
+
+    Item::factory()->create(['organisation_id' => $organisation->id, 'source_id' => $source->id]);
+    $source->update(['sync_status' => SyncStatusEnum::Ok]);
+
+    $page->waitForText('Source synced')
+        ->assertSeeIn($status, 'Team knowledge')
+        ->waitForText('Notes')
+        ->assertVisible('canvas[role="img"]')
+        ->assertNoJavaScriptErrors();
+})->with(['light', 'dark']);
+
 it('offers a prefilled repository drawer after testing and saving a credential', function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     [$user] = sourceOnboardingAccount(RoleEnum::Owner);

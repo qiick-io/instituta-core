@@ -14,6 +14,10 @@ import {
     type CentreRequest,
     type GraphColourBy,
 } from '@/components/brain/brain-graph-canvas';
+import {
+    FirstSourceSyncStatus,
+    type FirstSourceSync,
+} from '@/components/brain/first-source-sync-status';
 import { GraphItemCard } from '@/components/brain/graph-item-card';
 import { GraphPathCard } from '@/components/brain/graph-path-card';
 import { GraphViewMenu } from '@/components/brain/graph-view-menu';
@@ -27,7 +31,7 @@ import {
     type BrainGraphNodeInput,
     type PlacedBrainNode,
 } from '@/lib/brain-force-layout';
-import { shortestPath } from '@/lib/brain-graph-path';
+import { initialGraphPath, shortestPath } from '@/lib/brain-graph-path';
 import { legendColour, matchingNodeIds } from '@/lib/brain-graph-render';
 import type {
     FilterDefinition,
@@ -38,10 +42,13 @@ import { cn } from '@/lib/utils';
 import { graph } from '@/routes';
 import { show as explorerShow } from '@/routes/explorer';
 
+const GRAPH_CONTENT_PROPS = ['nodes', 'edges'];
+
 type Props = {
     hasPerimeter: boolean;
     hasSources: boolean;
     sourceCreation: SourceCreationOptions | null;
+    firstSync: FirstSourceSync | null;
     nodes: BrainGraphNodeInput[];
     edges: BrainGraphEdgeInput[];
     /** Stable key of the item to select first (`?focus=`). */
@@ -71,6 +78,7 @@ export default function BrainGraph({
     hasPerimeter,
     hasSources,
     sourceCreation,
+    firstSync,
     nodes,
     edges,
     focus,
@@ -116,33 +124,9 @@ export default function BrainGraph({
         () => view.layout === 'constellations',
     );
     /** A traced path: its two ends and the chain between them (null when not connected). */
-    const [trace, setTrace] = useState<{
-        fromId: string;
-        toId: string;
-        ids: string[] | null;
-    } | null>(() => {
-        const from = nodes.find((node) => node.stable_key === focus);
-        const to = nodes.find((node) => node.stable_key === view.to);
-
-        if (from === undefined || to === undefined || from.id === to.id) {
-            return null;
-        }
-
-        const areaById = new Map(nodes.map((node) => [node.id, node.area]));
-
-        return {
-            fromId: from.id,
-            toId: to.id,
-            ids: shortestPath(from.id, to.id, edges, (id) => {
-                const area = areaById.get(id);
-
-                return (
-                    area !== undefined &&
-                    (view.areas.length === 0 || view.areas.includes(area))
-                );
-            }),
-        };
-    });
+    const [trace, setTrace] = useState(() =>
+        initialGraphPath(nodes, edges, focus, view.to, view.areas),
+    );
 
     const layout = useBrainLayout(nodes, edges, grouped);
     const placedNodes = useMemo(() => layout ?? [], [layout]);
@@ -478,6 +462,14 @@ export default function BrainGraph({
             <Head title={t('brain.nav.graph')} />
             <PageLayout
                 className="min-h-0"
+                subheader={
+                    firstSync ? (
+                        <FirstSourceSyncStatus
+                            sync={firstSync}
+                            contentProps={GRAPH_CONTENT_PROPS}
+                        />
+                    ) : undefined
+                }
                 filters={
                     hasPerimeter ? (
                         <FilterBar

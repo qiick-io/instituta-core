@@ -8,7 +8,6 @@ use App\Data\ResolvedGitAuthData;
 use App\Data\TestGitCredentialConnectionData;
 use App\Enums\GitCredentialKindEnum;
 use App\Enums\GitRemoteAuthFailureEnum;
-use App\Enums\SourceProviderEnum;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
@@ -72,18 +71,14 @@ final class TestGitCredentialConnectionService
     }
 
     /**
-     * Use the same fallback as sync and check whether an additional credential would help.
-     * An unreachable host gives no evidence about anonymous repository access.
+     * Check anonymous access before registering a source without a linked credential.
+     * An unreachable host gives no evidence about whether the repository is private.
      */
-    public function requiresCredential(SourceProviderEnum $provider, string $remoteUrl): bool
+    public function requiresCredential(string $remoteUrl): bool
     {
         $remote = $this->gitSources->validateRemote($remoteUrl);
-        $auth = $provider === SourceProviderEnum::Github && $remote['host'] === 'github.com'
-            ? app(ResolveGitAuthService::class)->githubFallback()
-            : null;
-
         try {
-            $result = $this->probe($remote, $auth, self::SOURCE_CHECK_TIMEOUT_SECONDS);
+            $result = $this->probe($remote, null, self::SOURCE_CHECK_TIMEOUT_SECONDS);
         } catch (UnsafeUrlException) {
             return false;
         }

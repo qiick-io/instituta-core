@@ -97,7 +97,7 @@ it('offers source creation in the brain only to an owner', function (string $rou
         ->assertInertia(fn (Assert $page) => $page->where('sourceCreation', null));
 })->with(['explorer.index', 'graph']);
 
-it('returns to the originating brain page and reports the first sync in Explorer', function (string $origin, string $route): void {
+it('returns to the originating brain page and reports the first sync there', function (string $origin, string $route): void {
     Queue::fake([SyncSourceJob::class]);
     $credential = GitCredential::factory()->create(['organisation_id' => $this->organisation->id, 'host' => 'github.com']);
 
@@ -108,16 +108,16 @@ it('returns to the originating brain page and reports the first sync in Explorer
 
     $source = Source::query()->sole();
     Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id);
-    $this->get(route('explorer.index'))->assertInertia(fn (Assert $page) => $page
+    $this->get(route($route))->assertInertia(fn (Assert $page) => $page
         ->where('hasSources', true)
         ->where('firstSync.name', $source->name)
         ->where('firstSync.status', 'idle'));
 
     $source->update(['sync_status' => SyncStatusEnum::Ok]);
     Item::factory()->create(['organisation_id' => $this->organisation->id, 'source_id' => $source->id]);
-    $this->get(route('explorer.index'))->assertInertia(fn (Assert $page) => $page
+    $this->get(route($route))->assertInertia(fn (Assert $page) => $page
         ->where('firstSync.status', 'ok')
-        ->where('total', 1));
+        ->has('nodes', 1));
 })->with([['explorer', 'explorer.index'], ['graph', 'graph']]);
 
 it('shows a Credential field error instead of saving a source without the required credential', function (): void {
@@ -141,17 +141,23 @@ it('shows a Credential field error instead of saving a source without the requir
 /** Fake the host resolution and access result so a source form never contacts GitHub in tests. */
 function fakeSourceCredentialProbe(bool $requiresCredential): void
 {
-    config(['instituta.ingest.github_token' => null]);
+    config(['instituta.ingest.github_token' => 'example-instance-proposal-token']);
     $resolver = Mockery::mock(HostResolverContract::class);
     $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
     app()->instance(HostResolverContract::class, $resolver);
     app()->forgetInstance(RemoteUrlGuard::class);
-    Process::fake(fn (PendingProcess $process) => match (true) {
-        in_array('help', (array) $process->command, true) => Process::result(output: "http.curloptResolve\n"),
-        $requiresCredential => Process::result(errorOutput: 'fatal: could not read Username for https://github.com: terminal prompts disabled', exitCode: 128),
-        default => Process::result(),
-    });
+    Process::fake(function (PendingProcess $process) use ($requiresCredential) {
+        if (in_array('help', (array) $process->command, true)) {
+            return Process::result(output: "http.curloptResolve\n");
+        }
 
+        expect($process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] ?? null)->not->toBeString()
+            ->and($process->environment['INSTITUTA_GIT_AUTH_HEADER'] ?? null)->not->toBeString();
+
+        return $requiresCredential
+            ? Process::result(errorOutput: 'fatal: could not read Username for https://github.com: terminal prompts disabled', exitCode: 128)
+            : Process::result();
+    });
 }
 
 it('allows public Git repositories and blocks an anonymous authentication challenge', function (string $provider, bool $requiresCredential): void {
@@ -170,6 +176,18 @@ it('allows public Git repositories and blocks an anonymous authentication challe
 
     Process::assertRan(fn (PendingProcess $process): bool => in_array('ls-remote', (array) $process->command, true));
 })->with(['git', 'github'])->with([true, false]);
+
+it('checks an edited repository anonymously when no organisation credential is selected', function (): void {
+    $source = Source::factory()->github()->create(['organisation_id' => $this->organisation->id]);
+    fakeSourceCredentialProbe(requiresCredential: true);
+
+    $this->actingAs($this->owner)->fromRoute('repositories.index')
+        ->put(route('repositories.update', $source), githubSourcePayload(['remote_url' => 'https://github.com/example/changed']))
+        ->assertSessionHasErrors('git_credential_id');
+
+    expect($source->fresh()->remote_url)->toBe($source->remote_url);
+    Process::assertRan(fn (PendingProcess $process): bool => in_array('ls-remote', (array) $process->command, true));
+});
 
 it('validates the location and refuses denylisted sources', function (): void {
     $this->actingAs($this->owner)

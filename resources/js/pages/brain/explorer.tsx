@@ -40,6 +40,8 @@ import {
     show as explorerShow,
 } from '@/routes/explorer';
 
+const EXPLORER_CONTENT_PROPS = ['nodes', 'total'];
+
 type Props = {
     nodes: BrainTreeNode[];
     total: number;
@@ -220,7 +222,10 @@ export default function BrainExplorer({
                 className="min-h-0"
                 subheader={
                     firstSync ? (
-                        <FirstSourceSyncStatus sync={firstSync} />
+                        <FirstSourceSyncStatus
+                            sync={firstSync}
+                            contentProps={EXPLORER_CONTENT_PROPS}
+                        />
                     ) : undefined
                 }
                 filters={

@@ -12,6 +12,7 @@ use App\Enums\SourceAdapterEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\SyncSourceJob;
+use App\Models\GitCredential;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\ItemSection;
@@ -322,8 +323,14 @@ it('refuses all Git transport when DNS has a non-public or empty answer', functi
 ]);
 
 it('pins the first GitHub resolution, then refuses a changed private answer on the next sync', function (): void {
-    config(['instituta.ingest.github_token' => 'github-test-secret', 'instituta.ingest.git_max_mib' => 1]);
-    $source = Source::factory()->create(['provider' => SourceProviderEnum::Github, 'remote_url' => 'https://github.com/qiick/brain.git']);
+    config(['instituta.ingest.git_max_mib' => 1]);
+    $credential = GitCredential::factory()->create(['secret' => 'github-test-secret']);
+    $source = Source::factory()->create([
+        'organisation_id' => $credential->organisation_id,
+        'provider' => SourceProviderEnum::Github,
+        'remote_url' => 'https://github.com/qiick/brain.git',
+        'git_credential_id' => $credential->id,
+    ]);
     $resolver = Mockery::mock(HostResolverContract::class);
     $resolver->shouldReceive('resolve')->with('github.com')->twice()->andReturn(['2606:4700:4700::1111'], ['127.0.0.1']);
     $this->app->instance(HostResolverContract::class, $resolver);
