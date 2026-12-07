@@ -44,8 +44,9 @@ trait MatchesItemReferenceTrait
         // full perimeter evaluation inside the item query (SQLite parser stack overflow with the
         // credential-aware grant SQL from laravel-access #141).
         $aliases = ($perimeter === null || $isUuid) ? null : ItemAlias::query()->withinPerimeter($perimeter)
+            ->join('vault_versions as alias_vault', 'alias_vault.id', '=', 'item_aliases.vault_version_id')
             ->whereColumn('item_aliases.item_id', $qualifiedIdentity)->whereIn('path', [$reference, $storedPath])
-            ->when($maximumSequence !== null, fn (Builder $historical) => $historical->where('vault_sequence', '<=', $maximumSequence));
+            ->when($maximumSequence !== null, fn (Builder $historical) => $historical->where('alias_vault.sequence', '<=', $maximumSequence));
 
         $query
             ->where(function (Builder $builder) use ($reference, $storedKey, $storedPath, $isUuid, $qualifiedIdentity, $aliases): void {
@@ -70,8 +71,8 @@ trait MatchesItemReferenceTrait
             ->orderByRaw('CASE WHEN path IN (?, ?) OR stable_key IN (?, ?) THEN 0 ELSE 1 END', [$reference, $storedPath, $reference, $storedKey]);
 
         if ($aliases !== null) {
-            $query->orderByDesc($aliases->select('vault_sequence')->whereColumn('item_aliases.path', '!=', $query->qualifyColumn('path'))
-                ->whereColumn('item_aliases.path', '!=', $query->qualifyColumn('stable_key'))->orderByDesc('vault_sequence')->limit(1));
+            $query->orderByDesc($aliases->select('alias_vault.sequence')->whereColumn('item_aliases.path', '!=', $query->qualifyColumn('path'))
+                ->whereColumn('item_aliases.path', '!=', $query->qualifyColumn('stable_key'))->orderByRaw('alias_vault.sequence IS NULL DESC')->orderByDesc('alias_vault.sequence')->orderByDesc('item_aliases.id')->limit(1));
         }
 
         return $query->widestScopeFirst($identityColumn);

@@ -25,6 +25,7 @@ use App\Enums\SyncStatusEnum;
 use App\Exceptions\GitRemoteAuthException;
 use App\Exceptions\ItemIndexException;
 use App\Exceptions\QuotaExceededException;
+use App\Exceptions\SourceSyncChunkException;
 use App\Jobs\EmbedItemSectionJob;
 use App\Models\Item;
 use App\Models\ItemAlias;
@@ -43,9 +44,11 @@ use Illuminate\Cache\Lock;
 use Illuminate\Database\Eloquent\JsonEncodingException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use JsonException;
@@ -69,6 +72,16 @@ final class SourceSyncService
 {
     private const int LOCK_SECONDS = 900;
 
+    private const int INDEX_BYTE_LIMIT = 4 * 1024 * 1024;
+
+    private const int INDEX_ROW_LIMIT = 500;
+
+    private const int SNAPSHOT_BATCH_SIZE = 100;
+
+    private const int DIAGNOSTIC_BYTE_LIMIT = 256 * 1024;
+
+    private const int PUBLICATION_ATTEMPTS = 3;
+
     private const string ITEM_INDEX_FAILED = 'item_index_failed';
 
     private const string TRUST_DECLARATION_CHECKED = 'trust_declaration_checked';
@@ -84,6 +97,7 @@ final class SourceSyncService
         private readonly MergedProposalDetectorService $mergedProposals = new MergedProposalDetectorService,
         private readonly BrainAssetStorageService $assets = new BrainAssetStorageService,
         private readonly PublishVaultSnapshotAction $snapshots = new PublishVaultSnapshotAction,
+        private readonly SourceSyncChunkService $chunks = new SourceSyncChunkService,
     ) {}
 
     /**
@@ -92,17 +106,40 @@ final class SourceSyncService
     public function sync(Source $source, bool $isForced = true, ?string $lockOwner = null): array
     {
         // Inline syncs and queued jobs share the mirror and must publish in preparation order.
-        return Cache::lock($this->lockName($source->id), self::LOCK_SECONDS, $lockOwner)
-            ->get(fn (): array => $this->syncLocked($source->refresh(), $isForced)) ?: [
-                'reason' => 'sync_in_progress',
-                'message' => 'This source already has a sync in progress.',
-                'items_upserted' => 0,
-                'sections_upserted' => 0,
-                'links_upserted' => 0,
-                'skipped' => [],
-                'issues' => [],
-                'versions_upserted' => 0,
-            ];
+        $lock = Cache::lock($this->lockName($source->id), self::LOCK_SECONDS, $lockOwner);
+
+        try {
+            if (! $lock->get()) {
+                return [
+                    'reason' => 'sync_in_progress',
+                    'message' => 'This source already has a sync in progress.',
+                    'items_upserted' => 0,
+                    'sections_upserted' => 0,
+                    'links_upserted' => 0,
+                    'skipped' => [],
+                    'issues' => [],
+                    'versions_upserted' => 0,
+                ];
+            }
+
+            try {
+                return $this->syncLocked($source->refresh(), $isForced);
+            } finally {
+                try {
+                    $lock->release();
+                } catch (Throwable $exception) {
+                    if (! $this->chunks->isConnectionLost($exception)) {
+                        throw $exception;
+                    }
+                }
+            }
+        } catch (Throwable $exception) {
+            if (! $this->chunks->isConnectionLost($exception)) {
+                throw $exception;
+            }
+
+            throw new SourceSyncChunkException('source preparation', 1);
+        }
     }
 
     /**
@@ -144,6 +181,7 @@ final class SourceSyncService
         $statusBeforeSync = $source->sync_status;
         $this->sectionsToEmbed = [];
         $snapshot = null;
+        $counts = ['items' => 0, 'sections' => 0, 'links' => 0, 'issues' => []];
 
         try {
             $source->forceFill([
@@ -201,91 +239,31 @@ final class SourceSyncService
                 }
             }
 
-            $report = DB::transaction(function () use ($source, $repo, $commit, $versions, $readRoot, $snapshot): array {
-                $this->sectionsToEmbed = [];
-                $source = clone $source;
-                $vault = $this->snapshots->begin($source, $commit);
-                $current = Source::query()->lockForUpdate()->findOrFail($source->id);
-                if (Arr::only($source->getAttributes(), Source::LOCATION_FIELDS) !== Arr::only($current->getAttributes(), Source::LOCATION_FIELDS)) {
-                    throw new RuntimeException('Source location changed while preparing the sync.');
-                }
+            $declared = $repo->manifest?->trustLevel;
+            $source->trust_level = $declared?->cappedBy($source->maximum_trust_level) ?? $source->maximum_trust_level;
+            $vault = $this->upsertIndex($source, $repo, $commit, $counts);
 
-                if ($source->personal_data_consent_id !== $current->personal_data_consent_id) {
-                    throw new RuntimeException('Source personal data approval changed while preparing the sync.');
-                }
-
-                foreach ($repo->items as $item) {
-                    if ($item->adapter === 'asset' && $item->hasPersonalData) {
-                        $this->assets->store($source->organisation_id, rtrim($repo->path, '/').'/'.$item->path, $this->assetHash($item), $source->id);
-                    }
-                }
-
-                $declared = $repo->manifest?->trustLevel;
-                $source = $current;
-                $ceiling = $source->maximum_trust_level;
-                $source->trust_level = $declared?->cappedBy($ceiling) ?? $ceiling;
-                $counts = $this->upsertIndex($source, $repo, $commit, $vault);
-                $versionCount = $this->upsertVersions($source, $versions, $commit);
-                $this->snapshots->complete($vault, $source);
-                $this->mergedProposals->markMergedIn($source, $vault);
-
-                $report = [
-                    'items_upserted' => $counts['items'],
-                    'sections_upserted' => $counts['sections'],
-                    'links_upserted' => $counts['links'],
-                    'skipped' => array_map(
-                        static fn (SkippedFileData $skip): array => $skip->toArray(),
-                        $repo->skipped,
-                    ),
-                    'issues' => array_map(
-                        static fn (ValidationIssueData $issue): array => $issue->toArray(),
-                        [...$repo->issues, ...$counts['issues']],
-                    ),
-                    'versions_upserted' => $versionCount,
-                    'commit' => $commit,
-                    'read_path' => $snapshot === null ? $repo->path : $readRoot,
-                    Source::DECLARED_TRUST_REPORT_KEY => $declared?->value,
-                    self::TRUST_DECLARATION_CHECKED => true,
-                ];
-
-                $source->forceFill([
-                    'last_synced_commit' => $commit,
-                    'sync_status' => SyncStatusEnum::Ok,
-                    'last_synced_at' => now(),
-                    'last_sync_report' => $report,
-                ])->save();
-
-                return $report;
-            }, attempts: 3);
-
-            $source->refresh();
-            $this->queueEmbeddings();
-
-            activity('sync')
-                ->performedOn($source)
-                ->event('source.synced')
-                ->withProperties([
-                    'organisation_id' => $source->organisation_id,
-                    'status' => SyncStatusEnum::Ok->value,
-                    'commit' => $commit,
-                    'items_upserted' => $report['items_upserted'],
-                    'sections_upserted' => $report['sections_upserted'],
-                ])
-                ->log('source.synced');
-
-            if ($report['skipped'] !== []) {
-                app(ActivityEventLoggerService::class)->scannerSkips($source, $report['skipped']);
+            $versionCount = 0;
+            foreach (array_chunk($versions ?: [['label' => 'HEAD', 'commit' => $commit]], SourceSyncChunkService::ITEM_LIMIT) as $position => $batch) {
+                $versionCount += $this->chunks->run($source, $vault, 'source versions', $position + 1,
+                    fn (Source $current): int => $this->upsertVersions($current, $batch));
             }
 
-            app(NotifyOrganisationUsersService::class)->notify(
-                $source->organisation_id,
-                new SyncFinishedNotification(
-                    source: $source,
-                    itemsUpserted: (int) $report['items_upserted'],
-                ),
-            );
-
-            return $report;
+            $skipped = array_map(static fn (SkippedFileData $skip): array => $skip->toArray(), $repo->skipped);
+            $issues = array_map(static fn (ValidationIssueData $issue): array => $issue->toArray(), [...$counts['issues'], ...$repo->issues]);
+            $report = [
+                'items_upserted' => $counts['items'],
+                'sections_upserted' => $counts['sections'],
+                'links_upserted' => $counts['links'],
+                ...$this->boundedDiagnostics('skipped', $skipped),
+                ...$this->boundedDiagnostics('issues', $issues),
+                'versions_upserted' => $versionCount,
+                'commit' => $commit,
+                'read_path' => $snapshot === null ? $repo->path : $readRoot,
+                Source::DECLARED_TRUST_REPORT_KEY => $declared?->value,
+                self::TRUST_DECLARATION_CHECKED => true,
+            ];
+            $this->publish($source, $vault, $commit, $report);
         } catch (DenylistHitException $exception) {
             return $this->fail($source, [
                 'reason' => 'denylist_hit',
@@ -314,23 +292,146 @@ final class SourceSyncService
                 'versions_upserted' => 0,
             ]);
         } catch (Throwable $exception) {
-            return $this->fail($source, [
-                'reason' => 'sync_failed',
-                'message' => $source->personal_data_consent_id !== null && $exception instanceof QueryException
-                    ? 'The database could not publish this source.'
-                    : $exception->getMessage(),
-                'items_upserted' => 0,
-                'sections_upserted' => 0,
-                'links_upserted' => 0,
+            $isConnectionLost = $exception instanceof SourceSyncChunkException || $this->chunks->isConnectionLost($exception);
+            $report = [
+                'reason' => $isConnectionLost ? 'database_connection_lost' : 'sync_failed',
+                'message' => match (true) {
+                    $exception instanceof SourceSyncChunkException => $exception->getMessage(),
+                    $isConnectionLost => 'The database connection was lost during source sync. Retry the sync to finish publishing.',
+                    $exception instanceof QueryException => 'The database could not publish this source.',
+                    default => $exception->getMessage(),
+                },
+                'items_upserted' => $counts['items'],
+                'sections_upserted' => $counts['sections'],
+                'links_upserted' => $counts['links'],
                 'skipped' => [],
-                'issues' => [],
-                'versions_upserted' => 0,
-            ]);
+                ...$this->boundedDiagnostics('issues', array_map(static fn (ValidationIssueData $issue): array => $issue->toArray(), $counts['issues'])),
+                'versions_upserted' => $versionCount ?? 0,
+            ];
+
+            if ($isConnectionLost) {
+                $report['is_retryable'] = true;
+                if ($exception instanceof SourceSyncChunkException) {
+                    $report['phase'] = $exception->phase;
+                    $report['chunk'] = $exception->chunk;
+                }
+            }
+
+            try {
+                return $this->fail($source, $report);
+            } catch (Throwable $reportException) {
+                if (! $this->chunks->isConnectionLost($reportException)) {
+                    throw $reportException;
+                }
+
+                throw $exception instanceof SourceSyncChunkException ? $exception : new SourceSyncChunkException('source sync', 1);
+            }
         } finally {
             if ($snapshot !== null) {
                 File::deleteDirectory($snapshot);
             }
         }
+
+        try {
+            $this->mergedProposals->markMergedIn($source, $vault);
+            activity('sync')
+                ->performedOn($source)
+                ->event('source.synced')
+                ->withProperties([
+                    'organisation_id' => $source->organisation_id,
+                    'status' => SyncStatusEnum::Ok->value,
+                    'commit' => $commit,
+                    'items_upserted' => $report['items_upserted'],
+                    'sections_upserted' => $report['sections_upserted'],
+                ])
+                ->log('source.synced');
+
+            if ($skipped !== []) {
+                app(ActivityEventLoggerService::class)->scannerSkips($source, $skipped);
+            }
+
+            app(NotifyOrganisationUsersService::class)->notify(
+                $source->organisation_id,
+                new SyncFinishedNotification(
+                    source: $source,
+                    itemsUpserted: (int) $report['items_upserted'],
+                ),
+            );
+        } catch (Throwable $exception) {
+            Log::warning('A published source sync could not finish its audit, proposal or notification work.', ['source_id' => $source->id, 'exception_type' => $exception::class]);
+        }
+
+        return $report;
+    }
+
+    /**
+     * Store enough detail to diagnose the sync without letting diagnostics grow a single SQL packet.
+     *
+     * @param  list<array<string, string>>  $entries
+     * @return array<string, int|list<array<string, string>>>
+     */
+    private function boundedDiagnostics(string $name, array $entries): array
+    {
+        $stored = [];
+        $bytes = 0;
+        foreach ($entries as $entry) {
+            $bytes += strlen(json_encode($entry, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE)) + 1;
+            if ($bytes > self::DIAGNOSTIC_BYTE_LIMIT) {
+                return [$name => $stored, $name.'_omitted' => count($entries) - count($stored)];
+            }
+
+            $stored[] = array_map(static fn (string $value): string => mb_scrub($value, 'UTF-8'), $entry);
+        }
+
+        return [$name => $stored];
+    }
+
+    /** @param array<string, mixed> $report */
+    private function publish(Source $source, VaultVersion $vault, string $commit, array $report): void
+    {
+        for ($attempt = 1; $attempt <= self::PUBLICATION_ATTEMPTS; $attempt++) {
+            $previous = $this->snapshots->latest($source);
+            $borrowed = $this->snapshots->borrowedMemberships($vault, $source)
+                ->select('memberships.item_id')->lazyById(self::SNAPSHOT_BATCH_SIZE, 'memberships.item_id', 'item_id')
+                ->pluck('item_id')->chunk(self::SNAPSHOT_BATCH_SIZE);
+            foreach ($borrowed as $position => $ids) {
+                $this->chunks->run($source, $vault, 'draft membership cleanup', $position + 1,
+                    fn () => DB::table('vault_version_items')->where('vault_version_id', $vault->id)->whereIn('item_id', $ids->all())->delete());
+            }
+
+            if ($previous !== null) {
+                $memberships = $this->snapshots->borrowedMemberships($previous, $source)
+                    ->select('memberships.item_id')->lazyById(self::SNAPSHOT_BATCH_SIZE, 'memberships.item_id', 'item_id')
+                    ->pluck('item_id')->chunk(self::SNAPSHOT_BATCH_SIZE);
+                foreach ($memberships as $position => $ids) {
+                    $this->chunks->run($source, $vault, 'vault membership copy', $position + 1, fn () => DB::table('vault_version_items')
+                        ->insertUsing(['vault_version_id', 'item_id', 'item_revision_id'], DB::table('vault_version_items as previous')
+                            ->where('vault_version_id', $previous->id)->whereIn('item_id', $ids->all())
+                            ->selectRaw('? as vault_version_id, previous.item_id, previous.item_revision_id', [$vault->id])));
+                }
+            }
+
+            $isPublished = $this->chunks->run($source, $vault, 'vault publication', $attempt, function (Source $current) use ($source, $vault, $commit, $previous, $report): bool {
+                if (! $this->snapshots->complete($vault, $current, $commit, $previous)) {
+                    return false;
+                }
+
+                $current->forceFill([
+                    'trust_level' => $source->trust_level,
+                    'last_synced_commit' => $commit,
+                    'sync_status' => SyncStatusEnum::Ok,
+                    'last_synced_at' => now(),
+                    'last_sync_report' => $report,
+                ])->save();
+
+                return true;
+            });
+            if ($isPublished) {
+                return;
+            }
+        }
+
+        throw new RuntimeException('The organisation vault changed during publication. Retry the source sync.');
     }
 
     /**
@@ -497,12 +598,9 @@ final class SourceSyncService
     /**
      * @param  list<array{label: string, commit: string}>  $versions
      */
-    private function upsertVersions(Source $source, array $versions, string $fallbackCommit): int
+    private function upsertVersions(Source $source, array $versions): int
     {
         $count = 0;
-        if ($versions === []) {
-            $versions = [['label' => 'HEAD', 'commit' => $fallbackCommit]];
-        }
 
         foreach ($versions as $version) {
             SourceVersion::query()->updateOrCreate(
@@ -521,100 +619,299 @@ final class SourceSyncService
     }
 
     /**
-     * Replaying the batch after rollback keeps the path swaps, links and history in agreement.
-     * Database outages and concurrency failures still escape to the source-level transaction.
+     * Plan identities against the whole repository, then persist independent batches. A set of
+     * files exchanging paths commits together, including its aliases, history and outbound links.
      *
-     * @return array{items: int, sections: int, links: int, issues: list<ValidationIssueData>}
+     * @param  array{items: int, sections: int, links: int, issues: list<ValidationIssueData>}  $counts
      */
-    private function upsertIndex(Source $source, BrainRepositoryData $repo, string $commit, VaultVersion $vault): array
+    private function upsertIndex(Source $source, BrainRepositoryData $repo, string $commit, array &$counts): VaultVersion
     {
-        $excludedPaths = [];
-        $issues = [];
-        $protectedPaths = array_fill_keys(array_column(array_filter(
-            $repo->items, static fn (ItemData $item): bool => $item->hasPersonalData,
-        ), 'path'), true);
+        $current = Item::query()->useWritePdo()->where('source_id', $source->id)
+            ->select(['id', 'stable_key', 'path', 'identity_hash'])->lazyById(self::SNAPSHOT_BATCH_SIZE)->collect()->keyBy('path');
+        $items = [];
+        $weights = [];
+        $failedPaths = [];
 
-        while (true) {
-            $this->sectionsToEmbed = [];
+        foreach ($repo->items as $item) {
+            if (isset($items[$item->path])) {
+                throw new RuntimeException('Each item in a source must have a unique path.');
+            }
 
             try {
-                $counts = DB::transaction(fn (): array => $this->upsertIndexBatch($source, $repo, $commit, $vault, $excludedPaths));
+                $bytes = strlen(json_encode($item, JSON_THROW_ON_ERROR));
+                $rows = 1 + count($item->sections) + count($item->edges) + count($item->tables)
+                    + array_sum(array_map(static fn (StructuredTableData $table): int => count($table->values), $item->tables));
 
-                return [...$counts, 'issues' => $issues];
-            } catch (ItemIndexException $exception) {
-                $reportPath = isset($protectedPaths[$exception->path]) ? '[sensitive path]' : mb_scrub($exception->path, 'UTF-8');
-                $issues[] = new ValidationIssueData($reportPath, self::ITEM_INDEX_FAILED, $exception->getMessage());
-                $excludedPaths[$exception->path] = $exception->stableKey;
+                if ($bytes > self::INDEX_BYTE_LIMIT || $rows > self::INDEX_ROW_LIMIT) {
+                    throw new ItemIndexException($item->path, IndexStringService::fit($item->stableKey), 'The item exceeds the database indexing size limit. Split it into smaller files.');
+                }
+
+                $items[$item->path] = $item;
+                $weights[$item->path] = ['bytes' => $bytes, 'rows' => $rows];
+            } catch (JsonException|ItemIndexException $exception) {
+                $failure = $exception instanceof ItemIndexException
+                    ? $exception : ItemIndexException::forFailure($item->path, IndexStringService::fit($item->stableKey), $exception);
+                $counts['issues'][] = $this->indexIssue($item, $failure->getMessage());
+                $failedPaths[$item->path] = $failure->stableKey;
             }
         }
+
+        $retainedPaths = array_fill_keys(array_map(IndexStringService::fitPath(...), array_keys($failedPaths)), true);
+        $retainedKeys = array_fill_keys(array_values(array_filter($failedPaths)), true);
+        $keptKeys = $retainedKeys;
+        $identities = $this->identities($current, $items, $retainedKeys);
+        $groups = $this->pathGroups($identities, $current->map(static fn (Item $item): string => $item->stable_key)->all());
+        $desiredKeys = array_fill_keys(array_column($identities, 'key'), true);
+        $vault = DB::transaction(function () use ($source): VaultVersion {
+            $current = $this->chunks->lockSource($source);
+            $trust = $source->trust_level->cappedBy($current->trust_level);
+            if ($trust !== $current->trust_level) {
+                $current->forceFill(['trust_level' => $trust])->save();
+            }
+
+            return $this->snapshots->begin($current);
+        }, attempts: 3);
+        $edgesByPath = [];
+
+        foreach ($repo->edges as $edge) {
+            $edgesByPath[$edge->fromPath][] = $edge;
+        }
+
+        $pathToItemId = [];
+        $linksByPath = [];
+        $revisionBatches = [];
+
+        foreach ($this->indexBatches($groups, $weights) as $position => $batch) {
+            $paths = array_merge(...$batch);
+            $weight = $this->batchWeight($paths, $weights);
+            if ($this->exceedsBatchLimit(count($paths), $weight['rows'], $weight['bytes'])) {
+                foreach ($paths as $path) {
+                    $counts['issues'][] = $this->indexIssue($items[$path], 'The path changes exceed one indexing batch. Split the moves across multiple syncs.');
+                    $retainedPaths[IndexStringService::fitPath($path)] = true;
+                    $retainedKeys[$identities[$path]['key']] = true;
+                }
+
+                continue;
+            }
+
+            while ($paths !== []) {
+                try {
+                    $result = $this->chunks->run($source, $vault, 'item indexing', $position + 1,
+                        fn (): array => $this->upsertIndexBatch($source, $commit, $vault, $repo->path, $paths, $items, $identities, $edgesByPath, $retainedPaths, $retainedKeys, $desiredKeys));
+                    $counts['items'] += count($result['items']);
+                    $counts['sections'] += $result['sections'];
+                    $counts['links'] += array_sum(array_map('count', $result['links']));
+                    $pathToItemId += $result['items'];
+                    $linksByPath += $result['links'];
+                    $revisionBatches[] = array_values($result['items']);
+                    $this->queueEmbeddings();
+
+                    foreach ($paths as $path) {
+                        $keptKeys[$identities[$path]['key']] = true;
+                    }
+
+                    break;
+                } catch (ItemIndexException $exception) {
+                    foreach ($batch as $group) {
+                        if (in_array($exception->path, $group, true)) {
+                            $paths = array_values(array_diff($paths, $group));
+                            $rejectedPaths = [$exception->path, ...array_diff($group, [$exception->path])];
+
+                            foreach ($rejectedPaths as $path) {
+                                $message = $path === $exception->path ? $exception->getMessage() : 'The item conflicts with a previous version kept after another item failed.';
+                                $counts['issues'][] = $this->indexIssue($items[$path], $message);
+                                $retainedPaths[IndexStringService::fitPath($path)] = true;
+                                $retainedKeys[$identities[$path]['key']] = true;
+                                $keptKeys[$identities[$path]['key']] = true;
+                            }
+
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+
+        $retainedPathToItemId = [];
+        $staleIds = [];
+        foreach ($current as $item) {
+            if (isset($retainedPaths[$item->path]) || isset($retainedKeys[$item->stable_key])) {
+                $retainedPathToItemId[$item->path] = $item->id;
+            } elseif (! isset($keptKeys[$item->stable_key])) {
+                $staleIds[] = $item->id;
+            }
+        }
+
+        foreach (array_chunk($staleIds, SourceSyncChunkService::ITEM_LIMIT) as $position => $batch) {
+            $this->chunks->run($source, $vault, 'stale item pruning', $position + 1, fn () => $this->removeItems($vault, $batch));
+        }
+
+        $this->resolveLinks($source, $vault, $repo, $pathToItemId, $retainedPathToItemId, $linksByPath);
+
+        // A resumed draft may already contain revisions written before the previous interruption.
+        foreach (array_unique($retainedPathToItemId) as $itemId) {
+            $revisionBatches[] = [$itemId];
+        }
+
+        foreach ($revisionBatches as $position => $ids) {
+            $this->chunks->run($source, $vault, 'vault revisions', $position + 1, fn () => $this->snapshots->writeRevisions($vault, $ids));
+        }
+
+        return $vault;
+    }
+
+    private function indexIssue(ItemData $item, string $message): ValidationIssueData
+    {
+        return new ValidationIssueData($item->hasPersonalData ? '[sensitive path]' : mb_scrub($item->path, 'UTF-8'), self::ITEM_INDEX_FAILED, $message);
     }
 
     /**
-     * @param  array<string, string|null>  $excludedPaths  Failed paths and, when known, their stable keys.
-     * @return array{items: int, sections: int, links: int}
+     * @param  array<string, ItemIdentity>  $identities
+     * @param  array<string, string>  $currentKeysByPath
+     * @return list<list<string>>
      */
-    private function upsertIndexBatch(Source $source, BrainRepositoryData $repo, string $commit, VaultVersion $vault, array $excludedPaths): array
+    private function pathGroups(array $identities, array $currentKeysByPath): array
     {
-        $items = 0;
-        $sections = 0;
-        $pathToItemId = [];
-        $retainedPathsByKey = [];
-        $retainedPathToItemId = [];
-
-        if ($excludedPaths !== []) {
-            // A rejected update or move keeps the prior item and all its dependent rows.
-            $failedPaths = array_map(IndexStringService::fitPath(...), array_keys($excludedPaths));
-            $failedKeys = array_values(array_filter($excludedPaths, static fn (?string $key): bool => $key !== null));
-            $retainedItems = Item::query()->where('source_id', $source->id)
-                ->where(fn ($query) => $query->whereIn('path', $failedPaths)->orWhereIn('stable_key', $failedKeys))
-                ->get(['id', 'stable_key', 'path']);
-
-            foreach ($retainedItems as $retainedItem) {
-                $retainedPathsByKey[$retainedItem->stable_key] = $retainedItem->path;
-                $retainedPathToItemId[$retainedItem->path] = $retainedItem->id;
-            }
-        }
-
-        $candidateItems = array_filter($repo->items, static fn (ItemData $item): bool => ! array_key_exists($item->path, $excludedPaths));
-        $identities = $this->identities($source, $candidateItems, $retainedPathsByKey);
-        $pathsByKey = $retainedPathsByKey;
-
+        $pathsByKey = [];
         foreach ($identities as $path => $identity) {
-            $storedPath = IndexStringService::fitPath($path);
-
-            if (isset($retainedPathsByKey[$identity['key']]) || isset($retainedPathToItemId[$storedPath])) {
-                throw new ItemIndexException($path, $identity['key'], 'The item conflicts with a previous version kept after another item failed.');
-            }
-
             if (isset($pathsByKey[$identity['key']])) {
                 throw new RuntimeException('Each item in a source must have a unique stable_key.');
             }
 
-            $pathsByKey[$identity['key']] = $storedPath;
+            $pathsByKey[$identity['key']] = $path;
         }
 
-        $this->pruneStaleItems($source, array_keys($pathsByKey), $vault);
-        $previousPaths = $this->vacateMovedPaths($source, $pathsByKey, $vault);
+        $neighbours = [];
+        foreach ($identities as $path => $identity) {
+            $occupant = $currentKeysByPath[IndexStringService::fitPath($path)] ?? null;
+            if ($occupant !== null && $occupant !== $identity['key'] && isset($pathsByKey[$occupant])) {
+                $neighbours[$path][] = $pathsByKey[$occupant];
+                $neighbours[$pathsByKey[$occupant]][] = $path;
+            }
+        }
 
-        foreach ($candidateItems as $itemData) {
-            $identity = $identities[$itemData->path];
-
-            try {
-                $item = $this->upsertItem($source, $itemData, $commit, $identity['key'], $identity['hash']);
-                $pathToItemId[$itemData->path] = $item->id;
-                $sections += $this->upsertItemContents($source, $vault, $itemData, $item, $previousPaths[$item->id] ?? null);
-            } catch (QueryException|JsonException|JsonEncodingException $exception) {
-                throw ItemIndexException::forFailure($itemData->path, $identity['key'], $exception);
+        $groups = [];
+        $visited = [];
+        foreach (array_keys($identities) as $path) {
+            if (isset($visited[$path])) {
+                continue;
             }
 
-            $items++;
+            $group = [];
+            $pending = [$path];
+            while ($pending !== []) {
+                $member = array_pop($pending);
+                if (! isset($visited[$member])) {
+                    $visited[$member] = true;
+                    $group[] = $member;
+                    array_push($pending, ...($neighbours[$member] ?? []));
+                }
+            }
+
+            $groups[] = $group;
         }
 
-        return [
-            'items' => $items,
-            'sections' => $sections,
-            'links' => $this->upsertLinks($source, $repo->edges, $pathToItemId, $retainedPathToItemId, $this->linkKeysToItemId($repo, $pathToItemId), $identities),
-        ];
+        return $groups;
+    }
+
+    /**
+     * @param  list<list<string>>  $groups
+     * @param  array<string, array{bytes: int, rows: int}>  $weights
+     * @return iterable<int, list<list<string>>>
+     */
+    private function indexBatches(array $groups, array $weights): iterable
+    {
+        $batch = [];
+        $items = $rows = $bytes = 0;
+        foreach ($groups as $group) {
+            $weight = $this->batchWeight($group, $weights);
+            if ($batch !== [] && $this->exceedsBatchLimit($items + count($group), $rows + $weight['rows'], $bytes + $weight['bytes'])) {
+                yield $batch;
+                $batch = [];
+                $items = $rows = $bytes = 0;
+            }
+
+            $batch[] = $group;
+            $items += count($group);
+            $rows += $weight['rows'];
+            $bytes += $weight['bytes'];
+        }
+
+        if ($batch !== []) {
+            yield $batch;
+        }
+    }
+
+    /**
+     * @param  list<string>  $paths
+     * @param  array<string, array{bytes: int, rows: int}>  $weights
+     * @return array{bytes: int, rows: int}
+     */
+    private function batchWeight(array $paths, array $weights): array
+    {
+        $bytes = $rows = 0;
+        foreach ($paths as $path) {
+            $bytes += $weights[$path]['bytes'];
+            $rows += $weights[$path]['rows'];
+        }
+
+        return ['bytes' => $bytes, 'rows' => $rows];
+    }
+
+    private function exceedsBatchLimit(int $items, int $rows, int $bytes): bool
+    {
+        return $items > SourceSyncChunkService::ITEM_LIMIT || $rows > self::INDEX_ROW_LIMIT || $bytes > self::INDEX_BYTE_LIMIT;
+    }
+
+    /**
+     * @param  list<string>  $paths
+     * @param  array<string, ItemData>  $items
+     * @param  array<string, ItemIdentity>  $identities
+     * @param  array<string, list<LinkEdgeData>>  $edgesByPath
+     * @param  array<string, true>  $retainedPaths
+     * @param  array<array-key, true>  $retainedKeys
+     * @param  array<array-key, true>  $desiredKeys
+     * @return array{items: array<string, string>, sections: int, links: array<string, array<string, LinkEdgeData>>}
+     */
+    private function upsertIndexBatch(Source $source, string $commit, VaultVersion $vault, string $readRoot, array $paths, array $items, array $identities, array $edgesByPath, array $retainedPaths, array $retainedKeys, array $desiredKeys): array
+    {
+        $this->sectionsToEmbed = [];
+        $pathsByKey = [];
+        foreach ($paths as $path) {
+            $key = $identities[$path]['key'];
+            $storedPath = IndexStringService::fitPath($path);
+            if (isset($retainedPaths[$storedPath]) || isset($retainedKeys[$key])) {
+                throw new ItemIndexException($path, $key, 'The item conflicts with a previous version kept after another item failed.');
+            }
+
+            $pathsByKey[$key] = $storedPath;
+        }
+
+        $occupants = Item::query()->where('source_id', $source->id)->whereIn('path', array_values($pathsByKey))->get(['id', 'stable_key', 'path']);
+        $staleOccupants = $occupants->reject(static fn (Item $item): bool => isset($desiredKeys[$item->stable_key]) || isset($retainedKeys[$item->stable_key]) || isset($retainedPaths[$item->path]));
+        $this->removeItems($vault, array_values($staleOccupants->map(static fn (Item $item): string => $item->id)->all()));
+        $previousPaths = $this->vacateMovedPaths($source, $pathsByKey, $vault);
+        $sections = 0;
+        $pathToItemId = [];
+        $links = [];
+        foreach ($paths as $path) {
+            $itemData = $items[$path];
+            $identity = $identities[$path];
+            try {
+                if ($itemData->adapter === 'asset' && $itemData->hasPersonalData) {
+                    $this->assets->store($source->organisation_id, rtrim($readRoot, '/').'/'.$itemData->path, $this->assetHash($itemData), $source->id);
+                }
+
+                $item = $this->upsertItem($source, $itemData, $commit, $identity['key'], $identity['hash']);
+                $pathToItemId[$path] = $item->id;
+                $sections += $this->upsertItemContents($source, $vault, $itemData, $item, $previousPaths[$item->id] ?? null);
+                $links[$path] = $this->writeLinks($source, $item, $edgesByPath[$path] ?? []);
+            } catch (QueryException|JsonException|JsonEncodingException $exception) {
+                throw ItemIndexException::forFailure($path, $identity['key'], $exception);
+            }
+        }
+
+        return ['items' => $pathToItemId, 'sections' => $sections, 'links' => $links];
     }
 
     private function upsertItemContents(Source $source, VaultVersion $vault, ItemData $itemData, Item $item, ?string $previousPath): int
@@ -643,16 +940,16 @@ final class SourceSyncService
      * Keyless files keep their identity on an unambiguous exact-content move. Edited moves require
      * an explicit key. A live path or explicit key always takes priority over inference.
      *
-     * @param  array<int, ItemData>  $items
-     * @param  array<array-key, string>  $retainedPathsByKey
+     * @param  Collection<string, Item>  $current
+     * @param  array<string, ItemData>  $items
+     * @param  array<array-key, true>  $retainedKeys
      * @return array<string, ItemIdentity>
      */
-    private function identities(Source $source, array $items, array $retainedPathsByKey): array
+    private function identities(Collection $current, array $items, array $retainedKeys): array
     {
-        $current = Item::query()->where('source_id', $source->id)->get(['path', 'stable_key', 'identity_hash'])->keyBy('path');
         $identities = [];
         $unmatchedByHash = [];
-        $claimedKeys = array_fill_keys(array_keys($retainedPathsByKey), true);
+        $claimedKeys = $retainedKeys;
 
         foreach ($items as $item) {
             if (isset($identities[$item->path])) {
@@ -732,38 +1029,21 @@ final class SourceSyncService
     }
 
     /**
-     * Remove index rows for this source whose paths are absent from the current read.
-     *
-     * Scoped to `source_id` only so other organisations and sources stay untouched.
-     * Cascades clear sections, links and structured tables; SQLite FTS rows are
-     * dropped explicitly because mass deletes skip model observers.
-     *
-     * @param  list<array-key>  $keptKeys
+     * @param  list<string>  $itemIds
      */
-    private function pruneStaleItems(Source $source, array $keptKeys, VaultVersion $vault): void
+    private function removeItems(VaultVersion $vault, array $itemIds): void
     {
-        $staleQuery = Item::query()->where('source_id', $source->id);
-
-        if ($keptKeys !== []) {
-            $staleQuery->whereNotIn('stable_key', array_map('strval', $keptKeys));
-        }
-
-        $staleItemIds = array_values(array_map(
-            static fn (mixed $itemId): string => (string) $itemId,
-            $staleQuery->pluck('id')->all(),
-        ));
-
-        if ($staleItemIds === []) {
+        if ($itemIds === []) {
             return;
         }
 
-        $this->searchIndex->deleteByItemIds($staleItemIds);
-
-        foreach (Item::query()->whereIn('id', $staleItemIds)->get() as $staleItem) {
-            $this->recordChange($vault, $staleItem, ItemChangeKindEnum::Removed, null);
+        $this->searchIndex->deleteByItemIds($itemIds);
+        foreach (Item::query()->whereIn('id', $itemIds)->get() as $item) {
+            $this->recordChange($vault, $item, ItemChangeKindEnum::Removed, null);
         }
 
-        Item::query()->whereIn('id', $staleItemIds)->delete();
+        DB::table('vault_version_items')->where('vault_version_id', $vault->id)->whereIn('item_id', $itemIds)->delete();
+        Item::query()->whereIn('id', $itemIds)->delete();
     }
 
     /**
@@ -776,22 +1056,23 @@ final class SourceSyncService
     {
         $previousPaths = [];
 
-        foreach (Item::query()->where('source_id', $source->id)->lazyById() as $item) {
+        foreach (Item::query()->where('source_id', $source->id)->whereIn('stable_key', array_map('strval', array_keys($pathsByKey)))->get() as $item) {
             if (($pathsByKey[$item->stable_key] ?? null) === $item->path) {
                 continue;
             }
 
             $previousPaths[$item->id] = $item->path;
-            ItemAlias::query()->create([
+            ItemAlias::query()->updateOrCreate([
                 'item_id' => $item->id,
+                'path' => $item->path,
+                'vault_version_id' => $vault->id,
+            ], [
                 'organisation_id' => $item->organisation_id,
                 'company_id' => $item->company_id,
                 'product_id' => $item->product_id,
-                'path' => $item->path,
                 'area' => $item->area,
                 'visibility' => $item->visibility->value,
                 'personal_data_consent_id' => $item->personal_data_consent_id,
-                'vault_sequence' => $vault->sequence,
             ]);
             $item->forceFill(['path' => '/'.$item->id])->save();
         }
@@ -1014,59 +1295,89 @@ final class SourceSyncService
     }
 
     /**
+     * Validate outbound links in the item transaction. Targets may belong to a later batch, so
+     * resolve their foreign keys after all successful items and retained paths are known.
+     *
      * @param  list<LinkEdgeData>  $edges
+     * @return array<string, LinkEdgeData>
+     */
+    private function writeLinks(Source $source, Item $item, array $edges): array
+    {
+        ItemLink::query()->where('from_item_id', $item->id)->delete();
+        $links = [];
+
+        foreach ($edges as $edge) {
+            $link = ItemLink::query()->create([
+                'from_item_id' => $item->id,
+                'organisation_id' => $source->organisation_id,
+                'company_id' => $source->company_id,
+                'product_id' => $source->product_id,
+                'target' => IndexStringService::fit($edge->target),
+                'relation' => $edge->relation,
+                'origin' => $edge->origin->value,
+            ]);
+            $links[$link->id] = $edge;
+        }
+
+        return $links;
+    }
+
+    /**
      * @param  array<string, string>  $pathToItemId
      * @param  array<string, string>  $retainedPathToItemId
-     * @param  array<string, string>  $keysToItemId  From {@see self::linkKeysToItemId()}.
-     * @param  array<string, ItemIdentity>  $identities
+     * @param  array<string, array<string, LinkEdgeData>>  $linksByPath
      */
-    private function upsertLinks(Source $source, array $edges, array $pathToItemId, array $retainedPathToItemId, array $keysToItemId, array $identities): int
+    private function resolveLinks(Source $source, VaultVersion $vault, BrainRepositoryData $repo, array $pathToItemId, array $retainedPathToItemId, array $linksByPath): void
     {
-        $fromIds = array_values($pathToItemId);
-        $aliases = [];
+        if ($linksByPath === []) {
+            return;
+        }
 
-        if ($fromIds !== []) {
-            ItemLink::query()->whereIn('from_item_id', $fromIds)->delete();
-            // A new document at an old path wins over a historical alias.
-            $aliases = DB::table('item_aliases')->join('items', 'items.id', '=', 'item_aliases.item_id')
-                ->where('items.source_id', $source->id)->orderBy('item_aliases.vault_sequence')->orderBy('item_aliases.id')
-                ->pluck('item_aliases.item_id', 'item_aliases.path')->all();
+        $aliases = [];
+        $aliasSequences = [];
+        $aliasRows = DB::table('item_aliases')->useWritePdo()->join('items', 'items.id', '=', 'item_aliases.item_id')
+            ->join('vault_versions', 'vault_versions.id', '=', 'item_aliases.vault_version_id')
+            ->where('items.source_id', $source->id)
+            ->select(['item_aliases.id', 'item_aliases.path', 'item_aliases.item_id', 'vault_versions.sequence'])
+            ->lazyById(self::SNAPSHOT_BATCH_SIZE, 'item_aliases.id', 'id');
+
+        foreach ($aliasRows as $alias) {
+            $sequence = $alias->sequence ?? PHP_INT_MAX;
+            if ($sequence >= ($aliasSequences[$alias->path] ?? 0)) {
+                $aliasSequences[$alias->path] = $sequence;
+                $aliases[$alias->path] = $alias->item_id;
+            }
         }
 
         $targetPaths = $pathToItemId + $retainedPathToItemId + $aliases;
+        $keysToItemId = $this->linkKeysToItemId($repo, $pathToItemId);
+        $pending = [];
+        foreach ($linksByPath as $edges) {
+            foreach ($edges as $id => $edge) {
+                $relativePath = $this->pathRelativeTo($edge->fromPath, $edge->target);
+                $toId = ($relativePath !== null ? ($targetPaths[$relativePath] ?? $targetPaths[IndexStringService::fitPath($relativePath)] ?? null) : null)
+                    ?? $this->resolveLinkTarget($edge->target, $targetPaths, $keysToItemId);
 
-        $count = 0;
-        foreach ($edges as $edge) {
-            $fromId = $pathToItemId[$edge->fromPath] ?? null;
-            if ($fromId === null) {
-                continue;
+                if ($toId !== null) {
+                    $pending[$toId][] = $id;
+                }
             }
-
-            // A relative target first resolves against the linking file's folder (#311), so two
-            // `logo.png` in different folders never mix; then by path, name, title or key.
-            $relativePath = $this->pathRelativeTo($edge->fromPath, $edge->target);
-            $toId = ($relativePath !== null ? ($targetPaths[$relativePath] ?? $targetPaths[IndexStringService::fitPath($relativePath)] ?? null) : null)
-                ?? $this->resolveLinkTarget($edge->target, $targetPaths, $keysToItemId);
-
-            try {
-                ItemLink::query()->create([
-                    'from_item_id' => $fromId,
-                    'to_item_id' => $toId,
-                    'organisation_id' => $source->organisation_id,
-                    'company_id' => $source->company_id,
-                    'product_id' => $source->product_id,
-                    'target' => IndexStringService::fit($edge->target),
-                    'relation' => $edge->relation,
-                    'origin' => $edge->origin->value,
-                ]);
-            } catch (QueryException $exception) {
-                throw ItemIndexException::forFailure($edge->fromPath, $identities[$edge->fromPath]['key'], $exception);
-            }
-
-            $count++;
         }
 
-        return $count;
+        $updates = [];
+        foreach ($pending as $targetId => $linkIds) {
+            foreach (array_chunk($linkIds, self::SNAPSHOT_BATCH_SIZE) as $batch) {
+                $updates[] = [$targetId, $batch];
+            }
+        }
+
+        foreach (array_chunk($updates, SourceSyncChunkService::ITEM_LIMIT) as $position => $batch) {
+            $this->chunks->run($source, $vault, 'link resolution', $position + 1, function () use ($batch): void {
+                foreach ($batch as [$targetId, $linkIds]) {
+                    ItemLink::query()->whereIn('id', $linkIds)->toBase()->update(['to_item_id' => $targetId]);
+                }
+            });
+        }
     }
 
     /**

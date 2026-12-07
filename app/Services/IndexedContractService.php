@@ -467,9 +467,9 @@ final class IndexedContractService
         $previousPaths = ItemAlias::query()->withinPerimeter($perimeter)->select('path')
             ->whereColumn('item_aliases.item_id', 'item_changes.item_id')
             ->whereColumn('item_aliases.path', 'item_changes.previous_path')
-            ->where('vault_sequence', VaultVersion::query()->select('sequence')->whereColumn('vault_versions.id', 'item_changes.vault_version_id'))
+            ->whereColumn('item_aliases.vault_version_id', 'item_changes.vault_version_id')
             ->limit(1);
-        $query = ItemChange::query()->withinPerimeter($perimeter)->select('item_changes.*')
+        $query = ItemChange::query()->from('published_item_changes as item_changes')->withinPerimeter($perimeter)->select('item_changes.*')
             ->selectSub($previousPaths, 'visible_previous_path')
             ->where(fn (Builder $changes) => $changes->whereIn('item_id', $visibleItems)
                 ->orWhere(fn (Builder $removals) => $removals->where('kind', ItemChangeKindEnum::Removed->value)

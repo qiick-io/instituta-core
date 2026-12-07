@@ -316,6 +316,23 @@ return new class extends Migration
             $table->index('visibility');
         });
 
+        Schema::create('vault_versions', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
+            $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
+            $table->string('label');
+            $table->unsignedBigInteger('sequence')->nullable();
+            $table->dateTime('pruned_at')->nullable();
+            $table->json('source_commits');
+            $table->string('signature')->nullable();
+            $table->foreignUuid('sync_source_id')->nullable()->unique()->constrained('sources')->cascadeOnDelete();
+            $table->uuid('sync_run_id')->nullable();
+            $table->uuid('sync_checkpoint')->nullable();
+            $table->timestamps();
+
+            $table->unique(['organisation_id', 'label']);
+            $table->unique(['organisation_id', 'sequence']);
+        });
+
         Schema::create('item_aliases', function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('item_id')->constrained('items')->cascadeOnDelete();
@@ -325,9 +342,9 @@ return new class extends Migration
             $table->string('path');
             $table->string('area');
             $table->string('visibility');
-            $table->unsignedBigInteger('vault_sequence');
+            $table->foreignUuid('vault_version_id')->constrained('vault_versions')->cascadeOnDelete();
             $table->uuid('personal_data_consent_id')->nullable();
-            $table->unique(['item_id', 'path', 'vault_sequence']);
+            $table->unique(['item_id', 'path', 'vault_version_id']);
         });
 
         Schema::create('item_sections', function (Blueprint $table): void {
@@ -416,20 +433,6 @@ return new class extends Migration
 
             $table->index(['from_item_id', 'relation']);
             $table->index(['organisation_id', 'company_id', 'product_id']);
-        });
-
-        Schema::create('vault_versions', function (Blueprint $table): void {
-            $table->uuid('id')->primary();
-            $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
-            $table->string('label');
-            $table->unsignedBigInteger('sequence')->nullable();
-            $table->dateTime('pruned_at')->nullable();
-            $table->json('source_commits');
-            $table->string('signature')->nullable();
-            $table->timestamps();
-
-            $table->unique(['organisation_id', 'label']);
-            $table->unique(['organisation_id', 'sequence']);
         });
 
         Schema::create('item_revisions', function (Blueprint $table) use ($externalIdCollation): void {
@@ -585,13 +588,13 @@ return new class extends Migration
         Schema::dropIfExists('context_freezes');
         Schema::dropIfExists('vault_version_items');
         Schema::dropIfExists('item_revisions');
-        Schema::dropIfExists('vault_versions');
         Schema::dropIfExists('item_links');
         Schema::dropIfExists('structured_rows');
         Schema::dropIfExists('structured_tables');
         Schema::dropIfExists('section_embeddings');
         Schema::dropIfExists('item_sections');
         Schema::dropIfExists('item_aliases');
+        Schema::dropIfExists('vault_versions');
         Schema::dropIfExists('items');
         Schema::dropIfExists('source_references');
         Schema::dropIfExists('source_versions');
