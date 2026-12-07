@@ -300,6 +300,10 @@ return new class extends Migration
             $table->string('commit')->nullable();
             $table->string('content_hash');
             $table->string('identity_hash', 64)->nullable();
+            $table->text('git_path')->nullable();
+            $table->string('git_blob_sha', 64)->nullable();
+            $table->string('git_sidecar_sha', 64)->nullable();
+            $table->json('git_link_keys')->nullable();
             $table->unsignedInteger('token_estimate')->default(0);
             $table->json('frontmatter')->nullable();
             $table->date('decision_date')->nullable();
@@ -432,6 +436,7 @@ return new class extends Migration
             $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->nullOnDelete();
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
             $table->string('target');
+            $table->longText('raw_target')->nullable();
             $table->enum('relation', ['links_to', 'embeds', 'supersedes', 'implements', 'applies_to', 'contradicts', 'depends_on', 'references', 'clarifies', 'related']);
             $table->enum('origin', ['explicit', 'derived'])->default('derived');
             $table->datetimes();

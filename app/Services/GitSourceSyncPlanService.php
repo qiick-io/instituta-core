@@ -1,0 +1,124 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Brain\Data\ManifestData;
+use App\Brain\Enums\VisibilityEnum;
+use App\Brain\Readers\BrainReader;
+use App\Data\GitSourceSyncPlanData;
+use App\Models\Item;
+use App\Models\Source;
+use Illuminate\Support\Collection;
+
+/** Selects files from Git metadata while keeping screening and manifest defaults tied to the published index. */
+final class GitSourceSyncPlanService
+{
+    /**
+     * @param  array<string, string>  $blobs
+     * @param  list<string>  $denylist
+     */
+    public function fingerprint(Source $source, array $blobs, array $denylist): string
+    {
+        $attributes = array_filter($blobs, static fn (string $path): bool => basename($path) === '.gitattributes', ARRAY_FILTER_USE_KEY);
+
+        return hash('sha256', serialize([
+            BrainReader::INDEX_VERSION,
+            $source->getAttributes()['adapter'],
+            $source->maximum_trust_level->value,
+            $source->personal_data_consent_id,
+            $denylist,
+            $attributes,
+        ]));
+    }
+
+    /**
+     * @param  array<string, string>  $blobs
+     * @param  Collection<string, Item>  $current
+     */
+    public function plan(Source $source, string $mirror, string $readRoot, string $commit, array $blobs, Collection $current, string $fingerprint, bool $canReuse): GitSourceSyncPlanData
+    {
+        $prefix = $mirror === $readRoot ? '' : substr($readRoot, strlen($mirror) + 1).'/';
+        $blobs = $this->within($blobs, $prefix);
+        $previousCommit = $source->last_synced_commit;
+        $canReuse = $canReuse && $previousCommit !== null
+            && ($source->last_sync_report['git_manifest_sha'] ?? null) === ($blobs['instituta.json'] ?? null);
+        $priorBlobs = $canReuse
+            ? ($previousCommit === $commit ? $blobs : app(GitSourceSyncService::class)->ancestorBlobs($mirror, $previousCommit, $commit))
+            : null;
+
+        if ($priorBlobs !== null && $previousCommit !== $commit) {
+            $priorBlobs = $this->within($priorBlobs, $prefix);
+        }
+
+        $pathsToRead = $priorBlobs === null ? $blobs : array_diff_assoc($blobs, $priorBlobs);
+
+        if ($priorBlobs !== null) {
+            // A sidecar deletion or update can change an otherwise identical asset.
+            foreach (array_keys(array_diff_assoc($priorBlobs, $blobs) + $pathsToRead) as $path) {
+                if (preg_match('/\.meta\.ya?ml\z/', (string) $path) !== 1) {
+                    continue;
+                }
+
+                $assetPath = substr((string) $path, 0, (int) strrpos((string) $path, '.meta.'));
+                if (isset($blobs[$assetPath]) && GitSourceSyncPlanData::sidecarSha($blobs, $assetPath) !== GitSourceSyncPlanData::sidecarSha($priorBlobs, $assetPath)) {
+                    $pathsToRead[$assetPath] = $blobs[$assetPath];
+                }
+            }
+        }
+
+        $preserved = [];
+        if ($canReuse) {
+            $itemsByGitPath = $current->whereNotNull('git_path')->groupBy('git_path');
+            foreach ($itemsByGitPath as $path => $items) {
+                if (! isset($blobs[$path]) || ($priorBlobs !== null && isset($pathsToRead[$path]))) {
+                    continue;
+                }
+
+                $sidecar = GitSourceSyncPlanData::sidecarSha($blobs, (string) $path);
+                if ($items->contains(fn (Item $item): bool => $item->git_blob_sha !== $blobs[$path] || $item->git_sidecar_sha !== $sidecar)) {
+                    $pathsToRead[$path] = $blobs[$path];
+
+                    continue;
+                }
+
+                unset($pathsToRead[$path]);
+                foreach ($items as $item) {
+                    $preserved[$item->path] = true;
+                }
+            }
+
+            unset($pathsToRead['instituta.json']);
+        }
+
+        $visibility = $source->last_sync_report['git_manifest_visibility'] ?? null;
+        $cachedManifest = $canReuse && is_string($visibility)
+            ? new ManifestData('instituta', 1, defaultVisibility: VisibilityEnum::from($visibility), trustLevel: $source->declaredTrustLevel())
+            : null;
+        $paths = array_map(strval(...), array_keys($pathsToRead));
+        sort($paths, SORT_STRING);
+
+        return new GitSourceSyncPlanData($blobs, $paths, $preserved, $cachedManifest, $fingerprint, $priorBlobs !== null);
+    }
+
+    /**
+     * @param  array<string, string>  $blobs
+     * @return array<string, string>
+     */
+    private function within(array $blobs, string $prefix): array
+    {
+        if ($prefix === '') {
+            return $blobs;
+        }
+
+        $relative = [];
+        foreach ($blobs as $path => $sha) {
+            if (str_starts_with((string) $path, $prefix)) {
+                $relative[substr((string) $path, strlen($prefix))] = $sha;
+            }
+        }
+
+        return $relative;
+    }
+}

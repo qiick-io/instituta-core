@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $company_id
  * @property string|null $product_id
  * @property string $target
+ * @property string|null $raw_target
  * @property string $relation
  * @property string $origin
  * @property Carbon|null $created_at
@@ -34,6 +35,7 @@ use Illuminate\Support\Carbon;
     'company_id',
     'product_id',
     'target',
+    'raw_target',
     'relation',
     'origin',
 ])]

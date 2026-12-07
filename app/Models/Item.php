@@ -43,6 +43,10 @@ use Illuminate\Support\Carbon;
  * @property string|null $commit
  * @property string $content_hash
  * @property string|null $identity_hash Keyless documents use a path-independent exact-match hash.
+ * @property string|null $git_path
+ * @property string|null $git_blob_sha
+ * @property string|null $git_sidecar_sha
+ * @property list<string>|null $git_link_keys
  * @property int $token_estimate
  * @property array<string, mixed>|null $frontmatter
  * @property ItemStatusEnum $status
@@ -73,6 +77,10 @@ use Illuminate\Support\Carbon;
     'commit',
     'content_hash',
     'identity_hash',
+    'git_path',
+    'git_blob_sha',
+    'git_sidecar_sha',
+    'git_link_keys',
     'token_estimate',
     'frontmatter',
     'status',
@@ -127,6 +135,7 @@ class Item extends Model
             'applies_to' => 'array',
             'token_estimate' => 'integer',
             'frontmatter' => 'array',
+            'git_link_keys' => 'array',
             'status' => ItemStatusEnum::class,
             'decision_date' => 'date',
             'effective_date' => 'date',

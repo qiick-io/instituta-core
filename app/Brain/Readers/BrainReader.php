@@ -31,6 +31,9 @@ use SplFileInfo;
  */
 final class BrainReader
 {
+    /** Bump when adapter, parser or screening behavior changes cached Git results. */
+    public const int INDEX_VERSION = 1;
+
     private const SUPPORTED_MANIFEST_VERSION = 1;
 
     /** @var list<BrainAdapterContract> */
@@ -58,7 +61,10 @@ final class BrainReader
         return new self;
     }
 
-    public function read(ReadRequestData $request): BrainRepositoryData
+    /**
+     * @param  list<string>|null  $paths  Tracked paths selected by the caller, or null to walk the folder.
+     */
+    public function read(ReadRequestData $request, ?array $paths = null, ?ManifestData $cachedManifest = null): BrainRepositoryData
     {
         $root = PathHelper::normalize($request->path);
         $this->denylistScanner->assertAllowed($request->denylist, [
@@ -67,7 +73,7 @@ final class BrainReader
             basename($root),
         ]);
 
-        if (! is_dir($root)) {
+        if ($paths !== [] && ! is_dir($root)) {
             return new BrainRepositoryData(
                 path: $root,
                 source: $request->source,
@@ -90,11 +96,15 @@ final class BrainReader
         $items = [];
         $edges = [];
         $skipped = [];
-        $manifest = $this->readManifest($root, $issues, $skipped);
+        $filesRead = 0;
+        $manifest = $cachedManifest;
+        if ($paths === null || in_array('instituta.json', $paths, true)) {
+            $manifest = $this->readManifest($root, $issues, $skipped, $filesRead);
+        }
 
-        foreach ($this->files($root) as $file) {
-            $absolute = PathHelper::normalize($file->getPathname());
-            $relative = PathHelper::posixRelative($root, $absolute);
+        $paths ??= array_map(fn (SplFileInfo $file): string => PathHelper::posixRelative($root, $file->getPathname()), $this->files($root));
+        foreach ($paths as $relative) {
+            $absolute = $root.'/'.$relative;
             $pathHits = $this->secretPiiScanner->classify(rawurldecode($relative));
             $reportPath = $pathHits->skipReason() === null ? $relative : '[sensitive path]';
 
@@ -115,6 +125,7 @@ final class BrainReader
             // Images and PDFs enter as assets with metadata only (#311); their sidecars go with them.
             if (AssetReader::supports($relative)) {
                 $asset = $this->assetReader->read($absolute, $relative, $request, $manifest, PathHelper::areaFromPath(...));
+                $filesRead += $asset['files_read'] ?? 0;
 
                 if ($asset['item'] !== null) {
                     $items[] = $pathHits->hasPersonalData() ? $asset['item']->withPersonalData() : $asset['item'];
@@ -133,6 +144,7 @@ final class BrainReader
                 continue;
             }
 
+            $filesRead++;
             $contents = @file_get_contents($absolute);
             if ($contents === false) {
                 $skipped[] = new SkippedFileData($reportPath, 'unreadable');
@@ -208,6 +220,7 @@ final class BrainReader
             edges: $this->uniqueEdges($edges),
             skipped: $skipped,
             issues: $issues,
+            filesRead: $filesRead,
         );
     }
 
@@ -247,13 +260,14 @@ final class BrainReader
      * @param  list<ValidationIssueData>  $issues
      * @param  list<SkippedFileData>  $skipped
      */
-    private function readManifest(string $root, array &$issues, array &$skipped): ?ManifestData
+    private function readManifest(string $root, array &$issues, array &$skipped, int &$filesRead): ?ManifestData
     {
         $path = $root.'/instituta.json';
         if (! is_file($path)) {
             return null;
         }
 
+        $filesRead++;
         $contents = (string) file_get_contents($path);
         $decoded = json_decode($contents, true);
         $skipReason = $this->secretPiiScanner->skipReasonForContent(

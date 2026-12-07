@@ -88,10 +88,29 @@ final class PublishVaultSnapshotAction
             ->where('item_revisions.source_id', '!=', $source->id);
     }
 
+    /**
+     * Reuse published revisions for unchanged items. Fetch the bounded batch before inserting
+     * because MySQL materialises a temporary table for an INSERT SELECT on the same table.
+     *
+     * @param  list<string>  $itemIds
+     */
+    public function carryForwardMemberships(VaultVersion $vault, VaultVersion $previous, array $itemIds): void
+    {
+        $memberships = DB::table('vault_version_items')->where('vault_version_id', $previous->id)
+            ->whereIn('item_id', $itemIds)->get(['item_id', 'item_revision_id'])
+            ->map(static fn (object $membership): array => [
+                'vault_version_id' => $vault->id,
+                'item_id' => $membership->item_id,
+                'item_revision_id' => $membership->item_revision_id,
+            ])->all();
+
+        DB::table('vault_version_items')->insert($memberships);
+    }
+
     private function revision(Item $item): ItemRevision
     {
         $metadata = [
-            'item' => Arr::except($item->getAttributes(), ['created_at', 'updated_at', 'identity_hash']),
+            'item' => Arr::except($item->getAttributes(), ['created_at', 'updated_at', 'identity_hash', 'git_path', 'git_blob_sha', 'git_sidecar_sha', 'git_link_keys']),
             'sections' => $item->sections->sortBy('position')->values()->map(static fn (ItemSection $section): array => Arr::only($section->getAttributes(), ['anchor', 'heading', 'level', 'position', 'body', 'markdown', 'token_estimate', 'blocks']))->all(),
             'tables' => $item->structuredTables->sortBy('position')->values()->map(static fn (StructuredTable $table): array => [
                 ...Arr::only($table->getAttributes(), ['table_key', 'columns', 'position']),

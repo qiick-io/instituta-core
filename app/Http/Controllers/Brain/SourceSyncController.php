@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 
 /**
- * "Sync now" on the Sources page (#201): queues a full sync, like `instituta:sync --queue`.
+ * "Sync now" on the Sources page (#201): queues a sync, like `instituta:sync --queue`.
  */
 final class SourceSyncController extends Controller
 {

@@ -129,7 +129,7 @@ final class AssetReader
 
     /**
      * @param  callable(string): string  $areaFromPath  The area rule of the markdown adapter.
-     * @return array{item: ItemData|null, skip_reason: string|null}
+     * @return array{item: ItemData|null, skip_reason: string|null, files_read?: int}
      */
     public function read(
         string $absolutePath,
@@ -154,14 +154,16 @@ final class AssetReader
         }
 
         $contents = @file_get_contents($absolutePath);
+        $filesRead = 1;
 
         if ($contents === false) {
-            return ['item' => null, 'skip_reason' => 'unreadable'];
+            return ['item' => null, 'skip_reason' => 'unreadable', 'files_read' => $filesRead];
         }
 
         $mime = self::MIME_TYPES[$extension];
         $kind = self::DOWNLOAD_KINDS[$extension] ?? null;
-        [$sidecar, $sidecarContents] = $this->sidecar($absolutePath);
+        [$sidecar, $sidecarContents, $hasSidecar] = $this->sidecar($absolutePath);
+        $filesRead += (int) $hasSidecar;
         [$width, $height] = match (true) {
             $kind !== null, $mime === 'application/pdf' => [null, null],
             $extension === 'svg' => $this->svgSize($contents),
@@ -192,7 +194,7 @@ final class AssetReader
         // Screen archives before the display extractor opens them. A blocked asset must not
         // remain downloadable if its bytes exceed the screening limits.
         if ($hits->secrets !== []) {
-            return ['item' => null, 'skip_reason' => $hits->skipReason()];
+            return ['item' => null, 'skip_reason' => $hits->skipReason(), 'files_read' => $filesRead];
         }
 
         $parts = [];
@@ -205,7 +207,7 @@ final class AssetReader
                 $parts = $this->textExtractor->extractArchive($absolutePath, $extension) ?? [];
             }
         } catch (DocumentScreeningException) {
-            return ['item' => null, 'skip_reason' => 'asset_unscannable'];
+            return ['item' => null, 'skip_reason' => 'asset_unscannable', 'files_read' => $filesRead];
         }
 
         $text = implode("\n\n", array_column($parts, 'text'));
@@ -213,7 +215,7 @@ final class AssetReader
         $skipReason = $hits->skipReason($request->allowsPersonalData);
 
         if ($skipReason !== null) {
-            return ['item' => null, 'skip_reason' => $skipReason];
+            return ['item' => null, 'skip_reason' => $skipReason, 'files_read' => $filesRead];
         }
 
         $sections = [];
@@ -266,7 +268,7 @@ final class AssetReader
             body: implode("\n", array_filter([$title, $alt, $caption, $description, $relativePath, $text])),
         );
 
-        return ['item' => $hits->hasPersonalData() ? $item->withPersonalData() : $item, 'skip_reason' => null];
+        return ['item' => $hits->hasPersonalData() ? $item->withPersonalData() : $item, 'skip_reason' => null, 'files_read' => $filesRead];
     }
 
     /**
@@ -333,7 +335,7 @@ final class AssetReader
     }
 
     /**
-     * @return array{array<string, mixed>, string}
+     * @return array{array<string, mixed>, string, bool}
      */
     private function sidecar(string $absolutePath): array
     {
@@ -348,13 +350,13 @@ final class AssetReader
             try {
                 $parsed = Yaml::parse($contents);
             } catch (ParseException) {
-                return [[], $contents];
+                return [[], $contents, true];
             }
 
-            return [is_array($parsed) ? $parsed : [], $contents];
+            return [is_array($parsed) ? $parsed : [], $contents, true];
         }
 
-        return [[], ''];
+        return [[], '', false];
     }
 
     /**

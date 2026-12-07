@@ -65,7 +65,7 @@ final class GitSourceSyncService
      *
      * Auth uses GIT_ASKPASS / --config-env so the secret never reaches argv (#492).
      *
-     * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>}
+     * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>, 3: array<string, string>}
      */
     public function prepare(Source $source): array
     {
@@ -138,7 +138,7 @@ final class GitSourceSyncService
             $repositoryBytes = $this->assertMirrorSize($mirror.'/.git', $limit);
             $commit = $this->resolveCommit($mirror, $source->ref, $isExisting, $environment, $limit);
 
-            $this->assertCheckoutSize($mirror, $commit, $limit - $repositoryBytes, $environment);
+            $blobs = $this->checkoutBlobs($mirror, $commit, $limit - $repositoryBytes, $environment);
             $this->git($mirror, ['checkout', '--quiet', '--detach', $commit], $environment, min(30, $timeout), $limit, shouldDiscardOutput: true);
             $this->assertMirrorSize($mirror, $limit);
 
@@ -160,7 +160,28 @@ final class GitSourceSyncService
             }
         }
 
-        return [$mirror, $commit, $versions === [] ? [['label' => 'HEAD', 'commit' => $commit]] : $versions];
+        return [$mirror, $commit, $versions === [] ? [['label' => 'HEAD', 'commit' => $commit]] : $versions, $blobs];
+    }
+
+    /**
+     * Comparing path-to-blob maps naturally includes both ends of a rename. A non-ancestor or
+     * missing commit has no usable change set, even if an old object still exists in the mirror.
+     *
+     * @return array<string, string>|null
+     */
+    public function ancestorBlobs(string $mirror, string $previous, string $commit): ?array
+    {
+        if (preg_match('/\A(?:[a-f0-9]{40}|[a-f0-9]{64})\z/', $previous) !== 1) {
+            return null;
+        }
+
+        $environment = $this->environment();
+        $limit = Config::integer('instituta.ingest.git_max_mib') * 1024 * 1024;
+        $ancestor = trim($this->git($mirror, ['merge-base', $previous, $commit], $environment, 30, $limit, canFail: true));
+
+        return $ancestor === $previous
+            ? $this->checkoutBlobs($mirror, $previous, $limit, $environment, shouldCheckSize: false)
+            : null;
     }
 
     /**
@@ -213,20 +234,31 @@ final class GitSourceSyncService
         throw new RuntimeException('Git source did not resolve to a commit.');
     }
 
-    /** @param array<string, string|false> $environment */
-    private function assertCheckoutSize(string $mirror, string $commit, int $available, array $environment): void
+    /**
+     * @param  array<string, string|false>  $environment
+     * @return array<string, string>
+     */
+    private function checkoutBlobs(string $mirror, string $commit, int $available, array $environment, bool $shouldCheckSize = true): array
     {
-        $tree = $this->git($mirror, ['ls-tree', '-r', '-l', '-z', $commit], $environment, 30, max(1, $available));
+        $format = $shouldCheckSize ? ['-l'] : [];
+        $tree = $this->git($mirror, ['ls-tree', '-r', '-z', ...$format, $commit], $environment, 30, max(1, $available));
 
+        $blobs = [];
         foreach (explode("\0", $tree) as $entry) {
-            if (preg_match('/\A[0-7]+ blob [a-f0-9]+ +([0-9]+)\t/', $entry, $matches) === 1) {
-                $available -= (int) $matches[1];
+            if (preg_match('/\A[0-7]+ blob ([a-f0-9]+)(?: +([0-9]+))?\t(.*)\z/s', $entry, $matches) === 1) {
+                if ($shouldCheckSize) {
+                    $available -= (int) $matches[2];
+                }
 
                 if ($available < 0) {
                     throw new RuntimeException('Git source checkout exceeds the configured size limit.');
                 }
+
+                $blobs[$matches[3]] = $matches[1];
             }
         }
+
+        return $blobs;
     }
 
     private function assertMirrorSize(string $mirror, int $limit): int

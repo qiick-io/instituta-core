@@ -43,23 +43,33 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
     /** Older queued jobs restore the default when their payload has no promotion identifier. */
     private ?string $trustPromotionId = null;
 
+    private bool $shouldRebuild = false;
+
     public function __construct(
         public readonly string $sourceId,
         public readonly bool $isForced = true,
         ?string $trustPromotionId = null,
+        bool $shouldRebuild = false,
     ) {
         $this->trustPromotionId = $trustPromotionId;
+        $this->shouldRebuild = $shouldRebuild;
     }
 
     public function uniqueId(): string
     {
         // A running sync may have published already. Each promotion needs a chance to sync after it.
-        return $this->trustPromotionId === null ? $this->sourceId : $this->sourceId.':'.$this->trustPromotionId;
+        return match (true) {
+            $this->trustPromotionId !== null => $this->sourceId.':'.$this->trustPromotionId,
+            $this->shouldRebuild => $this->sourceId.':rebuild',
+            default => $this->sourceId,
+        };
     }
 
     public function tries(): int
     {
-        return $this->trustPromotionId === null ? count(self::RECONNECTION_BACKOFF_SECONDS) + 1 : self::TRUST_PROMOTION_ATTEMPTS;
+        return $this->trustPromotionId !== null || $this->shouldRebuild
+            ? self::TRUST_PROMOTION_ATTEMPTS
+            : count(self::RECONNECTION_BACKOFF_SECONDS) + 1;
     }
 
     /** @return list<int> */
@@ -95,7 +105,7 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $report = $sync->sync($source, $this->isForced, $this->lockOwner(), $jobId);
+        $report = $sync->sync($source, $this->isForced, $this->lockOwner(), $jobId, $this->shouldRebuild);
 
         if (($report['is_retryable'] ?? false) === true) {
             throw new SourceSyncChunkException(
@@ -108,7 +118,7 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        if ($this->trustPromotionId !== null) {
+        if ($this->trustPromotionId !== null || $this->shouldRebuild) {
             $this->release(self::SYNC_BUSY_RETRY_SECONDS);
         } elseif ($this->attempts() > 1 && $this->attempts() < $this->tries()) {
             // A database-backed lease can survive a restart until it expires.

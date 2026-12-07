@@ -22,5 +22,6 @@ final readonly class BrainRepositoryData
         public array $skipped,
         public array $issues,
         public bool $denied = false,
+        public int $filesRead = 0,
     ) {}
 }

@@ -22,6 +22,10 @@ After installing the new code and Composer dependencies, confirm that `.env` poi
 
 Recreation deletes every table and all data in that database. Reimport sources, re-enter Git credentials under Settings → Integrations, issue fresh API keys, and reconnect OAuth clients on the new installation. An installation that must keep its data needs a verified conversion before deploy.
 
+### Incremental Git source sync (#561)
+
+The index create migration includes per-item Git blob metadata and the original targets of shortened links. Recreate an earlier disposable beta database using the steps above. To rebuild the index and screen a registered source again, run `php artisan instituta:sync <source> --full`. Add `--queue` to run the rebuild in a background worker.
+
 ### Source sync drafts and vault publication (#556)
 
 The create migrations for vaults, item revisions, aliases, and item changes now include the sync draft state and the published change view. A beta database that already ran those migrations needs recreation before the updated application or its queue workers can use the schema. Back up anything you need, confirm that `.env` selects the disposable Instituta beta database, then run `php artisan migrate:fresh --drop-views --seed` and `php artisan instituta:upgrade`. Add `--force` to both commands when `APP_ENV=production`. Run `php artisan instituta:setup-link`, recreate the first owner, and reimport the sources.

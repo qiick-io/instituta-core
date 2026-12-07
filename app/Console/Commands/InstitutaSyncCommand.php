@@ -14,7 +14,8 @@ class InstitutaSyncCommand extends Command
 {
     protected $signature = 'instituta:sync
         {source? : Source UUID (omit to sync every source)}
-        {--queue : Dispatch SyncSourceJob instead of running inline}';
+        {--queue : Dispatch SyncSourceJob instead of running inline}
+        {--full : Rebuild the index and screen the source again}';
 
     protected $description = 'Read-only sync of registered sources into the index';
 
@@ -28,17 +29,18 @@ class InstitutaSyncCommand extends Command
         }
 
         $queue = (bool) $this->option('queue');
+        $shouldRebuild = (bool) $this->option('full');
         $failed = 0;
 
         foreach ($sources as $source) {
             if ($queue) {
-                SyncSourceJob::dispatch($source->id);
+                SyncSourceJob::dispatch($source->id, shouldRebuild: $shouldRebuild);
                 $this->line('Queued sync for '.$source->id.' ('.$source->name.')');
 
                 continue;
             }
 
-            $report = $sync->sync($source);
+            $report = $sync->sync($source, shouldRebuild: $shouldRebuild);
             $source->refresh();
             $status = $source->sync_status->value;
             if ($status === 'failed') {
