@@ -38,7 +38,7 @@ return new class extends Migration
             $table->foreignUuid('organisation_id')->nullable()->constrained('organisations');
             $table->boolean('is_instance')->default(false);
             $table->string('name');
-            $table->text('description')->nullable();
+            $table->string('description', 1000)->nullable();
             $table->json('metadata')->nullable();
             $table->string('source', 16)->nullable();
             $table->uuid('source_connection_public_id')->nullable();

@@ -20,6 +20,7 @@ use App\Models\Product;
 use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Laravel\Ai\Tools\Request;
 
@@ -72,7 +73,18 @@ function contextPack(array $query): array
 
 it('returns the relevant sections already read, active entries first, within the budget', function (): void {
     skipUnlessKeywordSearchSupported();
-    $pack = contextPack(['q' => 'teal', 'budget' => 500]);
+    $connection = DB::connection();
+    $connection->enableQueryLog();
+    try {
+        $pack = contextPack(['q' => 'teal', 'budget' => 500]);
+        $queries = $connection->getQueryLog();
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+
+    expect(array_filter($queries, fn (array $entry): bool => preg_match('/^(?:select \* from )?\(?select [^()]*\bfrom ["`]?item_sections["`]?\s/i', $entry['query']) === 1))
+        ->toHaveCount(2);
 
     expect($pack['token_estimate'])->toBeLessThanOrEqual(500)
         ->and($pack['token_estimate'])->toBe(array_sum(array_column($pack['sections'], 'token_estimate')))

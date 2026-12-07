@@ -7,6 +7,7 @@ namespace App\Services\Search;
 use App\Brain\Data\PerimeterData;
 use App\Contracts\SearchIndexContract;
 use App\Services\SearchHitHydratorService;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -22,11 +23,11 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
     public function search(
         PerimeterData $perimeter,
         string $query,
-        array $allowedItemIds,
+        Builder $allowedItems,
         ?string $area = null,
         int $limit = 20,
     ): array {
-        if ($allowedItemIds === [] || trim($query) === '') {
+        if (trim($query) === '') {
             return [];
         }
 
@@ -36,8 +37,8 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
             return [];
         }
 
-        $placeholders = implode(',', array_fill(0, count($allowedItemIds), '?'));
-        $bindings = [$match, ...$allowedItemIds];
+        $allowedItemsSql = $allowedItems->toSql();
+        $bindings = [$match, ...$allowedItems->getBindings()];
 
         $areaSql = '';
         if ($area !== null && $area !== '') {
@@ -49,7 +50,7 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
         $bindings[] = $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2;
 
         /** @var list<object{section_id: string, item_id: string, snippet: string, score: float|int|string}> $rows */
-        $rows = DB::select(
+        $rows = DB::selectFromWriteConnection(
             <<<SQL
             SELECT
                 f.section_id AS section_id,
@@ -62,7 +63,7 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
             FROM item_sections_fts f
             INNER JOIN items i ON i.id = f.item_id
             WHERE item_sections_fts MATCH ?
-              AND f.item_id IN ({$placeholders})
+              AND f.item_id IN ({$allowedItemsSql})
               {$areaSql}
             ORDER BY score DESC, f.section_id
             LIMIT ?

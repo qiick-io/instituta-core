@@ -18,6 +18,7 @@ use App\Models\Principal;
 use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 
 /**
@@ -86,6 +87,34 @@ it('refuses an empty or oversized batch', function (array $sections): void {
     'over 20' => [array_fill(0, 21, ['item' => 'rules/brand', 'anchor' => 'brand/colours'])],
     'missing anchor' => [[['item' => 'rules/brand']]],
 ]);
+
+it('loads a batch of exact item and anchor pairs in one section query', function (): void {
+    $item = Item::query()->where('stable_key', 'rules/brand')->whereKeyNot($this->otherTenantItemId)->sole();
+    $sections = [
+        ['item' => $item->id, 'anchor' => 'brand/typography'],
+        ['item' => $item->id, 'anchor' => 'brand/colours'],
+        ['item' => $item->id, 'anchor' => 'brand/nope'],
+        ['item' => $item->id, 'anchor' => 'brand/typography'],
+    ];
+
+    $connection = DB::connection();
+    $connection->enableQueryLog();
+    try {
+        $this->postJson('/api/v1/sections', ['sections' => $sections], ['Authorization' => 'Bearer '.$this->plain])
+            ->assertOk()
+            ->assertJsonPath('sections.0.section.heading', 'Typography')
+            ->assertJsonPath('sections.1.section.heading', 'Colours')
+            ->assertJsonPath('sections.2.error', 'not_found')
+            ->assertJsonPath('sections.3.section.heading', 'Typography');
+        $queries = $connection->getQueryLog();
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+
+    expect(array_filter($queries, fn (array $entry): bool => preg_match('/^(?:select \* from )?\(?select [^()]*\bfrom ["`]?item_sections["`]?\s/i', $entry['query']) === 1))
+        ->toHaveCount(1);
+});
 
 it('reads several sections over HTTP MCP and the local stdio server', function (): void {
     request()->attributes->set('instituta.api_key', $this->key->fresh('principal'));

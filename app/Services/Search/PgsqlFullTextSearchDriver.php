@@ -7,6 +7,7 @@ namespace App\Services\Search;
 use App\Brain\Data\PerimeterData;
 use App\Contracts\SearchIndexContract;
 use App\Services\SearchHitHydratorService;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -22,23 +23,23 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
     public function search(
         PerimeterData $perimeter,
         string $query,
-        array $allowedItemIds,
+        Builder $allowedItems,
         ?string $area = null,
         int $limit = 20,
     ): array {
-        if ($allowedItemIds === [] || trim($query) === '') {
+        if (trim($query) === '') {
             return [];
         }
 
         $limit = max(1, min(50, $limit));
-        $placeholders = implode(',', array_fill(0, count($allowedItemIds), '?'));
+        $allowedItemsSql = $allowedItems->toSql();
 
         $tsQuery = $this->toTsQuery($query);
         if ($tsQuery === '') {
             return [];
         }
 
-        $bindings = [$tsQuery, $tsQuery, $tsQuery, ...$allowedItemIds];
+        $bindings = [$tsQuery, $tsQuery, $tsQuery, ...$allowedItems->getBindings()];
         $areaSql = '';
         if ($area !== null && $area !== '') {
             $areaSql = ' AND i.area = ?';
@@ -48,7 +49,7 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
         $bindings[] = $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2;
 
         /** @var list<object{section_id: string, item_id: string, snippet: string, score: float|int|string}> $rows */
-        $rows = DB::select(
+        $rows = DB::selectFromWriteConnection(
             <<<SQL
             SELECT
                 s.id AS section_id,
@@ -63,7 +64,7 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
             FROM item_sections s
             INNER JOIN items i ON i.id = s.item_id
             WHERE s.search_vector @@ to_tsquery('simple', ?)
-              AND s.item_id IN ({$placeholders})
+              AND s.item_id IN ({$allowedItemsSql})
               {$areaSql}
             ORDER BY score DESC, s.id
             LIMIT ?

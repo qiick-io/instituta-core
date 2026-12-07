@@ -6,6 +6,7 @@ namespace App\Services\Search;
 
 use App\Brain\Data\PerimeterData;
 use App\Contracts\SearchIndexContract;
+use Illuminate\Database\Query\Builder;
 use RuntimeException;
 
 /**
@@ -16,11 +17,11 @@ final class UnsupportedSearchDriver implements SearchIndexContract
     public function search(
         PerimeterData $perimeter,
         string $query,
-        array $allowedItemIds,
+        Builder $allowedItems,
         ?string $area = null,
         int $limit = 20,
     ): array {
-        unset($perimeter, $query, $allowedItemIds, $area, $limit);
+        unset($perimeter, $query, $allowedItems, $area, $limit);
 
         throw new RuntimeException('search driver not supported');
     }

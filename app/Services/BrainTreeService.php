@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Models\Item;
-use App\Models\Source;
 
 /**
  * The explorer's file tree (#253): the brain items in the session perimeter as their
@@ -16,27 +15,25 @@ use App\Models\Source;
 final class BrainTreeService
 {
     /**
-     * @return array{nodes: list<array<string, mixed>>, total: int}
+     * @return array{nodes: list<array<string, mixed>>, total: int, areas: list<string>}
      */
     public function tree(PerimeterData $perimeter): array
     {
         /** @var list<Item> $items */
         $items = Item::query()
             ->withinPerimeter($perimeter)
-            ->orderBy('path')
-            ->get(['id', 'source_id', 'title', 'path', 'stable_key', 'status', 'type'])
-            ->all();
-
-        $sourceNames = Source::query()
-            ->whereIn('id', array_values(array_unique(array_map(static fn (Item $item): string => $item->source_id, $items))))
-            ->pluck('name', 'id')
+            ->leftJoin('sources', 'sources.id', '=', 'items.source_id')
+            ->orderBy('items.path')
+            ->get(['items.id', 'items.source_id', 'items.title', 'items.path', 'items.stable_key', 'items.status', 'items.type', 'items.area', 'sources.name as source_name'])
             ->all();
 
         /** @var array<string, array<string, mixed>> $roots */
         $roots = [];
+        $areas = [];
 
         foreach ($items as $item) {
-            $sourceName = (string) ($sourceNames[$item->source_id] ?? $item->source_id);
+            $areas[$item->area] = $item->area;
+            $sourceName = (string) ($item->getAttribute('source_name') ?? $item->source_id);
             $roots[$item->source_id] ??= ['kind' => 'folder', 'name' => $sourceName, 'path' => $sourceName, 'children' => []];
 
             $segments = explode('/', $item->path);
@@ -62,9 +59,12 @@ final class BrainTreeService
             unset($folder);
         }
 
+        sort($areas);
+
         return [
             'nodes' => array_map($this->sorted(...), array_values($roots)),
             'total' => count($items),
+            'areas' => $areas,
         ];
     }
 

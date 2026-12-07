@@ -14,7 +14,6 @@ use App\Models\Item;
 use App\Models\ItemChange;
 use App\Models\ItemLink;
 use App\Models\Proposal;
-use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 
 /**
@@ -37,17 +36,22 @@ final class BrainGraphService
     {
         $items = Item::query()
             ->withinPerimeter($perimeter)
-            ->get(['id', 'title', 'stable_key', 'area', 'status', 'created_at', 'path', 'type'])
+            ->get(['id', 'organisation_id', 'title', 'stable_key', 'area', 'status', 'created_at', 'path', 'type'])
             ->keyBy('id');
+        $organisationId = $items->first()?->organisation_id;
 
         $edges = [];
         $degrees = [];
 
-        foreach (ItemLink::query()->whereIn('from_item_id', $items->keys()->all())->whereNotNull('to_item_id')->get(['from_item_id', 'to_item_id']) as $link) {
+        $links = ItemLink::query()->whereIn('from_item_id', Item::query()
+            ->where('organisation_id', $organisationId)->select('id'))
+            ->whereNotNull('to_item_id')->get(['from_item_id', 'to_item_id']);
+
+        foreach ($links as $link) {
             $from = (string) $link->from_item_id;
             $to = (string) $link->to_item_id;
 
-            if ($from === $to || ! $items->has($to)) {
+            if ($from === $to || ! $items->has($from) || ! $items->has($to)) {
                 continue;
             }
 
@@ -70,7 +74,8 @@ final class BrainGraphService
             && ($degrees[$item->id] ?? 0) === 0);
 
         $gapsByKey = $this->openGapsByKey($perimeter);
-        $changedAt = $this->lastChangedAt($items->keys()->all());
+        $changedAt = ItemChange::query()->where('organisation_id', $organisationId)->groupBy('item_id')
+            ->selectRaw('item_id, max(changed_at) as last_changed_at')->pluck('last_changed_at', 'item_id');
 
         return [
             'nodes' => array_values($items->map(static fn (Item $item): array => [
@@ -82,57 +87,26 @@ final class BrainGraphService
                 'degree' => $degrees[$item->id] ?? 0,
                 'open_proposals' => $proposalsByKey[$item->stable_key] ?? 0,
                 'open_gaps' => $gapsByKey[$item->stable_key] ?? 0,
-                'changed_at' => $changedAt[$item->id] ?? $item->created_at?->toIso8601String(),
+                'changed_at' => $changedAt->has($item->id)
+                    ? Carbon::parse((string) $changedAt[$item->id])->toIso8601String()
+                    : $item->created_at?->toIso8601String(),
             ])->all()),
             'edges' => array_values($edges),
         ];
     }
 
     /**
-     * An item's linked neighbours inside the perimeter (#289): resolved links both ways,
-     * deduplicated, never the item itself, sorted by title, at most 24. Also the sorted
-     * distinct areas of every item in the perimeter (same order the big graph uses for colours).
+     * Resolve links in both directions from the explorer's authorized item (#289).
      *
-     * @return array{areas: list<string>, neighbours: list<array{id: string, title: string, stable_key: string, area: string}>}
+     * @return list<array{id: string, title: string, stable_key: string, area: string}>
      */
-    public function neighbourhood(PerimeterData $perimeter, string $itemId): array
+    public function neighbours(PerimeterData $perimeter, Item $item): array
     {
-        $items = Item::query()
-            ->withinPerimeter($perimeter)
+        $neighbourIds = ItemLink::query()->where('from_item_id', $item->id)->whereNotNull('to_item_id')->select('to_item_id')
+            ->unionAll(ItemLink::query()->where('to_item_id', $item->id)->select('from_item_id'));
+
+        return array_values(Item::query()->withinPerimeter($perimeter)->whereKeyNot($item->id)->whereIn('id', $neighbourIds)
             ->get(['id', 'title', 'stable_key', 'area'])
-            ->keyBy('id');
-
-        /** @var list<string> $areas */
-        $areas = $items->pluck('area')->unique()->sort()->values()->all();
-
-        if (! $items->has($itemId)) {
-            return [
-                'areas' => $areas,
-                'neighbours' => [],
-            ];
-        }
-
-        $neighbourIds = [];
-
-        foreach (ItemLink::query()
-            ->whereNotNull('to_item_id')
-            ->where(static function (Builder $query) use ($itemId): void {
-                $query->where('from_item_id', $itemId)->orWhere('to_item_id', $itemId);
-            })
-            ->get(['from_item_id', 'to_item_id']) as $link) {
-            $from = (string) $link->from_item_id;
-            $to = (string) $link->to_item_id;
-            $other = $from === $itemId ? $to : $from;
-
-            if ($other === $itemId || ! $items->has($other)) {
-                continue;
-            }
-
-            $neighbourIds[$other] = true;
-        }
-
-        $neighbours = array_values($items
-            ->only(array_keys($neighbourIds))
             ->sortBy('title', SORT_NATURAL | SORT_FLAG_CASE)
             ->take(24)
             ->map(static fn (Item $item): array => [
@@ -142,11 +116,6 @@ final class BrainGraphService
                 'area' => $item->area,
             ])
             ->all());
-
-        return [
-            'areas' => $areas,
-            'neighbours' => $neighbours,
-        ];
     }
 
     /**
@@ -191,24 +160,5 @@ final class BrainGraphService
         }
 
         return $counts;
-    }
-
-    /**
-     * When each item's content last changed, from the item change log.
-     *
-     * @param  array<int, int|string>  $itemIds
-     * @return array<string, string>
-     */
-    private function lastChangedAt(array $itemIds): array
-    {
-        return ItemChange::query()
-            ->whereIn('item_id', $itemIds)
-            ->groupBy('item_id')
-            ->selectRaw('item_id, max(changed_at) as last_changed_at')
-            ->get()
-            ->mapWithKeys(static fn (ItemChange $change): array => [
-                (string) $change->item_id => Carbon::parse((string) $change->getAttribute('last_changed_at'))->toIso8601String(),
-            ])
-            ->all();
     }
 }

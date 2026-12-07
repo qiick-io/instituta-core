@@ -1174,27 +1174,32 @@ final class SourceSyncService
 
         foreach ($sections as $section) {
             $anchor = IndexStringService::fit($section->anchor);
-            $stored = ItemSection::query()->updateOrCreate(
-                [
-                    'item_id' => $item->id,
-                    'anchor' => $anchor,
-                ],
-                [
-                    'organisation_id' => $source->organisation_id,
-                    'company_id' => $source->company_id,
-                    'product_id' => $source->product_id,
-                    'heading' => IndexStringService::fit($section->heading),
-                    'level' => $section->level,
-                    'position' => $section->position,
-                    'body' => $section->body,
-                    'markdown' => $section->markdown === '' ? null : IndexStringService::fitText($section->markdown),
-                    'token_estimate' => $section->tokenEstimate(),
-                    'blocks' => $section->blocks === [] ? null : array_map(
-                        static fn ($block): array => $block->toArray(),
-                        $section->blocks,
-                    ),
-                ],
-            );
+            $identity = ['item_id' => $item->id, 'anchor' => $anchor];
+            $attributes = [
+                'organisation_id' => $source->organisation_id,
+                'company_id' => $source->company_id,
+                'product_id' => $source->product_id,
+                'heading' => IndexStringService::fit($section->heading),
+                'level' => $section->level,
+                'position' => $section->position,
+                'body' => $section->body,
+                'markdown' => $section->markdown === '' ? null : IndexStringService::fitText($section->markdown),
+                'token_estimate' => $section->tokenEstimate(),
+                'blocks' => $section->blocks === [] ? null : array_map(
+                    static fn ($block): array => $block->toArray(),
+                    $section->blocks,
+                ),
+            ];
+            if ($item->wasRecentlyCreated) {
+                // The new item has no previous sections. Leave equality and duplicate
+                // detection to the unique key, just as on an ordinary upsert.
+                $stored = ItemSection::query()->createOrFirst($identity, $attributes);
+                if (! $stored->wasRecentlyCreated) {
+                    $stored->fill($attributes)->save();
+                }
+            } else {
+                $stored = ItemSection::query()->updateOrCreate($identity, $attributes);
+            }
             // New or changed text needs a fresh embedding (#226); unchanged sections keep theirs.
             if (! $item->hasPersonalData() && ($stored->wasRecentlyCreated || $stored->wasChanged(['heading', 'body']))) {
                 $this->sectionsToEmbed[] = $stored->id;
@@ -1206,6 +1211,10 @@ final class SourceSyncService
 
             $seenAnchors[] = $anchor;
             $count++;
+        }
+
+        if ($item->wasRecentlyCreated) {
+            return ['count' => $count, 'changed_anchors' => $changedAnchors];
         }
 
         $removedSections = ItemSection::query()->where('item_id', $item->id);

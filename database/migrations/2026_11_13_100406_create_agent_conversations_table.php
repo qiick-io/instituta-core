@@ -19,7 +19,7 @@ return new class extends AiMigration
             $table->string('participant_type')->nullable();
             $table->unsignedBigInteger('participant_id')->nullable();
             $table->string('title');
-            $table->timestamps();
+            $table->datetimes();
 
             $table->index(['participant_type', 'participant_id', 'updated_at'], 'participant_updated_at_index');
         });
@@ -37,7 +37,7 @@ return new class extends AiMigration
             $table->text('usage');
             $table->text('meta');
             $table->string('status', 25);
-            $table->timestamps();
+            $table->datetimes();
 
             $table->index(['conversation_id', 'participant_type', 'participant_id', 'updated_at'], 'conversation_index');
             $table->index(['participant_type', 'participant_id', 'agent'], 'participant_index');

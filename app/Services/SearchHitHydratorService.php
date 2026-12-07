@@ -59,7 +59,9 @@ final class SearchHitHydratorService
         }
 
         $trust = app(SourceTrustService::class);
-        $items = $trust->withCurrentLevel(Item::query()->withinPerimeter($perimeter)->whereIn('id', array_column($kept, 'item_id')))
+        $items = $trust->withCurrentLevel(Item::query()->withinPerimeter($perimeter)
+            ->whereIn('id', array_column($kept, 'item_id'))
+            ->select(['id', 'source_id', 'stable_key', 'title', 'summary', 'status', 'superseded_by', 'path', 'commit', 'trust_level']))
             ->get()->keyBy('id');
         $sections = ItemSection::query()->useWritePdo()->whereIn('item_id', $items->modelKeys())
             ->whereIn('id', array_column($kept, 'section_id'))

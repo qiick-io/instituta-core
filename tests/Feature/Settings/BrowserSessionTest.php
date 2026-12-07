@@ -72,6 +72,17 @@ test('a user cannot sign out a browser of another user', function () {
     expect(DB::table('sessions')->where('id', 'foreign-session-id')->exists())->toBeTrue();
 });
 
+test('deleting a user removes their database sessions', function () {
+    $removedUser = User::factory()->create();
+    insertSessionRow($removedUser, 'removed-user-session', 'Firefox/130.0', time());
+    insertSessionRow($this->user, 'retained-user-session', 'Firefox/130.0', time());
+
+    $removedUser->forceDelete();
+
+    expect(DB::table('sessions')->where('id', 'removed-user-session')->exists())->toBeFalse()
+        ->and(DB::table('sessions')->where('id', 'retained-user-session')->exists())->toBeTrue();
+});
+
 test('signing out all other browsers keeps the current one and cycles the remember token', function () {
     insertSessionRow($this->user, 'other-session-a', 'Firefox/130.0', time());
     insertSessionRow($this->user, 'other-session-b', 'Chrome/130.0', time());

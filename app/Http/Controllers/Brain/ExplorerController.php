@@ -35,9 +35,11 @@ final class ExplorerController extends Controller
     public function index(Request $request): Response
     {
         $perimeter = $this->sessions->optionalPerimeter($request);
+        $tree = $perimeter === null ? ['nodes' => [], 'total' => 0] : $this->tree->tree($perimeter);
 
         return Inertia::render('brain/explorer', [
-            ...($perimeter === null ? ['nodes' => [], 'total' => 0] : $this->tree->tree($perimeter)),
+            'nodes' => $tree['nodes'],
+            'total' => $tree['total'],
             ...$this->sourceProps($request, $perimeter),
             'item' => null,
             'neighbourhood' => null,
@@ -55,17 +57,20 @@ final class ExplorerController extends Controller
 
         Gate::authorize('viewAny', Item::class);
 
-        $payload = $this->reading->item($perimeter, $item);
-        abort_if($payload === null, 404);
-
-        $itemModel = Item::query()->withinPerimeter($perimeter)->findOrFail($payload['id']);
+        $itemModel = $this->reading->find($perimeter, $item);
+        abort_if($itemModel === null, 404);
         Gate::authorize('view', $itemModel);
+        $tree = $this->tree->tree($perimeter);
 
         return Inertia::render('brain/explorer', [
-            ...$this->tree->tree($perimeter),
+            'nodes' => $tree['nodes'],
+            'total' => $tree['total'],
             ...$this->sourceProps($request, $perimeter),
-            'item' => $payload,
-            'neighbourhood' => $this->graph->neighbourhood($perimeter, (string) $payload['id']),
+            'item' => $this->reading->item($perimeter, $itemModel),
+            'neighbourhood' => [
+                'areas' => $tree['areas'],
+                'neighbours' => $this->graph->neighbours($perimeter, $itemModel),
+            ],
             'hasPerimeter' => true,
             'canPropose' => $perimeter->role !== RoleEnum::Guest,
         ]);

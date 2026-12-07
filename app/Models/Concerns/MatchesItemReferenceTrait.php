@@ -14,6 +14,18 @@ use Illuminate\Support\Str;
 trait MatchesItemReferenceTrait
 {
     /**
+     * An authorized exact UUID wins without sorting every path that could name it.
+     * Keep the normal lookup as a fallback for documents named after a UUID.
+     *
+     * @param  Builder<static>  $query
+     */
+    public static function firstMatchingReference(Builder $query, string $reference, PerimeterData $perimeter): ?static
+    {
+        return (Str::isUuid($reference) ? (clone $query)->find($reference) : null)
+            ?? $query->matchingReference($reference, $perimeter)->first();
+    }
+
+    /**
      * The items a reference names (an id, a stable key or a path), best match first, so `first()`
      * is the item the reference means (#328).
      *
