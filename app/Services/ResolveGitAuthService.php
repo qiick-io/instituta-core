@@ -12,12 +12,12 @@ use App\Models\Source;
 use RuntimeException;
 
 /**
- * Picks the credential or env fallback for a source sync without putting secrets on argv (#492).
+ * Picks the credential or env fallback for a source sync, or allows an anonymous read.
  */
 final class ResolveGitAuthService
 {
     /**
-     * @throws RuntimeException When a linked credential is unusable or GitHub has no token.
+     * @throws RuntimeException When a linked credential is unusable.
      */
     public function forSource(Source $source, string $remoteHost): ?ResolvedGitAuthData
     {
@@ -48,11 +48,9 @@ final class ResolveGitAuthService
         if ($source->provider === SourceProviderEnum::Github && strtolower($remoteHost) === 'github.com') {
             $token = $this->envGithubToken();
 
-            if ($token === null) {
-                throw new RuntimeException('GitHub sync refused: configure a Git credential or INSTITUTA_GITHUB_TOKEN.');
+            if ($token !== null) {
+                return new ResolvedGitAuthData(username: 'x-access-token', password: $token);
             }
-
-            return new ResolvedGitAuthData(username: 'x-access-token', password: $token);
         }
 
         return null;

@@ -8,7 +8,7 @@ Never use `composer create-project` to update an existing install. Fetch the new
 php artisan instituta:upgrade --force
 ```
 
-That runs the clear-first configuration workflow from the fleet upgrade standard (F35): it clears any stale config cache, re-runs itself in a fresh process if one was present, then runs `migrate --force`, `instituta:sync-permissions`, `optimize:clear`, `access:check`, `instituta:check` and `queue:restart`. The deploy pipeline rebuilds the caches with `APP_ENV` exported in the process environment. Install Composer and npm dependencies before running the upgrade command.
+That runs the clear-first configuration workflow from the fleet upgrade standard (F35). It clears any stale config cache, re-runs itself in a fresh process if one was present, then runs `migrate --force`, `instituta:check`, `instituta:sync-permissions`, `optimize:clear`, `access:check`, `ai-conversations:check` and `queue:restart`. The deploy pipeline rebuilds the caches with `APP_ENV` exported in the process environment. Install Composer and npm dependencies before running the upgrade command.
 
 Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (required when `APP_ENV=production`). See `php artisan instituta:upgrade --help`.
 
@@ -16,7 +16,9 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 ## Recreate an earlier beta database
 
-The pre-release schema changes for principals, API keys and organisation Git credentials (`git_credentials`, `sources.git_credential_id`) are folded into their create migrations. The `access:check` and `api-keys:check` commands reject a database built with the earlier schema. After installing the new code and Composer dependencies, confirm that `.env` points to the disposable beta database, then run `php artisan migrate:fresh --drop-views --seed`, `php artisan instituta:upgrade` and `php artisan api-keys:check`. Use `--drop-views` so MySQL also drops leftover brain perimeter views.
+Pre-release schema changes such as `proposals.materialisation_attempt` are folded into their create migrations. `instituta:check` validates live table and column names, supported native base types, and nullability for ordinary columns even when those migrations are already recorded. Type comparisons ignore string length limits, and generated columns are checked for presence and base type. An upgrade exits with `beta schema drift: reset the database (docs/upgrade.md)` if this check fails. Run `php artisan instituta:check` directly to identify the differences.
+
+After installing the new code and Composer dependencies, confirm that `.env` points to the disposable beta database, then run `php artisan migrate:fresh --drop-views --seed`, `php artisan instituta:upgrade` and `php artisan api-keys:check`. Use `--drop-views` so MySQL also drops leftover brain perimeter views.
 
 Recreation deletes every table and all data in that database. Reimport sources, re-enter Git credentials under Settings → Integrations, issue fresh API keys, and reconnect OAuth clients on the new installation. An installation that must keep its data needs a verified conversion before deploy.
 

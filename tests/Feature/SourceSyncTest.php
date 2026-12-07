@@ -22,19 +22,24 @@ use App\Models\StructuredRow;
 use App\Models\StructuredTable;
 use App\Models\User;
 use App\Models\VaultVersion;
+use App\Services\GitSourceSyncService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Contracts\Queue\Job;
 use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 use Qiick\Outbound\Contracts\HostResolverContract;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
+use Symfony\Component\Process\Process as SymfonyProcess;
 
 beforeEach(function (): void {
     config([
@@ -331,28 +336,126 @@ it('rejects a checkout whose expanded assets exceed the Git mirror budget', func
     Process::assertDidntRun(fn (PendingProcess $process): bool => in_array('checkout', (array) $process->command, true));
 });
 
-it('refuses github sync when no token is configured', function (): void {
-    $organisation = Organisation::factory()->create();
+it('syncs a public GitHub repository without credentials and reports remote failures', function (?string $remoteError, ?array $expectedFailure): void {
+    $workspace = storage_path('framework/testing/github-sync-'.Str::uuid7());
+    $remote = $workspace.'/brain.git';
+    $checkout = $workspace.'/checkout';
+    File::copyDirectory(base_path('tests/Unit/Brain/Fixtures/native'), $checkout);
 
-    $source = app(SourceRegistryService::class)->add(
-        organisation: $organisation,
-        name: 'Remote knowledge',
-        provider: SourceProviderEnum::Github,
-        remoteUrl: 'https://github.com/example/knowledge',
-    );
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
+    $source = Source::factory()->github()->create([
+        'remote_url' => 'https://github.com/example/brain.git',
+        'ref' => 'main',
+        'path' => null,
+    ]);
+    $mirror = storage_path('app/instituta/sources/'.$source->id);
 
-    Process::fake();
+    try {
+        $environment = app(GitSourceSyncService::class)->environment();
+        $environment['GIT_ALLOW_PROTOCOL'] = 'file';
+        foreach ([
+            ['git', 'init', '--initial-branch=main'],
+            ['git', 'add', '.'],
+            ['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'Initial content'],
+            ['git', 'clone', '--bare', '--', $checkout, $remote],
+        ] as $command) {
+            (new SymfonyProcess($command, $checkout, $environment))->mustRun();
+        }
 
-    $report = app(SourceSyncService::class)->sync($source->fresh());
+        Process::fake(function (PendingProcess $process) use ($remote, $remoteError) {
+            $command = (array) $process->command;
+            if (in_array('help', $command, true)) {
+                return Process::result(output: "http.curloptResolve\n");
+            }
 
-    $source->refresh();
+            $environment = $process->environment;
+            if (in_array('clone', $command, true)) {
+                $remoteArgument = array_search('https://github.com:443/example/brain.git', $command, true);
+                expect($remoteArgument)->not->toBeFalse()
+                    ->and($command)->toContain('http.curloptResolve=github.com:443:8.8.8.8', 'http.sslVerify=true', 'http.followRedirects=false')
+                    ->and(implode(' ', $command))->not->toContain('extraHeader')
+                    ->and($environment['GIT_ASKPASS'] ?? false)->toBeFalse()
+                    ->and($environment['INSTITUTA_GIT_AUTH_HEADER'] ?? false)->toBeFalse()
+                    ->and($environment['GIT_ALLOW_PROTOCOL'])->toBe('https')
+                    ->and($environment['GIT_TERMINAL_PROMPT'])->toBe('0')
+                    ->and($environment['GIT_LFS_SKIP_SMUDGE'])->toBe('1')
+                    ->and($process->timeout)->toBe(120)
+                    ->and($process->quietly)->toBeFalse();
 
-    expect($source->sync_status)->toBe(SyncStatusEnum::Failed)
-        ->and($report['reason'])->toBe('sync_failed')
-        ->and($report['message'])->toContain('Git credential or INSTITUTA_GITHUB_TOKEN')
-        ->and(Item::query()->where('source_id', $source->id)->count())->toBe(0);
+                if ($remoteError !== null) {
+                    return Process::result(errorOutput: $remoteError, exitCode: 128);
+                }
 
-    Process::assertNothingRan();
+                // Substitute the HTTPS endpoint at the process boundary so Git can read the bare fixture offline.
+                $command[$remoteArgument] = $remote;
+                $environment['GIT_ALLOW_PROTOCOL'] = 'file';
+            }
+
+            $localGit = new SymfonyProcess($command, $process->path, $environment, timeout: $process->timeout);
+            $localGit->run();
+
+            return Process::result(output: $localGit->getOutput(), errorOutput: $localGit->getErrorOutput(), exitCode: $localGit->getExitCode());
+        });
+
+        $report = app(SourceSyncService::class)->sync($source);
+        $source->refresh();
+
+        Process::assertRanTimes(fn (PendingProcess $process): bool => in_array('clone', (array) $process->command, true), 1);
+
+        if ($expectedFailure === null) {
+            expect($report['message'] ?? null)->toBeNull();
+            expect($source->sync_status)->toBe(SyncStatusEnum::Ok)
+                ->and(Item::query()->where('source_id', $source->id)->where('path', 'rules/coding.md')->exists())->toBeTrue();
+        } else {
+            expect($source->sync_status)->toBe(SyncStatusEnum::Failed)
+                ->and($source->last_sync_report)->toBe($report)
+                ->and($report)->toMatchArray([...$expectedFailure, 'items_upserted' => 0])
+                ->and(Item::query()->where('source_id', $source->id)->exists())->toBeFalse()
+                ->and(is_dir($mirror))->toBeFalse();
+        }
+    } finally {
+        File::deleteDirectory($mirror);
+        File::deleteDirectory($workspace);
+    }
+})->with([
+    'anonymous access' => [null, null],
+    'private repository' => [
+        "fatal: could not read Username for 'https://github.com:443': terminal prompts disabled",
+        ['reason' => 'auth_required', 'message' => 'This repository is private or GitHub refused anonymous access: choose a Git credential.'],
+    ],
+    'rate limit' => [
+        'fatal: The requested URL returned error: 429',
+        ['reason' => 'auth_required', 'message' => 'This repository is private or GitHub refused anonymous access: choose a Git credential.'],
+    ],
+    'server error' => [
+        'fatal: The requested URL returned error: 503',
+        ['reason' => 'sync_failed', 'message' => 'Git source operation failed. Check the repository, ref, Git credentials and size limit.'],
+    ],
+]);
+
+it('settles an interrupted queued sync only when the failed attempt owned the source lock', function (): void {
+    $source = Source::factory()->syncing()->create();
+    $queueId = (string) Str::uuid7();
+    $lock = Cache::lock('instituta.source-sync:'.$source->id, 60, $queueId.':1');
+    expect($lock->get())->toBeTrue();
+
+    $queueJob = Mockery::mock(Job::class);
+    $queueJob->shouldReceive('uuid')->andReturn($queueId);
+    $queueJob->shouldReceive('attempts')->andReturn(2, 1);
+    $job = (new SyncSourceJob($source->id))->setJob($queueJob);
+    $exception = new RuntimeException('Worker stopped');
+
+    $job->failed($exception);
+    expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Syncing);
+
+    $job->failed($exception);
+    expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Failed)
+        ->and($source->last_sync_report)->toMatchArray(['reason' => 'sync_failed', 'items_upserted' => 0]);
+
+    expect(Cache::lock('instituta.source-sync:'.$source->id)->get())->toBeFalse();
 });
 
 it('persists structured tables and rows from a shadcn registry source', function (): void {
@@ -389,6 +492,7 @@ it('persists structured tables and rows from a shadcn registry source', function
 });
 
 it('adds a source and syncs via artisan commands', function (): void {
+    Queue::fake([SyncSourceJob::class]);
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     $organisation = Organisation::factory()->create();
     $fixture = base_path('tests/Unit/Brain/Fixtures/native');
@@ -414,6 +518,7 @@ it('adds a source and syncs via artisan commands', function (): void {
     }
 
     $source = Source::query()->where('name', 'CLI local')->firstOrFail();
+    Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id && $job->afterCommit === true);
 
     $this->artisan('instituta:sync', [
         'source' => $source->id,

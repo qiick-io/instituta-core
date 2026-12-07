@@ -28,6 +28,8 @@ class UpgradeCommand extends Command
 
     protected $description = 'Run post-fetch upgrade steps (migrate, permissions sync, queue restart). Never use create-project to update.';
 
+    private const int SCHEMA_DRIFT_EXIT_CODE = 3;
+
     /**
      * Artisan name of this upgrade command, used by the fresh-process retry.
      */
@@ -49,6 +51,8 @@ class UpgradeCommand extends Command
     public function handle(): int
     {
         if (($exitCode = $this->beginUpgradeWithFreshConfiguration()) !== null) {
+            $this->reportSchemaDrift($exitCode);
+
             return $exitCode;
         }
 
@@ -69,6 +73,12 @@ class UpgradeCommand extends Command
             if ($code !== self::SUCCESS) {
                 return $code;
             }
+        }
+
+        if ($this->callSilently('instituta:check') !== self::SUCCESS) {
+            $this->reportSchemaDrift(self::SCHEMA_DRIFT_EXIT_CODE);
+
+            return self::SCHEMA_DRIFT_EXIT_CODE;
         }
 
         if (! $this->option('no-permissions')) {
@@ -95,12 +105,6 @@ class UpgradeCommand extends Command
             return self::FAILURE;
         }
 
-        if ($this->callSilently('instituta:check') !== self::SUCCESS) {
-            $this->error('Instituta validation failed. Run php artisan instituta:check for details.');
-
-            return self::FAILURE;
-        }
-
         if ($this->callSilently('ai-conversations:check') !== self::SUCCESS) {
             $this->error('AI conversation validation failed. Run php artisan ai-conversations:check for details.');
 
@@ -111,5 +115,13 @@ class UpgradeCommand extends Command
         $this->info('Automated subset done. The deploy pipeline rebuilds the configuration cache.');
 
         return self::SUCCESS;
+    }
+
+    /** Report schema drift in either process while preserving the cache worker's silent output contract. */
+    private function reportSchemaDrift(int $exitCode): void
+    {
+        if ($exitCode === self::SCHEMA_DRIFT_EXIT_CODE) {
+            $this->error(CheckCommand::SCHEMA_DRIFT_HINT.'. Run php artisan instituta:check for details.');
+        }
     }
 }

@@ -14,6 +14,7 @@ enum GitRemoteAuthFailureEnum: string
     case Expired = 'expired';
     case NotVisible = 'not_visible';
     case Unreachable = 'unreachable';
+    case AnonymousAccessRefused = 'anonymous_access_refused';
 
     public function safeMessage(): string
     {
@@ -23,6 +24,7 @@ enum GitRemoteAuthFailureEnum: string
             self::Expired => 'The Git credential or token has expired. Renew it under Settings → Integrations.',
             self::NotVisible => 'The repository is not visible with this credential (private repo, wrong account, or missing access).',
             self::Unreachable => 'The Git remote could not be reached. Check the URL, allowlist and network.',
+            self::AnonymousAccessRefused => 'This repository is private or GitHub refused anonymous access: choose a Git credential.',
         };
     }
 }

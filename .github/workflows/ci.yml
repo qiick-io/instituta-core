@@ -164,6 +164,16 @@ jobs:
           PGPASSWORD="$DB_PASSWORD" psql -v ON_ERROR_STOP=1 -h "$DB_HOST" -U "$DB_USERNAME" -d "$DB_DATABASE" -c 'CREATE EXTENSION vector'
           php artisan migrate --force --no-interaction
 
+      - name: Pest generated column schema check on PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/CheckCommandTest.php --filter='accepts a nullable stored generated column'
+
       - name: Pest model-specific embeddings on PostgreSQL
         env:
           DB_CONNECTION: pgsql
