@@ -324,6 +324,7 @@
             "title": "Signed-in browsers"
         },
         "instance": {
+            "organisationName": "Organisation name",
             "breadcrumb": "Instance settings",
             "defaultLanguage": "Default language",
             "description": "Description",
@@ -1491,7 +1492,9 @@
             "checkingLink": "Checking the setup link…",
             "getLink": "On the server, run php artisan instituta:setup-link and open the link it prints. The link works once and expires after one hour.",
             "requiredHint": "Fields marked with * are required.",
-            "organisationName": "Organisation name",
+            "organisationName": "Organisation name (optional)",
+            "organisationNameHint": "You can change this later in Settings.",
+            "invalidLink": "This setup link is invalid or has expired.",
             "submit": "Create organisation and owner"
         },
         "login": {

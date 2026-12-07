@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Testing\AssertableInertia;
 
@@ -105,11 +106,12 @@ it('checks the instance password policy and keeps the token out of flashed input
     $this->postJson(route('setup.validate'), ['setup_token' => $token])->assertNoContent();
 });
 
-it('creates and signs in the first owner, then permanently consumes the link', function (): void {
+it('creates and signs in the first owner, then permanently consumes the link', function (array $organisationInput, string $expectedName): void {
+    config(['app.name' => 'Instance Studio']);
     $token = app(SetupTokenService::class)->issue();
     $payload = [
         'setup_token' => $token,
-        'organisation_name' => 'First Studio',
+        ...$organisationInput,
         'first_name' => 'Ada',
         'last_name' => 'Owner',
         'email' => 'OWNER@example.test',
@@ -127,18 +129,27 @@ it('creates and signs in the first owner, then permanently consumes the link', f
         ->and($owner->email_verified_at)->not->toBeNull()
         ->and(Hash::check($payload['password'], $owner->password))->toBeTrue()
         ->and(app(EffectivePermissionResolverService::class)->isSuperAdmin($owner))->toBeTrue()
-        ->and($organisation->slug)->toBe('first-studio')
+        ->and($organisation->name)->toBe($expectedName)
+        ->and($organisation->slug)->toBe(Str::slug($expectedName))
         ->and(Company::query()->sole()->kind)->toBe(CompanyKindEnum::Own)
-        ->and(Company::query()->sole()->name)->toBe('First Studio')
+        ->and(Company::query()->sole()->name)->toBe($expectedName)
         ->and($principal->organisation_id)->toBe($organisation->id)
         ->and(brainGrantsFor($principal)->sole()->role)->toBe(RoleEnum::Owner)
         ->and(ApiKey::query()->exists())->toBeFalse()
         ->and(Setting::query()->where('group', 'setup')->sole()->value)->toBeTrue();
 
+    $this->get(route('setup.show'))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page->component('auth/setup-closed'));
     $this->postJson(route('setup.store'), $payload)->assertForbidden();
     $this->artisan('instituta:setup-link')->assertFailed();
     $this->assertDatabaseCount('users', 1);
-});
+})->with([
+    'custom name' => [['organisation_name' => 'First Studio'], 'First Studio'],
+    'blank name' => [['organisation_name' => ''], 'Instance Studio'],
+    'whitespace name' => [['organisation_name' => '   '], 'Instance Studio'],
+    'omitted name' => [[], 'Instance Studio'],
+]);
 
 it('excludes a second connection while a claim is provisioning the owner', function (): void {
     $databaseFile = tempnam(sys_get_temp_dir(), 'instituta-setup-');

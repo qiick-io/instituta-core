@@ -21,8 +21,13 @@ class StoreFirstOwnerRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
-        $name = $this->input('organisation_name');
-        $this->merge(['organisation_slug' => is_string($name) ? Str::slug($name) : '']);
+        $name = $this->input('organisation_name') ?? app(SetupTokenService::class)->defaultOrganisationName();
+        $slug = is_string($name) ? Str::slug($name) : '';
+
+        $this->merge([
+            'organisation_name' => $name,
+            'organisation_slug' => $slug === '' ? 'first-organisation' : Str::limit($slug, 255, ''),
+        ]);
     }
 
     /** @return array<string, list<Password|string>> */
@@ -30,7 +35,7 @@ class StoreFirstOwnerRequest extends FormRequest
     {
         return [
             'setup_token' => ['required', 'string', 'size:48'],
-            'organisation_name' => ['required', 'string', 'max:255'],
+            'organisation_name' => ['nullable', 'string', 'max:255'],
             'organisation_slug' => ['required', 'string', 'max:255', 'unique:'.Organisation::class.',slug'],
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['nullable', 'string', 'max:255'],

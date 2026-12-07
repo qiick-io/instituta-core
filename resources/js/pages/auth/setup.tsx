@@ -5,6 +5,7 @@ import PasswordInput from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import {
     Field,
+    FieldDescription,
     FieldError,
     FieldGroup,
     FieldLabel,
@@ -15,12 +16,19 @@ import AuthLayout from '@/layouts/auth-layout';
 import { store, validate } from '@/routes/setup';
 
 /** First-run account form using the Excubia auth setup pattern and a fragment-only link. */
-export default function Setup({ passwordRules }: { passwordRules: string }) {
+export default function Setup({
+    defaultOrganisationName,
+    passwordRules,
+}: {
+    defaultOrganisationName: string;
+    passwordRules: string;
+}) {
     const { t } = useTranslation();
     const { cancel, processing, submit, transform } = useHttp<{
         setup_token: string;
     }>();
     const [setupToken, setSetupToken] = useState<string | null>(null);
+    const [hasRejectedLink, setHasRejectedLink] = useState(false);
 
     useEffect(() => {
         let isMounted = true;
@@ -31,6 +39,8 @@ export default function Setup({ passwordRules }: { passwordRules: string }) {
             cancel();
 
             if (!token) {
+                setSetupToken(null);
+
                 return;
             }
 
@@ -39,7 +49,15 @@ export default function Setup({ passwordRules }: { passwordRules: string }) {
 
             transform(() => ({ setup_token: token }));
             void submit(validate(), {
-                onStart: () => setSetupToken(null),
+                onStart: () => {
+                    setSetupToken(null);
+                    setHasRejectedLink(false);
+                },
+                onHttpException: (response) => {
+                    if (isCurrentLink() && response.status === 403) {
+                        setHasRejectedLink(true);
+                    }
+                },
                 onSuccess: () => {
                     if (isCurrentLink()) {
                         setSetupToken(token);
@@ -78,14 +96,21 @@ export default function Setup({ passwordRules }: { passwordRules: string }) {
             {setupToken ? (
                 <FirstOwnerForm
                     setupToken={setupToken}
+                    defaultOrganisationName={defaultOrganisationName}
                     passwordRules={passwordRules}
                 />
             ) : (
-                <p className="text-sm text-muted-foreground" role="status">
-                    {processing
-                        ? t('auth.setup.checkingLink')
-                        : t('auth.setup.getLink')}
-                </p>
+                <div
+                    className="space-y-2 text-sm text-muted-foreground"
+                    role="status"
+                >
+                    {hasRejectedLink && <p>{t('auth.setup.invalidLink')}</p>}
+                    <p>
+                        {processing
+                            ? t('auth.setup.checkingLink')
+                            : t('auth.setup.getLink')}
+                    </p>
+                </div>
             )}
         </AuthLayout>
     );
@@ -94,9 +119,11 @@ export default function Setup({ passwordRules }: { passwordRules: string }) {
 /** Uses the same field and password controls as the other auth pages. */
 function FirstOwnerForm({
     setupToken,
+    defaultOrganisationName,
     passwordRules,
 }: {
     setupToken: string;
+    defaultOrganisationName: string;
     passwordRules: string;
 }) {
     const { t } = useTranslation();
@@ -117,10 +144,11 @@ function FirstOwnerForm({
                         name="organisation_name"
                         label={t('auth.setup.organisationName')}
                         autoComplete="organization"
+                        defaultValue={defaultOrganisationName}
+                        description={t('auth.setup.organisationNameHint')}
                         error={
                             errors.organisation_name ?? errors.organisation_slug
                         }
-                        isRequired
                     />
                     <SetupField
                         name="first_name"
@@ -181,6 +209,8 @@ function SetupField({
     autoComplete,
     passwordRules,
     error,
+    defaultValue,
+    description,
     isRequired,
 }: {
     name: string;
@@ -189,16 +219,24 @@ function SetupField({
     autoComplete: string;
     passwordRules?: string;
     error?: string;
+    defaultValue?: string;
+    description?: string;
     isRequired?: boolean;
 }) {
     const isEmailField = type === 'email';
+    const describedBy = [
+        description ? `${name}-description` : undefined,
+        error ? `${name}-error` : undefined,
+    ]
+        .filter(Boolean)
+        .join(' ');
     const inputProps = {
         id: name,
         name,
         autoComplete,
         required: isRequired,
         'aria-invalid': error ? true : undefined,
-        'aria-describedby': error ? `${name}-error` : undefined,
+        'aria-describedby': describedBy || undefined,
     };
 
     return (
@@ -213,8 +251,14 @@ function SetupField({
                 <Input
                     {...inputProps}
                     type={isEmailField ? 'email' : 'text'}
+                    defaultValue={defaultValue}
                     spellCheck={isEmailField ? false : undefined}
                 />
+            )}
+            {description && (
+                <FieldDescription id={`${name}-description`}>
+                    {description}
+                </FieldDescription>
             )}
             <FieldError id={`${name}-error`}>{error}</FieldError>
         </Field>

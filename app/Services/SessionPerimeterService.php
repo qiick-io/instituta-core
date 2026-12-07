@@ -47,6 +47,12 @@ final class SessionPerimeterService
         return $principal;
     }
 
+    /** The person's home organisation is independent of the currently selected company or product. */
+    public function homeOrganisation(Request $request): ?Organisation
+    {
+        return app(SessionBootstrapService::class)->forRequest($request)->principal?->organisation()->first();
+    }
+
     /**
      * Authenticated person principal + session scope, or null when the UI has no perimeter yet.
      * Aborts 401 when the request has no signed-in user.

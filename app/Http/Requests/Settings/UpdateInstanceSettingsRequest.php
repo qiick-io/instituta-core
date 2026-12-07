@@ -21,6 +21,7 @@ final class UpdateInstanceSettingsRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'organisation_name' => ['sometimes', 'required', 'string', 'max:255'],
             'app_name' => ['nullable', 'string', 'max:100'],
             'description' => ['nullable', 'string', 'max:1000'],
             'report_bug_url' => ['nullable', 'url:http,https', 'max:2048'],

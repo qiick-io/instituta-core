@@ -27,10 +27,15 @@ type GeneralInstanceSettings = Pick<
 
 type Props = {
     instance: GeneralInstanceSettings;
+    organisationName: string | null;
 };
 
-function buildFormState(instance: GeneralInstanceSettings) {
+function buildFormState(
+    instance: GeneralInstanceSettings,
+    organisationName: string | null,
+) {
     return {
+        organisation_name: organisationName ?? '',
         app_name: instance.app_name ?? '',
         description: instance.description ?? '',
         report_bug_url: instance.report_bug_url ?? '',
@@ -42,7 +47,10 @@ function buildFormState(instance: GeneralInstanceSettings) {
  * Settings → General: the instance name and description, the bug report link, and
  * activity log retention. Copied from Excubia's project settings.
  */
-export default function InstanceSettingsPage({ instance }: Props) {
+export default function InstanceSettingsPage({
+    instance,
+    organisationName,
+}: Props) {
     const { t } = useTranslation();
     const layoutProps = {
         breadcrumbs: [
@@ -52,9 +60,15 @@ export default function InstanceSettingsPage({ instance }: Props) {
             },
         ],
     };
-    const [form, setForm] = useState(() => buildFormState(instance));
-    const initialForm = useMemo(() => buildFormState(instance), [instance]);
+    const [form, setForm] = useState(() =>
+        buildFormState(instance, organisationName),
+    );
+    const initialForm = useMemo(
+        () => buildFormState(instance, organisationName),
+        [instance, organisationName],
+    );
     const isDirty =
+        form.organisation_name !== initialForm.organisation_name ||
         form.app_name !== initialForm.app_name ||
         form.description !== initialForm.description ||
         form.report_bug_url !== initialForm.report_bug_url ||
@@ -94,6 +108,23 @@ export default function InstanceSettingsPage({ instance }: Props) {
                                         />
 
                                         <FieldGroup className="gap-6">
+                                            {organisationName !== null && (
+                                                <OrganisationNameField
+                                                    value={
+                                                        form.organisation_name
+                                                    }
+                                                    error={
+                                                        errors.organisation_name
+                                                    }
+                                                    onChange={(name) =>
+                                                        setForm((current) => ({
+                                                            ...current,
+                                                            organisation_name:
+                                                                name,
+                                                        }))
+                                                    }
+                                                />
+                                            )}
                                             <Field
                                                 data-invalid={
                                                     errors.app_name
@@ -320,5 +351,36 @@ export default function InstanceSettingsPage({ instance }: Props) {
                 </UnsavedChangesGuard>
             </SettingsLayout>
         </AppLayout>
+    );
+}
+
+/** Edits the active person's organisation name with the general settings form. */
+function OrganisationNameField({
+    value,
+    onChange,
+    error,
+}: {
+    value: string;
+    onChange: (name: string) => void;
+    error?: string;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <Field data-invalid={error ? true : undefined}>
+            <FieldLabel htmlFor="organisation_name">
+                {t('settings.instance.organisationName')}
+            </FieldLabel>
+            <Input
+                id="organisation_name"
+                name="organisation_name"
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                required
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'organisation-name-error' : undefined}
+            />
+            <FieldError id="organisation-name-error">{error}</FieldError>
+        </Field>
     );
 }

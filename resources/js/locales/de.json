@@ -324,6 +324,7 @@
             "title": "Angemeldete Browser"
         },
         "instance": {
+            "organisationName": "Name der Organisation",
             "breadcrumb": "Instanzeinstellungen",
             "defaultLanguage": "Standardsprache",
             "description": "Beschreibung",
@@ -1491,7 +1492,9 @@
             "checkingLink": "Einrichtungslink wird geprüft…",
             "getLink": "Führen Sie auf dem Server php artisan instituta:setup-link aus und öffnen Sie den ausgegebenen Link. Er funktioniert einmal und läuft nach einer Stunde ab.",
             "requiredHint": "Mit * gekennzeichnete Felder sind Pflichtfelder.",
-            "organisationName": "Name der Organisation",
+            "organisationName": "Name der Organisation (optional)",
+            "organisationNameHint": "Sie können den Namen später in den Einstellungen ändern.",
+            "invalidLink": "Dieser Einrichtungslink ist ungültig oder abgelaufen.",
             "submit": "Organisation und Inhaberkonto erstellen"
         },
         "login": {
