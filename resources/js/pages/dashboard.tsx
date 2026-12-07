@@ -10,7 +10,10 @@ import { dashboard } from '@/routes';
 import AppLayout from '@/layouts/app-layout';
 
 type DashboardProps =
-    | ({ hasPerimeter: true } & Partial<DashboardOverviewMetrics>)
+    | ({
+          hasPerimeter: true;
+          canAddSource: boolean;
+      } & Partial<DashboardOverviewMetrics>)
     | { hasPerimeter: false };
 
 /**
@@ -44,6 +47,7 @@ export default function Dashboard(props: DashboardProps) {
                         fallback={<DashboardOverviewFallback />}
                     >
                         <DashboardOverviewPanel
+                            canAddSource={props.canAddSource}
                             contentStats={props.contentStats!}
                             areaCounts={props.areaCounts!}
                             sources={props.sources!}

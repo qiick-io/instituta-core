@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Http\Controllers;
 
 use App\Brain\Enums\RoleEnum;
+use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainHealthService;
 use App\Services\Dashboard\DashboardOverviewMetricsService;
 use App\Services\SessionBootstrapService;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -43,6 +45,7 @@ final class DashboardController extends Controller
 
         return Inertia::render('dashboard', [
             'hasPerimeter' => true,
+            'canAddSource' => Gate::allows('create', [Source::class, $perimeter]),
             'contentStats' => Inertia::defer(fn (): array => $this->metrics->contentStats($perimeter), 'overview'),
             'areaCounts' => Inertia::defer(fn (): array => $this->metrics->areaCounts($perimeter), 'overview'),
             'sources' => Inertia::defer(fn (): array => $this->metrics->sources($perimeter), 'overview'),

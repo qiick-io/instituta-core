@@ -20,7 +20,8 @@ class UpdateGitCredentialRequest extends FormRequest
         $credential = $this->route('gitCredential');
 
         return $credential instanceof GitCredential
-            && ($this->user()?->can('update', $credential) ?? false);
+            && ($this->user()?->can('update', $credential) ?? false)
+            && $this->canPrepareSourceDraft();
     }
 
     /**

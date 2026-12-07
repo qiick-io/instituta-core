@@ -752,7 +752,7 @@
             "create": "Aggiungi repository",
             "createTitle": "Aggiungi un repository",
             "editTitle": "Modifica repository",
-            "formDescription": "Instituta legge soltanto questo repository; non ci scrive mai.",
+            "formDescription": "Instituta indicizza questo repository. Una credenziale con permessi di scrittura consente di pubblicare le proposte approvate.",
             "fieldLocalPath": "Percorso locale",
             "localPathHint": "Percorso assoluto di una cartella su questo server.",
             "fieldRemoteUrl": "URL del repository",
@@ -788,11 +788,20 @@
                 "internal": "Interna",
                 "restricted": "Riservata"
             },
-            "fieldGitCredential": "Credenziale Git",
-            "gitCredentialNone": "Nessuna (fallback ambiente)",
-            "gitCredentialOption": "{{name}}",
-            "gitCredentialHint": "Opzionale. Deve corrispondere all'host e all'organizzazione del repository.",
-            "gitCredentialHintManage": "Opzionale. Gestisci le credenziali in Istanza → Integrazioni.",
+            "fieldGitCredential": "Credenziale Git (per repository privati)",
+            "gitCredentialNone": "Nessuna",
+            "gitCredentialHint": "Scegli una credenziale per l’host di questo repository.",
+            "manageGitCredentialsLink": "Gestisci credenziali Git",
+            "addSource": "Aggiungi sorgente",
+            "firstSourceTitle": "Aggiungi la tua prima sorgente",
+            "firstSourceDescription": "Una sorgente è un repository che la base di conoscenza legge e indicizza.",
+            "firstSync": {
+                "queuedToast": "Sorgente aggiunta. Prima sincronizzazione in coda.",
+                "idle": "Prima sincronizzazione in coda",
+                "syncing": "Sincronizzazione in corso",
+                "ok": "Sorgente sincronizzata",
+                "failed": "Sincronizzazione non riuscita"
+            },
             "trust": {
                 "title": "Livello di attendibilità",
                 "effective": "Livello applicato all’indice: {{level}}.",
@@ -817,8 +826,7 @@
                 "password": "Password attuale",
                 "passwordRequired": "Inserisci la password attuale per confermare.",
                 "confirm": "Aumenta l’attendibilità"
-            },
-            "manageGitCredentialsLink": "Gestisci credenziali Git"
+            }
         },
         "keys": {
             "title": "Chiavi API",
@@ -1396,7 +1404,7 @@
         },
         "sources": {
             "title": "Nessuna sorgente",
-            "description": "Le sorgenti appaiono qui dopo la configurazione per questo scope."
+            "description": "Una credenziale Git dà accesso a un repository, mentre aggiungere il repository ne importa i contenuti."
         },
         "proposals": {
             "title": "Nessuna proposta in questo filtro",
@@ -1978,17 +1986,19 @@
                 "unreachable": "Impossibile raggiungere l’host Git. Controlla l’URL del repository e la rete, poi riprova."
             },
             "connectionWorks": "Connessione riuscita per {{host}}",
+            "sourceHandoffHint": "Salva questa credenziale e continua al modulo del repository.",
+            "addRepositorySource": "Aggiungi questo repository come sorgente",
             "failureTitle": "Connessione non riuscita"
         },
         "offer": {
             "title": "Questo repository richiede una credenziale",
             "description": "La sync non è riuscita ad autenticarsi. Aggiungi una credenziale per l'host, poi sincronizza di nuovo.",
             "add": "Aggiungi credenziale",
-            "fromForm": "Nessuna credenziale per questo host. Aggiungine una prima di sincronizzare un repository privato."
+            "fromForm": "Non ci sono ancora credenziali per questo host."
         },
         "revokeDialog": {
             "title": "Revocare {{name}}?",
-            "description": "I repository che usano questa credenziale tornano a INSTITUTA_GITHUB_TOKEN se impostato, altrimenti la sync fallisce. L'azione non è annullabile.",
+            "description": "I repository collegati verranno sincronizzati in modo anonimo. I repository privati richiedono una credenziale sostitutiva e la pubblicazione delle proposte richiede permessi di scrittura. L'azione non è annullabile.",
             "confirm": "Revoca credenziale"
         }
     }

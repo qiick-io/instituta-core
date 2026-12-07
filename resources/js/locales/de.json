@@ -752,7 +752,7 @@
             "create": "Repository hinzufügen",
             "createTitle": "Ein Repository hinzufügen",
             "editTitle": "Repository bearbeiten",
-            "formDescription": "Instituta liest dieses Repository nur; es schreibt nie hinein.",
+            "formDescription": "Instituta indexiert dieses Repository. Mit Schreibrechten können angenommene Vorschläge veröffentlicht werden.",
             "fieldLocalPath": "Lokaler Pfad",
             "localPathHint": "Absoluter Pfad zu einem Ordner auf diesem Server.",
             "fieldRemoteUrl": "Repository-URL",
@@ -788,11 +788,20 @@
                 "internal": "Intern",
                 "restricted": "Eingeschränkt"
             },
-            "fieldGitCredential": "Git-Anmeldedaten",
-            "gitCredentialNone": "Keine (Umgebungs-Fallback)",
-            "gitCredentialOption": "{{name}}",
-            "gitCredentialHint": "Optional. Muss zu Host und Organisation dieses Repositories passen.",
-            "gitCredentialHintManage": "Optional. Anmeldedaten unter Instanz → Integrationen verwalten.",
+            "fieldGitCredential": "Git-Anmeldedaten (für private Repositorys)",
+            "gitCredentialNone": "Keine",
+            "gitCredentialHint": "Wähle Anmeldedaten für den Host dieses Repositorys.",
+            "manageGitCredentialsLink": "Git-Anmeldedaten verwalten",
+            "addSource": "Quelle hinzufügen",
+            "firstSourceTitle": "Füge deine erste Quelle hinzu",
+            "firstSourceDescription": "Eine Quelle ist ein Repository, das die Wissensbasis liest und indexiert.",
+            "firstSync": {
+                "queuedToast": "Quelle hinzugefügt. Erster Abgleich in der Warteschlange.",
+                "idle": "Erster Abgleich in der Warteschlange",
+                "syncing": "Quelle wird synchronisiert",
+                "ok": "Quelle synchronisiert",
+                "failed": "Synchronisierung fehlgeschlagen"
+            },
             "trust": {
                 "title": "Vertrauensstufe",
                 "effective": "Derzeit im Index angewendet: {{level}}.",
@@ -817,8 +826,7 @@
                 "password": "Aktuelles Passwort",
                 "passwordRequired": "Gib zur Bestätigung dein aktuelles Passwort ein.",
                 "confirm": "Vertrauensstufe erhöhen"
-            },
-            "manageGitCredentialsLink": "Git-Anmeldedaten verwalten"
+            }
         },
         "keys": {
             "title": "API-Schlüssel",
@@ -1396,7 +1404,7 @@
         },
         "sources": {
             "title": "Noch keine Quellen",
-            "description": "Quellen erscheinen hier nach der Konfiguration für diesen Scope."
+            "description": "Git-Anmeldedaten gewähren Zugriff auf ein Repository, und das Hinzufügen des Repositorys importiert seine Inhalte."
         },
         "proposals": {
             "title": "Keine Vorschläge in diesem Filter",
@@ -1978,17 +1986,19 @@
                 "unreachable": "Der Git-Host war nicht erreichbar. Prüfe die Repository-URL und das Netzwerk und versuche es erneut."
             },
             "connectionWorks": "Verbindung funktioniert für {{host}}",
+            "sourceHandoffHint": "Speichere diese Anmeldedaten und fahre mit dem Repository-Formular fort.",
+            "addRepositorySource": "Dieses Repository als Quelle hinzufügen",
             "failureTitle": "Verbindung fehlgeschlagen"
         },
         "offer": {
             "title": "Dieses Repository braucht Anmeldedaten",
             "description": "Der Sync konnte sich nicht authentifizieren. Host-Anmeldedaten hinzufügen, dann erneut synchronisieren.",
             "add": "Anmeldedaten hinzufügen",
-            "fromForm": "Noch keine Anmeldedaten für diesen Host. Vor dem Sync eines privaten Repositories hinzufügen."
+            "fromForm": "Für diesen Host sind keine Anmeldedaten eingerichtet."
         },
         "revokeDialog": {
             "title": "{{name}} widerrufen?",
-            "description": "Repositories mit diesen Anmeldedaten fallen auf INSTITUTA_GITHUB_TOKEN zurück, falls gesetzt, sonst schlägt der Sync fehl. Nicht rückgängig machbar.",
+            "description": "Verknüpfte Repositories werden anonym synchronisiert. Private Repositories benötigen neue Anmeldedaten. Zum Veröffentlichen von Vorschlägen sind Schreibrechte erforderlich. Dies kann nicht rückgängig gemacht werden.",
             "confirm": "Anmeldedaten widerrufen"
         }
     }

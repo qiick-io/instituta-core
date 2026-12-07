@@ -28,6 +28,7 @@ type FormState = {
     username: string;
     secret: string;
     expires_at: string;
+    source_remote_url?: string | null;
 };
 
 export type GitCredentialTestFields = {
@@ -64,7 +65,8 @@ export function GitCredentialFormFields({
     const kindError = testErrors.kind ?? form.errors.kind;
     const usernameError = testErrors.username ?? form.errors.username;
     const secretError = testErrors.secret ?? form.errors.secret;
-    const remoteUrlError = testErrors.remote_url;
+    const remoteUrlError =
+        testErrors.remote_url ?? form.errors.source_remote_url;
 
     return (
         <FieldGroup className="gap-4">
@@ -247,6 +249,7 @@ export function GitCredentialFormFields({
                     onChange={(event) => {
                         onRemoteUrlChange(event.target.value);
                         onClearTestError('remote_url');
+                        form.clearErrors('source_remote_url');
                     }}
                     placeholder="https://github.com/org/repo"
                     className="font-mono text-sm"

@@ -43,6 +43,7 @@ final class ClassifyGitRemoteAuthFailureService
         if (
             str_contains($haystack, 'authentication failed')
             || str_contains($haystack, 'invalid username or password')
+            || str_contains($haystack, 'terminal prompts disabled')
             || str_contains($haystack, 'access denied')
             || str_contains($haystack, '401')
             || str_contains($haystack, 'http basic:')

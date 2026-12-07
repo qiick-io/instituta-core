@@ -752,7 +752,7 @@
             "create": "Add repository",
             "createTitle": "Add a repository",
             "editTitle": "Edit repository",
-            "formDescription": "Instituta only reads this repository; it never writes to it.",
+            "formDescription": "Instituta indexes this repository. A writable credential enables publishing accepted proposals.",
             "fieldLocalPath": "Local path",
             "localPathHint": "Absolute path to a folder on this server.",
             "fieldRemoteUrl": "Repository URL",
@@ -788,11 +788,20 @@
                 "internal": "Internal",
                 "restricted": "Restricted"
             },
-            "fieldGitCredential": "Git credential",
-            "gitCredentialNone": "None (environment fallback)",
-            "gitCredentialOption": "{{name}}",
-            "gitCredentialHint": "Optional. Must match this repository host and organisation.",
-            "gitCredentialHintManage": "Optional. Manage credentials under Instance → Integrations.",
+            "fieldGitCredential": "Git credential (for private repositories)",
+            "gitCredentialNone": "None",
+            "gitCredentialHint": "Choose a credential for this repository’s host.",
+            "manageGitCredentialsLink": "Manage Git credentials",
+            "addSource": "Add source",
+            "firstSourceTitle": "Add your first source",
+            "firstSourceDescription": "A source is a repository the brain reads and indexes.",
+            "firstSync": {
+                "queuedToast": "Source added. First sync queued.",
+                "idle": "First sync queued",
+                "syncing": "Syncing source",
+                "ok": "Source synced",
+                "failed": "Source sync failed"
+            },
             "trust": {
                 "title": "Trust level",
                 "effective": "Currently applied to the index: {{level}}.",
@@ -817,8 +826,7 @@
                 "password": "Current password",
                 "passwordRequired": "Enter your current password to confirm.",
                 "confirm": "Raise trust"
-            },
-            "manageGitCredentialsLink": "Manage Git credentials"
+            }
         },
         "keys": {
             "title": "API keys",
@@ -1396,7 +1404,7 @@
         },
         "sources": {
             "title": "No sources yet",
-            "description": "Sources appear here after they are configured for this scope."
+            "description": "A Git credential grants access to a repository, and adding the repository imports its content."
         },
         "proposals": {
             "title": "No proposals in this filter",
@@ -1978,17 +1986,19 @@
                 "unreachable": "The Git host could not be reached. Check the repository URL and network, then try again."
             },
             "connectionWorks": "Connection works for {{host}}",
+            "sourceHandoffHint": "Save this credential and continue to the repository form.",
+            "addRepositorySource": "Add this repository as a source",
             "failureTitle": "Connection failed"
         },
         "offer": {
             "title": "This repository needs a credential",
             "description": "Sync could not authenticate. Add a host credential, then sync again.",
             "add": "Add credential",
-            "fromForm": "No credential for this host yet. Add one before syncing a private repository."
+            "fromForm": "No credential is set up for this host."
         },
         "revokeDialog": {
             "title": "Revoke {{name}}?",
-            "description": "Repositories using this credential fall back to INSTITUTA_GITHUB_TOKEN when set, or sync fails. This cannot be undone.",
+            "description": "Linked repositories will sync anonymously. Private repositories need a replacement credential, and proposal publishing needs one with write access. This cannot be undone.",
             "confirm": "Revoke credential"
         }
     }

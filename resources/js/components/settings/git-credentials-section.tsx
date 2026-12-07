@@ -38,10 +38,12 @@ export function GitCredentialsSection({
     credentials,
     allowedHosts,
     hasOrganisation,
+    canAddSource,
 }: {
     credentials: GitCredentialRow[];
     allowedHosts: string[];
     hasOrganisation: boolean;
+    canAddSource: boolean;
 }) {
     const { t, i18n } = useTranslation();
     const [search, setSearch] = useState(initialSearchQuery);
@@ -271,6 +273,7 @@ export function GitCredentialsSection({
                     editing={editing}
                     allowedHosts={allowedHosts}
                     open={isDrawerOpen}
+                    canAddSource={canAddSource}
                     onCancel={() => {
                         setIsDrawerOpen(false);
                         setEditing(null);

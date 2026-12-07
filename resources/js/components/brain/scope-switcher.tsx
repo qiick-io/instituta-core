@@ -135,7 +135,7 @@ function TruncatingName({
  * Single-choice rows use the Select check mark at the end of the row (never a
  * radio dot) so icons and names stay aligned; type badges carry hierarchy.
  */
-export function ScopeSwitcher() {
+export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
     const { t } = useTranslation();
     const { instituta } = usePage().props;
     const scopes = instituta?.scopes ?? [];
@@ -167,7 +167,10 @@ export function ScopeSwitcher() {
     if (scopes.length < 2) {
         return (
             <p
-                className="max-w-56 truncate text-sm text-muted-foreground"
+                className={cn(
+                    'truncate text-sm text-muted-foreground',
+                    isCompact ? 'max-w-16 sm:max-w-56' : 'max-w-56',
+                )}
                 aria-label={currentAccessibleName}
                 title={currentAccessibleName}
             >
@@ -188,7 +191,10 @@ export function ScopeSwitcher() {
                 <Button
                     variant="outline"
                     aria-label={`${t('brain.scope.label')}: ${currentAccessibleName}`}
-                    className="max-w-56 min-w-0 justify-between gap-2 sm:max-w-72"
+                    className={cn(
+                        'min-w-0 justify-between gap-2 sm:max-w-72',
+                        isCompact ? 'max-w-16' : 'max-w-56',
+                    )}
                     data-test="scope-switcher"
                 >
                     <TypeIcon typeKey={currentTypeKey} />

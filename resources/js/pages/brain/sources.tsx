@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { Head, Link, router } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { Database, Pencil, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -15,6 +15,7 @@ import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import {
     SourceFormDrawer,
+    type SourceDraft,
     type SourceFormRow,
     type SourceGitCredentialOption,
 } from '@/components/brain/source-form-drawer';
@@ -114,7 +115,12 @@ export default function BrainSources({
     // The server ignores `search`; track the last value written to the URL so the debounce
     // hook skips visits that would only repeat the current query.
     const [appliedSearch, setAppliedSearch] = useState(initialSearchQuery);
-    const [isDrawerOpen, setIsDrawerOpen] = useState(false);
+    const flashedDraft = usePage().flash.sourceDraft as SourceDraft | undefined;
+    const [draft, setDraft] = useState<SourceDraft | null>(
+        flashedDraft ?? null,
+    );
+    const isSourceDraftOpen = canManage && flashedDraft !== undefined;
+    const [isDrawerOpen, setIsDrawerOpen] = useState(isSourceDraftOpen);
     const [editing, setEditing] = useState<SourceRow | null>(null);
     const trustRow =
         sources.find((source) => source.id === editing?.id) ?? null;
@@ -136,6 +142,7 @@ export default function BrainSources({
     const closeDrawer = (): void => {
         setIsDrawerOpen(false);
         setEditing(null);
+        setDraft(null);
     };
 
     const openCredentialOffer = (host: string, remoteUrl: string): void => {
@@ -489,7 +496,26 @@ export default function BrainSources({
                 </PageLayout>
             </SettingsLayout>
 
-            {canManage || trustRow ? (
+            {canManage ? (
+                <SourceFormDrawer
+                    editing={editing}
+                    draft={draft}
+                    trustRow={trustRow}
+                    open={isDrawerOpen}
+                    onCancel={closeDrawer}
+                    onSuccess={closeDrawer}
+                    gitCredentials={gitCredentials}
+                    canManageGitCredentials={canManageGitCredentials}
+                    onOfferCredential={
+                        canManageGitCredentials
+                            ? (host, remoteUrl) => {
+                                  closeDrawer();
+                                  openCredentialOffer(host, remoteUrl);
+                              }
+                            : undefined
+                    }
+                />
+            ) : trustRow ? (
                 <Drawer
                     direction="right"
                     open={isDrawerOpen}
@@ -499,27 +525,7 @@ export default function BrainSources({
                         }
                     }}
                 >
-                    {canManage ? (
-                        <SourceFormDrawer
-                            editing={editing}
-                            trustRow={trustRow}
-                            open={isDrawerOpen}
-                            onCancel={closeDrawer}
-                            onSuccess={closeDrawer}
-                            gitCredentials={gitCredentials}
-                            canManageGitCredentials={canManageGitCredentials}
-                            onOfferCredential={
-                                canManageGitCredentials
-                                    ? (host, remoteUrl) => {
-                                          closeDrawer();
-                                          openCredentialOffer(host, remoteUrl);
-                                      }
-                                    : undefined
-                            }
-                        />
-                    ) : trustRow ? (
-                        <SourceTrustDrawer source={trustRow} />
-                    ) : null}
+                    <SourceTrustDrawer source={trustRow} />
                 </Drawer>
             ) : null}
 
@@ -540,11 +546,20 @@ export default function BrainSources({
                         editing={null}
                         allowedHosts={allowedHosts}
                         open={isCredentialDrawerOpen}
+                        canAddSource={canManage}
                         initialHost={credentialOfferHost}
                         testRemoteUrl={credentialOfferRemoteUrl}
                         onCancel={() => setIsCredentialDrawerOpen(false)}
-                        onSuccess={() => {
+                        onSuccess={(sourceDraft) => {
                             setIsCredentialDrawerOpen(false);
+                            if (sourceDraft) {
+                                setEditing(null);
+                                setDraft(sourceDraft);
+                                setIsDrawerOpen(true);
+
+                                return;
+                            }
+
                             router.reload({ only: ['gitCredentials'] });
                         }}
                     />
