@@ -2,9 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Actions\GrantOrganisationAccessAction;
+use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\ThemePresetEnum;
+use App\Models\Organisation;
 use App\Models\Role;
 use App\Models\Setting;
 use App\Models\User;
@@ -67,6 +70,23 @@ dataset('instance settings writes', [
     'authentication & security' => 'instance.security.update',
     'appearance' => 'appearance.update',
 ]);
+
+it('renames the owner organisation from instance settings', function (): void {
+    $owner = instanceSettingsSuperAdmin();
+    $organisation = Organisation::factory()->create(['name' => 'First Studio']);
+    $otherOrganisation = Organisation::factory()->create(['name' => 'Other Studio']);
+    app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, BrainRoleEnum::Owner);
+
+    $this->actingAs($owner)->get(route('instance.edit'))
+        ->assertInertia(fn (Assert $page) => $page->where('organisationName', 'First Studio'));
+    $this->put(route('instance.update'), generalSettingsPayload(['organisation_name' => 'Renamed Studio']))
+        ->assertRedirect(route('instance.edit'));
+    $this->put(route('instance.update'), generalSettingsPayload())
+        ->assertRedirect(route('instance.edit'));
+
+    expect($organisation->refresh()->name)->toBe('Renamed Studio')
+        ->and($otherOrganisation->refresh()->name)->toBe('Other Studio');
+});
 
 it('shows every instance settings page to the instance super-admin', function (string $route, string $component): void {
     $this->actingAs(instanceSettingsSuperAdmin())->get(route($route))

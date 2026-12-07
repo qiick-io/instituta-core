@@ -324,6 +324,7 @@
             "title": "Browser connessi"
         },
         "instance": {
+            "organisationName": "Nome dell’organizzazione",
             "breadcrumb": "Impostazioni istanza",
             "defaultLanguage": "Lingua predefinita",
             "description": "Descrizione del marchio",
@@ -1491,7 +1492,9 @@
             "checkingLink": "Verifica del link di configurazione…",
             "getLink": "Sul server, esegui php artisan instituta:setup-link e apri il link che stampa. Il link funziona una sola volta e scade dopo un’ora.",
             "requiredHint": "I campi contrassegnati con * sono obbligatori.",
-            "organisationName": "Nome dell’organizzazione",
+            "organisationName": "Nome dell’organizzazione (facoltativo)",
+            "organisationNameHint": "Puoi modificarlo in seguito nelle impostazioni.",
+            "invalidLink": "Il link di configurazione non è valido o è scaduto.",
             "submit": "Crea organizzazione e account proprietario"
         },
         "login": {
