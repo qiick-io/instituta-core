@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Models\Organisation;
+use App\Models\Source;
+use App\Models\VaultVersion;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
@@ -18,7 +21,24 @@ it('accepts a nullable stored generated column', function (): void {
     expect($generatedColumn['generation']['type'])->toBe('stored')
         ->and($generatedColumn['nullable'])->toBeTrue();
 
-    $this->artisan('instituta:check')->assertSuccessful();
+    $this->artisan('instituta:check')
+        ->expectsOutputToContain('Published-vault fallback is inactive.')
+        ->assertSuccessful();
+});
+
+it('reports an organisation-wide published-vault fallback when a source has an unpublished draft', function (): void {
+    $organisation = Organisation::factory()->create();
+    $source = Source::factory()->create(['organisation_id' => $organisation->id]);
+    VaultVersion::factory()->create([
+        'organisation_id' => $organisation->id,
+        'sync_source_id' => $source->id,
+        'sequence' => null,
+    ]);
+
+    $this->artisan('instituta:check')
+        ->expectsOutputToContain('Published-vault fallback is active for organisation ['.$organisation->id.']')
+        ->expectsOutputToContain('Unpinned contract reads across this organisation')
+        ->assertSuccessful();
 });
 
 it('rejects a recorded create migration with a missing proposal column', function (): void {

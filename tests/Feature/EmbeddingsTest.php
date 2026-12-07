@@ -14,6 +14,7 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
+use App\Models\VaultVersion;
 use App\Services\BrainEmbeddingService;
 use App\Services\BrainRequestScopeService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
@@ -227,6 +228,44 @@ it('serves similar search inside the perimeter when enabled', function (): void 
     ])->assertOk()
         ->assertJsonPath('query', 'brand')
         ->assertJsonStructure(['results']);
+});
+
+it('embeds a query before acquiring the organisation read transaction', function (string $endpoint): void {
+    config(['ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
+    $seed = embeddingsSeed();
+    $section = embeddingsSection($seed, 'Entry', 'Provider timing proof.');
+    Embeddings::fake([[[1.0, 0.0]]]);
+    app(BrainEmbeddingService::class)->embedSection($section);
+
+    $startingTransactionLevel = DB::transactionLevel();
+    Embeddings::fake(function () use ($startingTransactionLevel): array {
+        expect(DB::transactionLevel())->toBe($startingTransactionLevel);
+
+        return [[1.0, 0.0]];
+    });
+
+    $this->getJson('/api/v1/'.$endpoint.'?scope='.$seed['organisation']->id.'&q=orchid', [
+        'Authorization' => 'Bearer '.$seed['plain'],
+    ])->assertOk()->assertSee('Provider timing proof.');
+})->with(['search', 'context']);
+
+it('reselects the published vault if a sync draft starts during query embedding', function (): void {
+    config(['ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
+    $seed = embeddingsSeed();
+    embeddingsSection($seed, 'Entry', 'Draft content.');
+    Embeddings::fake(function () use ($seed): array {
+        VaultVersion::factory()->create([
+            'organisation_id' => $seed['organisation']->id,
+            'sync_source_id' => $seed['source']->id,
+            'sequence' => null,
+        ]);
+
+        return [[1.0, 0.0]];
+    });
+
+    $this->getJson('/api/v1/search?scope='.$seed['organisation']->id.'&q=draft', [
+        'Authorization' => 'Bearer '.$seed['plain'],
+    ])->assertOk()->assertJsonPath('mode', 'keyword')->assertJsonPath('results', []);
 });
 
 it('EmbedItemSectionJob is unique per section id', function (): void {

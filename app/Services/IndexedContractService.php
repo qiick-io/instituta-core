@@ -10,6 +10,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Contracts\SearchIndexContract;
+use App\Data\QueryEmbeddingData;
 use App\Data\VaultReadData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ItemChangeKindEnum;
@@ -197,9 +198,9 @@ final class IndexedContractService
         ?string $productId = null,
         ?VaultVersion $snapshot = null,
     ): array {
-        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $q, $area, $limit, $mode, $productId): array {
+        return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $mode, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $area, $limit, $mode, $productId): array {
             try {
-                ['mode' => $modeUsed, 'results' => $results] = $this->searchFor($perimeter, $q, $area, $productId, $limit, $mode, $read);
+                ['mode' => $modeUsed, 'results' => $results] = $this->searchFor($perimeter, $q, $area, $productId, $limit, $mode, $read, $embedding);
             } catch (RuntimeException $exception) {
                 $this->audit->record('instituta_search', $perimeter, $apiKey, []);
 
@@ -242,13 +243,13 @@ final class IndexedContractService
         int $budget = self::CONTEXT_DEFAULT_BUDGET,
         ?VaultVersion $snapshot = null,
     ): array {
-        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $q, $productId, $area, $budget): array {
+        return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget): array {
             $vault = $read->snapshot;
             if ($read->usesLiveIndex() && $this->activeFreeze($perimeter) === null) {
                 $vault = $this->snapshots()->latest($perimeter);
             }
 
-            $payload = $this->contextPack($perimeter, $apiKey, $q, $productId, $area, $budget, $read);
+            $payload = $this->contextPack($perimeter, $apiKey, $q, $productId, $area, $budget, $read, $embedding);
 
             if ($vault !== null) {
                 $payload['snapshot'] = $vault->label;
@@ -268,6 +269,7 @@ final class IndexedContractService
         ?string $area,
         int $budget,
         VaultReadData $read,
+        ?QueryEmbeddingData $embedding,
     ): array {
         $budget = max(self::CONTEXT_MIN_BUDGET, min(self::CONTEXT_MAX_BUDGET, $budget));
         $tokensUsed = 0;
@@ -305,7 +307,7 @@ final class IndexedContractService
         }
 
         ['mode' => $modeUsed, 'results' => $hits] = $this->searchFor(
-            $perimeter, $q, $area, $productId, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read,
+            $perimeter, $q, $area, $productId, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding,
         );
         $hitItems = $this->searchItemsQuery($perimeter, $area, $productId, $read)
             ->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', array_column($hits, 'id'))->get()
@@ -574,13 +576,13 @@ final class IndexedContractService
     }
 
     /** @return array{mode: string, results: list<array<string, mixed>>} */
-    private function searchFor(PerimeterData $perimeter, string $query, ?string $area, ?string $productId, int $limit, string $mode, VaultReadData $read): array
+    private function searchFor(PerimeterData $perimeter, string $query, ?string $area, ?string $productId, int $limit, string $mode, VaultReadData $read, ?QueryEmbeddingData $embedding): array
     {
         $items = $this->searchItemsQuery($perimeter, $area, $productId, $read);
 
         if ($read->usesLiveIndex()) {
             /** @var Builder<Item> $items */
-            return $this->runSearch($perimeter, $items, $query, $limit, $mode);
+            return $this->runSearch($perimeter, $items, $query, $limit, $mode, $embedding);
         }
 
         /** @var Builder<ItemRevision> $items */
@@ -655,7 +657,7 @@ final class IndexedContractService
      *
      * @throws RuntimeException When a keyword search driver is unavailable.
      */
-    private function runSearch(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode): array
+    private function runSearch(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, ?QueryEmbeddingData $embedding): array
     {
         $limit = max(1, min(50, $limit));
 
@@ -677,7 +679,7 @@ final class IndexedContractService
 
         if ($modeUsed !== HybridSearchService::MODE_KEYWORD) {
             $hybrid = app(HybridSearchService::class);
-            $results = $hybrid->fuse($keywordHits, $hybrid->semanticHits($perimeter, $query, $allowedIds, $limit), $limit);
+            $results = $hybrid->fuse($keywordHits, $hybrid->semanticHits($perimeter, $embedding, $allowedIds, $limit), $limit);
         }
 
         // Current entries first (#218); the sort is stable, so relevance order holds within each group.
@@ -1176,6 +1178,41 @@ final class IndexedContractService
     private function snapshots(): VaultSnapshotService
     {
         return app(VaultSnapshotService::class);
+    }
+
+    /**
+     * Finish snapshot, keyword-only, and empty reads immediately. When a live read needs an
+     * embedding, release the lock for the provider call and reselect the vault and perimeter
+     * against the current data before using the vector.
+     *
+     * @param  Closure(VaultReadData, ?QueryEmbeddingData): array<string, mixed>  $read
+     * @return array<string, mixed>
+     */
+    private function readWithQueryEmbedding(
+        PerimeterData $perimeter,
+        ?VaultVersion $snapshot,
+        string $query,
+        ?string $area,
+        ?string $productId,
+        string $mode,
+        Closure $read,
+    ): array {
+        $canEmbed = $mode !== HybridSearchService::MODE_KEYWORD && HybridSearchService::isSemanticAvailable();
+        $result = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $selection) use ($perimeter, $area, $productId, $canEmbed, $read): ?array {
+            if ($canEmbed && $selection->usesLiveIndex() && $this->searchItemsQuery($perimeter, $area, $productId, $selection)->exists()) {
+                return null;
+            }
+
+            return $read($selection, null);
+        });
+
+        if ($result !== null) {
+            return $result;
+        }
+
+        $embedding = app(BrainEmbeddingService::class)->embedQuery($query);
+
+        return $this->readConsistently($perimeter, $snapshot, fn (VaultReadData $selection): array => $read($selection, $embedding));
     }
 
     /**

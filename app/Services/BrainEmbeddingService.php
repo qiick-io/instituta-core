@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Data\QueryEmbeddingData;
 use App\Models\EmbeddingVersion;
 use App\Models\Item;
 use App\Models\ItemSection;
@@ -95,10 +96,29 @@ final class BrainEmbeddingService
             return [];
         }
 
+        $embedding = $this->embedQuery($query);
+
+        return $embedding === null ? [] : $this->similarTo($perimeter, $embedding, $limit, $allowedItemIds);
+    }
+
+    /** The provider call can run before a search opens its consistent read transaction. */
+    public function embedQuery(string $query): ?QueryEmbeddingData
+    {
         $model = $this->activeModel();
         $vector = $this->generate($query, $model);
 
-        if ($vector === null) {
+        return $vector === null ? null : new QueryEmbeddingData($model->id, $vector);
+    }
+
+    /**
+     * Rank a prepared vector using the current grant and content-hash constraints.
+     *
+     * @param  list<string>|null  $allowedItemIds
+     * @return list<array{section_id: string, item_id: string, anchor: string, heading: string, score: float}>
+     */
+    public function similarTo(PerimeterData $perimeter, QueryEmbeddingData $embedding, int $limit, ?array $allowedItemIds): array
+    {
+        if ($allowedItemIds === []) {
             return [];
         }
 
@@ -112,10 +132,10 @@ final class BrainEmbeddingService
         $ranked = SectionEmbedding::query()->useWritePdo()
             ->join('item_sections', 'item_sections.id', '=', 'section_embeddings.item_section_id')
             ->whereIn('item_sections.item_id', $items)
-            ->where('section_embeddings.embedding_model_id', $model->id)
+            ->where('section_embeddings.embedding_model_id', $embedding->modelId)
             ->whereColumn('section_embeddings.content_hash', 'item_sections.embedding_input_hash')
             ->select(['item_sections.id as section_id', 'item_sections.item_id', 'item_sections.anchor', 'item_sections.heading'])
-            ->selectRaw($score, [json_encode($vector, JSON_THROW_ON_ERROR)])
+            ->selectRaw($score, [json_encode($embedding->vector, JSON_THROW_ON_ERROR)])
             ->orderByDesc('score')->orderBy('item_sections.id')
             ->limit(max(1, min(50, $limit)))->toBase()->get();
 
