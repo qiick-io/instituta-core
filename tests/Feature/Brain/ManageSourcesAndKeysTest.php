@@ -55,6 +55,7 @@ function githubSourcePayload(array $overrides = []): array
 }
 
 it('lets owners add a source with the provider defaults and refuses members', function (): void {
+    Queue::fake([SyncSourceJob::class]);
     $this->actingAs($this->owner)->get(route('repositories.index'))->assertInertia(fn (Assert $page) => $page->where('canManage', true));
 
     $this->actingAs($this->owner)
@@ -70,6 +71,9 @@ it('lets owners add a source with the provider defaults and refuses members', fu
     $member = organisationMember($this->organisation);
     $this->actingAs($member)->get(route('repositories.index'))->assertInertia(fn (Assert $page) => $page->where('canManage', false));
     $this->actingAs($member)->post(route('repositories.store'), githubSourcePayload(['name' => 'Other']))->assertForbidden();
+
+    Queue::assertPushed(SyncSourceJob::class, 1);
+    Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id && $job->afterCommit === true);
 });
 
 it('validates the location and refuses denylisted sources', function (): void {
