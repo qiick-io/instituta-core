@@ -10,6 +10,7 @@ use App\Models\ApiKey;
 use App\Services\ApiKeyIssuerService;
 use App\Services\BrainRequestScopeService;
 use App\Services\McpApiKeyLifetimeService;
+use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
@@ -18,6 +19,7 @@ use Qiick\Access\Data\ActorContextData;
 use Qiick\Access\Enums\ActorKindEnum;
 use Qiick\Access\Laravel\AccessContext;
 use Qiick\ApiKeys\FailedAttemptLimiter;
+use Qiick\ApiKeys\UsageRecorder;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -36,6 +38,7 @@ final class AuthenticateApiKeyMiddleware
         private readonly BrainRequestScopeService $perimeters,
         private readonly McpApiKeyLifetimeService $mcpLifetime,
         private readonly FailedAttemptLimiter $failedAttempts,
+        private readonly UsageRecorder $usageRecorder,
     ) {}
 
     /**
@@ -153,18 +156,26 @@ final class AuthenticateApiKeyMiddleware
         }
     }
 
+    /** The first request and a changed IP must be visible even inside the write throttle. */
     private function touchLastUsed(ApiKey $key, string $clientIp): void
     {
-        $lastUsedAt = $key->last_used_at;
+        $now = CarbonImmutable::now();
 
-        if ($lastUsedAt !== null && $lastUsedAt->gt(now()->subMinute())) {
+        if (! $this->usageRecorder->shouldRecord(
+            $now,
+            $key->last_used_at?->toDateTimeImmutable(),
+            $key->last_used_ip,
+            $clientIp,
+            (int) config('api-keys.usage_throttle_seconds', UsageRecorder::DEFAULT_THROTTLE_SECONDS),
+            (bool) config('api-keys.usage_bypass_throttle_on_ip_change', true),
+        )) {
             return;
         }
 
         $key->forceFill([
-            'last_used_at' => now(),
+            'last_used_at' => $now,
             'last_used_ip' => $clientIp,
-        ])->save();
+        ])->saveQuietly();
     }
 
     private function bearerToken(Request $request): ?string

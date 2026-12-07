@@ -1,10 +1,13 @@
 import { useForm } from '@inertiajs/react';
 import { KeyRound } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import KeysController from '@/actions/App/Http/Controllers/Settings/KeysController';
 import { ApiKeyEffectiveAccessPreview } from '@/components/api-keys/api-key-effective-access';
-import { ApiKeyForm } from '@/components/api-keys/api-key-form';
+import {
+    ApiKeyForm,
+    apiKeyExpiryBounds,
+} from '@/components/api-keys/api-key-form';
 import type { ApiKeyFormValues } from '@/components/api-keys/api-key-form';
 import { BrainAccessFields } from '@/components/brain/brain-access-fields';
 import { FormFooterActions } from '@/components/form-footer-actions';
@@ -51,50 +54,6 @@ const EMPTY_API_KEY_FORM: BrainKeyFormValues = {
     path_prefix: '',
 };
 
-/** Convert an expiry instant to a minute-precision value in the device's time zone. */
-function expiryWallTime(timestamp: number): string {
-    const expiresAt = new Date(timestamp);
-    const offsetMilliseconds = expiresAt.getTimezoneOffset() * 60_000;
-
-    return new Date(timestamp - offsetMilliseconds).toISOString().slice(0, 16);
-}
-
-/** Base the form's default and bounds on the instant the drawer opens. */
-function expiryWindow(maximumDays: number) {
-    const now = Date.now();
-    const dayMilliseconds = 24 * 60 * 60 * 1_000;
-    const defaultDays = Math.min(90, maximumDays);
-
-    return {
-        defaultExpiry: expiryWallTime(now + defaultDays * dayMilliseconds),
-        min: expiryWallTime(now + 60_000),
-        max: expiryWallTime(now + maximumDays * dayMilliseconds),
-    };
-}
-
-/**
- * The expiry picker returns wall time in the browser's timezone.
- * Send ISO 8601 with the browser's offset so a 09:30 pick stays 09:30 in that zone.
- */
-function datetimeLocalToIsoWithOffset(value: string): string {
-    const localDate = new Date(value);
-    const offsetMinutes = -localDate.getTimezoneOffset();
-    const sign = offsetMinutes >= 0 ? '+' : '-';
-    const absoluteMinutes = Math.abs(offsetMinutes);
-    const offsetHours = String(Math.floor(absoluteMinutes / 60)).padStart(
-        2,
-        '0',
-    );
-    const offsetMins = String(absoluteMinutes % 60).padStart(2, '0');
-    const pad = (part: number): string => String(part).padStart(2, '0');
-
-    return (
-        `${localDate.getFullYear()}-${pad(localDate.getMonth() + 1)}-${pad(localDate.getDate())}` +
-        `T${pad(localDate.getHours())}:${pad(localDate.getMinutes())}:${pad(localDate.getSeconds())}` +
-        `${sign}${offsetHours}:${offsetMins}`
-    );
-}
-
 /**
  * Issue an API key in the active Brain perimeter from a right drawer (forms.md:
  * more than ~3 fields). The plain-text secret is shown once afterwards in
@@ -106,6 +65,7 @@ export function ApiKeyCreateDialog({
     areaOptions,
     canIssueWriteKey,
     keyExpiry,
+    timeZone,
     onIssued,
 }: {
     open: boolean;
@@ -113,14 +73,12 @@ export function ApiKeyCreateDialog({
     areaOptions: string[];
     canIssueWriteKey: boolean;
     keyExpiry: ApiKeyExpiry;
+    timeZone: string;
     onIssued: (flash: Record<string, unknown>) => void;
 }) {
     const returnFocus = useReturnFocus();
     const { t } = useTranslation();
     const form = useForm<BrainKeyFormValues>(EMPTY_API_KEY_FORM);
-    const [expiryBounds, setExpiryBounds] = useState(() =>
-        expiryWindow(keyExpiry.maximumDays),
-    );
     const canGrantWrite = canIssueWriteKey && form.data.role !== 'guest';
     const previewQuery = new URLSearchParams({
         principal: form.data.principal,
@@ -148,11 +106,13 @@ export function ApiKeyCreateDialog({
 
     useEffect(() => {
         if (open) {
-            const bounds = expiryWindow(keyExpiry.maximumDays);
-            setExpiryBounds(bounds);
+            const { initialValue } = apiKeyExpiryBounds(new Date(), {
+                timeZone,
+                maximumDays: keyExpiry.maximumDays,
+            });
             const seeded = {
                 ...EMPTY_API_KEY_FORM,
-                expires_at: bounds.defaultExpiry,
+                expires_at: initialValue,
             };
             form.setDefaults(seeded);
             form.setData(seeded);
@@ -160,9 +120,9 @@ export function ApiKeyCreateDialog({
             hasIssuedKey.current = false;
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable
-    }, [open, keyExpiry.maximumDays]);
+    }, [open, keyExpiry.maximumDays, timeZone]);
 
-    const submit = (): void => {
+    const submit = (expiryInstant: Date): void => {
         const access = apiKeyAccessLevel(form.data.scopes, 'brain');
 
         if (access === 'none' || (access === 'write' && !canGrantWrite)) {
@@ -190,10 +150,7 @@ export function ApiKeyCreateDialog({
             max_visibility: values.max_visibility,
             areas: values.areas,
             path_prefix: values.path_prefix,
-            expires_at:
-                values.expires_at === ''
-                    ? null
-                    : datetimeLocalToIsoWithOffset(values.expires_at),
+            expires_at: expiryInstant.toISOString(),
             ip_allowlist: ipAddresses.length === 0 ? null : ipAddresses,
             rate_limit_per_minute:
                 values.rate_limit_per_minute === ''
@@ -256,9 +213,11 @@ export function ApiKeyCreateDialog({
                         data-test="api-key-create-dialog"
                     >
                         <DrawerHeader>
-                            <DrawerTitle>{t('brain.keys.create')}</DrawerTitle>
+                            <DrawerTitle>
+                                {t('apiKeys.form.create')}
+                            </DrawerTitle>
                             <DrawerDescription>
-                                {t('brain.keys.createDescription', {
+                                {t('apiKeys.form.createDescription', {
                                     maximum: keyExpiry.maximumDays,
                                 })}
                             </DrawerDescription>
@@ -292,10 +251,8 @@ export function ApiKeyCreateDialog({
                                     },
                                 ]}
                                 expiry={{
-                                    hasTime: true,
-                                    isRequired: true,
-                                    min: expiryBounds.min,
-                                    max: expiryBounds.max,
+                                    timeZone,
+                                    maximumDays: keyExpiry.maximumDays,
                                 }}
                                 onSubmit={submit}
                                 afterPermissions={
@@ -327,7 +284,7 @@ export function ApiKeyCreateDialog({
 
                         <DrawerFooter>
                             <FormFooterActions
-                                primaryLabel={t('brain.keys.create')}
+                                primaryLabel={t('apiKeys.form.create')}
                                 primaryIcon={<KeyRound />}
                                 primaryType="submit"
                                 primaryForm="api-key-create-form"
