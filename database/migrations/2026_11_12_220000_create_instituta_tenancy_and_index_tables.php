@@ -248,6 +248,7 @@ return new class extends Migration
             $table->timestamp('last_synced_at')->nullable();
             $table->json('last_sync_report')->nullable();
             $table->timestamps();
+            $table->uuid('personal_data_consent_id')->nullable();
 
             $table->index(['organisation_id', 'company_id', 'product_id']);
             $table->index('sync_status');
@@ -306,6 +307,7 @@ return new class extends Migration
             $table->date('review_date')->nullable();
             $table->string('resolution_key')->nullable();
             $table->timestamps();
+            $table->uuid('personal_data_consent_id')->nullable();
 
             $table->unique(['source_id', 'path']);
             $table->unique(['source_id', 'stable_key']);
@@ -324,6 +326,7 @@ return new class extends Migration
             $table->string('area');
             $table->string('visibility');
             $table->unsignedBigInteger('vault_sequence');
+            $table->uuid('personal_data_consent_id')->nullable();
             $table->unique(['item_id', 'path', 'vault_sequence']);
         });
 
@@ -453,6 +456,7 @@ return new class extends Migration
             $table->unsignedSmallInteger('schema_version')->default(1);
             $table->json('metadata');
             $table->dateTime('created_at');
+            $table->uuid('personal_data_consent_id')->nullable();
 
             $table->unique(['item_id', 'revision_hash']);
             $table->index(['source_id', 'stable_key']);

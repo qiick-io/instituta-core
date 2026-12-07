@@ -5,10 +5,10 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Schema;
 
 /**
- * The listed upgrades preserve already migrated installs. Source approvals must add their
- * access markers without resetting a live brain or its history.
+ * Before the first stable release, fold changes into create migrations. The assistant
+ * adoption preserves the existing SDK migration and upgrades already migrated installs.
  */
-it('keeps the migration history folded apart from the explicit compatibility upgrades', function (): void {
+it('keeps the migration history folded apart from the assistant context upgrade', function (): void {
     $migrationDirectory = database_path('migrations');
     $migrationFiles = collect(scandir($migrationDirectory) ?: [])
         ->filter(fn (string $name): bool => str_ends_with($name, '.php'))
@@ -19,7 +19,6 @@ it('keeps the migration history folded apart from the explicit compatibility upg
         $name,
     ))->values()->all())->toBe([
         '2026_12_03_180000_add_metadata_to_agent_conversation_contexts_table.php',
-        '2026_12_07_094430_add_source_personal_data_consent.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
