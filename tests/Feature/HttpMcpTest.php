@@ -463,6 +463,7 @@ it('returns outline get table resolve and graph for in-perimeter items', functio
 it('advertises exactly six tools with structured output and operation hints', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
+    $seed['key']->forceFill(['scopes' => [ApiKeyScopeEnum::BrainWrite->value]])->save();
 
     $tools = $this->postJson('/mcp', [
         'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list'], [
@@ -499,6 +500,19 @@ it('authenticates a valid bearer key over HTTP MCP', function (): void {
                 ...mcpHeaders(),
                 'Authorization' => 'Bearer '.$seed['plain']])->assertOk()
         ->assertJsonPath('result.serverInfo.name', 'Instituta Brain');
+});
+
+it('omits proposals from discovery for a read-only key and refuses a direct write', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $seed['key']->forceFill(['scopes' => [ApiKeyScopeEnum::BrainRead->value]])->save();
+
+    $tools = mcpHttpCall($seed['plain'], 'tools/list', [])->assertOk()->json('result.tools');
+    expect(array_column($tools, 'name'))->toContain('instituta_read')->not->toContain('instituta_propose');
+
+    $call = mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_propose', 'arguments' => []]);
+    $call->assertOk()->assertJsonPath('result.isError', true);
+    expect($call->json('result.content.0.text'))->toContain('ability_missing');
 });
 
 it('rejects keys without brain:read over HTTP', function (): void {

@@ -44,6 +44,13 @@ class InstitutaProposeTool extends Tool
         private readonly ProposalQueryService $queries = new ProposalQueryService,
     ) {}
 
+    /** Hide this operation from discovery while preserving contract errors for direct calls. */
+    public function shouldRegister(): bool
+    {
+        return ! in_array(request()->input('method'), ['tools/list', 'server/discover'], true)
+            || $this->writeGate->refusal($this->brain->apiKey(), $this->brain->perimeter(), 'mcp') === null;
+    }
+
     public function schema(JsonSchema $schema): array
     {
         return [

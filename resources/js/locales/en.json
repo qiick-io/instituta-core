@@ -410,6 +410,10 @@
             "description": "The folders and Git repositories the brain is read from, and when they sync."
         },
         "apiKeys": {
+            "effectiveAccess": {
+                "loading": "Checking what this key can do…",
+                "unavailable": "Could not check what this key can do."
+            },
             "description": "Keys that agents and scripts use to read the brain over MCP and the API, each limited to a scope."
         },
         "sidebar": {
