@@ -9,11 +9,16 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Data\BrainGrantData;
+use App\Enums\GapReportKindEnum;
+use App\Enums\GapReportStatusEnum;
 use App\Models\Company;
+use App\Models\GapReport;
 use App\Models\Item;
+use App\Models\ItemRevision;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\BrainGrantGovernanceService;
@@ -21,7 +26,10 @@ use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\BrainRequestScopeService;
+use App\Services\GapReportQueryService;
+use App\Services\ReviewCountsService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Qiick\Access\Enums\DeactivationReasonEnum;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
@@ -66,6 +74,75 @@ it('keeps complete grant predicates and the organisation boundary together', fun
             $create($foreignPrincipal, 'support', 'handbook/foreign.md');
         },
     );
+});
+
+it('counts only authorized proposals and gap references in an inheriting product', function (): void {
+    $principal = Principal::factory()->person()->create();
+    $this->actingAs($principal->user);
+    $organisationId = $principal->organisation_id;
+    $company = Company::factory()->create(['organisation_id' => $organisationId]);
+    $product = Product::factory()->for($company)->inheriting()->create();
+    createBrainGrant([
+        'principal_id' => $principal->id,
+        'scope_type' => ScopeTypeEnum::Product,
+        'scope_id' => $product->id,
+        'max_visibility' => VisibilityEnum::Internal,
+    ]);
+
+    $consentId = Str::uuid()->toString();
+    $source = Source::factory()->create([
+        'organisation_id' => $organisationId,
+        'personal_data_consent_id' => $consentId,
+    ]);
+    $readable = Item::factory()->for($source)->public()->create(['path' => 'notes/readable.md']);
+    $formerlyRestricted = Item::factory()->for($source)->public()->create(['path' => 'notes/formerly-restricted.md']);
+
+    foreach ([$readable, $formerlyRestricted] as $item) {
+        $revision = ItemRevision::query()->create([
+            ...$item->only(['organisation_id', 'source_id', 'path', 'stable_key', 'area', 'type']),
+            'item_id' => $item->id,
+            'visibility' => $item->is($readable) ? VisibilityEnum::Internal : VisibilityEnum::Restricted,
+            'revision_hash' => hash('sha256', $item->id),
+            'metadata' => [],
+            'created_at' => now(),
+            'personal_data_consent_id' => $consentId,
+        ]);
+        Proposal::factory()->create([
+            ...$item->only(['organisation_id', 'source_id', 'path', 'stable_key']),
+            'scope_type' => ScopeTypeEnum::Product,
+            'scope_id' => $product->id,
+            'company_id' => $company->id,
+            'product_id' => $product->id,
+            'proposed_by_principal_id' => $principal->id,
+            'item_revision_id' => $revision->id,
+        ]);
+    }
+
+    $hidden = Item::factory()->for($source)->restricted()->create();
+    foreach ([$readable, $hidden] as $item) {
+        GapReport::query()->create([
+            'organisation_id' => $organisationId,
+            'company_id' => $company->id,
+            'product_id' => $product->id,
+            'scope_type' => ScopeTypeEnum::Product,
+            'scope_id' => $product->id,
+            'kind' => GapReportKindEnum::Missing,
+            'status' => GapReportStatusEnum::Open,
+            'summary' => 'Needs more detail',
+            'related' => [['item' => $item->id]],
+            'reported_by_principal_id' => $principal->id,
+        ]);
+    }
+
+    $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Product, $product->id);
+    expect($perimeter)->not->toBeNull();
+    expect(app(ReviewCountsService::class)->counts($perimeter)['open_proposals'])->toBe(1);
+    expect(app(GapReportQueryService::class)->openCount($perimeter))->toBe(1);
+
+    $source->forceFill(['personal_data_consent_id' => null])->save();
+    app()->forgetScopedInstances();
+
+    expect(app(ReviewCountsService::class)->counts($perimeter)['open_proposals'])->toBe(0);
 });
 
 it('runs the credential ceiling probe against an actual REST item', function (): void {

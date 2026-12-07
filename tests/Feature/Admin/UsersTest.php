@@ -14,6 +14,7 @@ use App\Services\Authorization\EffectivePermissionResolverService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Inertia\Testing\AssertableInertia as Assert;
 
@@ -70,6 +71,55 @@ it('lists users for an admin', function (): void {
         ->assertInertia(fn (Assert $page) => $page->component('admin/users/index')
             ->has('users.data', 2)
             ->where('roles', fn ($roles) => collect($roles)->pluck('name')->all() === [RoleEnum::Admin->value, RoleEnum::Reader->value]));
+});
+
+it('paginates users only when Inertia requests them', function (): void {
+    $admin = managedUser(RoleEnum::Admin);
+    managedUser();
+
+    $connection = DB::connection();
+    $connection->enableQueryLog();
+    try {
+        $this->actingAs($admin)->get(route('users.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('users.data', 2)
+                ->loadDeferredProps(fn (Assert $deferred) => $deferred
+                    ->where('review.open_proposals', 0)
+                    ->missing('users')
+                    ->missing('roles')));
+        $queries = $connection->getQueryLog();
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+
+    $paginationCounts = array_filter($queries, fn (array $entry): bool => str_starts_with(
+        str_replace(['"', '`'], '', $entry['query']),
+        'select count(*) as aggregate from users ',
+    ));
+    expect($paginationCounts)->toHaveCount(1);
+});
+
+it('loads the role picker catalog once for the instance administrator', function (): void {
+    $admin = grantInstanceSuperAdmin(User::factory()->create());
+    User::factory()->count(3)->create();
+
+    $connection = DB::connection();
+    $connection->enableQueryLog();
+    try {
+        $this->actingAs($admin)->get(route('users.index'))
+            ->assertInertia(fn (Assert $page) => $page
+                ->has('users.data', 4)
+                ->where('users.data.0.can_update', true)
+                ->has('roles'));
+        $queries = $connection->getQueryLog();
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+
+    $roleCatalogQueries = array_filter($queries, fn (array $entry): bool => str_replace(['"', '`'], '', $entry['query']) === 'select * from roles order by name asc');
+    expect($roleCatalogQueries)->toHaveCount(1);
 });
 
 it('searches, sorts and paginates users', function (): void {

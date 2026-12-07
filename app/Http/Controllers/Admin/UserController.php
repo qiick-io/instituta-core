@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -45,7 +46,22 @@ class UserController extends Controller
 
         $sort = $request->sortColumn(self::SORTABLE_COLUMNS, 'created_at');
         $direction = $request->sortDirection('desc');
+        $users = fn (): AnonymousResourceCollection => $this->userPage($request, $actor, $sort, $direction);
 
+        if ($request->expectsJson()) {
+            return $users()->response($request);
+        }
+
+        return Inertia::render('admin/users/index', [
+            'users' => $users,
+            'filters' => $request->filters($sort, $direction),
+            'roles' => fn (): array => StoreUserRequest::assignableRoleOptionsFor($actor),
+        ]);
+    }
+
+    /** @param  'asc'|'desc'  $direction */
+    private function userPage(ListQueryRequest $request, User $actor, string $sort, string $direction): AnonymousResourceCollection
+    {
         $query = $request->applySearch(User::query()->visibleTo($actor), ['first_name', 'last_name', 'username', 'email']);
         // Whole group rows: the policy behind `can_update` reads them for the target's roles.
         $query->with(['roles:id,name', 'groups']);
@@ -56,20 +72,10 @@ class UserController extends Controller
             $query->orderBy($sort, $direction);
         }
 
-        $users = $query
+        return UserResource::collection($query
             ->orderByDesc('id')
             ->paginate($request->perPage())
-            ->withQueryString();
-
-        if ($request->expectsJson()) {
-            return UserResource::collection($users)->response($request);
-        }
-
-        return Inertia::render('admin/users/index', [
-            'users' => UserResource::collection($users),
-            'filters' => $request->filters($sort, $direction),
-            'roles' => StoreUserRequest::assignableRoleOptionsFor($actor),
-        ]);
+            ->withQueryString());
     }
 
     /**

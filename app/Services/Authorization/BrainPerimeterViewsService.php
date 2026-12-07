@@ -134,18 +134,26 @@ final class BrainPerimeterViewsService
         // Inline the same SELECTs so the union stays one view deep (SQLite parser limit).
         DB::statement('CREATE VIEW brain_perimeter_records AS '.implode("\nUNION ALL\n", array_values($branches)));
 
-        DB::statement(<<<'SQL'
-            CREATE VIEW brain_perimeter_product_scope AS
+        DB::statement('CREATE VIEW brain_perimeter_product_scope AS '.$this->productScopeSql('brain_perimeter_records'));
+    }
+
+    /**
+     * Product membership is shared by the persistent view and statement-local candidate sets.
+     * The relation name is a code-owned SQL identifier with the brain candidate columns.
+     */
+    public function productScopeSql(string $recordRelation): string
+    {
+        return <<<SQL
             SELECT records.record_key, companies.organisation_id, products.id AS product_id
             FROM products INNER JOIN companies ON companies.id = products.company_id
-            INNER JOIN brain_perimeter_records records ON records.organisation_id = companies.organisation_id AND records.product_id = products.id
+            INNER JOIN {$recordRelation} records ON records.organisation_id = companies.organisation_id AND records.product_id = products.id
             UNION ALL
             SELECT records.record_key, companies.organisation_id, products.id
             FROM products INNER JOIN companies ON companies.id = products.company_id
-            INNER JOIN brain_perimeter_records records ON records.organisation_id = companies.organisation_id AND records.product_id IS NULL
+            INNER JOIN {$recordRelation} records ON records.organisation_id = companies.organisation_id AND records.product_id IS NULL
                 AND (records.company_id = companies.id OR records.company_id IS NULL)
             WHERE products.inherits_from_parent = TRUE AND records.record_type IN ('items', 'item_aliases', 'item_changes', 'item_revisions', 'proposals')
-            SQL);
+            SQL;
     }
 
     /** Drop the union, product scope and every registered candidate view. */
