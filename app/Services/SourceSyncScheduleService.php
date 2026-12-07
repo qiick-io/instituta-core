@@ -22,7 +22,7 @@ final class SourceSyncScheduleService
     {
         return Source::query()
             ->whereNotNull('sync_interval_minutes')
-            ->where('sync_status', '!=', SyncStatusEnum::Syncing)
+            ->whereNotIn('sync_status', [SyncStatusEnum::Queued, SyncStatusEnum::Syncing, SyncStatusEnum::Restarting])
             ->orderBy('last_synced_at')
             ->get()
             ->filter(fn (Source $source): bool => $source->last_synced_at === null

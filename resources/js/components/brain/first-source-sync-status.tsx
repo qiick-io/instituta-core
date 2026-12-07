@@ -1,15 +1,17 @@
-import { router, usePoll } from '@inertiajs/react';
+import { router } from '@inertiajs/react';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
 import { Spinner } from '@/components/ui/spinner';
+import {
+    isSourceSyncActive,
+    useSourceSyncPoll,
+} from '@/hooks/use-source-sync-poll';
 
 export type FirstSourceSync = {
     name: string;
-    status: 'idle' | 'syncing' | 'ok' | 'failed';
+    status: 'idle' | 'queued' | 'syncing' | 'restarting' | 'ok' | 'failed';
 };
-
-const SYNC_STATUS_POLL_INTERVAL_MS = 3000;
 
 /** Polls first-sync status and refreshes the brain view once its new content is ready. */
 export function FirstSourceSyncStatus({
@@ -21,24 +23,16 @@ export function FirstSourceSyncStatus({
 }) {
     const { t } = useTranslation();
     const wasPending = useRef(false);
-    const isPending = sync.status === 'idle' || sync.status === 'syncing';
+    const isPending = sync.status === 'idle' || isSourceSyncActive(sync.status);
     const isSuccessful = sync.status === 'ok';
-    const { start, stop } = usePoll(
-        SYNC_STATUS_POLL_INTERVAL_MS,
-        { only: ['firstSync', 'hasSources'] },
-        { autoStart: false },
-    );
+    useSourceSyncPoll(isPending, ['firstSync', 'hasSources']);
 
     useEffect(() => {
-        if (isPending) {
-            start();
-        } else if (wasPending.current && isSuccessful) {
+        if (wasPending.current && isSuccessful) {
             router.reload({ only: contentProps });
         }
         wasPending.current = isPending;
-
-        return stop;
-    }, [contentProps, isPending, isSuccessful, start, stop]);
+    }, [contentProps, isPending, isSuccessful]);
 
     return (
         <div

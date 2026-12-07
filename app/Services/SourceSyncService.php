@@ -27,6 +27,7 @@ use App\Exceptions\GitRemoteAuthException;
 use App\Exceptions\ItemIndexException;
 use App\Exceptions\QuotaExceededException;
 use App\Exceptions\SourceSyncChunkException;
+use App\Exceptions\SourceSyncSettingsChangedException;
 use App\Jobs\EmbedItemSectionJob;
 use App\Models\Item;
 use App\Models\ItemAlias;
@@ -290,6 +291,17 @@ final class SourceSyncService
                 self::TRUST_DECLARATION_CHECKED => true,
             ];
             $this->publish($source, $vault, $commit, $report, ($plan->preservedPaths ?? []) !== []);
+        } catch (SourceSyncSettingsChangedException $exception) {
+            Source::query()->whereKey($source->id)->where('sync_status', SyncStatusEnum::Syncing)
+                ->update(['sync_status' => SyncStatusEnum::Restarting]);
+
+            return [
+                'reason' => 'sync_restarting',
+                'message' => $exception->getMessage(),
+                'items_upserted' => $counts['items'],
+                'sections_upserted' => $counts['sections'],
+                'links_upserted' => $counts['links'],
+            ];
         } catch (DenylistHitException $exception) {
             return $this->fail($source, [
                 'reason' => 'denylist_hit',
@@ -486,7 +498,7 @@ final class SourceSyncService
      */
     private function hasReusableIndex(Source $source, SyncStatusEnum $statusBeforeSync, ?string $fingerprint): bool
     {
-        return $statusBeforeSync === SyncStatusEnum::Ok
+        return in_array($statusBeforeSync, [SyncStatusEnum::Ok, SyncStatusEnum::Queued], true)
             && ($source->last_sync_report[self::TRUST_DECLARATION_CHECKED] ?? false) === true
             && ($fingerprint === null || ($source->last_sync_report['git_index_fingerprint'] ?? null) === $fingerprint)
             && ($source->last_sync_report['git_has_index_errors'] ?? false) === false
@@ -505,10 +517,12 @@ final class SourceSyncService
      */
     private function skipUnchanged(Source $source, string $commit): array
     {
-        $source->forceFill([
-            'sync_status' => SyncStatusEnum::Ok,
-            'last_synced_at' => now(),
-        ])->save();
+        DB::transaction(function () use ($source): void {
+            $this->chunks->lockSource($source)->forceFill([
+                'sync_status' => SyncStatusEnum::Ok,
+                'last_synced_at' => now(),
+            ])->save();
+        }, attempts: 3);
 
         return ['skipped_unchanged' => true, 'commit' => $commit, 'items_upserted' => 0, 'files_read' => 0];
     }

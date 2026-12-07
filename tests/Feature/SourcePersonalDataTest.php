@@ -4,11 +4,15 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\UpdateSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\SourceFormData;
 use App\Enums\RoleEnum as ApplicationRoleEnum;
 use App\Enums\SourceProviderEnum;
+use App\Enums\SyncStatusEnum;
+use App\Jobs\SyncSourceJob;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\ItemChange;
@@ -16,6 +20,7 @@ use App\Models\ItemRevision;
 use App\Models\Organisation;
 use App\Models\Source;
 use App\Models\User;
+use App\Models\VaultVersion;
 use App\Services\BrainRequestScopeService;
 use App\Services\ClientErasureService;
 use App\Services\ClientExportService;
@@ -25,7 +30,9 @@ use App\Services\SourceSyncService;
 use App\Services\VaultSnapshotService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -129,6 +136,78 @@ it('ingests approved personal data as restricted content while skipping secrets 
     $reader = User::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($reader, $this->organisation, RoleEnum::Member, VisibilityEnum::Internal);
     $this->actingAs($reader)->get(route('explorer.show', $directory->id))->assertNotFound();
+});
+
+it('finishes a sync after an unrelated source edit without changing approval', function (): void {
+    $this->actingAs($this->owner)->patch($this->settingRoute, personalDataSetting($this->source))
+        ->assertRedirect()->assertSessionHasNoErrors();
+    $source = $this->source->refresh();
+    $approval = $source->personal_data_consent_id;
+    $hasEdited = false;
+    Event::listen(TransactionCommitted::class, function () use ($source, &$hasEdited): void {
+        if ($hasEdited || ! $source->items()->exists()) {
+            return;
+        }
+
+        $hasEdited = true;
+        $this->travel(1)->seconds();
+        app(UpdateSourceAction::class)->execute($source, new SourceFormData(
+            name: $source->name,
+            provider: $source->provider,
+            remoteUrl: null,
+            localPath: $source->local_path,
+            ref: null,
+            path: null,
+            adapter: $source->adapter,
+            defaultVisibility: $source->default_visibility,
+            isShared: $source->is_shared,
+            syncIntervalMinutes: 60,
+        ), $this->owner);
+    });
+
+    $report = app(SourceSyncService::class)->sync($source);
+
+    expect($hasEdited)->toBeTrue()
+        ->and($report['items_upserted'])->toBe(2)
+        ->and($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok)
+        ->and($source->sync_interval_minutes)->toBe(60)
+        ->and($source->personal_data_consent_id)->toBe($approval)
+        ->and($source->items()->where('path', 'directory.md')->sole()->personal_data_consent_id)->toBe($approval);
+});
+
+it('requeues a sync after consent is revoked and publishes only the newly allowed content', function (): void {
+    $this->actingAs($this->owner)->patch($this->settingRoute, personalDataSetting($this->source))
+        ->assertRedirect()->assertSessionHasNoErrors();
+    $source = $this->source;
+    $hasRevoked = false;
+    Event::listen(TransactionCommitted::class, function () use ($source, &$hasRevoked): void {
+        if ($hasRevoked || ! $source->items()->where('path', 'directory.md')->exists()) {
+            return;
+        }
+
+        $hasRevoked = true;
+        $this->patch($this->settingRoute, personalDataSetting($source, isEnabling: false))
+            ->assertRedirect()->assertSessionHasNoErrors();
+    });
+
+    $sync = app(SourceSyncService::class);
+    $job = (new SyncSourceJob($source->id))->withFakeQueueInteractions();
+    $job->handle($sync);
+
+    $job->assertReleased()->assertNotFailed();
+    expect($hasRevoked)->toBeTrue()
+        ->and($source->refresh()->sync_status)->toBe(SyncStatusEnum::Restarting)
+        ->and($source->personal_data_consent_id)->toBeNull()
+        ->and(VaultVersion::query()->whereNotNull('sequence')->exists())->toBeFalse();
+    $this->get(route('repositories.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('sources.0.sync_status', 'restarting'));
+
+    $job->handle($sync);
+
+    expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok)
+        ->and($source->items()->pluck('path')->all())->toBe(['operations.md'])
+        ->and(VaultVersion::query()->whereNotNull('sequence')->count())->toBe(1)
+        ->and(Activity::query()->where('event', 'source.sync_failed')->exists())->toBeFalse();
 });
 
 it('requires the dedicated permission, explicit acknowledgement, and a fresh password and audits both directions', function (): void {

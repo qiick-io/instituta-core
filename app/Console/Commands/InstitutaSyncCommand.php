@@ -43,6 +43,13 @@ class InstitutaSyncCommand extends Command
             $report = $sync->sync($source, shouldRebuild: $shouldRebuild);
             $source->refresh();
             $status = $source->sync_status->value;
+            if (($report['reason'] ?? null) === 'sync_restarting') {
+                SyncSourceJob::dispatch($source->id, shouldRebuild: $shouldRebuild);
+                $this->line('Requeued sync for '.$source->id.' ('.$source->name.')');
+
+                continue;
+            }
+
             if ($status === 'failed') {
                 $failed++;
                 $this->error('Failed '.$source->id.': '.($report['message'] ?? $report['reason'] ?? 'unknown'));

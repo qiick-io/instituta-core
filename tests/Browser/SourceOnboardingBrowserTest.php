@@ -176,6 +176,9 @@ it('shows first-sync progress on Graph and redraws with the imported items', fun
     $source->update(['sync_status' => SyncStatusEnum::Syncing]);
     $page->waitForText('Syncing source');
 
+    $source->update(['sync_status' => SyncStatusEnum::Restarting]);
+    $page->waitForText('Restarting sync');
+
     Item::factory()->create(['organisation_id' => $organisation->id, 'source_id' => $source->id]);
     $source->update(['sync_status' => SyncStatusEnum::Ok]);
 
@@ -184,6 +187,55 @@ it('shows first-sync progress on Graph and redraws with the imported items', fun
         ->waitForText('Notes')
         ->assertVisible('canvas[role="img"]')
         ->assertNoJavaScriptErrors();
+})->with(['light', 'dark']);
+
+it('refreshes a manually queued repository through restart and completion', function (string $mode): void {
+    Queue::fake([SyncSourceJob::class]);
+    [$user, $organisation] = sourceOnboardingAccount(RoleEnum::Owner);
+    $source = Source::factory()->github()->failed()->create([
+        'organisation_id' => $organisation->id,
+        'name' => 'Repository sync fixture',
+    ]);
+    $this->actingAs($user);
+
+    $browser = visit(route('repositories.index', absolute: false));
+    $page = $mode === 'dark' ? $browser->inDarkMode() : $browser->inLightMode();
+    $status = 'tr:has-text("Repository sync fixture") [role="status"]';
+    $page->assertSeeIn($status, 'Failed')->click('button[aria-label="Sync now"]')
+        ->assertSeeIn($status, 'Queued');
+
+    $page->script(<<<'JS'
+        () => {
+            window.sourcePollCount = 0;
+            document.addEventListener('inertia:start', ({ detail }) => {
+                if (detail.visit.only.join() === 'sources') {
+                    window.sourcePollCount++;
+                }
+            });
+            Object.defineProperty(document, 'hidden', { value: true, configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+        }
+        JS);
+
+    $source->update(['sync_status' => SyncStatusEnum::Syncing]);
+    $page->wait(3.2)->assertScript('window.sourcePollCount', 0)
+        ->assertSeeIn($status, 'Queued');
+
+    $page->script(<<<'JS'
+        () => {
+            Object.defineProperty(document, 'hidden', { value: false, configurable: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+        }
+        JS);
+    $page->waitForText('Syncing')->assertSeeIn($status, 'Syncing')
+        ->assertScript('window.sourcePollCount > 0');
+    $source->update(['sync_status' => SyncStatusEnum::Restarting]);
+    $page->waitForText('Restarting sync')->assertSeeIn($status, 'Restarting sync');
+    $source->update(['sync_status' => SyncStatusEnum::Ok]);
+    $page->waitForText('Ok')->assertSeeIn($status, 'Ok')->assertNoJavaScriptErrors();
+
+    $page->script('window.sourcePollCount = 0');
+    $page->wait(3.2)->assertScript('window.sourcePollCount', 0);
 })->with(['light', 'dark']);
 
 it('offers a prefilled repository drawer after testing and saving a credential', function (): void {

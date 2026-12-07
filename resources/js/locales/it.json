@@ -764,7 +764,9 @@
             "showReport": "Mostra report",
             "status": {
                 "idle": "Inattivo",
+                "queued": "In coda",
                 "syncing": "In sync",
+                "restarting": "Riavvio della sincronizzazione",
                 "ok": "Ok",
                 "failed": "Fallito"
             },
@@ -819,7 +821,9 @@
             "firstSync": {
                 "queuedToast": "Sorgente aggiunta. Prima sincronizzazione in coda.",
                 "idle": "Prima sincronizzazione in coda",
+                "queued": "Prima sincronizzazione in coda",
                 "syncing": "Sincronizzazione in corso",
+                "restarting": "Riavvio della sincronizzazione",
                 "ok": "Sorgente sincronizzata",
                 "failed": "Sincronizzazione non riuscita"
             },

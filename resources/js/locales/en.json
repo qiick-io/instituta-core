@@ -764,7 +764,9 @@
             "showReport": "Show report",
             "status": {
                 "idle": "Idle",
+                "queued": "Queued",
                 "syncing": "Syncing",
+                "restarting": "Restarting sync",
                 "ok": "Ok",
                 "failed": "Failed"
             },
@@ -819,7 +821,9 @@
             "firstSync": {
                 "queuedToast": "Source added. First sync queued.",
                 "idle": "First sync queued",
+                "queued": "First sync queued",
                 "syncing": "Syncing source",
+                "restarting": "Restarting sync",
                 "ok": "Source synced",
                 "failed": "Source sync failed"
             },

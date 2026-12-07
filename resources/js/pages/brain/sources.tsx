@@ -31,8 +31,13 @@ import type { SourcePersonalDataRow } from '@/components/brain/source-personal-d
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Drawer } from '@/components/ui/drawer';
+import { Spinner } from '@/components/ui/spinner';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
+import {
+    isSourceSyncActive,
+    useSourceSyncPoll,
+} from '@/hooks/use-source-sync-poll';
 import { index as integrationsIndex } from '@/routes/integrations';
 import { index as repositoriesIndex } from '@/routes/repositories';
 import type { BreadcrumbItem } from '@/types';
@@ -237,6 +242,13 @@ export default function BrainSources({
         );
     }, [sources, search]);
 
+    useSourceSyncPoll(
+        filteredSources.some((source) =>
+            isSourceSyncActive(source.sync_status),
+        ),
+        ['sources'],
+    );
+
     const hasActiveFilters = search.trim() !== '';
     const isListEmpty = filteredSources.length === 0;
     // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
@@ -286,6 +298,7 @@ export default function BrainSources({
             header: t('brain.sources.colStatus'),
             cell: ({ row }) => (
                 <Badge
+                    role="status"
                     variant={
                         row.original.sync_status === 'failed'
                             ? 'destructive'
@@ -294,6 +307,9 @@ export default function BrainSources({
                               : 'secondary'
                     }
                 >
+                    {isSourceSyncActive(row.original.sync_status) ? (
+                        <Spinner aria-hidden="true" />
+                    ) : null}
                     {t(`brain.sources.status.${row.original.sync_status}`, {
                         defaultValue: row.original.sync_status,
                     })}
@@ -338,9 +354,9 @@ export default function BrainSources({
                                   variant="outline"
                                   size="icon-sm"
                                   label={t('brain.sources.syncNow')}
-                                  disabled={
-                                      row.original.sync_status === 'syncing'
-                                  }
+                                  disabled={isSourceSyncActive(
+                                      row.original.sync_status,
+                                  )}
                                   onClick={() =>
                                       router.post(
                                           SourceSyncController.url(

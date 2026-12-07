@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Brain;
 
+use App\Actions\QueueSourceSyncAction;
 use App\Http\Controllers\Controller;
-use App\Jobs\SyncSourceJob;
 use App\Models\Source;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Gate;
@@ -16,11 +16,11 @@ use Inertia\Inertia;
  */
 final class SourceSyncController extends Controller
 {
-    public function __invoke(Source $source): RedirectResponse
+    public function __invoke(Source $source, QueueSourceSyncAction $queueSync): RedirectResponse
     {
         Gate::authorize('sync', $source);
 
-        SyncSourceJob::dispatch($source->id);
+        $queueSync->execute($source);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Sync queued.')]);
 

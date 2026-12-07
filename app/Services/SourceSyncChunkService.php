@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Exceptions\SourceSyncChunkException;
+use App\Exceptions\SourceSyncSettingsChangedException;
 use App\Models\Source;
 use App\Models\VaultVersion;
 use Closure;
@@ -86,15 +87,16 @@ final class SourceSyncChunkService
         ]);
 
         if (Arr::only($source->getAttributes(), Source::LOCATION_FIELDS) !== Arr::only($current->getAttributes(), Source::LOCATION_FIELDS)) {
-            throw new RuntimeException('Source location changed while preparing the sync.');
+            throw new SourceSyncSettingsChangedException('Source location changed while preparing the sync.');
         }
 
-        if ($source->personal_data_consent_id !== $current->personal_data_consent_id) {
-            throw new RuntimeException('Source personal data approval changed while preparing the sync.');
+        // A fresh grant has a different UUID even if approval was revoked and granted again.
+        if ($source->getRawOriginal('personal_data_consent_id') !== $current->getRawOriginal('personal_data_consent_id')) {
+            throw new SourceSyncSettingsChangedException('Source personal data approval changed while preparing the sync.');
         }
 
         if ($source->maximum_trust_level !== $current->maximum_trust_level) {
-            throw new RuntimeException('Source maximum trust changed while preparing the sync.');
+            throw new SourceSyncSettingsChangedException('Source maximum trust changed while preparing the sync.');
         }
 
         return $current;

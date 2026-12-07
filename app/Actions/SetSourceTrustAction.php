@@ -6,7 +6,6 @@ namespace App\Actions;
 
 use App\Brain\Enums\TrustLevelEnum;
 use App\Data\SourceTrustConfirmationData;
-use App\Jobs\SyncSourceJob;
 use App\Models\Source;
 use App\Services\SourceTrustService;
 use Illuminate\Support\Facades\DB;
@@ -40,8 +39,7 @@ final class SetSourceTrustAction
             app(SourceTrustService::class)->recordCeilingChange($current, $previous, $confirmation?->actor);
 
             if ($isPromotion && $confirmation !== null) {
-                $promotionId = Str::uuid7()->toString();
-                DB::afterCommit(fn () => SyncSourceJob::dispatch($current->id, trustPromotionId: $promotionId));
+                app(QueueSourceSyncAction::class)->execute($current, Str::uuid7()->toString());
             }
         }, attempts: 3);
     }
