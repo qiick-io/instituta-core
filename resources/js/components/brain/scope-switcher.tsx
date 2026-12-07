@@ -169,7 +169,7 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
             <p
                 className={cn(
                     'truncate text-sm text-muted-foreground',
-                    isCompact ? 'max-w-24 sm:max-w-56' : 'max-w-56',
+                    isCompact ? 'max-w-16 sm:max-w-56' : 'max-w-56',
                 )}
                 aria-label={currentAccessibleName}
                 title={currentAccessibleName}
@@ -193,7 +193,7 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                     aria-label={`${t('brain.scope.label')}: ${currentAccessibleName}`}
                     className={cn(
                         'justify-between gap-2 sm:max-w-72',
-                        isCompact ? 'max-w-24' : 'max-w-56',
+                        isCompact ? 'max-w-16' : 'max-w-56',
                     )}
                     data-test="scope-switcher"
                 >

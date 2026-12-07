@@ -186,6 +186,11 @@ export default function BrainExplorer({
                         <Button
                             type="button"
                             variant={addSource.action ? 'outline' : 'default'}
+                            className={
+                                addSource.action
+                                    ? 'max-sm:w-control max-sm:px-0'
+                                    : undefined
+                            }
                             aria-label={t('brain.propose.newItem')}
                             onClick={() =>
                                 setProposeTarget({
