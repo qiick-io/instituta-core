@@ -169,11 +169,13 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
     expect($key->expires_at?->toDateString())->toBe($date->toDateString());
 
     $panel = '[data-test="api-key-detail-drawer"]';
-    $page->assertSeeIn('tbody', 'brain: read')
-        ->click('tbody tr:first-child td:first-child')
-        ->assertSeeIn($panel, 'This key can')
-        ->keys($panel, 'Escape')
-        ->assertMissing($panel);
+    $row = $browserPage->locator('tbody tr')->first();
+    $row->getByText('brain: read', true)->waitFor();
+    $row->getByText('Calendar expiry test', true)->click();
+    $detail = $browserPage->locator($panel);
+    $detail->getByText('This key can')->first()->waitFor();
+    $browserPage->locator(':focus')->press('Escape');
+    $detail->waitFor(['state' => 'detached']);
 
     $page->click('[data-test="api-key-rotate"]')
         ->waitForText('Copy the new secret for “Calendar expiry test”')
