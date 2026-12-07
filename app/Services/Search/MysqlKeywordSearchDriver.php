@@ -17,8 +17,8 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
 {
     private const int SNIPPET_LENGTH = 160;
 
-    /** Match PHP trim before MySQL cuts the snippet to its character limit. */
-    private const string TRIM_WHITESPACE = '^[\\x{0000}\\x{0009}\\x{000A}\\x{000B}\\x{000D}\\x{0020}]+|[\\x{0000}\\x{0009}\\x{000A}\\x{000B}\\x{000D}\\x{0020}]+\\z';
+    /** Bound transferred text while leaving room to trim leading whitespace in PHP. */
+    private const int SNIPPET_PREFIX_LENGTH = 1024;
 
     public function __construct(
         private readonly SearchHitHydratorService $hits = new SearchHitHydratorService,
@@ -60,12 +60,12 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         $matches = DB::query()->useWritePdo()->fromSub($ranked, 'ranked_sections')
             ->join('item_sections', 'item_sections.id', '=', 'ranked_sections.section_id')
             ->select('ranked_sections.*')
-            ->selectRaw("LEFT(REGEXP_REPLACE(item_sections.body, ?, ''), ?) AS snippet", [self::TRIM_WHITESPACE, self::SNIPPET_LENGTH])
+            ->selectRaw('LEFT(item_sections.body, ?) AS snippet_prefix', [self::SNIPPET_PREFIX_LENGTH])
             ->orderByDesc('ranked_sections.score')->orderBy('ranked_sections.section_id')
             ->get()->map(static fn (object $section): array => [
                 'section_id' => (string) $section->section_id,
                 'item_id' => (string) $section->item_id,
-                'snippet' => (string) $section->snippet,
+                'snippet' => mb_substr(trim((string) $section->snippet_prefix), 0, self::SNIPPET_LENGTH),
                 'score' => (float) $section->score,
             ]);
 
