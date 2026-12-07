@@ -30,6 +30,7 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Spatie\Permission\PermissionRegistrar;
+use Tests\Support\PdfFixture;
 
 const PERSONAL_DATA_REVIEW_TOKEN = 'ghp_'.'aB2aB2aB2aB2aB2aB2aB2aB2aB2aB2aB2aB2';
 
@@ -95,6 +96,82 @@ it('does not ingest a legacy .xls/.doc carrying a token in plain bytes', functio
     File::put($this->brainPath.'/legacy.ppt', "\xD0\xCF\x11\xE0 DB_PASSWORD=synthetic-local\n");
     app(SourceSyncService::class)->sync($this->source);
     expect(probePaths($this->source))->not->toContain('legacy.xls', 'legacy.doc', 'legacy.ppt');
+});
+
+it('skips a malformed PDF even when the source is approved', function (): void {
+    File::put($this->brainPath.'/broken.pdf', "%PDF-1.4\n1 0 obj << /Title (".PERSONAL_DATA_REVIEW_TOKEN.") >> endobj\n%%EOF");
+    $this->actingAs($this->owner)->patch(route('repositories.personal-data.update', $this->source), probeEnable($this->source))->assertRedirect();
+
+    $report = app(SourceSyncService::class)->sync($this->source);
+
+    expect(collect($report['skipped'])->pluck('reason', 'path')->get('broken.pdf'))->toBe('asset_unscannable')
+        ->and(probePaths($this->source))->not->toContain('broken.pdf');
+});
+
+it('blocks a PDF containing a secret only in its document metadata', function (): void {
+    $title = bin2hex(PERSONAL_DATA_REVIEW_TOKEN);
+    File::put($this->brainPath.'/info.pdf', PdfFixture::withPages(['Plain page'], "/Title <$title> /Author (ada@fixture.localhost)"));
+    $this->actingAs($this->owner)->patch(route('repositories.personal-data.update', $this->source), probeEnable($this->source))->assertRedirect();
+
+    $report = app(SourceSyncService::class)->sync($this->source);
+
+    expect(collect($report['skipped'])->pluck('reason', 'path')->get('info.pdf'))->toBe('secret_pii:api_token')
+        ->and(probePaths($this->source))->not->toContain('info.pdf');
+});
+
+it('screens printable PDF bytes outside the page text and document properties', function (): void {
+    $pdf = PdfFixture::withPages(['Plain page'], "/Title (Report)\n% ".PERSONAL_DATA_REVIEW_TOKEN."\n");
+    File::put($this->brainPath.'/comment.pdf', $pdf);
+
+    $report = app(SourceSyncService::class)->sync($this->source);
+
+    expect(collect($report['skipped'])->pluck('reason', 'path')->get('comment.pdf'))->toBe('secret_pii:api_token')
+        ->and(probePaths($this->source))->not->toContain('comment.pdf');
+});
+
+it('skips a PDF with an embedded file it cannot screen', function (): void {
+    $pdf = PdfFixture::withPages(['Plain page'], embeddedText: 'token '.PERSONAL_DATA_REVIEW_TOKEN);
+    File::put($this->brainPath.'/attachment.pdf', $pdf);
+
+    $report = app(SourceSyncService::class)->sync($this->source);
+
+    expect(collect($report['skipped'])->pluck('reason', 'path')->get('attachment.pdf'))->toBe('asset_unscannable')
+        ->and(probePaths($this->source))->not->toContain('attachment.pdf');
+});
+
+it('applies source approval to personal data in PDF metadata without indexing it', function (): void {
+    $author = bin2hex('ada@fixture.localhost');
+    File::put($this->brainPath.'/contacts.pdf', PdfFixture::withPages(['Plain page'], "/Author <$author>"));
+
+    $report = app(SourceSyncService::class)->sync($this->source);
+    expect(collect($report['skipped'])->pluck('reason', 'path')->get('contacts.pdf'))->toBe('secret_pii:email_address');
+
+    $this->actingAs($this->owner)->patch(route('repositories.personal-data.update', $this->source), probeEnable($this->source))->assertRedirect();
+    app(SourceSyncService::class)->sync($this->source);
+
+    $item = Item::query()->where('source_id', $this->source->id)->where('path', 'contacts.pdf')->sole();
+    expect($item->hasPersonalData())->toBeTrue()
+        ->and($item->visibility)->toBe(VisibilityEnum::Restricted)
+        ->and($item->sections()->sole()->body)->toContain('Plain page')->not->toContain('ada@fixture.localhost');
+});
+
+it('skips unsupported binary font files even when the source is approved', function (): void {
+    $fonts = [
+        'brand.ttf' => "\x00\x01\x00\x00name ",
+        'brand.otf' => "OTTO\x00name ",
+        'brand.woff' => "wOFF\x00 ",
+        'brand.woff2' => "wOF2\x00 ",
+    ];
+    foreach ($fonts as $path => $header) {
+        File::put($this->brainPath.'/'.$path, $header.PERSONAL_DATA_REVIEW_TOKEN);
+    }
+    $this->actingAs($this->owner)->patch(route('repositories.personal-data.update', $this->source), probeEnable($this->source))->assertRedirect();
+
+    $report = app(SourceSyncService::class)->sync($this->source);
+    $reasons = collect($report['skipped'])->pluck('reason', 'path')->all();
+
+    expect($reasons)->toMatchArray(array_fill_keys(array_keys($fonts), 'asset_unscannable'))
+        ->and(probePaths($this->source))->not->toContain(...array_keys($fonts));
 });
 
 it('does not ingest a docx whose header or footer holds a secret', function (string $part): void {

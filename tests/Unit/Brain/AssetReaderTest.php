@@ -6,6 +6,7 @@ use App\Brain\Data\ItemData;
 use App\Brain\Data\ReadRequestData;
 use App\Brain\Readers\AssetReader;
 use App\Brain\Readers\BrainReader;
+use Tests\Support\PdfFixture;
 
 /**
  * Images and PDFs enter the brain as assets with metadata only (#311).
@@ -24,7 +25,7 @@ function assetBrain(): string
 
     file_put_contents($root.'/brand/excubia/mark.svg', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 40"><rect width="120" height="40"/></svg>');
     file_put_contents($root.'/brand/excubia/mark.svg.meta.yml', "title: Excubia mark\nalt: The Excubia shield\ncaption: Dark variant\ntags: [brand, excubia]\n");
-    file_put_contents($root.'/notes/guide.pdf', "%PDF-1.4\n%fake\n");
+    file_put_contents($root.'/notes/guide.pdf', PdfFixture::withPages(['Guide']));
     file_put_contents($root.'/notes/brand.md', "# Brand\n\nThe mark:\n\n![The Excubia shield](../brand/excubia/mark.svg)\n");
 
     return $root;
@@ -92,7 +93,7 @@ it('skips an asset over the size limit', function (): void {
         ->and(collect($result->skipped)->first(fn ($skip) => $skip->path === 'notes/huge.png')?->reason)->toBe('asset_too_large');
 });
 
-it('reads archives, fonts and Office files as download-only files', function (): void {
+it('reads screened archives and Office files as download-only files and skips fonts', function (): void {
     $root = assetBrain();
     $archive = new ZipArchive;
     $archive->open($root.'/notes/kit.zip', ZipArchive::CREATE);
@@ -112,8 +113,8 @@ it('reads archives, fonts and Office files as download-only files', function ():
     expect($zip?->type)->toBe('file')
         ->and($zip?->frontmatter['asset']['kind'])->toBe('archive')
         ->and($zip?->summary)->toStartWith('ZIP archive')
-        ->and($font?->frontmatter['asset']['kind'])->toBe('font')
-        ->and($font?->frontmatter['asset']['mime'])->toBe('font/woff2')
+        ->and($font)->toBeNull()
+        ->and(collect($result->skipped)->firstWhere('path', 'brand/inter.woff2')?->reason)->toBe('asset_unscannable')
         ->and($sheet?->frontmatter['asset']['kind'])->toBe('spreadsheet')
         ->and($sheet?->summary)->toStartWith('XLSX spreadsheet')
         ->and(AssetReader::isDownloadOnly('notes/kit.zip'))->toBeTrue()

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Brain\Support;
 
-use App\Brain\Exceptions\DocumentScanLimitException;
+use App\Brain\Exceptions\DocumentScreeningException;
 use Smalot\PdfParser\Parser as PdfParser;
 use Throwable;
 use ZipArchive;
@@ -29,19 +29,13 @@ final class DocumentTextExtractor
     private const int MAX_PDF_PAGES = 500;
 
     /**
-     * The file's text as parts in reading order (pages, slides, or one part), or null when the
+     * The archive's text as parts in reading order (slides or one part), or null when the
      * format is not read or nothing could be read.
      *
      * @return list<array{heading: string, text: string}>|null
      */
-    public function extract(string $absolutePath, string $extension): ?array
+    public function extractArchive(string $absolutePath, string $extension): ?array
     {
-        if ($extension === 'pdf') {
-            $pages = $this->pdfPages($absolutePath);
-
-            return $pages === null ? null : $this->withinTextLimit($pages);
-        }
-
         if (! class_exists(ZipArchive::class)) {
             return null;
         }
@@ -76,23 +70,22 @@ final class DocumentTextExtractor
     }
 
     /**
-     * One part per PDF page that has text, read with smalot/pdfparser (LGPL-3.0, used unmodified,
-     * #321). A scanned PDF has no text layer and gives nothing; a malformed or encrypted one gives
-     * nothing either: the file stays viewable and downloadable.
+     * Only page text becomes sections. Document properties are read for screening, and an
+     * unreadable PDF or one containing embedded files cannot be offered for download.
      *
-     * @return list<array{heading: string, text: string}>|null
+     * @return array{parts: list<array{heading: string, text: string}>, metadata: string}
      */
-    private function pdfPages(string $absolutePath): ?array
+    public function extractPdf(string $contents): array
     {
         try {
-            $document = (new PdfParser)->parseFile($absolutePath);
+            $document = (new PdfParser)->parseContent($contents);
             $pages = $document->getPages();
-            $parts = [];
 
-            if (count($pages) > self::MAX_PDF_PAGES) {
-                throw new DocumentScanLimitException('The PDF exceeds the page screening limit.');
+            if ($pages === [] || count($pages) > self::MAX_PDF_PAGES || $document->hasObjectsByType('EmbeddedFile')) {
+                throw new DocumentScreeningException('The PDF contains pages or attachments that cannot be screened.');
             }
 
+            $parts = [];
             foreach ($pages as $index => $page) {
                 $text = $this->clean($page->getText());
 
@@ -101,12 +94,30 @@ final class DocumentTextExtractor
                 }
             }
 
-            return $parts === [] ? null : $parts;
-        } catch (DocumentScanLimitException $exception) {
+            return ['parts' => $this->withinTextLimit($parts), 'metadata' => $this->pdfMetadata($document->getDetails())];
+        } catch (DocumentScreeningException $exception) {
             throw $exception;
-        } catch (Throwable) {
-            return null;
+        } catch (Throwable $exception) {
+            throw new DocumentScreeningException('The PDF could not be read for screening.', previous: $exception);
         }
+    }
+
+    /** @param array<mixed> $details */
+    private function pdfMetadata(array $details): string
+    {
+        $metadata = '';
+        array_walk_recursive($details, static function (mixed $value, int|string $key) use (&$metadata): void {
+            if (is_string($value)) {
+                // Check both property names and complete values, including multiline declarations.
+                $metadata .= $key.': '.$value."\n".$value."\n";
+
+                if (strlen($metadata) >= self::MAX_TEXT_CHARS) {
+                    throw new DocumentScreeningException('PDF metadata exceeds the screening limit.');
+                }
+            }
+        });
+
+        return $metadata;
     }
 
     private function entry(ZipArchive $zip, string $name): ?string
@@ -240,7 +251,7 @@ final class DocumentTextExtractor
             $remaining -= mb_strlen($part['text']);
 
             if ($remaining <= 0) {
-                throw new DocumentScanLimitException('Document text exceeds the screening limit.');
+                throw new DocumentScreeningException('Document text exceeds the screening limit.');
             }
         }
 

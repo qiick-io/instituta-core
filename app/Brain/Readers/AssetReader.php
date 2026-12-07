@@ -10,7 +10,7 @@ use App\Brain\Data\ManifestData;
 use App\Brain\Data\ReadRequestData;
 use App\Brain\Data\SectionData;
 use App\Brain\Enums\VisibilityEnum;
-use App\Brain\Exceptions\DocumentScanLimitException;
+use App\Brain\Exceptions\DocumentScreeningException;
 use App\Brain\Scanners\AssetArchiveScanner;
 use App\Brain\Scanners\AssetMetadataScanner;
 use App\Brain\Scanners\SecretPiiScanner;
@@ -46,7 +46,8 @@ final class AssetReader
     /** Larger files are skipped (`asset_too_large`): a brain holds references, not media archives. */
     public const int MAX_BYTES = 20 * 1024 * 1024;
 
-    private const array UNSCREENED_OFFICE_FORMATS = ['doc', 'xls', 'ppt'];
+    /** Binary Office files and fonts have streams this reader cannot screen. */
+    private const array UNSCREENED_FORMATS = ['doc', 'xls', 'ppt', 'ttf', 'otf', 'woff', 'woff2'];
 
     /** @var array<string, string> Extension to the content type the app serves it with. */
     private const array MIME_TYPES = [
@@ -147,15 +148,15 @@ final class AssetReader
             return ['item' => null, 'skip_reason' => 'asset_too_large'];
         }
 
+        $extension = PathHelper::extension($relativePath);
+        if (in_array($extension, self::UNSCREENED_FORMATS, true)) {
+            return ['item' => null, 'skip_reason' => 'asset_unscannable'];
+        }
+
         $contents = @file_get_contents($absolutePath);
 
         if ($contents === false) {
             return ['item' => null, 'skip_reason' => 'unreadable'];
-        }
-
-        $extension = PathHelper::extension($relativePath);
-        if (in_array($extension, self::UNSCREENED_OFFICE_FORMATS, true)) {
-            return ['item' => null, 'skip_reason' => 'asset_unscannable'];
         }
 
         $mime = self::MIME_TYPES[$extension];
@@ -194,9 +195,16 @@ final class AssetReader
             return ['item' => null, 'skip_reason' => $hits->skipReason()];
         }
 
+        $parts = [];
         try {
-            $parts = $isDocument ? $this->textExtractor->extract($absolutePath, $extension) ?? [] : [];
-        } catch (DocumentScanLimitException) {
+            if ($extension === 'pdf') {
+                ['parts' => $parts, 'metadata' => $pdfMetadata] = $this->textExtractor->extractPdf($contents);
+                $hits = $hits->including($this->secretPiiScanner->classify($pdfMetadata))
+                    ->including($this->metadata->classify($contents, $extension));
+            } elseif ($isDocument) {
+                $parts = $this->textExtractor->extractArchive($absolutePath, $extension) ?? [];
+            }
+        } catch (DocumentScreeningException) {
             return ['item' => null, 'skip_reason' => 'asset_unscannable'];
         }
 
