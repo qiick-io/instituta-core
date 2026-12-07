@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Actions\QueueSourceSyncAction;
 use App\Jobs\SyncSourceJob;
 use App\Services\SourceSyncScheduleService;
 use Illuminate\Console\Command;
@@ -20,12 +21,17 @@ class InstitutaSyncDueCommand extends Command
 
     protected $description = 'Queue syncs for sources whose sync interval has passed';
 
-    public function handle(SourceSyncScheduleService $schedule): int
+    public function handle(SourceSyncScheduleService $schedule, QueueSourceSyncAction $queueSync): int
     {
         $dueSources = $schedule->dueSources(now());
 
         foreach ($dueSources as $source) {
             SyncSourceJob::dispatch($source->id, isForced: false);
+        }
+
+        $staleBefore = now()->subSeconds(SyncSourceJob::UNIQUE_FOR_SECONDS);
+        foreach ($schedule->stalledSources($staleBefore) as $source) {
+            $queueSync->execute($source, staleBefore: $staleBefore);
         }
 
         $this->info(sprintf('Queued %d due source sync(s).', $dueSources->count()));

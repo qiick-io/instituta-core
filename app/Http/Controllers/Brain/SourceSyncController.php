@@ -22,7 +22,7 @@ final class SourceSyncController extends Controller
 
         $queueSync->execute($source);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Sync queued.')]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Sync requested.')]);
 
         return to_route('repositories.index');
     }

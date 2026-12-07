@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Actions\QueueSourceSyncAction;
 use App\Jobs\SyncSourceJob;
 use App\Models\Source;
 use App\Services\SourceSyncService;
@@ -19,7 +20,7 @@ class InstitutaSyncCommand extends Command
 
     protected $description = 'Read-only sync of registered sources into the index';
 
-    public function handle(SourceSyncService $sync): int
+    public function handle(SourceSyncService $sync, QueueSourceSyncAction $queueSync): int
     {
         $sources = $this->resolveSources();
         if ($sources->isEmpty()) {
@@ -44,8 +45,8 @@ class InstitutaSyncCommand extends Command
             $source->refresh();
             $status = $source->sync_status->value;
             if (($report['reason'] ?? null) === 'sync_restarting') {
-                SyncSourceJob::dispatch($source->id, shouldRebuild: $shouldRebuild);
-                $this->line('Requeued sync for '.$source->id.' ('.$source->name.')');
+                $queueSync->execute($source, shouldRebuild: $shouldRebuild);
+                $this->line('Requested a sync restart for '.$source->id.' ('.$source->name.')');
 
                 continue;
             }

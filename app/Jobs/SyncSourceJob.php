@@ -26,7 +26,9 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
     use Queueable;
 
     /** Seconds the uniqueness lock lives if a run dies without releasing it. */
-    public int $uniqueFor = 1_800;
+    public const int UNIQUE_FOR_SECONDS = 1_800;
+
+    public int $uniqueFor = self::UNIQUE_FOR_SECONDS;
 
     /** A timed-out worker must settle the sync before it exits. */
     public bool $failOnTimeout = true;

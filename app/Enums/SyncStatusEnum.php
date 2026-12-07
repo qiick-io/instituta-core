@@ -13,8 +13,15 @@ enum SyncStatusEnum: string
     case Ok = 'ok';
     case Failed = 'failed';
 
+    public const array AWAITING_WORKER = [self::Queued, self::Restarting];
+
     public function isActive(): bool
     {
-        return in_array($this, [self::Queued, self::Syncing, self::Restarting], true);
+        return $this === self::Syncing || $this->isAwaitingWorker();
+    }
+
+    public function isAwaitingWorker(): bool
+    {
+        return in_array($this, self::AWAITING_WORKER, true);
     }
 }
