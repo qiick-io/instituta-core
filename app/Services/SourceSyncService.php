@@ -16,11 +16,13 @@ use App\Brain\Data\ValidationIssueData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Readers\BrainReader;
+use App\Brain\Support\IndexStringService;
 use App\Enums\ItemChangeKindEnum;
 use App\Enums\QuotaMetricEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
 use App\Exceptions\GitRemoteAuthException;
+use App\Exceptions\ItemIndexException;
 use App\Exceptions\QuotaExceededException;
 use App\Jobs\EmbedItemSectionJob;
 use App\Models\Item;
@@ -37,12 +39,15 @@ use App\Models\VaultVersion;
 use App\Notifications\SyncFailedNotification;
 use App\Notifications\SyncFinishedNotification;
 use Illuminate\Cache\Lock;
+use Illuminate\Database\Eloquent\JsonEncodingException;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use JsonException;
 use RuntimeException;
 use Throwable;
 
@@ -56,10 +61,14 @@ use Throwable;
  * proposals whose change is now in the source are marked merged.
  *
  * @phpstan-import-type SourcePathState from SourcePathService
+ *
+ * @phpstan-type ItemIdentity array{key: string, hash: string|null}
  */
 final class SourceSyncService
 {
     private const int LOCK_SECONDS = 900;
+
+    private const string ITEM_INDEX_FAILED = 'item_index_failed';
 
     private const string TRUST_DECLARATION_CHECKED = 'trust_declaration_checked';
 
@@ -218,7 +227,7 @@ final class SourceSyncService
                     ),
                     'issues' => array_map(
                         static fn (ValidationIssueData $issue): array => $issue->toArray(),
-                        $repo->issues,
+                        [...$repo->issues, ...$counts['issues']],
                     ),
                     'versions_upserted' => $versionCount,
                     'commit' => $commit,
@@ -341,7 +350,8 @@ final class SourceSyncService
         return $statusBeforeSync === SyncStatusEnum::Ok
             && ($source->last_sync_report[self::TRUST_DECLARATION_CHECKED] ?? false) === true
             && preg_match('/\A[0-9a-f]{40}\z/', $commit) === 1
-            && $source->last_synced_commit === $commit;
+            && $source->last_synced_commit === $commit
+            && ! in_array(self::ITEM_INDEX_FAILED, Arr::pluck((array) ($source->last_sync_report['issues'] ?? []), 'code'), true);
     }
 
     /**
@@ -484,7 +494,7 @@ final class SourceSyncService
             SourceVersion::query()->updateOrCreate(
                 [
                     'source_id' => $source->id,
-                    'label' => $version['label'],
+                    'label' => IndexStringService::fit($version['label']),
                 ],
                 [
                     'commit' => $version['commit'],
@@ -497,81 +507,148 @@ final class SourceSyncService
     }
 
     /**
-     * @return array{items: int, sections: int, links: int}
+     * Replaying the batch after rollback keeps the path swaps, links and history in agreement.
+     * Database outages and concurrency failures still escape to the source-level transaction.
+     *
+     * @return array{items: int, sections: int, links: int, issues: list<ValidationIssueData>}
      */
     private function upsertIndex(Source $source, BrainRepositoryData $repo, string $commit, VaultVersion $vault): array
+    {
+        $excludedPaths = [];
+        $issues = [];
+
+        while (true) {
+            $this->sectionsToEmbed = [];
+
+            try {
+                $counts = DB::transaction(fn (): array => $this->upsertIndexBatch($source, $repo, $commit, $vault, $excludedPaths));
+
+                return [...$counts, 'issues' => $issues];
+            } catch (ItemIndexException $exception) {
+                $issues[] = new ValidationIssueData(mb_scrub($exception->path, 'UTF-8'), self::ITEM_INDEX_FAILED, $exception->getMessage());
+                $excludedPaths[$exception->path] = $exception->stableKey;
+            }
+        }
+    }
+
+    /**
+     * @param  array<string, string|null>  $excludedPaths  Failed paths and, when known, their stable keys.
+     * @return array{items: int, sections: int, links: int}
+     */
+    private function upsertIndexBatch(Source $source, BrainRepositoryData $repo, string $commit, VaultVersion $vault, array $excludedPaths): array
     {
         $items = 0;
         $sections = 0;
         $pathToItemId = [];
-        $pathsByKey = [];
-        $identities = $this->identities($source, $repo);
+        $retainedPathsByKey = [];
+        $retainedPathToItemId = [];
+
+        if ($excludedPaths !== []) {
+            // A rejected update or move keeps the prior item and all its dependent rows.
+            $failedPaths = array_map(IndexStringService::fitPath(...), array_keys($excludedPaths));
+            $failedKeys = array_values(array_filter($excludedPaths, static fn (?string $key): bool => $key !== null));
+            $retainedItems = Item::query()->where('source_id', $source->id)
+                ->where(fn ($query) => $query->whereIn('path', $failedPaths)->orWhereIn('stable_key', $failedKeys))
+                ->get(['id', 'stable_key', 'path']);
+
+            foreach ($retainedItems as $retainedItem) {
+                $retainedPathsByKey[$retainedItem->stable_key] = $retainedItem->path;
+                $retainedPathToItemId[$retainedItem->path] = $retainedItem->id;
+            }
+        }
+
+        $candidateItems = array_filter($repo->items, static fn (ItemData $item): bool => ! array_key_exists($item->path, $excludedPaths));
+        $identities = $this->identities($source, $candidateItems, $retainedPathsByKey);
+        $pathsByKey = $retainedPathsByKey;
 
         foreach ($identities as $path => $identity) {
+            $storedPath = IndexStringService::fitPath($path);
+
+            if (isset($retainedPathsByKey[$identity['key']]) || isset($retainedPathToItemId[$storedPath])) {
+                throw new ItemIndexException($path, $identity['key'], 'The item conflicts with a previous version kept after another item failed.');
+            }
+
             if (isset($pathsByKey[$identity['key']])) {
                 throw new RuntimeException('Each item in a source must have a unique stable_key.');
             }
 
-            $pathsByKey[$identity['key']] = $path;
+            $pathsByKey[$identity['key']] = $storedPath;
         }
 
         $this->pruneStaleItems($source, array_keys($pathsByKey), $vault);
         $previousPaths = $this->vacateMovedPaths($source, $pathsByKey, $vault);
 
-        foreach ($repo->items as $itemData) {
+        foreach ($candidateItems as $itemData) {
             $identity = $identities[$itemData->path];
-            $item = $this->upsertItem($source, $itemData, $commit, $identity['key'], $identity['hash']);
 
-            // MySQL/MariaDB JSON columns often report frontmatter dirty after a no-op
-            // round-trip; compare the decoded value so unchanged items stay quiet.
-            $isItemChanged = $item->wasChanged(['content_hash', 'title', 'summary', 'area', 'visibility', 'status', 'superseded_by', 'trust_level'])
-                || ($item->wasChanged('frontmatter')
-                    && json_encode($item->getOriginal('frontmatter')) !== json_encode($item->frontmatter));
-            $pathToItemId[$itemData->path] = $item->id;
-            $items++;
-            ['count' => $sectionCount, 'changed_anchors' => $changedAnchors] = $this->upsertSections($source, $item, $itemData->sections);
-            $sections += $sectionCount;
-
-            if ($item->wasRecentlyCreated) {
-                $this->recordChange($vault, $item, ItemChangeKindEnum::Created, null);
-            } elseif (isset($previousPaths[$item->id])) {
-                $this->recordChange($vault, $item, ItemChangeKindEnum::Moved, $changedAnchors, $previousPaths[$item->id]);
-            } elseif ($isItemChanged || $changedAnchors !== []) {
-                $this->recordChange($vault, $item, ItemChangeKindEnum::Updated, $changedAnchors);
+            try {
+                $item = $this->upsertItem($source, $itemData, $commit, $identity['key'], $identity['hash']);
+                $pathToItemId[$itemData->path] = $item->id;
+                $sections += $this->upsertItemContents($source, $vault, $itemData, $item, $previousPaths[$item->id] ?? null);
+            } catch (QueryException|JsonException|JsonEncodingException $exception) {
+                throw ItemIndexException::forFailure($itemData->path, $identity['key'], $exception);
             }
-            $this->upsertTables($source, $item, $itemData->tables);
-        }
 
-        $links = $this->upsertLinks($source, $repo->edges, $pathToItemId, $this->linkKeysToItemId($repo, $pathToItemId));
+            $items++;
+        }
 
         return [
             'items' => $items,
             'sections' => $sections,
-            'links' => $links,
+            'links' => $this->upsertLinks($source, $repo->edges, $pathToItemId, $retainedPathToItemId, $this->linkKeysToItemId($repo, $pathToItemId), $identities),
         ];
+    }
+
+    private function upsertItemContents(Source $source, VaultVersion $vault, ItemData $itemData, Item $item, ?string $previousPath): int
+    {
+        // MySQL/MariaDB JSON columns often report frontmatter dirty after a no-op
+        // round-trip; compare the decoded value so unchanged items stay quiet.
+        $isItemChanged = $item->wasChanged(['content_hash', 'title', 'summary', 'area', 'visibility', 'status', 'superseded_by', 'trust_level'])
+            || ($item->wasChanged('frontmatter')
+                && json_encode($item->getOriginal('frontmatter')) !== json_encode($item->frontmatter));
+        ['count' => $sectionCount, 'changed_anchors' => $changedAnchors] = $this->upsertSections($source, $item, $itemData->sections);
+
+        if ($item->wasRecentlyCreated) {
+            $this->recordChange($vault, $item, ItemChangeKindEnum::Created, null);
+        } elseif ($previousPath !== null) {
+            $this->recordChange($vault, $item, ItemChangeKindEnum::Moved, $changedAnchors, $previousPath);
+        } elseif ($isItemChanged || $changedAnchors !== []) {
+            $this->recordChange($vault, $item, ItemChangeKindEnum::Updated, $changedAnchors);
+        }
+
+        $this->upsertTables($source, $item, $itemData->tables);
+
+        return $sectionCount;
     }
 
     /**
      * Keyless files keep their identity on an unambiguous exact-content move. Edited moves require
      * an explicit key. A live path or explicit key always takes priority over inference.
      *
-     * @return array<string, array{key: string, hash: string|null}>
+     * @param  array<int, ItemData>  $items
+     * @param  array<array-key, string>  $retainedPathsByKey
+     * @return array<string, ItemIdentity>
      */
-    private function identities(Source $source, BrainRepositoryData $repo): array
+    private function identities(Source $source, array $items, array $retainedPathsByKey): array
     {
         $current = Item::query()->where('source_id', $source->id)->get(['path', 'stable_key', 'identity_hash'])->keyBy('path');
         $identities = [];
         $unmatchedByHash = [];
-        $claimedKeys = [];
+        $claimedKeys = array_fill_keys(array_keys($retainedPathsByKey), true);
 
-        foreach ($repo->items as $item) {
+        foreach ($items as $item) {
             if (isset($identities[$item->path])) {
                 throw new RuntimeException('Each item in a source must have a unique path.');
             }
 
-            $hash = $this->identityHash($item);
-            $existing = $current->get($item->path);
-            $key = $hash !== null && $existing?->identity_hash !== null ? $existing->stable_key : $item->stableKey;
+            try {
+                $hash = $this->identityHash($item);
+            } catch (JsonException $exception) {
+                throw ItemIndexException::forFailure($item->path, null, $exception);
+            }
+
+            $existing = $current->get(IndexStringService::fitPath($item->path));
+            $key = $hash !== null && $existing?->identity_hash !== null ? $existing->stable_key : IndexStringService::fit($item->stableKey);
             $identities[$item->path] = ['key' => $key, 'hash' => $hash];
 
             if ($hash !== null && $existing === null) {
@@ -581,8 +658,9 @@ final class SourceSyncService
             }
         }
 
+        $seenPaths = array_fill_keys(array_map(IndexStringService::fitPath(...), array_keys($identities)), true);
         $missingByHash = $current->reject(fn (Item $item): bool => $item->identity_hash === null
-                || isset($identities[$item->path]) || isset($claimedKeys[$item->stable_key]))->groupBy('identity_hash');
+                || isset($seenPaths[$item->path]) || isset($claimedKeys[$item->stable_key]))->groupBy('identity_hash');
 
         $inferredMoves = [];
 
@@ -608,7 +686,8 @@ final class SourceSyncService
                 if (isset($claimedKeys[$key])) {
                     // This path-derived name already belongs to a moved item. Keep its URI and
                     // assign the new file a key that it will retain through future syncs.
-                    $key = mb_substr($key, 0, 218).'~'.Str::uuid7();
+                    $suffix = '~'.Str::uuid7();
+                    $key = mb_substr($key, 0, IndexStringService::STRING_LIMIT - strlen($suffix), 'UTF-8').$suffix;
                     $identities[$path] = ['key' => $key, 'hash' => $hash];
                 }
 
@@ -737,20 +816,21 @@ final class SourceSyncService
             'source_id' => $source->id,
             'stable_key' => $stableKey,
         ]);
+        $supersededBy = $itemData->frontmatter['superseded_by'] ?? null;
         $attributes = [
             'organisation_id' => $source->organisation_id,
             'company_id' => $source->company_id,
             'product_id' => $source->product_id,
-            'path' => $itemData->path,
-            'type' => $itemData->type,
-            'area' => $itemData->area,
-            'title' => $itemData->title,
-            'summary' => $itemData->summary,
+            'path' => IndexStringService::fitPath($itemData->path),
+            'type' => IndexStringService::fit($itemData->type),
+            'area' => IndexStringService::fit($itemData->area),
+            'title' => IndexStringService::fit($itemData->title),
+            'summary' => IndexStringService::fitText($itemData->summary),
             'visibility' => $itemData->visibility,
             'trust_level' => $source->trust_level,
             'severity' => $itemData->applicability?->severity,
             'applies_to' => $itemData->applicability?->conditions,
-            'commit' => $itemData->citation->commit ?? $commit,
+            'commit' => IndexStringService::fit($itemData->citation->commit ?? $commit),
             // An asset changes with its bytes, not with its description (#311).
             'content_hash' => hash('sha256', $itemData->path."\n".($itemData->adapter === 'asset' ? $this->assetHash($itemData) : $itemData->body)),
             'identity_hash' => $identityHash,
@@ -759,10 +839,10 @@ final class SourceSyncService
             'decision_date' => $itemData->decisionDate,
             'effective_date' => $itemData->effectiveDate,
             'review_date' => $itemData->reviewDate,
-            'resolution_key' => $itemData->resolutionKey,
+            'resolution_key' => $itemData->resolutionKey === null ? null : IndexStringService::fit($itemData->resolutionKey),
             'status' => ItemStatusEnum::fromFrontmatter($itemData->frontmatter),
-            'superseded_by' => is_string($itemData->frontmatter['superseded_by'] ?? null) && trim($itemData->frontmatter['superseded_by']) !== ''
-                ? trim($itemData->frontmatter['superseded_by'])
+            'superseded_by' => is_string($supersededBy) && trim($supersededBy) !== ''
+                ? IndexStringService::fit(trim($supersededBy))
                 : null,
         ];
 
@@ -790,20 +870,21 @@ final class SourceSyncService
         $changedAnchors = [];
 
         foreach ($sections as $section) {
+            $anchor = IndexStringService::fit($section->anchor);
             $stored = ItemSection::query()->updateOrCreate(
                 [
                     'item_id' => $item->id,
-                    'anchor' => $section->anchor,
+                    'anchor' => $anchor,
                 ],
                 [
                     'organisation_id' => $source->organisation_id,
                     'company_id' => $source->company_id,
                     'product_id' => $source->product_id,
-                    'heading' => $section->heading,
+                    'heading' => IndexStringService::fit($section->heading),
                     'level' => $section->level,
                     'position' => $section->position,
                     'body' => $section->body,
-                    'markdown' => $section->markdown === '' ? null : $section->markdown,
+                    'markdown' => $section->markdown === '' ? null : IndexStringService::fitText($section->markdown),
                     'token_estimate' => $section->tokenEstimate(),
                     'blocks' => $section->blocks === [] ? null : array_map(
                         static fn ($block): array => $block->toArray(),
@@ -817,10 +898,10 @@ final class SourceSyncService
             }
 
             if ($stored->wasRecentlyCreated || $stored->wasChanged(['heading', 'body', 'markdown'])) {
-                $changedAnchors[] = $section->anchor;
+                $changedAnchors[] = $anchor;
             }
 
-            $seenAnchors[] = $section->anchor;
+            $seenAnchors[] = $anchor;
             $count++;
         }
 
@@ -855,7 +936,7 @@ final class SourceSyncService
                 'organisation_id' => $source->organisation_id,
                 'company_id' => $source->company_id,
                 'product_id' => $source->product_id,
-                'table_key' => $tableData->tableKey,
+                'table_key' => IndexStringService::fit($tableData->tableKey),
                 'columns' => $tableData->columns,
                 'position' => $tableData->position,
             ]);
@@ -896,7 +977,7 @@ final class SourceSyncService
                 continue;
             }
 
-            foreach ([$itemData->title, $itemData->stableKey, basename($itemData->path, '.md')] as $name) {
+            foreach ([$itemData->title, IndexStringService::fit($itemData->title), $itemData->stableKey, IndexStringService::fit($itemData->stableKey), basename($itemData->path, '.md')] as $name) {
                 $key = mb_strtolower(trim($name));
 
                 if ($key !== '' && ! isset($keysToItemId[$key])) {
@@ -911,9 +992,11 @@ final class SourceSyncService
     /**
      * @param  list<LinkEdgeData>  $edges
      * @param  array<string, string>  $pathToItemId
+     * @param  array<string, string>  $retainedPathToItemId
      * @param  array<string, string>  $keysToItemId  From {@see self::linkKeysToItemId()}.
+     * @param  array<string, ItemIdentity>  $identities
      */
-    private function upsertLinks(Source $source, array $edges, array $pathToItemId, array $keysToItemId): int
+    private function upsertLinks(Source $source, array $edges, array $pathToItemId, array $retainedPathToItemId, array $keysToItemId, array $identities): int
     {
         $fromIds = array_values($pathToItemId);
         $aliases = [];
@@ -926,7 +1009,7 @@ final class SourceSyncService
                 ->pluck('item_aliases.item_id', 'item_aliases.path')->all();
         }
 
-        $targetPaths = $pathToItemId + $aliases;
+        $targetPaths = $pathToItemId + $retainedPathToItemId + $aliases;
 
         $count = 0;
         foreach ($edges as $edge) {
@@ -938,19 +1021,24 @@ final class SourceSyncService
             // A relative target first resolves against the linking file's folder (#311), so two
             // `logo.png` in different folders never mix; then by path, name, title or key.
             $relativePath = $this->pathRelativeTo($edge->fromPath, $edge->target);
-            $toId = ($relativePath !== null ? ($targetPaths[$relativePath] ?? null) : null)
+            $toId = ($relativePath !== null ? ($targetPaths[$relativePath] ?? $targetPaths[IndexStringService::fitPath($relativePath)] ?? null) : null)
                 ?? $this->resolveLinkTarget($edge->target, $targetPaths, $keysToItemId);
 
-            ItemLink::query()->create([
-                'from_item_id' => $fromId,
-                'to_item_id' => $toId,
-                'organisation_id' => $source->organisation_id,
-                'company_id' => $source->company_id,
-                'product_id' => $source->product_id,
-                'target' => $edge->target,
-                'relation' => $edge->relation,
-                'origin' => $edge->origin->value,
-            ]);
+            try {
+                ItemLink::query()->create([
+                    'from_item_id' => $fromId,
+                    'to_item_id' => $toId,
+                    'organisation_id' => $source->organisation_id,
+                    'company_id' => $source->company_id,
+                    'product_id' => $source->product_id,
+                    'target' => IndexStringService::fit($edge->target),
+                    'relation' => $edge->relation,
+                    'origin' => $edge->origin->value,
+                ]);
+            } catch (QueryException $exception) {
+                throw ItemIndexException::forFailure($edge->fromPath, $identities[$edge->fromPath]['key'], $exception);
+            }
+
             $count++;
         }
 
@@ -977,6 +1065,11 @@ final class SourceSyncService
 
         if (isset($pathToItemId[$normalized])) {
             return $pathToItemId[$normalized];
+        }
+
+        $storedPath = IndexStringService::fitPath($normalized);
+        if (isset($pathToItemId[$storedPath])) {
+            return $pathToItemId[$storedPath];
         }
 
         foreach ($pathToItemId as $path => $id) {

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Brain\Support\IndexStringService;
 use League\CommonMark\GithubFlavoredMarkdownConverter;
 
 /**
@@ -33,11 +34,19 @@ final class SectionHtmlRendererService
 
         $html = (string) $this->converter()->convert($markdown);
 
-        foreach ($urlsByLinkTarget as $target => $url) {
-            $html = str_replace('href="'.e($target).'"', 'href="'.e($url).'"', $html);
-            // Pictures in the repo resolve to the served asset (#311).
-            $html = str_replace('src="'.e($target).'"', 'src="'.e($url).'"', $html);
-        }
+        // Use the original markup to recover fragments even when the indexed target was shortened.
+        $html = preg_replace_callback('/\b(href|src)="([^"]*)"/', static function (array $matches) use ($urlsByLinkTarget): string {
+            $target = html_entity_decode($matches[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
+            $url = self::resolvedUrl($target, $urlsByLinkTarget);
+
+            if ($url === null && str_starts_with($target, '#')) {
+                $fragment = rawurldecode(substr($target, 1));
+                $bounded = IndexStringService::fit($fragment);
+                $url = $bounded !== $fragment ? '#'.self::encodeFragment($bounded) : null;
+            }
+
+            return $url === null ? $matches[0] : $matches[1].'="'.e($url).'"';
+        }, $html) ?? $html;
 
         return trim($html);
     }
@@ -100,13 +109,34 @@ final class SectionHtmlRendererService
     private function replaceWikiLinks(string $markdown, array $urlsByLinkTarget): string
     {
         return preg_replace_callback('/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/', static function (array $matches) use ($urlsByLinkTarget): string {
-            $target = trim(explode('#', $matches[1])[0]);
-            $label = trim($matches[2] ?? '') !== '' ? trim($matches[2]) : $target;
+            $target = trim($matches[1]);
+            $label = trim($matches[2] ?? '') !== '' ? trim($matches[2]) : trim(explode('#', $target, 2)[0]);
             $escapedLabel = str_replace(['[', ']'], ['\[', '\]'], $label);
-            $url = $urlsByLinkTarget[$target] ?? null;
+            $url = self::resolvedUrl($target, $urlsByLinkTarget, shouldMatchBase: true);
 
             return $url === null ? $escapedLabel : '['.$escapedLabel.']('.$url.')';
         }, $markdown) ?? $markdown;
+    }
+
+    /** @param  array<string, string>  $urlsByLinkTarget */
+    private static function resolvedUrl(string $target, array $urlsByLinkTarget, bool $shouldMatchBase = false): ?string
+    {
+        $parts = explode('#', $target, 2);
+        $base = $parts[0];
+        $fragment = $parts[1] ?? null;
+        $url = $urlsByLinkTarget[IndexStringService::fit($target)]
+            ?? ($shouldMatchBase ? ($urlsByLinkTarget[IndexStringService::fit($base)] ?? null) : null);
+
+        if ($url === null || $fragment === null) {
+            return $url;
+        }
+
+        return $url.'#'.self::encodeFragment(IndexStringService::fit(rawurldecode($fragment)));
+    }
+
+    private static function encodeFragment(string $fragment): string
+    {
+        return str_replace('%2F', '/', rawurlencode($fragment));
     }
 
     private function converter(): GithubFlavoredMarkdownConverter
