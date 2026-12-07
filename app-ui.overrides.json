@@ -1,4 +1,5 @@
 {
+    "resources/js/components/app-sidebar-header.tsx": "Let the action row shrink beside the sidebar and search controls so narrow headers keep their actions reachable.",
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
     "resources/js/components/admin/filter-bar-menu.tsx": "Disables the drawer close button on the bottom Filters sheet (qiick-io/app-ui#408).",
     "resources/js/components/api-keys/api-key-form.tsx": "Pass the configured key lifetime limit to the registry date picker, and place Instituta Brain access after Permissions via afterPermissions.",

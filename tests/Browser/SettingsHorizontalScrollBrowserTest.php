@@ -9,48 +9,50 @@ use App\Models\Organisation;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Facades\DB;
+use Pest\Browser\Api\PendingAwaitablePage;
 
 /**
- * Settings panes must never scroll sideways: list tables keep overflow inside
- * TablePanel, and PageHeader's -m-1 focus-ring inset must not widen the pane
- * (#511). `overflow-x: hidden` can leave scrollWidth > clientWidth while still
- * refusing to scroll, so we probe scrollLeft rather than comparing widths alone.
+ * The shell can clip overflow before it reaches the document. Check the
+ * header and table pages for clipped controls as well as page-level scrolling.
  */
-function assertSettingsPaneDoesNotScrollSideways($page): void
+function assertSettingsPaneDoesNotScrollSideways(PendingAwaitablePage $page): void
 {
     $page->assertScript(<<<'JS'
         () => {
             const documentElement = document.scrollingElement;
             const settingsContent = document.querySelector('[data-test="settings-content"]');
+            const header = document.querySelector('#main-content > header');
+            const headerActions = header?.lastElementChild;
+            const regions = [documentElement, header, headerActions];
 
-            if (documentElement === null || settingsContent === null) {
-                return false;
-            }
-
-            if (documentElement.scrollWidth > documentElement.clientWidth + 1) {
+            if (!settingsContent || regions.some(region => !region || region.scrollWidth > region.clientWidth + 1)) {
                 return false;
             }
 
             const previousScrollLeft = settingsContent.scrollLeft;
-            settingsContent.scrollLeft = previousScrollLeft + 200;
-            const scrolled = settingsContent.scrollLeft > previousScrollLeft;
+            settingsContent.scrollLeft += 200;
+            const hasSettingsScroll = settingsContent.scrollLeft !== previousScrollLeft;
             settingsContent.scrollLeft = previousScrollLeft;
 
-            return !scrolled;
+            const tablePanel = settingsContent.querySelector('[data-slot="table-panel-scroll"]');
+
+            return !hasSettingsScroll
+                && (!tablePanel || settingsContent.scrollWidth <= settingsContent.clientWidth + 1);
         }
         JS);
 }
 
 /**
- * Seed an organisation owner with a long-named API key so the keys table
- * (FilterBar + DataTable) is the page that used to scroll the settings pane.
- *
- * @return array{0: User, 1: Organisation}
+ * Long scope and key names exercise shrinking in the header and pinned table
+ * column. A second browser keeps the Sessions table and its actions populated.
  */
-function settingsOverflowOwner(): array
+function settingsOverflowOwner(): User
 {
     $owner = grantInstanceSuperAdmin(User::factory()->create(['locale' => 'en']));
-    $organisation = Organisation::factory()->create();
+    $organisation = Organisation::factory()->create([
+        'name' => 'An organisation with a deliberately long display name',
+    ]);
     $principal = app(GrantOrganisationAccessAction::class)->execute(
         $owner,
         $organisation,
@@ -60,19 +62,31 @@ function settingsOverflowOwner(): array
         'name' => 'Agent with an unusually long principal display name for overflow checks',
     ]);
     ApiKey::factory()->create([
-        'name' => 'Very long API key name that should truncate inside the sticky name column without widening the settings pane',
+        'name' => str_repeat('LongApiKeyName', 8),
         'owner_principal_id' => $principal->id,
         'scope_id' => $organisation->id,
     ]);
 
-    return [$owner, $organisation];
+    DB::table('sessions')->insert([
+        'id' => 'other-browser',
+        'user_id' => $owner->id,
+        'ip_address' => '2001:0db8:0000:0000:0000:0000:0000:0001',
+        'user_agent' => 'Mozilla/5.0 (Windows NT 10.0) Chrome/130.0 Safari/537.36',
+        'payload' => '',
+        'last_activity' => time(),
+    ]);
+
+    return $owner;
 }
 
-it('keeps settings pages from scrolling horizontally at desktop and 390px', function (string $mode, string $pathName): void {
+beforeEach(function (): void {
+    config(['session.driver' => 'database']);
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    [$owner] = settingsOverflowOwner();
-    $this->actingAs($owner);
+    $this->actingAs(settingsOverflowOwner())
+        ->withSession(['auth.password_confirmed_at' => time()]);
+});
 
+it('keeps settings pages from scrolling horizontally at desktop and 390px', function (string $mode, string $pathName): void {
     $paths = [
         'profile' => route('profile.edit', absolute: false),
         'sessions' => route('sessions.index', absolute: false),
@@ -83,52 +97,40 @@ it('keeps settings pages from scrolling horizontally at desktop and 390px', func
     $pending = visit($paths[$pathName]);
     $page = $mode === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
 
-    $page->assertPresent('[data-test="settings-content"]')
-        ->assertNoJavaScriptErrors();
+    $page->resize(1728, 1117)
+        ->assertPresent('[data-test="settings-content"]');
     assertSettingsPaneDoesNotScrollSideways($page);
 
     $page->resize(390, 844);
     assertSettingsPaneDoesNotScrollSideways($page);
+    $page->assertNoJavaScriptErrors();
 })->with(['light', 'dark'])->with(['profile', 'sessions', 'roles', 'api-keys']);
 
-it('keeps sticky name and actions while the API keys table scrolls inside its panel', function (string $mode): void {
-    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    [$owner] = settingsOverflowOwner();
-    $this->actingAs($owner);
-
-    $pending = visit(route('api-keys.index', absolute: false));
+it('keeps the first and last columns visible while settings tables scroll inside their panels', function (string $mode, string $route): void {
+    $pending = visit(route($route, absolute: false));
     $page = $mode === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
     $page->resize(390, 844)
-        ->assertPresent('[data-slot="table-panel-scroll"]')
-        ->assertScript(<<<'JS'
-            async () => {
-                const panel = document.querySelector('[data-slot="table-panel-scroll"]');
-                const settingsContent = document.querySelector('[data-test="settings-content"]');
-                const first = panel?.querySelector('tbody td[data-pinned="left"]');
-                const last = panel?.querySelector('tbody td[data-pinned="right"]');
+        ->assertPresent('[data-slot="table-panel-scroll"] tbody tr');
+    assertSettingsPaneDoesNotScrollSideways($page);
+    $page->assertScript(<<<'JS'
+        async () => {
+            const panel = document.querySelector('[data-slot="table-panel-scroll"]');
+            const first = panel?.querySelector('tbody td[data-pinned="left"]');
+            const last = panel?.querySelector('tbody td[data-pinned="right"]');
 
-                if (!panel || !settingsContent || !first || !last) {
-                    return false;
-                }
-
-                const previousScrollLeft = settingsContent.scrollLeft;
-                settingsContent.scrollLeft = previousScrollLeft + 200;
-                const settingsScrolled = settingsContent.scrollLeft > previousScrollLeft;
-                settingsContent.scrollLeft = previousScrollLeft;
-
-                if (settingsScrolled || document.scrollingElement.scrollWidth > document.scrollingElement.clientWidth + 1) {
-                    return false;
-                }
-
-                const left = first.getBoundingClientRect().left;
-                const right = last.getBoundingClientRect().right;
-                panel.scrollLeft = panel.scrollWidth;
-                await new Promise(requestAnimationFrame);
-
-                return panel.scrollLeft > 0
-                    && Math.abs(first.getBoundingClientRect().left - left) < 1
-                    && Math.abs(last.getBoundingClientRect().right - right) < 1;
+            if (!panel || !first || !last) {
+                return false;
             }
-            JS)
+
+            const left = first.getBoundingClientRect().left;
+            const right = last.getBoundingClientRect().right;
+            panel.scrollLeft = panel.scrollWidth;
+            await new Promise(requestAnimationFrame);
+
+            return panel.scrollLeft > 0
+                && Math.abs(first.getBoundingClientRect().left - left) < 1
+                && Math.abs(last.getBoundingClientRect().right - right) < 1;
+        }
+        JS)
         ->assertNoJavaScriptErrors();
-})->with(['light', 'dark']);
+})->with(['light', 'dark'])->with(['sessions.index', 'api-keys.index']);
