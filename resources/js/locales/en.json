@@ -1949,17 +1949,16 @@
         "test": {
             "button": "Test connection",
             "testing": "Testing…",
-            "remoteUrl": "Repository URL to test",
-            "remoteUrlHint": "Optional. Runs git ls-remote with this secret; nothing is stored if the test fails.",
-            "needSecretAndUrl": "Paste the secret and a repository URL to test.",
+            "remoteUrl": "Repository URL (optional)",
+            "remoteUrlHint": "Required to test the connection. You can save the credential without a repository URL.",
             "unreachable": "The connection test could not run. Try again.",
             "results": {
                 "ok": "Connection succeeded. The credential can read this repository.",
                 "auth_failed": "Authentication failed. Check the secret and username.",
-                "wrong_scope": "Authenticated, but the token lacks repository Contents read access.",
+                "wrong_scope": "The token lacks read access. Grant it read access to the repository contents.",
                 "expired": "The token has expired. Create a new one.",
-                "not_visible": "The repository is not visible with this credential.",
-                "unreachable": "The remote could not be reached. Check the URL and allowlist."
+                "not_visible": "The repository could not be found. Check the URL and confirm the credential has access.",
+                "unreachable": "The Git host could not be reached. Check the repository URL and network, then try again."
             },
             "connectionWorks": "Connection works for {{host}}",
             "sourceHandoffHint": "Save this credential and continue to the repository form.",

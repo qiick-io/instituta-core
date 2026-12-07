@@ -9,17 +9,16 @@ use App\Data\TestGitCredentialConnectionData;
 use App\Enums\GitCredentialKindEnum;
 use App\Enums\GitRemoteAuthFailureEnum;
 use App\Enums\SourceProviderEnum;
-use App\Exceptions\GitRemoteAuthException;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Qiick\Outbound\Ssrf\UnsafeUrlException;
 use Qiick\Outbound\Ssrf\UrlGuardOptions;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -44,18 +43,16 @@ final class TestGitCredentialConnectionService
     {
         try {
             $remote = $this->gitSources->validateRemote($data->remoteUrl);
-        } catch (InvalidArgumentException $exception) {
-            return [
-                'status' => GitRemoteAuthFailureEnum::Unreachable->value,
-                'message' => $exception->getMessage(),
-            ];
+        } catch (InvalidArgumentException) {
+            throw ValidationException::withMessages([
+                'remote_url' => __('git-credentials.test.approved_url'),
+            ]);
         }
 
         if (strtolower($remote['host']) !== $data->host) {
-            return [
-                'status' => GitRemoteAuthFailureEnum::NotVisible->value,
-                'message' => 'The repository host does not match the credential host.',
-            ];
+            throw ValidationException::withMessages([
+                'remote_url' => __('git-credentials.test.matching_host'),
+            ]);
         }
 
         $username = match ($data->kind) {
@@ -63,16 +60,15 @@ final class TestGitCredentialConnectionService
             GitCredentialKindEnum::GithubFineGrained, GitCredentialKindEnum::HttpsToken => 'x-access-token',
         };
 
-        if ($data->kind === GitCredentialKindEnum::UsernameToken && ($data->username === null || $data->username === '')) {
-            return [
-                'status' => GitRemoteAuthFailureEnum::AuthFailed->value,
-                'message' => 'Username and token credentials require a username.',
-            ];
-        }
-
         $timeout = min(30, max(5, Config::integer('instituta.ingest.git_timeout_seconds')));
 
-        return $this->probe($remote, new ResolvedGitAuthData(username: $username, password: $data->secret), $timeout);
+        try {
+            return $this->probe($remote, new ResolvedGitAuthData(username: $username, password: $data->secret), $timeout);
+        } catch (UnsafeUrlException) {
+            throw ValidationException::withMessages([
+                'remote_url' => __('git-credentials.test.approved_url'),
+            ]);
+        }
     }
 
     /**
@@ -90,7 +86,11 @@ final class TestGitCredentialConnectionService
             }
         }
 
-        $result = $this->probe($remote, $auth, self::SOURCE_CHECK_TIMEOUT_SECONDS);
+        try {
+            $result = $this->probe($remote, $auth, self::SOURCE_CHECK_TIMEOUT_SECONDS);
+        } catch (UnsafeUrlException) {
+            return false;
+        }
 
         return in_array($result['status'], [
             GitRemoteAuthFailureEnum::AuthFailed->value,
@@ -106,25 +106,17 @@ final class TestGitCredentialConnectionService
      */
     private function probe(array $remote, ?ResolvedGitAuthData $auth, int $timeout): array
     {
-        try {
-            $destination = app(RemoteUrlGuard::class)->authorize($remote['url'], new UrlGuardOptions(
-                httpsOnly: true,
-                allowPrivateHosts: false,
-                enforceHostAllowlist: true,
-                hostAllowlist: [$remote['host']],
-            ));
-        } catch (UnsafeUrlException $exception) {
-            return [
-                'status' => GitRemoteAuthFailureEnum::Unreachable->value,
-                'message' => 'Git source destination refused: '.$exception->reason(),
-            ];
-        }
-
+        $destination = app(RemoteUrlGuard::class)->authorize($remote['url'], new UrlGuardOptions(
+            httpsOnly: true,
+            allowPrivateHosts: false,
+            enforceHostAllowlist: true,
+            hostAllowlist: [$remote['host']],
+        ));
         $limit = max(1, Config::integer('instituta.ingest.git_max_mib')) * 1024 * 1024;
         $scratch = storage_path('app/instituta/git-credential-tests/'.Str::uuid7()->toString());
-        File::ensureDirectoryExists($scratch);
 
         try {
+            File::ensureDirectoryExists($scratch);
             $environment = $this->gitSources->environment();
             $environment['HOME'] = $scratch;
             $this->gitSources->requireCurloptResolveSupport($scratch, $environment, $limit);
@@ -180,20 +172,10 @@ final class TestGitCredentialConnectionService
                 'status' => $failure->value,
                 'message' => $failure->safeMessage(),
             ];
-        } catch (GitRemoteAuthException $exception) {
-            return [
-                'status' => $exception->failure->value,
-                'message' => $exception->getMessage(),
-            ];
-        } catch (RuntimeException $exception) {
-            return [
-                'status' => GitRemoteAuthFailureEnum::Unreachable->value,
-                'message' => $exception->getMessage(),
-            ];
         } catch (Throwable) {
             return [
-                'status' => GitRemoteAuthFailureEnum::Unreachable->value,
-                'message' => 'The connection test failed unexpectedly.',
+                'status' => 'unavailable',
+                'message' => 'The connection test could not run. Try again.',
             ];
         } finally {
             File::deleteDirectory($scratch);

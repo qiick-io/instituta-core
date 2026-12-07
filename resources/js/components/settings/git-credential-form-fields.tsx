@@ -31,6 +31,14 @@ type FormState = {
     source_remote_url?: string | null;
 };
 
+export type GitCredentialTestFields = {
+    host: string;
+    kind: string;
+    username: string | null;
+    secret: string | null;
+    remote_url: string;
+};
+
 /** Fields for create/edit plus optional connection test inputs (#492, #496). */
 export function GitCredentialFormFields({
     form,
@@ -39,6 +47,8 @@ export function GitCredentialFormFields({
     secretHint,
     remoteUrl,
     onRemoteUrlChange,
+    testErrors,
+    onClearTestError,
 }: {
     form: InertiaFormProps<FormState>;
     allowedHosts: string[];
@@ -46,9 +56,17 @@ export function GitCredentialFormFields({
     secretHint: string;
     remoteUrl: string;
     onRemoteUrlChange: (value: string) => void;
+    testErrors: Partial<Record<keyof GitCredentialTestFields, string>>;
+    onClearTestError: (...fields: (keyof GitCredentialTestFields)[]) => void;
 }) {
     const { t } = useTranslation();
     const needsUsername = form.data.kind === 'username_token';
+    const hostError = testErrors.host ?? form.errors.host;
+    const kindError = testErrors.kind ?? form.errors.kind;
+    const usernameError = testErrors.username ?? form.errors.username;
+    const secretError = testErrors.secret ?? form.errors.secret;
+    const remoteUrlError =
+        testErrors.remote_url ?? form.errors.source_remote_url;
 
     return (
         <FieldGroup className="gap-4">
@@ -69,7 +87,7 @@ export function GitCredentialFormFields({
                 <FieldError>{form.errors.name}</FieldError>
             </Field>
 
-            <Field data-invalid={form.errors.host ? true : undefined}>
+            <Field data-invalid={Boolean(hostError)}>
                 <FieldLabel htmlFor="git_credential_host">
                     {t('gitCredentials.form.host')} *
                 </FieldLabel>
@@ -77,15 +95,17 @@ export function GitCredentialFormFields({
                     name="host"
                     required
                     value={form.data.host}
-                    onValueChange={(value) => form.setData('host', value)}
+                    onValueChange={(value) => {
+                        form.setData('host', value);
+                        onClearTestError('host', 'remote_url');
+                    }}
                 >
                     <SelectTrigger
                         id="git_credential_host"
-                        aria-invalid={Boolean(form.errors.host)}
+                        data-git-test-field="host"
+                        aria-invalid={Boolean(hostError)}
                         aria-describedby={
-                            form.errors.host
-                                ? 'git-credential-host-error'
-                                : undefined
+                            hostError ? 'git-credential-host-error' : undefined
                         }
                     >
                         <SelectValue />
@@ -99,7 +119,7 @@ export function GitCredentialFormFields({
                     </SelectContent>
                 </Select>
                 <FieldError id="git-credential-host-error">
-                    {form.errors.host}
+                    {hostError}
                 </FieldError>
             </Field>
 
@@ -108,7 +128,7 @@ export function GitCredentialFormFields({
                 expiresAt={form.data.expires_at}
             />
 
-            <Field data-invalid={form.errors.kind ? true : undefined}>
+            <Field data-invalid={Boolean(kindError)}>
                 <FieldLabel htmlFor="git_credential_kind">
                     {t('gitCredentials.form.kind')} *
                 </FieldLabel>
@@ -116,15 +136,17 @@ export function GitCredentialFormFields({
                     name="kind"
                     required
                     value={form.data.kind}
-                    onValueChange={(value) => form.setData('kind', value)}
+                    onValueChange={(value) => {
+                        form.setData('kind', value);
+                        onClearTestError('kind', 'username');
+                    }}
                 >
                     <SelectTrigger
                         id="git_credential_kind"
-                        aria-invalid={Boolean(form.errors.kind)}
+                        data-git-test-field="kind"
+                        aria-invalid={Boolean(kindError)}
                         aria-describedby={
-                            form.errors.kind
-                                ? 'git-credential-kind-error'
-                                : undefined
+                            kindError ? 'git-credential-kind-error' : undefined
                         }
                     >
                         <SelectValue />
@@ -138,51 +160,73 @@ export function GitCredentialFormFields({
                     </SelectContent>
                 </Select>
                 <FieldError id="git-credential-kind-error">
-                    {form.errors.kind}
+                    {kindError}
                 </FieldError>
             </Field>
 
             {needsUsername ? (
-                <Field data-invalid={form.errors.username ? true : undefined}>
+                <Field data-invalid={Boolean(usernameError)}>
                     <FieldLabel htmlFor="git_credential_username">
                         {t('gitCredentials.form.username')} *
                     </FieldLabel>
                     <Input
                         id="git_credential_username"
+                        name="username"
+                        data-git-test-field="username"
                         value={form.data.username}
-                        onChange={(event) =>
-                            form.setData('username', event.target.value)
-                        }
+                        onChange={(event) => {
+                            form.setData('username', event.target.value);
+                            onClearTestError('username');
+                        }}
                         required
                         maxLength={STRING_LIMITS.NAME}
+                        aria-invalid={Boolean(usernameError)}
+                        aria-describedby={
+                            usernameError
+                                ? 'git_credential_username_error'
+                                : undefined
+                        }
                     />
-                    <FieldError>{form.errors.username}</FieldError>
+                    <FieldError id="git_credential_username_error">
+                        {usernameError}
+                    </FieldError>
                 </Field>
             ) : null}
 
-            <Field data-invalid={form.errors.secret ? true : undefined}>
+            <Field data-invalid={Boolean(secretError)}>
                 <FieldLabel htmlFor="git_credential_secret">
                     {t('gitCredentials.form.secret')}
                     {isCreate ? ' *' : ''}
                 </FieldLabel>
                 <Input
                     id="git_credential_secret"
+                    name="secret"
+                    data-git-test-field="secret"
                     type="password"
                     autoComplete="new-password"
                     value={form.data.secret}
-                    onChange={(event) =>
-                        form.setData('secret', event.target.value)
-                    }
+                    onChange={(event) => {
+                        form.setData('secret', event.target.value);
+                        onClearTestError('secret', 'host');
+                    }}
                     required={isCreate}
+                    aria-invalid={Boolean(secretError)}
+                    aria-describedby={
+                        secretError
+                            ? 'git_credential_secret_hint git_credential_secret_error'
+                            : 'git_credential_secret_hint'
+                    }
                 />
-                <FieldDescription>
+                <FieldDescription id="git_credential_secret_hint">
                     {isCreate
                         ? t('gitCredentials.form.secretHintCreate')
                         : t('gitCredentials.form.secretHintReplace', {
                               hint: secretHint,
                           })}
                 </FieldDescription>
-                <FieldError>{form.errors.secret}</FieldError>
+                <FieldError id="git_credential_secret_error">
+                    {secretError}
+                </FieldError>
             </Field>
 
             <DatePicker
@@ -193,28 +237,34 @@ export function GitCredentialFormFields({
                 error={form.errors.expires_at}
             />
 
-            <Field
-                data-invalid={form.errors.source_remote_url ? true : undefined}
-            >
+            <Field data-invalid={Boolean(remoteUrlError)}>
                 <FieldLabel htmlFor="git_credential_test_url">
                     {t('gitCredentials.test.remoteUrl')}
                 </FieldLabel>
                 <Input
                     id="git_credential_test_url"
+                    name="remote_url"
+                    data-git-test-field="remote_url"
                     value={remoteUrl}
-                    onChange={(event) => onRemoteUrlChange(event.target.value)}
+                    onChange={(event) => {
+                        onRemoteUrlChange(event.target.value);
+                        onClearTestError('remote_url');
+                        form.clearErrors('source_remote_url');
+                    }}
                     placeholder="https://github.com/org/repo"
                     className="font-mono text-sm"
-                    aria-invalid={
-                        form.errors.source_remote_url ? true : undefined
+                    aria-invalid={Boolean(remoteUrlError)}
+                    aria-describedby={
+                        remoteUrlError
+                            ? 'git_credential_test_url_hint git_credential_test_url_error'
+                            : 'git_credential_test_url_hint'
                     }
-                    aria-describedby="git-credential-test-url-hint git-credential-test-url-error"
                 />
-                <FieldDescription id="git-credential-test-url-hint">
+                <FieldDescription id="git_credential_test_url_hint">
                     {t('gitCredentials.test.remoteUrlHint')}
                 </FieldDescription>
-                <FieldError id="git-credential-test-url-error">
-                    {form.errors.source_remote_url}
+                <FieldError id="git_credential_test_url_error">
+                    {remoteUrlError}
                 </FieldError>
             </Field>
         </FieldGroup>

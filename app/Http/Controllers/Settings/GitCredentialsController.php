@@ -122,13 +122,14 @@ final class GitCredentialsController extends Controller
     }
 
     /**
-     * Probe a candidate secret against a repository without storing it (#496).
+     * Probe a typed or authorised stored secret without changing the saved credential.
      */
     public function test(
         TestGitCredentialRequest $request,
         TestGitCredentialConnectionService $tester,
+        ?GitCredential $gitCredential = null,
     ): JsonResponse {
-        $result = $tester->execute(TestGitCredentialConnectionData::fromValidated($request->validated()));
+        $result = $tester->execute(TestGitCredentialConnectionData::fromValidated($request->validated(), $gitCredential));
 
         return response()->json($result);
     }
