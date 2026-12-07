@@ -49,12 +49,6 @@ export default function SettingsLayout({
 
                 <Separator className="my-6 shrink-0 lg:hidden" />
 
-                {/*
-                  overflow-x-hidden: PageHeader / FilterBar use -m-1 p-1 for focus
-                  rings; overflow-y-auto alone would compute overflow-x:auto and let
-                  that bleed scroll the whole settings pane (API keys). Tables keep
-                  their own horizontal scroll inside TablePanel.
-                */}
                 <div
                     ref={desktopScrollRef}
                     data-test="settings-content"
