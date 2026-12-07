@@ -14,6 +14,7 @@ use App\Models\StructuredRow;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -53,9 +54,7 @@ final class PublishVaultSnapshotAction
             return false;
         }
 
-        if ($shouldVerifySourceMemberships && DB::table('items')->where('source_id', $source->id)
-            ->whereNotExists(fn (Builder $memberships): Builder => $memberships->from('vault_version_items')
-                ->where('vault_version_id', $vault->id)->whereColumn('vault_version_items.item_id', 'items.id'))->exists()) {
+        if ($shouldVerifySourceMemberships && $this->hasMissingSourceMemberships($source, $vault)) {
             throw new RuntimeException('The draft vault is missing source items. Retry the source sync.');
         }
 
@@ -69,6 +68,16 @@ final class PublishVaultSnapshotAction
         ])->save();
 
         return true;
+    }
+
+    /** Probe the membership primary key for each live item without materialising a draft copy. */
+    private function hasMissingSourceMemberships(Source $source, VaultVersion $vault): bool
+    {
+        return DB::table('items')->where('items.source_id', $source->id)
+            ->leftJoin('vault_version_items as memberships', fn (JoinClause $membership): JoinClause => $membership
+                ->on('memberships.item_id', '=', 'items.id')
+                ->where('memberships.vault_version_id', $vault->id))
+            ->whereNull('memberships.item_id')->exists();
     }
 
     /**
