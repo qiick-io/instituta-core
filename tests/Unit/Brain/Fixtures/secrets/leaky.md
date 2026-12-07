@@ -1,3 +1,3 @@
 # Leaky note
 
-contact: person@example.com
+contact: scanner-fixture@workplace.local
