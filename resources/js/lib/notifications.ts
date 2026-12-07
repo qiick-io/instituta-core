@@ -14,6 +14,7 @@ import type {
 } from '@/lib/notifications-api';
 import i18n from '@/lib/i18n';
 import notifications from '@/routes/notifications';
+import { index as sources } from '@/routes/repositories';
 
 /**
  * Maps Instituta notification types to drawer items (icons, i18n titles, links).
@@ -29,11 +30,24 @@ export function toNotificationItem(
         typeof row.data.title === 'string' ? row.data.title : '';
     const keyName =
         typeof row.data.key_name === 'string' ? row.data.key_name : '';
+    const connectionName =
+        typeof row.data.credential_name === 'string'
+            ? row.data.credential_name
+            : '';
+    const connectionId =
+        typeof row.data.git_credential_id === 'string'
+            ? row.data.git_credential_id
+            : '';
     const reason = typeof row.data.reason === 'string' ? row.data.reason : '';
     const status = typeof row.data.status === 'string' ? row.data.status : '';
     const expiresAt =
         typeof row.data.expires_at === 'string' ? row.data.expires_at : '';
     const url = typeof row.data.url === 'string' ? row.data.url : null;
+    // Older notifications can still carry the Integrations URL without a connection ID in its query.
+    const link =
+        type === 'git_credential_expiring' && connectionId
+            ? sources.url({ query: { tab: 'connections', edit: connectionId } })
+            : url;
 
     const mapping: Record<
         string,
@@ -91,6 +105,12 @@ export function toNotificationItem(
                 expiresAt,
             }),
         },
+        git_credential_expiring: {
+            icon: KeyRound,
+            title: i18n.t('notifications.types.gitCredentialExpiring.title', {
+                name: connectionName,
+            }),
+        },
         freeze_activated: {
             icon: Snowflake,
             title: i18n.t('notifications.types.freezeActivated.title'),
@@ -111,7 +131,7 @@ export function toNotificationItem(
         icon: mapped.icon,
         title: mapped.title || i18n.t('notifications.untitled'),
         body: mapped.body,
-        link: url,
+        link,
         time: row.created_at,
         isRead: row.read_at !== null,
     };

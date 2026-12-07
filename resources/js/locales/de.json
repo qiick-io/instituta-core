@@ -626,6 +626,9 @@
                 "title": "Vorschlag {{status}}",
                 "body": "{{title}}"
             },
+            "gitCredentialExpiring": {
+                "title": "Git-Verbindung läuft ab: {{name}}"
+            },
             "apiKeyExpiring": {
                 "title": "API-Schlüssel läuft ab: {{name}}",
                 "body": "Läuft ab am {{expiresAt}}."

@@ -26,6 +26,18 @@ export type FirstSourceSync = {
     status: 'idle' | 'queued' | 'syncing' | 'restarting' | 'ok' | 'failed';
 };
 
+/** A dismissed card stays hidden and yields polling back to the Sources table. */
+export function isFirstSourceSyncDismissed(sourceId: string): boolean {
+    return (
+        typeof window !== 'undefined' &&
+        sessionStorage.getItem(dismissalKey(sourceId)) === '1'
+    );
+}
+
+function dismissalKey(sourceId: string): string {
+    return `instituta.source-sync.dismissed.${sourceId}`;
+}
+
 /** Polls first-sync status and refreshes the brain view once its new content is ready. */
 export function FirstSourceSyncStatus({
     sync,
@@ -37,24 +49,22 @@ export function FirstSourceSyncStatus({
     shouldPoll?: boolean;
 }) {
     const { t } = useTranslation();
-    const dismissalKey = `instituta.source-sync.dismissed.${sync.id}`;
-    const [isDismissed, setIsDismissed] = useState(
-        () =>
-            typeof window !== 'undefined' &&
-            sessionStorage.getItem(dismissalKey) === '1',
+    const [isDismissed, setIsDismissed] = useState(() =>
+        isFirstSourceSyncDismissed(sync.id),
     );
     const [isRetrying, setIsRetrying] = useState(false);
     const wasPending = useRef(false);
     const isPending = sync.status === 'idle' || isSourceSyncActive(sync.status);
     const isSuccessful = sync.status === 'ok';
-    useSourceSyncPoll(shouldPoll && isPending, ['firstSync', 'hasSources']);
+    const shouldRefresh = shouldPoll && !isDismissed;
+    useSourceSyncPoll(shouldRefresh && isPending, ['firstSync', 'hasSources']);
 
     useEffect(() => {
-        if (shouldPoll && wasPending.current && isSuccessful) {
+        if (shouldRefresh && wasPending.current && isSuccessful) {
             router.reload({ only: contentProps });
         }
         wasPending.current = isPending;
-    }, [contentProps, isPending, isSuccessful, shouldPoll]);
+    }, [contentProps, isPending, isSuccessful, shouldRefresh]);
 
     if (isDismissed) {
         return null;
@@ -162,7 +172,7 @@ export function FirstSourceSyncStatus({
                         size="sm"
                         variant="ghost"
                         onClick={() => {
-                            sessionStorage.setItem(dismissalKey, '1');
+                            sessionStorage.setItem(dismissalKey(sync.id), '1');
                             setIsDismissed(true);
                         }}
                     >

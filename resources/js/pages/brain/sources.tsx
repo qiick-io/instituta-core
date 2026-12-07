@@ -44,6 +44,7 @@ import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import { useAddSource } from '@/components/brain/add-source';
 import {
     FirstSourceSyncStatus,
+    isFirstSourceSyncDismissed,
     type FirstSourceSync,
 } from '@/components/brain/first-source-sync-status';
 import {
@@ -222,7 +223,9 @@ export default function BrainSources({
             (filteredSources.some((source) =>
                 isSourceSyncActive(source.sync_status),
             ) ||
-                (firstSync !== null && isSourceSyncActive(firstSync.status))),
+                (firstSync !== null &&
+                    isSourceSyncActive(firstSync.status) &&
+                    !isFirstSourceSyncDismissed(firstSync.id))),
         ['sources', 'firstSync'],
     );
 

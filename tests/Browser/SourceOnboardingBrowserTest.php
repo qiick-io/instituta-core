@@ -11,12 +11,15 @@ use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Source;
 use App\Models\User;
+use App\Notifications\GitCredentialExpiringNotification;
+use App\Services\BrainSourcesService;
 use App\Services\SourceSyncProgressService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Qiick\Outbound\Contracts\HostResolverContract;
 use Qiick\Outbound\Http\PinnedHttpClient;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
@@ -265,3 +268,59 @@ it('refreshes a manually queued repository through restart and completion', func
     $page->script('window.sourcePollCount = 0');
     $page->wait(3.2)->assertScript('window.sourcePollCount', 0);
 })->with(['light', 'dark']);
+
+it('opens the connection named in a previously delivered expiry notification', function (string $mode): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    [$user, $organisation] = sourceOnboardingAccount(RoleEnum::Owner);
+    $user = grantInstanceSuperAdmin($user);
+    GitCredential::factory()->create(['organisation_id' => $organisation->id, 'name' => 'Other connection']);
+    $target = GitCredential::factory()->create(['organisation_id' => $organisation->id, 'name' => 'Handbook connection']);
+    $notice = new GitCredentialExpiringNotification($target, $target->expires_at->toIso8601String(), 1);
+    $user->notifications()->create([
+        'id' => Str::uuid()->toString(),
+        'type' => GitCredentialExpiringNotification::class,
+        'data' => [...$notice->toArray($user), 'url' => route('integrations.index')],
+    ]);
+    $this->actingAs($user);
+
+    $browser = visit(route('repositories.index', ['tab' => 'connections'], absolute: false));
+    $page = $mode === 'dark' ? $browser->inDarkMode() : $browser->inLightMode();
+    $page->click('[data-test="notifications-bell"]')
+        ->click('[data-test="notifications-item"] a')
+        ->assertQueryStringHas('edit', $target->id)
+        ->assertValue('#git_credential_name', 'Handbook connection')
+        ->assertNoJavaScriptErrors();
+})->with(['light', 'dark']);
+
+it('does not poll for a dismissed first-sync card after that source is queued again', function (string $route, array $query): void {
+    [$user, $organisation] = sourceOnboardingAccount(RoleEnum::Owner);
+    $source = Source::factory()->github()->create([
+        'organisation_id' => $organisation->id,
+        'name' => 'Dismissed handbook',
+        'sync_status' => SyncStatusEnum::Ok,
+    ]);
+    $this->actingAs($user)->withSession([BrainSourcesService::FIRST_SYNC_SOURCE_SESSION_KEY => $source->id]);
+    $path = route($route, $query, absolute: false);
+
+    $page = visit($path)->inLightMode()
+        ->waitForText('Source is ready')
+        ->press('Dismiss')
+        ->assertDontSee('Source is ready');
+    $source->update(['sync_status' => SyncStatusEnum::Queued]);
+    $page->navigate($path)->assertDontSee('First sync queued');
+    $page->script(<<<'JS'
+        () => {
+            window.firstSyncPollCount = 0;
+            document.addEventListener('inertia:start', ({ detail }) => {
+                if (detail.visit.only.includes('firstSync')) {
+                    window.firstSyncPollCount++;
+                }
+            });
+        }
+        JS);
+
+    $page->wait(3.2)->assertScript('window.firstSyncPollCount', 0);
+})->with([
+    ['explorer.index', []],
+    ['repositories.index', ['search' => 'no-matching-source']],
+]);

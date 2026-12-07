@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Actions\CreateGitCredentialAction;
+use App\Actions\SaveSourceConnectionAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Exceptions\DenylistHitException;
@@ -40,13 +40,17 @@ final readonly class SourceOnboardingService
 
     private const int DEFAULT_EXPIRY_DAYS = 90;
 
+    private const int CONNECTION_NAME_MAX_LENGTH = 255;
+
+    private const int CONNECTION_NAME_DIGEST_LENGTH = 16;
+
     public function __construct(
         private GitSourceSyncService $gitSources,
         private TestGitCredentialConnectionService $tester,
         private DenylistGuardService $denylist,
         private SourcePathService $paths,
         private PerimeterScopeColumnsService $scopeColumns,
-        private CreateGitCredentialAction $createCredential,
+        private SaveSourceConnectionAction $saveConnection,
         private PinnedHttpClient $http,
     ) {}
 
@@ -74,7 +78,7 @@ final readonly class SourceOnboardingService
             throw ValidationException::withMessages(['remote_url' => __('sources.wrong_source_type')]);
         }
 
-        $repository = Str::beforeLast(trim((string) parse_url($location, PHP_URL_PATH), '/'), '.git');
+        $repository = Str::chopEnd(trim((string) parse_url($location, PHP_URL_PATH), '/'), '.git');
         $owner = Str::beforeLast($repository, '/');
         $name = Str::headline(basename($repository));
         $organisationId = $this->scopeColumns->columnsFor($perimeter)[0];
@@ -182,16 +186,29 @@ final readonly class SourceOnboardingService
             return ['status' => GitRemoteAuthFailureEnum::Expired->value];
         }
 
-        $credential = $this->createCredential->execute($organisation, new GitCredentialFormData(
-            Str::limit($host.' · '.$owner, 255, ''),
+        $credential = $this->saveConnection->execute($organisation, new GitCredentialFormData(
+            $this->connectionName($host, $owner),
             $host,
             $kind,
             $request->username,
             $secret,
             $expiry,
-        ), $actor, isReadOnly: true);
+        ), $actor);
 
         return $this->review($perimeter, $actor, $request->provider, $location, $name, $credential, $result);
+    }
+
+    /** Keep owner names distinct when a nested repository path exceeds the name column. */
+    private function connectionName(string $host, string $owner): string
+    {
+        $name = $host.' · '.($host === 'github.com' ? Str::lower($owner) : $owner);
+        if (Str::length($name) <= self::CONNECTION_NAME_MAX_LENGTH) {
+            return $name;
+        }
+
+        $digest = substr(hash('sha256', $name), 0, self::CONNECTION_NAME_DIGEST_LENGTH);
+
+        return Str::limit($name, self::CONNECTION_NAME_MAX_LENGTH - self::CONNECTION_NAME_DIGEST_LENGTH - 1, '').' '.$digest;
     }
 
     private function githubExpiry(TestGitCredentialConnectionData $probe): ?CarbonImmutable
