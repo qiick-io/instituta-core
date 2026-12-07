@@ -752,7 +752,7 @@
             "create": "Aggiungi repository",
             "createTitle": "Aggiungi un repository",
             "editTitle": "Modifica repository",
-            "formDescription": "Instituta legge soltanto questo repository; non ci scrive mai.",
+            "formDescription": "Instituta indicizza questo repository. Una credenziale con permessi di scrittura consente di pubblicare le proposte approvate.",
             "fieldLocalPath": "Percorso locale",
             "localPathHint": "Percorso assoluto di una cartella su questo server.",
             "fieldRemoteUrl": "URL del repository",
@@ -1999,7 +1999,7 @@
         },
         "revokeDialog": {
             "title": "Revocare {{name}}?",
-            "description": "I repository che usano questa credenziale tornano a INSTITUTA_GITHUB_TOKEN se impostato, altrimenti la sync fallisce. L'azione non è annullabile.",
+            "description": "I repository collegati verranno sincronizzati in modo anonimo. I repository privati richiedono una credenziale sostitutiva e la pubblicazione delle proposte richiede permessi di scrittura. L'azione non è annullabile.",
             "confirm": "Revoca credenziale"
         }
     }

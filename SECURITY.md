@@ -27,9 +27,9 @@ Fixes ship as a patch release of the latest minor, with a security advisory on G
 
 ## What leaves the server
 
-Instituta has no telemetry. It reads the sources you register and never writes to them; the brain stays on your server. Data leaves it only where you turn something on:
+Instituta has no telemetry. The brain stays on your server. The following features send data to services you configure.
 
-- **Git sources** (`git`, `github`): Instituta fetches the repository; with a GitHub token it opens pull requests for accepted proposals.
+- **Git sources** (`git`, `github`) are fetched over HTTPS. Accepted proposals are pushed to review branches with the source's linked organisation credential when it has write access. GitHub sources also open a pull request with that credential.
 - **Embeddings** (`AI_EMBEDDINGS_ENABLED=false` by default): section text is sent to the embeddings endpoint in `config/ai.php` (a local OpenAI-compatible server by default).
 - **The in-app assistant** (`AI_ASSISTANT_ENABLED=false` by default): the questions users type and the brain sections its tools read are sent to the provider in `config/ai.php`.
 

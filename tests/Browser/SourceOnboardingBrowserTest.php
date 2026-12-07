@@ -32,7 +32,6 @@ function sourceOnboardingAccount(RoleEnum $role): array
 /** Reproduce GitHub access responses with the application's network safeguards still active. */
 function fakeBrowserSourceProbe(bool $requiresCredential = false): void
 {
-    config(['instituta.ingest.github_token' => null]);
     $resolver = Mockery::mock(HostResolverContract::class);
     $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
     app()->instance(HostResolverContract::class, $resolver);

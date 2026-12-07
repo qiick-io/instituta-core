@@ -752,7 +752,7 @@
             "create": "Add repository",
             "createTitle": "Add a repository",
             "editTitle": "Edit repository",
-            "formDescription": "Instituta only reads this repository; it never writes to it.",
+            "formDescription": "Instituta indexes this repository. A writable credential enables publishing accepted proposals.",
             "fieldLocalPath": "Local path",
             "localPathHint": "Absolute path to a folder on this server.",
             "fieldRemoteUrl": "Repository URL",
@@ -1999,7 +1999,7 @@
         },
         "revokeDialog": {
             "title": "Revoke {{name}}?",
-            "description": "Repositories using this credential fall back to INSTITUTA_GITHUB_TOKEN when set, or sync fails. This cannot be undone.",
+            "description": "Linked repositories will sync anonymously. Private repositories need a replacement credential, and proposal publishing needs one with write access. This cannot be undone.",
             "confirm": "Revoke credential"
         }
     }

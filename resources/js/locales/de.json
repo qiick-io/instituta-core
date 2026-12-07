@@ -752,7 +752,7 @@
             "create": "Repository hinzufügen",
             "createTitle": "Ein Repository hinzufügen",
             "editTitle": "Repository bearbeiten",
-            "formDescription": "Instituta liest dieses Repository nur; es schreibt nie hinein.",
+            "formDescription": "Instituta indexiert dieses Repository. Mit Schreibrechten können angenommene Vorschläge veröffentlicht werden.",
             "fieldLocalPath": "Lokaler Pfad",
             "localPathHint": "Absoluter Pfad zu einem Ordner auf diesem Server.",
             "fieldRemoteUrl": "Repository-URL",
@@ -1999,7 +1999,7 @@
         },
         "revokeDialog": {
             "title": "{{name}} widerrufen?",
-            "description": "Repositories mit diesen Anmeldedaten fallen auf INSTITUTA_GITHUB_TOKEN zurück, falls gesetzt, sonst schlägt der Sync fehl. Nicht rückgängig machbar.",
+            "description": "Verknüpfte Repositories werden anonym synchronisiert. Private Repositories benötigen neue Anmeldedaten. Zum Veröffentlichen von Vorschlägen sind Schreibrechte erforderlich. Dies kann nicht rückgängig gemacht werden.",
             "confirm": "Anmeldedaten widerrufen"
         }
     }

@@ -11,7 +11,7 @@ use App\Models\Source;
 use RuntimeException;
 
 /**
- * Restricts source sync to a linked organisation credential or anonymous access.
+ * Resolves the source's linked organisation credential for Git operations.
  */
 final class ResolveGitAuthService
 {

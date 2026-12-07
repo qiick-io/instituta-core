@@ -46,7 +46,6 @@ use Symfony\Component\Process\Process as SymfonyProcess;
 beforeEach(function (): void {
     config([
         'instituta.ingest.denylist' => ['acme', 'globex', 'initech'],
-        'instituta.ingest.github_token' => null,
     ]);
 });
 
