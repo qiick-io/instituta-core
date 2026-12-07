@@ -13,7 +13,10 @@ use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\SyncSourceJob;
 use App\Models\Item;
+use App\Models\ItemAlias;
+use App\Models\ItemChange;
 use App\Models\ItemLink;
+use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Source;
@@ -23,6 +26,7 @@ use App\Models\StructuredTable;
 use App\Models\User;
 use App\Models\VaultVersion;
 use App\Services\GitSourceSyncService;
+use App\Services\SectionHtmlRendererService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Database\Seeders\PermissionSeeder;
@@ -102,6 +106,131 @@ it('syncs a local source and indexes fixture items', function (): void {
         ->and(SourceVersion::query()->where('source_id', $source->id)->where('label', 'HEAD')->exists())->toBeTrue()
         ->and(VaultVersion::query()->where('organisation_id', $organisation->id)->count())->toBe(1)
         ->and($source->last_sync_report)->toHaveKeys(['items_upserted', 'skipped', 'issues', 'commit']);
+});
+
+it('indexes ten nested and sibling headings with bounded identifiers and working section links', function (): void {
+    $workspace = storage_path('framework/testing/sync-long-fields-'.Str::uuid7());
+    $folder = str_repeat('nested-directory/', 16);
+    $path = $folder.'guide.md';
+    $stableKey = str_repeat('guide-key-', 30);
+    $title = str_repeat('Édition ', 40).' Reference';
+    $platform = str_repeat('platform-', 7).'details';
+    $addendum = str_repeat('addendum-', 7).'details';
+    $architecture = str_repeat('architecture-', 5).'details';
+    $heading = str_repeat('implementation-detail-', 4);
+    $longHeading = str_repeat('review-checklist-', 18).'complete';
+    $headings = [
+        '# Root', '## Guide', '### '.$platform, '#### '.$addendum, '##### '.$architecture,
+        '###### '.$heading.'first', '###### '.$heading.'second',
+        '##### Operations', '###### Deployment', '###### '.$longHeading,
+    ];
+    $parentAnchor = 'root/guide/'.$platform.'/'.$addendum.'/'.$architecture;
+    $fullAnchor = $parentAnchor.'/'.$heading.'second';
+    $target = $path.'#'.$fullAnchor;
+    File::ensureDirectoryExists($workspace.'/'.$folder);
+
+    try {
+        File::put($workspace.'/'.$path, "---\ntitle: $title\nstable_key: $stableKey\n---\n".implode("\n\n", $headings));
+        File::put($workspace.'/links.md', "---\nsuperseded_by: $stableKey\n---\n# Links\n\n[Read the section]($target)\n\n[Another section]($path#root/guide)\n\n[[$stableKey#$fullAnchor|Wiki section]]");
+        $source = app(SourceRegistryService::class)->add(Organisation::factory()->create(), 'Long fields', SourceProviderEnum::Local, localPath: $workspace);
+        $sync = app(SourceSyncService::class);
+
+        $report = $sync->sync($source);
+
+        expect($report)->toMatchArray(['items_upserted' => 2, 'sections_upserted' => 11, 'links_upserted' => 3, 'issues' => []]);
+        $guide = Item::query()->where('source_id', $source->id)->where('path', '!=', 'links.md')->sole();
+        $sections = $guide->sections()->orderBy('position')->get();
+        $anchors = $sections->pluck('anchor')->all();
+
+        expect($guide->path)->toEndWith('.md')
+            ->and($guide->title)->toStartWith('Édition ')
+            ->and($sections)->toHaveCount(10)
+            ->and(array_unique($anchors))->toBe($anchors)
+            ->and($anchors[4])->toBe($parentAnchor)
+            ->and($anchors[5])->not->toBe($anchors[6])
+            ->and($anchors[6])->toStartWith($parentAnchor.'/')
+            ->and($sections[9]->markdown)->toContain($longHeading);
+
+        expect(Item::query()->where('source_id', $source->id)->where('path', 'links.md')->sole()->superseded_by)->toBe($guide->stable_key);
+        expect(Item::query()->where('source_id', $source->id)->matchingReference($path)->sole()->id)->toBe($guide->id)
+            ->and(Item::query()->where('source_id', $source->id)->matchingReference($stableKey)->sole()->id)->toBe($guide->id);
+
+        $links = ItemLink::query()->where('to_item_id', $guide->id)->orderBy('target')->get();
+        expect($links)->toHaveCount(3)->and($links->pluck('target')->unique())->toHaveCount(3);
+
+        foreach ([$guide->path, $guide->stable_key, $guide->title, ...$sections->pluck('heading'), ...$anchors, ...$links->pluck('target')] as $value) {
+            expect(mb_strlen($value))->toBeLessThanOrEqual(255);
+        }
+
+        $html = app(SectionHtmlRendererService::class)->render(
+            "[Read the section]($target), [Jump](#$fullAnchor) and [[$stableKey#$fullAnchor|Wiki section]]",
+            $links->mapWithKeys(fn (ItemLink $link): array => [$link->target => '/explorer/guide'])->all(),
+        );
+        expect($html)->toContain(
+            'href="/explorer/guide#'.$anchors[6].'">Read the section</a>',
+            'href="#'.$anchors[6].'">Jump</a>',
+            'href="/explorer/guide#'.$anchors[6].'">Wiki section</a>',
+        );
+
+        expect($sync->sync($source))->toMatchArray(['items_upserted' => 2, 'issues' => []]);
+        expect($guide->refresh()->sections()->orderBy('position')->pluck('anchor')->all())->toBe($anchors)
+            ->and(ItemRevision::query()->where('item_id', $guide->id)->count())->toBe(1);
+    } finally {
+        File::deleteDirectory($workspace);
+    }
+});
+
+it('reports a failing item, rolls back its move and links and retries it on the same commit', function (): void {
+    $workspace = storage_path('framework/testing/sync-item-failure-'.Str::uuid7());
+    File::ensureDirectoryExists($workspace.'/.git');
+    Process::fake(['git rev-parse HEAD' => Process::result(output: str_repeat('a', 40)."\n")]);
+
+    try {
+        File::put($workspace.'/original.md', "---\nstable_key: guide\n---\n# Original\n\n[Keep](remaining.md)");
+        File::put($workspace.'/new.md', "---\nstable_key: swap\n---\n# Swap");
+        File::put($workspace.'/remaining.md', '# Remaining');
+        $source = app(SourceRegistryService::class)->add(Organisation::factory()->create(), 'Item failure', SourceProviderEnum::Local, localPath: $workspace);
+        $sync = app(SourceSyncService::class);
+        expect($sync->sync($source))->toMatchArray(['items_upserted' => 3, 'issues' => []]);
+        $guide = Item::query()->where('source_id', $source->id)->where('stable_key', 'guide')->sole();
+        $swap = Item::query()->where('source_id', $source->id)->where('stable_key', 'swap')->sole();
+
+        File::put($workspace.'/first.md', '# First');
+        File::put($workspace.'/new.md', "---\nstable_key: guide\n---\n# New\n\n[Reject](broken-target.md)");
+        File::put($workspace.'/original.md', "---\nstable_key: swap\n---\n# Swap");
+        File::put($workspace.'/remaining.md', '# Updated');
+        DB::unprepared("CREATE TEMP TRIGGER reject_test_item_link BEFORE INSERT ON item_links WHEN NEW.target = 'broken-target.md' BEGIN SELECT RAISE(ABORT, 'fixture link rejected'); END");
+
+        try {
+            $report = $sync->sync($source);
+
+            expect($report)->toMatchArray(['items_upserted' => 2, 'sections_upserted' => 2, 'links_upserted' => 0])
+                ->and($report['issues'])->toHaveCount(2)
+                ->and($report['issues'][0])->toMatchArray(['path' => 'new.md', 'code' => 'item_index_failed'])
+                ->and($report['issues'][0]['message'])->toContain('23000')->not->toContain('broken-target.md')
+                ->and($report['issues'][1])->toMatchArray(['path' => 'original.md', 'code' => 'item_index_failed']);
+            expect($source->refresh()->last_sync_report)->toBe($report)
+                ->and($source->sync_status)->toBe(SyncStatusEnum::Ok)
+                ->and($guide->refresh()->path)->toBe('original.md')
+                ->and($guide->sections()->sole()->heading)->toBe('Original')
+                ->and($guide->outboundLinks()->sole()->target)->toBe('remaining.md')
+                ->and($swap->refresh()->path)->toBe('new.md')
+                ->and(ItemAlias::query()->where('item_id', $guide->id)->exists())->toBeFalse()
+                ->and(ItemChange::query()->where('item_id', $guide->id)->count())->toBe(1)
+                ->and(ItemRevision::query()->where('item_id', $guide->id)->count())->toBe(1)
+                ->and(Item::query()->where('source_id', $source->id)->pluck('title')->all())->toContain('First', 'Updated');
+        } finally {
+            DB::unprepared('DROP TRIGGER reject_test_item_link');
+        }
+
+        expect($sync->sync($source, isForced: false))->toMatchArray(['items_upserted' => 4, 'links_upserted' => 1, 'issues' => []])
+            ->and($guide->refresh()->path)->toBe('new.md')
+            ->and($swap->refresh()->path)->toBe('original.md')
+            ->and($guide->sections()->sole()->heading)->toBe('New')
+            ->and(ItemAlias::query()->where('item_id', $guide->id)->sole()->path)->toBe('original.md');
+    } finally {
+        File::deleteDirectory($workspace);
+    }
 });
 
 it('refuses a local directory that changes between workspace selection and reading', function (): void {
