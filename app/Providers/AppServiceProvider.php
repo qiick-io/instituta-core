@@ -75,6 +75,8 @@ use Spatie\Permission\Models\Permission;
  */
 class AppServiceProvider extends ServiceProvider
 {
+    private const int SOURCE_SYNC_REQUESTS_PER_MINUTE = 10;
+
     /**
      * Register any application services.
      */
@@ -157,6 +159,12 @@ class AppServiceProvider extends ServiceProvider
             $id = $request->user()?->getAuthIdentifier() ?? $request->ip() ?? 'anonymous';
 
             return Limit::perMinute(10)->by((string) $id);
+        });
+
+        RateLimiter::for('source-sync', function (Request $request) {
+            $id = $request->user()?->getAuthIdentifier() ?? $request->ip() ?? 'anonymous';
+
+            return Limit::perMinute(self::SOURCE_SYNC_REQUESTS_PER_MINUTE)->by((string) $id);
         });
     }
 

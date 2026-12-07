@@ -122,10 +122,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Brain settings: the repositories the brain reads and the API keys agents use.
     Route::get('settings/repositories', [SourcesController::class, 'index'])->name('repositories.index');
-    Route::post('settings/repositories', [SourcesController::class, 'store'])->name('repositories.store');
+    Route::post('settings/repositories', [SourcesController::class, 'store'])
+        ->middleware('throttle:source-sync')
+        ->name('repositories.store');
     Route::put('settings/repositories/{source}', [SourcesController::class, 'update'])->name('repositories.update');
     Route::delete('settings/repositories/{source}', [SourcesController::class, 'destroy'])->name('repositories.destroy');
-    Route::post('settings/repositories/{source}/sync', SourceSyncController::class)->name('repositories.sync');
+    Route::post('settings/repositories/{source}/sync', SourceSyncController::class)
+        ->middleware('throttle:source-sync')
+        ->name('repositories.sync');
     Route::get('settings/api-keys', [KeysController::class, 'index'])->name('api-keys.index');
     Route::post('settings/api-keys', [KeysController::class, 'store'])->name('api-keys.store');
     Route::post('settings/api-keys/{key}/rotate', [KeysController::class, 'rotate'])->name('api-keys.rotate');
