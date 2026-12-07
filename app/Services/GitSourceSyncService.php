@@ -79,6 +79,7 @@ final class GitSourceSyncService
         }
 
         $environment = $this->environment();
+        $isAnonymousGithub = $auth === null && $remote['host'] === 'github.com';
         $mirror = storage_path('app/instituta/sources/'.$source->id);
         File::ensureDirectoryExists(dirname($mirror));
         $this->requireCurloptResolveSupport(dirname($mirror), $environment, $limit);
@@ -111,10 +112,26 @@ final class GitSourceSyncService
 
             if ($isExisting) {
                 $remaining = $limit - $this->assertMirrorSize($mirror.'/.git', $limit);
-                $this->git($mirror, [...$transport, 'fetch', '--quiet', '--no-auto-gc', '--no-recurse-submodules', '--tags', '--prune', '--', $remote['url'], 'HEAD', '+refs/heads/*:refs/remotes/origin/*'], $networkEnvironment, $timeout, max(1, $remaining), shouldDiscardOutput: true);
+                $this->git(
+                    $mirror,
+                    [...$transport, 'fetch', '--quiet', '--no-auto-gc', '--no-recurse-submodules', '--tags', '--prune', '--', $remote['url'], 'HEAD', '+refs/heads/*:refs/remotes/origin/*'],
+                    $networkEnvironment,
+                    $timeout,
+                    max(1, $remaining),
+                    isNetworkOperation: true,
+                    isAnonymousGithub: $isAnonymousGithub,
+                );
             } else {
                 File::deleteDirectory($mirror);
-                $this->git(dirname($mirror), [...$transport, 'clone', '--quiet', '--no-checkout', '--no-recurse-submodules', '--', $remote['url'], $mirror], $networkEnvironment, $timeout, $limit, shouldDiscardOutput: true);
+                $this->git(
+                    dirname($mirror),
+                    [...$transport, 'clone', '--quiet', '--no-checkout', '--no-recurse-submodules', '--', $remote['url'], $mirror],
+                    $networkEnvironment,
+                    $timeout,
+                    $limit,
+                    isNetworkOperation: true,
+                    isAnonymousGithub: $isAnonymousGithub,
+                );
             }
 
             $repositoryBytes = $this->assertMirrorSize($mirror.'/.git', $limit);
@@ -241,13 +258,22 @@ final class GitSourceSyncService
 
     /**
      * The OS caps individual files, including packs, before they can exhaust scratch space.
-     * Capture only bounded local metadata and never surface remote output or credentials.
+     * Bound captured output and keep raw remote diagnostics out of sync reports.
      *
      * @param  list<string>  $arguments
      * @param  array<string, string|false>  $environment
      */
-    private function git(string $directory, array $arguments, array $environment, int $timeout, int $limit, bool $shouldDiscardOutput = false, bool $canFail = false): string
-    {
+    private function git(
+        string $directory,
+        array $arguments,
+        array $environment,
+        int $timeout,
+        int $limit,
+        bool $shouldDiscardOutput = false,
+        bool $canFail = false,
+        bool $isNetworkOperation = false,
+        bool $isAnonymousGithub = false,
+    ): string {
         $command = [
             '/bin/sh', '-c', 'ulimit -f "$1" || exit 1; shift; exec "$@"', 'instituta-git',
             (string) max(1, intdiv($limit, 512)), 'git',
@@ -276,16 +302,20 @@ final class GitSourceSyncService
                 return '';
             }
 
-            $failure = app(ClassifyGitRemoteAuthFailureService::class)
-                ->fromProcessOutput($result->errorOutput(), $result->output());
+            if ($isNetworkOperation) {
+                $classifier = app(ClassifyGitRemoteAuthFailureService::class);
+                $failure = $isAnonymousGithub
+                    ? $classifier->fromAnonymousGithubOutput($result->errorOutput())
+                    : $classifier->fromProcessOutput($result->errorOutput(), $result->output());
 
-            if ($failure !== null) {
-                throw new GitRemoteAuthException($failure);
+                if ($failure !== null) {
+                    throw new GitRemoteAuthException($failure);
+                }
             }
 
             throw new RuntimeException('Git source operation failed. Check the repository, ref, Git credentials and size limit.');
         }
 
-        return $shouldDiscardOutput ? '' : $result->output();
+        return $shouldDiscardOutput || $isNetworkOperation ? '' : $result->output();
     }
 }

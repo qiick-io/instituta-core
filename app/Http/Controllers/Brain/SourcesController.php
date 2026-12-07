@@ -86,12 +86,13 @@ final class SourcesController extends Controller
                 productId: $productId,
                 syncIntervalMinutes: $data->syncIntervalMinutes,
                 gitCredentialId: $data->gitCredentialId,
+                shouldQueueInitialSync: true,
             );
         } catch (DenylistHitException|InvalidArgumentException $exception) {
             return back()->withErrors(['name' => $exception->getMessage()]);
         }
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Source added. Sync it to index its content.')]);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Source added. Its first sync was queued.')]);
 
         return to_route('repositories.index');
     }

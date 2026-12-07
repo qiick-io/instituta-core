@@ -11,6 +11,14 @@ use App\Enums\GitRemoteAuthFailureEnum;
  */
 final class ClassifyGitRemoteAuthFailureService
 {
+    /** Match Git's access-denial diagnostics without treating other transport errors as auth failures. */
+    public function fromAnonymousGithubOutput(string $errorOutput): ?GitRemoteAuthFailureEnum
+    {
+        return preg_match('/could not read username for |authentication failed|repository not found|rate limit exceeded|(?:returned error: |^http )(?:401|403|404|429)\b/im', $errorOutput) === 1
+            ? GitRemoteAuthFailureEnum::AnonymousAccessRefused
+            : null;
+    }
+
     public function fromProcessOutput(string $errorOutput, string $standardOutput = ''): ?GitRemoteAuthFailureEnum
     {
         $haystack = strtolower($errorOutput."\n".$standardOutput);
