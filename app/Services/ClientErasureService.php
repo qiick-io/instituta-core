@@ -108,6 +108,7 @@ final class ClientErasureService
 
             foreach ($lockedSources as $source) {
                 app(BrainAssetStorageService::class)->erasePersonalData($source);
+                app(LocalSourceSnapshotService::class)->forget($source->id);
             }
             $sources->delete();
 
