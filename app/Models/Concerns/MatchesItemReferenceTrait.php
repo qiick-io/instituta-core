@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models\Concerns;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Support\IndexStringService;
 use App\Models\ItemAlias;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Str;
@@ -28,9 +29,13 @@ trait MatchesItemReferenceTrait
     public function scopeMatchingReference(Builder $query, string $reference, ?PerimeterData $perimeter = null, string $identityColumn = 'id', ?int $maximumSequence = null): Builder
     {
         if (preg_match('~^instituta://items/([^/]+)/([^/]+)$~D', $reference, $parts) === 1 && Str::isUuid($parts[1])) {
-            return $query->where('source_id', $parts[1])->where('stable_key', rawurldecode($parts[2]));
+            $key = rawurldecode($parts[2]);
+
+            return $query->where('source_id', $parts[1])->whereIn('stable_key', [$key, IndexStringService::fit($key)]);
         }
 
+        $storedKey = IndexStringService::fit($reference);
+        $storedPath = IndexStringService::fitPath($reference);
         // PostgreSQL (and MySQL uuid columns) reject non-UUID binds on id; only compare id when the
         // reference is a UUID, otherwise match stable_key / path alone.
         $isUuid = Str::isUuid($reference);
@@ -39,13 +44,13 @@ trait MatchesItemReferenceTrait
         // full perimeter evaluation inside the item query (SQLite parser stack overflow with the
         // credential-aware grant SQL from laravel-access #141).
         $aliases = ($perimeter === null || $isUuid) ? null : ItemAlias::query()->withinPerimeter($perimeter)
-            ->whereColumn('item_aliases.item_id', $qualifiedIdentity)->where('path', $reference)
+            ->whereColumn('item_aliases.item_id', $qualifiedIdentity)->whereIn('path', [$reference, $storedPath])
             ->when($maximumSequence !== null, fn (Builder $historical) => $historical->where('vault_sequence', '<=', $maximumSequence));
 
         $query
-            ->where(function (Builder $builder) use ($reference, $isUuid, $qualifiedIdentity, $aliases): void {
-                $builder->where($builder->qualifyColumn('stable_key'), $reference)
-                    ->orWhere($builder->qualifyColumn('path'), $reference);
+            ->where(function (Builder $builder) use ($reference, $storedKey, $storedPath, $isUuid, $qualifiedIdentity, $aliases): void {
+                $builder->whereIn($builder->qualifyColumn('stable_key'), [$reference, $storedKey])
+                    ->orWhereIn($builder->qualifyColumn('path'), [$reference, $storedPath]);
 
                 if ($aliases !== null) {
                     $builder->orWhereExists((clone $aliases)->selectRaw('1'));
@@ -62,7 +67,7 @@ trait MatchesItemReferenceTrait
                     [$reference],
                 ),
             )
-            ->orderByRaw('CASE WHEN path = ? OR stable_key = ? THEN 0 ELSE 1 END', [$reference, $reference]);
+            ->orderByRaw('CASE WHEN path IN (?, ?) OR stable_key IN (?, ?) THEN 0 ELSE 1 END', [$reference, $storedPath, $reference, $storedKey]);
 
         if ($aliases !== null) {
             $query->orderByDesc($aliases->select('vault_sequence')->whereColumn('item_aliases.path', '!=', $query->qualifyColumn('path'))

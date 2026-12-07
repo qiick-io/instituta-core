@@ -225,7 +225,7 @@ final class MarkdownStructureParser
             return $paragraph;
         }
 
-        return rtrim(substr($paragraph, 0, $maxLength - 1)).'…';
+        return rtrim(mb_strcut($paragraph, 0, $maxLength - 1, 'UTF-8')).'…';
     }
 
     /**
@@ -298,7 +298,7 @@ final class MarkdownStructureParser
             return $this->slug($fallback);
         }
 
-        return implode('/', $parts);
+        return IndexStringService::fit(implode('/', $parts));
     }
 
     private function slug(string $text): string
@@ -415,7 +415,7 @@ final class MarkdownStructureParser
      */
     private function wikiLinks(string $body): array
     {
-        preg_match_all('/\[\[([^\]|#]+)(?:\|[^\]]+)?\]\]/', $body, $matches);
+        preg_match_all('/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/', $body, $matches);
         $targets = $matches[1];
 
         return array_values(array_unique(array_map(trim(...), $targets)));
