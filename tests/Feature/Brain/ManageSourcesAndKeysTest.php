@@ -79,7 +79,7 @@ it('lets owners add a source with the provider defaults and refuses members', fu
     $this->actingAs($member)->post(route('repositories.store'), githubSourcePayload(['name' => 'Other']))->assertForbidden();
 
     Queue::assertPushed(SyncSourceJob::class, 1);
-    Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id && $job->afterCommit === true);
+    Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id && $source->refresh()->sync_status === SyncStatusEnum::Queued);
 });
 
 it('offers source creation in the brain only to an owner', function (string $route): void {

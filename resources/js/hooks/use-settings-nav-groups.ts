@@ -18,7 +18,6 @@ import { edit as editMail } from '@/routes/instance/mail';
 import { edit as editPerformance } from '@/routes/instance/performance';
 import { edit as editInstanceSecurity } from '@/routes/instance/security';
 import { edit as editSidebar } from '@/routes/instance/sidebar';
-import { index as integrationsIndex } from '@/routes/integrations';
 import { index as jobsIndex } from '@/routes/jobs';
 import connectedApps from '@/routes/mcp-oauth/connected-apps';
 import permissions from '@/routes/permissions';
@@ -54,16 +53,6 @@ export function useSettingsNavLinks(): Record<
         icon,
         isActive: isCurrentUrl(href),
     });
-
-    const canManageGitCredentials = can(PermissionEnum.CanManageGitCredentials);
-
-    // Instance Integrations shows Git credentials for managers (#492). Organisation
-    // admins without instance settings still reach the same page via integrations.index.
-    const integrationsLink = auth.canManageSettings
-        ? link(editIntegrations.url(), settingsNavigationIcons.integrations)
-        : canManageGitCredentials
-          ? link(integrationsIndex.url(), settingsNavigationIcons.integrations)
-          : undefined;
 
     return {
         profile: link(editProfile.url(), settingsNavigationIcons.profile),
@@ -102,7 +91,9 @@ export function useSettingsNavLinks(): Record<
             models: link(editAiModels.url(), settingsNavigationIcons.models),
             tools: link(editAiTools.url(), settingsNavigationIcons.tools),
         }),
-        integrations: integrationsLink,
+        integrations: auth.canManageSettings
+            ? link(editIntegrations.url(), settingsNavigationIcons.integrations)
+            : undefined,
         roles: can(PermissionEnum.CanShowRoles)
             ? link(roles.index.url(), settingsNavigationIcons.roles)
             : undefined,

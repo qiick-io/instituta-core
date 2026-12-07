@@ -24,10 +24,13 @@ use App\Http\Controllers\Brain\GapsController;
 use App\Http\Controllers\Brain\GraphController;
 use App\Http\Controllers\Brain\GraphPreviewController;
 use App\Http\Controllers\Brain\LegacyBrainRedirectController;
+use App\Http\Controllers\Brain\OnboardSourceController;
 use App\Http\Controllers\Brain\ProposalsController;
+use App\Http\Controllers\Brain\ReconnectSourceController;
 use App\Http\Controllers\Brain\ResolvedController;
 use App\Http\Controllers\Brain\ScopeSwitcherController;
 use App\Http\Controllers\Brain\SessionReplayController;
+use App\Http\Controllers\Brain\SourceAccessController;
 use App\Http\Controllers\Brain\SourcePersonalDataController;
 use App\Http\Controllers\Brain\SourcesController;
 use App\Http\Controllers\Brain\SourceSyncController;
@@ -41,6 +44,7 @@ use App\Http\Controllers\Settings\GitCredentialsController;
 use App\Http\Controllers\Settings\KeysController;
 use App\Http\Controllers\Settings\PreviewApiKeyAccessController;
 use App\Http\Middleware\EnsureAiAssistantEnabledMiddleware;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/', function () {
@@ -124,7 +128,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::delete('review/gaps/{gap}', [GapsController::class, 'destroy'])->name('review.gaps.destroy');
 
     // Brain settings: the repositories the brain reads and the API keys agents use.
-    Route::get('settings/repositories', [SourcesController::class, 'index'])->name('repositories.index');
+    Route::get('settings/sources', [SourcesController::class, 'index'])->name('repositories.index');
+    Route::get('settings/repositories', fn (Request $request) => to_route('repositories.index', $request->query()));
+    Route::post('settings/sources/check-access', SourceAccessController::class)->middleware('throttle:10,1')->name('sources.check-access');
+    Route::post('settings/sources', OnboardSourceController::class)->middleware(['throttle:source-sync', 'throttle:6,1,source-confirmation'])->name('sources.store');
+    Route::post('settings/sources/{source}/reconnect', ReconnectSourceController::class)->middleware('throttle:source-sync')->name('sources.reconnect');
     Route::post('settings/repositories', [SourcesController::class, 'store'])
         ->middleware('throttle:source-sync')
         ->name('repositories.store');
@@ -147,6 +155,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::middleware('permission:'.PermissionEnum::CanManageGitCredentials->value)->group(function (): void {
         Route::get('settings/integrations', [GitCredentialsController::class, 'index'])->name('integrations.index');
+        Route::get('settings/integrations/git-credentials', [GitCredentialsController::class, 'index']);
         Route::post('settings/integrations/git-credentials', [GitCredentialsController::class, 'store'])->name('integrations.git-credentials.store');
         Route::post('settings/integrations/git-credentials/test/{gitCredential?}', [GitCredentialsController::class, 'test'])
             ->middleware('throttle:10,1')

@@ -11,6 +11,7 @@ use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Qiick\Outbound\Ssrf\UnsafeUrlException;
@@ -268,6 +269,49 @@ final class GitSourceSyncService
             '-c', 'http.proxy=',
             '-c', 'http.sslVerify=true',
         ];
+    }
+
+    /**
+     * Read format markers without checking out files or importing repository content.
+     *
+     * @param  list<string>  $transport
+     * @param  array<string, string|false>  $environment
+     * @return array{files: list<string>, manifest: string|null}
+     */
+    public function inspectTree(string $directory, string $url, string $ref, ?string $path, array $transport, array $environment, int $timeout, int $limit): array
+    {
+        if (strlen($ref) > 255 || preg_match('#\A[\w./-]+\z#D', $ref) !== 1 || str_starts_with($ref, '-')) {
+            throw ValidationException::withMessages(['ref' => __('sources.invalid_branch')]);
+        }
+
+        $this->git($directory, ['init', '--bare', '--template='], $environment, $timeout, $limit);
+        $this->git($directory, [...$transport, 'fetch', '--depth=1', '--filter=blob:limit=65536', '--no-tags', '--no-recurse-submodules', '--', $url, $ref],
+            $environment, $timeout, $limit, shouldDiscardOutput: true, isNetworkOperation: true);
+        $tree = $path === null ? 'FETCH_HEAD^{tree}' : 'FETCH_HEAD:'.$path;
+
+        if ($path !== null && $this->git($directory, ['cat-file', '-t', $tree], $environment, $timeout, $limit, canFail: true) !== "tree\n") {
+            throw ValidationException::withMessages(['path' => __('sources.invalid_folder')]);
+        }
+
+        $markers = ['instituta.json', '.basic-memory', 'registry.json'];
+        $entries = $this->git($directory, ['ls-tree', '-z', $tree, '--', ...$markers], $environment, $timeout, $limit);
+        $files = [];
+        $manifest = null;
+        foreach (explode("\0", $entries) as $entry) {
+            if (preg_match('/\A(?:100[0-7]+ blob|040000 tree) [a-f0-9]+\t(.+)\z/D', $entry, $matches) === 1) {
+                $files[] = $matches[1];
+            }
+        }
+
+        if (in_array('instituta.json', $files, true)) {
+            $object = $tree === 'FETCH_HEAD^{tree}' ? 'FETCH_HEAD:instituta.json' : $tree.'/instituta.json';
+            $size = $this->git($directory, ['cat-file', '-s', $object], $environment, $timeout, $limit, canFail: true);
+            if (ctype_digit(trim($size)) && (int) $size <= 64 * 1024) {
+                $manifest = $this->git($directory, ['cat-file', 'blob', $object], $environment, $timeout, $limit, canFail: true);
+            }
+        }
+
+        return ['files' => $files, 'manifest' => $manifest];
     }
 
     /** @param array<string, string> $references */

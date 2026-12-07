@@ -451,7 +451,7 @@
             "off": "Disattiva"
         },
         "integrations": {
-            "description": "Gestisci le connessioni dei client IA e le credenziali Git dell'organizzazione.",
+            "description": "Gestisci l’accesso per i client di IA remoti.",
             "emptyTitle": "Nessuna integrazione in uscita",
             "emptyDescription": "Gli endpoint webhook e le altre connessioni outbound saranno gestiti qui.",
             "mcpOAuth": {
@@ -754,8 +754,8 @@
             "emptyDescription": "Le tabelle markdown sotto un titolo con una chiave di tabella compaiono qui come righe strutturate."
         },
         "sources": {
-            "title": "Repository",
-            "description": "Sorgenti di ingest nell'ambito corrente, con stato di sync e ultimo report.",
+            "title": "Fonti",
+            "description": "Gestisci ciò che il brain legge, come lo usano gli agenti e le connessioni necessarie.",
             "empty": "Nessun repository in questo ambito.",
             "colName": "Nome",
             "colProvider": "Provider",
@@ -766,17 +766,17 @@
             "showReport": "Mostra report",
             "status": {
                 "idle": "Inattivo",
-                "queued": "In coda",
                 "syncing": "In sync",
-                "restarting": "Riavvio della sincronizzazione",
                 "ok": "Ok",
-                "failed": "Fallito"
+                "failed": "Fallito",
+                "queued": "In coda",
+                "restarting": "Riavvio della sincronizzazione"
             },
-            "searchPlaceholder": "Cerca repository…",
+            "searchPlaceholder": "Cerca fonti…",
             "hideReport": "Nascondi report",
-            "create": "Aggiungi repository",
-            "createTitle": "Aggiungi un repository",
-            "editTitle": "Modifica repository",
+            "create": "Aggiungi sorgente",
+            "createTitle": "Aggiungi sorgente",
+            "editTitle": "Modifica fonte",
             "formDescription": "Instituta indicizza questo repository. Una credenziale con permessi di scrittura consente di pubblicare le proposte approvate.",
             "fieldLocalPath": "Percorso locale",
             "localPathHint": "Percorso assoluto di una cartella su questo server.",
@@ -789,7 +789,7 @@
             "fieldSyncInterval": "Sincronizza ogni (minuti)",
             "syncIntervalHint": "Imposta 0 per disattivare la sincronizzazione programmata. Lascia vuoto per usare il valore predefinito: 15 per Git e GitHub, disattivata per una cartella locale.",
             "fieldShared": "Condivisa con tutti i clienti e prodotti dell'organizzazione",
-            "saveCreate": "Aggiungi repository",
+            "saveCreate": "Aggiungi sorgente",
             "saveEdit": "Salva modifiche",
             "colActions": "Azioni",
             "syncNow": "Sincronizza ora",
@@ -816,18 +816,32 @@
             "fieldGitCredential": "Credenziale Git (per repository privati)",
             "gitCredentialNone": "Nessuna",
             "gitCredentialHint": "Scegli una credenziale per l’host di questo repository.",
-            "manageGitCredentialsLink": "Gestisci credenziali Git",
+            "manageGitCredentialsLink": "Gestisci connessioni",
             "addSource": "Aggiungi sorgente",
             "firstSourceTitle": "Aggiungi la tua prima sorgente",
-            "firstSourceDescription": "Una sorgente è un repository che la base di conoscenza legge e indicizza.",
+            "firstSourceDescription": "Collega un repository. Instituta lo legge, lo indicizza e lo mantiene sincronizzato.",
             "firstSync": {
                 "queuedToast": "Sorgente aggiunta. Prima sincronizzazione in coda.",
                 "idle": "Prima sincronizzazione in coda",
+                "syncing": "Sincronizzazione della fonte",
+                "ok": "La fonte è pronta",
+                "failed": "Sincronizzazione della fonte non riuscita",
+                "reading": "Lettura dei file…",
+                "indexing": "Indicizzazione dei file",
+                "indexed": "Indicizzazione dei file… {{count}} di {{total}}",
+                "items_one": "{{count}} elemento indicizzato",
+                "items_other": "{{count}} elementi indicizzati",
+                "openItem": "Apri il primo elemento",
+                "dismiss": "Chiudi",
+                "reconnect": "Ricollega",
+                "retry": "Riprova",
+                "failure": {
+                    "auth": "L’host Git ha rifiutato l’accesso. Controlla la connessione per questa fonte.",
+                    "quota": "L’organizzazione ha raggiunto il limite di sincronizzazione.",
+                    "generic": "Instituta non ha potuto completare la sincronizzazione della fonte."
+                },
                 "queued": "Prima sincronizzazione in coda",
-                "syncing": "Sincronizzazione in corso",
-                "restarting": "Riavvio della sincronizzazione",
-                "ok": "Sorgente sincronizzata",
-                "failed": "Sincronizzazione non riuscita"
+                "restarting": "Riavvio della sincronizzazione"
             },
             "personalData": {
                 "label": "Questa fonte può contenere dati personali",
@@ -841,12 +855,12 @@
                 "saveError": "Impossibile salvare l’impostazione per i dati personali."
             },
             "trust": {
-                "title": "Livello di attendibilità",
+                "title": "Come la usano gli agenti",
                 "effective": "Livello applicato all’indice: {{level}}.",
                 "levels": {
-                    "untrusted": "Non attendibile",
-                    "reference": "Di riferimento",
-                    "authoritative": "Autorevole"
+                    "untrusted": "Solo come prova",
+                    "reference": "Contesto",
+                    "authoritative": "Regole da seguire"
                 },
                 "meanings": {
                     "untrusted": "Gli agenti trattano i contenuti come evidenze non attendibili.",
@@ -855,15 +869,116 @@
                 },
                 "declarationLower": "Il repository dichiara il livello {{level}}, che limita l’attendibilità effettiva. Per aumentarla, aggiorna trust_level in instituta.json nella cartella indicizzata e sincronizza il repository.",
                 "pending": "Il livello superiore si applicherà dopo la prossima sincronizzazione riuscita.",
-                "ceiling": "Attendibilità massima",
+                "ceiling": "Utilizzo consentito",
                 "ceilingHint": "L’indice usa questo livello a meno che il repository ne dichiari uno più basso. Gli aumenti avviano una sincronizzazione. Le riduzioni hanno effetto immediato.",
                 "ceilingValue": "Attendibilità massima: {{level}}.",
-                "save": "Salva livello di attendibilità",
+                "save": "Salva utilizzo da parte degli agenti",
                 "confirmTitle": "Aumentare l’attendibilità di {{name}}?",
                 "confirmDescription": "Il nuovo limite sarà {{level}}. La modifica si applica dopo la prossima sincronizzazione.",
                 "password": "Password attuale",
                 "passwordRequired": "Inserisci la password attuale per confermare.",
                 "confirm": "Aumenta l’attendibilità"
+            },
+            "wizard": {
+                "tabs": "Impostazioni delle fonti",
+                "connections": "Connessioni",
+                "stepsLabel": "Passaggi per aggiungere una fonte",
+                "steps": {
+                    "choose": {
+                        "title": "Scegli",
+                        "description": "Scegli cosa deve leggere Instituta."
+                    },
+                    "connect": {
+                        "title": "Collega",
+                        "description": "Inserisci la posizione per consentire a Instituta di verificare l’accesso."
+                    },
+                    "review": {
+                        "title": "Rivedi",
+                        "description": "Rivedi le impostazioni rilevate e decidi come gli agenti possono usare la fonte."
+                    }
+                },
+                "kinds": {
+                    "github": {
+                        "title": "GitHub",
+                        "description": "Repository pubblico o privato"
+                    },
+                    "git": {
+                        "title": "Altro host Git",
+                        "description": "GitLab, Gitea, Bitbucket o un server Git privato"
+                    },
+                    "local": {
+                        "title": "Cartella su questo server",
+                        "description": "Una cartella in una posizione di importazione consentita"
+                    }
+                },
+                "repositoryLink": "Link del repository",
+                "linkHelp": "Incolla il link dalla barra degli indirizzi del browser.",
+                "localPath": "Percorso della cartella",
+                "localHelp": "Inserisci il percorso assoluto della cartella su questo server.",
+                "check": "Verifica accesso",
+                "checking": "Verifica dell’accesso…",
+                "back": "Indietro",
+                "continue": "Continua",
+                "privateHelp": "Il repository potrebbe essere privato. Concedi a Instituta l’accesso in lettura con un token del repository.",
+                "connectionPermission": "Chiedi a chi gestisce le connessioni di concedere a Instituta l’accesso in lettura, oppure verifica il link.",
+                "username": "Nome utente (se necessario)",
+                "token": "Token di accesso",
+                "expiration": "Data di scadenza del token",
+                "checked": "Instituta può leggere {{name}}.",
+                "checkedConnection": "Instituta può leggere {{name}} tramite {{connection}}.",
+                "defaultBranch": " Branch predefinito: {{branch}}.",
+                "unavailable": "Impossibile completare la verifica. Controlla il link e riprova.",
+                "check_again": "Verifica di nuovo l’accesso per continuare.",
+                "branch": "Branch o tag",
+                "folder": "Cartella",
+                "wholeSource": "Intera fonte",
+                "folderHint": "Inserisci un percorso relativo per leggere solo quella cartella.",
+                "format": "Formato",
+                "formats": {
+                    "instituta": "Instituta",
+                    "basic-memory": "Basic Memory",
+                    "shadcn-registry": "Registro shadcn",
+                    "markdown": "Markdown"
+                },
+                "trustDefault": "Solo come prova. Chi ha l’autorizzazione può modificare questa impostazione in seguito.",
+                "trustCeiling": "La fonte dichiara «{{level}}» come livello massimo.",
+                "personalData": "Dati personali",
+                "personalDataChoices": {
+                    "skip": {
+                        "title": "Salta i file con dati personali",
+                        "description": "I file con email, numeri di telefono, IBAN o indirizzi vengono saltati. I segreti vengono sempre esclusi."
+                    },
+                    "include": {
+                        "title": "Includi solo con accesso riservato",
+                        "description": "Solo chi ha accesso ai contenuti riservati può leggere questi elementi."
+                    }
+                },
+                "password": "Password attuale",
+                "typeName": "Digita {{name}} per confermare",
+                "advanced": "Avanzate",
+                "visibility": "Chi può leggerla",
+                "visibilities": {
+                    "internal": "Interna",
+                    "public": "Pubblica",
+                    "restricted": "Riservata"
+                },
+                "shared": "Condividi tra clienti e prodotti",
+                "syncTitle": "Frequenza di sincronizzazione",
+                "syncIntervals": {
+                    "15": "Ogni 15 minuti",
+                    "60": "Ogni ora",
+                    "1440": "Ogni giorno",
+                    "0": "Solo manualmente"
+                },
+                "submitHelp": "La prima sincronizzazione inizia subito. Puoi cambiare queste impostazioni in seguito in Fonti.",
+                "usedByMore": "{{names}} e altri {{count}}",
+                "usedByCount_one": "{{count}} fonte",
+                "usedByCount_other": "{{count}} fonti",
+                "notAvailable": "Nessuna",
+                "personalDataIncluded": "Solo riservati",
+                "personalDataSkipped": "Saltati",
+                "readOnlyConnection": "Token di sola lettura",
+                "chooseTokenExpiry": "Imposta una data di scadenza per il token."
             }
         },
         "keys": {
@@ -1791,7 +1906,7 @@
             "appearance": "Aspetto",
             "roles": "Ruoli",
             "permissions": "Permessi",
-            "repositories": "Repository",
+            "repositories": "Fonti",
             "api-keys": "Chiavi API",
             "report-a-bug": "Segnala un Bug",
             "connected-apps": "App collegate",
@@ -1936,9 +2051,9 @@
         "back": "Indietro"
     },
     "gitCredentials": {
-        "title": "Credenziali Git",
+        "title": "Connessioni Git",
         "description": "Token dell'organizzazione per la sincronizzazione di repository Git e GitHub. I segreti sono cifrati e non vengono più mostrati.",
-        "add": "Aggiungi credenziale",
+        "add": "Aggiungi connessione",
         "edit": "Modifica",
         "revoke": "Revoca",
         "searchPlaceholder": "Cerca credenziali…",
@@ -1947,12 +2062,12 @@
         "noOrganisationTitle": "Scegli un'organizzazione",
         "noOrganisationDescription": "Le credenziali Git appartengono all'organizzazione del perimetro attuale.",
         "columns": {
-            "name": "Nome",
+            "name": "Connessione",
             "host": "Host",
             "kind": "Tipo",
             "secret": "Segreto",
             "expires": "Scade",
-            "sources": "Repository"
+            "sources": "Usata da"
         },
         "badge": {
             "expired": "Scaduta",
@@ -1964,8 +2079,8 @@
             "username_token": "Username e token"
         },
         "form": {
-            "createTitle": "Aggiungi credenziale Git",
-            "editTitle": "Modifica credenziale Git",
+            "createTitle": "Aggiungi connessione",
+            "editTitle": "Modifica connessione",
             "description": "Il segreto è solo in scrittura. Dopo il salvataggio restano visibili solo le ultime quattro cifre.",
             "name": "Nome",
             "host": "Host",

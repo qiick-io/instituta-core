@@ -32,7 +32,7 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { STRING_LIMITS } from '@/lib/string-limits';
-import { index as integrationsIndex } from '@/routes/integrations';
+import { index as repositoriesIndex } from '@/routes/repositories';
 
 const PROVIDERS = ['local', 'git', 'github'] as const;
 const ADAPTERS = [
@@ -264,7 +264,9 @@ export function SourceFormFields({
                                 </button>
                             ) : (
                                 <ExternalLink
-                                    href={integrationsIndex.url()}
+                                    href={repositoriesIndex.url({
+                                        query: { tab: 'connections' },
+                                    })}
                                     className="text-primary underline underline-offset-4"
                                     onClick={onManageCredentials}
                                 >

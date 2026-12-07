@@ -1,0 +1,264 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Actions\GrantOrganisationAccessAction;
+use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\TrustLevelEnum;
+use App\Enums\RoleEnum as AppRoleEnum;
+use App\Enums\SourceProviderEnum;
+use App\Enums\SyncStatusEnum;
+use App\Jobs\SyncSourceJob;
+use App\Models\GitCredential;
+use App\Models\Item;
+use App\Models\Organisation;
+use App\Models\Source;
+use App\Models\User;
+use App\Services\SourceSyncProgressService;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Facades\Queue;
+use Inertia\Testing\AssertableInertia as Assert;
+use Qiick\Outbound\Contracts\HostResolverContract;
+use Qiick\Outbound\Http\PinnedHttpClient;
+use Qiick\Outbound\Ssrf\RemoteUrlGuard;
+use Qiick\Outbound\Testing\FakeOutboundHttpFactory;
+
+beforeEach(function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $this->organisation = Organisation::factory()->create();
+    $this->owner = User::factory()->create(['locale' => 'en']);
+    app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);
+    $this->actingAs($this->owner);
+    config(['instituta.ingest.git_allowed_hosts' => 'github.com:443,gitlab.com:443']);
+    Queue::fake([SyncSourceJob::class]);
+});
+
+/** Reproduce Git protocol metadata, preserving the real access guard and credential storage. */
+function fakeSourceAccessProbe(?string $validSecret = null): void
+{
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->withArgs(fn (string $host): bool => in_array($host, ['github.com', 'gitlab.com', 'api.github.com'], true))->andReturn(['8.8.8.8']);
+    app()->instance(HostResolverContract::class, $resolver);
+    app()->forgetInstance(RemoteUrlGuard::class);
+
+    Process::fake(function (PendingProcess $process) use ($validSecret) {
+        $command = (array) $process->command;
+
+        return match (true) {
+            in_array('help', $command, true) => Process::result(output: "http.curloptResolve\n"),
+            in_array('ls-remote', $command, true) => $validSecret === null || ($process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] ?? null) === $validSecret
+                ? Process::result(output: "ref: refs/heads/docs\tHEAD\n")
+                : Process::result(errorOutput: 'Repository not found', exitCode: 128),
+            in_array('ls-tree', $command, true) => Process::result(output: '100644 blob '.str_repeat('a', 40)."\tinstituta.json\0"),
+            in_array('-s', $command, true) => Process::result(output: "29\n"),
+            in_array('blob', $command, true) => Process::result(output: '{"trust_level":"reference"}'),
+            default => Process::result(),
+        };
+    });
+}
+
+/** @param array<string, mixed> $overrides @return array<string, mixed> */
+function onboardingSourceFields(string $receipt, array $overrides = []): array
+{
+    return [
+        'name' => 'Team Handbook',
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+        'ref' => 'docs',
+        'adapter' => 'instituta',
+        'default_visibility' => 'internal',
+        'access_receipt' => $receipt,
+        'trust_level' => 'untrusted',
+        'allows_personal_data' => false,
+        ...$overrides,
+    ];
+}
+
+it('offers only permitted source types and policy controls', function (): void {
+    $this->get(route('explorer.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('sourceCreation.allowedHosts', ['github.com', 'gitlab.com'])
+        ->where('sourceCreation.canRegisterLocal', false)
+        ->where('sourceCreation.canManageTrust', false)
+        ->where('sourceCreation.canManagePersonalData', true));
+
+    $this->postJson(route('sources.check-access'), ['provider' => 'local', 'local_path' => '/tmp'])->assertForbidden();
+    $member = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($member, $this->organisation, RoleEnum::Member);
+    $this->actingAs($member)->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+    ])->assertForbidden();
+    $this->get(route('repositories.index', ['tab' => 'connections']))->assertForbidden();
+    Process::assertNothingRan();
+});
+
+it('normalizes a Git link and discovers its name, branch, format and declared ceiling', function (): void {
+    fakeSourceAccessProbe();
+    $this->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'git@github.com:example/team-handbook.git',
+    ])->assertOk()
+        ->assertJsonPath('name', 'Team Handbook')
+        ->assertJsonPath('location', 'https://github.com/example/team-handbook')
+        ->assertJsonPath('ref', 'docs')
+        ->assertJsonPath('adapter', 'instituta')
+        ->assertJsonPath('declaredTrust', 'reference')
+        ->assertJsonPath('connection', null);
+
+    Process::assertRan(fn (PendingProcess $process): bool => in_array('ls-remote', (array) $process->command, true)
+        && ($process->environment['GIT_CEILING_DIRECTORIES'] ?? null) === dirname((string) $process->path));
+    expect(Source::query()->exists())->toBeFalse();
+    Queue::assertNothingPushed();
+});
+
+it('refuses denied and unapproved links before attempting a connection', function (string $location): void {
+    config(['instituta.ingest.denylist' => ['team-handbook']]);
+    $this->postJson(route('sources.check-access'), ['provider' => 'github', 'remote_url' => $location])
+        ->assertUnprocessable()->assertJsonValidationErrors('remote_url');
+    Process::assertNothingRan();
+})->with([
+    'https://github.com/example/team-handbook',
+    'https://unapproved.example/example/team-handbook',
+    'https://user:token@github.com/example/knowledge',
+]);
+
+it('checks existing connections using only the selected organisation and host', function (): void {
+    $secret = 'fixture-connection-token';
+    fakeSourceAccessProbe($secret);
+    $unrelated = GitCredential::factory()->create(['host' => 'github.com', 'secret' => $secret]);
+    $remote = ['provider' => 'github', 'remote_url' => 'https://github.com/example/team-handbook'];
+    $this->postJson(route('sources.check-access'), $remote)->assertJsonPath('status', 'needs_connection');
+    Process::assertNotRan(fn (PendingProcess $process): bool => ($process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] ?? null) === $unrelated->secret);
+    $connection = GitCredential::factory()->create(['organisation_id' => $this->organisation->id, 'host' => 'github.com', 'secret' => $secret]);
+    $this->postJson(route('sources.check-access'), $remote)
+        ->assertJsonPath('connection.id', $connection->id)
+        ->assertDontSee($secret);
+});
+
+it('keeps pasted credentials permission gated, write only and encrypted after a successful check', function (): void {
+    $secret = 'github_pat_fixture_read_only';
+    $remote = ['provider' => 'github', 'remote_url' => 'https://github.com/example/team-handbook'];
+    fakeSourceAccessProbe($secret);
+    $this->postJson(route('sources.check-access'), [...$remote, 'secret' => $secret])->assertForbidden();
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $this->postJson(route('sources.check-access'), [...$remote, 'secret' => 'github_pat_fixture_rejected'])
+        ->assertJsonPath('status', 'not_visible')->assertDontSee('github_pat_fixture_rejected');
+    expect(GitCredential::query()->exists())->toBeFalse();
+
+    $http = FakeOutboundHttpFactory::fake([
+        'api.github.com/repos/example/team-handbook' => FakeOutboundHttpFactory::make()->response([], 200, [
+            'github-authentication-token-expiration' => now()->addDays(12)->toIso8601String(),
+        ]),
+    ]);
+    app()->instance(PinnedHttpClient::class, new PinnedHttpClient($http, app(RemoteUrlGuard::class)));
+
+    $this->postJson(route('sources.check-access'), [...$remote, 'secret' => $secret])->assertJsonPath('status', 'ok')
+        ->assertJsonPath('connection.name', 'github.com · example')->assertDontSee($secret);
+    $connection = GitCredential::query()->sole();
+    expect($connection->secret)->toBe($secret)
+        ->and($connection->is_read_only)->toBeTrue()
+        ->and(DB::table('git_credentials')->where('id', $connection->id)->value('secret'))->not->toBe($secret)
+        ->and($connection->expires_at->toDateString())->toBe(now()->addDays(12)->toDateString());
+    expect(Source::query()->exists())->toBeFalse();
+});
+
+it('refuses a missing check, a changed location and unauthorised trust choices', function (): void {
+    fakeSourceAccessProbe();
+    $checked = $this->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+    ])->assertOk();
+    $receipt = (string) $checked->json('receipt');
+    $this->postJson(route('sources.store'), onboardingSourceFields('invalid'))->assertJsonValidationErrors('access_receipt');
+    $this->postJson(route('sources.store'), onboardingSourceFields($receipt, ['remote_url' => 'https://github.com/example/other']))
+        ->assertJsonValidationErrors('access_receipt');
+    $this->postJson(route('sources.store'), onboardingSourceFields($receipt, ['trust_level' => 'reference', 'password' => 'password']))
+        ->assertForbidden();
+    expect(Source::query()->exists())->toBeFalse();
+});
+
+it('requires the current password and exact name before committing policy and queueing one sync', function (): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    fakeSourceAccessProbe();
+    $receipt = (string) $this->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+    ])->json('receipt');
+    $fields = onboardingSourceFields($receipt, [
+        'trust_level' => 'authoritative',
+        'allows_personal_data' => true,
+        'return_to' => 'dashboard',
+        'source_name_confirmation' => 'Team Handbook',
+    ]);
+
+    $this->postJson(route('sources.store'), $fields)->assertJsonValidationErrors('password');
+    $this->postJson(route('sources.store'), [...$fields, 'password' => 'wrong-password'])->assertJsonValidationErrors('password');
+    $this->postJson(route('sources.store'), [...$fields, 'password' => 'password', 'source_name_confirmation' => 'Team handbook'])
+        ->assertJsonValidationErrors('source_name_confirmation');
+    expect(Source::query()->exists())->toBeFalse();
+    Queue::assertNothingPushed();
+
+    $this->post(route('sources.store'), [...$fields, 'password' => 'password'])->assertRedirect(route('dashboard'));
+    $source = Source::query()->sole();
+    expect($source->maximum_trust_level)->toBe(TrustLevelEnum::Authoritative)
+        ->and($source->trust_level)->toBe(TrustLevelEnum::Untrusted)
+        ->and($source->personal_data_consent_id)->not->toBeNull();
+    Queue::assertPushed(SyncSourceJob::class, 1);
+    Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id && $source->refresh()->sync_status === SyncStatusEnum::Queued);
+});
+
+it('keeps sync progress scope checked and links the first indexed item the actor can read', function (): void {
+    fakeSourceAccessProbe();
+    $receipt = (string) $this->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+    ])->json('receipt');
+    $this->post(route('sources.store'), onboardingSourceFields($receipt, ['return_to' => 'graph']))
+        ->assertRedirect(route('graph'));
+    $source = Source::query()->sole();
+    $this->get(route('graph'))->assertInertia(fn (Assert $page) => $page->where('firstSync.status', 'queued'));
+    $source->update(['sync_status' => SyncStatusEnum::Syncing]);
+    app(SourceSyncProgressService::class)->record($source, 4, 12);
+    $this->get(route('graph'))->assertInertia(fn (Assert $page) => $page
+        ->where('firstSync.indexed', 4)->where('firstSync.total', 12));
+    $item = Item::factory()->create(['organisation_id' => $this->organisation->id, 'source_id' => $source->id]);
+    $source->update(['sync_status' => SyncStatusEnum::Ok]);
+    $this->get(route('graph'))->assertInertia(fn (Assert $page) => $page
+        ->where('firstSync.itemCount', 1)->where('firstSync.firstItem', $item->stable_key));
+});
+
+it('reconnects only the source covered by the access check and preserves its other settings', function (SourceProviderEnum $provider): void {
+    $secret = 'fixture-read-only-credential';
+    fakeSourceAccessProbe($secret);
+    $connection = GitCredential::factory()->create(['organisation_id' => $this->organisation->id, 'host' => 'github.com', 'secret' => $secret]);
+    $source = Source::factory()->github()->create([
+        'organisation_id' => $this->organisation->id,
+        'provider' => $provider,
+        'remote_url' => 'https://github.com/example/team-handbook.git',
+        'path' => 'policies',
+        'maximum_trust_level' => TrustLevelEnum::Reference,
+        'sync_status' => SyncStatusEnum::Failed,
+    ]);
+    $other = Source::factory()->github()->create([
+        'organisation_id' => $this->organisation->id,
+        'provider' => $provider,
+        'remote_url' => 'https://github.com/example/other',
+    ]);
+    $checked = $this->postJson(route('sources.check-access'), [
+        'provider' => $provider->value,
+        'remote_url' => $source->remote_url,
+    ])->assertOk()->assertJsonPath('connection.id', $connection->id);
+    $replacement = ['access_receipt' => $checked->json('receipt'), 'git_credential_id' => $connection->id];
+
+    $this->postJson(route('sources.reconnect', $other), $replacement)->assertJsonValidationErrors('access_receipt');
+    $this->post(route('sources.reconnect', $source), $replacement)->assertRedirect(route('repositories.index'));
+    expect($source->refresh()->git_credential_id)->toBe($connection->id)
+        ->and($source->maximum_trust_level)->toBe(TrustLevelEnum::Reference)
+        ->and($source->path)->toBe('policies')
+        ->and($source->sync_status)->toBe(SyncStatusEnum::Queued);
+    Queue::assertPushed(SyncSourceJob::class, 1);
+})->with([SourceProviderEnum::Github, SourceProviderEnum::Git]);

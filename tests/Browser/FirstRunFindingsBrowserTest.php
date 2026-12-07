@@ -223,7 +223,7 @@ it('keeps canonical settings navigation and one API keys link on a narrow screen
                 .map((link) => link.textContent.trim())
             JS, ['Profile', 'Security', 'Sessions', 'Connected apps', 'API keys', 'General', 'Localization',
             'Authentication & Security', 'Mail', 'Appearance', 'Sidebar', 'Performance', 'Integrations', 'Roles', 'Permissions',
-            'Jobs', 'System', 'Models', 'Tools', 'Repositories', 'Report a Bug'])
+            'Jobs', 'System', 'Models', 'Tools', 'Sources', 'Report a Bug'])
         ->assertAttribute('nav[aria-label="Settings"] a[href$="/api-keys"]', 'aria-current', 'page')
         ->assertScript(<<<'JS'
             async () => {

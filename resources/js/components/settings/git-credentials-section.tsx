@@ -18,9 +18,23 @@ import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Drawer } from '@/components/ui/drawer';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
+import { useDrawerDeepLink } from '@/hooks/use-drawer-deep-link';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import { formatRelativeTime } from '@/lib/relative-time';
-import type { GitCredentialRow } from '@/pages/settings/integrations';
+export type GitCredentialRow = {
+    id: string;
+    name: string;
+    host: string;
+    kind: string;
+    username: string | null;
+    secret_hint: string;
+    expires_at: string;
+    last_used_at: string | null;
+    is_expired: boolean;
+    is_read_only: boolean;
+    is_expiring_soon: boolean;
+    sources_count: number;
+};
 
 /** The server ignores search, so the shareable URL is its source of truth on mount. */
 function initialSearchQuery(): string {
@@ -39,13 +53,15 @@ export function GitCredentialsSection({
     allowedHosts,
     hasOrganisation,
     canAddSource,
+    sourceNames,
 }: {
     credentials: GitCredentialRow[];
     allowedHosts: string[];
     hasOrganisation: boolean;
     canAddSource: boolean;
+    sourceNames: { name: string; git_credential_id: string | null }[];
 }) {
-    const { t, i18n } = useTranslation();
+    const { t } = useTranslation();
     const [search, setSearch] = useState(initialSearchQuery);
     const [appliedSearch, setAppliedSearch] = useState(initialSearchQuery);
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -55,6 +71,20 @@ export function GitCredentialsSection({
     );
     const [isRevoking, setIsRevoking] = useState(false);
     const visit = useFilterBarVisit();
+    const deepLink = useDrawerDeepLink({
+        onEdit: (id) => {
+            const credential = credentials.find((row) => row.id === id);
+            if (credential) {
+                setEditing(credential);
+                setIsDrawerOpen(true);
+            }
+        },
+    });
+    const closeDrawer = (): void => {
+        setIsDrawerOpen(false);
+        setEditing(null);
+        deepLink.syncClosed();
+    };
 
     const onDebouncedSearch = useCallback(
         (value: string): void => {
@@ -94,103 +124,14 @@ export function GitCredentialsSection({
         </Button>
     ) : undefined;
 
-    const columns = useMemo<ColumnDef<GitCredentialRow>[]>(
-        () => [
-            {
-                id: 'name',
-                accessorKey: 'name',
-                header: t('gitCredentials.columns.name'),
-                cell: ({ row }) => <TruncatedText text={row.original.name} />,
-            },
-            {
-                id: 'host',
-                accessorKey: 'host',
-                header: t('gitCredentials.columns.host'),
-                cell: ({ row }) => (
-                    <span className="font-mono text-sm">
-                        {row.original.host}
-                    </span>
-                ),
-            },
-            {
-                id: 'kind',
-                accessorKey: 'kind',
-                header: t('gitCredentials.columns.kind'),
-                cell: ({ row }) =>
-                    t(`gitCredentials.kinds.${row.original.kind}`, {
-                        defaultValue: row.original.kind,
-                    }),
-            },
-            {
-                id: 'secret',
-                header: t('gitCredentials.columns.secret'),
-                cell: ({ row }) => (
-                    <span className="font-mono text-sm">
-                        ••••{row.original.secret_hint}
-                    </span>
-                ),
-            },
-            {
-                id: 'expires',
-                accessorKey: 'expires_at',
-                header: t('gitCredentials.columns.expires'),
-                cell: ({ row }) => {
-                    const label = formatRelativeTime(
-                        Date.parse(row.original.expires_at) / 1000,
-                        i18n.language,
-                    );
-
-                    if (row.original.is_expired) {
-                        return (
-                            <Badge variant="destructive">
-                                {t('gitCredentials.badge.expired')}
-                            </Badge>
-                        );
-                    }
-
-                    if (row.original.is_expiring_soon) {
-                        return (
-                            <Badge variant="secondary">
-                                {t('gitCredentials.badge.expiring', {
-                                    when: label,
-                                })}
-                            </Badge>
-                        );
-                    }
-
-                    return label;
-                },
-            },
-            {
-                id: 'sources',
-                accessorKey: 'sources_count',
-                header: t('gitCredentials.columns.sources'),
-            },
-            {
-                id: 'actions',
-                header: '',
-                cell: ({ row }) => (
-                    <ButtonGroup>
-                        <HeaderIconButton
-                            label={t('gitCredentials.edit')}
-                            onClick={() => {
-                                setEditing(row.original);
-                                setIsDrawerOpen(true);
-                            }}
-                        >
-                            <Pencil />
-                        </HeaderIconButton>
-                        <HeaderIconButton
-                            label={t('gitCredentials.revoke')}
-                            onClick={() => setPendingRevoke(row.original)}
-                        >
-                            <Trash2 />
-                        </HeaderIconButton>
-                    </ButtonGroup>
-                ),
-            },
-        ],
-        [i18n.language, t],
+    const openEdit = useCallback((credential: GitCredentialRow) => {
+        setEditing(credential);
+        setIsDrawerOpen(true);
+    }, []);
+    const columns = useConnectionColumns(
+        sourceNames,
+        openEdit,
+        setPendingRevoke,
     );
 
     return (
@@ -260,11 +201,9 @@ export function GitCredentialsSection({
 
             <Drawer
                 open={isDrawerOpen}
-                onOpenChange={(open) => {
-                    setIsDrawerOpen(open);
-
-                    if (!open) {
-                        setEditing(null);
+                onOpenChange={(isOpen) => {
+                    if (!isOpen) {
+                        closeDrawer();
                     }
                 }}
                 direction="right"
@@ -274,14 +213,8 @@ export function GitCredentialsSection({
                     allowedHosts={allowedHosts}
                     open={isDrawerOpen}
                     canAddSource={canAddSource}
-                    onCancel={() => {
-                        setIsDrawerOpen(false);
-                        setEditing(null);
-                    }}
-                    onSuccess={() => {
-                        setIsDrawerOpen(false);
-                        setEditing(null);
-                    }}
+                    onCancel={closeDrawer}
+                    onSuccess={closeDrawer}
                 />
             </Drawer>
 
@@ -317,5 +250,145 @@ export function GitCredentialsSection({
                 }}
             />
         </div>
+    );
+}
+
+/** Displays credential metadata and the sources visible in the selected perimeter. */
+function useConnectionColumns(
+    sourceNames: { name: string; git_credential_id: string | null }[],
+    openEdit: (credential: GitCredentialRow) => void,
+    setPendingRevoke: (credential: GitCredentialRow) => void,
+): ColumnDef<GitCredentialRow>[] {
+    const { t, i18n } = useTranslation();
+
+    return useMemo<ColumnDef<GitCredentialRow>[]>(
+        () => [
+            {
+                id: 'name',
+                accessorKey: 'name',
+                header: t('gitCredentials.columns.name'),
+                cell: ({ row }) => (
+                    <div>
+                        <TruncatedText text={row.original.name} />
+                        {row.original.is_read_only ? (
+                            <p className="text-xs text-muted-foreground">
+                                {t('brain.sources.wizard.readOnlyConnection')}
+                            </p>
+                        ) : null}
+                    </div>
+                ),
+            },
+            {
+                id: 'host',
+                accessorKey: 'host',
+                header: t('gitCredentials.columns.host'),
+                cell: ({ row }) => (
+                    <span className="font-mono text-sm">
+                        {row.original.host}
+                    </span>
+                ),
+            },
+            {
+                id: 'kind',
+                accessorKey: 'kind',
+                header: t('gitCredentials.columns.kind'),
+                cell: ({ row }) =>
+                    t(`gitCredentials.kinds.${row.original.kind}`, {
+                        defaultValue: row.original.kind,
+                    }),
+            },
+            {
+                id: 'secret',
+                header: t('gitCredentials.columns.secret'),
+                cell: ({ row }) => (
+                    <span className="font-mono text-sm">
+                        ••••{row.original.secret_hint}
+                    </span>
+                ),
+            },
+            {
+                id: 'expires',
+                accessorKey: 'expires_at',
+                header: t('gitCredentials.columns.expires'),
+                cell: ({ row }) => {
+                    const label = formatRelativeTime(
+                        Date.parse(row.original.expires_at) / 1000,
+                        i18n.language,
+                    );
+
+                    if (row.original.is_expired) {
+                        return (
+                            <Badge variant="destructive">
+                                {t('gitCredentials.badge.expired')}
+                            </Badge>
+                        );
+                    }
+
+                    if (row.original.is_expiring_soon) {
+                        return (
+                            <Badge variant="secondary">
+                                {t('gitCredentials.badge.expiring', {
+                                    when: label,
+                                })}
+                            </Badge>
+                        );
+                    }
+
+                    return label;
+                },
+            },
+            {
+                id: 'sources',
+                accessorKey: 'sources_count',
+                cell: ({ row }) => {
+                    const names = sourceNames
+                        .filter(
+                            (source) =>
+                                source.git_credential_id === row.original.id,
+                        )
+                        .map((source) => source.name);
+                    const others = row.original.sources_count - names.length;
+
+                    return names.length > 0 ? (
+                        <TruncatedText
+                            text={
+                                others > 0
+                                    ? t('brain.sources.wizard.usedByMore', {
+                                          names: names.join(', '),
+                                          count: others,
+                                      })
+                                    : names.join(', ')
+                            }
+                        />
+                    ) : (
+                        t('brain.sources.wizard.usedByCount', {
+                            count: row.original.sources_count,
+                        })
+                    );
+                },
+                header: t('gitCredentials.columns.sources'),
+            },
+            {
+                id: 'actions',
+                header: '',
+                cell: ({ row }) => (
+                    <ButtonGroup>
+                        <HeaderIconButton
+                            label={t('gitCredentials.edit')}
+                            onClick={() => openEdit(row.original)}
+                        >
+                            <Pencil />
+                        </HeaderIconButton>
+                        <HeaderIconButton
+                            label={t('gitCredentials.revoke')}
+                            onClick={() => setPendingRevoke(row.original)}
+                        >
+                            <Trash2 />
+                        </HeaderIconButton>
+                    </ButtonGroup>
+                ),
+            },
+        ],
+        [i18n.language, openEdit, setPendingRevoke, sourceNames, t],
     );
 }

@@ -15,10 +15,7 @@ use App\Http\Requests\Settings\TestGitCredentialRequest;
 use App\Http\Requests\Settings\UpdateGitCredentialRequest;
 use App\Models\GitCredential;
 use App\Models\Organisation;
-use App\Models\Source;
 use App\Models\User;
-use App\Services\GitAllowedHostService;
-use App\Services\GitCredentialsService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SessionPerimeterService;
 use App\Services\TestGitCredentialConnectionService;
@@ -27,7 +24,6 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
-use Inertia\Response;
 use InvalidArgumentException;
 
 /**
@@ -37,25 +33,14 @@ final class GitCredentialsController extends Controller
 {
     public function __construct(
         private readonly SessionPerimeterService $sessions,
-        private readonly GitCredentialsService $credentials,
-        private readonly GitAllowedHostService $hosts,
         private readonly PerimeterScopeColumnsService $scopeColumns,
     ) {}
 
-    public function index(Request $request): Response
+    public function index(): RedirectResponse
     {
         Gate::authorize('viewAny', GitCredential::class);
 
-        $organisation = $this->organisation($request);
-
-        return Inertia::render('settings/integrations', [
-            'canManageGitCredentials' => true,
-            'credentials' => $organisation === null ? [] : $this->credentials->listFor($organisation),
-            'allowedHosts' => $this->hosts->allowedHosts(),
-            'hasOrganisation' => $organisation !== null,
-            'canAddSource' => Gate::allows('create', [Source::class, $this->sessions->optionalPerimeter($request)]),
-            'integrationsUrl' => route('integrations.index'),
-        ]);
+        return to_route('repositories.index', ['tab' => 'connections']);
     }
 
     public function store(StoreGitCredentialRequest $request, CreateGitCredentialAction $create): RedirectResponse
@@ -118,7 +103,7 @@ final class GitCredentialsController extends Controller
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Git credential revoked.')]);
 
-        return to_route('integrations.index');
+        return to_route('repositories.index', ['tab' => 'connections']);
     }
 
     /**
@@ -151,7 +136,7 @@ final class GitCredentialsController extends Controller
     private function afterSave(GitCredential $credential, mixed $remoteUrl): RedirectResponse
     {
         if (! is_string($remoteUrl)) {
-            return to_route('integrations.index');
+            return to_route('repositories.index', ['tab' => 'connections']);
         }
 
         Inertia::flash('sourceDraft', [

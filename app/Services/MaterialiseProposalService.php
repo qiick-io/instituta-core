@@ -42,9 +42,9 @@ use Throwable;
  */
 final class MaterialiseProposalService
 {
-    private const string NO_WRITABLE_SOURCE = 'No writable source is configured for this proposal. Add a writable source under Settings → Repositories, then retry.';
+    private const string NO_WRITABLE_SOURCE = 'No writable source is configured for this proposal. Add a writable source under Settings → Sources, then retry.';
 
-    private const string NEEDS_WRITABLE_CREDENTIAL = 'This proposal needs a writable source credential. Link a Git credential with write access under Settings → Repositories, then retry.';
+    private const string NEEDS_WRITABLE_CREDENTIAL = 'This proposal needs a writable source credential. Link a Git credential with write access under Settings → Sources, then retry.';
 
     public function __construct(
         private readonly DenylistGuardService $denylist = new DenylistGuardService,
@@ -202,7 +202,7 @@ final class MaterialiseProposalService
         };
 
         if (! is_dir($origin)) {
-            throw new ProposalTargetUnavailableException('The repository has no source workspace. Sync it under Settings → Repositories, then retry.');
+            throw new ProposalTargetUnavailableException('The repository has no source workspace. Sync it under Settings → Sources, then retry.');
         }
 
         if ($source->provider === SourceProviderEnum::Local) {
@@ -432,7 +432,7 @@ final class MaterialiseProposalService
         try {
             $remote = $this->git->validateRemote($source->remote_url);
         } catch (InvalidArgumentException) {
-            throw new ProposalTargetUnavailableException('Configure an approved HTTPS repository URL under Settings → Repositories, then retry.');
+            throw new ProposalTargetUnavailableException('Configure an approved HTTPS repository URL under Settings → Sources, then retry.');
         }
 
         try {
@@ -441,7 +441,7 @@ final class MaterialiseProposalService
             throw new ProposalTargetUnavailableException(self::NEEDS_WRITABLE_CREDENTIAL);
         }
 
-        if ($auth === null) {
+        if ($auth === null || $auth->credential?->is_read_only) {
             throw new ProposalTargetUnavailableException(self::NEEDS_WRITABLE_CREDENTIAL);
         }
 
@@ -549,7 +549,7 @@ final class MaterialiseProposalService
         if ($remote['host'] !== 'github.com' || $remote['port'] !== 443 || ! is_string($path)
             || preg_match('#\A/(?P<owner>[a-zA-Z0-9-]+)/(?P<repo>[a-zA-Z0-9_.-]+?)(?:\.git)?/?\z#', $path, $matches) !== 1
             || in_array($matches['repo'], ['.', '..'], true)) {
-            throw new ProposalTargetUnavailableException('Configure a github.com repository URL under Settings → Repositories, then retry.');
+            throw new ProposalTargetUnavailableException('Configure a github.com repository URL under Settings → Sources, then retry.');
         }
 
         return [$matches['owner'], $matches['repo']];

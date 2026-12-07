@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Models\Setting;
+use App\Models\Source;
 use App\Models\User;
 use App\Services\AppBuildService;
 use App\Services\AppVersionService;
@@ -67,6 +68,7 @@ class HandleInertiaRequests extends Middleware
                 'permissions' => $user instanceof User ? $permissionResolver->permissionsFor($user) : [],
                 'roleNames' => $user instanceof User ? $permissionResolver->roleNamesFor($user) : [],
                 'isSuperAdmin' => $user instanceof User && $permissionResolver->isSuperAdmin($user),
+                'canAddSource' => (bool) $user?->can('create', [Source::class, $session->perimeter]),
                 'canManageSettings' => (bool) $user?->can('update', Setting::class),
             ],
             'locale' => app()->getLocale(),

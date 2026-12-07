@@ -465,6 +465,7 @@ export default function BrainGraph({
                 subheader={
                     firstSync ? (
                         <FirstSourceSyncStatus
+                            key={firstSync.id}
                             sync={firstSync}
                             contentProps={GRAPH_CONTENT_PROPS}
                         />

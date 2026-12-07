@@ -15,9 +15,9 @@ use Illuminate\Validation\ValidationException;
 /** Sets an operator ceiling. Demotions take effect immediately, while promotions require a sync. */
 final class SetSourceTrustAction
 {
-    public function execute(Source $source, TrustLevelEnum $ceiling, ?SourceTrustConfirmationData $confirmation = null): void
+    public function execute(Source $source, TrustLevelEnum $ceiling, ?SourceTrustConfirmationData $confirmation = null, bool $shouldQueuePromotion = true): void
     {
-        DB::transaction(function () use ($source, $ceiling, $confirmation): void {
+        DB::transaction(function () use ($source, $ceiling, $confirmation, $shouldQueuePromotion): void {
             $current = Source::query()->lockForUpdate()->findOrFail($source->id);
             $previous = $current->maximum_trust_level;
             $isPromotion = $previous->cappedBy($ceiling) !== $ceiling;
@@ -38,7 +38,7 @@ final class SetSourceTrustAction
 
             app(SourceTrustService::class)->recordCeilingChange($current, $previous, $confirmation?->actor);
 
-            if ($isPromotion && $confirmation !== null) {
+            if ($isPromotion && $confirmation !== null && $shouldQueuePromotion) {
                 app(QueueSourceSyncAction::class)->execute($current, Str::uuid7()->toString());
             }
         }, attempts: 3);

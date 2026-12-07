@@ -148,7 +148,7 @@ it('retains a failed approval and lets a reviewer retry it after adding a writab
         ->assertInertia(fn (Assert $page) => $page
             ->where('retryAttempt', 0)
             ->where('proposal.materialisation_status', 'failed')
-            ->where('proposal.materialisation_error', 'No writable source is configured for this proposal. Add a writable source under Settings → Repositories, then retry.'));
+            ->where('proposal.materialisation_error', 'No writable source is configured for this proposal. Add a writable source under Settings → Sources, then retry.'));
 
     expect(Activity::query()->where('event', 'proposal.materialisation_failed')->where('subject_id', $proposal->id)->count())->toBe(1);
     Process::assertNothingRan();

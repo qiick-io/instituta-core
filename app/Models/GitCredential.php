@@ -30,6 +30,7 @@ use Spatie\Activitylog\Support\LogOptions;
  * @property string|null $username
  * @property string $secret
  * @property string $secret_hint
+ * @property bool $is_read_only
  * @property Carbon $expires_at
  * @property Carbon|null $last_used_at
  * @property int|null $created_by
@@ -44,6 +45,7 @@ use Spatie\Activitylog\Support\LogOptions;
     'username',
     'secret',
     'secret_hint',
+    'is_read_only',
     'expires_at',
     'last_used_at',
     'created_by',
@@ -54,6 +56,8 @@ class GitCredential extends Model
     /** @use HasFactory<GitCredentialFactory> */
     use HasFactory, HasUuids, LogsApplicationActivityTrait;
 
+    protected $attributes = ['is_read_only' => false];
+
     /**
      * @return array<string, string>
      */
@@ -62,6 +66,7 @@ class GitCredential extends Model
         return [
             'kind' => GitCredentialKindEnum::class,
             'secret' => 'encrypted',
+            'is_read_only' => 'boolean',
             'expires_at' => 'datetime',
             'last_used_at' => 'datetime',
         ];

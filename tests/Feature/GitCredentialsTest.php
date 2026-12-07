@@ -62,7 +62,7 @@ it('encrypts the secret at rest and never returns it in the UI payload', functio
         'kind' => 'github_fine_grained',
         'secret' => 'ghs_super-secret-token-value',
         'expires_at' => now()->addMonth()->toDateString(),
-    ])->assertRedirect(route('integrations.index'));
+    ])->assertRedirect(route('repositories.index', ['tab' => 'connections']));
 
     $credential = GitCredential::query()->sole();
     $raw = DB::table('git_credentials')->where('id', $credential->id)->value('secret');
@@ -71,14 +71,15 @@ it('encrypts the secret at rest and never returns it in the UI payload', functio
         ->and(Crypt::decryptString((string) $raw))->toBe('ghs_super-secret-token-value')
         ->and($credential->secret_hint)->toBe('alue');
 
-    $this->actingAs($seed['user'])->get(route('integrations.index'))
+    $this->actingAs($seed['user'])->get(route('repositories.index', ['tab' => 'connections']))
         ->assertOk()
         ->assertInertia(fn ($page) => $page
-            ->component('settings/integrations')
+            ->component('brain/sources')
+            ->where('activeTab', 'connections')
             ->where('canManageGitCredentials', true)
-            ->has('credentials', 1)
-            ->where('credentials.0.secret_hint', 'alue')
-            ->missing('credentials.0.secret'));
+            ->has('connections', 1)
+            ->where('connections.0.secret_hint', 'alue')
+            ->missing('connections.0.secret'));
 });
 
 it('hands off the tested repository URL and credential ID without adding the source', function (): void {
@@ -100,33 +101,29 @@ it('hands off the tested repository URL and credential ID without adding the sou
         ->has('sources', 0));
 });
 
-it('shows the Git credentials section on Instance Integrations for managers', function (): void {
+it('moves connections out of Instance Integrations and redirects the old links', function (): void {
     $seed = gitCredentialsAdmin();
     GitCredential::factory()->create([
         'organisation_id' => $seed['organisation']->id,
         'host' => 'github.com',
-        'name' => 'On instance page',
+        'name' => 'Knowledge connection',
         'secret' => 'instance-page-secret',
-        'secret_hint' => 'cret',
-        'expires_at' => now()->addMonth(),
     ]);
 
     $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()))
         ->get(route('instance.integrations.edit'))
-        ->assertOk()
         ->assertInertia(fn ($page) => $page
             ->component('settings/integrations')
-            ->where('canManageGitCredentials', true)
-            ->has('credentials'));
+            ->has('mcpOAuth')
+            ->missing('credentials'));
 
-    $this->actingAs($seed['user'])->get(route('integrations.index'))
-        ->assertOk()
+    $this->actingAs($seed['user'])->get(route('integrations.index'))->assertRedirect(route('repositories.index', ['tab' => 'connections']));
+    $this->get('/settings/integrations/git-credentials')->assertRedirect(route('repositories.index', ['tab' => 'connections']));
+    $this->get('/settings/repositories?new=1')->assertRedirect(route('repositories.index', ['new' => 1]));
+    $this->get(route('repositories.index', ['tab' => 'connections']))
         ->assertInertia(fn ($page) => $page
-            ->component('settings/integrations')
-            ->where('canManageGitCredentials', true)
-            ->has('credentials', 1)
-            ->where('credentials.0.name', 'On instance page')
-            ->missing('credentials.0.secret'));
+            ->where('connections.0.name', 'Knowledge connection')
+            ->missing('connections.0.secret'));
 });
 
 it('refuses to assign a credential from another organisation', function (): void {
@@ -272,7 +269,7 @@ it('updates metadata without replacing the secret unless a new one is typed', fu
         'host' => 'github.com',
         'kind' => 'github_fine_grained',
         'expires_at' => now()->addMonths(2)->toDateString(),
-    ])->assertRedirect(route('integrations.index'));
+    ])->assertRedirect(route('repositories.index', ['tab' => 'connections']));
 
     $credential->refresh();
 
@@ -286,7 +283,7 @@ it('updates metadata without replacing the secret unless a new one is typed', fu
         'kind' => 'github_fine_grained',
         'secret' => 'replacement-secret-token',
         'expires_at' => now()->addMonths(2)->toDateString(),
-    ])->assertRedirect(route('integrations.index'));
+    ])->assertRedirect(route('repositories.index', ['tab' => 'connections']));
 
     $credential->refresh();
 
@@ -308,7 +305,7 @@ it('revokes a credential, clears source links, and never audits the secret', fun
 
     $this->actingAs($seed['user'])
         ->delete(route('integrations.git-credentials.destroy', $credential))
-        ->assertRedirect(route('integrations.index'));
+        ->assertRedirect(route('repositories.index', ['tab' => 'connections']));
 
     expect(GitCredential::query()->find($credential->id))->toBeNull()
         ->and($source->fresh()->git_credential_id)->toBeNull();
@@ -336,7 +333,7 @@ it('stores a username-token credential and exposes active options for the host',
         'username' => 'deploy-bot',
         'secret' => 'forgejo-pat-secret',
         'expires_at' => now()->addMonth()->toDateString(),
-    ])->assertRedirect(route('integrations.index'));
+    ])->assertRedirect(route('repositories.index', ['tab' => 'connections']));
 
     $credential = GitCredential::query()->sole();
 
