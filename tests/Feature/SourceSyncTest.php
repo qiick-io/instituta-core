@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\RemoveSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -495,6 +496,61 @@ it('logs and skips hard-linked files when syncing a local source', function (): 
     }
 });
 
+it('reuses unchanged private copies and screens them while publishing local edits, renames and deletions', function (): void {
+    $workspace = storage_path('framework/testing/local-snapshot-'.Str::uuid7());
+    $directory = $workspace.'/brain';
+    File::ensureDirectoryExists($directory);
+    File::put($directory.'/keep.md', '# Keep');
+    File::put($directory.'/edited.md', '# First');
+    File::put($directory.'/before.md', '# Renamed');
+    File::put($directory.'/removed.md', '# Removed');
+    File::put($directory.'/contact.md', "# Contact\n\nContact coordinator@fixture.localhost.");
+    $source = app(SourceRegistryService::class)->add(Organisation::factory()->create(), 'Local snapshot fixture', SourceProviderEnum::Local, localPath: $directory);
+    $previousStoragePath = storage_path();
+    app()->useStoragePath($workspace.'/private');
+    $cache = storage_path('app/instituta/local-sources/'.$source->id);
+    $tree = $cache.'/current/tree';
+
+    try {
+        $sync = app(SourceSyncService::class);
+        expect($sync->sync($source)['files_read'])->toBe(5);
+        $unchangedInode = fileinode($tree.'/keep.md');
+        $editedInode = fileinode($tree.'/edited.md');
+        $mtime = filemtime($directory.'/edited.md');
+        expect($unchangedInode)->not->toBeFalse()->not->toBe(fileinode($directory.'/keep.md'));
+
+        File::put($directory.'/edited.md', '# Other');
+        touch($directory.'/edited.md', $mtime);
+        rename($directory.'/before.md', $directory.'/after.md');
+        unlink($directory.'/removed.md');
+        $report = $sync->sync($source);
+
+        clearstatcache(true);
+        expect(fileinode($tree.'/keep.md'))->toBe($unchangedInode)
+            ->and(fileinode($tree.'/edited.md'))->not->toBe($editedInode)
+            ->and(File::exists($tree.'/before.md'))->toBeFalse()
+            ->and(File::exists($tree.'/removed.md'))->toBeFalse();
+        expect($report['files_read'])->toBe(4)
+            ->and($report['skipped'])->toContain(['path' => 'contact.md', 'reason' => 'secret_pii:email_address']);
+        expect(Item::query()->where('source_id', $source->id)->pluck('title', 'path')->all())->toEqual([
+            'keep.md' => 'Keep',
+            'edited.md' => 'Other',
+            'after.md' => 'Renamed',
+        ]);
+
+        unlink($directory.'/keep.md');
+        symlink($directory.'/edited.md', $directory.'/keep.md');
+        expect($sync->sync($source)['reason'])->toBe('sync_failed');
+        expect(File::get($tree.'/keep.md'))->toBe('# Keep');
+
+        app(RemoveSourceAction::class)->execute($source);
+        expect(is_dir($cache))->toBeFalse();
+    } finally {
+        app()->useStoragePath($previousStoragePath);
+        File::deleteDirectory($workspace);
+    }
+});
+
 it('allows only registered HTTPS Git repo addresses', function (string $remote): void {
     $organisation = Organisation::factory()->create();
 
@@ -542,6 +598,10 @@ it('indexes a Git mirror with sanitised config, proxy and credential variables a
             return Process::result(output: "https://example.test:8443/qiick/brain.git\n");
         }
 
+        if (str_contains($command, 'ls-remote')) {
+            return Process::result(output: "abcdef0123456789abcdef0123456789abcdef01\trefs/heads/main\nabcdef0123456789abcdef0123456789abcdef01\trefs/tags/v1.0.0\n");
+        }
+
         if (str_contains($command, 'rev-parse')) {
             return Process::result(output: "abcdef0123456789abcdef0123456789abcdef01\n");
         }
@@ -554,10 +614,6 @@ it('indexes a Git mirror with sanitised config, proxy and credential variables a
             }
 
             return Process::result(output: $tree);
-        }
-
-        if (str_contains($command, 'tag')) {
-            return Process::result(output: "v1.0.0\tabcdef0123456789abcdef0123456789abcdef01\n");
         }
 
         return Process::result();
@@ -602,7 +658,8 @@ it('indexes a Git mirror with sanitised config, proxy and credential variables a
         $haystack = is_array($command) ? implode(' ', $command) : (string) $command;
 
         return str_contains($haystack, 'fetch --quiet')
-            && str_contains($haystack, 'https://example.test:8443/qiick/brain.git')
+            && str_contains($haystack, '--no-tags --filter=blob:none')
+            && str_contains($haystack, 'origin +refs/heads/main:refs/remotes/origin/main')
             && str_contains($haystack, 'http.curloptResolve=example.test:8443:8.8.8.8')
             && str_contains($haystack, 'http.followRedirects=false')
             && str_contains($haystack, 'http.proxy=')
@@ -690,7 +747,7 @@ it('pins the first GitHub resolution, then refuses a changed private answer on t
     Process::assertRanTimes(function (PendingProcess $process): bool {
         $arguments = (array) $process->command;
 
-        return in_array('clone', $arguments, true)
+        return in_array('ls-remote', $arguments, true)
             && in_array('http.curloptResolve=github.com:443:[2606:4700:4700::1111]', $arguments, true)
             && in_array('2048', $arguments, true)
             && ! str_contains(implode(' ', $arguments), 'github-test-secret')
@@ -725,6 +782,7 @@ it('syncs a public GitHub repository without credentials and reports remote fail
     $remote = $workspace.'/brain.git';
     $checkout = $workspace.'/checkout';
     File::copyDirectory(base_path('tests/Unit/Brain/Fixtures/native'), $checkout);
+    File::put($checkout.'/history-only.txt', 'A historical blob outside the checkout.');
 
     $resolver = Mockery::mock(HostResolverContract::class);
     $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
@@ -744,7 +802,12 @@ it('syncs a public GitHub repository without credentials and reports remote fail
             ['git', 'init', '--initial-branch=main'],
             ['git', 'add', '.'],
             ['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'Initial content'],
+            ['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'tag', '-a', 'history-label', '-m', 'Historical tag'],
+            ['git', 'tag', 'main'],
+            ['git', 'rm', 'history-only.txt'],
+            ['git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.test', 'commit', '-m', 'Current content'],
             ['git', 'clone', '--bare', '--', $checkout, $remote],
+            ['git', '-C', $remote, 'config', 'uploadpack.allowFilter', 'true'],
         ] as $command) {
             (new SymfonyProcess($command, $checkout, $environment))->mustRun();
         }
@@ -756,17 +819,16 @@ it('syncs a public GitHub repository without credentials and reports remote fail
             }
 
             $environment = $process->environment;
-            if (in_array('clone', $command, true)) {
-                $remoteArgument = array_search('https://github.com:443/example/brain.git', $command, true);
-                expect($remoteArgument)->not->toBeFalse()
-                    ->and($command)->toContain('http.curloptResolve=github.com:443:8.8.8.8', 'http.sslVerify=true', 'http.followRedirects=false')
+            $isRemoteListing = in_array('ls-remote', $command, true);
+            if ($isRemoteListing || in_array('fetch', $command, true)) {
+                expect($command)->toContain('http.curloptResolve=github.com:443:8.8.8.8', 'http.sslVerify=true', 'http.followRedirects=false')
                     ->and(implode(' ', $command))->not->toContain('extraHeader')
                     ->and($environment['GIT_ASKPASS'] ?? false)->toBeFalse()
                     ->and($environment['INSTITUTA_GIT_AUTH_HEADER'] ?? false)->toBeFalse()
                     ->and($environment['GIT_ALLOW_PROTOCOL'])->toBe('https')
                     ->and($environment['GIT_TERMINAL_PROMPT'])->toBe('0')
                     ->and($environment['GIT_LFS_SKIP_SMUDGE'])->toBe('1')
-                    ->and($process->timeout)->toBe(120)
+                    ->and($process->timeout)->toBeLessThanOrEqual(120)
                     ->and($process->quietly)->toBeFalse();
 
                 if ($remoteError !== null) {
@@ -774,11 +836,18 @@ it('syncs a public GitHub repository without credentials and reports remote fail
                 }
 
                 // Substitute the HTTPS endpoint at the process boundary so Git can read the bare fixture offline.
-                $command[$remoteArgument] = $remote;
+                if ($isRemoteListing) {
+                    $remoteArgument = array_search('https://github.com:443/example/brain.git', $command, true);
+                    expect($remoteArgument)->not->toBeFalse();
+                    $command[$remoteArgument] = 'file://'.$remote;
+                } else {
+                    $command[array_search('origin', $command, true)] = 'file://'.$remote;
+                }
                 $environment['GIT_ALLOW_PROTOCOL'] = 'file';
             }
 
             $localGit = new SymfonyProcess($command, $process->path, $environment, timeout: $process->timeout);
+            $localGit->setInput($process->input);
             $localGit->run();
 
             return Process::result(output: $localGit->getOutput(), errorOutput: $localGit->getErrorOutput(), exitCode: $localGit->getExitCode());
@@ -787,12 +856,26 @@ it('syncs a public GitHub repository without credentials and reports remote fail
         $report = app(SourceSyncService::class)->sync($source);
         $source->refresh();
 
-        Process::assertRanTimes(fn (PendingProcess $process): bool => in_array('clone', (array) $process->command, true), 1);
+        Process::assertRanTimes(fn (PendingProcess $process): bool => in_array('ls-remote', (array) $process->command, true)
+            && $process->environment['GIT_CEILING_DIRECTORIES'] === storage_path('app/instituta'), 1);
 
         if ($expectedFailure === null) {
             expect($report['message'] ?? null)->toBeNull();
             expect($source->sync_status)->toBe(SyncStatusEnum::Ok)
                 ->and(Item::query()->where('source_id', $source->id)->where('path', 'rules/coding.md')->exists())->toBeTrue();
+            Process::assertRan(fn (PendingProcess $process): bool => in_array('--stdin', (array) $process->command, true)
+                && in_array('--filter=blob:none', (array) $process->command, true)
+                && is_string($process->input) && trim($process->input) !== '');
+            Process::assertRan(fn (PendingProcess $process): bool => in_array('checkout', (array) $process->command, true)
+                && $process->environment['GIT_ALLOW_PROTOCOL'] === '');
+            $environment['GIT_ALLOW_PROTOCOL'] = '';
+            $parent = (new SymfonyProcess(['git', 'rev-parse', 'HEAD^'], $mirror, $environment))->mustRun();
+            $historicalBlobs = app(GitSourceSyncService::class)->ancestorBlobs($mirror, trim($parent->getOutput()), $source->last_synced_commit);
+            expect($historicalBlobs)->toHaveKey('history-only.txt');
+            $historicalBlob = new SymfonyProcess(['git', 'cat-file', '-e', $historicalBlobs['history-only.txt']], $mirror, $environment);
+            $historicalBlob->run();
+            expect($historicalBlob->isSuccessful())->toBeFalse()
+                ->and($source->versions()->where('label', 'history-label')->exists())->toBeTrue();
         } else {
             expect($source->sync_status)->toBe(SyncStatusEnum::Failed)
                 ->and($source->last_sync_report)->toEqual($report)

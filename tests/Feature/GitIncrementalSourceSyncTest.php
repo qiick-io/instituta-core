@@ -92,6 +92,7 @@ function fakeIncrementalGitCheckout(Source $source, array $commits, array $paren
         return Process::result(output: match (true) {
             in_array('help', $command, true) => "http.curloptResolve\n",
             in_array('remote.origin.url', $command, true) => "https://example.test:443/brain.git\n",
+            in_array('ls-remote', $command, true) => $head."\tHEAD\n".$head."\trefs/heads/main\n",
             in_array('rev-parse', $command, true) => $head."\n",
             default => '',
         });

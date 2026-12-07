@@ -230,10 +230,10 @@ final class SourceSyncService
             }
 
             $paths = app(SourcePathService::class);
+            $snapshotReadRoot = null;
             if (isset($workspace['local_state'])) {
-                $snapshotPath = storage_path('app/instituta/snapshots/'.Str::uuid7());
-                $paths->copyLocalTree($readRoot, $snapshotPath, $workspace['local_state'], shouldIncludeGit: false);
-                $snapshot = $snapshotPath;
+                $snapshot = storage_path('app/instituta/snapshots/'.Str::uuid7());
+                $snapshotReadRoot = app(LocalSourceSnapshotService::class)->copy($source->id, $readRoot, $snapshot, $workspace['local_state']);
             } else {
                 $paths->assertNoSymlinks(is_dir($readRoot) ? $readRoot : ($git['mirror'] ?? $readRoot));
             }
@@ -244,7 +244,7 @@ final class SourceSyncService
                 ? $this->gitPlans->plan($source, $git['mirror'], $readRoot, $commit, $git['blobs'], $current, $fingerprint, $canReuse)
                 : null;
             $repo = $this->reader->read(new ReadRequestData(
-                path: $snapshot ?? $readRoot,
+                path: $snapshotReadRoot ?? $readRoot,
                 source: $source->name,
                 commit: $commit,
                 denylist: $denylist,
@@ -289,7 +289,7 @@ final class SourceSyncService
                 Source::DECLARED_TRUST_REPORT_KEY => $declared?->value,
                 self::TRUST_DECLARATION_CHECKED => true,
             ];
-            $this->publish($source, $vault, $commit, $report, ($plan->preservedPaths ?? []) !== []);
+            $this->publish($source, $vault, $commit, $report, ($plan->preservedPaths ?? []) !== [], $snapshot);
         } catch (DenylistHitException $exception) {
             return $this->fail($source, [
                 'reason' => 'denylist_hit',
@@ -355,6 +355,7 @@ final class SourceSyncService
         } finally {
             if ($snapshot !== null) {
                 File::deleteDirectory($snapshot);
+                app(LocalSourceSnapshotService::class)->deleteDisplacedCopy($source->id);
             }
         }
 
@@ -413,7 +414,7 @@ final class SourceSyncService
     }
 
     /** @param array<string, mixed> $report */
-    private function publish(Source $source, VaultVersion $vault, string $commit, array $report, bool $shouldVerifySourceMemberships): void
+    private function publish(Source $source, VaultVersion $vault, string $commit, array $report, bool $shouldVerifySourceMemberships, ?string $localSnapshot): void
     {
         for ($attempt = 1; $attempt <= self::PUBLICATION_ATTEMPTS; $attempt++) {
             $previous = $this->snapshots->latest($source);
@@ -437,7 +438,7 @@ final class SourceSyncService
                 }
             }
 
-            $isPublished = $this->chunks->run($source, $vault, 'vault publication', $attempt, function (Source $current) use ($source, $vault, $commit, $previous, $report, $shouldVerifySourceMemberships): bool {
+            $isPublished = $this->chunks->run($source, $vault, 'vault publication', $attempt, function (Source $current) use ($source, $vault, $commit, $previous, $report, $shouldVerifySourceMemberships, $localSnapshot): bool {
                 if (! $this->snapshots->complete($vault, $current, $commit, $previous, $shouldVerifySourceMemberships)) {
                     return false;
                 }
@@ -449,6 +450,11 @@ final class SourceSyncService
                     'last_synced_at' => now(),
                     'last_sync_report' => $report,
                 ])->save();
+
+                if ($localSnapshot !== null) {
+                    // The source row lock serialises retention with relocation, revocation and erasure.
+                    app(LocalSourceSnapshotService::class)->retain($current->id, $localSnapshot);
+                }
 
                 return true;
             });

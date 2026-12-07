@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Data\SourcePersonalDataConfirmationData;
 use App\Models\Source;
 use App\Services\ActivityEventLoggerService;
+use App\Services\LocalSourceSnapshotService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
@@ -29,6 +30,10 @@ final class SetSourcePersonalDataAction
 
             if ($previous === $confirmation->allowsPersonalData) {
                 return;
+            }
+
+            if ($previous) {
+                app(LocalSourceSnapshotService::class)->forget($current->id);
             }
 
             $current->forceFill([
