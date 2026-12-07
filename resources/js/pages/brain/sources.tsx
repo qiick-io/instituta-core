@@ -27,6 +27,7 @@ import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialo
 import { GitCredentialFormDrawer } from '@/components/settings/git-credential-form-drawer';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
+import type { SourcePersonalDataRow } from '@/components/brain/source-personal-data-section';
 import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Drawer } from '@/components/ui/drawer';
@@ -43,6 +44,7 @@ import { formatRelativeTime } from '@/lib/relative-time';
 import { toast } from '@/lib/toast';
 
 type SourceRow = SourceFormRow &
+    SourcePersonalDataRow &
     SourceTrustRow & {
         sync_status: string;
         last_synced_commit: string | null;

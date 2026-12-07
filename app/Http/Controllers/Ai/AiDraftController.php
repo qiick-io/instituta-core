@@ -28,7 +28,7 @@ final class AiDraftController extends Controller
         try {
             $markdown = $drafts->draft(
                 $user,
-                $sessions->requirePerimeter($request),
+                $sessions->requirePerimeter($request)->forAgent(),
                 (string) $validated['request'],
                 isset($validated['stable_key']) && is_string($validated['stable_key']) && $validated['stable_key'] !== '' ? $validated['stable_key'] : null,
                 isset($validated['section_anchor']) && is_string($validated['section_anchor']) && $validated['section_anchor'] !== '' ? $validated['section_anchor'] : null,

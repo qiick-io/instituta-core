@@ -48,7 +48,7 @@ final class BrainEmbeddingService
      */
     public function embedSection(ItemSection $section): ItemSection
     {
-        if (! config('ai.embeddings.enabled')) {
+        if (! config('ai.embeddings.enabled') || ! $section->item()->useWritePdo()->whereNull('personal_data_consent_id')->exists()) {
             return $section;
         }
 
@@ -141,7 +141,7 @@ final class BrainEmbeddingService
      */
     public function sectionsNeedingEmbed(?string $sectionId = null): Collection
     {
-        $query = ItemSection::query()->orderBy('id');
+        $query = ItemSection::query()->whereHas('item', fn ($item) => $item->whereNull('personal_data_consent_id'))->orderBy('id');
 
         if ($sectionId !== null && $sectionId !== '') {
             return $query->whereKey($sectionId)->get();

@@ -102,6 +102,7 @@ jobs:
           tests/Browser/GitCredentialTestConnectionBrowserTest.php
           tests/Browser/SourceTrustBrowserTest.php
           tests/Browser/SourceOnboardingBrowserTest.php
+          tests/Browser/SourcePersonalDataBrowserTest.php
 
       - name: Settings horizontal scroll (desktop and 390px, light and dark)
         if: matrix.php == '8.4'

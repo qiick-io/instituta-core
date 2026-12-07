@@ -10,7 +10,6 @@ use App\Models\Item;
 use App\Models\ItemChange;
 use App\Models\Source;
 use App\Models\User;
-use App\Services\Authorization\BrainPerimeterQueryService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -27,22 +26,6 @@ final class SourceTrustService
             'declared_trust_level' => $source->declaredTrustLevel()?->value,
             'trust_level' => $source->trust_level->value,
         ];
-    }
-
-    /**
-     * Read trust for repositories visible in this perimeter without returning locations.
-     *
-     * @return list<array{id: string, name: string, maximum_trust_level: string, declared_trust_level: string|null, trust_level: string}>
-     */
-    public function sources(PerimeterData $perimeter): array
-    {
-        $sources = app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)
-            ->orderBy('name')->orderBy('id')
-            ->get(['id', 'name', 'maximum_trust_level', 'last_sync_report', 'trust_level'])
-            ->map(fn (Source $source): array => ['id' => $source->id, 'name' => $source->name, ...$this->state($source)])
-            ->all();
-
-        return array_values($sources);
     }
 
     /** Audit a ceiling decision in the write transaction, including automatic location resets. */

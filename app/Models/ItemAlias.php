@@ -10,7 +10,7 @@ use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 
 /** An old path with the access coordinates it had when the item left it. */
-#[Fillable(['item_id', 'organisation_id', 'company_id', 'product_id', 'path', 'area', 'visibility', 'vault_sequence'])]
+#[Fillable(['item_id', 'organisation_id', 'company_id', 'product_id', 'path', 'area', 'visibility', 'vault_sequence', 'personal_data_consent_id'])]
 class ItemAlias extends Model
 {
     use AppliesPerimeterScopeTrait, HasUuids;

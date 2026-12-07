@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Brain\Scanners;
 
+use App\Brain\Data\SensitiveContentData;
+
 /**
- * Minimal secret / PII scanner. On a match, the file is skipped and only the
- * reason is recorded — never the matched substring.
+ * Detects secrets and personal data independently so source approval can only affect the latter.
+ * Only rule codes leave the scanner.
  */
 final class SecretPiiScanner
 {
@@ -78,8 +80,8 @@ final class SecretPiiScanner
     /**
      * @var list<array{reason: string, pattern: string}>
      */
-    private array $rules = [
-        ['reason' => 'private_key', 'pattern' => '/-----BEGIN (?:(?:RSA|EC|OPENSSH|ENCRYPTED) )?PRIVATE KEY-----/'],
+    private const array SECRET_RULES = [
+        ['reason' => 'private_key', 'pattern' => '/-----BEGIN (?:(?:RSA|DSA|EC|OPENSSH|ENCRYPTED|PGP) )?PRIVATE KEY(?: BLOCK)?-----/'],
         ['reason' => 'api_token', 'pattern' => '/\b(?:sk|pk|api|ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b/'],
         ['reason' => 'api_token', 'pattern' => '/\b(?:sk|rk)_(?:live|test)_[A-Za-z0-9]{20,}\b/'],
         ['reason' => 'api_token', 'pattern' => '/\bgithub_pat_[A-Za-z0-9_]{20,}\b/'],
@@ -92,14 +94,27 @@ final class SecretPiiScanner
             'reason' => 'api_token',
             'pattern' => '/\beyJ[A-Za-z0-9_-]++\.(?:[A-Za-z0-9_-]++\.[A-Za-z0-9_-]*+|\.[A-Za-z0-9_-]++\.[A-Za-z0-9_-]++\.[A-Za-z0-9_-]++)(?![A-Za-z0-9_-])/',
         ],
-        ['reason' => 'env_assignment', 'pattern' => '/^(?:export\s+)?[A-Z][A-Z0-9_]*(?:SECRET|TOKEN|PASSWORD|API_KEY)\s*=\s*\S+/m'],
+        ['reason' => 'env_assignment', 'pattern' => '/^\h*(?:export\h+)?(?:[A-Z][A-Z0-9_]*)?(?:SECRET|TOKEN|PASSWORD|API_KEY)\h*=\h*\S+/im'],
+        [
+            'reason' => 'credential_assignment',
+            'pattern' => '~(?:^\h*(?:(?:[-+*]|\d+[.)])\h+)?|[,{]\h*)'
+                .'(?:(?:const|let|var|export)\h+)?(?:\*\*|__)?[$"\x27]?'
+                .'(?:password|passwd|api[_-]?key|access[_-]?token|client[_-]?secret)["\x27]?'
+                .'(?:\*\*|__)?\h*[:=](?:\*\*|__)?\h*["\x27]?[^\s"\x27,}]+~im',
+        ],
+        ['reason' => 'authorization_header', 'pattern' => '~\bauthorization["\x27]?\h*:\h*["\x27]?(?:basic|bearer)\h+[a-z0-9._\~+/-]+~im'],
         [
             'reason' => 'password_in_url',
             'pattern' => '~'.self::URL_SCHEME
                 .'(?:user:pass@'.self::DOCUMENTATION_DOMAIN.'(?::\d+)?(?=[/?#]|[\s`"\')>\]}]|\z)'
                 .'|u:p@host/(?=[\s`"\')>\]}]|\z))(*SKIP)(*F)'
-                .'|'.self::URL_SCHEME.'[^:/\s]*+:[^/\s]+@~i',
+                .'|'.self::URL_SCHEME.'[^:/\s]*+:[^/\s]+@'
+                .'|https?://[^:/\s?#]+@~i',
         ],
+    ];
+
+    /** @var list<array{reason: string, pattern: string}> */
+    private const array PERSONAL_DATA_RULES = [
         [
             'reason' => 'email_address',
             'pattern' => '~(?<![\p{L}\p{M}\p{N}._%+-])[\p{L}\p{M}\p{N}._%+-]+@'
@@ -108,6 +123,14 @@ final class SecretPiiScanner
                 .'(?!'.self::EMAIL_DOMAIN_CONTINUATION.')~iur',
         ],
         ['reason' => 'phone_number', 'pattern' => self::PHONE_PATTERN],
+        [
+            'reason' => 'postal_address',
+            'pattern' => '~\b(?:'
+                .'\d{1,6}\h+(?:[\p{L}][\p{L}\x27.-]*\h+){1,6}(?:street|st|road|rd|avenue|ave|lane|ln|drive|dr|boulevard|blvd|court|ct|way)\b'
+                .'|(?:via|viale|piazza|corso|rue)\h+(?:[\p{L}][\p{L}\x27.-]*\h+){1,6}\d{1,6}\b'
+                .'|[\p{L}]+(?:straße|strasse|weg|platz)\h+\d{1,6}\p{L}?\b'
+                .')~iu',
+        ],
     ];
 
     /**
@@ -148,26 +171,57 @@ final class SecretPiiScanner
      */
     public function skipReasonForContent(string $contents): ?string
     {
-        foreach ($this->rules as $rule) {
-            if (preg_match($rule['pattern'], $contents) !== 0) {
-                return 'secret_pii:'.$rule['reason'];
+        return $this->classify($contents)->skipReason();
+    }
+
+    public function classify(string $contents): SensitiveContentData
+    {
+        $secrets = $this->matchRules($contents, self::SECRET_RULES);
+        $personalData = $this->matchRules($contents, self::PERSONAL_DATA_RULES);
+        $hasIban = $this->hasIban($contents);
+
+        if ($hasIban === true) {
+            $personalData[] = 'iban';
+        }
+
+        if ($hasIban === null || in_array('scan_failed', $personalData, true)) {
+            $secrets[] = 'scan_failed';
+            $personalData = array_values(array_diff($personalData, ['scan_failed']));
+        }
+
+        return new SensitiveContentData(array_values(array_unique($secrets)), $personalData);
+    }
+
+    /**
+     * @param  list<array{reason: string, pattern: string}>  $rules
+     * @return list<string>
+     */
+    private function matchRules(string $contents, array $rules): array
+    {
+        $matches = [];
+
+        foreach ($rules as $rule) {
+            $result = preg_match($rule['pattern'], $contents);
+
+            if ($result !== 0) {
+                $matches[] = $result === 1 ? $rule['reason'] : 'scan_failed';
             }
         }
 
-        return $this->hasCompactIban($contents) ? 'secret_pii:iban' : null;
+        return array_values(array_unique($matches));
     }
 
     /**
      * The ISO 13616 MOD 97-10 check distinguishes compact account numbers from unrelated identifiers.
      */
-    private function hasCompactIban(string $contents): bool
+    private function hasIban(string $contents): ?bool
     {
-        if (preg_match_all('/\b[A-Z]{2}\d{2}[A-Z0-9]{11,30}\b/i', $contents, $matches) === false) {
-            return true;
+        if (preg_match_all('/\b[A-Z]{2}\d{2}(?:[A-Z0-9]{11,30}|(?:\h+[A-Z0-9]{4}){3,7}(?:\h+[A-Z0-9]{1,3})?)\b/i', $contents, $matches) === false) {
+            return null;
         }
 
         foreach ($matches[0] as $candidate) {
-            $candidate = strtoupper($candidate);
+            $candidate = strtoupper((string) preg_replace('/\h+/', '', $candidate));
             $country = substr($candidate, 0, 2);
 
             if (strlen($candidate) !== (self::IBAN_LENGTH_BY_COUNTRY[$country] ?? null)) {

@@ -42,6 +42,7 @@ transfer outside the EEA that their hosting or AI provider causes.
 | -------------------------------- | ---------------------------------------------------- | --------------------------------------------------- | -------------------------------------------------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Accounts and sign-in             | Let staff use the dashboard securely                 | Contract or legitimate interest (operator's choice) | Staff: name, email, username, password hash, 2FA, passkeys, sessions, last sign-in IP  | None                                    | Until erasure; sessions as in the table above                                              |
 | Brain access and authorship      | Decide who reads and changes the brain, and who did  | Legitimate interest (Art. 6(1)(f))                  | Staff: principals, grants, API keys, proposals, gap reports, freezes, contract calls   | None                                    | The organisation's lifetime; keys revoked at erasure                                       |
+| Approved repository ingestion   | Make authorised source material available to staff   | The controller determines its legal basis           | People named in source files: emails, phone numbers, IBANs and postal addresses       | People granted Restricted access        | Live index until source removal or the next sync after approval is withdrawn; retained history and attachments until their purge or source erasure |
 | Audit trail (`activity_log`)     | Accountability and security investigation            | Legitimate interest (Art. 6(1)(f))                  | Staff: actions, sign-in attempts                                                       | None                                    | Data retention setting (365 days by default)                                               |
 | AI assistant                     | Answer questions about the brain                     | Legitimate interest or consent (operator's choice)  | Staff: questions typed into the assistant                                              | The AI provider the operator configures | User deletion, erasure, or configured inactivity retention                                                |
 | Personal data export and erasure | Answer GDPR access, portability and erasure requests | Legal obligation (Art. 6(1)(c))                     | Staff: everything above                                                                | The person who asked                    | The `personal_data.exported` audit entry follows the audit retention                       |
@@ -57,6 +58,16 @@ Out of the box (Art. 25):
   after 30 days and password resets expire on their own.
 - **Nothing leaves the server unless configured:** no telemetry; only the AI provider and the
   source remotes the operator sets up are contacted.
+
+## Personal data in imported repositories
+
+The source scanner recognises emails, phone numbers, IBANs and postal addresses in supported text. Files with detected personal data are skipped by default. In **Settings → Repositories**, an authorised operator can approve an individual source after re-entering their password. Organisation owners have the permission by default. Administrators can be granted it explicitly. Detected secrets always cause a skip. The audit trail records the actor, time, source and both settings.
+
+The scanner checks the entries of ZIP, Office and OpenDocument archives within size and entry limits. Legacy binary Office files and archives with unsupported binary entries are skipped. The scanner can inspect embedded image metadata such as PNG text chunks.
+
+The brain stores approved content in its item, section, table, search and revision records. It stores copies of protected attachments on the private files disk under their source. Only people whose grants include Restricted visibility can read these records while the approval is current. The assistant, embedding providers and API/MCP agents receive none of this imported content. Disabling approval hides live and historical records immediately. The next sync removes affected items from the live index.
+
+The client offboarding export includes protected items, retained protected revisions and their attachments when the operator has access to the full client scope. An offboarding key that cannot read protected content receives counts of omitted items and revisions and must use the authorised web export. Erasure checks the exported index and attachments against the data it would delete. Client offboarding and source removal erase the index, revisions and private attachment copies. Source content can refer to people who have no Instituta account. The operator uses the source and client controls to fulfil requests about imported files and handles upstream copies separately.
 
 ## Export
 

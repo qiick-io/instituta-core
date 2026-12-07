@@ -96,7 +96,7 @@ class SyncPermissionsCommand extends Command
 
         $instancePermissions = PermissionEnum::instanceOnlyValues();
         $admin->revokePermissionTo($instancePermissions);
-        $newOrganisationPermissions = array_diff($createdNames, $instancePermissions);
+        $newOrganisationPermissions = array_diff($createdNames, $instancePermissions, [PermissionEnum::CanManageSourcePersonalData->value]);
 
         if ($newOrganisationPermissions === []) {
             return;

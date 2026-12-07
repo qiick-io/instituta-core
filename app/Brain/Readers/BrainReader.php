@@ -87,18 +87,27 @@ final class BrainReader
         }
 
         $issues = [];
-        $manifest = $this->readManifest($root, $issues);
         $items = [];
         $edges = [];
         $skipped = [];
+        $manifest = $this->readManifest($root, $issues, $skipped);
 
         foreach ($this->files($root) as $file) {
             $absolute = PathHelper::normalize($file->getPathname());
             $relative = PathHelper::posixRelative($root, $absolute);
+            $pathHits = $this->secretPiiScanner->classify(rawurldecode($relative));
+            $reportPath = $pathHits->skipReason() === null ? $relative : '[sensitive path]';
 
             $pathSkip = $this->secretPiiScanner->skipReasonForPath($relative);
             if ($pathSkip !== null) {
-                $skipped[] = new SkippedFileData($relative, $pathSkip);
+                $skipped[] = new SkippedFileData($reportPath, $pathSkip);
+
+                continue;
+            }
+
+            $pathSkip = $pathHits->skipReason($request->allowsPersonalData);
+            if ($pathSkip !== null) {
+                $skipped[] = new SkippedFileData($reportPath, $pathSkip);
 
                 continue;
             }
@@ -108,20 +117,15 @@ final class BrainReader
                 $asset = $this->assetReader->read($absolute, $relative, $request, $manifest, PathHelper::areaFromPath(...));
 
                 if ($asset['item'] !== null) {
-                    $items[] = $asset['item'];
-
-                    // The file is in, its text is not: reported like a skip, without the match (#317).
-                    if ($asset['text_withheld'] !== null) {
-                        $skipped[] = new SkippedFileData($relative, 'text_withheld:'.$asset['text_withheld']);
-                    }
+                    $items[] = $pathHits->hasPersonalData() ? $asset['item']->withPersonalData() : $asset['item'];
                 } else {
-                    $skipped[] = new SkippedFileData($relative, $asset['skip_reason'] ?? 'unreadable');
+                    $skipped[] = new SkippedFileData($reportPath, $asset['skip_reason'] ?? 'unreadable');
                 }
 
                 continue;
             }
 
-            if (AssetReader::isSidecar($relative)) {
+            if (AssetReader::isSidecar($relative) || $relative === 'instituta.json') {
                 continue;
             }
 
@@ -131,20 +135,21 @@ final class BrainReader
 
             $contents = @file_get_contents($absolute);
             if ($contents === false) {
-                $skipped[] = new SkippedFileData($relative, 'unreadable');
+                $skipped[] = new SkippedFileData($reportPath, 'unreadable');
 
                 continue;
             }
 
             if ($this->looksBinary($contents)) {
-                $skipped[] = new SkippedFileData($relative, 'binary_content');
+                $skipped[] = new SkippedFileData($reportPath, 'binary_content');
 
                 continue;
             }
 
-            $contentSkip = $this->secretPiiScanner->skipReasonForContent($contents);
+            $contentHits = $this->secretPiiScanner->classify(html_entity_decode($contents, ENT_QUOTES | ENT_HTML5, 'UTF-8'));
+            $contentSkip = $contentHits->skipReason($request->allowsPersonalData);
             if ($contentSkip !== null) {
-                $skipped[] = new SkippedFileData($relative, $contentSkip);
+                $skipped[] = new SkippedFileData($reportPath, $contentSkip);
 
                 continue;
             }
@@ -159,17 +164,38 @@ final class BrainReader
             }
 
             $result = $adapter->readFile($absolute, $relative, $contents, $request, $manifest);
+            $hasPersonalData = $pathHits->hasPersonalData() || $contentHits->hasPersonalData();
+            // Adapters decode YAML and JSON. Check decoded values before publishing any item
+            // from the file so escapes cannot hide otherwise detectable material.
             foreach ($result['items'] as $item) {
-                $items[] = $item;
+                $decodedHits = $this->secretPiiScanner->classify(implode("\n", [
+                    $item->title,
+                    $item->summary,
+                    $item->stableKey,
+                    $item->body,
+                    json_encode($item->frontmatter, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+                ]));
+                $decodedSkip = $decodedHits->skipReason($request->allowsPersonalData);
+
+                if ($decodedSkip !== null) {
+                    $skipped[] = new SkippedFileData($reportPath, $decodedSkip);
+
+                    continue 2;
+                }
+
+                $hasPersonalData = $hasPersonalData || $decodedHits->hasPersonalData();
+            }
+
+            foreach ($result['items'] as $item) {
+                $items[] = $hasPersonalData ? $item->withPersonalData() : $item;
                 foreach ($item->edges as $edge) {
                     $edges[] = $edge;
                 }
             }
-            foreach ($result['skipped'] as $skip) {
-                $skipped[] = $skip;
-            }
-            foreach ($result['issues'] as $issue) {
-                $issues[] = $issue;
+            // Adapter diagnostics for protected files must not expose their paths or values.
+            if (! $hasPersonalData) {
+                array_push($skipped, ...$result['skipped']);
+                array_push($issues, ...$result['issues']);
             }
         }
 
@@ -217,15 +243,28 @@ final class BrainReader
         return $result->issues;
     }
 
-    /** @param list<ValidationIssueData> $issues */
-    private function readManifest(string $root, array &$issues): ?ManifestData
+    /**
+     * @param  list<ValidationIssueData>  $issues
+     * @param  list<SkippedFileData>  $skipped
+     */
+    private function readManifest(string $root, array &$issues, array &$skipped): ?ManifestData
     {
         $path = $root.'/instituta.json';
         if (! is_file($path)) {
             return null;
         }
 
-        $decoded = json_decode((string) file_get_contents($path), true);
+        $contents = (string) file_get_contents($path);
+        $decoded = json_decode($contents, true);
+        $skipReason = $this->secretPiiScanner->skipReasonForContent(
+            $contents."\n".json_encode($decoded, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES),
+        );
+        if ($skipReason !== null) {
+            $skipped[] = new SkippedFileData('instituta.json', $skipReason);
+
+            return null;
+        }
+
         if (! is_array($decoded)) {
             return null;
         }

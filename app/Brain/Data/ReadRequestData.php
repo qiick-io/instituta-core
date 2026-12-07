@@ -16,5 +16,6 @@ final readonly class ReadRequestData
         public string $source = 'local',
         public ?string $commit = null,
         public array $denylist = [],
+        public bool $allowsPersonalData = false,
     ) {}
 }

@@ -19,6 +19,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
+use InvalidArgumentException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 
 /**
@@ -38,7 +39,11 @@ final class ClientExportController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 401);
 
-        $result = $action->execute($user, $company);
+        try {
+            $result = $action->execute($user, $company);
+        } catch (InvalidArgumentException $exception) {
+            abort(422, $exception->getMessage());
+        }
         $itemCount = (int) ($result['manifest']['counts']['items'] ?? 0);
 
         Inertia::flash('toast', [
@@ -76,7 +81,11 @@ final class ClientExportController extends Controller
             abort(404);
         }
 
-        $zipPath = $this->exports->zipExportDirectory($exportPath, $company->slug);
+        try {
+            $zipPath = $this->exports->zipExportDirectory($offboarding, $company->slug);
+        } catch (InvalidArgumentException $exception) {
+            abort(422, $exception->getMessage());
+        }
 
         return response()
             ->download($zipPath, $company->slug.'-export.zip')

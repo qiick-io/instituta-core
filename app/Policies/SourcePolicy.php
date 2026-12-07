@@ -15,7 +15,9 @@ use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Authorization\EffectivePermissionResolverService;
+use App\Services\BrainClientsService;
 use App\Services\BrainRequestScopeService;
+use App\Services\PerimeterScopeColumnsService;
 
 /**
  * Managing sources (#201) is for owners of the source's organisation: they decide what the
@@ -57,6 +59,26 @@ class SourcePolicy
     public function manageTrust(User $user, Source $source, PerimeterData $perimeter): bool
     {
         return $this->manageTrustInPerimeter($user, $perimeter)
+            && app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)->whereKey($source->id)->exists();
+    }
+
+    public function managePersonalDataInPerimeter(User $user, PerimeterData $perimeter): bool
+    {
+        if ($perimeter->principalType !== PrincipalTypeEnum::Person || $perimeter->credentialId !== null) {
+            return false;
+        }
+
+        [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+
+        return $organisationId !== null && (
+            app(BrainClientsService::class)->ownerPerimeter($user, $organisationId)?->role === RoleEnum::Owner
+            || app(EffectivePermissionResolverService::class)->hasAssignedPermission($user, PermissionEnum::CanManageSourcePersonalData->value)
+        );
+    }
+
+    public function managePersonalData(User $user, Source $source, PerimeterData $perimeter): bool
+    {
+        return $this->managePersonalDataInPerimeter($user, $perimeter)
             && app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)->whereKey($source->id)->exists();
     }
 

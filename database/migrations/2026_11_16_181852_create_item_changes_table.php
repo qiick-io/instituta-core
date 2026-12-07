@@ -37,6 +37,7 @@ return new class extends Migration
             $table->string('commit')->nullable();
             $table->json('changed_sections')->nullable();
             $table->timestamp('changed_at')->index();
+            $table->uuid('personal_data_consent_id')->nullable();
 
             $table->index(['organisation_id', 'company_id', 'product_id']);
             $table->index('item_id');

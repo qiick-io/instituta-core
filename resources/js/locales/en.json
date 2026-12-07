@@ -682,6 +682,7 @@
             "notes": "Notes"
         },
         "reading": {
+            "containsPersonalData": "Contains personal data",
             "description": "Long-form view of one concept in the current scope.",
             "outline": "Outline",
             "neighbourhood": "Neighbourhood",
@@ -805,6 +806,17 @@
                 "syncing": "Syncing source",
                 "ok": "Source synced",
                 "failed": "Source sync failed"
+            },
+            "personalData": {
+                "label": "This source may contain personal data",
+                "enabled": "Allowed on the next sync. Disabling hides affected items immediately.",
+                "disabled": "Files containing personal data are skipped.",
+                "enable": "Allow personal data",
+                "disable": "Disable personal data",
+                "confirmTitle": "Allow personal data in {{source}}?",
+                "consequence": "The next sync can import files containing emails, phone numbers, IBANs or postal addresses. Only people with Restricted access can read those items. Secrets are always skipped.",
+                "password": "Current password",
+                "saveError": "Could not save the personal data setting."
             },
             "trust": {
                 "title": "Trust level",
