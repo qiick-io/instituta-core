@@ -51,7 +51,10 @@ final class SourcesController extends Controller
         $canManage = $perimeter?->role === RoleEnum::Owner;
 
         return Inertia::render('brain/sources', [
-            'sources' => $perimeter === null ? [] : $this->sources->list($perimeter),
+            'sources' => $perimeter === null ? [] : $this->sources->list(
+                $perimeter,
+                Gate::allows('manageTrustInPerimeter', [Source::class, $perimeter]),
+            ),
             'hasPerimeter' => $perimeter !== null,
             'canManage' => $canManage,
             // Credential options (and secret hints) stay with source owners only (#493 red team).
@@ -100,7 +103,8 @@ final class SourcesController extends Controller
     public function update(UpdateSourceRequest $request, Source $source, UpdateSourceAction $updateSource): RedirectResponse
     {
         try {
-            $updateSource->execute($source, SourceFormData::fromValidated($request->validated()));
+            $actor = $request->user();
+            $updateSource->execute($source, SourceFormData::fromValidated($request->validated()), $actor instanceof User ? $actor : null);
         } catch (DenylistHitException|InvalidArgumentException $exception) {
             return back()->withErrors(['name' => $exception->getMessage()]);
         }

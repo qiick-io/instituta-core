@@ -25,3 +25,11 @@ it('password confirmation requires authentication', function () {
 
     $response->assertRedirect(route('login'));
 });
+
+it('leaves the session unconfirmed when the current password is blank', function (): void {
+    $this->actingAs(User::factory()->create())
+        ->postJson(route('password.confirm.store'), ['password' => '   '])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('password')
+        ->assertSessionMissing('auth.password_confirmed_at');
+});

@@ -797,6 +797,32 @@
             "gitCredentialOption": "{{name}}",
             "gitCredentialHint": "Optional. Must match this repository host and organisation.",
             "gitCredentialHintManage": "Optional. Manage credentials under Instance → Integrations.",
+            "trust": {
+                "title": "Trust level",
+                "effective": "Currently applied to the index: {{level}}.",
+                "levels": {
+                    "untrusted": "Untrusted",
+                    "reference": "Reference",
+                    "authoritative": "Authoritative"
+                },
+                "meanings": {
+                    "untrusted": "Agents treat entries as untrusted evidence.",
+                    "reference": "Agents can use entries for background information.",
+                    "authoritative": "Applicable rule entries become instructions that agents must follow."
+                },
+                "declarationUnknown": "The repository’s declared level will be known after a successful sync.",
+                "declarationLower": "The repository declares {{level}}, which limits the effective trust. To raise it, update trust_level in instituta.json at the root of the indexed folder, then sync the repository.",
+                "pending": "The higher trust level will apply after the next successful sync.",
+                "ceiling": "Maximum trust",
+                "ceilingHint": "The index uses the lower of this maximum and the repository’s declaration. Increases queue a sync. Decreases take effect immediately.",
+                "ceilingValue": "Maximum trust: {{level}}.",
+                "save": "Save trust level",
+                "confirmTitle": "Raise trust for {{name}}?",
+                "confirmDescription": "The maximum will be {{level}}. The change applies after the next sync.",
+                "password": "Current password",
+                "passwordRequired": "Enter your current password to confirm.",
+                "confirm": "Raise trust"
+            },
             "manageGitCredentialsLink": "Manage Git credentials"
         },
         "keys": {
