@@ -36,6 +36,10 @@ final class ContextFreezeService
         return DB::transaction(function () use ($vault, $principal, $reason, $companyId, $productId): ContextFreeze {
             $vault = VaultVersion::query()->lockForUpdate()->findOrFail($vault->id);
 
+            if ($vault->sync_source_id !== null) {
+                throw new InvalidArgumentException('This vault snapshot is still being published.');
+            }
+
             if ($vault->pruned_at !== null) {
                 throw new InvalidArgumentException('This vault snapshot is no longer retained.');
             }

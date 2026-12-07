@@ -22,6 +22,10 @@ After installing the new code and Composer dependencies, confirm that `.env` poi
 
 Recreation deletes every table and all data in that database. Reimport sources, re-enter Git credentials under Settings → Integrations, issue fresh API keys, and reconnect OAuth clients on the new installation. An installation that must keep its data needs a verified conversion before deploy.
 
+### Source sync drafts and vault publication (#556)
+
+The create migrations for vaults, item revisions, aliases, and item changes now include the sync draft state and the published change view. A beta database that already ran those migrations needs recreation before the updated application or its queue workers can use the schema. Back up anything you need, confirm that `.env` selects the disposable Instituta beta database, then run `php artisan migrate:fresh --drop-views --seed` and `php artisan instituta:upgrade`. Add `--force` to both commands when `APP_ENV=production`. Run `php artisan instituta:setup-link`, recreate the first owner, and reimport the sources.
+
 ## Brain perimeter candidate views (#503)
 
 A beta database that already ran `2026_11_30_000000_create_brain_perimeter_views` before typed candidates were folded into that create migration has `brain_perimeter_records` but not the fourteen `brain_*_candidates` views. Brain reads then fail closed with SQL errors. Instituta is still unreleased, so there is no in-place upgrade: confirm `.env` points at the disposable database, run `php artisan migrate:fresh --drop-views --seed`, then `php artisan instituta:setup-link` and recreate the first owner. `instituta:check` (and `access:check`) fail with that reset path until the views exist.

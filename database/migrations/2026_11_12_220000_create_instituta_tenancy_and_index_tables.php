@@ -316,18 +316,38 @@ return new class extends Migration
             $table->index('visibility');
         });
 
+        Schema::create('vault_versions', function (Blueprint $table): void {
+            $table->uuid('id')->primary();
+            $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
+            $table->string('label');
+            $table->unsignedBigInteger('sequence')->nullable();
+            $table->dateTime('pruned_at')->nullable();
+            $table->json('source_commits');
+            $table->string('signature')->nullable();
+            $table->foreignUuid('sync_source_id')->nullable()->unique()->constrained('sources')->cascadeOnDelete();
+            $table->uuid('sync_run_id')->nullable();
+            $table->uuid('sync_checkpoint')->nullable();
+            $table->uuid('sync_job_id')->nullable()->unique();
+            $table->timestamps();
+
+            $table->unique(['organisation_id', 'label']);
+            $table->unique(['organisation_id', 'sequence']);
+        });
+
         Schema::create('item_aliases', function (Blueprint $table): void {
             $table->uuid('id')->primary();
-            $table->foreignUuid('item_id')->constrained('items')->cascadeOnDelete();
+            // The published vault can still address an item pruned from the draft's live index.
+            $table->uuid('item_id');
+            $table->foreignUuid('source_id')->index()->constrained('sources')->cascadeOnDelete();
             $table->foreignUuid('organisation_id')->index()->constrained('organisations')->cascadeOnDelete();
             $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
             $table->string('path');
             $table->string('area');
             $table->string('visibility');
-            $table->unsignedBigInteger('vault_sequence');
+            $table->foreignUuid('vault_version_id')->index()->constrained('vault_versions')->cascadeOnDelete();
             $table->uuid('personal_data_consent_id')->nullable();
-            $table->unique(['item_id', 'path', 'vault_sequence']);
+            $table->unique(['item_id', 'path', 'vault_version_id']);
         });
 
         Schema::create('item_sections', function (Blueprint $table): void {
@@ -418,20 +438,6 @@ return new class extends Migration
             $table->index(['organisation_id', 'company_id', 'product_id']);
         });
 
-        Schema::create('vault_versions', function (Blueprint $table): void {
-            $table->uuid('id')->primary();
-            $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
-            $table->string('label');
-            $table->unsignedBigInteger('sequence')->nullable();
-            $table->dateTime('pruned_at')->nullable();
-            $table->json('source_commits');
-            $table->string('signature')->nullable();
-            $table->timestamps();
-
-            $table->unique(['organisation_id', 'label']);
-            $table->unique(['organisation_id', 'sequence']);
-        });
-
         Schema::create('item_revisions', function (Blueprint $table) use ($externalIdCollation): void {
             $table->uuid('id')->primary();
             // A removal from the live index preserves history. Source or scope erasure removes it.
@@ -453,6 +459,8 @@ return new class extends Migration
             $table->string('revision_hash', 64);
             $table->string('type');
             $table->string('resolution_key')->nullable();
+            $table->string('status', 16)->default('active');
+            $table->date('effective_date')->nullable();
             $table->unsignedSmallInteger('schema_version')->default(1);
             $table->json('metadata');
             $table->dateTime('created_at');
@@ -585,13 +593,13 @@ return new class extends Migration
         Schema::dropIfExists('context_freezes');
         Schema::dropIfExists('vault_version_items');
         Schema::dropIfExists('item_revisions');
-        Schema::dropIfExists('vault_versions');
         Schema::dropIfExists('item_links');
         Schema::dropIfExists('structured_rows');
         Schema::dropIfExists('structured_tables');
         Schema::dropIfExists('section_embeddings');
         Schema::dropIfExists('item_sections');
         Schema::dropIfExists('item_aliases');
+        Schema::dropIfExists('vault_versions');
         Schema::dropIfExists('items');
         Schema::dropIfExists('source_references');
         Schema::dropIfExists('source_versions');

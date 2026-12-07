@@ -20,28 +20,34 @@ use App\Models\ItemLink;
 use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\Organisation;
+use App\Models\Principal;
 use App\Models\Source;
 use App\Models\SourceVersion;
 use App\Models\StructuredRow;
 use App\Models\StructuredTable;
 use App\Models\User;
 use App\Models\VaultVersion;
+use App\Services\ContextFreezeService;
 use App\Services\GitSourceSyncService;
 use App\Services\SectionHtmlRendererService;
 use App\Services\SourceRegistryService;
+use App\Services\SourceSyncBudgetService;
 use App\Services\SourceSyncService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Dotenv\Dotenv;
 use Illuminate\Contracts\Queue\Job;
+use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
 use Qiick\Outbound\Contracts\HostResolverContract;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
@@ -180,6 +186,32 @@ it('indexes ten nested and sibling headings with bounded identifiers and working
     }
 });
 
+it('enforces statement and transaction SQL budgets before dispatching queries', function (): void {
+    $connection = DB::connection();
+    $executed = 0;
+    DB::listen(function ($query) use (&$executed): void {
+        if ($query->sql === 'select ? as budget_probe') {
+            $executed++;
+        }
+    });
+
+    $tooLarge = str_repeat('x', SourceSyncBudgetService::STATEMENT_BYTES);
+    expect(fn () => SourceSyncBudgetService::run(fn () => $connection->select('select ? as budget_probe', [$tooLarge])))
+        ->toThrow(RuntimeException::class, 'The sync statement exceeds its 2 MiB SQL payload limit.');
+    expect($executed)->toBe(0);
+
+    $payload = str_repeat('x', SourceSyncBudgetService::STATEMENT_BYTES - 1024);
+    expect(fn () => $connection->transaction(fn () => SourceSyncBudgetService::run(function () use ($connection, $payload): void {
+        for ($position = 0; $position < 9; $position++) {
+            $connection->select('select ? as budget_probe', [$payload]);
+        }
+    })))->toThrow(RuntimeException::class, 'The sync transaction exceeds its SQL payload or statement count limit.');
+    expect($executed)->toBe(8);
+
+    $connection->select('select ? as budget_probe', [$tooLarge]);
+    expect($executed)->toBe(9);
+});
+
 it('reports a failing item, rolls back its move and links and retries it on the same commit', function (): void {
     $workspace = storage_path('framework/testing/sync-item-failure-'.Str::uuid7());
     File::ensureDirectoryExists($workspace.'/.git');
@@ -228,6 +260,165 @@ it('reports a failing item, rolls back its move and links and retries it on the 
             ->and($swap->refresh()->path)->toBe('original.md')
             ->and($guide->sections()->sole()->heading)->toBe('New')
             ->and(ItemAlias::query()->where('item_id', $guide->id)->sole()->path)->toBe('original.md');
+    } finally {
+        File::deleteDirectory($workspace);
+    }
+});
+
+it('keeps earlier chunks and safely finishes the same commit once the database connection recovers', function (): void {
+    $workspace = storage_path('framework/testing/sync-disconnect-'.Str::uuid7());
+    File::ensureDirectoryExists($workspace.'/.git');
+    $commit = str_repeat('a', 40);
+    Process::fake(fn () => Process::result(output: $commit."\n"));
+    Sleep::fake();
+
+    try {
+        for ($position = 1; $position <= 30; $position++) {
+            $name = sprintf('note-%02d', $position);
+            File::put($workspace.'/'.$name.'.md', $position === 1 ? "# First note\n\n[Last note](note-30.md)" : '# '.$name);
+        }
+
+        $source = app(SourceRegistryService::class)->add(Organisation::factory()->create(), 'Chunked sync fixture', SourceProviderEnum::Local, localPath: $workspace);
+        $isDisconnected = true;
+        $failedAttempts = 0;
+        ItemSection::creating(function (ItemSection $section) use (&$isDisconnected, &$failedAttempts): void {
+            if ($isDisconnected && $section->heading === 'note-27') {
+                $failedAttempts++;
+                throw new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+            }
+        });
+
+        $sync = app(SourceSyncService::class);
+        $report = $sync->sync($source);
+
+        expect($report)->toMatchArray([
+            'reason' => 'database_connection_lost',
+            'is_retryable' => true,
+            'phase' => 'item indexing',
+            'chunk' => 2,
+            'items_upserted' => 25,
+            'sections_upserted' => 25,
+        ])->and($report['message'])->toContain('Retry the sync')->not->toContain('SQLSTATE')
+            ->and($failedAttempts)->toBe(3);
+        expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Failed)
+            ->and($source->last_synced_commit)->toBeNull()
+            ->and($source->last_sync_report)->toBe($report);
+        $firstId = Item::query()->where('source_id', $source->id)->where('path', 'note-01.md')->sole()->id;
+        expect(Item::query()->where('source_id', $source->id)->count())->toBe(25)
+            ->and(VaultVersion::query()->whereNotNull('sequence')->exists())->toBeFalse();
+        $draft = VaultVersion::query()->where('sync_source_id', $source->id)->sole();
+        $principal = Principal::factory()->create(['organisation_id' => $source->organisation_id]);
+        expect(fn () => app(ContextFreezeService::class)->freeze($draft, $principal, 'Interrupted sync'))
+            ->toThrow(InvalidArgumentException::class, 'This vault snapshot is still being published.');
+        createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $source->organisation_id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
+        $key = app(CreateApiKeyAction::class)->execute(
+            principal: $principal,
+            name: 'First import reader',
+            scopeType: ScopeTypeEnum::Organisation,
+            scopeId: $source->organisation_id,
+            role: RoleEnum::Owner,
+            maxVisibility: VisibilityEnum::Restricted,
+        );
+        $headers = ['Authorization' => 'Bearer '.$key['plain']];
+        $this->getJson('/api/v1/items?scope='.$source->organisation_id, $headers)->assertOk()->assertJsonPath('items', []);
+        $this->getJson('/api/v1/items/'.$firstId, $headers)->assertNotFound();
+
+        $isDisconnected = false;
+        $retry = $sync->sync($source, isForced: false);
+
+        expect($retry)->toMatchArray(['items_upserted' => 30, 'sections_upserted' => 30, 'links_upserted' => 1, 'issues' => [], 'commit' => $commit]);
+        $published = VaultVersion::query()->where('organisation_id', $source->organisation_id)->sole();
+        expect($published->source_commits)->toBe([$source->id => $commit])
+            ->and(DB::table('vault_version_items')->where('vault_version_id', $published->id)->count())->toBe(30)
+            ->and(ItemChange::query()->where('source_id', $source->id)->count())->toBe(30);
+        $link = ItemLink::query()->where('from_item_id', $firstId)->sole();
+        expect($link->toItem?->path)->toBe('note-30.md');
+    } finally {
+        File::deleteDirectory($workspace);
+    }
+});
+
+it('recognizes a committed chunk after losing its acknowledgement', function (): void {
+    $workspace = storage_path('framework/testing/sync-commit-acknowledgement-'.Str::uuid7());
+    File::ensureDirectoryExists($workspace);
+    Sleep::fake();
+
+    try {
+        File::put($workspace.'/note.md', '# Acknowledgement fixture');
+        $source = app(SourceRegistryService::class)->add(Organisation::factory()->create(), 'Commit acknowledgement fixture', SourceProviderEnum::Local, localPath: $workspace);
+        $hasLostAcknowledgement = false;
+        Event::listen(TransactionCommitted::class, function () use ($source, &$hasLostAcknowledgement): void {
+            if (! $hasLostAcknowledgement && Item::query()->where('source_id', $source->id)->exists()) {
+                $hasLostAcknowledgement = true;
+                throw new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+            }
+        });
+
+        $report = app(SourceSyncService::class)->sync($source);
+
+        expect($hasLostAcknowledgement)->toBeTrue()
+            ->and($report)->toMatchArray(['items_upserted' => 1, 'sections_upserted' => 1, 'issues' => []]);
+        expect(ItemChange::query()->where('source_id', $source->id)->sole()->kind->value)->toBe('created');
+        expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok);
+    } finally {
+        File::deleteDirectory($workspace);
+    }
+});
+
+it('carries forward a different source published while a vault draft is being copied', function (): void {
+    $organisation = Organisation::factory()->create();
+    $registry = app(SourceRegistryService::class);
+    $workspace = base_path('tests/Unit/Brain/Fixtures/native');
+    $first = $registry->add($organisation, 'First source', SourceProviderEnum::Local, localPath: $workspace);
+    $second = $registry->add($organisation, 'Second source', SourceProviderEnum::Local, localPath: $workspace);
+    $third = $registry->add($organisation, 'Third source', SourceProviderEnum::Local, localPath: $workspace);
+    $sync = app(SourceSyncService::class);
+    $sync->sync($first);
+    $firstItemIds = Item::query()->where('source_id', $first->id)->pluck('id');
+    $hasInterleaved = false;
+
+    Event::listen(TransactionCommitted::class, function () use ($second, $third, $firstItemIds, &$hasInterleaved): void {
+        if ($hasInterleaved) {
+            return;
+        }
+
+        $draft = VaultVersion::query()->where('sync_source_id', $second->id)->first();
+        if ($draft !== null && DB::table('vault_version_items')->where('vault_version_id', $draft->id)->whereIn('item_id', $firstItemIds)->exists()) {
+            $hasInterleaved = true;
+            app(SourceSyncService::class)->sync($third);
+        }
+    });
+
+    $report = $sync->sync($second);
+
+    expect($hasInterleaved)->toBeTrue()
+        ->and($report['issues'])->toBe([]);
+    $latest = VaultVersion::query()->where('organisation_id', $organisation->id)->where('sequence', 3)->sole();
+    expect(array_keys($latest->source_commits))->toEqualCanonicalizing([$first->id, $second->id, $third->id]);
+    expect(DB::table('vault_version_items')->where('vault_version_id', $latest->id)->count())
+        ->toBe(Item::query()->where('organisation_id', $organisation->id)->count());
+});
+
+it('reports an oversized document while retaining its prior revision and syncing other files', function (): void {
+    $workspace = storage_path('framework/testing/sync-large-document-'.Str::uuid7());
+    File::ensureDirectoryExists($workspace);
+
+    try {
+        File::put($workspace.'/guide.md', '# Published guide');
+        $source = app(SourceRegistryService::class)->add(Organisation::factory()->create(), 'Oversized document fixture', SourceProviderEnum::Local, localPath: $workspace);
+        $sync = app(SourceSyncService::class);
+        $sync->sync($source);
+
+        File::put($workspace.'/guide.md', "# Oversized guide\n\n".str_repeat("## Procedure\n\nRead the procedure.\n\n", 501));
+        File::put($workspace.'/reference.md', '# New reference');
+
+        $report = $sync->sync($source);
+
+        expect($report)->toMatchArray(['items_upserted' => 1, 'sections_upserted' => 1])
+            ->and($report['issues'][0])->toMatchArray(['path' => 'guide.md', 'code' => 'item_index_failed'])
+            ->and($report['issues'][0]['message'])->toContain('indexing size limit');
+        expect(Item::query()->where('source_id', $source->id)->where('path', 'guide.md')->sole()->title)->toBe('Published guide');
+        expect(Item::query()->where('source_id', $source->id)->where('path', 'reference.md')->exists())->toBeTrue();
     } finally {
         File::deleteDirectory($workspace);
     }

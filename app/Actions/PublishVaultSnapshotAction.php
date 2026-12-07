@@ -13,57 +13,79 @@ use App\Models\Source;
 use App\Models\StructuredRow;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 /** Serializes publication and records immutable item membership alongside the live index. */
 final class PublishVaultSnapshotAction
 {
-    /** Acquires the organisation lock, held by the caller's transaction through publication. */
-    public function begin(Source $source, string $commit): VaultVersion
+    /** The same draft retains changes from committed chunks when a sync has to be retried. */
+    public function begin(Source $source, ?string $jobId): VaultVersion
     {
         Organisation::query()->lockForUpdate()->findOrFail($source->organisation_id);
-        $latest = VaultVersion::query()->where('organisation_id', $source->organisation_id)
-            ->whereNotNull('sequence')->orderByDesc('sequence')->first();
-        $sequence = ($latest->sequence ?? 0) + 1;
-
-        return VaultVersion::query()->create([
+        $draft = VaultVersion::query()->firstOrCreate([
             'organisation_id' => $source->organisation_id,
+            'label' => 'sync:'.$source->id,
+        ], ['sync_source_id' => $source->id, 'source_commits' => []]);
+        $draft->forceFill(['sync_run_id' => Str::uuid7()->toString(), 'sync_checkpoint' => null, 'sync_job_id' => $jobId])->save();
+
+        return $draft;
+    }
+
+    public function latest(Source $source): ?VaultVersion
+    {
+        return VaultVersion::query()->useWritePdo()->where('organisation_id', $source->organisation_id)
+            ->whereNotNull('sequence')->orderByDesc('sequence')->first();
+    }
+
+    /** The caller copies memberships first, then verifies their base under the publication lock. */
+    public function complete(VaultVersion $vault, Source $source, string $commit, ?VaultVersion $previous): bool
+    {
+        Organisation::query()->lockForUpdate()->findOrFail($source->organisation_id);
+        $latest = $this->latest($source);
+
+        if ($latest?->id !== $previous?->id) {
+            return false;
+        }
+
+        $sequence = ($latest->sequence ?? 0) + 1;
+        VaultVersion::query()->findOrFail($vault->id)->forceFill([
             'label' => 'instituta@v'.$sequence,
             'sequence' => $sequence,
             'source_commits' => [...($latest->source_commits ?? []), $source->id => $commit],
-        ]);
+            'sync_source_id' => null,
+            'created_at' => now(),
+        ])->save();
+
+        return true;
     }
 
-    /** Copies unchanged sources and adds the source's final item revisions before commit. */
-    public function complete(VaultVersion $vault, Source $source): void
+    /**
+     * Store this source's final item revisions after the graph links have been resolved.
+     *
+     * @param  list<string>  $itemIds
+     */
+    public function writeRevisions(VaultVersion $vault, array $itemIds): void
     {
-        $previous = VaultVersion::query()->where('organisation_id', $source->organisation_id)
-            ->where('sequence', '<', $vault->sequence)->orderByDesc('sequence')->first();
+        $items = Item::query()->whereIn('id', $itemIds)->with(['sections', 'structuredTables.rows', 'outboundLinks'])->get();
+        $memberships = [];
 
-        if ($previous !== null) {
-            DB::table('vault_version_items')->insertUsing(['vault_version_id', 'item_id', 'item_revision_id'],
-                DB::table('vault_version_items as previous')
-                    ->join('item_revisions', 'item_revisions.id', '=', 'previous.item_revision_id')
-                    ->where('previous.vault_version_id', $previous->id)
-                    ->where('item_revisions.source_id', '!=', $source->id)
-                    ->selectRaw('? as vault_version_id, previous.item_id, previous.item_revision_id', [$vault->id]),
-            );
+        foreach ($items as $item) {
+            $memberships[] = ['vault_version_id' => $vault->id, 'item_id' => $item->id, 'item_revision_id' => $this->revision($item)->id];
         }
 
-        Item::query()->where('source_id', $source->id)->with(['sections', 'structuredTables.rows', 'outboundLinks'])
-            ->chunkById(100, function ($items) use ($vault): void {
-                $memberships = [];
+        DB::table('vault_version_items')->upsert($memberships, ['vault_version_id', 'item_id'], ['item_revision_id']);
+    }
 
-                foreach ($items as $item) {
-                    $revision = $this->revision($item);
-                    $memberships[] = ['vault_version_id' => $vault->id, 'item_id' => $item->id, 'item_revision_id' => $revision->getKey()];
-                }
-
-                DB::table('vault_version_items')->insert($memberships);
-            });
-
-        $vault->forceFill(['created_at' => now()])->save();
+    /** A draft may have borrowed memberships from a previous publication attempt. */
+    public function borrowedMemberships(VaultVersion $vault, Source $source): Builder
+    {
+        return DB::table('vault_version_items as memberships')->useWritePdo()
+            ->join('item_revisions', 'item_revisions.id', '=', 'memberships.item_revision_id')
+            ->where('memberships.vault_version_id', $vault->id)
+            ->where('item_revisions.source_id', '!=', $source->id);
     }
 
     private function revision(Item $item): ItemRevision
@@ -82,7 +104,7 @@ final class PublishVaultSnapshotAction
             'item_id' => $item->id,
             'revision_hash' => hash('sha256', json_encode($metadata, JSON_THROW_ON_ERROR)),
         ], [
-            ...Arr::only($item->getAttributes(), ['source_id', 'organisation_id', 'company_id', 'product_id', 'stable_key', 'path', 'area', 'visibility', 'type', 'resolution_key', 'trust_level', 'severity', 'personal_data_consent_id']),
+            ...Arr::only($item->getAttributes(), ['source_id', 'organisation_id', 'company_id', 'product_id', 'stable_key', 'path', 'area', 'visibility', 'type', 'resolution_key', 'trust_level', 'severity', 'personal_data_consent_id', 'status', 'effective_date']),
             'metadata' => $metadata,
             'created_at' => now(),
         ]);

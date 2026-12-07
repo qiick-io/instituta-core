@@ -229,12 +229,13 @@ it('retries the promotion sync if another sync still holds the source lock', fun
     }
 });
 
-it('retains the regular sync behavior for jobs queued before trust promotions', function (): void {
+it('uses the bounded retry policy for regular jobs queued before trust promotions', function (): void {
     $job = (new ReflectionClass(SyncSourceJob::class))->newInstanceWithoutConstructor();
     $job->__unserialize(['sourceId' => $this->source->id, 'isForced' => false]);
 
     expect($job->uniqueId())->toBe($this->source->id)
-        ->and($job->tries())->toBeNull()
+        ->and($job->tries())->toBe(5)
+        ->and($job->backoff())->toBe([90, 180, 360, 600])
         ->and($job->isForced)->toBeFalse();
 });
 

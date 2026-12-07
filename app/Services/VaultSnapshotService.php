@@ -67,6 +67,12 @@ final readonly class VaultSnapshotService
         return $this->versions($perimeter)->orderByDesc('sequence')->first();
     }
 
+    public function hasDraft(string $organisationId): bool
+    {
+        return VaultVersion::query()->useWritePdo()->where('organisation_id', $organisationId)
+            ->whereNotNull('sync_source_id')->exists();
+    }
+
     public function versionByLabel(PerimeterData $perimeter, string $label): ?VaultVersion
     {
         return $this->versions($perimeter)->where('label', $label)->first();
@@ -85,19 +91,23 @@ final readonly class VaultSnapshotService
     }
 
     /** @return Builder<ItemRevision> */
-    public function revisions(PerimeterData $perimeter, VaultVersion $vault): Builder
+    public function revisions(PerimeterData $perimeter, VaultVersion $vault, bool $isPublishedFallback = false): Builder
     {
         $revisions = ItemRevision::query()->withinPerimeter($perimeter)
-            ->whereIn('id', $vault->getConnection()->table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'))
-            // A move into a private path, a classification change, or removal must hide older content too.
-            ->whereIn('item_id', Item::query()->withinPerimeter($perimeter)->select('id'));
+            ->whereIn('id', $vault->getConnection()->table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'));
+
+        if (! $isPublishedFallback) {
+            // Historical pins also require access to the current item. During a draft the latest
+            // publication itself supplies the current coordinates for unpinned reads.
+            $revisions->whereIn('item_id', Item::query()->withinPerimeter($perimeter)->select('id'));
+        }
 
         return app(SourceTrustService::class)->withCurrentLevel($revisions);
     }
 
-    public function find(PerimeterData $perimeter, VaultVersion $vault, string $reference, bool $isProductLayerOnly): ?Item
+    public function find(PerimeterData $perimeter, VaultVersion $vault, string $reference, bool $isProductLayerOnly, bool $isPublishedFallback = false): ?Item
     {
-        $revisions = $this->revisions($perimeter, $vault);
+        $revisions = $this->revisions($perimeter, $vault, $isPublishedFallback);
 
         if ($isProductLayerOnly) {
             $revisions->where('product_id', $perimeter->scopeId);

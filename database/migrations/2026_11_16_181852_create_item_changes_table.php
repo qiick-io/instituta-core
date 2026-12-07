@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -42,10 +43,18 @@ return new class extends Migration
             $table->index(['organisation_id', 'company_id', 'product_id']);
             $table->index('item_id');
         });
+
+        // MySQL's migrate:fresh leaves views unless --drop-views is passed.
+        DB::statement('DROP VIEW IF EXISTS published_item_changes');
+        DB::statement('CREATE VIEW published_item_changes AS
+            SELECT item_changes.* FROM item_changes
+            LEFT JOIN vault_versions ON vault_versions.id = item_changes.vault_version_id
+            WHERE item_changes.vault_version_id IS NULL OR vault_versions.sequence IS NOT NULL');
     }
 
     public function down(): void
     {
+        DB::statement('DROP VIEW IF EXISTS published_item_changes');
         Schema::dropIfExists('item_changes');
     }
 };

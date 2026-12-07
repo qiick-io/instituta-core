@@ -7,12 +7,14 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
+use App\Jobs\SyncSourceJob;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaChangesTool;
 use App\Mcp\Tools\Http\InstitutaReadTool;
 use App\Models\AgentSession;
 use App\Models\ContextFreeze;
 use App\Models\Item;
+use App\Models\ItemAlias;
 use App\Models\ItemChange;
 use App\Models\ItemRevision;
 use App\Models\Organisation;
@@ -22,9 +24,15 @@ use App\Models\VaultVersion;
 use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
+use Illuminate\Database\Events\TransactionCommitted;
+use Illuminate\Queue\WorkerOptions;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Sleep;
 
 /**
  * What changed in the brain since a date or version (#228).
@@ -103,6 +111,81 @@ it('lists the items created, updated and removed since the previous sync', funct
     expect($sinceDate)->toHaveCount(3);
 
     expect(ItemChange::query()->whereNot('organisation_id', $this->organisation->id)->where('changed_at', '>', '2026-11-16 10:30:00')->count())->toBe(0);
+});
+
+it('serves the last published brain in flight and after a disconnect, then publishes on the queued retry', function (): void {
+    config(['queue.default' => 'database']);
+    Notification::fake();
+    Sleep::fake();
+    Carbon::setTestNow('2026-11-16 11:00:00');
+    $item = Item::query()->where('source_id', $this->source->id)->where('path', 'rules/brand.md')->sole();
+    $removed = Item::query()->where('source_id', $this->source->id)->where('path', 'decisions/one-repo.md')->sole();
+    $previous = VaultVersion::query()->where('organisation_id', $this->organisation->id)->sole();
+    ItemAlias::query()->create([
+        'item_id' => $removed->id,
+        'source_id' => $removed->source_id,
+        'organisation_id' => $removed->organisation_id,
+        'path' => 'old-one-repo.md',
+        'area' => $removed->area,
+        'visibility' => $removed->visibility->value,
+        'vault_version_id' => $previous->id,
+    ]);
+    File::put($this->brainPath.'/rules/brand.md', "# Brand\n\n## Colours\n\nPrimary: saffron.\n");
+    File::put($this->brainPath.'/rules/new-note.md', '# New note');
+    File::delete($this->brainPath.'/decisions/one-repo.md');
+    $isDisconnected = true;
+    $hasReadInFlight = false;
+    $test = $this;
+
+    Event::listen(TransactionCommitted::class, function () use ($test, $item, &$hasReadInFlight): void {
+        if ($hasReadInFlight || ! VaultVersion::query()->where('sync_source_id', $item->source_id)->exists()
+            || ! $item->sections()->where('body', 'like', '%saffron%')->exists()) {
+            return;
+        }
+
+        $hasReadInFlight = true;
+        $test->getJson('/api/v1/items/'.$item->id, $test->headers)
+            ->assertOk()->assertSee('Primary: teal.')->assertDontSee('Primary: saffron.');
+    });
+    ItemRevision::creating(function (ItemRevision $revision) use ($item, &$isDisconnected): void {
+        if ($isDisconnected && $revision->item_id === $item->id) {
+            throw new PDOException('SQLSTATE[HY000]: General error: 2006 MySQL server has gone away');
+        }
+    });
+
+    SyncSourceJob::dispatch($this->source->id);
+    $jobPayload = DB::table('jobs')->value('payload');
+    $worker = app('queue.worker');
+    $worker->runNextJob('database', 'default', new WorkerOptions);
+
+    expect($hasReadInFlight)->toBeTrue();
+    expect(Item::query()->find($removed->id))->toBeNull();
+    expect(DB::table('jobs')->value('available_at'))->toBe(now()->addSeconds(90)->timestamp);
+    expect(VaultVersion::query()->where('organisation_id', $this->organisation->id)->whereNotNull('sequence')->count())->toBe(1);
+    $this->getJson('/api/v1/items/'.$item->id, $this->headers)->assertOk()->assertSee('Primary: teal.');
+    $this->getJson('/api/v1/items/'.$removed->id, $this->headers)->assertOk();
+    $this->getJson('/api/v1/items/old-one-repo.md', $this->headers)->assertOk()->assertJsonPath('id', $removed->id);
+    $scope = 'scope='.$this->organisation->id;
+    $this->getJson('/api/v1/items?'.$scope, $this->headers)->assertOk()->assertDontSee('New note');
+    $this->getJson('/api/v1/search?'.$scope.'&q=teal', $this->headers)->assertOk()->assertSee('Primary: teal.');
+    $this->getJson('/api/v1/context?'.$scope.'&q=teal', $this->headers)->assertOk()->assertJsonPath('snapshot', 'instituta@v1');
+    $this->getJson('/api/v1/changes?'.$scope.'&since='.rawurlencode('2026-11-16T10:30:00Z'), $this->headers)
+        ->assertOk()->assertJsonPath('changes', []);
+
+    $isDisconnected = false;
+    $this->travel(91)->seconds();
+    $worker->runNextJob('database', 'default', new WorkerOptions);
+
+    expect(DB::table('jobs')->count())->toBe(0);
+    expect(VaultVersion::query()->where('organisation_id', $this->organisation->id)->whereNotNull('sequence')->count())->toBe(2);
+    $this->getJson('/api/v1/items/'.$item->id, $this->headers)->assertOk()->assertSee('Primary: saffron.');
+    $this->getJson('/api/v1/items/'.$removed->id, $this->headers)->assertNotFound();
+    $this->getJson('/api/v1/items/old-one-repo.md', $this->headers)->assertNotFound();
+    $this->getJson('/api/v1/items?'.$scope, $this->headers)->assertOk()->assertSee('New note');
+
+    Queue::connection('database')->pushRaw($jobPayload);
+    $worker->runNextJob('database', 'default', new WorkerOptions);
+    expect(VaultVersion::query()->where('organisation_id', $this->organisation->id)->whereNotNull('sequence')->count())->toBe(2);
 });
 
 it('records nothing when a forced sync finds nothing new', function (): void {

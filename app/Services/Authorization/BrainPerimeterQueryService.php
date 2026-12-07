@@ -40,7 +40,7 @@ final readonly class BrainPerimeterQueryService
         $model = $query->getModel();
         $table = $model->getTable();
         $connection = $model->getConnection();
-        $eligible = $connection->table($table)->useWritePdo();
+        $eligible = $connection->table($table === 'item_changes' ? 'published_item_changes as item_changes' : $table)->useWritePdo();
         $candidateTable = $this->registry->find(BrainResourceRegistryService::RESOURCE)?->candidateTables[$table] ?? null;
 
         if ($request === null || $candidateTable === null) {
@@ -113,10 +113,6 @@ final readonly class BrainPerimeterQueryService
     {
         $sources = $eligible->getConnection()->table('sources')->selectRaw('1')
             ->whereColumn('sources.personal_data_consent_id', $table.'.personal_data_consent_id');
-
-        if ($table === 'item_aliases') {
-            return $sources->join('items', 'items.source_id', '=', 'sources.id')->whereColumn('items.id', 'item_aliases.item_id');
-        }
 
         return $sources->whereColumn('sources.id', $table.'.source_id');
     }
