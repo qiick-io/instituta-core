@@ -135,12 +135,11 @@ it('P5 refuses test connection to a non-allowlisted host without running git', f
     [, $user] = redTeam493Admin();
     Process::fake();
 
-    $response = $this->actingAs($user)->postJson(route('integrations.git-credentials.test'), [
+    $this->actingAs($user)->postJson(route('integrations.git-credentials.test'), [
         'host' => 'github.com', 'kind' => 'https_token', 'secret' => 'abcdefgh1234',
         'remote_url' => 'https://169.254.169.254.nip.io/latest/meta-data',
-    ]);
+    ])->assertUnprocessable()->assertJsonValidationErrors('remote_url');
 
-    expect($response->status())->toBeLessThan(500);
     Process::assertNothingRan();
 });
 
@@ -152,7 +151,7 @@ it('P6 refuses test connection when an allowlisted host resolves to a private ad
     $this->actingAs($user)->postJson(route('integrations.git-credentials.test'), [
         'host' => 'github.com', 'kind' => 'https_token', 'secret' => 'abcdefgh1234',
         'remote_url' => 'https://github.com/a/b.git',
-    ])->assertOk()->assertJsonPath('status', 'unreachable');
+    ])->assertUnprocessable()->assertJsonValidationErrors('remote_url');
     Process::assertNothingRan();
 });
 
