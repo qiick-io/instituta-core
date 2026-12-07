@@ -18,6 +18,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Readers\BrainReader;
 use App\Brain\Support\IndexStringService;
+use App\Data\GitSourceSyncPlanData;
 use App\Enums\ItemChangeKindEnum;
 use App\Enums\QuotaMetricEnum;
 use App\Enums\SourceProviderEnum;
@@ -51,6 +52,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use JsonException;
 use RuntimeException;
 use Throwable;
@@ -101,12 +103,14 @@ final class SourceSyncService
         private readonly BrainAssetStorageService $assets = new BrainAssetStorageService,
         private readonly PublishVaultSnapshotAction $snapshots = new PublishVaultSnapshotAction,
         private readonly SourceSyncChunkService $chunks = new SourceSyncChunkService,
+        private readonly GitSourceSyncPlanService $gitPlans = new GitSourceSyncPlanService,
+        private readonly GitSourceLinkService $gitLinks = new GitSourceLinkService,
     ) {}
 
     /**
      * @return array<string, mixed>
      */
-    public function sync(Source $source, bool $isForced = true, ?string $lockOwner = null, ?string $jobId = null): array
+    public function sync(Source $source, bool $isForced = true, ?string $lockOwner = null, ?string $jobId = null, bool $shouldRebuild = false): array
     {
         // Inline syncs and queued jobs share the mirror and must publish in preparation order.
         $lock = Cache::lock($this->lockName($source->id), self::LOCK_SECONDS, $lockOwner);
@@ -126,7 +130,7 @@ final class SourceSyncService
             }
 
             try {
-                return $this->syncLocked($source->refresh(), $isForced, $jobId);
+                return $this->syncLocked($source->refresh(), $isForced, $jobId, $shouldRebuild);
             } finally {
                 try {
                     $lock->release();
@@ -179,7 +183,7 @@ final class SourceSyncService
     }
 
     /** @return array<string, mixed> */
-    private function syncLocked(Source $source, bool $isForced, ?string $jobId): array
+    private function syncLocked(Source $source, bool $isForced, ?string $jobId, bool $shouldRebuild): array
     {
         $statusBeforeSync = $source->sync_status;
         $this->sectionsToEmbed = [];
@@ -195,8 +199,12 @@ final class SourceSyncService
 
             $workspace = $this->prepareWorkspace($source);
             [$readRoot, $commit, $versions] = $workspace;
+            $git = $workspace['git'] ?? null;
+            $denylist = $this->denylist->tokens();
+            $fingerprint = $git === null ? null : $this->gitPlans->fingerprint($source, $git['blobs'], $denylist);
+            $canReuse = ! $shouldRebuild && $this->hasReusableIndex($source, $statusBeforeSync, $fingerprint);
 
-            if (! $isForced && $this->isUnchanged($source, $commit, $statusBeforeSync)) {
+            if ($canReuse && ! $isForced && $this->isSameCommit($source, $commit)) {
                 return $this->skipUnchanged($source, $commit);
             }
 
@@ -222,21 +230,26 @@ final class SourceSyncService
             }
 
             $paths = app(SourcePathService::class);
-            if (isset($workspace[3])) {
+            if (isset($workspace['local_state'])) {
                 $snapshotPath = storage_path('app/instituta/snapshots/'.Str::uuid7());
-                $paths->copyLocalTree($readRoot, $snapshotPath, $workspace[3], shouldIncludeGit: false);
+                $paths->copyLocalTree($readRoot, $snapshotPath, $workspace['local_state'], shouldIncludeGit: false);
                 $snapshot = $snapshotPath;
             } else {
-                $paths->assertNoSymlinks($readRoot);
+                $paths->assertNoSymlinks(is_dir($readRoot) ? $readRoot : ($git['mirror'] ?? $readRoot));
             }
 
+            $base = $git !== null && $canReuse ? $this->snapshots->latest($source) : null;
+            $current = $this->currentItems($source);
+            $plan = $git !== null && $fingerprint !== null
+                ? $this->gitPlans->plan($source, $git['mirror'], $readRoot, $commit, $git['blobs'], $current, $fingerprint, $canReuse)
+                : null;
             $repo = $this->reader->read(new ReadRequestData(
                 path: $snapshot ?? $readRoot,
                 source: $source->name,
                 commit: $commit,
-                denylist: $this->denylist->tokens(),
+                denylist: $denylist,
                 allowsPersonalData: $source->personal_data_consent_id !== null,
-            ));
+            ), $plan?->paths, $plan?->cachedManifest);
 
             foreach ($repo->items as $item) {
                 if ($item->adapter === 'asset' && ! $item->hasPersonalData) {
@@ -246,7 +259,7 @@ final class SourceSyncService
 
             $declared = $repo->manifest?->trustLevel;
             $source->trust_level = $declared?->cappedBy($source->maximum_trust_level) ?? $source->maximum_trust_level;
-            $vault = $this->upsertIndex($source, $repo, $commit, $counts, $jobId);
+            $vault = $this->upsertIndex($source, $repo, $commit, $counts, $jobId, $current, $plan, $base);
 
             $versionCount = 0;
             foreach (array_chunk($versions ?: [['label' => 'HEAD', 'commit' => $commit]], SourceSyncChunkService::ITEM_LIMIT) as $position => $batch) {
@@ -265,10 +278,18 @@ final class SourceSyncService
                 'versions_upserted' => $versionCount,
                 'commit' => $commit,
                 'read_path' => $snapshot === null ? $repo->path : $readRoot,
+                'files_read' => $repo->filesRead,
+                ...($plan === null ? [] : [
+                    'git_sync_mode' => $plan->isIncremental ? 'incremental' : 'full',
+                    'git_index_fingerprint' => $plan->fingerprint,
+                    'git_manifest_sha' => $plan->blobs['instituta.json'] ?? null,
+                    'git_manifest_visibility' => $repo->manifest?->defaultVisibility->value,
+                    'git_has_index_errors' => $counts['issues'] !== [] || in_array('unreadable', array_column($skipped, 'reason'), true),
+                ]),
                 Source::DECLARED_TRUST_REPORT_KEY => $declared?->value,
                 self::TRUST_DECLARATION_CHECKED => true,
             ];
-            $this->publish($source, $vault, $commit, $report);
+            $this->publish($source, $vault, $commit, $report, ($plan->preservedPaths ?? []) !== []);
         } catch (DenylistHitException $exception) {
             return $this->fail($source, [
                 'reason' => 'denylist_hit',
@@ -392,7 +413,7 @@ final class SourceSyncService
     }
 
     /** @param array<string, mixed> $report */
-    private function publish(Source $source, VaultVersion $vault, string $commit, array $report): void
+    private function publish(Source $source, VaultVersion $vault, string $commit, array $report, bool $shouldVerifySourceMemberships): void
     {
         for ($attempt = 1; $attempt <= self::PUBLICATION_ATTEMPTS; $attempt++) {
             $previous = $this->snapshots->latest($source);
@@ -416,8 +437,8 @@ final class SourceSyncService
                 }
             }
 
-            $isPublished = $this->chunks->run($source, $vault, 'vault publication', $attempt, function (Source $current) use ($source, $vault, $commit, $previous, $report): bool {
-                if (! $this->snapshots->complete($vault, $current, $commit, $previous)) {
+            $isPublished = $this->chunks->run($source, $vault, 'vault publication', $attempt, function (Source $current) use ($source, $vault, $commit, $previous, $report, $shouldVerifySourceMemberships): bool {
+                if (! $this->snapshots->complete($vault, $current, $commit, $previous, $shouldVerifySourceMemberships)) {
                     return false;
                 }
 
@@ -460,18 +481,21 @@ final class SourceSyncService
     }
 
     /**
-     * A scheduled or webhook sync has nothing to do when the source is still at the commit
-     * the index was built from. Only real git commits count: a plain folder reports `HEAD`
-     * and is always re-read. Reports from before optional declarations need one re-read
-     * because they recorded missing or invalid values as explicit untrusted declarations.
+     * Reuse only a completed index with current reader settings. A failed or interrupted run
+     * can have partially updated live rows, so its next sync rebuilds from the checkout.
      */
-    private function isUnchanged(Source $source, string $commit, SyncStatusEnum $statusBeforeSync): bool
+    private function hasReusableIndex(Source $source, SyncStatusEnum $statusBeforeSync, ?string $fingerprint): bool
     {
         return $statusBeforeSync === SyncStatusEnum::Ok
             && ($source->last_sync_report[self::TRUST_DECLARATION_CHECKED] ?? false) === true
-            && preg_match('/\A[0-9a-f]{40}\z/', $commit) === 1
-            && $source->last_synced_commit === $commit
+            && ($fingerprint === null || ($source->last_sync_report['git_index_fingerprint'] ?? null) === $fingerprint)
+            && ($source->last_sync_report['git_has_index_errors'] ?? false) === false
             && ! in_array(self::ITEM_INDEX_FAILED, Arr::pluck((array) ($source->last_sync_report['issues'] ?? []), 'code'), true);
+    }
+
+    private function isSameCommit(Source $source, string $commit): bool
+    {
+        return $source->last_synced_commit === $commit && preg_match('/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/', $commit) === 1;
     }
 
     /**
@@ -486,7 +510,7 @@ final class SourceSyncService
             'last_synced_at' => now(),
         ])->save();
 
-        return ['skipped_unchanged' => true, 'commit' => $commit, 'items_upserted' => 0];
+        return ['skipped_unchanged' => true, 'commit' => $commit, 'items_upserted' => 0, 'files_read' => 0];
     }
 
     /**
@@ -507,6 +531,10 @@ final class SourceSyncService
 
             if ($declared !== null) {
                 $report[Source::DECLARED_TRUST_REPORT_KEY] = $declared->value;
+            }
+
+            if ($current->provider !== SourceProviderEnum::Local && isset($current->last_sync_report['read_path'])) {
+                $report['read_path'] = $current->last_sync_report['read_path'];
             }
 
             $current->forceFill([
@@ -542,7 +570,7 @@ final class SourceSyncService
     }
 
     /**
-     * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>, 3?: SourcePathState}
+     * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>, local_state?: SourcePathState, git?: array{mirror: string, blobs: array<string, string>}}
      */
     private function prepareWorkspace(Source $source): array
     {
@@ -553,7 +581,7 @@ final class SourceSyncService
     }
 
     /**
-     * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>, 3: SourcePathState}
+     * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>, local_state: SourcePathState}
      */
     private function prepareLocal(Source $source): array
     {
@@ -571,17 +599,28 @@ final class SourceSyncService
             throw new RuntimeException('Local source changed while it was being read.');
         }
 
-        return [$content, $commit, $versions, $contentState];
+        return [$content, $commit, $versions, 'local_state' => $contentState];
     }
 
     /**
-     * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>}
+     * @return array{0: string, 1: string, 2: list<array{label: string, commit: string}>, git: array{mirror: string, blobs: array<string, string>}}
      */
     private function prepareGitMirror(Source $source): array
     {
-        [$mirror, $commit, $versions] = app(GitSourceSyncService::class)->prepare($source);
+        [$mirror, $commit, $versions, $blobs] = app(GitSourceSyncService::class)->prepare($source);
+        try {
+            $readRoot = app(SourcePathService::class)->subdirectory($mirror, $source->path);
+        } catch (InvalidArgumentException $exception) {
+            // Git has no empty directories. A previously valid scope can disappear when its
+            // last tracked file is removed, and its indexed items still need to be pruned.
+            $readRoot = $source->last_sync_report['read_path'] ?? null;
+            if ($source->last_synced_commit === null || ! is_string($readRoot)
+                || ! str_starts_with($readRoot, $mirror.'/') || is_dir($readRoot)) {
+                throw $exception;
+            }
+        }
 
-        return [app(SourcePathService::class)->subdirectory($mirror, $source->path), $commit, $versions];
+        return [$readRoot, $commit, $versions, 'git' => ['mirror' => $mirror, 'blobs' => $blobs]];
     }
 
     private function resolveLocalCommit(string $root): string
@@ -624,15 +663,27 @@ final class SourceSyncService
     }
 
     /**
+     * @return Collection<string, Item>
+     */
+    private function currentItems(Source $source): Collection
+    {
+        return Item::query()->useWritePdo()->where('source_id', $source->id)
+            ->select(['id', 'stable_key', 'path', 'identity_hash', 'git_path', 'git_blob_sha', 'git_sidecar_sha'])
+            ->lazyById(self::SNAPSHOT_BATCH_SIZE)->collect()->keyBy('path');
+    }
+
+    /**
      * Plan identities against the whole repository, then persist independent batches. A set of
      * files exchanging paths commits together, including its aliases, history and outbound links.
      *
      * @param  array{items: int, sections: int, links: int, issues: list<ValidationIssueData>}  $counts
+     * @param  Collection<string, Item>  $current
      */
-    private function upsertIndex(Source $source, BrainRepositoryData $repo, string $commit, array &$counts, ?string $jobId): VaultVersion
+    private function upsertIndex(Source $source, BrainRepositoryData $repo, string $commit, array &$counts, ?string $jobId, Collection $current, ?GitSourceSyncPlanData $plan, ?VaultVersion $base): VaultVersion
     {
-        $current = Item::query()->useWritePdo()->where('source_id', $source->id)
-            ->select(['id', 'stable_key', 'path', 'identity_hash'])->lazyById(self::SNAPSHOT_BATCH_SIZE)->collect()->keyBy('path');
+        $preservedPaths = $plan->preservedPaths ?? [];
+        $preservedItems = $current->only(array_keys($preservedPaths));
+        $current = $current->except(array_keys($preservedPaths));
         $items = [];
         $weights = [];
         $failedPaths = [];
@@ -661,13 +712,16 @@ final class SourceSyncService
             }
         }
 
-        $retainedPaths = array_fill_keys(array_map(IndexStringService::fitPath(...), array_keys($failedPaths)), true);
-        $retainedKeys = array_fill_keys(array_values(array_filter($failedPaths)), true);
+        $retainedPaths = $preservedPaths + array_fill_keys(array_map(IndexStringService::fitPath(...), array_keys($failedPaths)), true);
+        $retainedKeys = array_fill_keys([...$preservedItems->pluck('stable_key')->all(), ...array_values(array_filter($failedPaths))], true);
         $keptKeys = $retainedKeys;
         $identities = $this->identities($current, $items, $retainedKeys);
         $groups = $this->pathGroups($identities, $current->map(static fn (Item $item): string => $item->stable_key)->all());
         $desiredKeys = array_fill_keys(array_column($identities, 'key'), true);
         $vault = DB::transaction(fn (): VaultVersion => $this->snapshots->begin($this->chunks->lockSource($source), $jobId), attempts: 3);
+        $inbound = $plan !== null && $preservedPaths !== []
+            ? $this->gitLinks->inboundTargets(array_values($current->map(static fn (Item $item): string => $item->id)->all()))
+            : [];
         $edgesByPath = [];
 
         foreach ($repo->edges as $edge) {
@@ -694,7 +748,7 @@ final class SourceSyncService
             while ($paths !== []) {
                 try {
                     $result = $this->chunks->run($source, $vault, 'item indexing', $position + 1,
-                        fn (): array => $this->upsertIndexBatch($source, $commit, $vault, $repo->path, $paths, $items, $identities, $edgesByPath, $retainedPaths, $retainedKeys, $desiredKeys));
+                        fn (): array => $this->upsertIndexBatch($source, $commit, $vault, $repo->path, $paths, $items, $identities, $edgesByPath, $retainedPaths, $retainedKeys, $desiredKeys, $plan));
                     $counts['items'] += count($result['items']);
                     $counts['sections'] += $result['sections'];
                     $counts['links'] += array_sum(array_map('count', $result['links']));
@@ -743,15 +797,37 @@ final class SourceSyncService
             $this->chunks->run($source, $vault, 'stale item pruning', $position + 1, fn () => $this->removeItems($vault, $batch));
         }
 
-        $this->resolveLinks($source, $vault, $repo, $pathToItemId, $retainedPathToItemId, $linksByPath);
+        $revisedBacklinks = $plan === null
+            ? []
+            : $this->gitLinks->resolve($source, $vault, array_values($pathToItemId), $inbound);
+
+        if ($plan === null) {
+            $this->resolveLinks($source, $vault, $repo, $pathToItemId, $retainedPathToItemId, $linksByPath);
+        }
 
         // A resumed draft may already contain revisions written before the previous interruption.
         foreach (array_unique($retainedPathToItemId) as $itemId) {
             $revisionBatches[] = [$itemId];
         }
 
+        foreach ($revisedBacklinks as $itemId) {
+            $revisionBatches[] = [$itemId];
+        }
+
         foreach ($revisionBatches as $position => $ids) {
             $this->chunks->run($source, $vault, 'vault revisions', $position + 1, fn () => $this->snapshots->writeRevisions($vault, $ids));
+        }
+
+        $unchangedItemIds = array_values(array_diff($preservedItems->map(static fn (Item $item): string => $item->id)->all(), $revisedBacklinks));
+        if ($unchangedItemIds !== []) {
+            if ($base === null || ($base->source_commits[$source->id] ?? null) !== $source->last_synced_commit) {
+                throw new RuntimeException('The Git sync base is missing its published source commit. Retry the source sync.');
+            }
+
+            foreach (array_chunk($unchangedItemIds, SourceSyncChunkService::ITEM_LIMIT) as $position => $ids) {
+                $this->chunks->run($source, $vault, 'unchanged vault memberships', $position + 1,
+                    fn () => $this->snapshots->carryForwardMemberships($vault, $base, $ids));
+            }
         }
 
         return $vault;
@@ -870,7 +946,7 @@ final class SourceSyncService
      * @param  array<array-key, true>  $desiredKeys
      * @return array{items: array<string, string>, sections: int, links: array<string, array<string, LinkEdgeData>>}
      */
-    private function upsertIndexBatch(Source $source, string $commit, VaultVersion $vault, string $readRoot, array $paths, array $items, array $identities, array $edgesByPath, array $retainedPaths, array $retainedKeys, array $desiredKeys): array
+    private function upsertIndexBatch(Source $source, string $commit, VaultVersion $vault, string $readRoot, array $paths, array $items, array $identities, array $edgesByPath, array $retainedPaths, array $retainedKeys, array $desiredKeys, ?GitSourceSyncPlanData $plan): array
     {
         $this->sectionsToEmbed = [];
         $pathsByKey = [];
@@ -899,10 +975,10 @@ final class SourceSyncService
                     $this->assets->store($source->organisation_id, rtrim($readRoot, '/').'/'.$itemData->path, $this->assetHash($itemData), $source->id);
                 }
 
-                $item = $this->upsertItem($source, $itemData, $commit, $identity['key'], $identity['hash']);
+                $item = $this->upsertItem($source, $itemData, $commit, $identity['key'], $identity['hash'], $plan);
                 $pathToItemId[$path] = $item->id;
                 $sections += $this->upsertItemContents($source, $vault, $itemData, $item, $previousPaths[$item->id] ?? null);
-                $links[$path] = $this->writeLinks($source, $item, $edgesByPath[$path] ?? []);
+                $links[$path] = $this->writeLinks($source, $item, $edgesByPath[$path] ?? [], $plan !== null);
             } catch (QueryException|JsonException|JsonEncodingException $exception) {
                 throw ItemIndexException::forFailure($path, $identity['key'], $exception);
             }
@@ -1112,7 +1188,7 @@ final class SourceSyncService
         ]);
     }
 
-    private function upsertItem(Source $source, ItemData $itemData, string $commit, string $stableKey, ?string $identityHash): Item
+    private function upsertItem(Source $source, ItemData $itemData, string $commit, string $stableKey, ?string $identityHash, ?GitSourceSyncPlanData $plan): Item
     {
         $item = Item::query()->firstOrNew([
             'source_id' => $source->id,
@@ -1137,6 +1213,10 @@ final class SourceSyncService
             // An asset changes with its bytes, not with its description (#311).
             'content_hash' => hash('sha256', $itemData->path."\n".($itemData->adapter === 'asset' ? $this->assetHash($itemData) : $itemData->body)),
             'identity_hash' => $identityHash,
+            'git_path' => $plan !== null ? $itemData->citation->path : null,
+            'git_blob_sha' => $plan?->blobs[$itemData->citation->path] ?? null,
+            'git_sidecar_sha' => $plan !== null ? GitSourceSyncPlanData::sidecarSha($plan->blobs, $itemData->citation->path) : null,
+            'git_link_keys' => $plan !== null ? $this->gitLinks->keys($itemData) : null,
             'token_estimate' => $itemData->tokenEstimate(),
             'frontmatter' => $itemData->frontmatter === [] ? null : $itemData->frontmatter,
             'decision_date' => $itemData->decisionDate,
@@ -1308,22 +1388,37 @@ final class SourceSyncService
      * @param  list<LinkEdgeData>  $edges
      * @return array<string, LinkEdgeData>
      */
-    private function writeLinks(Source $source, Item $item, array $edges): array
+    private function writeLinks(Source $source, Item $item, array $edges, bool $isGit): array
     {
-        ItemLink::query()->where('from_item_id', $item->id)->delete();
+        $existing = ItemLink::query()->where('from_item_id', $item->id);
+        if ($isGit) {
+            $stored = $existing->get(['id', 'raw_target', 'target', 'relation', 'origin'])->keyBy(
+                static fn (ItemLink $link): string => serialize([$link->raw_target ?? $link->target, $link->relation, $link->origin]),
+            );
+        } else {
+            $existing->delete();
+            $stored = collect();
+        }
+
         $links = [];
 
         foreach ($edges as $edge) {
-            $link = ItemLink::query()->create([
+            $key = serialize([$edge->target, $edge->relation, $edge->origin->value]);
+            $link = $stored->pull($key) ?? ItemLink::query()->create([
                 'from_item_id' => $item->id,
                 'organisation_id' => $source->organisation_id,
                 'company_id' => $source->company_id,
                 'product_id' => $source->product_id,
                 'target' => IndexStringService::fit($edge->target),
+                'raw_target' => $isGit && IndexStringService::fit($edge->target) !== $edge->target ? $edge->target : null,
                 'relation' => $edge->relation,
                 'origin' => $edge->origin->value,
             ]);
             $links[$link->id] = $edge;
+        }
+
+        if ($stored->isNotEmpty()) {
+            $existing->whereIn('id', $stored->pluck('id')->all())->delete();
         }
 
         return $links;
@@ -1361,7 +1456,7 @@ final class SourceSyncService
         $pending = [];
         foreach ($linksByPath as $edges) {
             foreach ($edges as $id => $edge) {
-                $relativePath = $this->pathRelativeTo($edge->fromPath, $edge->target);
+                $relativePath = GitSourceLinkService::pathRelativeTo($edge->fromPath, $edge->target);
                 $toId = ($relativePath !== null ? ($targetPaths[$relativePath] ?? $targetPaths[IndexStringService::fitPath($relativePath)] ?? null) : null)
                     ?? $this->resolveLinkTarget($edge->target, $targetPaths, $keysToItemId);
 
@@ -1396,10 +1491,7 @@ final class SourceSyncService
      */
     private function resolveLinkTarget(string $target, array $pathToItemId, array $keysToItemId): ?string
     {
-        $normalized = trim($target);
-        $normalized = preg_replace('/^\[\[|\]\]$/', '', $normalized) ?? $normalized;
-        $normalized = trim(explode('|', explode('#', $normalized)[0])[0]);
-        $normalized = rawurldecode(ltrim($normalized, './'));
+        $normalized = GitSourceLinkService::normalizedTarget($target);
 
         if ($normalized === '') {
             return null;
@@ -1433,37 +1525,5 @@ final class SourceSyncService
         $asset = $itemData->frontmatter['asset'] ?? null;
 
         return is_array($asset) && is_string($asset['sha256'] ?? null) ? $asset['sha256'] : '';
-    }
-
-    /**
-     * A relative link target resolved against the linking file's folder (`../brand/logo.svg` from
-     * `notes/brand.md` is `brand/logo.svg`), or null for an absolute or external target.
-     */
-    private function pathRelativeTo(string $fromPath, string $target): ?string
-    {
-        $target = rawurldecode(trim(explode('#', explode('?', $target)[0])[0]));
-
-        if ($target === '' || str_starts_with($target, '/') || preg_match('#^[a-z][a-z\d+.-]*:#i', $target) === 1) {
-            return null;
-        }
-
-        $parts = [];
-        $folder = dirname($fromPath);
-
-        foreach (explode('/', ($folder === '.' ? '' : $folder.'/').$target) as $part) {
-            if ($part === '' || $part === '.') {
-                continue;
-            }
-
-            if ($part === '..') {
-                array_pop($parts);
-
-                continue;
-            }
-
-            $parts[] = $part;
-        }
-
-        return $parts === [] ? null : implode('/', $parts);
     }
 }

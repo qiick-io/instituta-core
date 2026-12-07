@@ -529,7 +529,7 @@ it('indexes a Git mirror with sanitised config, proxy and credential variables a
     File::ensureDirectoryExists($mirror.'/.git');
 
     // Symfony quotes argv on macOS/Linux ("'git' 'fetch' …"), so avoid literal 'git fetch *' patterns.
-    Process::fake(function (PendingProcess $process) {
+    Process::fake(function (PendingProcess $process) use ($mirror) {
         $command = is_array($process->command)
             ? implode(' ', $process->command)
             : (string) $process->command;
@@ -544,6 +544,16 @@ it('indexes a Git mirror with sanitised config, proxy and credential variables a
 
         if (str_contains($command, 'rev-parse')) {
             return Process::result(output: "abcdef0123456789abcdef0123456789abcdef01\n");
+        }
+
+        if (str_contains($command, 'ls-tree')) {
+            $tree = '';
+            foreach (File::allFiles($mirror) as $file) {
+                $contents = $file->getContents();
+                $tree .= sprintf("100644 blob %s %d\t%s\0", sha1($contents), strlen($contents), $file->getRelativePathname());
+            }
+
+            return Process::result(output: $tree);
         }
 
         if (str_contains($command, 'tag')) {
