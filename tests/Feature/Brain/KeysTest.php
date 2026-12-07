@@ -89,9 +89,9 @@ it('requires authentication for keys', function (): void {
     $this->get(route('api-keys.index'))->assertRedirect();
 });
 
-it('previews proposal access from the selected scope and role without issuing an agent key', function (): void {
+it('previews proposal access from the selected scope and role without issuing an agent key', function (string $visibility): void {
     $seed = keysSeed();
-    $selection = ['principal' => 'agent', 'role' => 'member', 'max_visibility' => 'internal', 'scopes' => ['brain:write']];
+    $selection = ['principal' => 'agent', 'role' => 'member', 'max_visibility' => $visibility, 'scopes' => ['brain:write']];
     $this->actingAs($seed['user'])->getJson(route('api-keys.effective-access', $selection))
         ->assertOk()
         ->assertHeaderContains('Cache-Control', 'no-store')
@@ -104,4 +104,4 @@ it('previews proposal access from the selected scope and role without issuing an
 
     expect(ApiKey::query()->count())->toBe(1)
         ->and(Principal::query()->where('type', 'agent')->exists())->toBeFalse();
-});
+})->with(['internal', 'public']);

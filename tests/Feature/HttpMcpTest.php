@@ -19,6 +19,7 @@ use App\Mcp\Tools\Http\InstitutaSearchTool;
 use App\Models\Company;
 use App\Models\ContextFreeze;
 use App\Models\ContractCall;
+use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\ItemLink;
 use App\Models\ItemSection;
@@ -30,10 +31,14 @@ use App\Models\Source;
 use App\Models\StructuredRow;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
+use App\Services\ApiKeyEffectiveAccessService;
+use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\BrainRequestScopeService;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Illuminate\Testing\TestResponse;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Qiick\Access\Resources\WriteResourceGrantAction;
 
 function mcpHeaders(): array
 {
@@ -61,7 +66,7 @@ function seedOwnerKey(): array
         'company_id' => $company->id,
         'product_id' => $product->id]);
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
-    createBrainGrant([
+    $grant = createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $org->id,
@@ -83,6 +88,7 @@ function seedOwnerKey(): array
         'product' => $product,
         'source' => $source,
         'principal' => $principal,
+        'grant' => $grant,
         'key' => $created['key'],
         'plain' => $created['plain']];
 }
@@ -513,6 +519,56 @@ it('omits proposals from discovery for a read-only key and refuses a direct writ
     $call = mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_propose', 'arguments' => []]);
     $call->assertOk()->assertJsonPath('result.isError', true);
     expect($call->json('result.content.0.text'))->toContain('ability_missing');
+});
+
+it('describes proposal discovery for a member key with public visibility', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $issued = app(CreateApiKeyAction::class)->execute(
+        $seed['principal'], 'Public references', ScopeTypeEnum::Organisation, $seed['org']->id,
+        RoleEnum::Member, VisibilityEnum::Public, [ApiKeyScopeEnum::BrainWrite->value],
+    );
+
+    $tools = mcpHttpCall($issued['plain'], 'tools/list', [])->assertOk()->json('result.tools');
+    $summary = app(ApiKeyEffectiveAccessService::class)->forKey($issued['key']);
+
+    expect(array_column($tools, 'name'))->toContain('instituta_propose')
+        ->and($summary['can'])->toContain('open or edit its change proposals');
+});
+
+it('describes the ceiling perimeter accepted by requests when the principal still covers the scope', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $issued = app(CreateApiKeyAction::class)->execute(
+        $seed['principal'], 'Rules reader', ScopeTypeEnum::Organisation, $seed['org']->id,
+        RoleEnum::Member, VisibilityEnum::Public, areas: ['rules'],
+    );
+
+    app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteResourceGrantAction::class)
+        ->revoke($seed['grant']->publicId, $seed['org']->id, 'scope-updated'));
+    createBrainGrant(['principal_id' => $seed['principal']->id, 'areas' => ['style']]);
+
+    $tools = mcpHttpCall($issued['plain'], 'tools/list', [])->assertOk()->json('result.tools');
+    $summary = app(ApiKeyEffectiveAccessService::class)->forKey($issued['key']);
+
+    expect(array_column($tools, 'name'))->toContain('instituta_read')
+        ->and($summary['can'])->toContain('read the brain', 'Areas: rules.');
+});
+
+it('lets a read key report a gap within its request rate limit', function (): void {
+    Notification::fake();
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $seed['key']->forceFill(['rate_limit_per_minute' => 1])->save();
+    $feedback = ['name' => 'instituta_feedback', 'arguments' => ['kind' => 'missing', 'summary' => 'A glossary entry is missing.']];
+
+    $summary = app(ApiKeyEffectiveAccessService::class)->forKey($seed['key']);
+    expect($summary['can'])->toContain('report gaps', 'request rate limit');
+    mcpHttpCall($seed['plain'], 'tools/call', $feedback)->assertOk()
+        ->assertJsonPath('result.structuredContent.status', 'open');
+    mcpHttpCall($seed['plain'], 'tools/call', $feedback)->assertTooManyRequests();
+
+    expect(GapReport::query()->count())->toBe(1);
 });
 
 it('rejects keys without brain:read over HTTP', function (): void {
