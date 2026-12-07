@@ -19,6 +19,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 
 /**
@@ -80,6 +81,10 @@ class Source extends Model
     /** @use HasFactory<SourceFactory> */
     use HasFactory, HasUuids;
 
+    public const array LOCATION_FIELDS = ['provider', 'remote_url', 'local_path', 'ref', 'path', 'adapter'];
+
+    public const string DECLARED_TRUST_REPORT_KEY = 'declared_trust_level';
+
     protected $attributes = ['trust_level' => 'untrusted', 'maximum_trust_level' => 'untrusted'];
 
     /**
@@ -101,6 +106,22 @@ class Source extends Model
             'sync_interval_minutes' => 'integer',
             'webhook_secret' => 'encrypted',
         ];
+    }
+
+    /** Older sources have no recorded declaration until a successful sync reads their manifest. */
+    public function declaredTrustLevel(): ?TrustLevelEnum
+    {
+        $declared = $this->last_sync_report[self::DECLARED_TRUST_REPORT_KEY] ?? null;
+
+        return is_string($declared) ? TrustLevelEnum::tryFrom($declared) : null;
+    }
+
+    /** Bind confirmation to the repository and ceiling that the operator reviewed. */
+    public function trustConfigurationFingerprint(): string
+    {
+        return hash('sha256', serialize(Arr::only($this->getRawOriginal(), [
+            'id', 'name', ...self::LOCATION_FIELDS, 'maximum_trust_level',
+        ])));
     }
 
     /**

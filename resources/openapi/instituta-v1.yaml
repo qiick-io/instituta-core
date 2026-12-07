@@ -1099,6 +1099,35 @@ components:
                     items:
                         type: object
                         additionalProperties: true
+                sources:
+                    type: array
+                    description: Read-only trust state for repositories visible in the current perimeter.
+                    items:
+                        type: object
+                        required:
+                            [
+                                id,
+                                name,
+                                maximum_trust_level,
+                                declared_trust_level,
+                                trust_level,
+                            ]
+                        properties:
+                            id:
+                                type: string
+                                format: uuid
+                            name:
+                                type: string
+                            maximum_trust_level:
+                                description: Operator ceiling.
+                                enum: [untrusted, reference, authoritative]
+                            declared_trust_level:
+                                description: Repository declaration from its last successful sync, or null until known.
+                                enum:
+                                    [untrusted, reference, authoritative, null]
+                            trust_level:
+                                description: Effective trust currently applied to the index.
+                                enum: [untrusted, reference, authoritative]
         GraphResponse:
             type: object
             properties:

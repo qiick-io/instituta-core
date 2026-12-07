@@ -157,13 +157,13 @@ final class SourceSyncService
                 $source = clone $source;
                 $vault = $this->snapshots->begin($source, $commit);
                 $current = Source::query()->lockForUpdate()->findOrFail($source->id);
-                $locationFields = ['provider', 'remote_url', 'local_path', 'ref', 'path', 'adapter'];
-
-                if (Arr::only($source->getAttributes(), $locationFields) !== Arr::only($current->getAttributes(), $locationFields)) {
+                if (Arr::only($source->getAttributes(), Source::LOCATION_FIELDS) !== Arr::only($current->getAttributes(), Source::LOCATION_FIELDS)) {
                     throw new RuntimeException('Source location changed while preparing the sync.');
                 }
 
-                $source->trust_level = ($repo->manifest->trustLevel ?? TrustLevelEnum::Untrusted)->cappedBy($current->maximum_trust_level);
+                $declared = $repo->manifest->trustLevel ?? TrustLevelEnum::Untrusted;
+                $source = $current;
+                $source->trust_level = $declared->cappedBy($source->maximum_trust_level);
                 $counts = $this->upsertIndex($source, $repo, $commit, $vault);
                 $versionCount = $this->upsertVersions($source, $versions, $commit);
                 $this->snapshots->complete($vault, $source);
@@ -184,6 +184,7 @@ final class SourceSyncService
                     'versions_upserted' => $versionCount,
                     'commit' => $commit,
                     'read_path' => $snapshot === null ? $repo->path : $readRoot,
+                    Source::DECLARED_TRUST_REPORT_KEY => $declared->value,
                 ];
 
                 $source->forceFill([
@@ -297,6 +298,7 @@ final class SourceSyncService
     private function isUnchanged(Source $source, string $commit, SyncStatusEnum $statusBeforeSync): bool
     {
         return $statusBeforeSync === SyncStatusEnum::Ok
+            && $source->declaredTrustLevel() !== null
             && preg_match('/\A[0-9a-f]{40}\z/', $commit) === 1
             && $source->last_synced_commit === $commit;
     }
@@ -322,11 +324,29 @@ final class SourceSyncService
      */
     private function fail(Source $source, array $report): array
     {
-        $source->forceFill([
-            'sync_status' => SyncStatusEnum::Failed,
-            'last_synced_at' => now(),
-            'last_sync_report' => $report,
-        ])->save();
+        $report = DB::transaction(function () use ($source, $report): array {
+            $current = Source::query()->lockForUpdate()->find($source->id);
+
+            if ($current === null) {
+                return $report;
+            }
+
+            // Keep the last known declaration unless a repository location change cleared it.
+            $declared = $current->declaredTrustLevel();
+
+            if ($declared !== null) {
+                $report[Source::DECLARED_TRUST_REPORT_KEY] = $declared->value;
+            }
+
+            $current->forceFill([
+                'sync_status' => SyncStatusEnum::Failed,
+                'last_synced_at' => now(),
+                'last_sync_report' => $report,
+            ])->save();
+            $source->setRawAttributes($current->getAttributes(), sync: true);
+
+            return $report;
+        }, attempts: 3);
 
         activity('sync')
             ->performedOn($source)
