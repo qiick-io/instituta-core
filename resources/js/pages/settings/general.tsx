@@ -109,53 +109,21 @@ export default function InstanceSettingsPage({
 
                                         <FieldGroup className="gap-6">
                                             {organisationName !== null && (
-                                                <Field
-                                                    data-invalid={
-                                                        errors.organisation_name
-                                                            ? true
-                                                            : undefined
+                                                <OrganisationNameField
+                                                    value={
+                                                        form.organisation_name
                                                     }
-                                                >
-                                                    <FieldLabel htmlFor="organisation_name">
-                                                        {t(
-                                                            'settings.instance.organisationName',
-                                                        )}
-                                                    </FieldLabel>
-                                                    <Input
-                                                        id="organisation_name"
-                                                        name="organisation_name"
-                                                        value={
-                                                            form.organisation_name
-                                                        }
-                                                        onChange={(event) =>
-                                                            setForm(
-                                                                (current) => ({
-                                                                    ...current,
-                                                                    organisation_name:
-                                                                        event
-                                                                            .target
-                                                                            .value,
-                                                                }),
-                                                            )
-                                                        }
-                                                        required
-                                                        aria-invalid={
-                                                            errors.organisation_name
-                                                                ? true
-                                                                : undefined
-                                                        }
-                                                        aria-describedby={
-                                                            errors.organisation_name
-                                                                ? 'organisation-name-error'
-                                                                : undefined
-                                                        }
-                                                    />
-                                                    <FieldError id="organisation-name-error">
-                                                        {
-                                                            errors.organisation_name
-                                                        }
-                                                    </FieldError>
-                                                </Field>
+                                                    error={
+                                                        errors.organisation_name
+                                                    }
+                                                    onChange={(name) =>
+                                                        setForm((current) => ({
+                                                            ...current,
+                                                            organisation_name:
+                                                                name,
+                                                        }))
+                                                    }
+                                                />
                                             )}
                                             <Field
                                                 data-invalid={
@@ -383,5 +351,36 @@ export default function InstanceSettingsPage({
                 </UnsavedChangesGuard>
             </SettingsLayout>
         </AppLayout>
+    );
+}
+
+/** Edits the active person's organisation name with the general settings form. */
+function OrganisationNameField({
+    value,
+    onChange,
+    error,
+}: {
+    value: string;
+    onChange: (name: string) => void;
+    error?: string;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <Field data-invalid={error ? true : undefined}>
+            <FieldLabel htmlFor="organisation_name">
+                {t('settings.instance.organisationName')}
+            </FieldLabel>
+            <Input
+                id="organisation_name"
+                name="organisation_name"
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                required
+                aria-invalid={error ? true : undefined}
+                aria-describedby={error ? 'organisation-name-error' : undefined}
+            />
+            <FieldError id="organisation-name-error">{error}</FieldError>
+        </Field>
     );
 }
