@@ -19,6 +19,10 @@ import {
     type SourceFormRow,
     type SourceGitCredentialOption,
 } from '@/components/brain/source-form-drawer';
+import {
+    SourceTrustDrawer,
+    type SourceTrustRow,
+} from '@/components/brain/source-trust-section';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
 import { GitCredentialFormDrawer } from '@/components/settings/git-credential-form-drawer';
 import { PageLayout } from '@/components/layout/page-layout';
@@ -38,17 +42,15 @@ import Heading from '@/components/heading';
 import { formatRelativeTime } from '@/lib/relative-time';
 import { toast } from '@/lib/toast';
 
-type SourceRow = SourceFormRow & {
-    id: string;
-    name: string;
-    provider: string;
-    sync_status: string;
-    last_synced_commit: string | null;
-    last_synced_at: string | null;
-    last_sync_report: Record<string, unknown> | null;
-    scope_type: string;
-    has_webhook: boolean;
-};
+type SourceRow = SourceFormRow &
+    SourceTrustRow & {
+        sync_status: string;
+        last_synced_commit: string | null;
+        last_synced_at: string | null;
+        last_sync_report: Record<string, unknown> | null;
+        scope_type: string;
+        has_webhook: boolean;
+    };
 
 type Props = {
     sources: SourceRow[];
@@ -120,6 +122,8 @@ export default function BrainSources({
     const isSourceDraftOpen = canManage && flashedDraft !== undefined;
     const [isDrawerOpen, setIsDrawerOpen] = useState(isSourceDraftOpen);
     const [editing, setEditing] = useState<SourceRow | null>(null);
+    const trustRow =
+        sources.find((source) => source.id === editing?.id) ?? null;
     const [pendingRemoval, setPendingRemoval] = useState<SourceRow | null>(
         null,
     );
@@ -254,7 +258,19 @@ export default function BrainSources({
             id: 'name',
             header: t('brain.sources.colName'),
             meta: { cellClassName: 'max-w-[14rem] font-medium' },
-            cell: ({ row }) => <TruncatedText text={row.original.name} />,
+            cell: ({ row }) =>
+                canManage ? (
+                    <TruncatedText text={row.original.name} />
+                ) : (
+                    <Button
+                        type="button"
+                        variant="link"
+                        className="max-w-full justify-start px-0"
+                        onClick={() => openEdit(row.original)}
+                    >
+                        <TruncatedText text={row.original.name} />
+                    </Button>
+                ),
         },
         {
             id: 'provider',
@@ -484,6 +500,7 @@ export default function BrainSources({
                 <SourceFormDrawer
                     editing={editing}
                     draft={draft}
+                    trustRow={trustRow}
                     open={isDrawerOpen}
                     onCancel={closeDrawer}
                     onSuccess={closeDrawer}
@@ -498,6 +515,18 @@ export default function BrainSources({
                             : undefined
                     }
                 />
+            ) : trustRow ? (
+                <Drawer
+                    direction="right"
+                    open={isDrawerOpen}
+                    onOpenChange={(isOpen) => {
+                        if (!isOpen) {
+                            closeDrawer();
+                        }
+                    }}
+                >
+                    <SourceTrustDrawer source={trustRow} />
+                </Drawer>
             ) : null}
 
             {canManageGitCredentials ? (

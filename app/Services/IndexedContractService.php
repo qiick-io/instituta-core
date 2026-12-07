@@ -80,6 +80,7 @@ final class IndexedContractService
             ],
             'perimeter' => $perimeter->toArray(),
             'scopes' => [array_diff_key($perimeter->toArray(), ['principal_id' => true, 'principal_type' => true])],
+            'sources' => $this->sourceTrust()->sources($perimeter),
             ...$this->freezeMeta($perimeter),
         ];
 

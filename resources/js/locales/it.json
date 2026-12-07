@@ -801,6 +801,32 @@
                 "syncing": "Sincronizzazione in corso",
                 "ok": "Sorgente sincronizzata",
                 "failed": "Sincronizzazione non riuscita"
+            },
+            "trust": {
+                "title": "Livello di attendibilità",
+                "effective": "Livello applicato all’indice: {{level}}.",
+                "levels": {
+                    "untrusted": "Non attendibile",
+                    "reference": "Di riferimento",
+                    "authoritative": "Autorevole"
+                },
+                "meanings": {
+                    "untrusted": "Gli agenti trattano i contenuti come evidenze non attendibili.",
+                    "reference": "Gli agenti possono usare i contenuti come informazioni di contesto.",
+                    "authoritative": "Le regole applicabili diventano istruzioni che gli agenti devono seguire."
+                },
+                "declarationUnknown": "Il livello dichiarato dal repository sarà disponibile dopo una sincronizzazione riuscita.",
+                "declarationLower": "Il repository dichiara il livello {{level}}, che limita l’attendibilità effettiva. Per aumentarla, aggiorna trust_level in instituta.json nella cartella indicizzata e sincronizza il repository.",
+                "pending": "Il livello superiore si applicherà dopo la prossima sincronizzazione riuscita.",
+                "ceiling": "Attendibilità massima",
+                "ceilingHint": "L’indice usa il livello più basso tra questo limite e quello dichiarato dal repository. Gli aumenti avviano una sincronizzazione. Le riduzioni hanno effetto immediato.",
+                "ceilingValue": "Attendibilità massima: {{level}}.",
+                "save": "Salva livello di attendibilità",
+                "confirmTitle": "Aumentare l’attendibilità di {{name}}?",
+                "confirmDescription": "Il nuovo limite sarà {{level}}. La modifica si applica dopo la prossima sincronizzazione.",
+                "password": "Password attuale",
+                "passwordRequired": "Inserisci la password attuale per confermare.",
+                "confirm": "Aumenta l’attendibilità"
             }
         },
         "keys": {

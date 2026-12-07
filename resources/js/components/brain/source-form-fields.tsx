@@ -2,6 +2,10 @@ import type { InertiaFormProps } from '@inertiajs/react';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Combobox } from '@/components/admin/combobox';
+import {
+    SourceTrustSection,
+    type SourceTrustRow,
+} from '@/components/brain/source-trust-section';
 import { ExternalLink } from '@/components/external-link';
 import type {
     SourceForm,
@@ -95,6 +99,7 @@ function SourceGitCredentialField({
 /** Repository registration and editing fields shared across the brain and Settings. */
 export function SourceFormFields({
     form,
+    trustRow,
     remoteHost,
     matchingCredentials,
     canManageGitCredentials,
@@ -102,6 +107,7 @@ export function SourceFormFields({
     onManageCredentials,
 }: {
     form: InertiaFormProps<SourceForm>;
+    trustRow?: SourceTrustRow | null;
     remoteHost: string;
     matchingCredentials: SourceGitCredentialOption[];
     canManageGitCredentials: boolean;
@@ -190,6 +196,7 @@ export function SourceFormFields({
             {textField('name', t('brain.sources.colName'), {
                 isRequired: true,
             })}
+            {trustRow ? <SourceTrustSection source={trustRow} /> : null}
             {selectField(
                 'provider',
                 t('brain.sources.colProvider'),

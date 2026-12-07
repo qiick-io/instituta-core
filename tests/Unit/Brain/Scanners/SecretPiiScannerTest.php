@@ -1,0 +1,118 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Brain\Scanners\SecretPiiScanner;
+
+it('allows documentation examples and structured numbers', function (string $contents): void {
+    $reason = (new SecretPiiScanner)->skipReasonForContent($contents);
+
+    expect($reason)->toBeNull();
+})->with([
+    'reserved example.com' => 'Write to person@example.com.',
+    'reserved example.org subdomain' => 'Write to person@mail.Example.ORG.',
+    'reserved example.net' => 'Write to person@example.net.',
+    'test domain' => 'Sign in as person@portal.test.',
+    'example top-level domain' => 'Sign in as person@portal.example.',
+    'invalid top-level domain' => 'Write to person@portal.invalid.',
+    'GitHub no-reply address with ID' => 'Git author is 123456+sample-username@users.noreply.github.com.',
+    'GitHub no-reply address without ID' => 'Git author is sample-username@users.noreply.github.com.',
+    'placeholder credentials on reserved host' => 'Example: https://user:pass@api.example.org:8443/path.',
+    'short placeholder credentials on example host' => 'Example URL: `http://u:p@HOST/`.',
+    'ISO date and timestamp' => 'Released 2026-03-16 at 2026-03-16T12:34:56Z.',
+    'unambiguous bare version' => 'Upgraded to 23.105.4.',
+    'prefixed version' => 'Upgraded to v2026.123.456-rc.1.',
+    'bare prerelease version' => 'Upgraded to 2026.123.456-rc.1.',
+    'labelled version' => 'Version: 2026.123.456.',
+    'full trademark registration' => 'Filed under DE 30 2008 123 456.7.',
+    'registry-labelled trademark number' => 'Registry number: DE **30 2025 456 789**.',
+    'trademark registration with mark name' => 'DE word mark Example 30 2025 456 789.',
+    'IPv4' => 'Documentation IP is 192.168.100.220.',
+    'IPv4-mapped IPv6' => 'Documentation IP is ::ffff:192.168.100.220.',
+    'octal IPv4' => 'Documentation IP in octal is 0300.0000.0002.0206.',
+    'SVG viewBox' => 'Crop to viewBox `20 40 400 600`.',
+    'SVG viewBox attribute' => '<svg viewBox="20 40 400 600">',
+]);
+
+it('still skips private data alongside documentation examples', function (string $contents, string $reason): void {
+    $skipReason = (new SecretPiiScanner)->skipReasonForContent($contents);
+
+    expect($skipReason)->toBe('secret_pii:'.$reason);
+})->with([
+    'email after example on the same line' => ['Write to flags@example.com or scanner-fixture@workplace.local.', 'email_address'],
+    'domain resembling reserved example domain' => ['Write to scanner-fixture@example.com.workplace.local.', 'email_address'],
+    'domain resembling no-reply domain' => ['Write to scanner-fixture@users.noreply.github.com.workplace.local.', 'email_address'],
+    'example name under an ordinary country domain' => ['Write to scanner-fixture@example.co.uk.', 'email_address'],
+    'example label under another top-level domain' => ['Write to scanner-fixture@example.community.', 'email_address'],
+    'domain with a hyphen after example.com' => ['Write to scanner-fixture@example.com-mail.local.', 'email_address'],
+    'reserved domain in the local part' => ['Write to example.com@workplace.local.', 'email_address'],
+    'address after an additional at-sign' => ['Write to fixture@example.com@workplace.local.', 'email_address'],
+    'test label under an ordinary domain' => ['Write to scanner-fixture@foo.test.local.', 'email_address'],
+    'placeholder credentials on an ordinary host' => ['Open https://user:pass@workplace.local/path.', 'password_in_url'],
+    'placeholder host followed by an ordinary domain' => ['Open https://u:p@host.workplace.local/.', 'password_in_url'],
+    'ordinary password on a reserved host' => ['Open https://fixture:synthetic-value@example.com/.', 'password_in_url'],
+    'password with an email as URL username' => ['Open https://fixture@example.org:synthetic-value@portal.test/.', 'password_in_url'],
+    'placeholder followed by another authority separator' => ['Open https://user:pass@example.com@workplace.local/.', 'password_in_url'],
+    'credential after a documentation URL' => ['Compare https://user:pass@example.com/ with https://service:synthetic-value@portal.test/.', 'password_in_url'],
+    'phone after a trademark number' => ['DE 30 2025 456 789. Call +1 415-555-0132.', 'phone_number'],
+    'phone after IP on the same line' => ['Address 192.168.100.220, phone 415.555.0132.', 'phone_number'],
+    'phone after version' => ['Version: 2026.123.456. Call (415) 555-0132.', 'phone_number'],
+    'phone after a date' => ['On 2026-03-16 call +39 347 123 4567.', 'phone_number'],
+    'Italian dashed landline' => ['Call +39 06-1234-5678.', 'phone_number'],
+    'German mobile' => ['Call +49 151 2345 6789.', 'phone_number'],
+    'caller ID' => ['Caller ID: 415 555 0132.', 'phone_number'],
+    'mobile ID' => ['Mobile id: 347 123 4567.', 'phone_number'],
+    'customer ID' => ['Customer ID: 089 1234 5678.', 'phone_number'],
+    'German phone with country label' => ['Tel DE 30 2025 456 789.', 'phone_number'],
+    'phone with groups shaped like trademark and no registry context' => ['Call 30 2025 456 789.', 'phone_number'],
+    'international phone with groups shaped like a trademark' => ['Call +49 30 2025 456 789.', 'phone_number'],
+    'ambiguous unlabelled dotted number' => ['Call 415.555.123.', 'phone_number'],
+    'private key label' => ['Example user person@example.org. -----BEGIN OPENSSH PRIVATE KEY-----', 'private_key'],
+    'PKCS#8 private key label' => ['-----BEGIN PRIVATE KEY-----', 'private_key'],
+    'classic GitHub token' => ['GitHub credential: '.'ghp_'.str_repeat('A1b2', 9), 'api_token'],
+    'environment credential' => ["Example user person@example.org.\nexport DB_PASSWORD=synthetic-value", 'env_assignment'],
+]);
+
+it('preserves phone detection after long version lists', function (): void {
+    $contents = str_repeat("v2.105.307\n", 3000).'Support phone: +1 415-555-0132.';
+
+    $skipReason = (new SecretPiiScanner)->skipReasonForContent($contents);
+    $regexError = preg_last_error();
+
+    expect($skipReason)->toBe('secret_pii:phone_number')
+        ->and($regexError)->toBe(PREG_NO_ERROR);
+});
+
+it('withholds the file if a scanner rule cannot finish', function (): void {
+    $previousLimit = ini_set('pcre.backtrack_limit', '0');
+
+    try {
+        $skipReason = (new SecretPiiScanner)->skipReasonForContent('A release note.');
+        $regexError = preg_last_error();
+
+        expect($skipReason)->toStartWith('secret_pii:')
+            ->and($regexError)->toBe(PREG_BACKTRACK_LIMIT_ERROR);
+    } finally {
+        ini_set('pcre.backtrack_limit', (string) $previousLimit);
+    }
+});
+
+it('withholds provider credentials and compact account numbers', function (string $contents, string $reason): void {
+    expect((new SecretPiiScanner)->skipReasonForContent($contents))->toBe('secret_pii:'.$reason);
+})->with([
+    'Stripe live key' => ['Stripe credential: '.'sk_live_'.str_repeat('a1B2', 6), 'api_token'],
+    'Stripe restricted live key' => ['Stripe credential: '.'rk_live_'.str_repeat('C3d4', 6), 'api_token'],
+    'AWS access key ID' => ['AWS key: '.'AKIA'.str_repeat('A1', 8), 'api_token'],
+    'AWS temporary credential pair' => ['aws_access_key_id = '.'ASIA'.str_repeat('B2', 8)."\naws_secret_access_key = ".str_repeat('C3d/', 10), 'api_token'],
+    'AWS secret access key in JSON' => ['"SecretAccessKey": "'.str_repeat('A1b/', 10).'"', 'api_token'],
+    'fine-grained GitHub token' => ['GitHub credential: '.'github_pat_'.str_repeat('E5f6', 5).'_'.str_repeat('G7h8', 15), 'api_token'],
+    'signed JWT' => ['Bearer '.implode('.', ['eyJhbGciOiJIUzI1NiJ9', 'eyJzdWIiOiJmaXh0dXJlIn0', str_repeat('a', 43)]), 'api_token'],
+    'encrypted JWT' => ['Bearer '.implode('.', ['eyJhbGciOiJkaXIiLCJlbmMiOiJBMTI4R0NNIn0', '', 'fixtureIV', 'fixtureCiphertext', 'fixtureTag']), 'api_token'],
+    'German compact IBAN' => ['IBAN '.implode('', ['DE89', '37040044', '0532013000']), 'iban'],
+    'UK compact IBAN with an alphanumeric account' => ['IBAN '.implode('', ['GB29', 'NWBK', '60161331926819']), 'iban'],
+    'valid IBAN after invalid reference' => ['Reference DE88370400440532013000. IBAN '.implode('', ['DE89', '37040044', '0532013000']), 'iban'],
+]);
+
+it('allows a compact reference that fails the IBAN checksum', function (): void {
+    expect((new SecretPiiScanner)->skipReasonForContent('Reference DE88370400440532013000.'))->toBeNull();
+});

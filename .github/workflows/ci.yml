@@ -100,6 +100,7 @@ jobs:
           tests/Browser/SetupWizardBrowserTest.php
           tests/Browser/FirstRunFindingsBrowserTest.php
           tests/Browser/GitCredentialTestConnectionBrowserTest.php
+          tests/Browser/SourceTrustBrowserTest.php
           tests/Browser/SourceOnboardingBrowserTest.php
 
       - name: Lint

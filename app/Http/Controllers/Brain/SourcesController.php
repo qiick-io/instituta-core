@@ -43,7 +43,10 @@ final class SourcesController extends Controller
         $creation = $this->sources->creationOptions($perimeter);
 
         return Inertia::render('brain/sources', [
-            'sources' => $perimeter === null ? [] : $this->sources->list($perimeter),
+            'sources' => $perimeter === null ? [] : $this->sources->list(
+                $perimeter,
+                Gate::allows('manageTrustInPerimeter', [Source::class, $perimeter]),
+            ),
             'hasPerimeter' => $perimeter !== null,
             'canManage' => $creation !== null,
             'gitCredentials' => $creation['gitCredentials'] ?? [],
@@ -75,7 +78,8 @@ final class SourcesController extends Controller
     public function update(UpdateSourceRequest $request, Source $source, UpdateSourceAction $updateSource): RedirectResponse
     {
         try {
-            $updateSource->execute($source, SourceFormData::fromValidated($request->validated()));
+            $actor = $request->user();
+            $updateSource->execute($source, SourceFormData::fromValidated($request->validated()), $actor instanceof User ? $actor : null);
         } catch (DenylistHitException|InvalidArgumentException $exception) {
             return back()->withErrors(['name' => $exception->getMessage()]);
         }

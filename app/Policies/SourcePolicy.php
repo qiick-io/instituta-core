@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Policies;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Enums\PermissionEnum;
 use App\Models\Principal;
 use App\Models\Source;
 use App\Models\User;
@@ -44,6 +46,18 @@ class SourcePolicy
     public function sync(User $user, Source $source): bool
     {
         return $this->canManageSource($user, $source);
+    }
+
+    public function manageTrustInPerimeter(User $user, PerimeterData $perimeter): bool
+    {
+        return $perimeter->principalType === PrincipalTypeEnum::Person
+            && app(EffectivePermissionResolverService::class)->hasPermission($user, PermissionEnum::CanManageSourceTrust->value);
+    }
+
+    public function manageTrust(User $user, Source $source, PerimeterData $perimeter): bool
+    {
+        return $this->manageTrustInPerimeter($user, $perimeter)
+            && app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)->whereKey($source->id)->exists();
     }
 
     private function canManageSource(User $user, Source $source): bool

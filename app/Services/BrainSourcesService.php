@@ -75,12 +75,17 @@ final class BrainSourcesService
      *     last_synced_commit: string|null,
      *     last_synced_at: string|null,
      *     last_sync_report: array<string, mixed>|null,
-     *     scope_type: string
+     *     scope_type: string,
+     *     trust_configuration: string|null,
+     *     trust_level: string,
+     *     maximum_trust_level: string,
+     *     declared_trust_level: string|null
      * }>
      */
-    public function list(PerimeterData $perimeter): array
+    public function list(PerimeterData $perimeter, bool $canManageSourceTrust = false): array
     {
         $perimeters = app(BrainPerimeterQueryService::class);
+        $trust = app(SourceTrustService::class);
         $canReadReports = $perimeters->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ);
         $directSources = $this->directSources($perimeter)->select('sources.id');
         $query = $this->visibleSources($perimeter)->select('sources.*')
@@ -114,6 +119,8 @@ final class BrainSourcesService
                 'sync_interval_minutes' => $source->sync_interval_minutes,
                 'has_webhook' => $source->webhook_secret !== null,
                 'git_credential_id' => $canReadSource ? $source->git_credential_id : null,
+                ...$trust->state($source),
+                'trust_configuration' => $canReadSource && $canManageSourceTrust ? $source->trustConfigurationFingerprint() : null,
             ];
         }
 

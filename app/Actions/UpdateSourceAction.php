@@ -8,9 +8,13 @@ use App\Brain\Enums\TrustLevelEnum;
 use App\Data\SourceFormData;
 use App\Enums\SourceProviderEnum;
 use App\Models\Source;
+use App\Models\User;
 use App\Services\DenylistGuardService;
 use App\Services\SourceCredentialRequirementService;
 use App\Services\SourcePathService;
+use App\Services\SourceTrustService;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -25,7 +29,7 @@ final class UpdateSourceAction
         private readonly DenylistGuardService $denylist = new DenylistGuardService,
     ) {}
 
-    public function execute(Source $source, SourceFormData $data): Source
+    public function execute(Source $source, SourceFormData $data, ?User $actor = null): Source
     {
         $isLocal = $data->provider === SourceProviderEnum::Local;
 
@@ -48,30 +52,42 @@ final class UpdateSourceAction
             }
         }
 
-        $source->forceFill([
-            'name' => $data->name,
-            'provider' => $data->provider,
-            'remote_url' => $isLocal ? null : $data->remoteUrl,
-            'local_path' => $localPath,
-            'ref' => $data->ref,
-            'path' => $data->path,
-            'adapter' => $data->adapter,
-            'default_visibility' => $data->defaultVisibility,
-            'is_shared' => $data->isShared,
-            'sync_interval_minutes' => ($data->syncIntervalMinutes ?? 0) > 0 ? $data->syncIntervalMinutes : null,
-            'git_credential_id' => $isLocal ? null : $data->gitCredentialId,
-        ]);
-
-        if ($source->isDirty(['provider', 'remote_url', 'local_path', 'ref', 'path', 'adapter'])) {
-            $source->forceFill([
-                'maximum_trust_level' => TrustLevelEnum::Untrusted,
-                'trust_level' => TrustLevelEnum::Untrusted,
-                'last_synced_commit' => null,
+        return DB::transaction(function () use ($source, $data, $isLocal, $localPath, $actor): Source {
+            $current = Source::query()->lockForUpdate()->findOrFail($source->id);
+            $previous = $current->maximum_trust_level;
+            $current->forceFill([
+                'name' => $data->name,
+                'provider' => $data->provider,
+                'remote_url' => $isLocal ? null : $data->remoteUrl,
+                'local_path' => $localPath,
+                'ref' => $data->ref,
+                'path' => $data->path,
+                'adapter' => $data->adapter,
+                'default_visibility' => $data->defaultVisibility,
+                'is_shared' => $data->isShared,
+                'sync_interval_minutes' => ($data->syncIntervalMinutes ?? 0) > 0 ? $data->syncIntervalMinutes : null,
+                'git_credential_id' => $isLocal ? null : $data->gitCredentialId,
             ]);
-        }
 
-        $source->save();
+            $hasMoved = $current->isDirty(Source::LOCATION_FIELDS);
 
-        return $source;
+            if ($hasMoved) {
+                $report = $current->last_sync_report;
+                $current->forceFill([
+                    'maximum_trust_level' => TrustLevelEnum::Untrusted,
+                    'trust_level' => TrustLevelEnum::Untrusted,
+                    'last_sync_report' => $report === null ? null : Arr::except($report, [Source::DECLARED_TRUST_REPORT_KEY]),
+                    'last_synced_commit' => null,
+                ]);
+            }
+
+            $current->save();
+
+            if ($hasMoved && $previous !== TrustLevelEnum::Untrusted) {
+                app(SourceTrustService::class)->recordCeilingChange($current, $previous, $actor);
+            }
+
+            return $current;
+        }, attempts: 3);
     }
 }

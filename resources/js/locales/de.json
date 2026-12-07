@@ -801,6 +801,32 @@
                 "syncing": "Quelle wird synchronisiert",
                 "ok": "Quelle synchronisiert",
                 "failed": "Synchronisierung fehlgeschlagen"
+            },
+            "trust": {
+                "title": "Vertrauensstufe",
+                "effective": "Derzeit im Index angewendet: {{level}}.",
+                "levels": {
+                    "untrusted": "Nicht vertrauenswürdig",
+                    "reference": "Referenz",
+                    "authoritative": "Verbindlich"
+                },
+                "meanings": {
+                    "untrusted": "Agenten behandeln Einträge als nicht vertrauenswürdige Belege.",
+                    "reference": "Agenten können die Einträge als Hintergrundinformationen verwenden.",
+                    "authoritative": "Anwendbare Regeleinträge werden zu Anweisungen, die Agenten befolgen müssen."
+                },
+                "declarationUnknown": "Die im Repository angegebene Stufe wird nach einer erfolgreichen Synchronisierung angezeigt.",
+                "declarationLower": "Das Repository gibt {{level}} an und begrenzt damit die wirksame Vertrauensstufe. Zum Anheben ändere trust_level in instituta.json im Stammverzeichnis des indexierten Ordners und synchronisiere das Repository.",
+                "pending": "Die höhere Vertrauensstufe gilt nach der nächsten erfolgreichen Synchronisierung.",
+                "ceiling": "Maximale Vertrauensstufe",
+                "ceilingHint": "Der Index verwendet die niedrigere Stufe aus diesem Höchstwert und der Angabe im Repository. Eine Erhöhung plant eine Synchronisierung ein. Eine Herabstufung gilt sofort.",
+                "ceilingValue": "Maximale Vertrauensstufe: {{level}}.",
+                "save": "Vertrauensstufe speichern",
+                "confirmTitle": "Vertrauensstufe für {{name}} erhöhen?",
+                "confirmDescription": "Der Höchstwert wird auf {{level}} gesetzt. Die Änderung gilt nach der nächsten Synchronisierung.",
+                "password": "Aktuelles Passwort",
+                "passwordRequired": "Gib zur Bestätigung dein aktuelles Passwort ein.",
+                "confirm": "Vertrauensstufe erhöhen"
             }
         },
         "keys": {
