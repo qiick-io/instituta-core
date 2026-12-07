@@ -5,7 +5,9 @@ import GitCredentialsController from '@/actions/App/Http/Controllers/Settings/Gi
 import { GitCredentialFormFields } from '@/components/settings/git-credential-form-fields';
 import type { GitCredentialRow } from '@/pages/settings/integrations';
 import { FormFooterActions } from '@/components/form-footer-actions';
+import type { SourceDraft } from '@/components/brain/source-form-drawer';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
 import {
     DrawerBody,
     DrawerContent,
@@ -37,6 +39,7 @@ type FormState = {
     username: string;
     secret: string;
     expires_at: string;
+    source_remote_url?: string | null;
 };
 
 type TestResult = {
@@ -74,14 +77,16 @@ export function GitCredentialFormDrawer({
     onSuccess,
     initialHost,
     testRemoteUrl = '',
+    canAddSource = false,
 }: {
     editing: GitCredentialRow | null;
     allowedHosts: string[];
     open: boolean;
     onCancel: () => void;
-    onSuccess: () => void;
+    onSuccess: (sourceDraft: SourceDraft | undefined) => void;
     initialHost?: string;
     testRemoteUrl?: string;
+    canAddSource?: boolean;
 }) {
     const { t } = useTranslation();
     const form = useForm<FormState>({ ...EMPTY_FORM });
@@ -91,7 +96,10 @@ export function GitCredentialFormDrawer({
     );
     const [testFailureAttempt, setTestFailureAttempt] = useState(0);
     const [isTesting, setIsTesting] = useState(false);
+    const [hasSuccessfulTest, setHasSuccessfulTest] = useState(false);
+    const testRequest = useRef<AbortController | null>(null);
     const testFailureAlertRef = useRef<HTMLDivElement>(null);
+    const sourceOfferRef = useRef<HTMLDivElement>(null);
     const isCreate = editing === null;
     const isFooterBusy = isTesting || form.processing;
 
@@ -133,6 +141,26 @@ export function GitCredentialFormDrawer({
     }, [editing, open, allowedHosts, initialHost, testRemoteUrl]);
 
     useEffect(() => {
+        setHasSuccessfulTest(false);
+    }, [
+        open,
+        remoteUrl,
+        form.data.host,
+        form.data.kind,
+        form.data.username,
+        form.data.secret,
+    ]);
+
+    useEffect(() => () => testRequest.current?.abort(), [open]);
+
+    const canOfferSource = canAddSource && hasSuccessfulTest;
+    useEffect(() => {
+        if (canOfferSource) {
+            sourceOfferRef.current?.scrollIntoView({ block: 'nearest' });
+        }
+    }, [canOfferSource]);
+
+    useEffect(() => {
         if (testFailureMessage === null || testFailureAttempt === 0) {
             return;
         }
@@ -156,12 +184,16 @@ export function GitCredentialFormDrawer({
         return t('gitCredentials.test.unreachable');
     };
 
-    const submit = (): void => {
+    const submit = (shouldAddSource = false): void => {
+        form.transform((payload) => ({
+            ...payload,
+            source_remote_url: shouldAddSource ? remoteUrl.trim() : null,
+        }));
         const options = {
             preserveScroll: true,
-            onSuccess: () => {
+            onSuccess: (page: { flash: Record<string, unknown> }) => {
                 form.reset();
-                onSuccess();
+                onSuccess(page.flash.sourceDraft as SourceDraft | undefined);
             },
         };
 
@@ -180,10 +212,14 @@ export function GitCredentialFormDrawer({
         }
 
         setIsTesting(true);
+        setHasSuccessfulTest(false);
         setTestFailureMessage(null);
+        const request = new AbortController();
+        testRequest.current = request;
 
         void fetch(GitCredentialsController.test.url(), {
             method: 'POST',
+            signal: request.signal,
             credentials: 'same-origin',
             headers: {
                 Accept: 'application/json',
@@ -215,6 +251,7 @@ export function GitCredentialFormDrawer({
                         }),
                     );
                     setTestFailureMessage(null);
+                    setHasSuccessfulTest(true);
 
                     return;
                 }
@@ -222,9 +259,16 @@ export function GitCredentialFormDrawer({
                 showTestFailure(failureMessageForStatus(payload.status));
             })
             .catch(() => {
-                showTestFailure(t('gitCredentials.test.unreachable'));
+                if (!request.signal.aborted) {
+                    showTestFailure(t('gitCredentials.test.unreachable'));
+                }
             })
-            .finally(() => setIsTesting(false));
+            .finally(() => {
+                if (testRequest.current === request) {
+                    testRequest.current = null;
+                    setIsTesting(false);
+                }
+            });
     };
 
     return (
@@ -269,14 +313,34 @@ export function GitCredentialFormDrawer({
                         </div>
                     ) : null}
 
-                    <GitCredentialFormFields
-                        form={form}
-                        allowedHosts={allowedHosts}
-                        isCreate={isCreate}
-                        secretHint={editing?.secret_hint ?? ''}
-                        remoteUrl={remoteUrl}
-                        onRemoteUrlChange={setRemoteUrl}
-                    />
+                    <fieldset disabled={isFooterBusy}>
+                        <GitCredentialFormFields
+                            form={form}
+                            allowedHosts={allowedHosts}
+                            isCreate={isCreate}
+                            secretHint={editing?.secret_hint ?? ''}
+                            remoteUrl={remoteUrl}
+                            onRemoteUrlChange={setRemoteUrl}
+                        />
+                    </fieldset>
+                    {canOfferSource ? (
+                        <div ref={sourceOfferRef} className="mt-4 space-y-2">
+                            <p
+                                className="text-sm text-muted-foreground"
+                                role="status"
+                            >
+                                {t('gitCredentials.test.sourceHandoffHint')}
+                            </p>
+                            <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={isFooterBusy}
+                                onClick={() => submit(true)}
+                            >
+                                {t('gitCredentials.test.addRepositorySource')}
+                            </Button>
+                        </div>
+                    ) : null}
                 </DrawerBody>
 
                 <DrawerFooter>

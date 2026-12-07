@@ -15,6 +15,7 @@ use App\Http\Requests\Settings\TestGitCredentialRequest;
 use App\Http\Requests\Settings\UpdateGitCredentialRequest;
 use App\Models\GitCredential;
 use App\Models\Organisation;
+use App\Models\Source;
 use App\Models\User;
 use App\Services\GitAllowedHostService;
 use App\Services\GitCredentialsService;
@@ -52,6 +53,7 @@ final class GitCredentialsController extends Controller
             'credentials' => $organisation === null ? [] : $this->credentials->listFor($organisation),
             'allowedHosts' => $this->hosts->allowedHosts(),
             'hasOrganisation' => $organisation !== null,
+            'canAddSource' => Gate::allows('create', [Source::class, $this->sessions->optionalPerimeter($request)]),
             'integrationsUrl' => route('integrations.index'),
         ]);
     }
@@ -65,7 +67,7 @@ final class GitCredentialsController extends Controller
         abort_if($organisation === null, 403);
 
         try {
-            $create->execute(
+            $credential = $create->execute(
                 $organisation,
                 GitCredentialFormData::fromValidated($request->validated(), requiresSecret: true),
                 $user,
@@ -76,7 +78,7 @@ final class GitCredentialsController extends Controller
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Git credential saved.')]);
 
-        return to_route('integrations.index');
+        return $this->afterSave($credential, $request->validated('source_remote_url'));
     }
 
     public function update(
@@ -90,7 +92,7 @@ final class GitCredentialsController extends Controller
         abort_unless($user instanceof User, 401);
 
         try {
-            $update->execute(
+            $gitCredential = $update->execute(
                 $gitCredential,
                 GitCredentialFormData::fromValidated($request->validated(), requiresSecret: false),
                 $user,
@@ -101,7 +103,7 @@ final class GitCredentialsController extends Controller
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Git credential updated.')]);
 
-        return to_route('integrations.index');
+        return $this->afterSave($gitCredential, $request->validated('source_remote_url'));
     }
 
     public function destroy(
@@ -142,5 +144,21 @@ final class GitCredentialsController extends Controller
         [$organisationId] = $this->scopeColumns->columnsFor($perimeter);
 
         return is_string($organisationId) ? Organisation::query()->find($organisationId) : null;
+    }
+
+    /** Start a draft after saving the credential, with no credential secret in the response. */
+    private function afterSave(GitCredential $credential, mixed $remoteUrl): RedirectResponse
+    {
+        if (! is_string($remoteUrl)) {
+            return to_route('integrations.index');
+        }
+
+        Inertia::flash('sourceDraft', [
+            'remoteUrl' => $remoteUrl,
+            'gitCredentialId' => $credential->id,
+            'provider' => $credential->host === 'github.com' ? 'github' : 'git',
+        ]);
+
+        return to_route('repositories.index');
     }
 }

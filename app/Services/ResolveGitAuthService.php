@@ -46,13 +46,13 @@ final class ResolveGitAuthService
         }
 
         if ($source->provider === SourceProviderEnum::Github && strtolower($remoteHost) === 'github.com') {
-            $token = $this->envGithubToken();
+            $auth = $this->githubFallback();
 
-            if ($token === null) {
+            if ($auth === null) {
                 throw new RuntimeException('GitHub sync refused: configure a Git credential or INSTITUTA_GITHUB_TOKEN.');
             }
 
-            return new ResolvedGitAuthData(username: 'x-access-token', password: $token);
+            return $auth;
         }
 
         return null;
@@ -72,7 +72,8 @@ final class ResolveGitAuthService
         );
     }
 
-    private function envGithubToken(): ?string
+    /** The instance fallback only applies to the GitHub provider on github.com. */
+    public function githubFallback(): ?ResolvedGitAuthData
     {
         $token = config('instituta.ingest.github_token');
 
@@ -80,6 +81,6 @@ final class ResolveGitAuthService
             return null;
         }
 
-        return trim($token);
+        return new ResolvedGitAuthData(username: 'x-access-token', password: trim($token));
     }
 }

@@ -788,12 +788,22 @@
                 "internal": "Internal",
                 "restricted": "Restricted"
             },
-            "fieldGitCredential": "Git credential",
-            "gitCredentialNone": "None (environment fallback)",
+            "fieldGitCredential": "Git credential (for private repositories)",
+            "gitCredentialNone": "None",
             "gitCredentialOption": "{{name}}",
-            "gitCredentialHint": "Optional. Must match this repository host and organisation.",
-            "gitCredentialHintManage": "Optional. Manage credentials under Instance → Integrations.",
-            "manageGitCredentialsLink": "Manage Git credentials"
+            "gitCredentialHint": "Choose a credential for this repository’s host.",
+            "manageGitCredentialsLink": "Manage Git credentials",
+            "manageGitCredentialsInTab": "Manage Git credentials (opens in a new tab)",
+            "addSource": "Add source",
+            "firstSourceTitle": "Add your first source",
+            "firstSourceDescription": "A source is a repository the brain reads and indexes.",
+            "firstSync": {
+                "queuedToast": "Source added. First sync queued.",
+                "idle": "First sync queued",
+                "syncing": "Syncing source",
+                "ok": "Source synced",
+                "failed": "Source sync failed"
+            }
         },
         "keys": {
             "title": "API keys",
@@ -1371,7 +1381,7 @@
         },
         "sources": {
             "title": "No sources yet",
-            "description": "Sources appear here after they are configured for this scope."
+            "description": "A Git credential grants access to a repository, and adding the repository imports its content."
         },
         "proposals": {
             "title": "No proposals in this filter",
@@ -1954,13 +1964,15 @@
                 "unreachable": "The remote could not be reached. Check the URL and allowlist."
             },
             "connectionWorks": "Connection works for {{host}}",
+            "sourceHandoffHint": "Save this credential and continue to the repository form.",
+            "addRepositorySource": "Add this repository as a source",
             "failureTitle": "Connection failed"
         },
         "offer": {
             "title": "This repository needs a credential",
             "description": "Sync could not authenticate. Add a host credential, then sync again.",
             "add": "Add credential",
-            "fromForm": "No credential for this host yet. Add one before syncing a private repository."
+            "fromForm": "No credential is set up for this host."
         },
         "revokeDialog": {
             "title": "Revoke {{name}}?",

@@ -7,16 +7,22 @@ use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\ApiKeyScopeEnum;
+use App\Enums\SyncStatusEnum;
 use App\Jobs\SyncSourceJob;
 use App\Models\ApiKey;
+use App\Models\GitCredential;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
 use App\Models\User;
+use Illuminate\Process\PendingProcess;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Qiick\Outbound\Contracts\HostResolverContract;
+use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 
 /**
  * Owners manage sources and API keys from the web UI (#201).
@@ -55,10 +61,12 @@ function githubSourcePayload(array $overrides = []): array
 }
 
 it('lets owners add a source with the provider defaults and refuses members', function (): void {
+    Queue::fake([SyncSourceJob::class]);
+    $credential = GitCredential::factory()->create(['organisation_id' => $this->organisation->id, 'host' => 'github.com']);
     $this->actingAs($this->owner)->get(route('repositories.index'))->assertInertia(fn (Assert $page) => $page->where('canManage', true));
 
     $this->actingAs($this->owner)
-        ->post(route('repositories.store'), githubSourcePayload())
+        ->post(route('repositories.store'), githubSourcePayload(['git_credential_id' => $credential->id]))
         ->assertRedirect(route('repositories.index'));
 
     $source = Source::query()->sole();
@@ -66,11 +74,93 @@ it('lets owners add a source with the provider defaults and refuses members', fu
         ->and($source->scope_type)->toBe(ScopeTypeEnum::Organisation)
         ->and($source->sync_interval_minutes)->toBe(15)
         ->and($source->is_shared)->toBeTrue();
+    Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id);
 
     $member = organisationMember($this->organisation);
     $this->actingAs($member)->get(route('repositories.index'))->assertInertia(fn (Assert $page) => $page->where('canManage', false));
     $this->actingAs($member)->post(route('repositories.store'), githubSourcePayload(['name' => 'Other']))->assertForbidden();
 });
+
+it('offers source creation in the brain only to an owner', function (string $route): void {
+    $credential = GitCredential::factory()->create([
+        'organisation_id' => $this->organisation->id,
+        'host' => 'github.com',
+    ]);
+
+    $this->actingAs($this->owner)->get(route($route))->assertInertia(fn (Assert $page) => $page
+        ->where('hasSources', false)
+        ->where('sourceCreation.gitCredentials.0.id', $credential->id)
+        ->missing('sourceCreation.gitCredentials.0.secret'));
+
+    $this->actingAs(organisationMember($this->organisation))->get(route($route))
+        ->assertInertia(fn (Assert $page) => $page->where('sourceCreation', null));
+})->with(['explorer.index', 'graph']);
+
+it('returns to the originating brain page and reports the first sync in Explorer', function (string $origin, string $route): void {
+    Queue::fake([SyncSourceJob::class]);
+    $credential = GitCredential::factory()->create(['organisation_id' => $this->organisation->id, 'host' => 'github.com']);
+
+    $this->actingAs($this->owner)->post(route('repositories.store'), githubSourcePayload([
+        'return_to' => $origin,
+        'git_credential_id' => $credential->id,
+    ]))->assertRedirect(route($route));
+
+    $source = Source::query()->sole();
+    Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id);
+    $this->get(route('explorer.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('hasSources', true)
+        ->where('firstSync.name', $source->name)
+        ->where('firstSync.status', 'idle'));
+
+    $source->update(['sync_status' => SyncStatusEnum::Ok]);
+    Item::factory()->create(['organisation_id' => $this->organisation->id, 'source_id' => $source->id]);
+    $this->get(route('explorer.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('firstSync.status', 'ok')
+        ->where('total', 1));
+})->with([['explorer', 'explorer.index'], ['graph', 'graph']]);
+
+it('shows a Credential field error instead of saving a source without the required credential', function (): void {
+    GitCredential::factory()->create([
+        'organisation_id' => $this->organisation->id,
+        'host' => 'github.com',
+        'name' => 'Knowledge',
+    ]);
+    Queue::fake([SyncSourceJob::class]);
+    config(['instituta.ingest.github_token' => null]);
+
+    $this->actingAs($this->owner)->fromRoute('explorer.index')
+        ->post(route('repositories.store'), githubSourcePayload(['return_to' => 'explorer']))
+        ->assertRedirect(route('explorer.index'))
+        ->assertSessionHasErrors(['git_credential_id' => 'This repository needs a Git credential: choose Knowledge or add one.']);
+
+    expect(Source::query()->count())->toBe(0);
+    Queue::assertNotPushed(SyncSourceJob::class);
+});
+
+it('allows public Git repositories and blocks an anonymous authentication challenge', function (bool $requiresCredential): void {
+    Queue::fake([SyncSourceJob::class]);
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
+    Process::fake(fn (PendingProcess $process) => match (true) {
+        in_array('help', (array) $process->command, true) => Process::result(output: "http.curloptResolve\n"),
+        $requiresCredential => Process::result(errorOutput: 'fatal: could not read Username: terminal prompts disabled', exitCode: 128),
+        default => Process::result(),
+    });
+
+    $response = $this->actingAs($this->owner)->post(route('repositories.store'), githubSourcePayload(['provider' => 'git']));
+
+    if ($requiresCredential) {
+        $response->assertSessionHasErrors('git_credential_id');
+        expect(Source::query()->count())->toBe(0);
+    } else {
+        $response->assertRedirect(route('repositories.index'));
+        expect(Source::query()->sole()->git_credential_id)->toBeNull();
+    }
+
+    Process::assertRan(fn (PendingProcess $process): bool => in_array('ls-remote', (array) $process->command, true));
+})->with([true, false]);
 
 it('validates the location and refuses denylisted sources', function (): void {
     $this->actingAs($this->owner)
@@ -86,7 +176,8 @@ it('validates the location and refuses denylisted sources', function (): void {
 
 it('lets owners edit, sync and remove a source, and nobody else', function (): void {
     Queue::fake();
-    $source = Source::factory()->github()->create(['organisation_id' => $this->organisation->id, 'sync_interval_minutes' => 15]);
+    $credential = GitCredential::factory()->create(['organisation_id' => $this->organisation->id, 'host' => 'github.com']);
+    $source = Source::factory()->github()->create(['organisation_id' => $this->organisation->id, 'sync_interval_minutes' => 15, 'git_credential_id' => $credential->id]);
     $item = Item::factory()->create(['organisation_id' => $this->organisation->id, 'source_id' => $source->id]);
     $outsider = User::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($outsider, Organisation::factory()->create(), RoleEnum::Owner);
@@ -95,7 +186,7 @@ it('lets owners edit, sync and remove a source, and nobody else', function (): v
     $this->actingAs(organisationMember($this->organisation))->post(route('repositories.sync', $source))->assertForbidden();
 
     $this->actingAs($this->owner)
-        ->put(route('repositories.update', $source), githubSourcePayload(['name' => 'Renamed', 'ref' => 'develop', 'sync_interval_minutes' => 0]))
+        ->put(route('repositories.update', $source), githubSourcePayload(['name' => 'Renamed', 'ref' => 'develop', 'sync_interval_minutes' => 0, 'git_credential_id' => $credential->id]))
         ->assertRedirect(route('repositories.index'));
     expect($source->fresh()->name)->toBe('Renamed')
         ->and($source->fresh()->ref)->toBe('develop')

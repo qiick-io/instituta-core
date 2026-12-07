@@ -25,6 +25,7 @@ type FormState = {
     username: string;
     secret: string;
     expires_at: string;
+    source_remote_url?: string | null;
 };
 
 /** Fields for create/edit plus optional connection test inputs (#492, #496). */
@@ -161,7 +162,9 @@ export function GitCredentialFormFields({
                 error={form.errors.expires_at}
             />
 
-            <Field>
+            <Field
+                data-invalid={form.errors.source_remote_url ? true : undefined}
+            >
                 <FieldLabel htmlFor="git_credential_test_url">
                     {t('gitCredentials.test.remoteUrl')}
                 </FieldLabel>
@@ -171,10 +174,17 @@ export function GitCredentialFormFields({
                     onChange={(event) => onRemoteUrlChange(event.target.value)}
                     placeholder="https://github.com/org/repo"
                     className="font-mono text-sm"
+                    aria-invalid={
+                        form.errors.source_remote_url ? true : undefined
+                    }
+                    aria-describedby="git-credential-test-url-hint git-credential-test-url-error"
                 />
-                <FieldDescription>
+                <FieldDescription id="git-credential-test-url-hint">
                     {t('gitCredentials.test.remoteUrlHint')}
                 </FieldDescription>
+                <FieldError id="git-credential-test-url-error">
+                    {form.errors.source_remote_url}
+                </FieldError>
             </Field>
         </FieldGroup>
     );

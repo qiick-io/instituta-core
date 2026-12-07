@@ -1,10 +1,11 @@
-import { useForm } from '@inertiajs/react';
-import { useEffect } from 'react';
+import { router, useForm } from '@inertiajs/react';
+import { useEffect, useEffectEvent, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import SourcesController from '@/actions/App/Http/Controllers/Brain/SourcesController';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
+import { FormFooterActions } from '@/components/form-footer-actions';
+import { SourceFormFields } from './source-form-fields';
 import {
+    Drawer,
     DrawerBody,
     DrawerContent,
     DrawerDescription,
@@ -12,34 +13,28 @@ import {
     DrawerHeader,
     DrawerTitle,
 } from '@/components/ui/drawer';
-import {
-    Field,
-    FieldDescription,
-    FieldError,
-    FieldGroup,
-    FieldLabel,
-} from '@/components/ui/field';
-import { Input } from '@/components/ui/input';
-import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
-import { STRING_LIMITS } from '@/lib/string-limits';
+import { UnsavedChangesGuard } from '@/components/unsaved-changes-guard';
+import { useReturnFocus } from '@/hooks/use-return-focus';
+import { toast } from '@/lib/toast';
 
-const PROVIDERS = ['local', 'git', 'github'] as const;
-const ADAPTERS = [
-    'instituta',
-    'basic-memory',
-    'markdown',
-    'shadcn-registry',
-] as const;
-const VISIBILITIES = ['public', 'internal', 'restricted'] as const;
+const NO_CREDENTIALS: SourceGitCredentialOption[] = [];
 
 export type SourceGitCredentialOption = {
     id: string;
     name: string;
     host: string;
     expires_at: string;
+};
+
+export type SourceCreationOptions = {
+    gitCredentials: SourceGitCredentialOption[];
+    canManageGitCredentials: boolean;
+};
+
+export type SourceDraft = {
+    remoteUrl: string;
+    gitCredentialId: string;
+    provider: 'git' | 'github';
 };
 
 export type SourceFormRow = {
@@ -57,7 +52,7 @@ export type SourceFormRow = {
     git_credential_id: string | null;
 };
 
-type SourceForm = {
+export type SourceForm = {
     name: string;
     provider: string;
     remote_url: string;
@@ -85,56 +80,6 @@ const EMPTY_SOURCE_FORM: SourceForm = {
     git_credential_id: '',
 };
 
-/** Host-matching credential picker for HTTPS Git remotes (#492). */
-function SourceGitCredentialField({
-    value,
-    error,
-    credentials,
-    canManageGitCredentials,
-    onChange,
-}: {
-    value: string;
-    error?: string;
-    credentials: SourceGitCredentialOption[];
-    canManageGitCredentials: boolean;
-    onChange: (credentialId: string) => void;
-}) {
-    const { t } = useTranslation();
-
-    return (
-        <Field data-invalid={error ? true : undefined}>
-            <FieldLabel htmlFor="source_git_credential_id">
-                {t('brain.sources.fieldGitCredential')}
-            </FieldLabel>
-            <NativeSelect
-                id="source_git_credential_id"
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
-            >
-                <NativeSelectOption value="">
-                    {t('brain.sources.gitCredentialNone')}
-                </NativeSelectOption>
-                {credentials.map((credential) => (
-                    <NativeSelectOption
-                        key={credential.id}
-                        value={credential.id}
-                    >
-                        {t('brain.sources.gitCredentialOption', {
-                            name: credential.name,
-                        })}
-                    </NativeSelectOption>
-                ))}
-            </NativeSelect>
-            <FieldDescription>
-                {canManageGitCredentials
-                    ? t('brain.sources.gitCredentialHintManage')
-                    : t('brain.sources.gitCredentialHint')}
-            </FieldDescription>
-            <FieldError>{error}</FieldError>
-        </Field>
-    );
-}
-
 /**
  * Drawer form to add or edit a source (#201), copied from the client form drawer. The server
  * checks the never-ingest denylist and returns refusals as field errors.
@@ -144,9 +89,11 @@ export function SourceFormDrawer({
     open,
     onCancel,
     onSuccess,
-    gitCredentials = [],
+    gitCredentials = NO_CREDENTIALS,
     canManageGitCredentials = false,
     onOfferCredential,
+    returnTo,
+    draft,
 }: {
     editing: SourceFormRow | null;
     open: boolean;
@@ -155,9 +102,13 @@ export function SourceFormDrawer({
     gitCredentials?: SourceGitCredentialOption[];
     canManageGitCredentials?: boolean;
     onOfferCredential?: (host: string, remoteUrl: string) => void;
+    returnTo?: 'explorer' | 'graph';
+    draft?: SourceDraft | null;
 }) {
     const { t } = useTranslation();
     const form = useForm<SourceForm>({ ...EMPTY_SOURCE_FORM });
+    const returnFocus = useReturnFocus();
+    const shouldRefreshCredentials = useRef(false);
     const isCreate = editing === null;
     const isLocal = form.data.provider === 'local';
     const remoteHost = (() => {
@@ -170,6 +121,25 @@ export function SourceFormDrawer({
     const matchingCredentials = gitCredentials.filter(
         (credential) => credential.host.toLowerCase() === remoteHost,
     );
+    const matchingCredentialIds = matchingCredentials
+        .map((credential) => credential.id)
+        .join(',');
+    const updateCredentialForHost = useEffectEvent(() => {
+        const selected = form.data.git_credential_id;
+        if (
+            matchingCredentials.some((credential) => credential.id === selected)
+        ) {
+            return;
+        }
+
+        const next =
+            !isLocal && matchingCredentials.length === 1
+                ? matchingCredentials[0].id
+                : '';
+        if (next !== selected) {
+            form.setData('git_credential_id', next);
+        }
+    });
 
     useEffect(() => {
         if (!open) {
@@ -193,17 +163,53 @@ export function SourceFormDrawer({
                           : String(editing.sync_interval_minutes),
                   git_credential_id: editing.git_credential_id ?? '',
               }
-            : { ...EMPTY_SOURCE_FORM };
+            : {
+                  ...EMPTY_SOURCE_FORM,
+                  ...(draft && {
+                      provider: draft.provider,
+                      remote_url: draft.remoteUrl,
+                      git_credential_id: draft.gitCredentialId,
+                  }),
+              };
         form.setDefaults({ ...payload });
         form.setData(payload);
         form.clearErrors();
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable
-    }, [editing, open]);
+    }, [draft, editing, open]);
+
+    useEffect(() => {
+        if (open) {
+            updateCredentialForHost();
+        }
+    }, [matchingCredentialIds, isLocal, open, remoteHost]);
+
+    useEffect(() => {
+        if (!open || !returnTo) {
+            return;
+        }
+
+        const refreshCredentials = () => {
+            if (shouldRefreshCredentials.current) {
+                shouldRefreshCredentials.current = false;
+                router.reload({ only: ['sourceCreation'] });
+            }
+        };
+        window.addEventListener('focus', refreshCredentials);
+
+        return () => {
+            shouldRefreshCredentials.current = false;
+            window.removeEventListener('focus', refreshCredentials);
+        };
+    }, [open, returnTo]);
 
     const submit = (): void => {
         const options = {
             preserveScroll: true,
             onSuccess: () => {
+                if (isCreate) {
+                    toast.success(t('brain.sources.firstSync.queuedToast'));
+                }
+
                 form.reset();
                 onSuccess();
             },
@@ -212,242 +218,88 @@ export function SourceFormDrawer({
         if (editing) {
             form.put(SourcesController.update.url(editing.id), options);
         } else {
+            form.transform((payload) => ({
+                ...payload,
+                return_to: returnTo ?? null,
+            }));
             form.post(SourcesController.store.url(), options);
         }
     };
 
-    const textField = (
-        key: 'name' | 'remote_url' | 'local_path' | 'ref' | 'path',
-        label: string,
-        options: {
-            isRequired?: boolean;
-            hint?: string;
-            placeholder?: string;
-            isMono?: boolean;
-        } = {},
-    ) => (
-        <Field data-invalid={form.errors[key] ? true : undefined}>
-            <FieldLabel htmlFor={`source_${key}`}>
-                {label}
-                {options.isRequired ? ' *' : ''}
-            </FieldLabel>
-            <Input
-                id={`source_${key}`}
-                value={form.data[key]}
-                onChange={(event) => form.setData(key, event.target.value)}
-                required={options.isRequired}
-                maxLength={STRING_LIMITS.NAME}
-                placeholder={options.placeholder}
-                className={options.isMono ? 'font-mono text-sm' : undefined}
-                aria-invalid={form.errors[key] ? true : undefined}
-                aria-describedby={`source-${key}-hint source-${key}-error`}
-            />
-            {options.hint ? (
-                <FieldDescription id={`source-${key}-hint`}>
-                    {options.hint}
-                </FieldDescription>
-            ) : null}
-            <FieldError id={`source-${key}-error`}>
-                {form.errors[key]}
-            </FieldError>
-        </Field>
-    );
-
-    const selectField = (
-        key: 'provider' | 'adapter' | 'default_visibility',
-        label: string,
-        values: readonly string[],
-        labelFor: (value: string) => string,
-    ) => (
-        <Field data-invalid={form.errors[key] ? true : undefined}>
-            <FieldLabel htmlFor={`source_${key}`}>{label} *</FieldLabel>
-            <NativeSelect
-                id={`source_${key}`}
-                value={form.data[key]}
-                onChange={(event) => form.setData(key, event.target.value)}
-                aria-invalid={form.errors[key] ? true : undefined}
-            >
-                {values.map((value) => (
-                    <NativeSelectOption key={value} value={value}>
-                        {labelFor(value)}
-                    </NativeSelectOption>
-                ))}
-            </NativeSelect>
-            <FieldError>{form.errors[key]}</FieldError>
-        </Field>
-    );
-
     return (
-        <DrawerContent>
-            <DrawerHeader>
-                <DrawerTitle>
-                    {isCreate
-                        ? t('brain.sources.createTitle')
-                        : t('brain.sources.editTitle')}
-                </DrawerTitle>
-                <DrawerDescription>
-                    {t('brain.sources.formDescription')}
-                </DrawerDescription>
-            </DrawerHeader>
+        <UnsavedChangesGuard
+            isDirty={open && form.isDirty}
+            onDiscard={() => form.reset()}
+        >
+            {(confirmLeave) => {
+                const cancel = () => {
+                    if (!form.processing) {
+                        confirmLeave(onCancel);
+                    }
+                };
 
-            <form
-                className="flex min-h-0 flex-1 flex-col overflow-hidden"
-                noValidate
-                onSubmit={(event) => {
-                    event.preventDefault();
-                    submit();
-                }}
-            >
-                <DrawerBody>
-                    <FieldGroup className="gap-4">
-                        {textField('name', t('brain.sources.colName'), {
-                            isRequired: true,
-                        })}
-                        {selectField(
-                            'provider',
-                            t('brain.sources.colProvider'),
-                            PROVIDERS,
-                            (value) => t(`brain.sources.providers.${value}`),
-                        )}
-                        {isLocal
-                            ? textField(
-                                  'local_path',
-                                  t('brain.sources.fieldLocalPath'),
-                                  {
-                                      isRequired: true,
-                                      isMono: true,
-                                      hint: t('brain.sources.localPathHint'),
-                                  },
-                              )
-                            : textField(
-                                  'remote_url',
-                                  t('brain.sources.fieldRemoteUrl'),
-                                  {
-                                      isRequired: true,
-                                      isMono: true,
-                                      placeholder:
-                                          'https://github.com/acme/brain',
-                                  },
-                              )}
-                        {isLocal
-                            ? null
-                            : textField('ref', t('brain.sources.fieldRef'), {
-                                  isMono: true,
-                                  placeholder: 'main',
-                              })}
-                        {isLocal ? null : (
-                            <>
-                                <SourceGitCredentialField
-                                    value={form.data.git_credential_id}
-                                    error={form.errors.git_credential_id}
-                                    credentials={matchingCredentials}
-                                    canManageGitCredentials={
-                                        canManageGitCredentials
-                                    }
-                                    onChange={(credentialId) =>
-                                        form.setData(
-                                            'git_credential_id',
-                                            credentialId,
-                                        )
-                                    }
-                                />
-                                {canManageGitCredentials &&
-                                matchingCredentials.length === 0 &&
-                                remoteHost !== '' &&
-                                onOfferCredential ? (
-                                    <p className="text-sm text-muted-foreground">
-                                        {t('gitCredentials.offer.fromForm')}{' '}
-                                        <button
-                                            type="button"
-                                            className="text-primary underline-offset-4 hover:underline"
-                                            onClick={() =>
-                                                onOfferCredential(
-                                                    remoteHost,
-                                                    form.data.remote_url,
-                                                )
-                                            }
-                                        >
-                                            {t('gitCredentials.offer.add')}
-                                        </button>
-                                    </p>
-                                ) : null}
-                            </>
-                        )}
-                        {textField('path', t('brain.sources.fieldPath'), {
-                            isMono: true,
-                            hint: t('brain.sources.pathHint'),
-                        })}
-                        {selectField(
-                            'adapter',
-                            t('brain.sources.fieldAdapter'),
-                            ADAPTERS,
-                            (value) => t(`brain.sources.adapters.${value}`),
-                        )}
-                        {selectField(
-                            'default_visibility',
-                            t('brain.sources.fieldVisibility'),
-                            VISIBILITIES,
-                            (value) => t(`brain.sources.visibilities.${value}`),
-                        )}
-
-                        <Field
-                            data-invalid={
-                                form.errors.sync_interval_minutes
-                                    ? true
-                                    : undefined
-                            }
+                return (
+                    <Drawer
+                        direction="right"
+                        open={open}
+                        onOpenChange={(isOpen) => !isOpen && cancel()}
+                    >
+                        <DrawerContent
+                            onOpenAutoFocus={returnFocus.onOpenAutoFocus}
+                            onCloseAutoFocus={returnFocus.onCloseAutoFocus}
                         >
-                            <FieldLabel htmlFor="source_sync_interval_minutes">
-                                {t('brain.sources.fieldSyncInterval')}
-                            </FieldLabel>
-                            <Input
-                                id="source_sync_interval_minutes"
-                                type="number"
-                                min={0}
-                                max={1440}
-                                value={form.data.sync_interval_minutes}
-                                onChange={(event) =>
-                                    form.setData(
-                                        'sync_interval_minutes',
-                                        event.target.value,
-                                    )
-                                }
-                                aria-describedby="source-sync-interval-hint"
-                            />
-                            <FieldDescription id="source-sync-interval-hint">
-                                {t('brain.sources.syncIntervalHint')}
-                            </FieldDescription>
-                            <FieldError>
-                                {form.errors.sync_interval_minutes}
-                            </FieldError>
-                        </Field>
+                            <DrawerHeader>
+                                <DrawerTitle>
+                                    {isCreate
+                                        ? t('brain.sources.createTitle')
+                                        : t('brain.sources.editTitle')}
+                                </DrawerTitle>
+                                <DrawerDescription>
+                                    {t('brain.sources.formDescription')}
+                                </DrawerDescription>
+                            </DrawerHeader>
 
-                        <Field orientation="horizontal">
-                            <Checkbox
-                                id="source_is_shared"
-                                checked={form.data.is_shared}
-                                onCheckedChange={(checked) =>
-                                    form.setData('is_shared', checked === true)
-                                }
-                            />
-                            <FieldLabel htmlFor="source_is_shared">
-                                {t('brain.sources.fieldShared')}
-                            </FieldLabel>
-                        </Field>
-                    </FieldGroup>
-                </DrawerBody>
+                            <form
+                                className="flex min-h-0 flex-1 flex-col overflow-hidden"
+                                noValidate
+                                onSubmit={(event) => {
+                                    event.preventDefault();
+                                    submit();
+                                }}
+                            >
+                                <DrawerBody>
+                                    <SourceFormFields
+                                        form={form}
+                                        remoteHost={remoteHost}
+                                        matchingCredentials={
+                                            matchingCredentials
+                                        }
+                                        canManageGitCredentials={
+                                            canManageGitCredentials
+                                        }
+                                        onOfferCredential={onOfferCredential}
+                                        onManageCredentials={() => {
+                                            shouldRefreshCredentials.current = true;
+                                        }}
+                                    />
+                                </DrawerBody>
 
-                <DrawerFooter className="flex flex-row justify-end gap-2">
-                    <Button type="button" variant="outline" onClick={onCancel}>
-                        {t('common.cancel')}
-                    </Button>
-                    <Button type="submit" disabled={form.processing}>
-                        {isCreate
-                            ? t('brain.sources.saveCreate')
-                            : t('brain.sources.saveEdit')}
-                    </Button>
-                </DrawerFooter>
-            </form>
-        </DrawerContent>
+                                <DrawerFooter>
+                                    <FormFooterActions
+                                        primaryLabel={
+                                            isCreate
+                                                ? t('brain.sources.saveCreate')
+                                                : t('brain.sources.saveEdit')
+                                        }
+                                        isProcessing={form.processing}
+                                        onCancel={cancel}
+                                    />
+                                </DrawerFooter>
+                            </form>
+                        </DrawerContent>
+                    </Drawer>
+                );
+            }}
+        </UnsavedChangesGuard>
     );
 }

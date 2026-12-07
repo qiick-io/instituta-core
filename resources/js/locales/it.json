@@ -788,12 +788,22 @@
                 "internal": "Interna",
                 "restricted": "Riservata"
             },
-            "fieldGitCredential": "Credenziale Git",
-            "gitCredentialNone": "Nessuna (fallback ambiente)",
+            "fieldGitCredential": "Credenziale Git (per repository privati)",
+            "gitCredentialNone": "Nessuna",
             "gitCredentialOption": "{{name}}",
-            "gitCredentialHint": "Opzionale. Deve corrispondere all'host e all'organizzazione del repository.",
-            "gitCredentialHintManage": "Opzionale. Gestisci le credenziali in Istanza → Integrazioni.",
-            "manageGitCredentialsLink": "Gestisci credenziali Git"
+            "gitCredentialHint": "Scegli una credenziale per l’host di questo repository.",
+            "manageGitCredentialsLink": "Gestisci credenziali Git",
+            "manageGitCredentialsInTab": "Gestisci credenziali Git (si apre in una nuova scheda)",
+            "addSource": "Aggiungi sorgente",
+            "firstSourceTitle": "Aggiungi la tua prima sorgente",
+            "firstSourceDescription": "Una sorgente è un repository che la base di conoscenza legge e indicizza.",
+            "firstSync": {
+                "queuedToast": "Sorgente aggiunta. Prima sincronizzazione in coda.",
+                "idle": "Prima sincronizzazione in coda",
+                "syncing": "Sincronizzazione in corso",
+                "ok": "Sorgente sincronizzata",
+                "failed": "Sincronizzazione non riuscita"
+            }
         },
         "keys": {
             "title": "Chiavi API",
@@ -1371,7 +1381,7 @@
         },
         "sources": {
             "title": "Nessuna sorgente",
-            "description": "Le sorgenti appaiono qui dopo la configurazione per questo scope."
+            "description": "Una credenziale Git dà accesso a un repository, mentre aggiungere il repository ne importa i contenuti."
         },
         "proposals": {
             "title": "Nessuna proposta in questo filtro",
@@ -1954,13 +1964,15 @@
                 "unreachable": "Il remoto non è raggiungibile. Controlla URL e allowlist."
             },
             "connectionWorks": "Connessione riuscita per {{host}}",
+            "sourceHandoffHint": "Salva questa credenziale e continua al modulo del repository.",
+            "addRepositorySource": "Aggiungi questo repository come sorgente",
             "failureTitle": "Connessione non riuscita"
         },
         "offer": {
             "title": "Questo repository richiede una credenziale",
             "description": "La sync non è riuscita ad autenticarsi. Aggiungi una credenziale per l'host, poi sincronizza di nuovo.",
             "add": "Aggiungi credenziale",
-            "fromForm": "Nessuna credenziale per questo host. Aggiungine una prima di sincronizzare un repository privato."
+            "fromForm": "Non ci sono ancora credenziali per questo host."
         },
         "revokeDialog": {
             "title": "Revocare {{name}}?",

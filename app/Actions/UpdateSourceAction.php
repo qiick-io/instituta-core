@@ -9,6 +9,7 @@ use App\Data\SourceFormData;
 use App\Enums\SourceProviderEnum;
 use App\Models\Source;
 use App\Services\DenylistGuardService;
+use App\Services\SourceCredentialRequirementService;
 use App\Services\SourcePathService;
 use InvalidArgumentException;
 
@@ -42,6 +43,9 @@ final class UpdateSourceAction
             $this->denylist->assertAllowed($data->name, $data->remoteUrl, $localPath);
         } else {
             $paths->assertNetworkRemote($data->remoteUrl);
+            if ($source->remote_url !== $data->remoteUrl || $source->provider !== $data->provider || $source->git_credential_id !== $data->gitCredentialId) {
+                app(SourceCredentialRequirementService::class)->validate($data, $source->organisation_id);
+            }
         }
 
         $source->forceFill([

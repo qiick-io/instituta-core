@@ -3,8 +3,12 @@ import { Network } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FilterBar } from '@/components/admin/filter-bar';
+import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
+import {
+    FirstSourceEmptyState,
+    useAddSource,
+} from '@/components/brain/add-source';
 import {
     BrainGraphCanvas,
     type CentreRequest,
@@ -13,6 +17,7 @@ import {
 import { GraphItemCard } from '@/components/brain/graph-item-card';
 import { GraphPathCard } from '@/components/brain/graph-path-card';
 import { GraphViewMenu } from '@/components/brain/graph-view-menu';
+import type { SourceCreationOptions } from '@/components/brain/source-form-drawer';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Spinner } from '@/components/ui/spinner';
 import { useBrainLayout } from '@/hooks/use-brain-layout';
@@ -23,7 +28,7 @@ import {
     type PlacedBrainNode,
 } from '@/lib/brain-force-layout';
 import { shortestPath } from '@/lib/brain-graph-path';
-import { AREA_TOKENS, areaIndex } from '@/lib/brain-graph-render';
+import { legendColour, matchingNodeIds } from '@/lib/brain-graph-render';
 import type {
     FilterDefinition,
     FilterOption,
@@ -35,6 +40,8 @@ import { show as explorerShow } from '@/routes/explorer';
 
 type Props = {
     hasPerimeter: boolean;
+    hasSources: boolean;
+    sourceCreation: SourceCreationOptions | null;
     nodes: BrainGraphNodeInput[];
     edges: BrainGraphEdgeInput[];
     /** Stable key of the item to select first (`?focus=`). */
@@ -53,34 +60,6 @@ type Props = {
 
 type ReviewSignal = 'proposals' | 'gaps';
 
-/** The legend dot uses the same softened area colour as the canvas. */
-function legendColour(area: string, areas: string[]): string {
-    return `color-mix(in oklab, var(${AREA_TOKENS[areaIndex(area, areas)]}) 78%, var(--card))`;
-}
-
-/** Node ids matching a search, highest degree first, among the areas currently shown. */
-function matchingNodeIds(
-    nodes: BrainGraphNodeInput[],
-    hiddenAreas: string[],
-    value: string,
-): string[] {
-    const needle = value.trim().toLowerCase();
-
-    if (needle === '') {
-        return [];
-    }
-
-    return nodes
-        .filter(
-            (node) =>
-                !hiddenAreas.includes(node.area) &&
-                (node.title.toLowerCase().includes(needle) ||
-                    node.stable_key.toLowerCase().includes(needle)),
-        )
-        .sort((first, second) => second.degree - first.degree)
-        .map((node) => node.id);
-}
-
 /**
  * The brain as a graph (#254, #270, #273, #275): every item in the perimeter and the links between
  * them. Clicking a node selects it and the side card previews its content, lists its linked items
@@ -90,12 +69,15 @@ function matchingNodeIds(
  */
 export default function BrainGraph({
     hasPerimeter,
+    hasSources,
+    sourceCreation,
     nodes,
     edges,
     focus,
     view,
 }: Props) {
     const { t } = useTranslation();
+    const addSource = useAddSource(sourceCreation, 'graph');
     const searchFromUrl =
         typeof window === 'undefined'
             ? ''
@@ -268,7 +250,7 @@ export default function BrainGraph({
     const findMatches = (value: string, hidden: string[]): void => {
         const matches = matchingNodeIds(nodes, hidden, value);
 
-        setMatchIds(matches.length === 0 ? null : matches);
+        setMatchIds(value.trim() === '' ? null : matches);
 
         if (matches.length === 1) {
             selectAndCentre(matches[0]);
@@ -396,6 +378,7 @@ export default function BrainGraph({
             colourBy={colourBy}
             onColourByChange={setColourBy}
             isGrouped={grouped}
+            isDisabled={!hasSources}
             onGroupedChange={setGrouped}
         />
     );
@@ -437,6 +420,13 @@ export default function BrainGraph({
             query.search = urlSearch;
         }
 
+        const newSource = new URLSearchParams(window.location.search).get(
+            'new',
+        );
+        if (newSource !== null) {
+            query.new = newSource;
+        }
+
         const url = graph.url({ query });
 
         if (url === `${window.location.pathname}${window.location.search}`) {
@@ -469,20 +459,29 @@ export default function BrainGraph({
         urlSearch,
     ]);
 
-    const hasGraph = hasPerimeter && nodes.length > 0;
+    const hiddenNodeIds = new Set(hiddenIds);
+    const matchingIds = matchIds === null ? null : new Set(matchIds);
+    const hasNoMatches = !nodes.some(
+        (node) =>
+            !hiddenAreas.includes(node.area) &&
+            !hiddenNodeIds.has(node.id) &&
+            (matchingIds === null || matchingIds.has(node.id)),
+    );
     const traceFrom = trace === null ? undefined : nodesById.get(trace.fromId);
     const traceEnd = trace === null ? undefined : nodesById.get(trace.toId);
 
     return (
         <AppLayout
             breadcrumbs={[{ title: t('brain.nav.graph'), href: graph.url() }]}
+            headerActions={addSource.action}
         >
             <Head title={t('brain.nav.graph')} />
             <PageLayout
                 className="min-h-0"
                 filters={
-                    hasGraph ? (
+                    hasPerimeter ? (
                         <FilterBar
+                            isDisabled={!hasSources}
                             search={search}
                             onSearchChange={searchFor}
                             searchPlaceholder={t(
@@ -503,11 +502,20 @@ export default function BrainGraph({
                     <p className="text-sm text-muted-foreground">
                         {t('brain.scope.none')}
                     </p>
+                ) : !hasSources ? (
+                    <FirstSourceEmptyState action={addSource.action} />
                 ) : nodes.length === 0 ? (
                     <PageEmptyState
                         icon={Network}
                         title={t('brain.graph.empty')}
                         description={t('brain.graph.emptyDescription')}
+                    />
+                ) : hasNoMatches ? (
+                    <FilterBarNoResults
+                        onClearAll={() => {
+                            applyFilterValues({});
+                            searchFor('');
+                        }}
                     />
                 ) : layout === null ? (
                     <div
@@ -640,6 +648,7 @@ export default function BrainGraph({
                     </div>
                 )}
             </PageLayout>
+            {addSource.drawer}
         </AppLayout>
     );
 }

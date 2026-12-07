@@ -20,6 +20,7 @@ type Props = {
     colourBy: GraphColourBy;
     onColourByChange: (colourBy: GraphColourBy) => void;
     isGrouped: boolean;
+    isDisabled?: boolean;
     onGroupedChange: (isGrouped: boolean) => void;
 };
 
@@ -28,6 +29,7 @@ export function GraphViewMenu({
     colourBy,
     onColourByChange,
     isGrouped,
+    isDisabled = false,
     onGroupedChange,
 }: Props) {
     const { t } = useTranslation();
@@ -39,6 +41,7 @@ export function GraphViewMenu({
                     type="button"
                     variant="outline"
                     aria-label={t('common.view')}
+                    aria-disabled={isDisabled || undefined}
                 >
                     {t('common.view')}
                     <ChevronDown

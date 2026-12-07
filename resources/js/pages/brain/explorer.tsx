@@ -1,15 +1,13 @@
 import { Head } from '@inertiajs/react';
-import {
-    FileCog,
-    FileText,
-    FolderTree,
-    Pencil,
-    Plus,
-    SearchX,
-} from 'lucide-react';
+import { FileCog, FileText, FolderTree, Pencil, Plus } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
+import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
+import {
+    FirstSourceEmptyState,
+    useAddSource,
+} from '@/components/brain/add-source';
 import { AssetView } from '@/components/brain/asset-view';
 import { BrainFileTree } from '@/components/brain/brain-file-tree';
 import type {
@@ -20,11 +18,14 @@ import { ItemReader } from '@/components/brain/item-reader';
 import type { Item, Section } from '@/components/brain/item-reader';
 import type { Neighbourhood } from '@/components/brain/item-neighbourhood';
 import {
+    FirstSourceSyncStatus,
+    type FirstSourceSync,
+} from '@/components/brain/first-source-sync-status';
+import {
     ProposeChangeDrawer,
     type ProposeChangeTarget,
 } from '@/components/brain/propose-change-drawer';
-import { EmptyStatus } from '@/components/empty-status';
-import { FilterSearch } from '@/components/layout/page-header';
+import type { SourceCreationOptions } from '@/components/brain/source-form-drawer';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -46,6 +47,9 @@ type Props = {
     /** Linked neighbours for the open item; null on the index. */
     neighbourhood: Neighbourhood | null;
     hasPerimeter: boolean;
+    hasSources: boolean;
+    sourceCreation: SourceCreationOptions | null;
+    firstSync: FirstSourceSync | null;
     /** False for guests: they read but never propose. */
     canPropose: boolean;
 };
@@ -96,9 +100,13 @@ export default function BrainExplorer({
     item,
     neighbourhood,
     hasPerimeter,
+    hasSources,
+    sourceCreation,
+    firstSync,
     canPropose,
 }: Props) {
     const { t } = useTranslation();
+    const addSource = useAddSource(sourceCreation, 'explorer');
     const [search, setSearch] = useState('');
     const [proposeTarget, setProposeTarget] =
         useState<ProposeChangeTarget | null>(null);
@@ -173,10 +181,12 @@ export default function BrainExplorer({
         <AppLayout
             breadcrumbs={breadcrumbs}
             headerActions={
-                canPropose ? (
-                    <>
+                <>
+                    {canPropose ? (
                         <Button
                             type="button"
+                            variant={addSource.action ? 'outline' : 'default'}
+                            aria-label={t('brain.propose.newItem')}
                             onClick={() =>
                                 setProposeTarget({
                                     mode: 'create',
@@ -185,18 +195,48 @@ export default function BrainExplorer({
                             }
                         >
                             <Plus />
-                            {t('brain.propose.newItem')}
+                            <span
+                                className={
+                                    addSource.action
+                                        ? 'sr-only sm:not-sr-only'
+                                        : undefined
+                                }
+                            >
+                                {t('brain.propose.newItem')}
+                            </span>
                         </Button>
-                    </>
-                ) : undefined
+                    ) : null}
+                    {addSource.action}
+                </>
             }
         >
             <Head title={item?.title ?? t('brain.nav.explorer')} />
-            <PageLayout className="min-h-0">
+            <PageLayout
+                className="min-h-0"
+                subheader={
+                    firstSync ? (
+                        <FirstSourceSyncStatus sync={firstSync} />
+                    ) : undefined
+                }
+                filters={
+                    hasPerimeter ? (
+                        <FilterBar
+                            isDisabled={!hasSources}
+                            search={search}
+                            onSearchChange={setSearch}
+                            searchPlaceholder={t(
+                                'brain.explorer.searchPlaceholder',
+                            )}
+                        />
+                    ) : undefined
+                }
+            >
                 {!hasPerimeter ? (
                     <p className="text-sm text-muted-foreground">
                         {t('brain.scope.none')}
                     </p>
+                ) : !hasSources ? (
+                    <FirstSourceEmptyState action={addSource.action} />
                 ) : (
                     <div className="grid min-h-0 flex-1 gap-6 lg:grid-cols-[18rem_minmax(0,1fr)]">
                         <aside
@@ -206,14 +246,6 @@ export default function BrainExplorer({
                             )}
                         >
                             <div className="flex items-center gap-2">
-                                <FilterSearch
-                                    value={search}
-                                    onChange={setSearch}
-                                    placeholder={t(
-                                        'brain.explorer.searchPlaceholder',
-                                    )}
-                                    className="sm:max-w-none"
-                                />
                                 <Badge variant="secondary" className="shrink-0">
                                     {t('brain.tree.count', {
                                         count: total,
@@ -224,19 +256,8 @@ export default function BrainExplorer({
                             <ScrollArea className="min-h-0 flex-1">
                                 {search.trim() !== '' ? (
                                     matchingFiles.length === 0 ? (
-                                        <PageEmptyState
-                                            icon={SearchX}
-                                            title={
-                                                <EmptyStatus>
-                                                    {t(
-                                                        'brain.explorer.noMatches',
-                                                    )}
-                                                </EmptyStatus>
-                                            }
-                                            description={t(
-                                                'brain.explorer.noMatchesDescription',
-                                            )}
-                                            compact
+                                        <FilterBarNoResults
+                                            onClearAll={() => setSearch('')}
                                             className="border-0"
                                         />
                                     ) : (
@@ -394,6 +415,7 @@ export default function BrainExplorer({
                     </div>
                 )}
             </PageLayout>
+            {addSource.drawer}
 
             <Drawer
                 direction="right"

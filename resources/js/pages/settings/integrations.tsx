@@ -27,6 +27,7 @@ type Props = {
     credentials: GitCredentialRow[];
     allowedHosts: string[];
     hasOrganisation: boolean;
+    canAddSource: boolean;
     integrationsUrl: string;
 };
 
@@ -38,6 +39,7 @@ export default function InstanceIntegrationsSettingsPage({
     credentials,
     allowedHosts,
     hasOrganisation,
+    canAddSource,
     integrationsUrl,
 }: Props) {
     const { t } = useTranslation();
@@ -68,6 +70,7 @@ export default function InstanceIntegrationsSettingsPage({
                         credentials={credentials}
                         allowedHosts={allowedHosts}
                         hasOrganisation={hasOrganisation}
+                        canAddSource={canAddSource}
                     />
                 ) : (
                     <PageEmptyState

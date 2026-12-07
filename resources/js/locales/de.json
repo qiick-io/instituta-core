@@ -788,12 +788,22 @@
                 "internal": "Intern",
                 "restricted": "Eingeschränkt"
             },
-            "fieldGitCredential": "Git-Anmeldedaten",
-            "gitCredentialNone": "Keine (Umgebungs-Fallback)",
+            "fieldGitCredential": "Git-Anmeldedaten (für private Repositorys)",
+            "gitCredentialNone": "Keine",
             "gitCredentialOption": "{{name}}",
-            "gitCredentialHint": "Optional. Muss zu Host und Organisation dieses Repositories passen.",
-            "gitCredentialHintManage": "Optional. Anmeldedaten unter Instanz → Integrationen verwalten.",
-            "manageGitCredentialsLink": "Git-Anmeldedaten verwalten"
+            "gitCredentialHint": "Wähle Anmeldedaten für den Host dieses Repositorys.",
+            "manageGitCredentialsLink": "Git-Anmeldedaten verwalten",
+            "manageGitCredentialsInTab": "Git-Anmeldedaten verwalten (öffnet in einem neuen Tab)",
+            "addSource": "Quelle hinzufügen",
+            "firstSourceTitle": "Füge deine erste Quelle hinzu",
+            "firstSourceDescription": "Eine Quelle ist ein Repository, das die Wissensbasis liest und indexiert.",
+            "firstSync": {
+                "queuedToast": "Quelle hinzugefügt. Erster Abgleich in der Warteschlange.",
+                "idle": "Erster Abgleich in der Warteschlange",
+                "syncing": "Quelle wird synchronisiert",
+                "ok": "Quelle synchronisiert",
+                "failed": "Synchronisierung fehlgeschlagen"
+            }
         },
         "keys": {
             "title": "API-Schlüssel",
@@ -1371,7 +1381,7 @@
         },
         "sources": {
             "title": "Noch keine Quellen",
-            "description": "Quellen erscheinen hier nach der Konfiguration für diesen Scope."
+            "description": "Git-Anmeldedaten gewähren Zugriff auf ein Repository, und das Hinzufügen des Repositorys importiert seine Inhalte."
         },
         "proposals": {
             "title": "Keine Vorschläge in diesem Filter",
@@ -1954,13 +1964,15 @@
                 "unreachable": "Das Remote war nicht erreichbar. URL und Allowlist prüfen."
             },
             "connectionWorks": "Verbindung funktioniert für {{host}}",
+            "sourceHandoffHint": "Speichere diese Anmeldedaten und fahre mit dem Repository-Formular fort.",
+            "addRepositorySource": "Dieses Repository als Quelle hinzufügen",
             "failureTitle": "Verbindung fehlgeschlagen"
         },
         "offer": {
             "title": "Dieses Repository braucht Anmeldedaten",
             "description": "Der Sync konnte sich nicht authentifizieren. Host-Anmeldedaten hinzufügen, dann erneut synchronisieren.",
             "add": "Anmeldedaten hinzufügen",
-            "fromForm": "Noch keine Anmeldedaten für diesen Host. Vor dem Sync eines privaten Repositories hinzufügen."
+            "fromForm": "Für diesen Host sind keine Anmeldedaten eingerichtet."
         },
         "revokeDialog": {
             "title": "{{name}} widerrufen?",

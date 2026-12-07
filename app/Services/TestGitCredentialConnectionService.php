@@ -8,6 +8,7 @@ use App\Data\ResolvedGitAuthData;
 use App\Data\TestGitCredentialConnectionData;
 use App\Enums\GitCredentialKindEnum;
 use App\Enums\GitRemoteAuthFailureEnum;
+use App\Enums\SourceProviderEnum;
 use App\Exceptions\GitRemoteAuthException;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Config;
@@ -28,6 +29,8 @@ use Throwable;
  */
 final class TestGitCredentialConnectionService
 {
+    private const int SOURCE_CHECK_TIMEOUT_SECONDS = 5;
+
     public function __construct(
         private readonly GitSourceSyncService $gitSources = new GitSourceSyncService,
         private readonly ClassifyGitRemoteAuthFailureService $classifier = new ClassifyGitRemoteAuthFailureService,
@@ -55,6 +58,54 @@ final class TestGitCredentialConnectionService
             ];
         }
 
+        $username = match ($data->kind) {
+            GitCredentialKindEnum::UsernameToken => (string) $data->username,
+            GitCredentialKindEnum::GithubFineGrained, GitCredentialKindEnum::HttpsToken => 'x-access-token',
+        };
+
+        if ($data->kind === GitCredentialKindEnum::UsernameToken && ($data->username === null || $data->username === '')) {
+            return [
+                'status' => GitRemoteAuthFailureEnum::AuthFailed->value,
+                'message' => 'Username and token credentials require a username.',
+            ];
+        }
+
+        $timeout = min(30, max(5, Config::integer('instituta.ingest.git_timeout_seconds')));
+
+        return $this->probe($remote, new ResolvedGitAuthData(username: $username, password: $data->secret), $timeout);
+    }
+
+    /**
+     * The GitHub provider requires authentication. Other HTTPS Git sources can be public.
+     * An unreachable host gives no evidence that a selected credential would help.
+     */
+    public function requiresCredential(SourceProviderEnum $provider, string $remoteUrl): bool
+    {
+        $remote = $this->gitSources->validateRemote($remoteUrl);
+        $auth = null;
+        if ($provider === SourceProviderEnum::Github && $remote['host'] === 'github.com') {
+            $auth = app(ResolveGitAuthService::class)->githubFallback();
+            if ($auth === null) {
+                return true;
+            }
+        }
+
+        $result = $this->probe($remote, $auth, self::SOURCE_CHECK_TIMEOUT_SECONDS);
+
+        return in_array($result['status'], [
+            GitRemoteAuthFailureEnum::AuthFailed->value,
+            GitRemoteAuthFailureEnum::WrongScope->value,
+            GitRemoteAuthFailureEnum::Expired->value,
+            GitRemoteAuthFailureEnum::NotVisible->value,
+        ], true);
+    }
+
+    /**
+     * @param  array{url: string, host: string, port: int}  $remote
+     * @return array{status: string, message: string}
+     */
+    private function probe(array $remote, ?ResolvedGitAuthData $auth, int $timeout): array
+    {
         try {
             $destination = app(RemoteUrlGuard::class)->authorize($remote['url'], new UrlGuardOptions(
                 httpsOnly: true,
@@ -69,20 +120,6 @@ final class TestGitCredentialConnectionService
             ];
         }
 
-        $username = match ($data->kind) {
-            GitCredentialKindEnum::UsernameToken => (string) $data->username,
-            GitCredentialKindEnum::GithubFineGrained, GitCredentialKindEnum::HttpsToken => 'x-access-token',
-        };
-
-        if ($data->kind === GitCredentialKindEnum::UsernameToken && ($data->username === null || $data->username === '')) {
-            return [
-                'status' => GitRemoteAuthFailureEnum::AuthFailed->value,
-                'message' => 'Username and token credentials require a username.',
-            ];
-        }
-
-        $auth = new ResolvedGitAuthData(username: $username, password: $data->secret);
-        $timeout = min(30, max(5, Config::integer('instituta.ingest.git_timeout_seconds')));
         $limit = max(1, Config::integer('instituta.ingest.git_max_mib')) * 1024 * 1024;
         $scratch = storage_path('app/instituta/git-credential-tests/'.Str::uuid7()->toString());
         File::ensureDirectoryExists($scratch);
@@ -92,12 +129,15 @@ final class TestGitCredentialConnectionService
             $environment['HOME'] = $scratch;
             $this->gitSources->requireCurloptResolveSupport($scratch, $environment, $limit);
 
-            [$environment, $authTransport] = $this->authEnvironment->apply(
-                $environment,
-                $auth,
-                $remote['host'],
-                $remote['port'],
-            );
+            $authTransport = [];
+            if ($auth !== null) {
+                [$environment, $authTransport] = $this->authEnvironment->apply(
+                    $environment,
+                    $auth,
+                    $remote['host'],
+                    $remote['port'],
+                );
+            }
 
             $address = $destination->pinnedAddress;
             $curlAddress = str_contains($address, ':') ? '['.$address.']' : $address;
@@ -107,7 +147,7 @@ final class TestGitCredentialConnectionService
                 '-c', 'http.proxy=',
                 '-c', 'http.sslVerify=true',
                 ...$authTransport,
-                'ls-remote', '--heads', '--', $remote['url'],
+                'ls-remote', '--', $remote['url'], 'HEAD',
             ];
 
             $command = [
@@ -134,7 +174,7 @@ final class TestGitCredentialConnectionService
             }
 
             $failure = $this->classifier->fromProcessOutput($result->errorOutput(), $result->output())
-                ?? GitRemoteAuthFailureEnum::AuthFailed;
+                ?? ($auth === null ? GitRemoteAuthFailureEnum::Unreachable : GitRemoteAuthFailureEnum::AuthFailed);
 
             return [
                 'status' => $failure->value,

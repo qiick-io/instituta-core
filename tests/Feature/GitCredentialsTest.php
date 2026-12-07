@@ -79,6 +79,25 @@ it('encrypts the secret at rest and never returns it in the UI payload', functio
             ->missing('credentials.0.secret'));
 });
 
+it('hands off the tested repository URL and credential ID without adding the source', function (): void {
+    $seed = gitCredentialsAdmin();
+    $remoteUrl = 'https://github.com/example/knowledge';
+
+    $this->actingAs($seed['user'])->post(route('integrations.git-credentials.store'), [
+        'name' => 'Knowledge',
+        'host' => 'github.com',
+        'kind' => 'github_fine_grained',
+        'secret' => 'draft-credential-secret',
+        'expires_at' => now()->addMonth()->toDateString(),
+        'source_remote_url' => $remoteUrl,
+    ])->assertRedirect(route('repositories.index'));
+
+    $credential = GitCredential::query()->sole();
+    $this->get(route('repositories.index'))->assertInertia(fn ($page) => $page
+        ->hasFlash('sourceDraft', ['remoteUrl' => $remoteUrl, 'gitCredentialId' => $credential->id, 'provider' => 'github'])
+        ->has('sources', 0));
+});
+
 it('shows the Git credentials section on Instance Integrations for managers', function (): void {
     $seed = gitCredentialsAdmin();
     GitCredential::factory()->create([
