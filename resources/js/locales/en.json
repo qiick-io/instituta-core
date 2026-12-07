@@ -17,6 +17,7 @@
     "a11y": {
         "breadcrumb": "Breadcrumb",
         "close": "Close",
+        "opensInNewTab": "opens in a new tab",
         "loading": "Loading",
         "mainNav": "Main navigation",
         "pageActions": "Page actions",
@@ -123,6 +124,7 @@
         }
     },
     "common": {
+        "loadingTable": "Loading table",
         "cancel": "Cancel",
         "clearFilters": "Clear filters",
         "delete": "Delete",
@@ -785,7 +787,7 @@
             "fieldAdapter": "Format",
             "fieldVisibility": "Default visibility",
             "fieldSyncInterval": "Sync every (minutes)",
-            "syncIntervalHint": "0 turns scheduled syncs off. Empty uses the default: 15 for Git and GitHub, off for a local folder.",
+            "syncIntervalHint": "Set to 0 to turn off scheduled syncs. Leave empty to use the default: 15 for Git and GitHub, off for a local folder.",
             "fieldShared": "Shared with every client and product of the organisation",
             "saveCreate": "Add repository",
             "saveEdit": "Save changes",
@@ -1463,6 +1465,11 @@
             "trashTitle": "Trash is empty",
             "trashDescription": "Deleted groups appear here until you restore or permanently remove them.",
             "backToList": "Back to groups"
+        },
+        "users": {
+            "title": "No users yet",
+            "description": "Create a user to give them access to Instituta.",
+            "cta": "Create user"
         }
     },
     "errors": {
@@ -2051,5 +2058,11 @@
             "description": "Linked repositories will sync anonymously. Private repositories need a replacement credential, and proposal publishing needs one with write access. This cannot be undone.",
             "confirm": "Revoke credential"
         }
+    },
+    "unsavedChanges": {
+        "title": "Unsaved changes",
+        "description": "Leave this form and discard your changes?",
+        "discard": "Discard changes",
+        "keepEditing": "Keep editing"
     }
 }
