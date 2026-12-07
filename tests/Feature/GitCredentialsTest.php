@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\GitCredentialKindEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\SourceProviderEnum;
@@ -452,7 +453,7 @@ it('tests a credential without storing the secret on failure', function (): void
 
         expect(implode(' ', (array) $process->command))->not->toContain('ephemeral-secret-token');
 
-        return Process::result(errorOutput: 'Authentication failed for https://github.com/acme/brain.git', exitCode: 1);
+        return Process::result(errorOutput: 'Authentication failed for ephemeral-secret-token (raw probe output)', exitCode: 1);
     });
 
     $this->actingAs($seed['user'])
@@ -464,10 +465,135 @@ it('tests a credential without storing the secret on failure', function (): void
         ])
         ->assertOk()
         ->assertJsonPath('status', 'auth_failed')
-        ->assertJsonMissing(['secret' => 'ephemeral-secret-token']);
+        ->assertDontSee('ephemeral-secret-token')
+        ->assertDontSee('raw probe output');
 
     expect(GitCredential::query()->count())->toBe(0);
     expect((string) json_encode(DB::table('activity_log')->pluck('properties')))->not->toContain('ephemeral-secret-token');
+});
+
+it('returns field errors for inputs missing from a new credential test', function (): void {
+    $seed = gitCredentialsAdmin();
+    Process::fake();
+
+    $this->actingAs($seed['user'])
+        ->postJson(route('integrations.git-credentials.test'), [
+            'host' => 'github.com',
+            'kind' => 'github_fine_grained',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.remote_url.0', 'Enter a repository URL to test the connection.')
+        ->assertJsonPath('errors.secret.0', 'Enter a secret to test the connection.');
+
+    Process::assertNothingRan();
+});
+
+it('uses saved authentication details for a stored secret and draft details for a replacement', function (
+    ?string $replacement,
+    GitCredentialKindEnum $kind,
+    ?string $username,
+    string $expectedUsername,
+): void {
+    $seed = gitCredentialsAdmin();
+    $credential = GitCredential::factory()->create([
+        'organisation_id' => $seed['organisation']->id,
+        'kind' => GitCredentialKindEnum::UsernameToken,
+        'username' => 'saved-git-user',
+        'secret' => 'sample-saved-git-secret',
+        'expires_at' => $replacement === null ? now()->addMonth() : now()->subSecond(),
+    ]);
+
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
+
+    Process::fake(function (PendingProcess $process) use ($replacement, $credential, $expectedUsername) {
+        if (in_array('help', (array) $process->command, true)) {
+            return Process::result(output: "http.curloptResolve\n");
+        }
+
+        expect($process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'])->toBe($replacement ?? $credential->secret)
+            ->and($process->environment['INSTITUTA_GIT_ASKPASS_USERNAME'])->toBe($expectedUsername);
+
+        return Process::result();
+    });
+
+    $this->actingAs($seed['user'])
+        ->postJson(route('integrations.git-credentials.test', $credential), [
+            'host' => $credential->host,
+            'kind' => $kind->value,
+            'username' => $username,
+            'secret' => $replacement,
+            'remote_url' => 'https://github.com/acme/brain.git',
+        ])
+        ->assertOk()
+        ->assertJsonPath('status', 'ok')
+        ->assertDontSee($credential->secret)
+        ->assertDontSee($replacement ?? $credential->secret);
+
+    Process::assertRan(fn (PendingProcess $process): bool => in_array('ls-remote', (array) $process->command, true));
+
+    expect($credential->refresh()->secret)->toBe('sample-saved-git-secret');
+})->with([
+    'stored kind' => [null, GitCredentialKindEnum::HttpsToken, 'draft-git-user', 'saved-git-user'],
+    'stored username' => [null, GitCredentialKindEnum::UsernameToken, null, 'saved-git-user'],
+    'typed replacement for an expired credential' => ['typed-replacement-secret', GitCredentialKindEnum::UsernameToken, 'draft-git-user', 'draft-git-user'],
+]);
+
+it('rejects an expired saved credential on the secret field before making a connection', function (): void {
+    $seed = gitCredentialsAdmin();
+    $credential = GitCredential::factory()->expired()->create(['organisation_id' => $seed['organisation']->id]);
+    $resolver = Mockery::mock(HostResolverContract::class);
+    $resolver->shouldNotReceive('resolve');
+    $this->app->instance(HostResolverContract::class, $resolver);
+    $this->app->forgetInstance(RemoteUrlGuard::class);
+    Process::fake();
+
+    $this->actingAs($seed['user'])
+        ->postJson(route('integrations.git-credentials.test', $credential), [
+            'host' => $credential->host,
+            'kind' => $credential->kind->value,
+            'remote_url' => 'https://github.com/acme/brain.git',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.secret.0', 'The saved credential has expired. Enter a replacement secret to test the connection.');
+
+    Process::assertNothingRan();
+});
+
+it('rejects tests of a stored credential from another organisation', function (): void {
+    $seed = gitCredentialsAdmin();
+    $credential = GitCredential::factory()->create();
+    Process::fake();
+
+    $this->actingAs($seed['user'])
+        ->postJson(route('integrations.git-credentials.test', $credential), [
+            'host' => $credential->host,
+            'kind' => $credential->kind->value,
+            'remote_url' => 'https://github.com/acme/brain.git',
+        ])
+        ->assertForbidden();
+
+    Process::assertNothingRan();
+});
+
+it('keeps a stored secret scoped to its saved host', function (): void {
+    config(['instituta.ingest.git_allowed_hosts' => 'github.com:443,gitlab.com:443']);
+    $seed = gitCredentialsAdmin();
+    $credential = GitCredential::factory()->create(['organisation_id' => $seed['organisation']->id]);
+    Process::fake();
+
+    $this->actingAs($seed['user'])
+        ->postJson(route('integrations.git-credentials.test', $credential), [
+            'host' => 'gitlab.com',
+            'kind' => 'https_token',
+            'remote_url' => 'https://gitlab.com/acme/brain.git',
+        ])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.host.0', 'Select the saved host to test its stored secret.');
+
+    Process::assertNothingRan();
 });
 
 it('records auth_required when git sync fails authentication', function (): void {
@@ -512,8 +638,8 @@ it('refuses a test connection when the repository host does not match the creden
             'secret' => 'abcdefgh1234',
             'remote_url' => 'https://gitlab.com/acme/brain.git',
         ])
-        ->assertOk()
-        ->assertJsonPath('status', 'not_visible');
+        ->assertUnprocessable()
+        ->assertJsonPath('errors.remote_url.0', 'Enter a repository URL on the selected Git host.');
 
     Process::assertNothingRan();
 });
@@ -529,7 +655,8 @@ it('refuses username_token tests without a username and when git lacks curloptRe
             'secret' => 'abcdefgh1234',
             'remote_url' => 'https://github.com/acme/brain.git',
         ])
-        ->assertUnprocessable();
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('username');
 
     $resolver = Mockery::mock(HostResolverContract::class);
     $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
@@ -546,5 +673,5 @@ it('refuses username_token tests without a username and when git lacks curloptRe
             'remote_url' => 'https://github.com/acme/brain.git',
         ])
         ->assertOk()
-        ->assertJsonPath('status', 'unreachable');
+        ->assertJsonPath('status', 'unavailable');
 });

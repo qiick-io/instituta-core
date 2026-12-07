@@ -1945,17 +1945,16 @@
         "test": {
             "button": "Verbindung testen",
             "testing": "Teste…",
-            "remoteUrl": "Repository-URL zum Testen",
-            "remoteUrlHint": "Optional. Führt git ls-remote mit diesem Geheimnis aus; bei Fehler wird nichts gespeichert.",
-            "needSecretAndUrl": "Geheimnis und Repository-URL zum Testen einfügen.",
+            "remoteUrl": "Repository-URL (optional)",
+            "remoteUrlHint": "Für den Verbindungstest erforderlich. Du kannst die Anmeldedaten ohne Repository-URL speichern.",
             "unreachable": "Der Verbindungstest konnte nicht laufen. Erneut versuchen.",
             "results": {
                 "ok": "Verbindung erfolgreich. Die Anmeldedaten können dieses Repository lesen.",
                 "auth_failed": "Authentifizierung fehlgeschlagen. Geheimnis und Benutzername prüfen.",
-                "wrong_scope": "Authentifiziert, aber dem Token fehlt Contents-Lesezugriff.",
+                "wrong_scope": "Dem Token fehlt der Lesezugriff. Erteile ihm Lesezugriff auf die Repository-Inhalte.",
                 "expired": "Das Token ist abgelaufen. Ein neues erstellen.",
-                "not_visible": "Das Repository ist mit diesen Anmeldedaten nicht sichtbar.",
-                "unreachable": "Das Remote war nicht erreichbar. URL und Allowlist prüfen."
+                "not_visible": "Das Repository wurde nicht gefunden. Prüfe die URL und den Zugriff dieser Anmeldedaten.",
+                "unreachable": "Der Git-Host war nicht erreichbar. Prüfe die Repository-URL und das Netzwerk und versuche es erneut."
             },
             "connectionWorks": "Verbindung funktioniert für {{host}}",
             "failureTitle": "Verbindung fehlgeschlagen"

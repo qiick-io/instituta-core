@@ -37,6 +37,7 @@ use App\Models\StructuredTable;
 use App\Models\VaultVersion;
 use App\Notifications\SyncFailedNotification;
 use App\Notifications\SyncFinishedNotification;
+use Illuminate\Cache\Lock;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +60,8 @@ use Throwable;
  */
 final class SourceSyncService
 {
+    private const int LOCK_SECONDS = 900;
+
     /** @var list<string> Sections created or changed by the running sync, embedded once it commits (#226). */
     private array $sectionsToEmbed = [];
 
@@ -75,19 +78,53 @@ final class SourceSyncService
     /**
      * @return array<string, mixed>
      */
-    public function sync(Source $source, bool $isForced = true): array
+    public function sync(Source $source, bool $isForced = true, ?string $lockOwner = null): array
     {
         // Inline syncs and queued jobs share the mirror and must publish in preparation order.
-        return Cache::lock('instituta.source-sync:'.$source->id, 900)->get(fn (): array => $this->syncLocked($source->refresh(), $isForced)) ?: [
-            'reason' => 'sync_in_progress',
-            'message' => 'This source already has a sync in progress.',
-            'items_upserted' => 0,
-            'sections_upserted' => 0,
-            'links_upserted' => 0,
-            'skipped' => [],
-            'issues' => [],
-            'versions_upserted' => 0,
-        ];
+        return Cache::lock($this->lockName($source->id), self::LOCK_SECONDS, $lockOwner)
+            ->get(fn (): array => $this->syncLocked($source->refresh(), $isForced)) ?: [
+                'reason' => 'sync_in_progress',
+                'message' => 'This source already has a sync in progress.',
+                'items_upserted' => 0,
+                'sections_upserted' => 0,
+                'links_upserted' => 0,
+                'skipped' => [],
+                'issues' => [],
+                'versions_upserted' => 0,
+            ];
+    }
+
+    /**
+     * Settle only the sync that the failed queue attempt owned. Leave the lease in place
+     * because a timed-out worker may still have a Git child writing the scratch mirror.
+     */
+    public function recordInterruptedSync(string $sourceId, string $lockOwner): void
+    {
+        $lock = Cache::restoreLock($this->lockName($sourceId), $lockOwner);
+
+        if (! $lock instanceof Lock || ! $lock->isOwnedByCurrentProcess()) {
+            return;
+        }
+
+        $source = Source::query()->useWritePdo()->where('sync_status', SyncStatusEnum::Syncing)->find($sourceId);
+
+        if ($source !== null) {
+            $this->fail($source, [
+                'reason' => 'sync_failed',
+                'message' => 'The sync worker stopped before this source finished syncing.',
+                'items_upserted' => 0,
+                'sections_upserted' => 0,
+                'links_upserted' => 0,
+                'skipped' => [],
+                'issues' => [],
+                'versions_upserted' => 0,
+            ]);
+        }
+    }
+
+    private function lockName(string $sourceId): string
+    {
+        return 'instituta.source-sync:'.$sourceId;
     }
 
     /** @return array<string, mixed> */
@@ -97,11 +134,11 @@ final class SourceSyncService
         $this->sectionsToEmbed = [];
         $snapshot = null;
 
-        $source->forceFill([
-            'sync_status' => SyncStatusEnum::Syncing,
-        ])->save();
-
         try {
+            $source->forceFill([
+                'sync_status' => SyncStatusEnum::Syncing,
+            ])->save();
+
             $this->denylist->assertAllowed($source->name, $source->remote_url, $source->local_path);
 
             $workspace = $this->prepareWorkspace($source);

@@ -5,29 +5,41 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\CreateMigrationSchemaService;
 use Illuminate\Console\Command;
+use Illuminate\Database\DatabaseManager;
 use Illuminate\Support\Facades\Schema;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Formatter\OutputFormatter;
 
 /**
- * Validates Instituta deploy-time resources on the write connection.
- *
- * Proves the brain perimeter candidate views exist so a beta database that
- * missed the folded create migration fails closed with the reset path instead
- * of SQL errors on every brain read.
+ * Validates the live app tables and brain perimeter views before deployment.
  */
 #[AsCommand(name: 'instituta:check')]
 class CheckCommand extends Command
 {
     protected $signature = 'instituta:check';
 
-    protected $description = 'Check Instituta schema resources required for brain authorization';
+    protected $description = 'Check Instituta tables, columns and brain perimeter views on the write connection';
+
+    public const string SCHEMA_DRIFT_HINT = 'beta schema drift: reset the database (docs/upgrade.md)';
 
     private const string RESET_HINT = 'Beta databases must reset: php artisan migrate:fresh --drop-views --seed, then php artisan instituta:setup-link.';
 
-    public function handle(BrainResourceRegistryService $resources): int
+    public function handle(BrainResourceRegistryService $resources, CreateMigrationSchemaService $schema, DatabaseManager $database): int
     {
+        $schemaProblems = $schema->problems($database);
+
+        if ($schemaProblems !== []) {
+            foreach ($schemaProblems as $problem) {
+                $this->error(OutputFormatter::escape($problem));
+            }
+
+            $this->error(self::SCHEMA_DRIFT_HINT);
+
+            return self::FAILURE;
+        }
+
         $problems = [];
 
         foreach (['brain_perimeter_records', 'brain_perimeter_product_scope'] as $view) {
@@ -43,7 +55,7 @@ class CheckCommand extends Command
         }
 
         if ($problems === []) {
-            $this->info('Instituta brain perimeter views are ready.');
+            $this->info('Instituta tables, columns and brain perimeter views are ready.');
 
             return self::SUCCESS;
         }

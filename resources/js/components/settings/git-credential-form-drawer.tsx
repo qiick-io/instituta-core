@@ -1,8 +1,11 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, useHttp } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import GitCredentialsController from '@/actions/App/Http/Controllers/Settings/GitCredentialsController';
-import { GitCredentialFormFields } from '@/components/settings/git-credential-form-fields';
+import {
+    GitCredentialFormFields,
+    type GitCredentialTestFields,
+} from '@/components/settings/git-credential-form-fields';
 import type { GitCredentialRow } from '@/pages/settings/integrations';
 import { FormFooterActions } from '@/components/form-footer-actions';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -16,20 +19,6 @@ import {
 } from '@/components/ui/drawer';
 import { toast } from '@/lib/toast';
 
-function csrfHeaders(): Record<string, string> {
-    const cookieMatch = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]+)/);
-
-    if (cookieMatch?.[1]) {
-        return { 'X-XSRF-TOKEN': decodeURIComponent(cookieMatch[1]) };
-    }
-
-    const meta = document
-        .querySelector('meta[name="csrf-token"]')
-        ?.getAttribute('content');
-
-    return meta ? { 'X-CSRF-TOKEN': meta } : {};
-}
-
 type FormState = {
     name: string;
     host: string;
@@ -41,7 +30,6 @@ type FormState = {
 
 type TestResult = {
     status: string;
-    message: string;
 };
 
 const EMPTY_FORM: FormState = {
@@ -62,9 +50,8 @@ const KNOWN_TEST_FAILURE_STATUSES = new Set([
 ]);
 
 /**
- * Create or replace an organisation Git credential; the secret is write-only
- * (#492, #496). Test connection uses the footer auxiliary rule: success toast,
- * failure Alert at the top of the body (forms.md Test action results).
+ * Create or replace a write-only Git credential. The auxiliary probe owns
+ * its validation errors so a test URL never blocks saving.
  */
 export function GitCredentialFormDrawer({
     editing,
@@ -85,17 +72,21 @@ export function GitCredentialFormDrawer({
 }) {
     const { t } = useTranslation();
     const form = useForm<FormState>({ ...EMPTY_FORM });
+    const test = useHttp<GitCredentialTestFields, TestResult>();
     const [remoteUrl, setRemoteUrl] = useState(testRemoteUrl);
     const [testFailureMessage, setTestFailureMessage] = useState<string | null>(
         null,
     );
     const [testFailureAttempt, setTestFailureAttempt] = useState(0);
-    const [isTesting, setIsTesting] = useState(false);
+    const [shouldFocusTestError, setShouldFocusTestError] = useState(false);
+    const formRef = useRef<HTMLFormElement>(null);
     const testFailureAlertRef = useRef<HTMLDivElement>(null);
     const isCreate = editing === null;
-    const isFooterBusy = isTesting || form.processing;
+    const isFooterBusy = test.processing || form.processing;
 
     useEffect(() => {
+        test.cancel();
+
         if (!open) {
             return;
         }
@@ -126,11 +117,22 @@ export function GitCredentialFormDrawer({
         form.setDefaults({ ...payload });
         form.setData(payload);
         form.clearErrors();
+        test.clearErrors();
+        setShouldFocusTestError(false);
         setRemoteUrl(testRemoteUrl);
         setTestFailureMessage(null);
         setTestFailureAttempt(0);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable
     }, [editing, open, allowedHosts, initialHost, testRemoteUrl]);
+
+    useEffect(() => {
+        if (shouldFocusTestError) {
+            formRef.current
+                ?.querySelector<HTMLElement>('[data-git-test-invalid="true"]')
+                ?.focus();
+            setShouldFocusTestError(false);
+        }
+    }, [shouldFocusTestError]);
 
     useEffect(() => {
         if (testFailureMessage === null || testFailureAttempt === 0) {
@@ -139,24 +141,17 @@ export function GitCredentialFormDrawer({
 
         testFailureAlertRef.current?.scrollIntoView({
             block: 'nearest',
-            behavior: 'smooth',
         });
     }, [testFailureMessage, testFailureAttempt]);
 
-    const showTestFailure = (message: string): void => {
-        setTestFailureMessage(message);
-        setTestFailureAttempt((current) => current + 1);
-    };
-
-    const failureMessageForStatus = (status: string): string => {
-        if (KNOWN_TEST_FAILURE_STATUSES.has(status)) {
-            return t(`gitCredentials.test.results.${status}`);
+    const submit = (): void => {
+        if (isFooterBusy) {
+            return;
         }
 
-        return t('gitCredentials.test.unreachable');
-    };
+        test.clearErrors();
+        setTestFailureMessage(null);
 
-    const submit = (): void => {
         const options = {
             preserveScroll: true,
             onSuccess: () => {
@@ -173,58 +168,50 @@ export function GitCredentialFormDrawer({
     };
 
     const runTest = (): void => {
-        if (form.data.secret.trim() === '' || remoteUrl.trim() === '') {
-            showTestFailure(t('gitCredentials.test.needSecretAndUrl'));
-
-            return;
-        }
-
-        setIsTesting(true);
+        test.clearErrors();
         setTestFailureMessage(null);
 
-        void fetch(GitCredentialsController.test.url(), {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: {
-                Accept: 'application/json',
-                'Content-Type': 'application/json',
-                'X-Requested-With': 'XMLHttpRequest',
-                ...csrfHeaders(),
-            },
-            body: JSON.stringify({
-                host: form.data.host,
-                kind: form.data.kind,
-                username: form.data.username || null,
-                secret: form.data.secret,
-                remote_url: remoteUrl.trim(),
-            }),
-        })
-            .then(async (response) => {
-                const payload = (await response.json()) as TestResult;
+        test.transform(() => ({
+            host: form.data.host,
+            kind: form.data.kind,
+            username: form.data.username || null,
+            secret: form.data.secret || null,
+            remote_url: remoteUrl.trim(),
+        }));
 
-                if (!response.ok || typeof payload.status !== 'string') {
-                    showTestFailure(t('gitCredentials.test.unreachable'));
+        const showRequestFailure = (): void => {
+            toast.error(t('gitCredentials.test.unreachable'));
+        };
 
-                    return;
-                }
-
-                if (payload.status === 'ok') {
-                    toast.success(
-                        t('gitCredentials.test.connectionWorks', {
-                            host: form.data.host,
-                        }),
-                    );
-                    setTestFailureMessage(null);
-
-                    return;
-                }
-
-                showTestFailure(failureMessageForStatus(payload.status));
+        void test
+            .submit(GitCredentialsController.test(editing?.id), {
+                onSuccess: (result) => {
+                    if (result?.status === 'ok') {
+                        toast.success(
+                            t('gitCredentials.test.connectionWorks', {
+                                host: form.data.host,
+                            }),
+                        );
+                    } else if (
+                        KNOWN_TEST_FAILURE_STATUSES.has(result?.status)
+                    ) {
+                        setTestFailureMessage(
+                            t(`gitCredentials.test.results.${result.status}`),
+                        );
+                        setTestFailureAttempt((current) => current + 1);
+                    } else {
+                        showRequestFailure();
+                    }
+                },
+                onError: () => {
+                    setShouldFocusTestError(true);
+                },
+                onHttpException: showRequestFailure,
+                onNetworkError: showRequestFailure,
             })
             .catch(() => {
-                showTestFailure(t('gitCredentials.test.unreachable'));
-            })
-            .finally(() => setIsTesting(false));
+                // Inertia has already routed the failure or cancelled the probe.
+            });
     };
 
     return (
@@ -241,6 +228,7 @@ export function GitCredentialFormDrawer({
             </DrawerHeader>
 
             <form
+                ref={formRef}
                 className="flex min-h-0 flex-1 flex-col overflow-hidden"
                 noValidate
                 onSubmit={(event) => {
@@ -276,6 +264,8 @@ export function GitCredentialFormDrawer({
                         secretHint={editing?.secret_hint ?? ''}
                         remoteUrl={remoteUrl}
                         onRemoteUrlChange={setRemoteUrl}
+                        testErrors={test.errors}
+                        onClearTestError={test.clearErrors}
                     />
                 </DrawerBody>
 
@@ -288,10 +278,12 @@ export function GitCredentialFormDrawer({
                         }
                         primaryType="submit"
                         isProcessing={isFooterBusy}
-                        processingSlot={isTesting ? 'auxiliary' : 'primary'}
+                        processingSlot={
+                            test.processing ? 'auxiliary' : 'primary'
+                        }
                         onCancel={onCancel}
                         auxiliaryAction={{
-                            label: isTesting
+                            label: test.processing
                                 ? t('gitCredentials.test.testing')
                                 : t('gitCredentials.test.button'),
                             onClick: runTest,
