@@ -27,6 +27,7 @@ use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Dotenv\Dotenv;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Cache;
@@ -175,7 +176,7 @@ it('allows only registered HTTPS Git repo addresses', function (string $remote):
     'https://user:secret@github.com/brain.git', 'https://github.com/brain.git?query=yes',
 ]);
 
-it('indexes a Git mirror with sanitised Git config and proxy variables and LFS smudge disabled for every child', function (): void {
+it('indexes a Git mirror with sanitised config, proxy and credential variables and LFS smudge disabled for every child', function (): void {
     $organisation = Organisation::factory()->create();
     config(['instituta.ingest.git_allowed_hosts' => 'example.test:8443']);
     $resolver = Mockery::mock(HostResolverContract::class);
@@ -221,16 +222,35 @@ it('indexes a Git mirror with sanitised Git config and proxy variables and LFS s
         return Process::result();
     });
 
-    $previousGitConfig = getenv('GIT_CONFIG_COUNT');
-    $previousProxy = getenv('HTTPS_PROXY');
-    putenv('GIT_CONFIG_COUNT=1');
-    putenv('HTTPS_PROXY=https://proxy.example.test');
+    $inheritedEnvironment = [
+        'GIT_CONFIG_COUNT' => '1',
+        'GIT_ASKPASS' => '/fixture/askpass',
+        'SSH_ASKPASS' => '/fixture/askpass',
+        'SSH_ASKPASS_REQUIRE' => 'force',
+        'SSH_AUTH_SOCK' => '/fixture/agent.sock',
+        'SUDO_ASKPASS' => '/fixture/askpass',
+        'GCM_PROVIDER' => 'github',
+        'GH_TOKEN' => 'fixture-only',
+        'NETRC' => '/fixture/netrc',
+        'INSTITUTA_GIT_ASKPASS_PASSWORD' => 'fixture-only',
+        'INSTITUTA_GIT_AUTH_HEADER' => 'fixture-only',
+        'INSTITUTA_GITHUB_TOKEN' => 'fixture-only',
+        'HTTPS_PROXY' => 'https://proxy.example.test',
+    ];
+    $previousEnvironment = [];
+
+    foreach ($inheritedEnvironment as $name => $value) {
+        $previousEnvironment[$name] = getenv($name);
+        putenv($name.'='.$value);
+    }
 
     try {
         $report = app(SourceSyncService::class)->sync($source->fresh());
     } finally {
-        putenv($previousGitConfig === false ? 'GIT_CONFIG_COUNT' : 'GIT_CONFIG_COUNT='.$previousGitConfig);
-        putenv($previousProxy === false ? 'HTTPS_PROXY' : 'HTTPS_PROXY='.$previousProxy);
+        foreach ($previousEnvironment as $name => $value) {
+            putenv($value === false ? $name : $name.'='.$value);
+        }
+
         File::deleteDirectory($mirror);
     }
 
@@ -249,9 +269,15 @@ it('indexes a Git mirror with sanitised Git config and proxy variables and LFS s
             && $process->timeout === 120;
     });
 
-    Process::assertDidntRun(fn (PendingProcess $process): bool => ($process->environment['GIT_CONFIG_COUNT'] ?? null) !== false
-        || ($process->environment['HTTPS_PROXY'] ?? null) !== false
-        || ($process->environment['GIT_LFS_SKIP_SMUDGE'] ?? null) !== '1');
+    Process::assertDidntRun(function (PendingProcess $process) use ($inheritedEnvironment): bool {
+        foreach (array_keys($inheritedEnvironment) as $name) {
+            if (($process->environment[$name] ?? null) !== false) {
+                return true;
+            }
+        }
+
+        return ($process->environment['GIT_LFS_SKIP_SMUDGE'] ?? null) !== '1';
+    });
 
     expect($source->sync_status)->toBe(SyncStatusEnum::Ok)
         ->and($source->last_synced_commit)->toBe('abcdef0123456789abcdef0123456789abcdef01')
@@ -259,6 +285,17 @@ it('indexes a Git mirror with sanitised Git config and proxy variables and LFS s
         ->and(Item::query()->where('source_id', $source->id)->count())->toBeGreaterThan(0)
         ->and(SourceVersion::query()->where('source_id', $source->id)->where('label', 'v1.0.0')->exists())->toBeTrue()
         ->and(VaultVersion::query()->where('organisation_id', $organisation->id)->exists())->toBeTrue();
+});
+
+it('gives Docker Git syncs time to finish before the database queue retries them', function (): void {
+    $entrypoint = File::get(base_path('docker/entrypoint.sh'));
+    $dockerEnvironment = Dotenv::parse(File::get(base_path('.env.docker.example')));
+    expect(preg_match('/\bqueue:work\b[^\r\n]* --timeout=(\d+)\b/', $entrypoint, $matches))->toBe(1);
+
+    $workerTimeout = (int) $matches[1];
+    expect($workerTimeout)->toBeGreaterThan(config('instituta.ingest.git_timeout_seconds'))
+        ->and(config('queue.connections.database.retry_after'))->toBeGreaterThan($workerTimeout)
+        ->and((int) $dockerEnvironment['DB_QUEUE_RETRY_AFTER'])->toBeGreaterThan($workerTimeout);
 });
 
 it('refuses all Git transport when DNS has a non-public or empty answer', function (array $addresses): void {

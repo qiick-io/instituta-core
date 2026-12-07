@@ -183,6 +183,35 @@ it('validates the location and refuses denylisted sources', function (): void {
     expect(Source::query()->count())->toBe(0);
 });
 
+it('limits source creation and manual sync to a shared budget per owner', function (): void {
+    Queue::fake([SyncSourceJob::class]);
+    $sources = Source::factory()->github()->count(9)->create(['organisation_id' => $this->organisation->id]);
+    $credential = GitCredential::factory()->create(['organisation_id' => $this->organisation->id, 'host' => 'github.com']);
+    $payload = githubSourcePayload(['git_credential_id' => $credential->id]);
+    $this->actingAs($this->owner);
+
+    foreach ($sources as $source) {
+        $this->post(route('repositories.sync', $source))->assertRedirect(route('repositories.index'));
+    }
+
+    $this->post(route('repositories.store'), $payload)->assertRedirect(route('repositories.index'));
+    $this->post(route('repositories.store'), [...$payload, 'name' => 'Throttled source'])
+        ->assertTooManyRequests()
+        ->assertHeader('Retry-After');
+    $this->post(route('repositories.sync', $sources->firstOrFail()))
+        ->assertTooManyRequests()
+        ->assertHeader('Retry-After');
+
+    expect(Source::query()->count())->toBe(10);
+    Queue::assertPushed(SyncSourceJob::class, 10);
+
+    $anotherOwner = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($anotherOwner, $this->organisation, RoleEnum::Owner);
+    $this->actingAs($anotherOwner)
+        ->post(route('repositories.store'), [...$payload, 'name' => 'Another owner source'])
+        ->assertRedirect(route('repositories.index'));
+});
+
 it('lets owners edit, sync and remove a source, and nobody else', function (): void {
     Queue::fake();
     $credential = GitCredential::factory()->create(['organisation_id' => $this->organisation->id, 'host' => 'github.com']);
