@@ -8,17 +8,16 @@ use App\Data\ResolvedGitAuthData;
 use App\Data\TestGitCredentialConnectionData;
 use App\Enums\GitCredentialKindEnum;
 use App\Enums\GitRemoteAuthFailureEnum;
-use App\Exceptions\GitRemoteAuthException;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Qiick\Outbound\Ssrf\UnsafeUrlException;
 use Qiick\Outbound\Ssrf\UrlGuardOptions;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -41,18 +40,16 @@ final class TestGitCredentialConnectionService
     {
         try {
             $remote = $this->gitSources->validateRemote($data->remoteUrl);
-        } catch (InvalidArgumentException $exception) {
-            return [
-                'status' => GitRemoteAuthFailureEnum::Unreachable->value,
-                'message' => $exception->getMessage(),
-            ];
+        } catch (InvalidArgumentException) {
+            throw ValidationException::withMessages([
+                'remote_url' => __('git-credentials.test.approved_url'),
+            ]);
         }
 
         if (strtolower($remote['host']) !== $data->host) {
-            return [
-                'status' => GitRemoteAuthFailureEnum::NotVisible->value,
-                'message' => 'The repository host does not match the credential host.',
-            ];
+            throw ValidationException::withMessages([
+                'remote_url' => __('git-credentials.test.matching_host'),
+            ]);
         }
 
         try {
@@ -62,11 +59,10 @@ final class TestGitCredentialConnectionService
                 enforceHostAllowlist: true,
                 hostAllowlist: [$remote['host']],
             ));
-        } catch (UnsafeUrlException $exception) {
-            return [
-                'status' => GitRemoteAuthFailureEnum::Unreachable->value,
-                'message' => 'Git source destination refused: '.$exception->reason(),
-            ];
+        } catch (UnsafeUrlException) {
+            throw ValidationException::withMessages([
+                'remote_url' => __('git-credentials.test.approved_url'),
+            ]);
         }
 
         $username = match ($data->kind) {
@@ -74,20 +70,13 @@ final class TestGitCredentialConnectionService
             GitCredentialKindEnum::GithubFineGrained, GitCredentialKindEnum::HttpsToken => 'x-access-token',
         };
 
-        if ($data->kind === GitCredentialKindEnum::UsernameToken && ($data->username === null || $data->username === '')) {
-            return [
-                'status' => GitRemoteAuthFailureEnum::AuthFailed->value,
-                'message' => 'Username and token credentials require a username.',
-            ];
-        }
-
         $auth = new ResolvedGitAuthData(username: $username, password: $data->secret);
         $timeout = min(30, max(5, Config::integer('instituta.ingest.git_timeout_seconds')));
         $limit = max(1, Config::integer('instituta.ingest.git_max_mib')) * 1024 * 1024;
         $scratch = storage_path('app/instituta/git-credential-tests/'.Str::uuid7()->toString());
-        File::ensureDirectoryExists($scratch);
 
         try {
+            File::ensureDirectoryExists($scratch);
             $environment = $this->gitSources->environment();
             $environment['HOME'] = $scratch;
             $this->gitSources->requireCurloptResolveSupport($scratch, $environment, $limit);
@@ -140,20 +129,10 @@ final class TestGitCredentialConnectionService
                 'status' => $failure->value,
                 'message' => $failure->safeMessage(),
             ];
-        } catch (GitRemoteAuthException $exception) {
-            return [
-                'status' => $exception->failure->value,
-                'message' => $exception->getMessage(),
-            ];
-        } catch (RuntimeException $exception) {
-            return [
-                'status' => GitRemoteAuthFailureEnum::Unreachable->value,
-                'message' => $exception->getMessage(),
-            ];
         } catch (Throwable) {
             return [
-                'status' => GitRemoteAuthFailureEnum::Unreachable->value,
-                'message' => 'The connection test failed unexpectedly.',
+                'status' => 'unavailable',
+                'message' => 'The connection test could not run. Try again.',
             ];
         } finally {
             File::deleteDirectory($scratch);

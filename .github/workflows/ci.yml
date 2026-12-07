@@ -92,9 +92,9 @@ jobs:
         if: matrix.php == '8.4'
         run: npx playwright install --with-deps chromium
 
-      - name: Command palette, setup, and administration browser tests
+      - name: Command palette, setup, administration, and integrations browser tests
         if: matrix.php == '8.4'
-        run: vendor/bin/pest tests/Browser/CommandPaletteBrowserTest.php tests/Browser/SetupWizardBrowserTest.php tests/Browser/FirstRunFindingsBrowserTest.php
+        run: vendor/bin/pest tests/Browser/CommandPaletteBrowserTest.php tests/Browser/SetupWizardBrowserTest.php tests/Browser/FirstRunFindingsBrowserTest.php tests/Browser/GitCredentialTestConnectionBrowserTest.php
 
       - name: Lint
         run: npm run lint
