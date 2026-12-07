@@ -51,6 +51,7 @@ it('still skips private data alongside documentation examples', function (string
     'placeholder credentials on an ordinary host' => ['Open https://user:pass@workplace.local/path.', 'password_in_url'],
     'placeholder host followed by an ordinary domain' => ['Open https://u:p@host.workplace.local/.', 'password_in_url'],
     'ordinary password on a reserved host' => ['Open https://fixture:synthetic-value@example.com/.', 'password_in_url'],
+    'password with an email as URL username' => ['Open https://fixture@example.org:synthetic-value@portal.test/.', 'password_in_url'],
     'placeholder followed by another authority separator' => ['Open https://user:pass@example.com@workplace.local/.', 'password_in_url'],
     'credential after a documentation URL' => ['Compare https://user:pass@example.com/ with https://service:synthetic-value@portal.test/.', 'password_in_url'],
     'phone after a trademark number' => ['DE 30 2025 456 789. Call +1 415-555-0132.', 'phone_number'],

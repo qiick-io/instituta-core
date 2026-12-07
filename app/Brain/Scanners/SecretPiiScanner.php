@@ -65,7 +65,7 @@ final class SecretPiiScanner
             'pattern' => '~'.self::URL_SCHEME
                 .'(?:user:pass@'.self::DOCUMENTATION_DOMAIN.'(?::\d+)?(?=[/?#]|[\s`"\')>\]}]|\z)'
                 .'|u:p@host/(?=[\s`"\')>\]}]|\z))(*SKIP)(*F)'
-                .'|'.self::URL_SCHEME.'[^:/@\s]*+:[^/@\s]++@~i',
+                .'|'.self::URL_SCHEME.'[^:/\s]*+:[^/\s]+@~i',
         ],
         [
             'reason' => 'email_address',
