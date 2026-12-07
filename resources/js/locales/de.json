@@ -17,6 +17,7 @@
     "a11y": {
         "breadcrumb": "Brotkrümelnavigation",
         "close": "Schließen",
+        "opensInNewTab": "öffnet in einem neuen Tab",
         "loading": "Wird geladen",
         "mainNav": "Hauptnavigation",
         "pageActions": "Seitenaktionen",
@@ -123,6 +124,7 @@
         }
     },
     "common": {
+        "loadingTable": "Tabelle wird geladen",
         "cancel": "Abbrechen",
         "clearFilters": "Filter zurücksetzen",
         "delete": "Löschen",
@@ -785,7 +787,7 @@
             "fieldAdapter": "Format",
             "fieldVisibility": "Standardsichtbarkeit",
             "fieldSyncInterval": "Synchronisieren alle (Minuten)",
-            "syncIntervalHint": "0 schaltet geplante Synchronisierungen aus. Leer nutzt den Standard: 15 für Git und GitHub, aus für einen lokalen Ordner.",
+            "syncIntervalHint": "Auf 0 setzen, um geplante Synchronisierungen auszuschalten. Leer lassen, um den Standard zu verwenden: 15 für Git und GitHub, aus für einen lokalen Ordner.",
             "fieldShared": "Mit allen Kunden und Produkten der Organisation geteilt",
             "saveCreate": "Repository hinzufügen",
             "saveEdit": "Änderungen speichern",
@@ -1463,6 +1465,11 @@
             "trashTitle": "Papierkorb ist leer",
             "trashDescription": "Gelöschte Gruppen erscheinen hier, bis du sie wiederherstellst oder endgültig entfernst.",
             "backToList": "Zurück zu den Gruppen"
+        },
+        "users": {
+            "title": "Noch keine Benutzer",
+            "description": "Erstellen Sie einen Benutzer, um ihm Zugriff auf Instituta zu geben.",
+            "cta": "Benutzer erstellen"
         }
     },
     "errors": {
@@ -2051,5 +2058,11 @@
             "description": "Verknüpfte Repositories werden anonym synchronisiert. Private Repositories benötigen neue Anmeldedaten. Zum Veröffentlichen von Vorschlägen sind Schreibrechte erforderlich. Dies kann nicht rückgängig gemacht werden.",
             "confirm": "Anmeldedaten widerrufen"
         }
+    },
+    "unsavedChanges": {
+        "title": "Ungespeicherte Änderungen",
+        "description": "Möchten Sie das Formular verlassen und Ihre Änderungen verwerfen?",
+        "discard": "Änderungen verwerfen",
+        "keepEditing": "Weiter bearbeiten"
     }
 }

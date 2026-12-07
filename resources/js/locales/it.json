@@ -17,6 +17,7 @@
     "a11y": {
         "breadcrumb": "Percorso di navigazione",
         "close": "Chiudi",
+        "opensInNewTab": "si apre in una nuova scheda",
         "loading": "Caricamento",
         "mainNav": "Navigazione principale",
         "pageActions": "Azioni della pagina",
@@ -123,6 +124,7 @@
         }
     },
     "common": {
+        "loadingTable": "Caricamento tabella",
         "cancel": "Annulla",
         "clearFilters": "Cancella filtri",
         "delete": "Elimina",
@@ -785,7 +787,7 @@
             "fieldAdapter": "Formato",
             "fieldVisibility": "Visibilità predefinita",
             "fieldSyncInterval": "Sincronizza ogni (minuti)",
-            "syncIntervalHint": "0 disattiva la sincronizzazione programmata. Vuoto usa il valore predefinito: 15 per Git e GitHub, spenta per una cartella locale.",
+            "syncIntervalHint": "Imposta 0 per disattivare la sincronizzazione programmata. Lascia vuoto per usare il valore predefinito: 15 per Git e GitHub, disattivata per una cartella locale.",
             "fieldShared": "Condivisa con tutti i clienti e prodotti dell'organizzazione",
             "saveCreate": "Aggiungi repository",
             "saveEdit": "Salva modifiche",
@@ -1463,6 +1465,11 @@
             "trashTitle": "Il cestino è vuoto",
             "trashDescription": "I gruppi eliminati compaiono qui finché non li ripristini o li rimuovi definitivamente.",
             "backToList": "Torna ai gruppi"
+        },
+        "users": {
+            "title": "Nessun utente",
+            "description": "Crea un utente per concedergli accesso a Instituta.",
+            "cta": "Crea utente"
         }
     },
     "errors": {
@@ -2051,5 +2058,11 @@
             "description": "I repository collegati verranno sincronizzati in modo anonimo. I repository privati richiedono una credenziale sostitutiva e la pubblicazione delle proposte richiede permessi di scrittura. L'azione non è annullabile.",
             "confirm": "Revoca credenziale"
         }
+    },
+    "unsavedChanges": {
+        "title": "Modifiche non salvate",
+        "description": "Vuoi lasciare il modulo e scartare le modifiche?",
+        "discard": "Scarta modifiche",
+        "keepEditing": "Continua a modificare"
     }
 }
