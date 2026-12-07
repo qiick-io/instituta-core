@@ -22,6 +22,18 @@ use Throwable;
 /** Keeps Git imports on approved HTTPS destinations and bounds each scratch mirror. */
 final class GitSourceSyncService
 {
+    private const array INHERITED_CREDENTIAL_VARIABLES = [
+        'SSH_AUTH_SOCK',
+        'SSH_AGENT_PID',
+        'NETRC',
+        'GH_TOKEN',
+        'GITHUB_TOKEN',
+        'GH_ENTERPRISE_TOKEN',
+        'GITHUB_ENTERPRISE_TOKEN',
+        'INSTITUTA_GIT_AUTH_HEADER',
+        'INSTITUTA_GITHUB_TOKEN',
+    ];
+
     /** @return array{url: string, host: string, port: int} */
     public function validateRemote(?string $remote): array
     {
@@ -218,7 +230,8 @@ final class GitSourceSyncService
     }
 
     /**
-     * Child-process environment for git: strip inherited GIT_* / proxy vars and pin a null global config.
+     * Git can fall back to SSH_ASKPASS over HTTPS even with terminal prompts disabled.
+     * Strip ambient credentials, helpers, Git config and proxies before adding scoped auth.
      *
      * Shared with the credential test probe so egress matches sync (#493 red team).
      *
@@ -229,7 +242,13 @@ final class GitSourceSyncService
         $environment = [];
 
         foreach (array_keys(getenv() + $_SERVER + $_ENV) as $key) {
-            if (is_string($key) && (str_starts_with($key, 'GIT_') || str_ends_with(strtolower($key), '_proxy'))) {
+            if (is_string($key) && (
+                str_starts_with($key, 'GIT_')
+                || str_starts_with($key, 'GCM_')
+                || str_contains($key, '_ASKPASS')
+                || in_array($key, self::INHERITED_CREDENTIAL_VARIABLES, true)
+                || str_ends_with(strtolower($key), '_proxy')
+            )) {
                 $environment[$key] = false;
             }
         }

@@ -124,10 +124,14 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Brain settings: the repositories the brain reads and the API keys agents use.
     Route::get('settings/repositories', [SourcesController::class, 'index'])->name('repositories.index');
-    Route::post('settings/repositories', [SourcesController::class, 'store'])->name('repositories.store');
+    Route::post('settings/repositories', [SourcesController::class, 'store'])
+        ->middleware('throttle:source-sync')
+        ->name('repositories.store');
     Route::put('settings/repositories/{source}', [SourcesController::class, 'update'])->name('repositories.update');
     Route::delete('settings/repositories/{source}', [SourcesController::class, 'destroy'])->name('repositories.destroy');
-    Route::post('settings/repositories/{source}/sync', SourceSyncController::class)->name('repositories.sync');
+    Route::post('settings/repositories/{source}/sync', SourceSyncController::class)
+        ->middleware('throttle:source-sync')
+        ->name('repositories.sync');
     Route::patch('settings/repositories/{source}/trust', SourceTrustController::class)
         ->middleware('throttle:6,1,source-trust')
         ->name('repositories.trust.update');
