@@ -19,15 +19,15 @@ final class LocalSourceSnapshotService
     public function __construct(private readonly SourcePathService $paths = new SourcePathService) {}
 
     /**
-     * The manifest files sit beside the read tree. A missing or unreadable cache simply costs a copy.
+     * Rebuilds copy from the source and still prepare metadata for the next incremental run.
      *
      * @param  SourcePathState  $expectedDirectory
      */
-    public function copy(string $sourceId, string $directory, string $snapshot, array $expectedDirectory): string
+    public function copy(string $sourceId, string $directory, string $snapshot, array $expectedDirectory, bool $canReusePrevious): string
     {
         $this->deleteDisplacedCopy($sourceId);
         $cache = $this->cachePath($sourceId);
-        $manifest = @file_get_contents($cache.'/files.json');
+        $manifest = $canReusePrevious ? @file_get_contents($cache.'/files.json') : false;
         $previous = $manifest === false ? null : json_decode($manifest, associative: true);
         $previousFiles = is_array($previous['files'] ?? null) ? $previous['files'] : [];
         $previousTime = is_int($previous['captured_at'] ?? null) ? $previous['captured_at'] : 0;

@@ -201,8 +201,13 @@ final class SourceSyncService
             [$readRoot, $commit, $versions] = $workspace;
             $git = $workspace['git'] ?? null;
             $denylist = $this->denylist->tokens();
-            $fingerprint = $git === null ? null : $this->gitPlans->fingerprint($source, $git['blobs'], $denylist);
-            $canReuse = ! $shouldRebuild && $this->hasReusableIndex($source, $statusBeforeSync, $fingerprint);
+            $fingerprintKey = $git === null ? 'local_index_fingerprint' : 'git_index_fingerprint';
+            $fingerprint = $git === null
+                ? app(IngestFingerprintService::class)->fingerprint()
+                : $this->gitPlans->fingerprint($source, $git['blobs'], $denylist);
+            $canReuse = ! $shouldRebuild
+                && ($source->last_sync_report[$fingerprintKey] ?? null) === $fingerprint
+                && $this->hasReusableIndex($source, $statusBeforeSync);
 
             if ($canReuse && ! $isForced && $this->isSameCommit($source, $commit)) {
                 return $this->skipUnchanged($source, $commit);
@@ -233,14 +238,14 @@ final class SourceSyncService
             $snapshotReadRoot = null;
             if (isset($workspace['local_state'])) {
                 $snapshot = storage_path('app/instituta/snapshots/'.Str::uuid7());
-                $snapshotReadRoot = app(LocalSourceSnapshotService::class)->copy($source->id, $readRoot, $snapshot, $workspace['local_state']);
+                $snapshotReadRoot = app(LocalSourceSnapshotService::class)->copy($source->id, $readRoot, $snapshot, $workspace['local_state'], $canReuse);
             } else {
                 $paths->assertNoSymlinks(is_dir($readRoot) ? $readRoot : ($git['mirror'] ?? $readRoot));
             }
 
             $base = $git !== null && $canReuse ? $this->snapshots->latest($source) : null;
             $current = $this->currentItems($source);
-            $plan = $git !== null && $fingerprint !== null
+            $plan = $git !== null
                 ? $this->gitPlans->plan($source, $git['mirror'], $readRoot, $commit, $git['blobs'], $current, $fingerprint, $canReuse)
                 : null;
             $repo = $this->reader->read(new ReadRequestData(
@@ -279,7 +284,7 @@ final class SourceSyncService
                 'commit' => $commit,
                 'read_path' => $snapshot === null ? $repo->path : $readRoot,
                 'files_read' => $repo->filesRead,
-                ...($plan === null ? [] : [
+                ...($plan === null ? ['local_index_fingerprint' => $fingerprint] : [
                     'git_sync_mode' => $plan->isIncremental ? 'incremental' : 'full',
                     'git_index_fingerprint' => $plan->fingerprint,
                     'git_manifest_sha' => $plan->blobs['instituta.json'] ?? null,
@@ -490,11 +495,10 @@ final class SourceSyncService
      * Reuse only a completed index with current reader settings. A failed or interrupted run
      * can have partially updated live rows, so its next sync rebuilds from the checkout.
      */
-    private function hasReusableIndex(Source $source, SyncStatusEnum $statusBeforeSync, ?string $fingerprint): bool
+    private function hasReusableIndex(Source $source, SyncStatusEnum $statusBeforeSync): bool
     {
         return $statusBeforeSync === SyncStatusEnum::Ok
             && ($source->last_sync_report[self::TRUST_DECLARATION_CHECKED] ?? false) === true
-            && ($fingerprint === null || ($source->last_sync_report['git_index_fingerprint'] ?? null) === $fingerprint)
             && ($source->last_sync_report['git_has_index_errors'] ?? false) === false
             && ! in_array(self::ITEM_INDEX_FAILED, Arr::pluck((array) ($source->last_sync_report['issues'] ?? []), 'code'), true);
     }

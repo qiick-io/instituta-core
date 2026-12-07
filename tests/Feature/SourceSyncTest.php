@@ -551,6 +551,45 @@ it('reuses unchanged private copies and screens them while publishing local edit
     }
 });
 
+it('copies a fresh local tree when rebuilding the index', function (string $trigger): void {
+    $workspace = storage_path('framework/testing/local-rebuild-'.Str::uuid7());
+    $directory = $workspace.'/brain';
+    File::ensureDirectoryExists($directory);
+    File::put($directory.'/guide.md', '# Guide');
+    $source = app(SourceRegistryService::class)->add(Organisation::factory()->create(), 'Local rebuild fixture', SourceProviderEnum::Local, localPath: $directory);
+    $previousStoragePath = storage_path();
+    app()->useStoragePath($workspace.'/private');
+    $copy = storage_path('app/instituta/local-sources/'.$source->id.'/current/tree/guide.md');
+
+    try {
+        $sync = app(SourceSyncService::class);
+        expect($sync->sync($source)['files_read'])->toBe(1);
+        $inode = fileinode($copy);
+        expect($inode)->not->toBeFalse();
+
+        if ($trigger === 'ingest fingerprint') {
+            $source->refresh();
+            $source->forceFill(['last_sync_report' => [
+                ...$source->last_sync_report,
+                'local_index_fingerprint' => 'previous-reader',
+            ]])->save();
+            $sync->sync($source, isForced: false);
+        } elseif ($trigger === 'operator command') {
+            $this->artisan('instituta:sync', ['source' => $source->id, '--full' => true])->assertSuccessful();
+        } else {
+            $sync->sync($source, shouldRebuild: true);
+        }
+
+        clearstatcache(true);
+        expect(fileinode($copy))->not->toBeFalse()->not->toBe($inode);
+        expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok)
+            ->and(Item::query()->where('source_id', $source->id)->sole()->title)->toBe('Guide');
+    } finally {
+        app()->useStoragePath($previousStoragePath);
+        File::deleteDirectory($workspace);
+    }
+})->with(['requested rebuild', 'ingest fingerprint', 'operator command']);
+
 it('allows only registered HTTPS Git repo addresses', function (string $remote): void {
     $organisation = Organisation::factory()->create();
 
@@ -777,7 +816,7 @@ it('rejects a checkout whose expanded assets exceed the Git mirror budget', func
     Process::assertDidntRun(fn (PendingProcess $process): bool => in_array('checkout', (array) $process->command, true));
 });
 
-it('syncs a public GitHub repository without credentials and reports remote failures', function (?string $remoteError, ?array $expectedFailure): void {
+it('syncs a public GitHub repository without credentials and reports remote failures', function (?string $remoteError, ?array $expectedFailure, bool $isProtocolV0 = false): void {
     $workspace = storage_path('framework/testing/github-sync-'.Str::uuid7());
     $remote = $workspace.'/brain.git';
     $checkout = $workspace.'/checkout';
@@ -785,7 +824,7 @@ it('syncs a public GitHub repository without credentials and reports remote fail
     File::put($checkout.'/history-only.txt', 'A historical blob outside the checkout.');
 
     $resolver = Mockery::mock(HostResolverContract::class);
-    $resolver->shouldReceive('resolve')->with('github.com')->once()->andReturn(['8.8.8.8']);
+    $resolver->shouldReceive('resolve')->with('github.com')->times($isProtocolV0 ? 2 : 1)->andReturn(['8.8.8.8']);
     $this->app->instance(HostResolverContract::class, $resolver);
     $this->app->forgetInstance(RemoteUrlGuard::class);
     $source = Source::factory()->github()->create([
@@ -812,7 +851,7 @@ it('syncs a public GitHub repository without credentials and reports remote fail
             (new SymfonyProcess($command, $checkout, $environment))->mustRun();
         }
 
-        Process::fake(function (PendingProcess $process) use ($remote, $remoteError) {
+        Process::fake(function (PendingProcess $process) use ($remote, $remoteError, $isProtocolV0) {
             $command = (array) $process->command;
             if (in_array('help', $command, true)) {
                 return Process::result(output: "http.curloptResolve\n");
@@ -844,6 +883,9 @@ it('syncs a public GitHub repository without credentials and reports remote fail
                     $command[array_search('origin', $command, true)] = 'file://'.$remote;
                 }
                 $environment['GIT_ALLOW_PROTOCOL'] = 'file';
+                if ($isProtocolV0) {
+                    array_splice($command, array_search('git', $command, true) + 1, 0, ['-c', 'protocol.version=0']);
+                }
             }
 
             $localGit = new SymfonyProcess($command, $process->path, $environment, timeout: $process->timeout);
@@ -874,8 +916,19 @@ it('syncs a public GitHub repository without credentials and reports remote fail
             expect($historicalBlobs)->toHaveKey('history-only.txt');
             $historicalBlob = new SymfonyProcess(['git', 'cat-file', '-e', $historicalBlobs['history-only.txt']], $mirror, $environment);
             $historicalBlob->run();
-            expect($historicalBlob->isSuccessful())->toBeFalse()
+            expect($historicalBlob->isSuccessful())->toBe($isProtocolV0)
                 ->and($source->versions()->where('label', 'history-label')->exists())->toBeTrue();
+
+            if ($isProtocolV0) {
+                expect(app(SourceSyncService::class)->sync($source, isForced: false)['skipped_unchanged'] ?? false)->toBeTrue();
+                Process::assertRanTimes(fn (PendingProcess $process): bool => in_array('--stdin', (array) $process->command, true), 1);
+                Process::assertRanTimes(fn (PendingProcess $process): bool => in_array('--refetch', (array) $process->command, true)
+                    && in_array('--no-filter', (array) $process->command, true), 1);
+                Process::assertRanTimes(fn (PendingProcess $process): bool => in_array('--no-filter', (array) $process->command, true)
+                    && ! in_array('--refetch', (array) $process->command, true), 1);
+            } else {
+                Process::assertDidntRun(fn (PendingProcess $process): bool => in_array('--refetch', (array) $process->command, true));
+            }
         } else {
             expect($source->sync_status)->toBe(SyncStatusEnum::Failed)
                 ->and($source->last_sync_report)->toEqual($report)
@@ -889,6 +942,7 @@ it('syncs a public GitHub repository without credentials and reports remote fail
     }
 })->with([
     'anonymous access' => [null, null],
+    'legacy server rejects direct blob requests' => [null, null, true],
     'private repository' => [
         "fatal: could not read Username for 'https://github.com:443': terminal prompts disabled",
         ['reason' => 'auth_required', 'message' => 'This repository is private or GitHub refused anonymous access: choose a Git credential.'],

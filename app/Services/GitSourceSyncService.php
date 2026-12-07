@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Exceptions\GitBlobFetchUnsupportedException;
 use App\Exceptions\GitRemoteAuthException;
 use App\Models\Source;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
@@ -25,8 +26,10 @@ final class GitSourceSyncService
     private const string OBJECT_ID = '(?:[a-f0-9]{40}|[a-f0-9]{64})';
 
     private const array FETCH_OPTIONS = [
-        'fetch', '--quiet', '--no-auto-gc', '--no-recurse-submodules', '--no-tags', '--filter=blob:none',
+        'fetch', '--quiet', '--no-auto-gc', '--no-recurse-submodules', '--no-tags',
     ];
+
+    private const string BLOB_FETCH_UNSUPPORTED = 'instituta.blobFetchUnsupported';
 
     private const array INHERITED_CREDENTIAL_VARIABLES = [
         'SSH_AUTH_SOCK',
@@ -154,22 +157,25 @@ final class GitSourceSyncService
             }
 
             $selected = $this->selectReference($reference, $references);
-            $remaining = $limit - $this->assertMirrorSize($mirror.'/.git', $limit);
             if ($selected !== null) {
                 $refspec = match (true) {
                     str_starts_with($selected, 'refs/heads/') => '+'.$selected.':refs/remotes/origin/'.substr($selected, strlen('refs/heads/')),
                     str_starts_with($selected, 'refs/tags/') => '+'.$selected.':'.$selected,
                     default => $selected,
                 };
-                $networkGit($mirror, [...self::FETCH_OPTIONS, '--refmap=', '--', 'origin', $refspec], max(1, $remaining));
-                $commit = $this->resolveCommit($mirror, ['FETCH_HEAD'], $environment, $limit);
+                $refspecs = [$refspec];
+                $candidates = ['FETCH_HEAD'];
             } else {
                 // Older configurations can name a revision expression or an abbreviated object ID.
-                // Keep that resolution path, with blob filtering, when a single ref cannot describe it.
-                $networkGit($mirror, [...self::FETCH_OPTIONS, '--prune', '--refmap=', '--', 'origin', 'HEAD',
-                    '+refs/heads/*:refs/remotes/origin/*', '+refs/tags/*:refs/tags/*'], max(1, $remaining));
-                $commit = $this->resolveCommit($mirror, ['refs/remotes/origin/'.$reference, $reference], $environment, $limit);
+                $refspecs = ['HEAD', '+refs/heads/*:refs/remotes/origin/*', '+refs/tags/*:refs/tags/*'];
+                $candidates = ['refs/remotes/origin/'.$reference, $reference];
             }
+
+            $fetchTarget = [...($selected === null ? ['--prune'] : []), '--refmap=', '--', 'origin', ...$refspecs];
+            $shouldFilterBlobs = trim($this->git($mirror, ['config', '--local', '--get', self::BLOB_FETCH_UNSUPPORTED], $environment, 10, $limit, canFail: true)) !== 'true';
+            $remaining = $limit - $this->assertMirrorSize($mirror.'/.git', $limit);
+            $networkGit($mirror, [...self::FETCH_OPTIONS, $shouldFilterBlobs ? '--filter=blob:none' : '--no-filter', ...$fetchTarget], max(1, $remaining));
+            $commit = $this->resolveCommit($mirror, $candidates, $environment, $limit);
 
             // Fetch missing objects in one explicit, pinned operation. Local Git may never
             // use the promisor remote on its own, including during size checks or checkout.
@@ -177,8 +183,22 @@ final class GitSourceSyncService
             preg_match_all('~^\?('.self::OBJECT_ID.')$~m', $objects, $missing);
             if ($missing[1] !== []) {
                 $remaining = $limit - $this->assertMirrorSize($mirror.'/.git', $limit);
-                $networkGit($mirror, ['-c', 'fetch.negotiationAlgorithm=noop', ...self::FETCH_OPTIONS, '--no-write-fetch-head', '--stdin', '--', 'origin'],
-                    max(1, $remaining), implode("\n", $missing[1])."\n");
+                if ($shouldFilterBlobs) {
+                    try {
+                        $networkGit($mirror, ['-c', 'fetch.negotiationAlgorithm=noop', ...self::FETCH_OPTIONS, '--filter=blob:none', '--no-write-fetch-head', '--stdin', '--', 'origin'],
+                            max(1, $remaining), implode("\n", $missing[1])."\n");
+                    } catch (GitBlobFetchUnsupportedException) {
+                        $shouldFilterBlobs = false;
+                    }
+                }
+
+                if (! $shouldFilterBlobs) {
+                    // Negotiation would otherwise skip commits the mirror has only partially downloaded.
+                    $remaining = $limit - $this->assertMirrorSize($mirror.'/.git', $limit);
+                    $networkGit($mirror, [...self::FETCH_OPTIONS, '--refetch', '--no-filter', ...$fetchTarget], max(1, $remaining));
+                    $commit = $this->resolveCommit($mirror, $candidates, $environment, $limit);
+                    $this->git($mirror, ['config', '--local', self::BLOB_FETCH_UNSUPPORTED, 'true'], $environment, 10, $limit);
+                }
             }
 
             $repositoryBytes = $this->assertMirrorSize($mirror.'/.git', $limit);
@@ -405,6 +425,8 @@ final class GitSourceSyncService
         ];
         if (! $isNetworkOperation) {
             $environment['GIT_ALLOW_PROTOCOL'] = '';
+        } else {
+            $environment['LC_ALL'] = 'C';
         }
 
         // Scratch directories must never pick up the app checkout's local Git configuration.
@@ -439,6 +461,10 @@ final class GitSourceSyncService
 
                 if ($failure !== null) {
                     throw new GitRemoteAuthException($failure);
+                }
+
+                if ($input !== null && str_contains($result->errorOutput(), 'Server does not allow request for unadvertised object')) {
+                    throw new GitBlobFetchUnsupportedException;
                 }
             }
 
