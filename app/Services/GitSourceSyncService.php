@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Exceptions\GitBlobFetchUnsupportedException;
 use App\Exceptions\GitRemoteAuthException;
 use App\Models\Source;
 use Illuminate\Process\Exceptions\ProcessTimedOutException;
@@ -22,6 +23,14 @@ use Throwable;
 /** Keeps Git imports on approved HTTPS destinations and bounds each scratch mirror. */
 final class GitSourceSyncService
 {
+    private const string OBJECT_ID = '(?:[a-f0-9]{40}|[a-f0-9]{64})';
+
+    private const array FETCH_OPTIONS = [
+        'fetch', '--quiet', '--no-auto-gc', '--no-recurse-submodules', '--no-tags',
+    ];
+
+    private const string BLOB_FETCH_UNSUPPORTED = 'instituta.blobFetchUnsupported';
+
     private const array INHERITED_CREDENTIAL_VARIABLES = [
         'SSH_AUTH_SOCK',
         'SSH_AGENT_PID',
@@ -108,56 +117,99 @@ final class GitSourceSyncService
             }
         }
 
-        try {
-            $isExisting = is_dir($mirror.'/.git') && trim($this->git($mirror, ['config', '--local', '--get', 'remote.origin.url'], $environment, 10, $limit, canFail: true)) === $remote['url'];
+        $deadline = hrtime(true) + $timeout * 1_000_000_000;
+        $networkGit = function (string $directory, array $arguments, int $available, ?string $input = null) use ($transport, $networkEnvironment, $deadline, $isAnonymousGithub): string {
+            $remaining = (int) ceil(($deadline - hrtime(true)) / 1_000_000_000);
+            if ($remaining < 1) {
+                throw new RuntimeException('Git source operation timed out.');
+            }
 
-            if ($isExisting) {
-                $remaining = $limit - $this->assertMirrorSize($mirror.'/.git', $limit);
-                $this->git(
-                    $mirror,
-                    [...$transport, 'fetch', '--quiet', '--no-auto-gc', '--no-recurse-submodules', '--tags', '--prune', '--', $remote['url'], 'HEAD', '+refs/heads/*:refs/remotes/origin/*'],
-                    $networkEnvironment,
-                    $timeout,
-                    max(1, $remaining),
-                    isNetworkOperation: true,
-                    isAnonymousGithub: $isAnonymousGithub,
-                );
-            } else {
+            return $this->git($directory, [...$transport, ...array_values($arguments)], $networkEnvironment, $remaining, $available,
+                isNetworkOperation: true, isAnonymousGithub: $isAnonymousGithub, input: $input);
+        };
+
+        try {
+            $reference = $source->ref;
+            $reference = $reference === null || $reference === '' ? 'HEAD' : $reference;
+            // Version labels only need advertised tag IDs. Fetching their objects can pull in unrelated history.
+            $patterns = $reference === 'HEAD' ? ['HEAD', 'refs/tags/*'] : ['HEAD', 'refs/tags/*', 'refs/heads/'.$reference, $reference];
+            $advertised = $networkGit(dirname($mirror), ['ls-remote', '--', $remote['url'], ...$patterns], $limit);
+            $references = [];
+            $versions = [];
+            foreach (explode("\n", $advertised) as $line) {
+                if (preg_match('~\A('.self::OBJECT_ID.')\t(HEAD|refs/(?:heads|tags)/[^\x00-\x20\x7f:*?]+)\z~D', $line, $matches) !== 1
+                    || str_ends_with($matches[2], '^{}')) {
+                    continue;
+                }
+
+                $references[$matches[2]] = $matches[1];
+                if (str_starts_with($matches[2], 'refs/tags/')) {
+                    $versions[] = ['label' => substr($matches[2], strlen('refs/tags/')), 'commit' => $matches[1]];
+                }
+            }
+
+            if (! is_dir($mirror.'/.git') || trim($this->git($mirror, ['config', '--local', '--get', 'remote.origin.url'], $environment, 10, $limit, canFail: true)) !== $remote['url']) {
                 File::deleteDirectory($mirror);
-                $this->git(
-                    dirname($mirror),
-                    [...$transport, 'clone', '--quiet', '--no-checkout', '--no-recurse-submodules', '--', $remote['url'], $mirror],
-                    $networkEnvironment,
-                    $timeout,
-                    $limit,
-                    isNetworkOperation: true,
-                    isAnonymousGithub: $isAnonymousGithub,
-                );
+                $objectId = reset($references);
+                $objectFormat = is_string($objectId) && strlen($objectId) === 64 ? 'sha256' : 'sha1';
+                $this->git(dirname($mirror), ['init', '--quiet', '--object-format='.$objectFormat, '--', $mirror], $environment, 10, $limit);
+                $this->git($mirror, ['config', '--local', 'remote.origin.url', $remote['url']], $environment, 10, $limit);
+            }
+
+            $selected = $this->selectReference($reference, $references);
+            if ($selected !== null) {
+                $refspec = match (true) {
+                    str_starts_with($selected, 'refs/heads/') => '+'.$selected.':refs/remotes/origin/'.substr($selected, strlen('refs/heads/')),
+                    str_starts_with($selected, 'refs/tags/') => '+'.$selected.':'.$selected,
+                    default => $selected,
+                };
+                $refspecs = [$refspec];
+                $candidates = ['FETCH_HEAD'];
+            } else {
+                // Older configurations can name a revision expression or an abbreviated object ID.
+                $refspecs = ['HEAD', '+refs/heads/*:refs/remotes/origin/*', '+refs/tags/*:refs/tags/*'];
+                $candidates = ['refs/remotes/origin/'.$reference, $reference];
+            }
+
+            $fetchTarget = [...($selected === null ? ['--prune'] : []), '--refmap=', '--', 'origin', ...$refspecs];
+            $shouldFilterBlobs = trim($this->git($mirror, ['config', '--local', '--get', self::BLOB_FETCH_UNSUPPORTED], $environment, 10, $limit, canFail: true)) !== 'true';
+            $remaining = $limit - $this->assertMirrorSize($mirror.'/.git', $limit);
+            $networkGit($mirror, [...self::FETCH_OPTIONS, $shouldFilterBlobs ? '--filter=blob:none' : '--no-filter', ...$fetchTarget], max(1, $remaining));
+            $commit = $this->resolveCommit($mirror, $candidates, $environment, $limit);
+
+            // Fetch missing objects in one explicit, pinned operation. Local Git may never
+            // use the promisor remote on its own, including during size checks or checkout.
+            $objects = $this->git($mirror, ['rev-list', '--objects', '--no-object-names', '--missing=print', '--no-walk', $commit], $environment, 30, $limit);
+            preg_match_all('~^\?('.self::OBJECT_ID.')$~m', $objects, $missing);
+            if ($missing[1] !== []) {
+                $remaining = $limit - $this->assertMirrorSize($mirror.'/.git', $limit);
+                if ($shouldFilterBlobs) {
+                    try {
+                        $networkGit($mirror, ['-c', 'fetch.negotiationAlgorithm=noop', ...self::FETCH_OPTIONS, '--filter=blob:none', '--no-write-fetch-head', '--stdin', '--', 'origin'],
+                            max(1, $remaining), implode("\n", $missing[1])."\n");
+                    } catch (GitBlobFetchUnsupportedException) {
+                        $shouldFilterBlobs = false;
+                    }
+                }
+
+                if (! $shouldFilterBlobs) {
+                    // Negotiation would otherwise skip commits the mirror has only partially downloaded.
+                    $remaining = $limit - $this->assertMirrorSize($mirror.'/.git', $limit);
+                    $networkGit($mirror, [...self::FETCH_OPTIONS, '--refetch', '--no-filter', ...$fetchTarget], max(1, $remaining));
+                    $commit = $this->resolveCommit($mirror, $candidates, $environment, $limit);
+                    $this->git($mirror, ['config', '--local', self::BLOB_FETCH_UNSUPPORTED, 'true'], $environment, 10, $limit);
+                }
             }
 
             $repositoryBytes = $this->assertMirrorSize($mirror.'/.git', $limit);
-            $commit = $this->resolveCommit($mirror, $source->ref, $isExisting, $environment, $limit);
-
             $blobs = $this->checkoutBlobs($mirror, $commit, $limit - $repositoryBytes, $environment);
             $this->git($mirror, ['checkout', '--quiet', '--detach', $commit], $environment, min(30, $timeout), $limit, shouldDiscardOutput: true);
             $this->assertMirrorSize($mirror, $limit);
-
-            $tags = $this->git($mirror, ['tag', '-l', '--format=%(refname:short)%09%(objectname)'], $environment, 10, $limit);
         } catch (Throwable $exception) {
             // Mirrors are scratch. Clear a partial update or an oversized tree before a retry.
             File::deleteDirectory($mirror);
 
             throw $exception;
-        }
-
-        $versions = [];
-
-        foreach (explode("\n", trim($tags)) as $line) {
-            $parts = explode("\t", $line, 2);
-
-            if (count($parts) === 2 && $parts[0] !== '' && $parts[1] !== '') {
-                $versions[] = ['label' => $parts[0], 'commit' => $parts[1]];
-            }
         }
 
         return [$mirror, $commit, $versions === [] ? [['label' => 'HEAD', 'commit' => $commit]] : $versions, $blobs];
@@ -171,7 +223,7 @@ final class GitSourceSyncService
      */
     public function ancestorBlobs(string $mirror, string $previous, string $commit): ?array
     {
-        if (preg_match('/\A(?:[a-f0-9]{40}|[a-f0-9]{64})\z/', $previous) !== 1) {
+        if (preg_match('/\A'.self::OBJECT_ID.'\z/', $previous) !== 1) {
             return null;
         }
 
@@ -218,22 +270,36 @@ final class GitSourceSyncService
         ];
     }
 
-    /** @param array<string, string|false> $environment */
-    private function resolveCommit(string $mirror, ?string $reference, bool $isExisting, array $environment, int $limit): string
+    /** @param array<string, string> $references */
+    private function selectReference(string $reference, array $references): ?string
     {
-        if ($reference === null || $reference === '' || $reference === 'HEAD') {
-            $candidates = [$isExisting ? 'FETCH_HEAD' : 'HEAD'];
-        } elseif (str_starts_with($reference, 'refs/heads/')) {
-            $candidates = ['refs/remotes/origin/'.substr($reference, strlen('refs/heads/'))];
-        } else {
-            // A short branch name resolves to its freshly fetched tracking ref ahead of a local branch.
-            $candidates = ['refs/remotes/origin/'.$reference, $reference];
+        if ($reference === 'HEAD' || preg_match('/\A'.self::OBJECT_ID.'\z/', $reference) === 1) {
+            return $reference;
         }
 
+        foreach (['refs/heads/'.$reference, $reference, 'refs/tags/'.$reference] as $candidate) {
+            if (isset($references[$candidate])) {
+                return $candidate;
+            }
+        }
+
+        if (str_starts_with($reference, 'refs/heads/') || str_starts_with($reference, 'refs/tags/')) {
+            throw new RuntimeException('Git source did not resolve to a commit.');
+        }
+
+        return null;
+    }
+
+    /**
+     * @param  list<string>  $candidates
+     * @param  array<string, string|false>  $environment
+     */
+    private function resolveCommit(string $mirror, array $candidates, array $environment, int $limit): string
+    {
         foreach ($candidates as $candidate) {
             $commit = trim($this->git($mirror, ['rev-parse', '--verify', '--quiet', '--end-of-options', $candidate.'^{commit}'], $environment, 10, $limit, canFail: true));
 
-            if (preg_match('/\A(?:[a-f0-9]{40}|[a-f0-9]{64})\z/', $commit) === 1) {
+            if (preg_match('/\A'.self::OBJECT_ID.'\z/', $commit) === 1) {
                 return $commit;
             }
         }
@@ -349,6 +415,7 @@ final class GitSourceSyncService
         bool $canFail = false,
         bool $isNetworkOperation = false,
         bool $isAnonymousGithub = false,
+        ?string $input = null,
     ): string {
         $command = [
             '/bin/sh', '-c', 'ulimit -f "$1" || exit 1; shift; exec "$@"', 'instituta-git',
@@ -356,7 +423,15 @@ final class GitSourceSyncService
             '-c', 'core.hooksPath=/dev/null',
             ...$arguments,
         ];
-        $process = Process::path($directory)->env($environment)->timeout($timeout);
+        if (! $isNetworkOperation) {
+            $environment['GIT_ALLOW_PROTOCOL'] = '';
+        } else {
+            $environment['LC_ALL'] = 'C';
+        }
+
+        // Scratch directories must never pick up the app checkout's local Git configuration.
+        $environment['GIT_CEILING_DIRECTORIES'] = dirname($directory);
+        $process = Process::path($directory)->env($environment)->timeout($timeout)->input($input);
         $outputBytes = 0;
 
         try {
@@ -387,11 +462,15 @@ final class GitSourceSyncService
                 if ($failure !== null) {
                     throw new GitRemoteAuthException($failure);
                 }
+
+                if ($input !== null && str_contains($result->errorOutput(), 'Server does not allow request for unadvertised object')) {
+                    throw new GitBlobFetchUnsupportedException;
+                }
             }
 
             throw new RuntimeException('Git source operation failed. Check the repository, ref, Git credentials and size limit.');
         }
 
-        return $shouldDiscardOutput || $isNetworkOperation ? '' : $result->output();
+        return $shouldDiscardOutput ? '' : $result->output();
     }
 }

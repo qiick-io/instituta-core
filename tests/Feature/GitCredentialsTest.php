@@ -211,7 +211,7 @@ it('passes GitHub auth through child-process env without the secret on argv', fu
     Process::assertRan(function (PendingProcess $process): bool {
         $arguments = implode(' ', (array) $process->command);
 
-        return in_array('clone', (array) $process->command, true)
+        return in_array('ls-remote', (array) $process->command, true)
             && ! str_contains($arguments, 'live-secret-token')
             && ($process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] ?? null) === 'live-secret-token'
             && isset($process->environment['GIT_ASKPASS']);
@@ -415,7 +415,7 @@ it('syncs anonymously without a linked credential even when an instance token is
         ->and($report['message'])->not->toContain('env-fallback-token');
 
     Process::assertRan(function (PendingProcess $process): bool {
-        return in_array('clone', (array) $process->command, true)
+        return in_array('ls-remote', (array) $process->command, true)
             && ($process->environment['HOME'] ?? null) === '/dev/null'
             && ! is_string($process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] ?? null)
             && ! is_string($process->environment['INSTITUTA_GIT_AUTH_HEADER'] ?? null);

@@ -418,7 +418,7 @@ final class MaterialiseProposalService
      */
     private function runGit(string $workspace, array $arguments): ProcessResult
     {
-        return Process::path($workspace)->env($this->git->environment())
+        return Process::path($workspace)->env(array_replace($this->git->environment(), ['GIT_ALLOW_PROTOCOL' => '']))
             ->run(['git', '-c', 'core.hooksPath=/dev/null', ...$arguments]);
     }
 

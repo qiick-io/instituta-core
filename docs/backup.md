@@ -6,8 +6,8 @@ Instituta’s durable corpus is **git** (registered sources). The app database h
 
 1. **Database** — SQLite file (`database/database.sqlite`) or a logical dump of MySQL / PostgreSQL.
 2. **`.env`** — off-box, encrypted; contains `APP_KEY` and tokens. Without `APP_KEY`, encrypted columns cannot be recovered.
-3. **`storage/`** — logs, proposal materialisation worktrees under `storage/app/instituta/`, uploaded disks if any.
-4. **Source remotes** — the git remotes you ingest; the app clone under `storage/instituta/sources/` can be re-synced.
+3. **`storage/`** — logs, proposal materialisation worktrees under `storage/app/instituta/`, uploaded disks if any. Exclude the disposable `sources/`, `local-sources/` and `snapshots/` directories under `storage/app/instituta/`.
+4. **Source repositories and folders** — back up the upstream copies. Instituta can rebuild its working copies from them.
 
 ## Suggested cadence
 

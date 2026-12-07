@@ -11,6 +11,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\DenylistGuardService;
+use App\Services\LocalSourceSnapshotService;
 use App\Services\SourceCredentialRequirementService;
 use App\Services\SourcePathService;
 use App\Services\SourceTrustService;
@@ -74,6 +75,7 @@ final class UpdateSourceAction
             $hadPersonalDataConsent = $current->personal_data_consent_id !== null;
 
             if ($hasMoved) {
+                app(LocalSourceSnapshotService::class)->forget($current->id);
                 $report = $current->last_sync_report;
                 $current->forceFill([
                     'maximum_trust_level' => TrustLevelEnum::Untrusted,

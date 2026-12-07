@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use Closure;
 use DirectoryIterator;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
@@ -83,8 +84,9 @@ final class SourcePathService
      * Copies a local tree to a private workspace so downstream readers never reopen the mutable source.
      *
      * @param  SourcePathState  $expectedDirectory
+     * @param  (Closure(string, string, SourcePathState, resource|null): bool)|null  $reuseFile  Receives a validated handle only when comparing bytes.
      */
-    public function copyLocalTree(string $directory, string $destination, array $expectedDirectory, bool $shouldIncludeGit = true): void
+    public function copyLocalTree(string $directory, string $destination, array $expectedDirectory, bool $shouldIncludeGit = true, ?Closure $reuseFile = null): void
     {
         if ($this->directoryState($directory) !== $expectedDirectory) {
             throw new InvalidArgumentException(self::SOURCE_CHANGED);
@@ -95,7 +97,7 @@ final class SourcePathService
         }
 
         try {
-            $this->copyDirectoryEntries($directory, $destination, $expectedDirectory, $shouldIncludeGit);
+            $this->copyDirectoryEntries($directory, $destination, $expectedDirectory, $shouldIncludeGit, $reuseFile);
         } catch (Throwable $exception) {
             File::deleteDirectory($destination);
 
@@ -103,8 +105,11 @@ final class SourcePathService
         }
     }
 
-    /** @param SourcePathState $expectedDirectory */
-    private function copyDirectoryEntries(string $directory, string $destination, array $expectedDirectory, bool $shouldIncludeGit): void
+    /**
+     * @param  SourcePathState  $expectedDirectory
+     * @param  (Closure(string, string, SourcePathState, resource|null): bool)|null  $reuseFile
+     */
+    private function copyDirectoryEntries(string $directory, string $destination, array $expectedDirectory, bool $shouldIncludeGit, ?Closure $reuseFile): void
     {
         $entries = new DirectoryIterator($directory);
 
@@ -124,10 +129,10 @@ final class SourcePathService
 
             if (($state['mode'] & self::FILE_TYPE_MASK) === self::DIRECTORY) {
                 if ($shouldIncludeGit || $name !== '.git') {
-                    $this->copyLocalTree($origin, $target, $state, $shouldIncludeGit);
+                    $this->copyLocalTree($origin, $target, $state, $shouldIncludeGit, $reuseFile);
                 }
             } else {
-                $this->copyLocalFile($origin, $target, $state);
+                $this->copyLocalFile($origin, $target, $state, $reuseFile);
             }
         }
 
@@ -136,8 +141,11 @@ final class SourcePathService
         }
     }
 
-    /** @param SourcePathState $expectedFile */
-    private function copyLocalFile(string $origin, string $target, array $expectedFile): void
+    /**
+     * @param  SourcePathState  $expectedFile
+     * @param  (Closure(string, string, SourcePathState, resource|null): bool)|null  $reuseFile
+     */
+    private function copyLocalFile(string $origin, string $target, array $expectedFile, ?Closure $reuseFile): void
     {
         if (($expectedFile['mode'] & self::FILE_TYPE_MASK) !== self::REGULAR_FILE) {
             throw new InvalidArgumentException('Indexed local sources must contain regular files and directories.');
@@ -146,6 +154,14 @@ final class SourcePathService
         // A hard-linked inode can also be named outside the approved import directory.
         if ($expectedFile['nlink'] > 1) {
             Log::warning('Skipped a hard-linked file in an indexed local source.');
+
+            return;
+        }
+
+        if ($reuseFile !== null && $reuseFile($origin, $target, $expectedFile, null)) {
+            if ($this->pathState($origin) !== $expectedFile) {
+                throw new InvalidArgumentException(self::SOURCE_CHANGED);
+            }
 
             return;
         }
@@ -162,18 +178,25 @@ final class SourcePathService
                 throw new InvalidArgumentException(self::SOURCE_CHANGED);
             }
 
-            $destination = @fopen($target, 'xb');
-            if ($destination === false) {
-                throw new RuntimeException('Could not write a private source workspace.');
+            if ($reuseFile === null || ! $reuseFile($origin, $target, $expectedFile, $source)) {
+                $destination = @fopen($target, 'xb');
+                if ($destination === false) {
+                    throw new RuntimeException('Could not write a private source workspace.');
+                }
+
+                try {
+                    $bytes = stream_copy_to_stream($source, $destination);
+                } finally {
+                    fclose($destination);
+                }
+
+                if ($bytes !== $expectedFile['size']) {
+                    throw new InvalidArgumentException(self::SOURCE_CHANGED);
+                }
             }
 
-            try {
-                $bytes = stream_copy_to_stream($source, $destination);
-            } finally {
-                fclose($destination);
-            }
-
-            if ($bytes !== $expectedFile['size'] || $this->pathState($origin) !== $expectedFile) {
+            $opened = fstat($source);
+            if ($opened === false || $this->statState($opened) !== $expectedFile || $this->pathState($origin) !== $expectedFile) {
                 throw new InvalidArgumentException(self::SOURCE_CHANGED);
             }
         } finally {

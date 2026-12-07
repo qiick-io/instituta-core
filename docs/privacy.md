@@ -67,6 +67,8 @@ The scanner checks the entries of ZIP, Office and OpenDocument archives within s
 
 The brain stores approved content in its item, section, table, search and revision records. It stores copies of protected attachments on the private files disk under their source. Only people whose grants include Restricted visibility can read these records while the approval is current. The assistant, embedding providers and API/MCP agents receive none of this imported content. Disabling approval hides live and historical records immediately. The next sync removes affected items from the live index.
 
+Local folder syncs keep a private filesystem copy of the latest successfully prepared tree, including inputs that screening excludes from the index. The copy is used only to rebuild the next sync workspace. It is replaced on a successful sync and deleted when the source moves, its personal data approval is revoked, or the source is removed or erased during client offboarding.
+
 The client offboarding export includes protected items, retained protected revisions and their attachments when the operator has access to the full client scope. An offboarding key that cannot read protected content receives counts of omitted items and revisions and must use the authorised web export. Erasure checks the exported index and attachments against the data it would delete. Client offboarding and source removal erase the index, revisions and private attachment copies. Source content can refer to people who have no Instituta account. The operator uses the source and client controls to fulfil requests about imported files and handles upstream copies separately.
 
 ## Export
