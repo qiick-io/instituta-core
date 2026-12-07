@@ -1,12 +1,11 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { RotateCw, Trash2 } from 'lucide-react';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTableRowActions } from '@/components/admin/data-table';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
-import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { ApiKeyEffectiveAccess } from '@/components/api-keys/api-key-effective-access';
 import type { ApiKeyEffectiveAccessData } from '@/components/api-keys/api-key-effective-access';
+import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
 import { Badge } from '@/components/ui/badge';
 import {
     Tooltip,
@@ -37,6 +36,72 @@ const STATUS_BADGE_VARIANTS = {
     expired: 'warning',
     revoked: 'muted',
 } as const satisfies Record<ApiKeyStatus, string>;
+
+/** Scope labels preserve the resource and action vocabulary issued by the server. */
+export function apiKeyScopeLabel(scope: string): string {
+    return scope.replace(':', ': ');
+}
+
+/** Bound the Permissions cell to one line, with the remaining scopes available on focus. */
+function ApiKeyScopeBadges({ scopes }: { scopes: string[] }) {
+    const { t } = useTranslation();
+    const visibleScopes = scopes.slice(0, 2);
+    const overflowCount = scopes.length - visibleScopes.length;
+
+    if (scopes.length === 0) {
+        return (
+            <span className="text-muted-foreground">
+                {t('apiKeys.list.noPermissions')}
+            </span>
+        );
+    }
+
+    return (
+        <div className="flex items-center gap-1 whitespace-nowrap">
+            {visibleScopes.map((scope) => (
+                <Badge key={scope} variant="outline">
+                    {apiKeyScopeLabel(scope)}
+                </Badge>
+            ))}
+            {overflowCount > 0 && (
+                <Tooltip>
+                    <TooltipTrigger asChild>
+                        <button
+                            type="button"
+                            aria-label={t('apiKeys.list.morePermissions', {
+                                count: overflowCount,
+                            })}
+                            className="inline-flex rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                            onClick={(event) => event.stopPropagation()}
+                        >
+                            <Badge variant="secondary">+{overflowCount}</Badge>
+                        </button>
+                    </TooltipTrigger>
+                    <TooltipContent className="max-w-sm wrap-break-word">
+                        {scopes
+                            .slice(visibleScopes.length)
+                            .map(apiKeyScopeLabel)
+                            .join(', ')}
+                    </TooltipContent>
+                </Tooltip>
+            )}
+        </div>
+    );
+}
+
+/** Last-used and expiry timestamps use the same local display in the list and the detail. */
+export function apiKeyTimestampFormatter(language: string, timeZone: string) {
+    const dateTimeFormat = new Intl.DateTimeFormat(language, {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+        timeZone,
+    });
+
+    return (isoDate: string | null, emptyLabel: string) =>
+        isoDate === null
+            ? emptyLabel
+            : dateTimeFormat.format(new Date(isoDate));
+}
 
 /** Active / Expired / Revoked, in the status colours of the list pattern. */
 export function ApiKeyStatusBadge({ status }: { status: ApiKeyStatus }) {
@@ -101,7 +166,7 @@ export function ApiKeyRowActions({
 export type UseApiKeyColumnsOptions<Row extends ApiKeyListRow> = {
     onRotate?: (row: Row) => void;
     onRevoke: (row: Row) => void;
-    /** The moment the status is judged against; defaults to the render time. */
+    /** The moment the status is judged against; defaults to when the list opens. */
     now?: Date;
     /**
      * IANA zone for last-used and expires (the signed-in user's zone). Required
@@ -124,18 +189,14 @@ export function useApiKeyColumns<Row extends ApiKeyListRow>({
     timeZone,
 }: UseApiKeyColumnsOptions<Row>): ColumnDef<Row>[] {
     const { t, i18n } = useTranslation();
+    const [openedAt] = useState(() => new Date());
 
     return useMemo(() => {
-        const judgedAt = now ?? new Date();
-        const dateTimeFormat = new Intl.DateTimeFormat(i18n.language, {
-            dateStyle: 'medium',
-            timeStyle: 'short',
+        const judgedAt = now ?? openedAt;
+        const formatTimestamp = apiKeyTimestampFormatter(
+            i18n.language,
             timeZone,
-        });
-        const formatTimestamp = (isoDate: string | null, emptyLabel: string) =>
-            isoDate === null
-                ? emptyLabel
-                : dateTimeFormat.format(new Date(isoDate));
+        );
 
         return [
             {
@@ -157,38 +218,9 @@ export function useApiKeyColumns<Row extends ApiKeyListRow>({
             {
                 id: 'scopes',
                 header: t('apiKeys.list.permissions'),
-                cell: ({ row }) => {
-                    if (row.original.effective_access) {
-                        return (
-                            <ApiKeyEffectiveAccess
-                                summary={row.original.effective_access}
-                            />
-                        );
-                    }
-
-                    const scopeList = row.original.scopes.join(', ');
-
-                    if (scopeList === '') {
-                        return (
-                            <span className="text-muted-foreground">
-                                {t('apiKeys.list.noPermissions')}
-                            </span>
-                        );
-                    }
-
-                    return (
-                        <Tooltip>
-                            <TooltipTrigger asChild>
-                                <span className="block max-w-64 truncate font-mono text-xs text-muted-foreground">
-                                    {scopeList}
-                                </span>
-                            </TooltipTrigger>
-                            <TooltipContent className="max-w-sm break-words">
-                                {scopeList}
-                            </TooltipContent>
-                        </Tooltip>
-                    );
-                },
+                cell: ({ row }) => (
+                    <ApiKeyScopeBadges scopes={row.original.scopes} />
+                ),
             },
             {
                 id: 'last_used_at',
@@ -241,7 +273,7 @@ export function useApiKeyColumns<Row extends ApiKeyListRow>({
                 ),
             },
         ];
-    }, [t, i18n.language, now, onRotate, onRevoke, timeZone]);
+    }, [t, i18n.language, now, openedAt, onRotate, onRevoke, timeZone]);
 }
 
 export type ApiKeyRevokeDialogProps = {

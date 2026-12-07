@@ -92,7 +92,7 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
             }
             JS, true)
         ->assertSee('Name the key after the client that uses it, pick what it may do, and set a required expiry within 365 days.')
-        ->assertSee('Format: 11/24/2026 14:30 (device time).')
+        ->assertSee('Format: 11/24/2026 14:30 (UTC).')
         ->assertPresent('[id$="-brain"][data-slot="select-trigger"]')
         ->assertSee('Brain access')
         ->click('button'.$calendar)
@@ -167,6 +167,15 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
 
     $key = ApiKey::query()->sole();
     expect($key->expires_at?->toDateString())->toBe($date->toDateString());
+
+    $panel = '[data-test="api-key-detail-drawer"]';
+    $row = $browserPage->locator('tbody tr')->first();
+    $row->getByText('brain: read', true)->waitFor();
+    $row->getByText('Calendar expiry test', true)->click();
+    $detail = $browserPage->locator($panel);
+    $detail->getByText('This key can')->first()->waitFor();
+    $browserPage->locator(':focus')->press('Escape');
+    $detail->waitFor(['state' => 'detached']);
 
     $page->click('[data-test="api-key-rotate"]')
         ->waitForText('Copy the new secret for “Calendar expiry test”')

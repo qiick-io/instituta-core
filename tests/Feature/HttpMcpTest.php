@@ -536,6 +536,32 @@ it('authenticates a valid bearer key over HTTP MCP', function (): void {
         ->assertJsonPath('result.serverInfo.name', 'Instituta Brain');
 });
 
+it('records an MCP key on first use and immediately when the client IP changes', function (): void {
+    config([
+        'instituta.mcp.enabled' => true,
+        'api-keys.usage_throttle_seconds' => 60,
+        'api-keys.usage_bypass_throttle_on_ip_change' => true,
+    ]);
+    $seed = seedOwnerKey();
+    expect($seed['key']->fresh()->last_used_at)->toBeNull();
+
+    $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.10']);
+    mcpHttpCall($seed['plain'], 'tools/list', [])->assertOk();
+    $firstUse = $seed['key']->fresh();
+    expect($firstUse->last_used_at)->not->toBeNull()
+        ->and($firstUse->last_used_ip)->toBe('192.0.2.10');
+
+    $this->travel(15)->seconds();
+    mcpHttpCall($seed['plain'], 'tools/list', [])->assertOk();
+    expect($seed['key']->fresh()->last_used_at?->equalTo($firstUse->last_used_at))->toBeTrue();
+
+    $this->withServerVariables(['REMOTE_ADDR' => '192.0.2.11']);
+    mcpHttpCall($seed['plain'], 'tools/list', [])->assertOk();
+    $lastUse = $seed['key']->fresh();
+    expect($lastUse->last_used_ip)->toBe('192.0.2.11')
+        ->and($lastUse->last_used_at?->greaterThan($firstUse->last_used_at))->toBeTrue();
+});
+
 it('omits proposals from discovery for a read-only key and refuses a direct write', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
