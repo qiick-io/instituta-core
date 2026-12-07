@@ -1,6 +1,8 @@
 import type { InertiaFormProps } from '@inertiajs/react';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Combobox } from '@/components/admin/combobox';
+import { ExternalLink } from '@/components/external-link';
 import type {
     SourceForm,
     SourceGitCredentialOption,
@@ -15,9 +17,12 @@ import {
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { STRING_LIMITS } from '@/lib/string-limits';
 import { index as integrationsIndex } from '@/routes/integrations';
 
@@ -43,41 +48,42 @@ function SourceGitCredentialField({
     onChange: (credentialId: string) => void;
 }) {
     const { t } = useTranslation();
-    const credentialControl = useRef<HTMLSelectElement>(null);
+    const credentialField = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
         if (error) {
-            credentialControl.current?.focus();
+            credentialField.current
+                ?.querySelector<HTMLButtonElement>('[role="combobox"]')
+                ?.focus();
         }
     }, [error]);
 
+    const options = [
+        { value: '', label: t('brain.sources.gitCredentialNone') },
+        ...credentials.map((credential) => ({
+            value: credential.id,
+            label: credential.name,
+        })),
+    ];
+
     return (
-        <Field data-invalid={error ? true : undefined}>
+        <Field ref={credentialField} data-invalid={error ? true : undefined}>
             <FieldLabel htmlFor="source_git_credential_id">
                 {t('brain.sources.fieldGitCredential')}
             </FieldLabel>
-            <NativeSelect
-                ref={credentialControl}
+            <Combobox
                 id="source_git_credential_id"
+                name="git_credential_id"
+                options={options}
                 value={value}
                 aria-invalid={error ? true : undefined}
-                aria-describedby="source-git-credential-hint source-git-credential-error"
-                onChange={(event) => onChange(event.target.value)}
-            >
-                <NativeSelectOption value="">
-                    {t('brain.sources.gitCredentialNone')}
-                </NativeSelectOption>
-                {credentials.map((credential) => (
-                    <NativeSelectOption
-                        key={credential.id}
-                        value={credential.id}
-                    >
-                        {t('brain.sources.gitCredentialOption', {
-                            name: credential.name,
-                        })}
-                    </NativeSelectOption>
-                ))}
-            </NativeSelect>
+                aria-describedby={
+                    error
+                        ? 'source-git-credential-hint source-git-credential-error'
+                        : 'source-git-credential-hint'
+                }
+                onValueChange={onChange}
+            />
             <FieldDescription id="source-git-credential-hint">
                 {t('brain.sources.gitCredentialHint')}
             </FieldDescription>
@@ -150,19 +156,32 @@ export function SourceFormFields({
     ) => (
         <Field data-invalid={form.errors[key] ? true : undefined}>
             <FieldLabel htmlFor={`source_${key}`}>{label} *</FieldLabel>
-            <NativeSelect
-                id={`source_${key}`}
+            <Select
+                name={key}
+                required
                 value={form.data[key]}
-                onChange={(event) => form.setData(key, event.target.value)}
-                aria-invalid={form.errors[key] ? true : undefined}
+                onValueChange={(value) => form.setData(key, value)}
             >
-                {values.map((value) => (
-                    <NativeSelectOption key={value} value={value}>
-                        {labelFor(value)}
-                    </NativeSelectOption>
-                ))}
-            </NativeSelect>
-            <FieldError>{form.errors[key]}</FieldError>
+                <SelectTrigger
+                    id={`source_${key}`}
+                    aria-invalid={form.errors[key] ? true : undefined}
+                    aria-describedby={
+                        form.errors[key] ? `source-${key}-error` : undefined
+                    }
+                >
+                    <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                    {values.map((value) => (
+                        <SelectItem key={value} value={value}>
+                            {labelFor(value)}
+                        </SelectItem>
+                    ))}
+                </SelectContent>
+            </Select>
+            <FieldError id={`source-${key}-error`}>
+                {form.errors[key]}
+            </FieldError>
         </Field>
     );
 
@@ -226,17 +245,15 @@ export function SourceFormFields({
                                     {t('gitCredentials.offer.add')}
                                 </button>
                             ) : (
-                                <a
+                                <ExternalLink
                                     href={integrationsIndex.url()}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
                                     className="text-primary underline underline-offset-4"
                                     onClick={onManageCredentials}
                                 >
                                     {t(
-                                        'brain.sources.manageGitCredentialsInTab',
+                                        'brain.sources.manageGitCredentialsLink',
                                     )}
-                                </a>
+                                </ExternalLink>
                             )}
                         </p>
                     ) : null}

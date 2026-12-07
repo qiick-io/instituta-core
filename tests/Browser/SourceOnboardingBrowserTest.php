@@ -113,13 +113,15 @@ it('links the Dashboard first step to the Explorer drawer and updates status whe
         ->assertPathIs('/explorer')
         ->fill('#source_name', 'Team knowledge')
         ->fill('#source_remote_url', 'https://github.com/example/knowledge')
-        ->assertSelected('#source_git_credential_id', $credential->id);
+        ->assertValue('input[name="git_credential_id"]', $credential->id);
 
-    $page->select('#source_git_credential_id', '')
+    $page->click('#source_git_credential_id')
+        ->click('[role="option"]:has-text("None")')
         ->click('[data-slot="drawer-footer"] button[type="submit"]')
         ->waitForText('This repository needs a Git credential: choose Knowledge or add one.')
         ->assertAriaAttribute('#source_git_credential_id', 'invalid', 'true')
-        ->select('#source_git_credential_id', $credential->id)
+        ->click('#source_git_credential_id')
+        ->click('[role="option"]:has-text("Knowledge")')
         ->click('[data-slot="drawer-footer"] button[type="submit"]')
         ->waitForText('Source added. First sync queued.')
         ->assertSeeIn('[data-slot="page-header"] [role="status"]', 'First sync queued')
@@ -164,7 +166,7 @@ it('offers a prefilled repository drawer after testing and saving a credential',
 
     $page->click('Add this repository as a source')
         ->assertValue('#source_remote_url', $url)
-        ->assertSelected('#source_git_credential_id', GitCredential::query()->sole()->id)
+        ->assertValue('input[name="git_credential_id"]', GitCredential::query()->sole()->id)
         ->assertPathIs('/settings/repositories')
         ->assertSee('A Git credential grants access to a repository')
         ->assertNoJavaScriptErrors();

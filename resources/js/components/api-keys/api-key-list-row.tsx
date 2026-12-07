@@ -100,6 +100,11 @@ export type UseApiKeyColumnsOptions<Row extends ApiKeyListRow> = {
     onRevoke: (row: Row) => void;
     /** The moment the status is judged against; defaults to the render time. */
     now?: Date;
+    /**
+     * IANA zone for last-used and expires (the signed-in user's zone). Required
+     * so the shared list never falls back to the browser zone alone.
+     */
+    timeZone: string;
 };
 
 /**
@@ -113,6 +118,7 @@ export function useApiKeyColumns<Row extends ApiKeyListRow>({
     onRotate,
     onRevoke,
     now,
+    timeZone,
 }: UseApiKeyColumnsOptions<Row>): ColumnDef<Row>[] {
     const { t, i18n } = useTranslation();
 
@@ -121,6 +127,7 @@ export function useApiKeyColumns<Row extends ApiKeyListRow>({
         const dateTimeFormat = new Intl.DateTimeFormat(i18n.language, {
             dateStyle: 'medium',
             timeStyle: 'short',
+            timeZone,
         });
         const formatTimestamp = (isoDate: string | null, emptyLabel: string) =>
             isoDate === null
@@ -223,7 +230,7 @@ export function useApiKeyColumns<Row extends ApiKeyListRow>({
                 ),
             },
         ];
-    }, [t, i18n.language, now, onRotate, onRevoke]);
+    }, [t, i18n.language, now, onRotate, onRevoke, timeZone]);
 }
 
 export type ApiKeyRevokeDialogProps = {

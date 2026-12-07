@@ -11,9 +11,12 @@ import {
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import {
-    NativeSelect,
-    NativeSelectOption,
-} from '@/components/ui/native-select';
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { STRING_LIMITS } from '@/lib/string-limits';
 
 const KINDS = ['github_fine_grained', 'https_token', 'username_token'] as const;
@@ -70,20 +73,34 @@ export function GitCredentialFormFields({
                 <FieldLabel htmlFor="git_credential_host">
                     {t('gitCredentials.form.host')} *
                 </FieldLabel>
-                <NativeSelect
-                    id="git_credential_host"
+                <Select
+                    name="host"
+                    required
                     value={form.data.host}
-                    onChange={(event) =>
-                        form.setData('host', event.target.value)
-                    }
+                    onValueChange={(value) => form.setData('host', value)}
                 >
-                    {allowedHosts.map((host) => (
-                        <NativeSelectOption key={host} value={host}>
-                            {host}
-                        </NativeSelectOption>
-                    ))}
-                </NativeSelect>
-                <FieldError>{form.errors.host}</FieldError>
+                    <SelectTrigger
+                        id="git_credential_host"
+                        aria-invalid={Boolean(form.errors.host)}
+                        aria-describedby={
+                            form.errors.host
+                                ? 'git-credential-host-error'
+                                : undefined
+                        }
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        {allowedHosts.map((host) => (
+                            <SelectItem key={host} value={host}>
+                                {host}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+                <FieldError id="git-credential-host-error">
+                    {form.errors.host}
+                </FieldError>
             </Field>
 
             <GitCredentialHostGuide
@@ -95,20 +112,34 @@ export function GitCredentialFormFields({
                 <FieldLabel htmlFor="git_credential_kind">
                     {t('gitCredentials.form.kind')} *
                 </FieldLabel>
-                <NativeSelect
-                    id="git_credential_kind"
+                <Select
+                    name="kind"
+                    required
                     value={form.data.kind}
-                    onChange={(event) =>
-                        form.setData('kind', event.target.value)
-                    }
+                    onValueChange={(value) => form.setData('kind', value)}
                 >
-                    {KINDS.map((kind) => (
-                        <NativeSelectOption key={kind} value={kind}>
-                            {t(`gitCredentials.kinds.${kind}`)}
-                        </NativeSelectOption>
-                    ))}
-                </NativeSelect>
-                <FieldError>{form.errors.kind}</FieldError>
+                    <SelectTrigger
+                        id="git_credential_kind"
+                        aria-invalid={Boolean(form.errors.kind)}
+                        aria-describedby={
+                            form.errors.kind
+                                ? 'git-credential-kind-error'
+                                : undefined
+                        }
+                    >
+                        <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                        {KINDS.map((kind) => (
+                            <SelectItem key={kind} value={kind}>
+                                {t(`gitCredentials.kinds.${kind}`)}
+                            </SelectItem>
+                        ))}
+                    </SelectContent>
+                </Select>
+                <FieldError id="git-credential-kind-error">
+                    {form.errors.kind}
+                </FieldError>
             </Field>
 
             {needsUsername ? (

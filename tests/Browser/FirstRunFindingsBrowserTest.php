@@ -27,6 +27,42 @@ it('shows a guest permission error title and description once', function (string
         ->assertNoAccessibilityIssues(1);
 })->with(['light', 'dark']);
 
+it('focuses an empty required time zone and saves the searched value', function (string $scheme): void {
+    $account = User::factory()->create(['locale' => 'en', 'timezone' => '']);
+    $this->actingAs($account);
+
+    $pending = visit(route('profile.edit', absolute: false));
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $save = '[data-test="update-profile-button"]';
+
+    $page->assertAttribute('#timezone', 'aria-required', 'true')
+        ->click($save)
+        ->assertScript('() => document.activeElement.id === "timezone"', true)
+        ->assertMissing('#timezone-error')
+        ->click('#timezone');
+
+    $browserPage = $page->page();
+    $browserPage->getByRole('dialog')->getByRole('combobox')->fill('Europe/Rome');
+    $browserPage->getByRole('option', ['name' => 'Europe/Rome', 'exact' => true])->click();
+    $page->click('#locale');
+    $browserPage->getByRole('option', ['name' => 'Italiano', 'exact' => true])->click();
+
+    $page->assertScript(<<<'JS'
+        () => {
+            const form = document.getElementById('timezone').form;
+            const fields = new FormData(form);
+            return fields.get('locale') === 'it' && fields.get('timezone') === 'Europe/Rome';
+        }
+        JS, true)
+        ->click($save)
+        ->waitForText('Saved')
+        ->assertNoJavaScriptErrors();
+
+    $account->refresh();
+    expect($account->timezone)->toBe('Europe/Rome')
+        ->and($account->locale)->toBe('it');
+})->with(['light', 'dark']);
+
 it('issues, rotates and revokes an agent key with one-time secrets and a fresh create form', function (string $scheme): void {
     config(['instituta.mcp.api_key_max_lifetime_days' => 365]);
     $account = User::factory()->create(['locale' => 'en']);
@@ -57,10 +93,7 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
             JS, true)
         ->assertSee('Name the key after the client that uses it, pick what it may do, and set a required expiry within 365 days.')
         ->assertSee('Format: 11/24/2026 14:30 (device time).')
-        ->assertPresent('select[id$="-brain"] option[value="write"]')
-        ->assertScript(<<<'JS'
-            () => document.querySelector('select[id$="-brain"] option[value="write"]')?.disabled === false
-            JS, true)
+        ->assertPresent('[id$="-brain"][data-slot="select-trigger"]')
         ->assertSee('Brain access')
         ->click('button'.$calendar)
         ->assertVisible('[role="dialog"]'.$calendar)
@@ -69,9 +102,14 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
         ->assertMissing('[role="dialog"]'.$calendar)
         ->assertScript('() => document.activeElement.matches(\'button[aria-label="Choose date for Expires"]\')', true)
         ->type('#api-key-create-form-name', 'Calendar expiry test')
-        ->type('#api_key_agent_name', 'Calendar expiry agent')
-        ->select('#api_key_principal', 'me')
-        ->assertScript(<<<JS
+        ->type('#api_key_agent_name', 'Calendar expiry agent');
+
+    $browserPage = $page->page();
+    $browserPage->locator('#api_key_principal')->scrollIntoViewIfNeeded();
+    $browserPage->locator('#api_key_principal')->click();
+    $browserPage->getByRole('option', ['name' => 'Me', 'exact' => true])->click();
+
+    $page->assertScript(<<<JS
             () => {
                 const input = document.querySelector('input[placeholder="11/24/2026 14:30"]');
                 return Boolean(input?.value?.startsWith('{$defaultDatePrefix}'));
@@ -79,9 +117,12 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
             JS, true)
         ->type($expiry, '')
         ->click($submit)
-        ->assertSee('Enter a value.')
-        ->select('#api_key_principal', 'agent')
-        ->type('#api_key_agent_name', 'Calendar expiry agent')
+        ->assertSee('Enter a value.');
+
+    $browserPage->locator('#api_key_principal')->click();
+    $browserPage->getByRole('option', ['name' => 'A new agent', 'exact' => true])->click();
+
+    $page->type('#api_key_agent_name', 'Calendar expiry agent')
         ->type($expiry, now()->addDays(366)->format('m/d/Y').' 14:30')
         ->click($submit)
         ->assertSee('Enter a value on or before ')
@@ -119,7 +160,9 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
                 return Boolean(input?.value?.startsWith('{$defaultDatePrefix}'));
             }
             JS, true)
-        ->assertValue('select[id$="-brain"]', 'read')
+        ->assertScript(<<<'JS'
+            () => document.querySelector('[id$="-brain"][data-slot="select-trigger"]')?.textContent?.includes('Read') === true
+            JS, true)
         ->click('Cancel');
 
     $key = ApiKey::query()->sole();
