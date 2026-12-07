@@ -255,6 +255,16 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/EmbeddingsTest.php tests/Feature/RedTeam453Test.php
 
+      - name: Pest package schema checks on MySQL
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/ApiKeyBaselineTest.php --filter='passes both live package checks against the fresh product schema'
+
       - name: Pest perimeter, search and conversation scope on MySQL
         env:
           DB_CONNECTION: mysql

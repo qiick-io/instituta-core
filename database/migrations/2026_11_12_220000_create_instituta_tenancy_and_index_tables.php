@@ -138,11 +138,11 @@ return new class extends Migration
             $table->string('name');
             $table->text('description')->nullable();
             $keyPrefix = $table->string('key_prefix', 32)->unique();
-            $keyHash = $table->string('key_hash', 64)->unique();
+            $keyHash = $table->string('key_hash')->unique();
             $table->unsignedSmallInteger('token_version')->default(1);
             $table->string('hash_algorithm', 16)->default('sha256');
             $previousKeyPrefix = $table->string('previous_key_prefix', 32)->nullable()->index();
-            $previousKeyHash = $table->string('previous_key_hash', 64)->nullable();
+            $previousKeyHash = $table->string('previous_key_hash')->nullable();
             $table->dateTime('previous_key_valid_until')->nullable();
             $table->string('credential_kind', 16)->default('api_key');
             // Fleet: restrict (or null + revoke) — never cascade-erase keys with the principal.
