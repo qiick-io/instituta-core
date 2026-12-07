@@ -62,7 +62,12 @@ final class CreateMigrationSchemaService
                         $problems[] = "Column [{$qualifiedName}] has type [{$liveColumn['type']}], expected [".implode(' or ', $expectedTypes).'].';
                     }
 
-                    $isNullable = $column->get('nullable') ?? ($connection->getDriverName() !== 'pgsql' && $column->get('storedAs') !== null);
+                    // The generated expression defines the value, and engines differ in the metadata they report for it.
+                    if ($column->get('storedAs') !== null || $column->get('virtualAs') !== null) {
+                        continue;
+                    }
+
+                    $isNullable = $column->boolean('nullable');
 
                     if ($isNullable !== $liveColumn['nullable']) {
                         $problems[] = "Column [{$qualifiedName}] must be ".($isNullable ? 'nullable.' : 'non-nullable.');
