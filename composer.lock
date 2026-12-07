@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "2e711c0b87d829bb1577b61e34a7950e",
+    "content-hash": "35934d84c77ecdbbaf910d6b1dc606f4",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -5918,16 +5918,16 @@
         },
         {
             "name": "qiick/laravel-mcp-oauth",
-            "version": "dev-feat/129-managed-mcp-signing-keys",
+            "version": "dev-develop",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-mcp-oauth.git",
-                "reference": "f4b4d3e6a958f18a24e7eb0bfb4479b2eb4f141c"
+                "reference": "a3396a0fa4791cd7aceea40d0c0f0c2bca2421e8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/f4b4d3e6a958f18a24e7eb0bfb4479b2eb4f141c",
-                "reference": "f4b4d3e6a958f18a24e7eb0bfb4479b2eb4f141c",
+                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/a3396a0fa4791cd7aceea40d0c0f0c2bca2421e8",
+                "reference": "a3396a0fa4791cd7aceea40d0c0f0c2bca2421e8",
                 "shasum": ""
             },
             "require": {
@@ -5962,6 +5962,7 @@
                 "inertiajs/inertia-laravel": "Default ConsentViewContract (^3.0)",
                 "qiick/laravel-access": "Required with OAuth enabled for the principal and resource grant schema from Laravel Access 1.x or a compatible Access beta"
             },
+            "default-branch": true,
             "type": "library",
             "extra": {
                 "laravel": {
@@ -5998,8 +5999,8 @@
                 "issues": "https://github.com/qiick-io/laravel-mcp-oauth/issues",
                 "source": "https://github.com/qiick-io/laravel-mcp-oauth"
             },
-            "time": "2026-12-07T14:04:32+00:00",
-            "published-time": "2026-12-07T14:04:38+00:00"
+            "time": "2026-12-07T15:02:02+00:00",
+            "published-time": "2026-12-07T15:02:07+00:00"
         },
         {
             "name": "qiick/laravel-outbound",
@@ -16521,6 +16522,12 @@
             "version": "dev-develop",
             "alias": "0.1.0-beta",
             "alias_normalized": "0.1.0.0-beta"
+        },
+        {
+            "package": "qiick/laravel-mcp-oauth",
+            "version": "dev-develop",
+            "alias": "1.0.0-beta.3",
+            "alias_normalized": "1.0.0.0-beta3"
         },
         {
             "package": "qiick/laravel-outbound",
