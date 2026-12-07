@@ -52,6 +52,7 @@ function CommandDialog({
   return (
     <Dialog {...props}>
       <DialogContent
+        layout="legacy"
         onOpenAutoFocus={returnFocus.onOpenAutoFocus}
         onCloseAutoFocus={returnFocus.onCloseAutoFocus}
         className={cn("overflow-hidden p-0", className)}

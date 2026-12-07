@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Pin `@qiick` / standards to app-ui #414 merge `2ef7bc1`; adopt registry Combobox and drop the dropdown-menu override (#519).
+
 - Profile Combobox validation wiring; Git credential picker uses searchable Combobox (#519).
 
 ### Added
