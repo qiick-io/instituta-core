@@ -1952,7 +1952,9 @@
                 "expired": "The token has expired. Create a new one.",
                 "not_visible": "The repository is not visible with this credential.",
                 "unreachable": "The remote could not be reached. Check the URL and allowlist."
-            }
+            },
+            "connectionWorks": "Connection works for {{host}}",
+            "failureTitle": "Connection failed"
         },
         "offer": {
             "title": "This repository needs a credential",

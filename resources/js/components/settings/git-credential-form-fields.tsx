@@ -27,11 +27,6 @@ type FormState = {
     expires_at: string;
 };
 
-type TestResult = {
-    status: string;
-    message: string;
-};
-
 /** Fields for create/edit plus optional connection test inputs (#492, #496). */
 export function GitCredentialFormFields({
     form,
@@ -40,7 +35,6 @@ export function GitCredentialFormFields({
     secretHint,
     remoteUrl,
     onRemoteUrlChange,
-    testResult,
 }: {
     form: InertiaFormProps<FormState>;
     allowedHosts: string[];
@@ -48,7 +42,6 @@ export function GitCredentialFormFields({
     secretHint: string;
     remoteUrl: string;
     onRemoteUrlChange: (value: string) => void;
-    testResult: TestResult | null;
 }) {
     const { t } = useTranslation();
     const needsUsername = form.data.kind === 'username_token';
@@ -183,22 +176,6 @@ export function GitCredentialFormFields({
                     {t('gitCredentials.test.remoteUrlHint')}
                 </FieldDescription>
             </Field>
-
-            {testResult ? (
-                <p
-                    className={
-                        testResult.status === 'ok'
-                            ? 'text-sm text-muted-foreground'
-                            : 'text-sm text-destructive'
-                    }
-                    role="status"
-                    data-test-status={testResult.status}
-                >
-                    {t(`gitCredentials.test.results.${testResult.status}`, {
-                        defaultValue: testResult.message,
-                    })}
-                </p>
-            ) : null}
         </FieldGroup>
     );
 }

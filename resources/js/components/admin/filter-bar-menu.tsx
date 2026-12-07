@@ -274,7 +274,10 @@ export function FilterSheet({
                     aria-disabled={props.isDisabled || undefined}
                 />
             </DrawerTrigger>
-            <DrawerContent className="inset-x-0 bottom-0 h-auto max-h-[85dvh] rounded-t-xl">
+            <DrawerContent
+                showCloseButton={false}
+                className="inset-x-0 bottom-0 h-auto max-h-[85dvh] rounded-t-xl"
+            >
                 <DrawerHeader>
                     <DrawerTitle className="text-base">
                         {t('filterBar.filters')}

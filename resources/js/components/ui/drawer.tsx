@@ -1,4 +1,6 @@
+import { XIcon } from 'lucide-react';
 import * as React from 'react';
+import { useTranslation } from 'react-i18next';
 import { Drawer as DrawerPrimitive } from 'vaul';
 
 import { cn } from '@/lib/utils';
@@ -45,12 +47,17 @@ function DrawerContent({
     className,
     children,
     showOverlay = true,
+    showCloseButton = true,
     onOpenAutoFocus,
     onCloseAutoFocus,
     ...props
 }: React.ComponentProps<typeof DrawerPrimitive.Content> & {
     showOverlay?: boolean;
+    /** Sticky header close control; turn off when the footer Cancel is enough. */
+    showCloseButton?: boolean;
 }) {
+    const { t } = useTranslation();
+
     // Drawers opened from a plain button (controlled `open`, no DrawerTrigger) have no trigger
     // for Radix to refocus on close, so remember what had focus and return it (WCAG 2.4.3).
     // ponytail: a Safari pointer click does not focus the button, so nothing is remembered and
@@ -116,6 +123,15 @@ function DrawerContent({
             {...props}
         >
             {children}
+            {showCloseButton ? (
+                <DrawerPrimitive.Close
+                    data-test="drawer-close"
+                    className="ring-offset-background focus:ring-ring data-[state=open]:bg-accent data-[state=open]:text-muted-foreground absolute top-3 right-3 inline-flex size-control-sm items-center justify-center rounded-xs opacity-70 transition-opacity hover:opacity-100 focus:ring-2 focus:ring-offset-2 focus:outline-hidden disabled:pointer-events-none [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4"
+                >
+                    <XIcon aria-hidden="true" />
+                    <span className="sr-only">{t('a11y.close')}</span>
+                </DrawerPrimitive.Close>
+            ) : null}
         </DrawerPrimitive.Content>
     );
 
