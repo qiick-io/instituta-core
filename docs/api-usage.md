@@ -23,7 +23,7 @@ Proposal bodies are not echoed in list responses or activity logs.
 
 Enable with `instituta.mcp.enabled`. Same perimeter as REST. The server's instructions tell agents how to read progressively.
 
-- **Tools:** `instituta_context` starts a task, `instituta_search` finds sections, `instituta_read` opens exact items or batches of sections, and `instituta_changes` refreshes them. `instituta_propose` requires `brain:write`. `instituta_feedback` files a gap report with read access.
+- **Tools:** `instituta_context` starts a task, `instituta_search` finds sections, `instituta_read` opens exact items or batches of sections, and `instituta_changes` refreshes them. `instituta_propose` requires `brain:write`. A read-only key with `brain:read` may call `instituta_feedback` to file a gap report. Filing the report leaves the brain unchanged and counts toward the key’s existing rate limit of 60 requests per minute by default.
 - **Resources:** start with `instituta://map`, `instituta://me` or the resolved product template `instituta://products/{product_id}/resolved`. The operation table lists the other views. See [Contracts](CONTRACTS.md#3-operations).
 - **Prompts:** `instituta_product_context` and `instituta_propose_change` guide a product task and a human-reviewed proposal.
 
