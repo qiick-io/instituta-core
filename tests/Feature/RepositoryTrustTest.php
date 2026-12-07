@@ -107,6 +107,56 @@ it('requires an exact typed source name and rejects a confirmation for a previou
     Queue::assertNothingPushed();
 });
 
+it('uses the operator level unless a valid repository declaration is lower', function (
+    ?array $manifest,
+    TrustLevelEnum $ceiling,
+    ?TrustLevelEnum $declaration,
+    TrustLevelEnum $effective,
+    bool $hasInvalidDeclaration = false,
+): void {
+    $root = storage_path('framework/testing/trust-'.Str::uuid7());
+    File::copyDirectory(base_path('tests/Unit/Brain/Fixtures/native'), $root);
+
+    try {
+        if ($manifest === null) {
+            File::delete($root.'/instituta.json');
+        } else {
+            File::put($root.'/instituta.json', json_encode($manifest, JSON_THROW_ON_ERROR));
+        }
+
+        $this->source->update(['provider' => 'local', 'local_path' => $root, 'remote_url' => null, 'ref' => null, 'path' => null]);
+
+        if ($ceiling !== TrustLevelEnum::Untrusted) {
+            $list = route('repositories.index');
+            $this->actingAs($this->owner)->from($list)
+                ->patch(route('repositories.trust.update', $this->source), sourceTrustPayload($this->source->refresh(), $ceiling, [
+                    'confirmed' => true,
+                    'password' => 'password',
+                    'source_name_confirmation' => $this->source->name,
+                ]))->assertRedirect($list)->assertSessionHasNoErrors();
+        }
+
+        expect($this->source->refresh()->trust_level)->toBe(TrustLevelEnum::Untrusted);
+
+        $report = app(SourceSyncService::class)->sync($this->source);
+
+        expect(in_array('invalid_trust_level', array_column($report['issues'], 'code'), true))->toBe($hasInvalidDeclaration)
+            ->and($this->source->refresh()->declaredTrustLevel())->toBe($declaration)
+            ->and($this->source->maximum_trust_level)->toBe($ceiling)
+            ->and($this->source->trust_level)->toBe($effective)
+            ->and($this->source->items()->where('path', 'rules/coding.md')->firstOrFail()->trust_level)->toBe($effective);
+    } finally {
+        File::deleteDirectory($root);
+    }
+})->with([
+    'no manifest' => [null, TrustLevelEnum::Authoritative, null, TrustLevelEnum::Authoritative],
+    'no declaration' => [['format_version' => 1], TrustLevelEnum::Authoritative, null, TrustLevelEnum::Authoritative],
+    'lower declaration' => [['trust_level' => 'reference'], TrustLevelEnum::Authoritative, TrustLevelEnum::Reference, TrustLevelEnum::Reference],
+    'higher declaration' => [['trust_level' => 'authoritative'], TrustLevelEnum::Untrusted, TrustLevelEnum::Authoritative, TrustLevelEnum::Untrusted],
+    'explicit untrusted' => [['trust_level' => 'untrusted'], TrustLevelEnum::Authoritative, TrustLevelEnum::Untrusted, TrustLevelEnum::Untrusted],
+    'invalid declaration' => [['trust_level' => 'invalid'], TrustLevelEnum::Reference, null, TrustLevelEnum::Reference, true],
+]);
+
 it('audits both directions and applies promotions on sync and demotions immediately', function (): void {
     $root = storage_path('framework/testing/trust-'.Str::uuid7());
     File::copyDirectory(base_path('tests/Unit/Brain/Fixtures/native'), $root);
