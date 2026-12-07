@@ -10,6 +10,7 @@ use App\Services\SourceSyncService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
+use Throwable;
 
 /**
  * Syncs one source in the background. Unique per source, so a burst of push webhooks or a
@@ -23,6 +24,9 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
 
     /** Seconds the uniqueness lock lives if a run dies without releasing it. */
     public int $uniqueFor = 600;
+
+    /** A timed-out worker must settle the sync before it exits. */
+    public bool $failOnTimeout = true;
 
     public function __construct(
         public readonly string $sourceId,
@@ -56,6 +60,29 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        $sync->sync($source, $this->isForced);
+        $sync->sync($source, $this->isForced, $this->lockOwner());
+    }
+
+    /** Laravel rehydrates the job when handling a terminal failure. */
+    public function failed(?Throwable $exception): void
+    {
+        $owner = $this->lockOwner();
+
+        if ($owner !== null) {
+            app(SourceSyncService::class)->recordInterruptedSync($this->sourceId, $owner);
+        }
+    }
+
+    private function lockOwner(): ?string
+    {
+        $job = $this->job;
+
+        if ($job === null) {
+            return null;
+        }
+
+        $uuid = $job->uuid();
+
+        return is_string($uuid) && $uuid !== '' ? $uuid.':'.$job->attempts() : null;
     }
 }
