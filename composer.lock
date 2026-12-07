@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "d53635d9b8103c5e1a07e606fe667672",
+    "content-hash": "35934d84c77ecdbbaf910d6b1dc606f4",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -5922,12 +5922,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-mcp-oauth.git",
-                "reference": "bdf73c2cdda3218d993fab72c433a7e954e30a84"
+                "reference": "a3396a0fa4791cd7aceea40d0c0f0c2bca2421e8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/bdf73c2cdda3218d993fab72c433a7e954e30a84",
-                "reference": "bdf73c2cdda3218d993fab72c433a7e954e30a84",
+                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/a3396a0fa4791cd7aceea40d0c0f0c2bca2421e8",
+                "reference": "a3396a0fa4791cd7aceea40d0c0f0c2bca2421e8",
                 "shasum": ""
             },
             "require": {
@@ -5945,6 +5945,9 @@
                 "php": "^8.4",
                 "qiick/laravel-outbound": "^0.2.0-beta.5 || ^1.0"
             },
+            "conflict": {
+                "qiick/laravel-access": "<0.1.0-beta.1 || >=2.0 !=9999999-dev"
+            },
             "require-dev": {
                 "inertiajs/inertia-laravel": "^3.0",
                 "larastan/larastan": "^3.3",
@@ -5957,7 +5960,7 @@
             },
             "suggest": {
                 "inertiajs/inertia-laravel": "Default ConsentViewContract (^3.0)",
-                "qiick/laravel-access": "Required product schema for Access principals and resource grants (includes laravel-access PR #112)"
+                "qiick/laravel-access": "Required with OAuth enabled for the principal and resource grant schema from Laravel Access 1.x or a compatible Access beta"
             },
             "default-branch": true,
             "type": "library",
@@ -5996,8 +5999,8 @@
                 "issues": "https://github.com/qiick-io/laravel-mcp-oauth/issues",
                 "source": "https://github.com/qiick-io/laravel-mcp-oauth"
             },
-            "time": "2026-12-04T12:23:28+00:00",
-            "published-time": "2026-12-04T12:23:33+00:00"
+            "time": "2026-12-07T15:02:02+00:00",
+            "published-time": "2026-12-07T15:02:07+00:00"
         },
         {
             "name": "qiick/laravel-outbound",
@@ -16511,6 +16514,12 @@
             "version": "dev-develop",
             "alias": "0.1.0-beta",
             "alias_normalized": "0.1.0.0-beta"
+        },
+        {
+            "package": "qiick/laravel-mcp-oauth",
+            "version": "dev-develop",
+            "alias": "1.0.0-beta.3",
+            "alias_normalized": "1.0.0.0-beta3"
         },
         {
             "package": "qiick/laravel-outbound",

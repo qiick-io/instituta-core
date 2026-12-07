@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Enums\ThemePresetEnum;
 use App\Models\Setting;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Password;
 
@@ -32,6 +33,8 @@ final class SettingsRepositoryService
     public const string SCOPE_ID_INSTANCE = '';
 
     public const string GROUP_APP = 'app';
+
+    public const string MCP_OAUTH_ALLOWED = 'is_mcp_oauth_allowed';
 
     public const array PASSWORD_POLICIES = ['weak', 'medium', 'strong'];
 
@@ -96,6 +99,7 @@ final class SettingsRepositoryService
             'login_lockout_threshold' => 5,
             'login_lockout_minutes' => 15,
             'two_factor_required' => false,
+            self::MCP_OAUTH_ALLOWED => true,
             'activity_retention_days' => (int) config('activitylog.clean_after_days', 365),
         ];
     }
@@ -132,6 +136,18 @@ final class SettingsRepositoryService
     public function save(array $values): void
     {
         $this->setMany($values);
+    }
+
+    /** Read the primary on every OAuth request so another replica's change takes effect immediately. */
+    public function isMcpOAuthAllowed(): bool
+    {
+        try {
+            $setting = $this->instanceAppQuery()->useWritePdo()->where('key', self::MCP_OAUTH_ALLOWED)->first(['value']);
+        } catch (QueryException) {
+            return false;
+        }
+
+        return $setting === null || $setting->value === true;
     }
 
     /**

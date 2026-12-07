@@ -182,7 +182,7 @@ final class McpOAuthGrantService implements GrantCeilingContract, GrantStoreCont
             id: $credential->id,
             clientId: $credential->oauth_client_id ?? throw new AccessDeniedHttpException('The credential is unavailable.'),
             userIdentifier: (string) $credential->created_by,
-            revoked: $credential->revoked_at !== null,
+            isRevoked: $credential->revoked_at !== null,
             scopes: $credential->scopes,
             authorizedAt: $credential->created_at?->toDateTimeImmutable(),
             lastUsedAt: $credential->last_used_at?->toDateTimeImmutable(),
