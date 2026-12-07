@@ -263,7 +263,8 @@ export default function ApiKeys({
                     description={t('settings.apiKeys.description')}
                 />
                 <PageLayout
-                    className="p-0"
+                    // Reserve the PageHeader filter row's focus-ring inset inside the pane.
+                    className="px-1 py-0"
                     filters={
                         is_owner ? (
                             <FilterBar

@@ -192,7 +192,7 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                     variant="outline"
                     aria-label={`${t('brain.scope.label')}: ${currentAccessibleName}`}
                     className={cn(
-                        'justify-between gap-2 sm:max-w-72',
+                        'min-w-0 justify-between gap-2 sm:max-w-72',
                         isCompact ? 'max-w-16' : 'max-w-56',
                     )}
                     data-test="scope-switcher"
