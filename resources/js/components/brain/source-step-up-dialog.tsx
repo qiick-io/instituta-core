@@ -5,6 +5,7 @@ import OnboardSourceController from '@/actions/App/Http/Controllers/Brain/Onboar
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
 import PasswordInput from '@/components/password-input';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
 import type { SourceReturnTo } from './add-source-drawer';
 import type { SourceReview } from './source-onboarding-fields';
 
@@ -27,18 +28,22 @@ export function useSourceCreation(
             ...payload,
             return_to: returnTo,
             password: needsStepUp ? payload.password : '',
-            // The dialog only confirms after the typed name matches.
+            // Send what the user typed; the server compares it with the name.
             source_name_confirmation:
-                payload.trust_level === 'authoritative' ? payload.name : '',
+                payload.trust_level === 'authoritative'
+                    ? payload.source_name_confirmation
+                    : '',
         }));
         form.post(OnboardSourceController.url(), {
             preserveScroll: true,
             onSuccess: () => {
                 setIsConfirming(false);
+                form.setData('source_name_confirmation', '');
                 onCreated();
             },
+            // Never keep the password in form state, whatever the outcome.
+            onFinish: () => form.setData('password', ''),
             onError: (errors) => {
-                form.setData('password', '');
                 if (!errors.password && !errors.source_name_confirmation) {
                     setIsConfirming(false);
                 }
@@ -61,7 +66,11 @@ export function useSourceCreation(
             onConfirm: create,
             onCancel: () => {
                 setIsConfirming(false);
-                form.setData('password', '');
+                form.setData((data) => ({
+                    ...data,
+                    password: '',
+                    source_name_confirmation: '',
+                }));
                 form.clearErrors('password', 'source_name_confirmation');
             },
         },
@@ -71,6 +80,7 @@ export function useSourceCreation(
 /**
  * Asks for the current password, and the typed source name for "Rules to follow",
  * only at confirmation time, so the review step never shows step-up fields inline.
+ * The typed name is sent as entered so the server, not the client, decides it matches.
  */
 export function SourceStepUpDialog({
     form,
@@ -85,11 +95,10 @@ export function SourceStepUpDialog({
 }) {
     const { t } = useTranslation();
     const passwordId = useId();
+    const nameId = useId();
     const isAuthoritative = form.data.trust_level === 'authoritative';
-    const error =
-        form.errors.password ??
-        form.errors.source_name_confirmation ??
-        undefined;
+    const error = form.errors.password;
+    const nameError = form.errors.source_name_confirmation;
 
     return (
         <ConfirmDestructiveDialog
@@ -136,19 +145,48 @@ export function SourceStepUpDialog({
                             value={form.data.password}
                             onChange={(event) => {
                                 form.setData('password', event.target.value);
-                                form.clearErrors(
-                                    'password',
-                                    'source_name_confirmation',
-                                );
+                                form.clearErrors('password');
                             }}
                         />
                         <FieldError id={`${passwordId}-error`}>
                             {error}
                         </FieldError>
                     </Field>
+                    {isAuthoritative ? (
+                        <Field data-invalid={nameError ? true : undefined}>
+                            <FieldLabel htmlFor={nameId}>
+                                {t('brain.sources.wizard.typeName', {
+                                    name: form.data.name,
+                                })}
+                            </FieldLabel>
+                            <Input
+                                id={nameId}
+                                name="source_name_confirmation"
+                                autoComplete="off"
+                                disabled={form.processing}
+                                aria-required="true"
+                                aria-invalid={nameError ? true : undefined}
+                                aria-describedby={
+                                    nameError ? `${nameId}-error` : undefined
+                                }
+                                value={form.data.source_name_confirmation}
+                                onChange={(event) => {
+                                    form.setData(
+                                        'source_name_confirmation',
+                                        event.target.value,
+                                    );
+                                    form.clearErrors(
+                                        'source_name_confirmation',
+                                    );
+                                }}
+                            />
+                            <FieldError id={`${nameId}-error`}>
+                                {nameError}
+                            </FieldError>
+                        </Field>
+                    ) : null}
                 </div>
             }
-            typedConfirmation={isAuthoritative ? form.data.name : undefined}
             confirmLabel={t('brain.sources.wizard.stepUp.confirm')}
             confirming={form.processing}
             onConfirm={() => {

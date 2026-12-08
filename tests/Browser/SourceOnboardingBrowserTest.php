@@ -36,7 +36,7 @@ function sourceOnboardingAccount(RoleEnum $role): array
 }
 
 /** Reproduce access responses in the browser with the application's network safeguards still active. */
-function fakeBrowserSourceProbe(bool $isPrivate = false): void
+function fakeBrowserSourceProbe(bool $isPrivate = false, string $declaredTrust = 'reference'): void
 {
     $resolver = Mockery::mock(HostResolverContract::class);
     $resolver->shouldReceive('resolve')->withArgs(fn (string $host): bool => in_array($host, ['github.com', 'api.github.com'], true))->andReturn(['8.8.8.8']);
@@ -53,7 +53,7 @@ function fakeBrowserSourceProbe(bool $isPrivate = false): void
             : Process::result(output: "ref: refs/heads/docs\tHEAD\n"),
         in_array('ls-tree', (array) $process->command, true) => Process::result(output: '100644 blob '.str_repeat('a', 40)."\tinstituta.json\0"),
         in_array('-s', (array) $process->command, true) => Process::result(output: "29\n"),
-        in_array('blob', (array) $process->command, true) => Process::result(output: '{"trust_level":"reference"}'),
+        in_array('blob', (array) $process->command, true) => Process::result(output: json_encode(['trust_level' => $declaredTrust], JSON_THROW_ON_ERROR)),
         default => Process::result(),
     });
 }
@@ -332,11 +332,11 @@ it('does not poll for a dismissed first-sync card after that source is queued ag
 ]);
 
 /** Opens the review step for the faked public repository as an owner who may raise trust. */
-function openSourceReviewForStepUp(): mixed
+function openSourceReviewForStepUp(string $declaredTrust = 'reference'): mixed
 {
     test()->seed([PermissionSeeder::class, RoleSeeder::class]);
     Queue::fake([SyncSourceJob::class]);
-    fakeBrowserSourceProbe();
+    fakeBrowserSourceProbe(declaredTrust: $declaredTrust);
     [$user] = sourceOnboardingAccount(RoleEnum::Owner);
     test()->actingAs(grantInstanceSuperAdmin($user));
 
@@ -397,15 +397,29 @@ it('shows a rejected password inside the step-up dialog', function (): void {
     expect(Source::query()->count())->toBe(0);
 });
 
-it('requires the typed source name before confirming rules to follow', function (): void {
-    openSourceReviewForStepUp()
+it('sends the typed source name so the server rejects a mismatch', function (): void {
+    $page = openSourceReviewForStepUp('authoritative')
         ->click('[role="dialog"] label:has-text("Rules to follow")')
         ->assertMissing('input[name="source_name_confirmation"]')
         ->click('[role="dialog"] button:has-text("Add source")')
-        ->assertVisible('[role="alertdialog"] [data-test="confirm-destructive-typed"]')
-        ->assertAttribute('[data-test="confirm-destructive"]', 'disabled', '')
-        ->fill('[data-test="confirm-destructive-typed"]', 'Team Handbook')
-        ->assertScript('() => !document.querySelector(\'[data-test="confirm-destructive"]\').disabled');
+        ->fill('[role="alertdialog"] input[name="password"]', 'password')
+        ->fill('[role="alertdialog"] input[name="source_name_confirmation"]', 'Team Handbok')
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->waitForText('Type the exact repository name to confirm.')
+        ->assertVisible('[role="alertdialog"]')
+        ->assertValue('[role="alertdialog"] input[name="password"]', '')
+        ->assertValue('[role="alertdialog"] input[name="source_name_confirmation"]', 'Team Handbok');
+
+    expect(Source::query()->count())->toBe(0);
+
+    $page->fill('[role="alertdialog"] input[name="password"]', 'password')
+        ->fill('[role="alertdialog"] input[name="source_name_confirmation"]', 'Team Handbook')
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->waitForText('First sync queued')
+        ->assertMissing('[role="alertdialog"]')
+        ->assertNoJavaScriptErrors();
+
+    expect(Source::query()->sole()->maximum_trust_level->value)->toBe('authoritative');
 });
 
 it('opens field help by tap or keyboard within a narrow viewport', function (): void {
