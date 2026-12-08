@@ -1929,8 +1929,6 @@
             "name": "Name",
             "nameRequired": "Enter a name.",
             "nameDescription": "Say what uses the key, so it can be found when it has to be rotated or revoked.",
-            "restrictions": "Restrictions",
-            "restrictionsDescription": "Optional limits on how the key can be used.",
             "expiresAt": "Expires",
             "expiresAtDescription": "The key stops working at this time. Choose an expiry within {{maximum}} days.",
             "ipAllowlist": "Allowed IP addresses",

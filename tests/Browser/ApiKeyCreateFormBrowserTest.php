@@ -38,3 +38,23 @@ it('shows shared create sections and caps Maximum available when Write is disabl
         ->click('[role="option"]:has-text("Write")')
         ->assertSeeIn('button[id$="-brain"]', 'Read');
 });
+
+it('starts the create drawer on Name and opens field help by tap at 390px', function () {
+    $account = User::factory()->create();
+    $organisation = Organisation::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($account, $organisation, RoleEnum::Owner);
+    $this->actingAs($account);
+
+    visit(route('api-keys.index', absolute: false))
+        ->resize(390, 844)
+        ->click('[data-test="api-key-create-open"]')
+        ->assertVisible('[data-test="api-key-form"]')
+        ->assertScript('() => document.activeElement?.id === "api-key-create-form-name"', true)
+        ->assertDontSee('Say what uses the key')
+        ->click('[data-test="api-key-create-dialog"] button[aria-label="About the key name"]')
+        ->assertSee('Say what uses the key')
+        ->assertScript('() => { const box = document.querySelector(\'[data-slot="popover-content"]\').getBoundingClientRect(); return box.left >= 0 && box.right <= window.innerWidth; }', true)
+        ->keys('[data-slot="popover-content"]', 'Escape')
+        ->assertDontSee('Say what uses the key')
+        ->assertNoJavaScriptErrors();
+});

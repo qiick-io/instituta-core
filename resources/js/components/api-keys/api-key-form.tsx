@@ -456,6 +456,7 @@ export function ApiKeyForm({
     const [invalidExpiry, setInvalidExpiry] = useState<string>();
     const [openedAt] = useState(() => new Date());
     const hasInitializedExpiry = useRef(false);
+    const formRef = useRef<HTMLFormElement>(null);
     const hasExpiryTime = expiry?.hasTime ?? true;
     const expiryTimeZone = expiry?.timeZone ?? 'UTC';
     const defaultExpiryDays = expiry?.defaultDays ?? DEFAULT_EXPIRY_DAYS;
@@ -493,6 +494,15 @@ export function ApiKeyForm({
         }
     }, [defaultExpiry, isProcessing, onFieldChange, values.expires_at]);
 
+    // In a drawer or dialog, start on Name. Otherwise the overlay's focus trap lands on
+    // the first "?" help button. Runs before the trap's own mount effect, which then
+    // keeps focus where it is. A page form never steals focus.
+    useEffect(() => {
+        if (formRef.current?.closest('[role="dialog"]')) {
+            document.getElementById(`${id}-name`)?.focus();
+        }
+    }, [id]);
+
     const nameError =
         errors.name ||
         (shouldShowMissingName && !values.name
@@ -505,6 +515,7 @@ export function ApiKeyForm({
 
     return (
         <form
+            ref={formRef}
             id={id}
             noValidate
             data-test="api-key-form"

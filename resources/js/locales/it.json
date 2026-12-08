@@ -1929,8 +1929,6 @@
             "name": "Nome",
             "nameRequired": "Inserisci un nome.",
             "nameDescription": "Indica cosa usa la chiave, così la ritrovi quando va ruotata o revocata.",
-            "restrictions": "Restrizioni",
-            "restrictionsDescription": "Limiti facoltativi all’uso della chiave.",
             "expiresAt": "Scadenza",
             "expiresAtDescription": "La chiave smette di funzionare a quest’ora. Scegli una scadenza entro {{maximum}} giorni.",
             "ipAllowlist": "Indirizzi IP consentiti",
