@@ -886,6 +886,27 @@
                 "tabs": "Quelleneinstellungen",
                 "connections": "Verbindungen",
                 "stepsLabel": "Schritte zum Hinzufügen einer Quelle",
+                "sections": {
+                    "source": "Quelle",
+                    "access": "Zugriff / Verbindung",
+                    "whoCanRead": "Wer kann die Quelle lesen",
+                    "sync": "Synchronisierung"
+                },
+                "fieldHelp": {
+                    "branch": "Informationen zu Branch oder Tag",
+                    "branchText": "Wähle den zu lesenden Branch oder Tag. Leer lassen, um den Standard zu verwenden.",
+                    "folder": "Informationen zum Ordner",
+                    "format": "Informationen zum Format",
+                    "formatText": "Instituta erkennt das Format automatisch. Ändere es nur, wenn die Quellstruktur anders aufgebaut ist.",
+                    "trust": "Informationen zur Vertrauensstufe",
+                    "trustText": "Die Vertrauensstufe legt fest, ob Agenten Angaben als Belege oder als verbindliche Vorgaben behandeln.",
+                    "personalData": "Informationen zu personenbezogenen Daten",
+                    "personalDataText": "Personenbezogene Daten werden ausgeschlossen, sofern du sie nicht ausdrücklich mit eingeschränktem Zugriff erlaubst.",
+                    "visibility": "Informationen zur Standardsichtbarkeit",
+                    "visibilityText": "Die Standardsichtbarkeit wird auf alle aus dieser Quelle indizierten Einträge angewendet.",
+                    "sync": "Informationen zum Synchronisierungsintervall",
+                    "syncText": "Die Quelle wird nach diesem Zeitplan geprüft. Eine manuelle Synchronisierung bleibt verfügbar."
+                },
                 "steps": {
                     "choose": {
                         "title": "Auswählen",

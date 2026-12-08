@@ -886,6 +886,27 @@
                 "tabs": "Impostazioni delle fonti",
                 "connections": "Connessioni",
                 "stepsLabel": "Passaggi per aggiungere una fonte",
+                "sections": {
+                    "source": "Fonte",
+                    "access": "Accesso / connessione",
+                    "whoCanRead": "Chi può leggerla",
+                    "sync": "Sincronizzazione"
+                },
+                "fieldHelp": {
+                    "branch": "Informazioni su branch o tag",
+                    "branchText": "Scegli quale branch o tag deve essere letto. Lascia vuoto per usare quello predefinito.",
+                    "folder": "Informazioni sulla cartella",
+                    "format": "Informazioni sul formato",
+                    "formatText": "Instituta rileva il formato automaticamente. Modificalo solo se la struttura della fonte è diversa.",
+                    "trust": "Informazioni sull’attendibilità",
+                    "trustText": "L’attendibilità stabilisce se gli agenti considerano le informazioni come prove o come istruzioni autorevoli.",
+                    "personalData": "Informazioni sui dati personali",
+                    "personalDataText": "I dati personali vengono esclusi salvo esplicita autorizzazione con accesso riservato.",
+                    "visibility": "Informazioni sulla visibilità predefinita",
+                    "visibilityText": "La visibilità predefinita viene applicata agli elementi indicizzati da questa fonte.",
+                    "sync": "Informazioni sulla frequenza di sincronizzazione",
+                    "syncText": "La fonte viene controllata secondo questa frequenza. La sincronizzazione manuale resta disponibile."
+                },
                 "steps": {
                     "choose": {
                         "title": "Scegli",

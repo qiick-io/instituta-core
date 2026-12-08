@@ -78,13 +78,19 @@ it('checks, reviews and adds a public source in place', function (string $route,
         ->click('header button:has-text("Add source")')
         ->assertSee('Other Git host')
         ->assertDontSee('Folder on this server')
+        ->screenshot(false, $screenshotName.'-choose')
         ->click('[role="dialog"] button:has-text("GitHub")')
         ->assertPresent('input[name="remote_url"]:focus')
+        ->assertSee('Source')
+        ->screenshot(false, $screenshotName.'-connect')
         ->fill('input[name="remote_url"]', 'https://github.com/example/team-handbook')
         ->assertMissing('button:has-text("Continue")')
         ->press('Check access')
         ->waitForText('Instituta can read Team Handbook')
         ->press('Continue')
+        ->assertSee('Source')
+        ->assertSee('Access / connection')
+        ->assertSee('Advanced')
         ->assertSee('Name')
         ->assertValue('input[name="name"]', 'Team Handbook')
         ->assertValue('input[name="ref"]', 'docs')
@@ -324,3 +330,37 @@ it('does not poll for a dismissed first-sync card after that source is queued ag
     ['explorer.index', []],
     ['repositories.index', ['search' => 'no-matching-source']],
 ]);
+
+it('wizard form no longer renders password and typeName inline', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    [$user, $organisation] = sourceOnboardingAccount(RoleEnum::Owner);
+    $this->actingAs($user);
+
+    $page = visit(route('explorer.index', ['new' => 1], absolute: false))->inLightMode();
+
+    // Open the add source drawer
+    $page->click('header button:has-text("Add source")');
+    $page->click('[role="dialog"] button:has-text("GitHub")');
+
+    // Fill in the remote URL and check access
+    $page->fill('input[name="remote_url"]', 'https://github.com/example/team-handbook');
+    $page->press('Check access');
+    $page->waitForText('Instituta can read Team Handbook');
+    $page->press('Continue');
+
+    // Verify password and typeName fields are NOT inline in the wizard
+    // (they have been moved to the confirmation modal on the settings page)
+    $page->assertDontSee('Password');
+    $page->assertDontSee('Type');
+
+    // Verify the form still has the expected sections
+    $page->assertSee('Source');
+    $page->assertSee('Access / connection');
+
+    // Click Add source - should proceed without password/typeName inline
+    $page->click('[role="dialog"] button:has-text("Add source")');
+    $page->waitForText('First sync queued');
+    $page->assertPathIs('/explorer');
+    $page->assertMissing('[role="dialog"]');
+});
+

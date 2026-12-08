@@ -886,6 +886,27 @@
                 "tabs": "Source settings",
                 "connections": "Connections",
                 "stepsLabel": "Add source steps",
+                "sections": {
+                    "source": "Source",
+                    "access": "Access / connection",
+                    "whoCanRead": "Who can read it",
+                    "sync": "Sync"
+                },
+                "fieldHelp": {
+                    "branch": "About branch or tag",
+                    "branchText": "Choose which branch or tag should be read. Leave blank for the repository default.",
+                    "folder": "About folder",
+                    "format": "About format",
+                    "formatText": "Instituta detects the format automatically. Change it only if the source structure differs.",
+                    "trust": "About trust",
+                    "trustText": "Trust controls whether agents treat statements as evidence or as higher-authority guidance.",
+                    "personalData": "About personal data",
+                    "personalDataText": "Personal data is excluded unless you explicitly allow it with Restricted access.",
+                    "visibility": "About default visibility",
+                    "visibilityText": "Default visibility is applied to the items indexed from this source.",
+                    "sync": "About sync schedule",
+                    "syncText": "The source is checked on this schedule. Manual sync is always available."
+                },
                 "steps": {
                     "choose": {
                         "title": "Choose",
