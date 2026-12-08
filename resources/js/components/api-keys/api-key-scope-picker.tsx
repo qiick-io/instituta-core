@@ -59,7 +59,10 @@ type QuickSetLevel = ApiKeyAccessLevel | 'maximum';
 function choosableActionsFor(
     scopeResource: ApiKeyScopeResource,
 ): ApiKeyScopeAction[] {
-    const availableActions = scopeResource.availableActions ?? ['read', 'write'];
+    const availableActions = scopeResource.availableActions ?? [
+        'read',
+        'write',
+    ];
     const disabledActions = new Set(scopeResource.disabledActions ?? []);
 
     return availableActions.filter((action) => !disabledActions.has(action));
@@ -127,7 +130,10 @@ export function ApiKeyScopePicker({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-                <FieldLabel htmlFor={setAllId} className="text-muted-foreground">
+                <FieldLabel
+                    htmlFor={setAllId}
+                    className="text-muted-foreground"
+                >
                     {t('apiKeys.scopes.setAll')}
                 </FieldLabel>
                 <Select
