@@ -7,15 +7,14 @@ import { ApiKeyScopePicker } from '@/components/api-keys/api-key-scope-picker';
 import type { ApiKeyScopeResource } from '@/components/api-keys/api-key-scope-picker';
 import {
     Field,
-    FieldDescription,
     FieldError,
     FieldGroup,
     FieldLabel,
-    FieldLegend,
-    FieldSet,
 } from '@/components/ui/field';
+import { FieldHelp } from '@/components/ui/field-help';
 import { Input } from '@/components/ui/input';
-import { dateFromWire, isDatePickerTimeZone } from '../../lib/date-picker';
+import { Separator } from '@/components/ui/separator';
+import { dateFromWire, isDatePickerTimeZone } from '@/lib/date-picker';
 
 const DEFAULT_EXPIRY_DAYS = 90;
 const MAXIMUM_EXPIRY_DAYS = 365;
@@ -166,10 +165,29 @@ function apiKeyExpiryInstant(
     return matchingInstants[0];
 }
 
+/** One titled block in the create form, separated from the next by a divider. */
+function ApiKeyFormSection({
+    title,
+    testId,
+    children,
+}: {
+    title: string;
+    testId: string;
+    children: ReactNode;
+}) {
+    return (
+        <section className="space-y-4" data-test={testId}>
+            <h3 className="text-sm font-medium text-foreground">{title}</h3>
+            <div className="space-y-4">{children}</div>
+        </section>
+    );
+}
+
 /**
- * Shared issuing fields and product-specific slots. The app supplies dialog chrome,
- * the submit button and server validation. The date picker's draft must be valid
- * before the form can submit its committed expiry value.
+ * Shared issuing fields and product-specific slots. Products pass data only; they
+ * never fork this markup. The app supplies drawer chrome, the submit button and
+ * server validation. The date picker's draft must be valid before the form can
+ * submit its committed expiry value.
  */
 export function ApiKeyForm({
     id,
@@ -233,19 +251,15 @@ export function ApiKeyForm({
             ? t('apiKeys.form.nameRequired')
             : undefined);
 
-    // Every field has a hint; its error replaces it in the description while it shows.
-    const describedBy = (field: keyof ApiKeyFormValues) => {
-        const error = field === 'name' ? nameError : errors[field];
-
-        return error ? `${id}-${field}-error` : `${id}-${field}-hint`;
-    };
-    const hasIpAllowlist = !hiddenRestrictions.includes('ip_allowlist');
+const hasIpAllowlist = !hiddenRestrictions.includes('ip_allowlist');
     const hasRateLimit = !hiddenRestrictions.includes('rate_limit_per_minute');
+    const hasRestrictions = hasIpAllowlist || hasRateLimit;
 
     return (
         <form
             id={id}
             noValidate
+            data-test="api-key-form"
             onSubmit={(event: FormEvent<HTMLFormElement>) => {
                 event.preventDefault();
 
@@ -285,192 +299,246 @@ export function ApiKeyForm({
                     {t('apiKeys.form.requiredHint')}
                 </p>
 
-                <Field data-invalid={nameError ? true : undefined}>
-                    <FieldLabel htmlFor={`${id}-name`}>
-                        {t('apiKeys.form.name')}
-                        <span aria-hidden="true">{' *'}</span>
-                    </FieldLabel>
-                    <Input
-                        id={`${id}-name`}
-                        value={values.name}
-                        autoComplete="off"
-                        disabled={isProcessing}
-                        required
-                        aria-invalid={Boolean(nameError)}
-                        aria-describedby={describedBy('name')}
-                        onInvalid={() => setShouldShowMissingName(true)}
-                        onChange={(event) => {
-                            setShouldShowMissingName(false);
-                            onFieldChange('name', event.target.value);
-                        }}
-                    />
-                    <FieldDescription id={`${id}-name-hint`}>
-                        {t('apiKeys.form.nameDescription')}
-                    </FieldDescription>
-                    <FieldError id={`${id}-name-error`}>{nameError}</FieldError>
-                </Field>
-
-                {children}
-
-                {role && (
-                    <Field data-invalid={role.error ? true : undefined}>
-                        <FieldLabel htmlFor={`${id}-role`}>
-                            {t('apiKeys.form.role')} *
-                        </FieldLabel>
-                        <Combobox
-                            id={`${id}-role`}
-                            name="role"
-                            value={role.value}
-                            options={role.options}
-                            placeholder={t('apiKeys.form.selectRole')}
+                <ApiKeyFormSection
+                    title={t('apiKeys.form.sections.keyDetails')}
+                    testId="api-key-section-key-details"
+                >
+                    <Field data-invalid={nameError ? true : undefined}>
+                        <div className="flex items-center gap-1">
+                            <FieldLabel htmlFor={`${id}-name`}>
+                                {t('apiKeys.form.name')}
+                                <span aria-hidden="true">{' *'}</span>
+                            </FieldLabel>
+                            <FieldHelp label={t('apiKeys.form.nameHelpLabel')}>
+                                {t('apiKeys.form.nameDescription')}
+                            </FieldHelp>
+                        </div>
+                        <Input
+                            id={`${id}-name`}
+                            value={values.name}
+                            autoComplete="off"
                             disabled={isProcessing}
                             required
-                            aria-invalid={Boolean(role.error)}
+                            aria-invalid={Boolean(nameError)}
                             aria-describedby={
-                                role.error ? `${id}-role-error` : undefined
+                                nameError ? `${id}-name-error` : undefined
                             }
-                            onValueChange={role.onChange}
+                            onInvalid={() => setShouldShowMissingName(true)}
+                            onChange={(event) => {
+                                setShouldShowMissingName(false);
+                                onFieldChange('name', event.target.value);
+                            }}
                         />
-                        <FieldError id={`${id}-role-error`}>
-                            {role.error}
+                        <FieldError id={`${id}-name-error`}>
+                            {nameError}
                         </FieldError>
                     </Field>
-                )}
 
-                <ApiKeyScopePicker
-                    resources={resources}
-                    value={values.scopes}
-                    error={errors.scopes}
-                    isDisabled={isProcessing}
-                    onChange={(scopes) => onFieldChange('scopes', scopes)}
-                />
+                    {children}
 
-                {afterPermissions}
+                    {role && (
+                        <Field data-invalid={role.error ? true : undefined}>
+                            <FieldLabel htmlFor={`${id}-role`}>
+                                {t('apiKeys.form.role')} *
+                            </FieldLabel>
+                            <Combobox
+                                id={`${id}-role`}
+                                name="role"
+                                value={role.value}
+                                options={role.options}
+                                placeholder={t('apiKeys.form.selectRole')}
+                                disabled={isProcessing}
+                                required
+                                aria-invalid={Boolean(role.error)}
+                                aria-describedby={
+                                    role.error ? `${id}-role-error` : undefined
+                                }
+                                onValueChange={role.onChange}
+                            />
+                            <FieldError id={`${id}-role-error`}>
+                                {role.error}
+                            </FieldError>
+                        </Field>
+                    )}
+                </ApiKeyFormSection>
 
-                <div data-api-key-expiry className="space-y-2">
-                    <DatePicker
-                        label={t('apiKeys.form.expiresAt')}
-                        value={values.expires_at || null}
-                        onChange={(value) => {
-                            setInvalidExpiry(undefined);
-                            onFieldChange('expires_at', value ?? '');
-                        }}
-                        hasTime={hasExpiryTime}
-                        required
-                        timeZone={expiryTimeZone}
-                        min={expiryBounds?.min}
-                        max={expiryBounds?.max}
-                        disabled={isProcessing}
-                        error={
-                            errors.expires_at ||
-                            (invalidExpiry === values.expires_at
-                                ? t('apiKeys.form.expiryUnavailableTime')
-                                : undefined)
-                        }
+                <Separator />
+
+                <ApiKeyFormSection
+                    title={t('apiKeys.form.sections.permissions')}
+                    testId="api-key-section-permissions"
+                >
+                    <ApiKeyScopePicker
+                        resources={resources}
+                        value={values.scopes}
+                        error={errors.scopes}
+                        isDisabled={isProcessing}
+                        onChange={(scopes) => onFieldChange('scopes', scopes)}
                     />
-                    <FieldDescription>
-                        {t('apiKeys.form.expiresAtDescription', {
-                            maximum: maximumExpiryDays,
-                        })}
-                    </FieldDescription>
-                </div>
 
-                {(hasIpAllowlist || hasRateLimit) && (
-                    <FieldSet className="gap-4">
-                        <FieldLegend variant="label" className="mb-0">
-                            {t('apiKeys.form.restrictions')}
-                        </FieldLegend>
-                        <FieldDescription>
-                            {t('apiKeys.form.restrictionsDescription')}
-                        </FieldDescription>
+                    {afterPermissions}
+                </ApiKeyFormSection>
 
-                        {hasIpAllowlist && (
-                            <Field
-                                data-invalid={
-                                    errors.ip_allowlist ? true : undefined
-                                }
+                <Separator />
+
+                <ApiKeyFormSection
+                    title={t('apiKeys.form.sections.expiry')}
+                    testId="api-key-section-expiry"
+                >
+                    <div data-api-key-expiry className="space-y-2">
+                        <div className="flex items-center gap-1">
+                            <span className="text-sm font-medium">
+                                {t('apiKeys.form.expiresAt')}
+                                <span aria-hidden="true">{' *'}</span>
+                            </span>
+                            <FieldHelp
+                                label={t('apiKeys.form.expiresAtHelpLabel')}
                             >
-                                <FieldLabel htmlFor={`${id}-ip_allowlist`}>
-                                    {t('apiKeys.form.ipAllowlist')}
-                                </FieldLabel>
-                                <Input
-                                    id={`${id}-ip_allowlist`}
-                                    value={values.ip_allowlist}
-                                    autoComplete="off"
-                                    spellCheck={false}
-                                    placeholder={t(
-                                        'apiKeys.form.ipAllowlistPlaceholder',
-                                    )}
-                                    disabled={isProcessing}
-                                    aria-invalid={Boolean(errors.ip_allowlist)}
-                                    aria-describedby={describedBy(
-                                        'ip_allowlist',
-                                    )}
-                                    onChange={(event) =>
-                                        onFieldChange(
-                                            'ip_allowlist',
-                                            event.target.value,
-                                        )
-                                    }
-                                />
-                                <FieldDescription
-                                    id={`${id}-ip_allowlist-hint`}
-                                >
-                                    {t('apiKeys.form.ipAllowlistDescription')}
-                                </FieldDescription>
-                                <FieldError id={`${id}-ip_allowlist-error`}>
-                                    {errors.ip_allowlist}
-                                </FieldError>
-                            </Field>
-                        )}
+                                {t('apiKeys.form.expiresAtDescription', {
+                                    maximum: maximumExpiryDays,
+                                })}
+                            </FieldHelp>
+                        </div>
+                        <DatePicker
+                            label={t('apiKeys.form.expiresAt')}
+                            isLabelHidden
+                            value={values.expires_at || null}
+                            onChange={(value) => {
+                                setInvalidExpiry(undefined);
+                                onFieldChange('expires_at', value ?? '');
+                            }}
+                            hasTime={hasExpiryTime}
+                            required
+                            timeZone={expiryTimeZone}
+                            min={expiryBounds?.min}
+                            max={expiryBounds?.max}
+                            disabled={isProcessing}
+                            error={
+                                errors.expires_at ||
+                                (invalidExpiry === values.expires_at
+                                    ? t('apiKeys.form.expiryUnavailableTime')
+                                    : undefined)
+                            }
+                        />
+                    </div>
+                </ApiKeyFormSection>
 
-                        {hasRateLimit && (
-                            <Field
-                                data-invalid={
-                                    errors.rate_limit_per_minute
-                                        ? true
-                                        : undefined
-                                }
-                            >
-                                <FieldLabel
-                                    htmlFor={`${id}-rate_limit_per_minute`}
-                                >
-                                    {t('apiKeys.form.rateLimit')}
-                                </FieldLabel>
-                                <Input
-                                    id={`${id}-rate_limit_per_minute`}
-                                    type="number"
-                                    inputMode="numeric"
-                                    min={0}
-                                    className="w-32"
-                                    value={values.rate_limit_per_minute}
-                                    disabled={isProcessing}
-                                    aria-invalid={Boolean(
-                                        errors.rate_limit_per_minute,
-                                    )}
-                                    aria-describedby={describedBy(
-                                        'rate_limit_per_minute',
-                                    )}
-                                    onChange={(event) =>
-                                        onFieldChange(
-                                            'rate_limit_per_minute',
-                                            event.target.value,
-                                        )
+                {hasRestrictions && (
+                    <>
+                        <Separator />
+
+                        <ApiKeyFormSection
+                            title={t('apiKeys.form.sections.restrictions')}
+                            testId="api-key-section-restrictions"
+                        >
+                            {hasIpAllowlist && (
+                                <Field
+                                    data-invalid={
+                                        errors.ip_allowlist ? true : undefined
                                     }
-                                />
-                                <FieldDescription
-                                    id={`${id}-rate_limit_per_minute-hint`}
                                 >
-                                    {t('apiKeys.form.rateLimitDescription')}
-                                </FieldDescription>
-                                <FieldError
-                                    id={`${id}-rate_limit_per_minute-error`}
+                                    <div className="flex items-center gap-1">
+                                        <FieldLabel
+                                            htmlFor={`${id}-ip_allowlist`}
+                                        >
+                                            {t('apiKeys.form.ipAllowlist')}
+                                        </FieldLabel>
+                                        <FieldHelp
+                                            label={t(
+                                                'apiKeys.form.ipAllowlistHelpLabel',
+                                            )}
+                                        >
+                                            {t(
+                                                'apiKeys.form.ipAllowlistDescription',
+                                            )}
+                                        </FieldHelp>
+                                    </div>
+                                    <Input
+                                        id={`${id}-ip_allowlist`}
+                                        value={values.ip_allowlist}
+                                        autoComplete="off"
+                                        spellCheck={false}
+                                        placeholder={t(
+                                            'apiKeys.form.ipAllowlistPlaceholder',
+                                        )}
+                                        disabled={isProcessing}
+                                        aria-invalid={Boolean(
+                                            errors.ip_allowlist,
+                                        )}
+                                        aria-describedby={
+                                            errors.ip_allowlist
+                                                ? `${id}-ip_allowlist-error`
+                                                : undefined
+                                        }
+                                        onChange={(event) =>
+                                            onFieldChange(
+                                                'ip_allowlist',
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+                                    <FieldError id={`${id}-ip_allowlist-error`}>
+                                        {errors.ip_allowlist}
+                                    </FieldError>
+                                </Field>
+                            )}
+
+                            {hasRateLimit && (
+                                <Field
+                                    data-invalid={
+                                        errors.rate_limit_per_minute
+                                            ? true
+                                            : undefined
+                                    }
                                 >
-                                    {errors.rate_limit_per_minute}
-                                </FieldError>
-                            </Field>
-                        )}
-                    </FieldSet>
+                                    <div className="flex items-center gap-1">
+                                        <FieldLabel
+                                            htmlFor={`${id}-rate_limit_per_minute`}
+                                        >
+                                            {t('apiKeys.form.rateLimit')}
+                                        </FieldLabel>
+                                        <FieldHelp
+                                            label={t(
+                                                'apiKeys.form.rateLimitHelpLabel',
+                                            )}
+                                        >
+                                            {t(
+                                                'apiKeys.form.rateLimitDescription',
+                                            )}
+                                        </FieldHelp>
+                                    </div>
+                                    <Input
+                                        id={`${id}-rate_limit_per_minute`}
+                                        type="number"
+                                        inputMode="numeric"
+                                        min={0}
+                                        className="w-32"
+                                        value={values.rate_limit_per_minute}
+                                        disabled={isProcessing}
+                                        aria-invalid={Boolean(
+                                            errors.rate_limit_per_minute,
+                                        )}
+                                        aria-describedby={
+                                            errors.rate_limit_per_minute
+                                                ? `${id}-rate_limit_per_minute-error`
+                                                : undefined
+                                        }
+                                        onChange={(event) =>
+                                            onFieldChange(
+                                                'rate_limit_per_minute',
+                                                event.target.value,
+                                            )
+                                        }
+                                    />
+                                    <FieldError
+                                        id={`${id}-rate_limit_per_minute-error`}
+                                    >
+                                        {errors.rate_limit_per_minute}
+                                    </FieldError>
+                                </Field>
+                            )}
+                        </ApiKeyFormSection>
+                    </>
                 )}
             </FieldGroup>
         </form>

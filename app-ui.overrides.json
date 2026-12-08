@@ -2,7 +2,10 @@
     "resources/js/components/app-sidebar-header.tsx": "Let the action row shrink beside the sidebar and search controls so narrow headers keep their actions reachable.",
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
     "resources/js/components/admin/filter-bar-menu.tsx": "Disables the drawer close button on the bottom Filters sheet (qiick-io/app-ui#408).",
-    "resources/js/components/api-keys/api-key-form.tsx": "Backports the shared role Combobox and timezone-aware issue form from app-ui #424 before the next fleet registry pin.",
+    "resources/js/components/api-keys/api-key-form.tsx": "Adopts app-ui#429 sectioned ApiKeyForm, FieldHelp and Set all to before the next fleet registry pin.",
+    "resources/js/components/api-keys/api-key-scope-picker.tsx": "Adopts app-ui#429 Set all to and FieldHelp before the next fleet registry pin.",
+    "resources/js/lib/api-key-scopes.ts": "Adopts app-ui#429 grantable-level helpers before the next fleet registry pin.",
+    "resources/js/components/ui/field-help.tsx": "New @qiick/field-help from app-ui#429 before the next fleet registry pin.",
     "resources/js/components/form-footer-actions.tsx": "Product oxfmt expands FormFooterProcessingSlot onto separate lines; registry ships a single-line union.",
     "resources/js/components/api-keys/api-key-list-row.tsx": "Backports compact scope badges and the shared timestamp formatter from app-ui #424 before the next fleet registry pin."
 }
