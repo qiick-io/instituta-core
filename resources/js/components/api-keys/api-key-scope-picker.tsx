@@ -136,7 +136,9 @@ export function ApiKeyScopePicker({
                 >
                     {t('apiKeys.scopes.setAll')}
                 </FieldLabel>
+                {/* An action, not a state: reset to the placeholder so the same choice applies again. */}
                 <Select
+                    value=""
                     disabled={isDisabled || resources.length === 0}
                     onValueChange={(nextLevel) =>
                         onChange(
