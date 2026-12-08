@@ -38,22 +38,38 @@ export type StepperProps = Omit<ComponentProps<'nav'>, 'children'> & {
 
 const SIZE_CLASSES: Record<
     StepperSize,
-    { indicator: string; icon: string; title: string; connectorOffset: string }
+    {
+        indicator: string;
+        icon: string;
+        title: string;
+        horizontalConnector: string;
+        verticalConnector: string;
+    }
 > = {
-    // 32px and 24px: the default and `sm` control scale.
+    // 32px and 24px: the default and `sm` control scale. Connectors stop 8px
+    // short of each circle, so the focus ring (2px offset + 2px ring) never
+    // touches them.
     default: {
         indicator: 'size-8 text-sm',
         icon: 'size-4',
         title: 'text-sm',
-        connectorOffset: 'top-4',
+        horizontalConnector:
+            'top-4 left-[calc(50%+1.5rem)] w-[calc(100%-3rem)]',
+        verticalConnector: 'top-10 bottom-2 left-4',
     },
     small: {
         indicator: 'size-6 text-xs',
         icon: 'size-3.5',
         title: 'text-xs',
-        connectorOffset: 'top-3',
+        horizontalConnector:
+            'top-3 left-[calc(50%+1.25rem)] w-[calc(100%-2.5rem)]',
+        verticalConnector: 'top-8 bottom-2 left-3',
     },
 };
+
+/** A round focus ring around the circle, so focus follows the step's shape. */
+const INDICATOR_FOCUS_CLASSES =
+    'group-focus-visible/stepper-step:ring-2 group-focus-visible/stepper-step:ring-ring group-focus-visible/stepper-step:ring-offset-2 group-focus-visible/stepper-step:ring-offset-background';
 
 const INDICATOR_STATE_CLASSES: Record<StepState, string> = {
     finished: 'border-primary bg-background text-primary',
@@ -75,8 +91,9 @@ const INDICATOR_STATE_CLASSES: Record<StepState, string> = {
  * selectable steps are buttons, so the keyboard never stops on a step it
  * cannot open.
  *
- * Horizontal steps share the width and wrap their titles, so three or four
- * short steps fit a 390px drawer; use `orientation="vertical"` for more steps
+ * The stepper fills the width it is given: horizontal steps share it evenly,
+ * each label centred under its circle, and the connectors stretch between
+ * the circles, so three or four short steps fit a 390px drawer; use `orientation="vertical"` for more steps
  * or long descriptions in a narrow container.
  */
 export function Stepper({
@@ -99,10 +116,15 @@ export function Stepper({
             data-slot="stepper"
             data-orientation={orientation}
             aria-label={ariaLabel ?? t('stepper.label')}
-            className={className}
+            className={cn('w-full', className)}
             {...navProps}
         >
-            <ol className={cn('flex', isVertical ? 'flex-col' : 'items-start')}>
+            <ol
+                className={cn(
+                    'flex w-full',
+                    isVertical ? 'flex-col' : 'items-start',
+                )}
+            >
                 {steps.map((step, stepIndex) => {
                     const stepState: StepState =
                         stepIndex < currentStepIndex
@@ -125,6 +147,7 @@ export function Stepper({
                                     'relative z-10 flex shrink-0 items-center justify-center rounded-full border-2 font-medium tabular-nums transition-colors motion-reduce:transition-none',
                                     sizeClasses.indicator,
                                     INDICATOR_STATE_CLASSES[stepState],
+                                    isSelectable && INDICATOR_FOCUS_CLASSES,
                                 )}
                             >
                                 {stepState === 'finished' ? (
@@ -147,7 +170,7 @@ export function Stepper({
                                         'font-medium break-words',
                                         sizeClasses.title,
                                         isSelectable &&
-                                            'group-hover/stepper-step:underline',
+                                            'group-hover/stepper-step:underline group-focus-visible/stepper-step:underline',
                                         stepState === 'upcoming'
                                             ? 'text-muted-foreground'
                                             : 'text-foreground',
@@ -198,14 +221,12 @@ export function Stepper({
                                             : 'bg-border',
                                         isVertical
                                             ? cn(
-                                                  'bottom-0 w-0.5 -translate-x-1/2',
-                                                  size === 'small'
-                                                      ? 'top-6 left-3'
-                                                      : 'top-8 left-4',
+                                                  'w-0.5 -translate-x-1/2',
+                                                  sizeClasses.verticalConnector,
                                               )
                                             : cn(
-                                                  'left-1/2 h-0.5 w-full -translate-y-1/2',
-                                                  sizeClasses.connectorOffset,
+                                                  'h-0.5 -translate-y-1/2',
+                                                  sizeClasses.horizontalConnector,
                                               ),
                                     )}
                                 />
@@ -216,7 +237,7 @@ export function Stepper({
                                     onClick={() => onStepSelect(stepIndex)}
                                     className={cn(
                                         contentClasses,
-                                        'group/stepper-step cursor-pointer focus-visible:ring-[3px] focus-visible:ring-ring/50',
+                                        'group/stepper-step cursor-pointer',
                                     )}
                                 >
                                     {content}
