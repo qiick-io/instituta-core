@@ -1,6 +1,5 @@
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FieldHelp } from '@/components/ui/field-help';
 import {
     Field,
     FieldContent,
@@ -10,6 +9,7 @@ import {
     FieldLegend,
     FieldSet,
 } from '@/components/ui/field';
+import { FieldHelp } from '@/components/ui/field-help';
 import {
     Select,
     SelectContent,
@@ -17,15 +17,15 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import type {
+    ApiKeyAccessLevel,
+    ApiKeyScopeAction,
+} from '@/lib/api-key-scopes';
 import {
     apiKeyAccessLevel,
     cappedApiKeyAccessLevel,
     highestGrantableApiKeyAccessLevel,
     withApiKeyAccessLevel,
-} from '@/lib/api-key-scopes';
-import type {
-    ApiKeyAccessLevel,
-    ApiKeyScopeAction,
 } from '@/lib/api-key-scopes';
 
 /** One resource a key can be given access to, as the app names and describes it. */
