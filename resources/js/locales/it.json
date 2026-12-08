@@ -1002,7 +1002,13 @@
                 "personalDataIncluded": "Solo riservati",
                 "personalDataSkipped": "Saltati",
                 "readOnlyConnection": "Token di sola lettura",
-                "chooseTokenExpiry": "Imposta una data di scadenza per il token."
+                "chooseTokenExpiry": "Imposta una data di scadenza per il token.",
+                "stepUp": {
+                    "title": "Conferma le impostazioni per {{name}}",
+                    "trust": "Gli agenti tratteranno questa fonte come {{level}}.",
+                    "personalData": "I file con dati personali saranno inclusi solo con accesso riservato.",
+                    "confirm": "Conferma e aggiungi la fonte"
+                }
             }
         },
         "keys": {

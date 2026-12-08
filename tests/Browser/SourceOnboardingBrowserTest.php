@@ -81,15 +81,15 @@ it('checks, reviews and adds a public source in place', function (string $route,
         ->screenshot(false, $screenshotName.'-choose')
         ->click('[role="dialog"] button:has-text("GitHub")')
         ->assertPresent('input[name="remote_url"]:focus')
-        ->assertSee('Source')
+        ->assertVisible('[role="dialog"] h3:text-is("Source")')
         ->screenshot(false, $screenshotName.'-connect')
         ->fill('input[name="remote_url"]', 'https://github.com/example/team-handbook')
         ->assertMissing('button:has-text("Continue")')
         ->press('Check access')
         ->waitForText('Instituta can read Team Handbook')
         ->press('Continue')
-        ->assertSee('Source')
-        ->assertSee('Access / connection')
+        ->assertVisible('[role="dialog"] h3:text-is("Source")')
+        ->assertVisible('[role="dialog"] h3:text-is("Access / connection")')
         ->assertSee('Advanced')
         ->assertSee('Name')
         ->assertValue('input[name="name"]', 'Team Handbook')
@@ -331,36 +331,89 @@ it('does not poll for a dismissed first-sync card after that source is queued ag
     ['repositories.index', ['search' => 'no-matching-source']],
 ]);
 
-it('wizard form no longer renders password and typeName inline', function (): void {
-    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    [$user, $organisation] = sourceOnboardingAccount(RoleEnum::Owner);
-    $this->actingAs($user);
+/** Opens the review step for the faked public repository as an owner who may raise trust. */
+function openSourceReviewForStepUp(): mixed
+{
+    test()->seed([PermissionSeeder::class, RoleSeeder::class]);
+    Queue::fake([SyncSourceJob::class]);
+    fakeBrowserSourceProbe();
+    [$user] = sourceOnboardingAccount(RoleEnum::Owner);
+    test()->actingAs(grantInstanceSuperAdmin($user));
 
-    $page = visit(route('explorer.index', ['new' => 1], absolute: false))->inLightMode();
+    return visit(route('explorer.index', absolute: false))->inLightMode()
+        ->click('header button:has-text("Add source")')
+        ->click('[role="dialog"] button:has-text("GitHub")')
+        ->fill('input[name="remote_url"]', 'https://github.com/example/team-handbook')
+        ->press('Check access')
+        ->waitForText('Instituta can read Team Handbook')
+        ->press('Continue')
+        ->assertVisible('[role="dialog"] h3:text-is("Source")')
+        ->assertVisible('[role="dialog"] h3:text-is("Access / connection")');
+}
 
-    // Open the add source drawer
-    $page->click('header button:has-text("Add source")');
-    $page->click('[role="dialog"] button:has-text("GitHub")');
+it('asks for the password only in the confirmation dialog when trust is raised', function (): void {
+    $page = openSourceReviewForStepUp()
+        ->click('[role="dialog"] label:has-text("Background")')
+        ->assertMissing('input[name="password"]')
+        ->click('[role="dialog"] button:has-text("Add source")')
+        ->assertVisible('[role="alertdialog"]')
+        ->assertSee('Confirm settings for Team Handbook')
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->assertSee('Enter your current password to confirm.')
+        ->fill('[role="alertdialog"] input[name="password"]', 'password')
+        ->assertNoAccessibilityIssues(1)
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->waitForText('First sync queued')
+        ->assertMissing('[role="alertdialog"]')
+        ->assertNoJavaScriptErrors();
 
-    // Fill in the remote URL and check access
-    $page->fill('input[name="remote_url"]', 'https://github.com/example/team-handbook');
-    $page->press('Check access');
-    $page->waitForText('Instituta can read Team Handbook');
-    $page->press('Continue');
-
-    // Verify password and typeName fields are NOT inline in the wizard
-    // (they have been moved to the confirmation modal on the settings page)
-    $page->assertDontSee('Password');
-    $page->assertDontSee('Type');
-
-    // Verify the form still has the expected sections
-    $page->assertSee('Source');
-    $page->assertSee('Access / connection');
-
-    // Click Add source - should proceed without password/typeName inline
-    $page->click('[role="dialog"] button:has-text("Add source")');
-    $page->waitForText('First sync queued');
-    $page->assertPathIs('/explorer');
-    $page->assertMissing('[role="dialog"]');
+    expect(Source::query()->sole()->maximum_trust_level->value)->toBe('reference');
 });
 
+it('saves nothing when the step-up confirmation is cancelled', function (): void {
+    openSourceReviewForStepUp()
+        ->click('[role="dialog"] label:has-text("Include with Restricted access only")')
+        ->click('[role="dialog"] button:has-text("Add source")')
+        ->assertVisible('[role="alertdialog"]')
+        ->fill('[role="alertdialog"] input[name="password"]', 'password')
+        ->click('[role="alertdialog"] button:has-text("Cancel")')
+        ->assertMissing('[role="alertdialog"]')
+        ->assertVisible('[role="dialog"] button:has-text("Add source")')
+        ->wait(1);
+
+    expect(Source::query()->count())->toBe(0);
+});
+
+it('shows a rejected password inside the step-up dialog', function (): void {
+    openSourceReviewForStepUp()
+        ->click('[role="dialog"] label:has-text("Include with Restricted access only")')
+        ->click('[role="dialog"] button:has-text("Add source")')
+        ->fill('[role="alertdialog"] input[name="password"]', 'not-the-password')
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->waitForText('The password is incorrect.')
+        ->assertVisible('[role="alertdialog"] [data-slot="field-error"]')
+        ->assertValue('[role="alertdialog"] input[name="password"]', '');
+
+    expect(Source::query()->count())->toBe(0);
+});
+
+it('requires the typed source name before confirming rules to follow', function (): void {
+    openSourceReviewForStepUp()
+        ->click('[role="dialog"] label:has-text("Rules to follow")')
+        ->assertMissing('input[name="source_name_confirmation"]')
+        ->click('[role="dialog"] button:has-text("Add source")')
+        ->assertVisible('[role="alertdialog"] [data-test="confirm-destructive-typed"]')
+        ->assertAttribute('[data-test="confirm-destructive"]', 'disabled', '')
+        ->fill('[data-test="confirm-destructive-typed"]', 'Team Handbook')
+        ->assertScript('() => !document.querySelector(\'[data-test="confirm-destructive"]\').disabled');
+});
+
+it('opens field help by tap or keyboard within a narrow viewport', function (): void {
+    openSourceReviewForStepUp()
+        ->resize(390, 844)
+        ->click('[role="dialog"] button[aria-label="About trust"]')
+        ->assertSee('Trust controls whether agents treat statements')
+        ->assertScript('() => { const r = document.querySelector(\'[data-slot="popover-content"]\').getBoundingClientRect(); return r.left >= 0 && r.right <= window.innerWidth; }')
+        ->keys('[data-slot="popover-content"]', 'Escape')
+        ->assertDontSee('Trust controls whether agents treat statements');
+});

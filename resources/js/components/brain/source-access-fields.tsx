@@ -1,16 +1,16 @@
-import type { RefObject } from "react";
-import { useId } from "react";
-import { useTranslation } from "react-i18next";
-import { DatePicker } from "@/components/admin/date-picker";
-import InputError from "@/components/input-error";
-import PasswordInput from "@/components/password-input";
-import { GitCredentialHostGuide } from "@/components/settings/git-credential-host-guide";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
-import { Input } from "@/components/ui/input";
-import { Separator } from "@/components/ui/separator";
-import type { SourceKind } from "./source-onboarding-fields";
-import type { AccessFields, CheckedSource } from "./add-source-drawer";
+import type { RefObject } from 'react';
+import { useId } from 'react';
+import { useTranslation } from 'react-i18next';
+import { DatePicker } from '@/components/admin/date-picker';
+import InputError from '@/components/input-error';
+import PasswordInput from '@/components/password-input';
+import { GitCredentialHostGuide } from '@/components/settings/git-credential-host-guide';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
+import { Input } from '@/components/ui/input';
+import { Separator } from '@/components/ui/separator';
+import type { SourceKind } from './source-onboarding-fields';
+import type { AccessFields, CheckedSource } from './add-source-drawer';
 
 /** Presents the guarded link probe and the write-only token controls on the same step. */
 export function SourceAccessFields({
@@ -55,18 +55,18 @@ export function SourceAccessFields({
     onExpiryChange: (date: string | null) => void;
 }) {
     const { t } = useTranslation();
-    const isLocal = kind === "local";
+    const isLocal = kind === 'local';
     const locationId = useId();
     const secretId = useId();
     const usernameId = useId();
-    const locationError = errors[isLocal ? "local_path" : "remote_url"];
+    const locationError = errors[isLocal ? 'local_path' : 'remote_url'];
 
     return (
         <>
             <section className="grid gap-4">
                 <div className="grid gap-2">
                     <h3 className="text-sm font-semibold">
-                        {t("brain.sources.wizard.sections.source")}
+                        {t('brain.sources.wizard.sections.source')}
                     </h3>
                     <Separator />
                 </div>
@@ -74,14 +74,14 @@ export function SourceAccessFields({
                     <FieldLabel htmlFor={locationId}>
                         {t(
                             isLocal
-                                ? "brain.sources.wizard.localPath"
-                                : "brain.sources.wizard.repositoryLink",
+                                ? 'brain.sources.wizard.localPath'
+                                : 'brain.sources.wizard.repositoryLink',
                         )}
                     </FieldLabel>
                     <Input
                         ref={locationField}
                         id={locationId}
-                        name={isLocal ? "local_path" : "remote_url"}
+                        name={isLocal ? 'local_path' : 'remote_url'}
                         value={location}
                         autoComplete="off"
                         disabled={isBusy}
@@ -97,9 +97,9 @@ export function SourceAccessFields({
                                 ? undefined
                                 : (event) => {
                                       const pasted = event.clipboardData
-                                          .getData("text")
+                                          .getData('text')
                                           .trim();
-                                      if (pasted === "") {
+                                      if (pasted === '') {
                                           return;
                                       }
                                       event.preventDefault();
@@ -110,8 +110,8 @@ export function SourceAccessFields({
                     <FieldDescription id={`${locationId}-help`}>
                         {t(
                             isLocal
-                                ? "brain.sources.wizard.localHelp"
-                                : "brain.sources.wizard.linkHelp",
+                                ? 'brain.sources.wizard.localHelp'
+                                : 'brain.sources.wizard.linkHelp',
                         )}
                     </FieldDescription>
                     <InputError message={locationError} />
@@ -121,7 +121,7 @@ export function SourceAccessFields({
                 <section className="grid gap-4">
                     <div className="grid gap-2">
                         <h3 className="text-sm font-semibold">
-                            {t("brain.sources.wizard.sections.access")}
+                            {t('brain.sources.wizard.sections.access')}
                         </h3>
                         <Separator />
                     </div>
@@ -129,8 +129,8 @@ export function SourceAccessFields({
                         <p role="status" className="text-sm">
                             {t(
                                 canManageGitCredentials
-                                    ? "brain.sources.wizard.privateHelp"
-                                    : "brain.sources.wizard.connectionPermission",
+                                    ? 'brain.sources.wizard.privateHelp'
+                                    : 'brain.sources.wizard.connectionPermission',
                             )}
                         </p>
                         {canManageGitCredentials ? (
@@ -138,13 +138,13 @@ export function SourceAccessFields({
                                 <GitCredentialHostGuide
                                     isOnboarding
                                     host={connectionHost}
-                                    expiresAt={expiresAt ?? ""}
+                                    expiresAt={expiresAt ?? ''}
                                     owner={connectionOwner ?? undefined}
                                 />
-                                {kind === "git" ? (
+                                {kind === 'git' ? (
                                     <Field>
                                         <FieldLabel htmlFor={usernameId}>
-                                            {t("brain.sources.wizard.username")}
+                                            {t('brain.sources.wizard.username')}
                                         </FieldLabel>
                                         <Input
                                             id={usernameId}
@@ -161,7 +161,7 @@ export function SourceAccessFields({
                                 ) : null}
                                 <Field>
                                     <FieldLabel htmlFor={secretId}>
-                                        {t("brain.sources.wizard.token")}
+                                        {t('brain.sources.wizard.token')}
                                     </FieldLabel>
                                     <PasswordInput
                                         id={secretId}
@@ -180,7 +180,7 @@ export function SourceAccessFields({
                                 {expiresAt !== null ? (
                                     <DatePicker
                                         label={t(
-                                            "brain.sources.wizard.expiration",
+                                            'brain.sources.wizard.expiration',
                                         )}
                                         value={expiresAt}
                                         onChange={onExpiryChange}
@@ -198,8 +198,8 @@ export function SourceAccessFields({
                     <AlertDescription>
                         {t(
                             checked.connection
-                                ? "brain.sources.wizard.checkedConnection"
-                                : "brain.sources.wizard.checked",
+                                ? 'brain.sources.wizard.checkedConnection'
+                                : 'brain.sources.wizard.checked',
                             {
                                 name: checked.name,
                                 connection: checked.connection?.name,
@@ -207,7 +207,7 @@ export function SourceAccessFields({
                         )}
                         {checked.ref ? (
                             <span>
-                                {t("brain.sources.wizard.defaultBranch", {
+                                {t('brain.sources.wizard.defaultBranch', {
                                     branch: checked.ref,
                                 })}
                             </span>
@@ -219,8 +219,8 @@ export function SourceAccessFields({
                 <Alert variant="destructive">
                     <AlertDescription>
                         {t(
-                            failure === "check_again" ||
-                                failure === "unavailable"
+                            failure === 'check_again' ||
+                                failure === 'unavailable'
                                 ? `brain.sources.wizard.${failure}`
                                 : `gitCredentials.test.results.${failure}`,
                         )}

@@ -1002,7 +1002,13 @@
                 "personalDataIncluded": "Restricted only",
                 "personalDataSkipped": "Skipped",
                 "readOnlyConnection": "Read-only token",
-                "chooseTokenExpiry": "Give the token an expiration date."
+                "chooseTokenExpiry": "Give the token an expiration date.",
+                "stepUp": {
+                    "title": "Confirm settings for {{name}}",
+                    "trust": "Agents will treat this source as {{level}}.",
+                    "personalData": "Files with personal data will be included with Restricted access only.",
+                    "confirm": "Confirm and add source"
+                }
             }
         },
         "keys": {

@@ -1002,7 +1002,13 @@
                 "personalDataIncluded": "Nur eingeschränkt",
                 "personalDataSkipped": "Übersprungen",
                 "readOnlyConnection": "Schreibgeschütztes Token",
-                "chooseTokenExpiry": "Lege ein Ablaufdatum für das Token fest."
+                "chooseTokenExpiry": "Lege ein Ablaufdatum für das Token fest.",
+                "stepUp": {
+                    "title": "Einstellungen für {{name}} bestätigen",
+                    "trust": "Agenten behandeln diese Quelle als {{level}}.",
+                    "personalData": "Dateien mit personenbezogenen Daten werden nur mit eingeschränktem Zugriff aufgenommen.",
+                    "confirm": "Bestätigen und Quelle hinzufügen"
+                }
             }
         },
         "keys": {
