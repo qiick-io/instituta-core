@@ -25,8 +25,10 @@ final class SetSourceTrustAction
 
             if ($confirmation !== null) {
                 $this->validateConfirmation($confirmation, $current, $isPromotion, $ceiling);
-                SourcePolicyRequest::resolve($current->id, SourcePolicyRequest::KIND_TRUST);
             }
+
+            // The confirmed request is consumed once, before the change makes every request stale.
+            $policyRequestId = SourcePolicyRequest::consume($current, SourcePolicyRequest::KIND_TRUST, $confirmation?->policyRequestId, $ceiling);
 
             if ($previous === $ceiling) {
                 return;
@@ -38,7 +40,8 @@ final class SetSourceTrustAction
                 'last_synced_commit' => null,
             ])->save();
 
-            app(SourceTrustService::class)->recordCeilingChange($current, $previous, $confirmation?->actor);
+            SourcePolicyRequest::invalidate($current, SourcePolicyRequest::KIND_TRUST);
+            app(SourceTrustService::class)->recordCeilingChange($current, $previous, $confirmation?->actor, $policyRequestId);
 
             if ($isPromotion && $confirmation !== null && $shouldQueuePromotion) {
                 app(QueueSourceSyncAction::class)->execute($current, Str::uuid7()->toString());

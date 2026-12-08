@@ -45,7 +45,7 @@ export type SourceTrustRow = {
     trust_level: TrustLevel;
     trust_configuration: string | null;
     /** A trust increase an API key asked for; only a person applies it. */
-    requested_trust_level?: TrustLevel | null;
+    trust_request?: { id: string; trust_level: TrustLevel | null } | null;
 };
 
 /** A source details drawer for people who cannot edit its repository settings. */
@@ -77,7 +77,7 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
     const { t } = useTranslation();
     const labelId = useId();
     const passwordId = useId();
-    const requested = source.requested_trust_level ?? null;
+    const requested = source.trust_request?.trust_level ?? null;
     const [selectedLevel, setSelectedLevel] = useState<TrustLevel | null>(
         requested,
     );
@@ -140,6 +140,10 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
                 trust_level: level,
                 trust_configuration: configuration,
                 ...(confirmedPromotion ? { confirmed: true, password } : {}),
+                // Names the agent request only when this decision is exactly what it asked for.
+                ...(source.trust_request && level === requested
+                    ? { policy_request_id: source.trust_request.id }
+                    : {}),
                 // The shared dialog only invokes this after the typed name matches.
                 ...(confirmedPromotion?.level === 'authoritative'
                     ? {

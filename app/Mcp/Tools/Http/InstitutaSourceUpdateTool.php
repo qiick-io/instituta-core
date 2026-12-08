@@ -33,10 +33,11 @@ use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /**
- * Changes a source's non-sensitive settings. The repository, provider and connection stay as they are.
+ * Changes a source's schedule, default visibility and policy. Free text (name, branch, folder,
+ * repository, connection) is never accepted: a person changes it in the web UI.
  */
 #[Name('instituta_source_update')]
-#[Description('Change a source\'s settings: name, ref, path, default_visibility (at most the key\'s and its creator\'s limit) and sync_interval_minutes. Send only the fields to change. Needs sources:write, and the key and the person who created it must be owners who may manage the source. Changing ref or path resets trust to untrusted and the personal data opt-in, as in the web UI. It never changes the repository URL, provider or connection and never accepts secrets: a person does that in Instituta (links.source). A lower trust_level applies at once when the creator has the trust permission; a higher trust_level or any allows_personal_data change is only recorded as a request that a person confirms in Instituta (links.source).')]
+#[Description('Change a source\'s default_visibility (at most the key\'s and its creator\'s limit) or sync_interval_minutes, and ask for a trust or personal data change. Send only the fields to change. Needs sources:write; the key and the person who created it must be owners with access to the whole scope (no area or folder limits) who may manage the source. It never takes free text or secrets: the name, branch, folder, repository and connection are changed by a person in Instituta (links.source). A lower trust_level applies at once when the creator has the trust permission; a higher trust_level or any allows_personal_data change is only recorded as a pending request that a person confirms in Instituta (links.source).')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -45,7 +46,7 @@ class InstitutaSourceUpdateTool extends Tool
 {
     use ManagesSourcesTrait;
 
-    private const array SETTINGS = ['name', 'ref', 'path', 'default_visibility', 'sync_interval_minutes'];
+    private const array SETTINGS = ['default_visibility', 'sync_interval_minutes'];
 
     public function __construct(private readonly McpSourceManagementService $sources) {}
 
@@ -53,11 +54,8 @@ class InstitutaSourceUpdateTool extends Tool
     {
         return [
             'source_id' => $schema->string()->description('Source UUID from instituta_sources')->required(),
-            'name' => $schema->string()->description('Display name')->nullable(),
-            'ref' => $schema->string()->description('Branch or tag')->nullable(),
-            'path' => $schema->string()->description('Folder inside the repository; empty string for the whole repository')->nullable(),
             'default_visibility' => $schema->string()->enum(array_column(VisibilityEnum::cases(), 'value'))->nullable(),
-            'sync_interval_minutes' => $schema->integer()->description('Scheduled sync interval, 0 to turn it off')->nullable(),
+            'sync_interval_minutes' => $schema->integer()->description('Scheduled sync interval in minutes, 0 to turn it off')->nullable(),
             'trust_level' => $schema->string()->enum(array_column(TrustLevelEnum::cases(), 'value'))->description('Lower: applied. Higher: recorded as a request for a person to confirm')->nullable(),
             'allows_personal_data' => $schema->boolean()->description('Recorded as a request for a person to confirm')->nullable(),
         ];
@@ -66,13 +64,15 @@ class InstitutaSourceUpdateTool extends Tool
     public function handle(Request $request): Response|ResponseFactory
     {
         return $this->runSourceTool($request, fn (McpSourceActorData $actor, array $arguments): array => DB::transaction(function () use ($actor, $arguments): array {
+            // Authorised under the row lock, so the checked source is the one that changes.
             $source = $this->sources->manageableSource($actor, $arguments['source_id']);
+            $this->auditedSourceId = $source->id;
 
             if ($source->provider === SourceProviderEnum::Local) {
-                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Local sources are managed in Instituta only: '.$this->sources->links($source->id)['source']);
+                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Local sources are managed in Instituta only.');
             }
 
-            $changes = Arr::only($arguments, self::SETTINGS);
+            $changes = Arr::only(array_filter($arguments, static fn (mixed $value): bool => $value !== null), self::SETTINGS);
 
             if (isset($changes['default_visibility']) && ! $this->sources->mayGrantVisibility($actor, VisibilityEnum::from($changes['default_visibility']))) {
                 throw new ContractException(ContractErrorCodeEnum::Forbidden, 'default_visibility is above what this key or its creator may see.');
@@ -81,7 +81,7 @@ class InstitutaSourceUpdateTool extends Tool
             if ($changes !== []) {
                 $form = $this->form($source, $changes);
                 $this->sources->asPerson($actor, static fn () => app(UpdateSourceAction::class)->execute($source, $form, $actor->person));
-                $this->sources->log($actor, 'source.updated_via_mcp', $source, ['changed' => array_keys($changes)]);
+                $this->auditDetails['changed'] = array_keys($changes);
             }
 
             $pending = app(ApplyMcpSourcePolicyAction::class)->execute(
@@ -90,9 +90,12 @@ class InstitutaSourceUpdateTool extends Tool
                 isset($arguments['trust_level']) ? TrustLevelEnum::from($arguments['trust_level']) : null,
                 isset($arguments['allows_personal_data']) ? (bool) $arguments['allows_personal_data'] : null,
             );
+            $this->auditDetails['pending'] = $pending;
+            $status = $this->sources->sources($actor, $source->id)[0]
+                ?? throw new ContractException(ContractErrorCodeEnum::Forbidden, 'The change would take the source out of this key\'s perimeter.');
 
             return [
-                'source' => $this->sources->sources($actor, $source->id)[0] ?? ['id' => $source->id],
+                'source' => $status,
                 'pending_confirmation' => $pending,
                 'links' => $this->sources->links($source->id),
             ];
@@ -108,11 +111,8 @@ class InstitutaSourceUpdateTool extends Tool
     {
         return [
             'source_id' => ['required', 'uuid'],
-            'name' => ['sometimes', 'required', 'string', 'max:255'],
-            'ref' => ['sometimes', 'nullable', 'string', 'max:255'],
-            'path' => ['sometimes', 'nullable', 'string', 'max:512'],
-            'default_visibility' => ['sometimes', 'required', Rule::enum(VisibilityEnum::class)],
-            'sync_interval_minutes' => ['sometimes', 'required', 'integer', 'min:0', 'max:1440'],
+            'default_visibility' => ['nullable', Rule::enum(VisibilityEnum::class)],
+            'sync_interval_minutes' => ['nullable', 'integer', 'min:0', 'max:1440'],
             'trust_level' => ['nullable', Rule::enum(TrustLevelEnum::class)],
             'allows_personal_data' => ['nullable', 'boolean'],
         ];

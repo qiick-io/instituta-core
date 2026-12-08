@@ -34,6 +34,7 @@ final class UpdateSourceTrustRequest extends FormRequest
             'confirmed' => ['sometimes', 'boolean'],
             'source_name_confirmation' => ['nullable', 'string', 'max:255'],
             'password' => ['bail', 'nullable', 'string', 'max:1024', 'current_password:web'],
+            'policy_request_id' => ['nullable', 'uuid'],
         ];
     }
 
@@ -53,6 +54,7 @@ final class UpdateSourceTrustRequest extends FormRequest
             isConfirmed: $this->boolean('confirmed'),
             hasConfirmedPassword: $this->filled('password'),
             sourceName: $this->validated('source_name_confirmation'),
+            policyRequestId: $this->validated('policy_request_id'),
         );
     }
 }

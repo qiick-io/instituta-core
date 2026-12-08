@@ -21,6 +21,8 @@ return new class extends Migration
             $table->string('kind', 16);
             $table->string('trust_level', 16)->nullable();
             $table->boolean('allows_personal_data')->nullable();
+            // The source configuration the request was made for; a changed source makes it stale.
+            $table->string('configuration_fingerprint', 64);
             $table->foreignUuid('api_key_id')->nullable()->index()->constrained('api_keys')->nullOnDelete();
             $table->datetimes();
 

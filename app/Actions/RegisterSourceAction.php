@@ -10,11 +10,13 @@ use App\Data\InitialSourcePolicyData;
 use App\Data\SourceFormData;
 use App\Data\SourcePersonalDataConfirmationData;
 use App\Data\SourceTrustConfirmationData;
+use App\Enums\SourceProviderEnum;
 use App\Models\Organisation;
 use App\Models\Source;
 use App\Services\DenylistGuardService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SourceCredentialRequirementService;
+use App\Services\SourcePathService;
 use App\Services\SourceRegistryService;
 use Illuminate\Support\Facades\DB;
 
@@ -36,6 +38,12 @@ final readonly class RegisterSourceAction
         [$organisationId, $companyId, $productId] = $this->scopeColumns->columnsFor($perimeter);
         $organisation = Organisation::query()->findOrFail($organisationId);
         $this->denylist->assertAllowed($form->name, $form->remoteUrl, $form->localPath);
+
+        if ($form->provider !== SourceProviderEnum::Local) {
+            // The canonical repository check runs before any request to the Git host.
+            app(SourcePathService::class)->assertNetworkRemote($form->remoteUrl);
+        }
+
         $this->credentialRequirement->validate($form, $organisation->id);
 
         return DB::transaction(function () use ($organisation, $companyId, $productId, $perimeter, $form, $policy): Source {

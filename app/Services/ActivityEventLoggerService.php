@@ -65,13 +65,14 @@ final class ActivityEventLoggerService
         );
     }
 
-    public function sourcePersonalDataChanged(Source $source, bool $previous, ?User $causer): void
+    public function sourcePersonalDataChanged(Source $source, bool $previous, ?User $causer, ?string $policyRequestId = null): void
     {
         $event = activity('sources')->performedOn($source)->event('source.personal_data_changed')
             ->withProperties([
                 'organisation_id' => $source->organisation_id,
                 'from' => $previous,
                 'to' => $source->personal_data_consent_id !== null,
+                ...($policyRequestId === null ? [] : ['policy_request_id' => $policyRequestId]),
             ]);
 
         ($causer === null ? $event->causedByAnonymous() : $event->causedBy($causer))->log('source.personal_data_changed');

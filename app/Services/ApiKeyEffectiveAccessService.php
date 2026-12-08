@@ -97,7 +97,7 @@ final readonly class ApiKeyEffectiveAccessService
         $can .= __(' Access follows the key’s current perimeter and visibility limit.');
         $can .= __(' Gap reports count towards the key’s request rate limit.');
         $can .= match ($sources) {
-            'write' => __(' It can list sources and connections, add sources with an existing connection, change their settings and start syncs, as far as your own current permissions allow. Trust increases and personal data wait for a person to confirm.'),
+            'write' => __(' It can list sources and connections, change their schedule and default visibility and start syncs, as far as your own current permissions allow. Adding sources, trust increases and personal data wait for a person in Instituta.'),
             'read' => __(' It can list sources with their sync status.'),
             default => '',
         };

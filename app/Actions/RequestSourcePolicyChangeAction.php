@@ -22,17 +22,20 @@ final readonly class RequestSourcePolicyChangeAction
     {
         $kind = $trust !== null ? SourcePolicyRequest::KIND_TRUST : SourcePolicyRequest::KIND_PERSONAL_DATA;
 
-        $request = SourcePolicyRequest::query()->updateOrCreate(
-            ['source_id' => $source->id, 'kind' => $kind],
-            [
-                'organisation_id' => $source->organisation_id,
-                'trust_level' => $trust,
-                'allows_personal_data' => $trust === null ? $allowsPersonalData : null,
-                'api_key_id' => $actor->key->id,
-            ],
-        );
+        // A replacement is a new request with a new id, so a form opened for the old one cannot consume it.
+        SourcePolicyRequest::invalidate($source, $kind);
+        $request = SourcePolicyRequest::query()->create([
+            'organisation_id' => $source->organisation_id,
+            'source_id' => $source->id,
+            'kind' => $kind,
+            'trust_level' => $trust,
+            'allows_personal_data' => $trust === null ? $allowsPersonalData : null,
+            'configuration_fingerprint' => SourcePolicyRequest::fingerprintFor($source, $kind),
+            'api_key_id' => $actor->key->id,
+        ]);
 
         $this->sources->log($actor, 'source.policy_requested', $source, [
+            'policy_request_id' => $request->id,
             'kind' => $kind,
             'trust_level' => $trust?->value,
             'allows_personal_data' => $request->allows_personal_data,

@@ -10,6 +10,7 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Mcp\Support\HttpBrainContext;
+use App\Services\ActivityEventLoggerService;
 use App\Services\Mcp\McpSecretArgumentGuardService;
 use App\Services\Mcp\McpSourceManagementService;
 use Closure;
@@ -21,11 +22,18 @@ use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
 
 /**
- * The shared gate of the source tools: discovery and calls need the tool's sources scope, arguments
- * that look like secrets are refused before validation, and every refusal keeps its contract code.
+ * The shared gate of the source tools: discovery and calls need the tool's sources scope, unknown
+ * arguments are refused before validation, errors never echo a value, and every call leaves one
+ * bounded audit entry with its outcome, whether it succeeded, was refused or failed.
  */
 trait ManagesSourcesTrait
 {
+    /** Set by a handler once the source is authorised, for the call audit. */
+    private ?string $auditedSourceId = null;
+
+    /** @var array<string, scalar|list<string>> Bounded outcome details for the call audit; never arguments. */
+    private array $auditDetails = [];
+
     abstract protected function requiredScope(): ApiKeyScopeEnum;
 
     /** @return array<string, mixed> Laravel validation rules for the tool's arguments. */
@@ -46,31 +54,60 @@ trait ManagesSourcesTrait
         $brain = app(HttpBrainContext::class);
         $sources = app(McpSourceManagementService::class);
         $arguments = $request->all();
-        $secretRefusal = app(McpSecretArgumentGuardService::class)->refusal($arguments, array_keys($this->argumentRules()));
+        $actor = null;
+        $outcome = 'error';
+        $this->auditedSourceId = null;
+        $this->auditDetails = [];
 
         try {
-            if ($secretRefusal !== null) {
-                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, $secretRefusal);
+            $refusal = app(McpSecretArgumentGuardService::class)->refusal($arguments, array_keys($this->argumentRules()));
+
+            if ($refusal !== null) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, $refusal);
             }
 
             $actor = $sources->actor($brain->apiKey(), $brain->perimeter(), $this->requiredScope());
             $validator = Validator::make($arguments, $this->argumentRules());
 
             if ($validator->fails()) {
-                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, $validator->errors()->first());
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Invalid value for '.implode(', ', array_keys($validator->failed())).'.');
             }
 
             if ($this->requiredScope() === ApiKeyScopeEnum::SourcesWrite) {
                 $sources->hitWriteLimit($actor);
             }
 
-            return Response::structured($handle($actor, $validator->validated()));
+            $result = $handle($actor, $validator->validated());
+            $outcome = 'ok';
+
+            return Response::structured($result);
         } catch (ContractException $exception) {
+            $outcome = $exception->errorCode->value;
+
             return Response::error($exception->errorCode->mcpText($exception->getMessage()));
-        } catch (ValidationException $exception) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText($exception->validator->errors()->first()));
-        } catch (DenylistHitException|InvalidArgumentException $exception) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText($exception->getMessage()));
+        } catch (ValidationException|DenylistHitException|InvalidArgumentException) {
+            // Internal messages can quote stored values or denylist tokens.
+            $outcome = ContractErrorCodeEnum::ValidationFailed->value;
+
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('The source changed or the change is not allowed. Review it in Instituta (links.source).'));
+        } finally {
+            $this->auditCall($brain, $actor, $outcome);
         }
+    }
+
+    private function auditCall(HttpBrainContext $brain, ?McpSourceActorData $actor, string $outcome): void
+    {
+        $key = $brain->apiKey();
+
+        app(ActivityEventLoggerService::class)->log('sources', 'source.mcp_call', 'source.mcp_call', null, $actor?->person, [
+            'organisation_id' => $key->organisation_id,
+            'api_key_id' => $key->id,
+            'creator_id' => $actor?->person->id,
+            'source_id' => $this->auditedSourceId,
+            'tool' => $this->name(),
+            'outcome' => $outcome,
+            'channel' => 'mcp',
+            ...$this->auditDetails,
+        ]);
     }
 }

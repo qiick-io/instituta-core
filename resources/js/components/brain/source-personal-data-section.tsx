@@ -22,7 +22,10 @@ export type SourcePersonalDataRow = {
     allows_personal_data: boolean | null;
     personal_data_configuration: string | null;
     /** A change an API key asked for; only a person applies it. */
-    requested_personal_data?: boolean | null;
+    personal_data_request?: {
+        id: string;
+        allows_personal_data: boolean;
+    } | null;
 };
 
 export function SourcePersonalDataSection({
@@ -55,6 +58,10 @@ export function SourcePersonalDataSection({
                 personal_data_configuration: configuration,
                 allows_personal_data: allowsPersonalData,
                 ...(allowsPersonalData ? { confirmed: true, password } : {}),
+                ...(source.personal_data_request?.allows_personal_data ===
+                allowsPersonalData
+                    ? { policy_request_id: source.personal_data_request.id }
+                    : {}),
             },
             {
                 preserveScroll: true,
@@ -89,10 +96,9 @@ export function SourcePersonalDataSection({
                     ? t('brain.sources.personalData.enabled')
                     : t('brain.sources.personalData.disabled')}
             </p>
-            {configuration !== null &&
-            typeof source.requested_personal_data === 'boolean' ? (
+            {configuration !== null && source.personal_data_request ? (
                 <p className="text-sm text-muted-foreground" role="status">
-                    {source.requested_personal_data
+                    {source.personal_data_request.allows_personal_data
                         ? t('brain.sources.personalData.requestedAllow')
                         : t('brain.sources.personalData.requestedDisable')}
                 </p>

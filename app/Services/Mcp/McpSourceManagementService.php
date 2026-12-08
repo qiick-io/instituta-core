@@ -30,6 +30,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use Qiick\ApiKeys\Enums\CredentialKindEnum;
 
 /**
  * Authorises and reads MCP source management. A call needs the key's sources scope, and every
@@ -55,8 +56,9 @@ final readonly class McpSourceManagementService
      */
     public function actor(ApiKey $key, PerimeterData $keyPerimeter, ApiKeyScopeEnum $scope): McpSourceActorData
     {
-        if (! $key->hasScope($scope)) {
-            throw new ContractException(ContractErrorCodeEnum::AbilityMissing, 'Scope '.$scope->value.' is required.');
+        // Connected apps (OAuth grants) never manage sources, whatever their stored scopes say.
+        if (! $key->hasScope($scope) || $key->oauth_client_id !== null || $key->credential_kind !== CredentialKindEnum::ApiKey->value) {
+            throw new ContractException(ContractErrorCodeEnum::AbilityMissing, 'Scope '.$scope->value.' on an API key is required.');
         }
 
         $person = $key->created_by === null ? null : User::query()->useWritePdo()->find($key->created_by);
@@ -72,6 +74,12 @@ final readonly class McpSourceManagementService
 
         if ($scope === ApiKeyScopeEnum::SourcesWrite && ! $canManage) {
             throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Managing sources needs the owner role on the key and on the person who created it.');
+        }
+
+        // A sync or a setting applies to every file of a source, so a key or person limited to some
+        // areas or folders could reach content outside their grant.
+        if ($scope === ApiKeyScopeEnum::SourcesWrite && ! ($this->isWholeScope($keyPerimeter) && $this->isWholeScope($personPerimeter))) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Managing sources needs access to the whole scope, without area or folder limits, on the key and on the person who created it.');
         }
 
         return new McpSourceActorData($key, $keyPerimeter, $person, $personPerimeter, $canManage);
@@ -96,14 +104,15 @@ final readonly class McpSourceManagementService
     }
 
     /**
-     * A source inside the key's perimeter that the key's creator may manage.
+     * A source inside the key's perimeter that the key's creator may manage. Call it inside the write
+     * transaction: the row stays locked, so the checked source is the one that changes.
      *
      * @throws ContractException
      */
     public function manageableSource(McpSourceActorData $actor, mixed $sourceId): Source
     {
         $source = is_string($sourceId) && Str::isUuid($sourceId)
-            ? $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)->whereKey($sourceId)->first()
+            ? $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)->whereKey($sourceId)->lockForUpdate()->first()
             : null;
 
         if ($source === null) {
@@ -122,11 +131,15 @@ final readonly class McpSourceManagementService
     {
         $key = 'mcp-source-write:'.$actor->key->id;
 
-        if (RateLimiter::tooManyAttempts($key, AppServiceProvider::SOURCE_SYNC_REQUESTS_PER_MINUTE)) {
+        // One atomic increment admits or refuses, so concurrent calls cannot all pass a separate check.
+        if (RateLimiter::increment($key, self::RATE_LIMIT_DECAY_SECONDS) > AppServiceProvider::SOURCE_SYNC_REQUESTS_PER_MINUTE) {
             throw new ContractException(ContractErrorCodeEnum::RateLimited, 'Too many source changes. Retry in '.RateLimiter::availableIn($key).' seconds.');
         }
+    }
 
-        RateLimiter::hit($key, self::RATE_LIMIT_DECAY_SECONDS);
+    private function isWholeScope(PerimeterData $perimeter): bool
+    {
+        return $perimeter->areas === [] && $perimeter->pathPrefixes === [];
     }
 
     /** Whether both the key and its creator may see entries with this visibility. */
@@ -139,45 +152,72 @@ final readonly class McpSourceManagementService
     }
 
     /**
-     * Sources registered in the key's perimeter with their sync status, as the Sources page shows them.
+     * An allowlisted status view of the sources in the key's perimeter. Locations, raw reports and
+     * messages stay in the web UI: they can hold paths, file names or values a person typed.
      *
      * @return list<array<string, mixed>>
      */
     public function sources(McpSourceActorData $actor, ?string $sourceId = null): array
     {
         $trust = app(SourceTrustService::class);
-        // The report covers the whole source, so a key limited to some areas or folders does not get it (#334).
+        // Counts cover the whole source, so a key limited to some areas, folders or visibility does not get them (#334).
         $canReadReports = $this->perimeters->allowsUnrestrictedScope($actor->keyPerimeter, BrainResourceRegistryService::READ);
         $sources = $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)
             ->when($sourceId !== null, static fn (Builder $query) => $query->whereKey($sourceId))
             ->orderBy('name')->orderBy('id')->get();
-        $requests = SourcePolicyRequest::query()->whereIn('source_id', $sources->modelKeys())->get()->groupBy('source_id');
+        $requests = SourcePolicyRequest::query()->with('apiKey')->whereIn('source_id', $sources->modelKeys())->get()->groupBy('source_id');
 
         return array_values($sources->map(fn (Source $source): array => [
             'id' => $source->id,
             'name' => $source->name,
             'provider' => $source->provider->value,
-            'remote_url' => $source->remote_url,
-            'ref' => $source->ref,
-            'path' => $source->path,
+            'host' => $source->remote_url === null ? null : parse_url($source->remote_url, PHP_URL_HOST),
             'adapter' => $source->adapter->value,
             'default_visibility' => $source->default_visibility->value,
             'sync_interval_minutes' => $source->sync_interval_minutes,
             'connection_id' => $source->git_credential_id,
             'sync_status' => $source->sync_status->value,
             'last_synced_at' => $source->last_synced_at?->toIso8601String(),
-            'last_synced_commit' => $source->last_synced_commit,
-            'last_sync_report' => $canReadReports ? $source->last_sync_report : null,
+            'last_sync' => $this->reportStatus($source->last_sync_report, $canReadReports),
             ...$trust->state($source),
             'allows_personal_data' => $source->personal_data_consent_id !== null,
-            'pending_requests' => $requests->get($source->id, collect())->map(static fn (SourcePolicyRequest $request): array => [
-                'kind' => $request->kind,
-                'trust_level' => $request->trust_level?->value,
-                'allows_personal_data' => $request->allows_personal_data,
-                'requested_at' => $request->updated_at?->toIso8601String(),
-            ])->values()->all(),
+            'pending_requests' => $requests->get($source->id, collect())
+                ->filter(static fn (SourcePolicyRequest $request): bool => $request->isEligibleFor($source))
+                ->map(static fn (SourcePolicyRequest $request): array => [
+                    'id' => $request->id,
+                    'kind' => $request->kind,
+                    'trust_level' => $request->trust_level?->value,
+                    'allows_personal_data' => $request->allows_personal_data,
+                    'requested_at' => $request->created_at?->toIso8601String(),
+                ])->values()->all(),
             'manage_url' => $this->links($source->id)['source'],
         ])->all());
+    }
+
+    /**
+     * Only a reason code, plus counts for a key that reads the whole scope: report messages and skipped
+     * paths can quote file names and values.
+     *
+     * @param  array<string, mixed>|null  $report
+     * @return array{reason: string|null, items_upserted: int|null, sections_upserted: int|null, issue_count: int|null, skipped_count: int|null}|null
+     */
+    private function reportStatus(?array $report, bool $canReadCounts): ?array
+    {
+        if ($report === null) {
+            return null;
+        }
+
+        $reason = $report['reason'] ?? null;
+        $count = static fn (string $key): ?int => $canReadCounts && is_int($report[$key] ?? null) ? $report[$key] : null;
+        $size = static fn (string $key): ?int => $canReadCounts && is_array($report[$key] ?? null) ? count($report[$key]) : null;
+
+        return [
+            'reason' => is_string($reason) && preg_match('/\A[a-z_]{1,64}\z/', $reason) === 1 ? $reason : null,
+            'items_upserted' => $count('items_upserted'),
+            'sections_upserted' => $count('sections_upserted'),
+            'issue_count' => $size('issues'),
+            'skipped_count' => $size('skipped'),
+        ];
     }
 
     /**

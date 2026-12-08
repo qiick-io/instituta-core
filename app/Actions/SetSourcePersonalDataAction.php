@@ -27,7 +27,7 @@ final class SetSourcePersonalDataAction
                 ]);
             }
 
-            SourcePolicyRequest::resolve($current->id, SourcePolicyRequest::KIND_PERSONAL_DATA);
+            $policyRequestId = SourcePolicyRequest::consume($current, SourcePolicyRequest::KIND_PERSONAL_DATA, $confirmation->policyRequestId, $confirmation->allowsPersonalData);
             $previous = $current->personal_data_consent_id !== null;
 
             if ($previous === $confirmation->allowsPersonalData) {
@@ -44,7 +44,8 @@ final class SetSourcePersonalDataAction
                 'last_synced_commit' => null,
             ])->save();
 
-            app(ActivityEventLoggerService::class)->sourcePersonalDataChanged($current, $previous, $confirmation->actor);
+            SourcePolicyRequest::invalidate($current, SourcePolicyRequest::KIND_PERSONAL_DATA);
+            app(ActivityEventLoggerService::class)->sourcePersonalDataChanged($current, $previous, $confirmation->actor, $policyRequestId);
         }, attempts: 3);
     }
 }
