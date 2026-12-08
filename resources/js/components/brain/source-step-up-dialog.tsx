@@ -10,6 +10,17 @@ import type { SourceReturnTo } from './add-source-drawer';
 import type { SourceReview } from './source-onboarding-fields';
 
 /**
+ * Drops the step-up secrets from form data. Inertia snapshots the form as its
+ * new defaults right after `onSuccess`, so clearing them there keeps a later
+ * `reset()` from restoring the password.
+ */
+export function withoutStepUpSecrets<
+    Data extends { password: string; source_name_confirmation: string },
+>(data: Data): Data {
+    return { ...data, password: '', source_name_confirmation: '' };
+}
+
+/**
  * Submits the review step. A trust raise or personal-data opt-in first opens the
  * step-up dialog; password errors keep it open, other errors close it.
  */
@@ -38,7 +49,7 @@ export function useSourceCreation(
             preserveScroll: true,
             onSuccess: () => {
                 setIsConfirming(false);
-                form.setData('source_name_confirmation', '');
+                form.setData(withoutStepUpSecrets);
                 onCreated();
             },
             // Never keep the password in form state, whatever the outcome.
