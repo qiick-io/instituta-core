@@ -23,7 +23,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Lists the sources the brain reads and the connections new sources can use, never their secrets.
  */
 #[Name('instituta_sources')]
-#[Description('List the repositories the brain reads (sources) as a status view: name, provider, host, schedule, sync_status, last_sync (reason code and counts), trust and pending requests, and the organisation\'s usable connections (name, host, kind, read-only flag, expiry; never tokens or hints). Pass source_id to read one source\'s sync status. Needs sources:read; connections are listed only when the key and the person who created it are owners. It changes nothing. Adding a source, editing its name, branch, folder or repository, adding a connection and reading sync details are done by a person in Instituta: give them links.add_source, links.connections or a source\'s manage_url.')]
+#[Description('List the repositories the brain reads (sources) as a status view: ids, provider, host, schedule, sync_status, last_sync (reason code and counts), trust and pending requests, and the organisation\'s usable connections (id, host, kind, read-only flag, expiry; never names, tokens or hints). Pass source_id to read one source\'s sync status. Needs sources:read; connections are listed only when the key and the person who created it are owners. It changes nothing. Adding a source, editing its name, branch, folder or repository, adding a connection and reading sync details are done by a person in Instituta: give them links.add_source, links.connections or a source\'s manage_url.')]
 #[IsReadOnly]
 #[IsIdempotent]
 #[IsOpenWorld(false)]

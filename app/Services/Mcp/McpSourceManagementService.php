@@ -161,7 +161,8 @@ final readonly class McpSourceManagementService
 
     /**
      * Whether a pending request's key could still ask for it now: usable, with sources:write, in
-     * the source's organisation, and with a creator who still has the owner role on the whole scope.
+     * the source's organisation, with a creator who still has the owner role on the whole scope, and
+     * with the source still inside the key's perimeter and visibility limit and manageable by the creator.
      */
     public function requesterStillAuthorised(?ApiKey $key, Source $source): bool
     {
@@ -170,12 +171,18 @@ final readonly class McpSourceManagementService
         }
 
         try {
-            $this->actor($key, $this->scopes->fromApiKey($key), ApiKeyScopeEnum::SourcesWrite);
+            $actor = $this->actor($key, $this->scopes->fromApiKey($key), ApiKeyScopeEnum::SourcesWrite);
         } catch (ContractException|InvalidArgumentException) {
             return false;
         }
 
-        return true;
+        // The same source checks as a new request, evaluated for the requesting key, not the caller.
+        $isInKeyPerimeter = $this->resolver->forConsoleCredential($key, fn (): bool => $this->perimeters
+            ->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)->whereKey($source->id)->exists());
+
+        return $isInKeyPerimeter
+            && $this->mayGrantVisibility($actor, $source->default_visibility)
+            && $this->allows($actor, 'update', $source);
     }
 
     private function isWholeScope(PerimeterData $perimeter): bool
@@ -207,7 +214,7 @@ final readonly class McpSourceManagementService
         $sources = $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)
             ->when($sourceId !== null, static fn (Builder $query) => $query->whereKey($sourceId))
             ->orderBy('name')->orderBy('id')->get();
-        $requests = SourcePolicyRequest::query()->with('apiKey')->whereIn('source_id', $sources->modelKeys())->get()->groupBy('source_id');
+        $requests = SourcePolicyRequest::query()->with('apiKey.principal')->whereIn('source_id', $sources->modelKeys())->get()->groupBy('source_id');
 
         return array_values($sources->map(fn (Source $source): array => [
             'id' => $source->id,

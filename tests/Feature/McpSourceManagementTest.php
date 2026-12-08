@@ -426,3 +426,30 @@ it('refuses a source write while another call holds the reservation lock', funct
     Queue::assertNothingPushed();
     $lock->release();
 });
+
+it('refuses a request once its source moves beyond the requesting key', function (): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $requestId = sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'trust_level' => 'reference'])
+        ->json('result.structuredContent.source.pending_requests.0.id');
+
+    // Above the key's Internal ceiling; the trust fingerprint does not cover visibility.
+    $this->source->forceFill(['default_visibility' => VisibilityEnum::Restricted])->save();
+
+    expect(SourcePolicyRequest::query()->with('apiKey.principal')->sole()->isEligibleFor($this->source->refresh()))->toBeFalse();
+    $this->actingAs($this->owner)->patch(route('repositories.trust.update', $this->source), trustDecision($this->source, 'reference', $requestId))
+        ->assertSessionHasErrors('policy_request_id');
+    expect($this->source->refresh()->maximum_trust_level)->toBe(TrustLevelEnum::Untrusted)
+        ->and(SourcePolicyRequest::query()->count())->toBe(1);
+});
+
+it('lists pending requests from several keys', function (): void {
+    $other = Source::factory()->github()->shared()->create(['organisation_id' => $this->organisation->id]);
+    $first = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $second = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    sourceTool($first, 'instituta_source_update', ['source_id' => $this->source->id, 'trust_level' => 'reference']);
+    sourceTool($second, 'instituta_source_update', ['source_id' => $other->id, 'allows_personal_data' => true]);
+
+    $sources = sourceTool($first, 'instituta_sources')->json('result.structuredContent.sources');
+
+    expect(collect($sources)->sum(fn (array $source): int => count($source['pending_requests'])))->toBe(2);
+});

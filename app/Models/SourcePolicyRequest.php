@@ -93,7 +93,7 @@ class SourcePolicyRequest extends Model
             return null;
         }
 
-        $request = self::query()->with('apiKey')->whereKey($requestId)
+        $request = self::query()->with('apiKey.principal')->whereKey($requestId)
             ->where('organisation_id', $lockedSource->organisation_id)->where('source_id', $lockedSource->id)->where('kind', $kind)
             ->lockForUpdate()->first();
         $requested = $kind === self::KIND_TRUST ? $request?->trust_level : $request?->allows_personal_data;

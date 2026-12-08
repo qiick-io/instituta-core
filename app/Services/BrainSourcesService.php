@@ -158,7 +158,7 @@ final class BrainSourcesService
         $sources = $query->get()->all();
         // Requests from API keys are shown only to the people who can confirm them.
         $requests = $canManageSourceTrust || $canManageSourcePersonalData
-            ? SourcePolicyRequest::query()->with('apiKey')->whereIn('source_id', array_map(static fn (Source $source): string => $source->id, $sources))->get()
+            ? SourcePolicyRequest::query()->with('apiKey.principal')->whereIn('source_id', array_map(static fn (Source $source): string => $source->id, $sources))->get()
             : collect();
         $pending = static fn (Source $source, string $kind): ?SourcePolicyRequest => $requests->first(
             static fn (SourcePolicyRequest $request): bool => $request->kind === $kind && $request->isEligibleFor($source),
