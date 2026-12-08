@@ -10,6 +10,7 @@ use App\Enums\SyncStatusEnum;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Source;
+use App\Models\SourcePolicyRequest;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
@@ -137,7 +138,9 @@ final class BrainSourcesService
      *     personal_data_configuration: string|null,
      *     trust_level: string,
      *     maximum_trust_level: string,
-     *     declared_trust_level: string|null
+     *     declared_trust_level: string|null,
+     *     requested_trust_level: string|null,
+     *     requested_personal_data: bool|null
      * }>
      */
     public function list(PerimeterData $perimeter, bool $canManageSourceTrust = false, bool $canManageSourcePersonalData = false): array
@@ -153,6 +156,10 @@ final class BrainSourcesService
 
         /** @var list<Source> $sources */
         $sources = $query->get()->all();
+        // Requests from API keys are shown only to the people who can confirm them.
+        $requests = $canManageSourceTrust || $canManageSourcePersonalData
+            ? SourcePolicyRequest::query()->whereIn('source_id', array_map(static fn (Source $source): string => $source->id, $sources))->get()
+            : collect();
 
         $rows = [];
         foreach ($sources as $source) {
@@ -181,6 +188,12 @@ final class BrainSourcesService
                 'trust_configuration' => $canReadSource && $canManageSourceTrust ? $source->trustConfigurationFingerprint() : null,
                 'allows_personal_data' => $canReadSource ? $source->personal_data_consent_id !== null : null,
                 'personal_data_configuration' => $canReadSource && $canManageSourcePersonalData ? $source->personalDataConfigurationFingerprint() : null,
+                'requested_trust_level' => $canReadSource && $canManageSourceTrust
+                    ? $requests->first(static fn (SourcePolicyRequest $request): bool => $request->source_id === $source->id && $request->kind === SourcePolicyRequest::KIND_TRUST)?->trust_level?->value
+                    : null,
+                'requested_personal_data' => $canReadSource && $canManageSourcePersonalData
+                    ? $requests->first(static fn (SourcePolicyRequest $request): bool => $request->source_id === $source->id && $request->kind === SourcePolicyRequest::KIND_PERSONAL_DATA)?->allows_personal_data
+                    : null,
             ];
         }
 

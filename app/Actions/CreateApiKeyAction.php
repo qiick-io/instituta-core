@@ -107,6 +107,10 @@ final class CreateApiKeyAction
             }
         }
 
+        if (in_array(ApiKeyScopeEnum::SourcesWrite->value, $scopes, true) && $role !== RoleEnum::Owner) {
+            throw new ApiKeyScopeException('Only owner keys can hold sources:write.');
+        }
+
         // OAuth bridge rows follow their grant lifecycle and cannot authenticate as API keys.
         if ($credentialKind === CredentialKindEnum::ApiKey) {
             $expiresAt = $this->lifetime->expirationForIssue($expiresAt, now()->toImmutable());

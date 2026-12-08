@@ -42,8 +42,15 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
         $this->verifiedRequests[$request] = $perimeter;
     }
 
-    /** @param Closure(): bool $read */
-    public function forRecipient(User $recipient, Closure $read): bool
+    /**
+     * Evaluates a read or a policy as this person, ignoring any API key on the request.
+     *
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $read
+     * @return TResult
+     */
+    public function forRecipient(User $recipient, Closure $read): mixed
     {
         $previous = $this->recipient;
         $this->recipient = $recipient;

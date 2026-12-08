@@ -855,7 +855,9 @@
                 "confirmTitle": "Personenbezogene Daten in {{source}} erlauben?",
                 "consequence": "Beim nächsten Abgleich können Dateien mit E-Mail-Adressen, Telefonnummern, IBANs oder Postanschriften importiert werden. Nur Personen mit Zugriff auf eingeschränkte Einträge können diese lesen. Dateien mit Zugangsdaten werden immer übersprungen.",
                 "password": "Aktuelles Passwort",
-                "saveError": "Die Einstellung für personenbezogene Daten konnte nicht gespeichert werden."
+                "saveError": "Die Einstellung für personenbezogene Daten konnte nicht gespeichert werden.",
+                "requestedAllow": "Ein API-Schlüssel hat beantragt, personenbezogene Daten zuzulassen. Lasse sie hier zu, um zu bestätigen.",
+                "requestedDisable": "Ein API-Schlüssel hat beantragt, personenbezogene Daten zu deaktivieren. Deaktiviere sie hier, um zu bestätigen."
             },
             "trust": {
                 "title": "Wie Agenten die Quelle nutzen",
@@ -880,7 +882,8 @@
                 "confirmDescription": "Der Höchstwert wird auf {{level}} gesetzt. Die Änderung gilt nach der nächsten Synchronisierung.",
                 "password": "Aktuelles Passwort",
                 "passwordRequired": "Gib zur Bestätigung dein aktuelles Passwort ein.",
-                "confirm": "Vertrauensstufe erhöhen"
+                "confirm": "Vertrauensstufe erhöhen",
+                "requested": "Ein API-Schlüssel hat beantragt, dies auf {{level}} anzuheben. Prüfe es und speichere, um zu bestätigen."
             },
             "wizard": {
                 "tabs": "Quelleneinstellungen",
@@ -1016,7 +1019,9 @@
             "expiryHint_other": "Schlüssel müssen innerhalb von {{count}} Tagen ablaufen.",
             "resourceLabel": "KI-Clients (MCP-Server) und REST-API",
             "brainAccess": "Brain-Zugriff",
-            "brainAccessDescription": "Begrenzt, was dieser Schlüssel im Brain sehen und als wen er handeln darf."
+            "brainAccessDescription": "Begrenzt, was dieser Schlüssel im Brain sehen und als wen er handeln darf.",
+            "sourcesResourceLabel": "Quellen (MCP-Tools)",
+            "sourcesScopeDescription": "Lesen listet Quellen und ihren Sync-Status. Schreiben fügt außerdem Quellen mit einer bestehenden Verbindung hinzu, ändert ihre Einstellungen und startet Syncs, im Rahmen deiner eigenen Berechtigungen. Schreiben erfordert die Rolle Owner. Schlüssel verarbeiten nie Geheimnisse; höheres Vertrauen und personenbezogene Daten bestätigt eine Person."
         },
         "clients": {
             "title": "Kunden",

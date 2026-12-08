@@ -21,6 +21,8 @@ export type SourcePersonalDataRow = {
     name: string;
     allows_personal_data: boolean | null;
     personal_data_configuration: string | null;
+    /** A change an API key asked for; only a person applies it. */
+    requested_personal_data?: boolean | null;
 };
 
 export function SourcePersonalDataSection({
@@ -87,6 +89,14 @@ export function SourcePersonalDataSection({
                     ? t('brain.sources.personalData.enabled')
                     : t('brain.sources.personalData.disabled')}
             </p>
+            {configuration !== null &&
+            typeof source.requested_personal_data === 'boolean' ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                    {source.requested_personal_data
+                        ? t('brain.sources.personalData.requestedAllow')
+                        : t('brain.sources.personalData.requestedDisable')}
+                </p>
+            ) : null}
             {configuration !== null ? (
                 <Button
                     id={buttonId}

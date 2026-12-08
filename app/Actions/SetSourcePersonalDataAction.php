@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Data\SourcePersonalDataConfirmationData;
 use App\Models\Source;
+use App\Models\SourcePolicyRequest;
 use App\Services\ActivityEventLoggerService;
 use App\Services\LocalSourceSnapshotService;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +27,7 @@ final class SetSourcePersonalDataAction
                 ]);
             }
 
+            SourcePolicyRequest::resolve($current->id, SourcePolicyRequest::KIND_PERSONAL_DATA);
             $previous = $current->personal_data_consent_id !== null;
 
             if ($previous === $confirmation->allowsPersonalData) {

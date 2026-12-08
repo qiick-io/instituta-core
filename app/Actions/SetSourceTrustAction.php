@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Data\SourceTrustConfirmationData;
 use App\Models\Source;
+use App\Models\SourcePolicyRequest;
 use App\Services\SourceTrustService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -24,6 +25,7 @@ final class SetSourceTrustAction
 
             if ($confirmation !== null) {
                 $this->validateConfirmation($confirmation, $current, $isPromotion, $ceiling);
+                SourcePolicyRequest::resolve($current->id, SourcePolicyRequest::KIND_TRUST);
             }
 
             if ($previous === $ceiling) {

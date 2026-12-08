@@ -76,6 +76,10 @@ final class CreateBrainApiKeyAction
                 ? [ApiKeyScopeEnum::BrainWrite->value]
                 : [ApiKeyScopeEnum::BrainRead->value];
 
+            if ($data->sourcesScope !== null) {
+                $scopes[] = $data->sourcesScope->value;
+            }
+
             return $this->createApiKey->execute(
                 principal: $principal,
                 name: $data->name,

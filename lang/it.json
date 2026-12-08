@@ -8,5 +8,8 @@
     " Areas: :areas.": " Aree: :areas.",
     " Folders: :folders.": " Cartelle: :folders.",
     "It cannot approve proposals, change settings or act as you.": "Non può approvare proposte, modificare le impostazioni o agire al posto tuo.",
-    "It cannot open or approve proposals, change settings or act as you.": "Non può aprire o approvare proposte, modificare le impostazioni o agire al posto tuo."
+    "It cannot open or approve proposals, change settings or act as you.": "Non può aprire o approvare proposte, modificare le impostazioni o agire al posto tuo.",
+    " It can list sources and connections, add sources with an existing connection, change their settings and start syncs, as far as your own current permissions allow. Trust increases and personal data wait for a person to confirm.": " Può elencare fonti e connessioni, aggiungere fonti con una connessione esistente, modificarne le impostazioni e avviare sincronizzazioni, nei limiti dei tuoi permessi attuali. Aumenti di fiducia e dati personali attendono la conferma di una persona.",
+    " It can list sources with their sync status.": " Può elencare le fonti con il loro stato di sincronizzazione.",
+    " It never handles connection secrets.": " Non gestisce mai i segreti delle connessioni."
 }

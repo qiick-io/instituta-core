@@ -1,0 +1,236 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Mcp;
+
+use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\VisibilityEnum;
+use App\Data\McpSourceActorData;
+use App\Enums\ApiKeyScopeEnum;
+use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractException;
+use App\Models\ApiKey;
+use App\Models\GitCredential;
+use App\Models\Principal;
+use App\Models\Source;
+use App\Models\SourcePolicyRequest;
+use App\Models\User;
+use App\Providers\AppServiceProvider;
+use App\Services\ActivityEventLoggerService;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
+use App\Services\BrainRequestScopeService;
+use App\Services\PerimeterScopeColumnsService;
+use App\Services\SourceTrustService;
+use Closure;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
+
+/**
+ * Authorises and reads MCP source management. A call needs the key's sources scope, and every
+ * decision also runs as the person who created the key, with their current grants and permissions,
+ * so the key never does more than that person could do in the web UI today.
+ */
+final readonly class McpSourceManagementService
+{
+    private const array VISIBILITY_RANK = ['public' => 0, 'internal' => 1, 'restricted' => 2];
+
+    private const int RATE_LIMIT_DECAY_SECONDS = 60;
+
+    public function __construct(
+        private BrainRequestScopeService $scopes,
+        private BrainPerimeterQueryService $perimeters,
+        private BrainPerimeterActorResolverService $resolver,
+    ) {}
+
+    /**
+     * Resolves the key and its creator for one call. Nothing is cached between calls.
+     *
+     * @throws ContractException
+     */
+    public function actor(ApiKey $key, PerimeterData $keyPerimeter, ApiKeyScopeEnum $scope): McpSourceActorData
+    {
+        if (! $key->hasScope($scope)) {
+            throw new ContractException(ContractErrorCodeEnum::AbilityMissing, 'Scope '.$scope->value.' is required.');
+        }
+
+        $person = $key->created_by === null ? null : User::query()->useWritePdo()->find($key->created_by);
+        $principal = $person === null || ! $person->is_active ? null : $person->principals()->useWritePdo()->active()
+            ->where('type', Principal::HUMAN_TYPE)->where('organisation_id', $key->organisation_id)->first();
+        $personPerimeter = $principal === null ? null : $this->scopes->forScope($principal, $keyPerimeter->scopeType, $keyPerimeter->scopeId);
+
+        if ($person === null || $personPerimeter === null) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'The person who created this key no longer has access to this scope.');
+        }
+
+        $canManage = $keyPerimeter->role === RoleEnum::Owner && $personPerimeter->role === RoleEnum::Owner;
+
+        if ($scope === ApiKeyScopeEnum::SourcesWrite && ! $canManage) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Managing sources needs the owner role on the key and on the person who created it.');
+        }
+
+        return new McpSourceActorData($key, $keyPerimeter, $person, $personPerimeter, $canManage);
+    }
+
+    /**
+     * Runs a policy check or write as the key's creator, so perimeter queries use their grants.
+     *
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $callback
+     * @return TResult
+     */
+    public function asPerson(McpSourceActorData $actor, Closure $callback): mixed
+    {
+        return $this->resolver->forRecipient($actor->person, $callback);
+    }
+
+    public function allows(McpSourceActorData $actor, string $ability, mixed $arguments): bool
+    {
+        return $this->asPerson($actor, static fn (): bool => Gate::forUser($actor->person)->allows($ability, $arguments));
+    }
+
+    /**
+     * A source inside the key's perimeter that the key's creator may manage.
+     *
+     * @throws ContractException
+     */
+    public function manageableSource(McpSourceActorData $actor, mixed $sourceId): Source
+    {
+        $source = is_string($sourceId) && Str::isUuid($sourceId)
+            ? $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)->whereKey($sourceId)->first()
+            : null;
+
+        if ($source === null) {
+            throw new ContractException(ContractErrorCodeEnum::NotFound, 'No source with this source_id in the key\'s perimeter. List them with instituta_sources.');
+        }
+
+        if (! $this->allows($actor, 'update', $source)) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'The person who created this key cannot manage this source.');
+        }
+
+        return $source;
+    }
+
+    /** @throws ContractException */
+    public function hitWriteLimit(McpSourceActorData $actor): void
+    {
+        $key = 'mcp-source-write:'.$actor->key->id;
+
+        if (RateLimiter::tooManyAttempts($key, AppServiceProvider::SOURCE_SYNC_REQUESTS_PER_MINUTE)) {
+            throw new ContractException(ContractErrorCodeEnum::RateLimited, 'Too many source changes. Retry in '.RateLimiter::availableIn($key).' seconds.');
+        }
+
+        RateLimiter::hit($key, self::RATE_LIMIT_DECAY_SECONDS);
+    }
+
+    /** Whether both the key and its creator may see entries with this visibility. */
+    public function mayGrantVisibility(McpSourceActorData $actor, VisibilityEnum $visibility): bool
+    {
+        $rank = self::VISIBILITY_RANK[$visibility->value];
+
+        return $rank <= self::VISIBILITY_RANK[$actor->keyPerimeter->maxVisibility->value]
+            && $rank <= self::VISIBILITY_RANK[$actor->personPerimeter->maxVisibility->value];
+    }
+
+    /**
+     * Sources registered in the key's perimeter with their sync status, as the Sources page shows them.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function sources(McpSourceActorData $actor, ?string $sourceId = null): array
+    {
+        $trust = app(SourceTrustService::class);
+        // The report covers the whole source, so a key limited to some areas or folders does not get it (#334).
+        $canReadReports = $this->perimeters->allowsUnrestrictedScope($actor->keyPerimeter, BrainResourceRegistryService::READ);
+        $sources = $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)
+            ->when($sourceId !== null, static fn (Builder $query) => $query->whereKey($sourceId))
+            ->orderBy('name')->orderBy('id')->get();
+        $requests = SourcePolicyRequest::query()->whereIn('source_id', $sources->modelKeys())->get()->groupBy('source_id');
+
+        return array_values($sources->map(fn (Source $source): array => [
+            'id' => $source->id,
+            'name' => $source->name,
+            'provider' => $source->provider->value,
+            'remote_url' => $source->remote_url,
+            'ref' => $source->ref,
+            'path' => $source->path,
+            'adapter' => $source->adapter->value,
+            'default_visibility' => $source->default_visibility->value,
+            'sync_interval_minutes' => $source->sync_interval_minutes,
+            'connection_id' => $source->git_credential_id,
+            'sync_status' => $source->sync_status->value,
+            'last_synced_at' => $source->last_synced_at?->toIso8601String(),
+            'last_synced_commit' => $source->last_synced_commit,
+            'last_sync_report' => $canReadReports ? $source->last_sync_report : null,
+            ...$trust->state($source),
+            'allows_personal_data' => $source->personal_data_consent_id !== null,
+            'pending_requests' => $requests->get($source->id, collect())->map(static fn (SourcePolicyRequest $request): array => [
+                'kind' => $request->kind,
+                'trust_level' => $request->trust_level?->value,
+                'allows_personal_data' => $request->allows_personal_data,
+                'requested_at' => $request->updated_at?->toIso8601String(),
+            ])->values()->all(),
+            'manage_url' => $this->links($source->id)['source'],
+        ])->all());
+    }
+
+    /**
+     * Usable connections for new sources, without secrets or hints. Only for people who may add sources.
+     *
+     * @return list<array{id: string, name: string, host: string, kind: string, is_read_only: bool, expires_at: string}>
+     */
+    public function connections(McpSourceActorData $actor): array
+    {
+        [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($actor->keyPerimeter);
+
+        if (! $actor->canManage || $organisationId === null) {
+            return [];
+        }
+
+        return array_values(GitCredential::query()->active()->where('organisation_id', $organisationId)->orderBy('name')->get()
+            ->map(static fn (GitCredential $credential): array => [
+                'id' => $credential->id,
+                'name' => $credential->name,
+                'host' => $credential->host,
+                'kind' => $credential->kind->value,
+                'is_read_only' => $credential->is_read_only,
+                'expires_at' => $credential->expires_at->toIso8601String(),
+            ])->all());
+    }
+
+    /**
+     * Pages a person opens for what MCP never does: new connections, secrets and confirmations.
+     *
+     * @return array{add_source: string, connections: string, source: string|null}
+     */
+    public function links(?string $sourceId = null): array
+    {
+        return [
+            'add_source' => route('repositories.index', ['new' => 1]),
+            'connections' => route('repositories.index', ['tab' => 'connections']),
+            'source' => $sourceId === null ? null : route('repositories.index', ['edit' => $sourceId]),
+        ];
+    }
+
+    /**
+     * Audits an MCP source write with the key and the person it acts for. Never logs arguments.
+     *
+     * @param  array<string, mixed>  $properties
+     */
+    public function log(McpSourceActorData $actor, string $event, Source $source, array $properties = []): void
+    {
+        app(ActivityEventLoggerService::class)->log('sources', $event, $event, $source, $actor->person, [
+            'organisation_id' => $source->organisation_id,
+            'source_id' => $source->id,
+            'api_key_id' => $actor->key->id,
+            'channel' => 'mcp',
+            ...$properties,
+        ]);
+    }
+}

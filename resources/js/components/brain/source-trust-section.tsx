@@ -44,6 +44,8 @@ export type SourceTrustRow = {
     declared_trust_level: TrustLevel | null;
     trust_level: TrustLevel;
     trust_configuration: string | null;
+    /** A trust increase an API key asked for; only a person applies it. */
+    requested_trust_level?: TrustLevel | null;
 };
 
 /** A source details drawer for people who cannot edit its repository settings. */
@@ -75,7 +77,10 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
     const { t } = useTranslation();
     const labelId = useId();
     const passwordId = useId();
-    const [selectedLevel, setSelectedLevel] = useState<TrustLevel | null>(null);
+    const requested = source.requested_trust_level ?? null;
+    const [selectedLevel, setSelectedLevel] = useState<TrustLevel | null>(
+        requested,
+    );
     const [promotion, setPromotion] = useState<PendingPromotion | null>(null);
     const [isSaving, setIsSaving] = useState(false);
     const [password, setPassword] = useState('');
@@ -195,6 +200,13 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
             {hasPendingPromotion ? (
                 <p className="text-sm text-muted-foreground">
                     {t('brain.sources.trust.pending')}
+                </p>
+            ) : null}
+            {requested !== null && source.trust_configuration !== null ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                    {t('brain.sources.trust.requested', {
+                        level: levelLabel(requested),
+                    })}
                 </p>
             ) : null}
             {source.trust_configuration !== null ? (
