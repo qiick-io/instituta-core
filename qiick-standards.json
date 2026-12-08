@@ -9,7 +9,7 @@
     "uiParity": {
         "divergences": {
             "api-keys/create": {
-                "reason": "Instituta issues Brain keys: one Brain resource with Read by default, Brain access fields (key for, agent, visibility, folder, role) in the documented afterPermissions slot, and a Brain effective-access summary. Externa selects a CMS owner and role and can restrict collections. Section titles, Set all to and field order are shared and not excepted.",
+                "reason": "Instituta issues Brain keys: Brain and Sources resources with Brain Read by default, Brain access fields (key for, agent, visibility, folder, role) in the documented afterPermissions slot, and a Brain effective-access summary. Externa selects a CMS owner and role and can restrict collections. Section titles, Set all to and field order are shared and not excepted.",
                 "decision": "https://github.com/qiick-io/instituta-core/issues/584",
                 "review_by": "2027-01-31",
                 "changes": {
@@ -168,6 +168,25 @@
                                 ]
                             },
                             {
+                                "label": "Sources (MCP tools)",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "No access",
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
+                                        "key": null
+                                    },
+                                    {
+                                        "text": "Highest you can grant: Read.",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
                                 "label": "Key for",
                                 "kind": "select",
                                 "hasRequiredMarker": false,
@@ -301,6 +320,14 @@
                                 "key": null
                             },
                             {
+                                "text": "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
+                                "key": null
+                            },
+                            {
+                                "text": "Highest you can grant: Read.",
+                                "key": null
+                            },
+                            {
                                 "text": "Brain access",
                                 "key": null
                             },
@@ -336,6 +363,8 @@
                             "Name the key after the client that uses it, pick what it may do, and set a required expiry within 365 days.",
                             "Fields marked with * are required.",
                             "Read: query the Brain over MCP and the REST API. Write includes Read and opens Brain change proposals for a person to review (never direct writes).",
+                            "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
+                            "Highest you can grant: Read.",
                             "Limit what this key can see and who it acts as inside the Brain.",
                             "Give each agent its own key, so you can see and revoke it on its own.",
                             "Optional: only items inside this folder of the brain.",
