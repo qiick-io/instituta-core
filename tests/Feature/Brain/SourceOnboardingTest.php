@@ -166,6 +166,56 @@ it('keeps pasted credentials permission gated, write only and encrypted after a 
     expect(Source::query()->exists())->toBeFalse();
 });
 
+it('rotates a verified token for the same host and owner without duplicating the read-only connection', function (): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $connectionName = 'gitlab.com · example';
+    $manual = GitCredential::factory()->create([
+        'organisation_id' => $this->organisation->id,
+        'host' => 'gitlab.com',
+        'name' => $connectionName,
+        'secret' => 'fixture-manual-token',
+    ]);
+    $foreign = GitCredential::factory()->create([
+        'host' => 'gitlab.com',
+        'name' => $connectionName,
+        'secret' => 'fixture-foreign-token',
+        'is_read_only' => true,
+    ]);
+    $payload = [
+        'provider' => 'git',
+        'remote_url' => 'https://gitlab.com/example/team-handbook.git',
+        'secret' => 'fixture-original-token',
+        'expires_at' => now()->addMonth()->toDateString(),
+    ];
+
+    fakeSourceAccessProbe($payload['secret']);
+    $connectionId = $this->postJson(route('sources.check-access'), $payload)
+        ->assertOk()->assertJsonPath('status', 'ok')->json('connection.id');
+    $source = Source::factory()->create([
+        'organisation_id' => $this->organisation->id,
+        'git_credential_id' => $connectionId,
+    ]);
+    GitCredential::query()->findOrFail($connectionId)->update(['expires_at' => now()->subDay()]);
+
+    $replacement = [
+        ...$payload,
+        'remote_url' => 'https://gitlab.com/example/other.git',
+        'secret' => 'fixture-replacement-token',
+        'expires_at' => now()->addMonths(2)->toDateString(),
+    ];
+    fakeSourceAccessProbe($replacement['secret']);
+    $this->postJson(route('sources.check-access'), $replacement)
+        ->assertOk()->assertJsonPath('connection.id', $connectionId)->assertDontSee($replacement['secret']);
+    $this->postJson(route('sources.check-access'), $replacement)
+        ->assertOk()->assertJsonPath('connection.id', $connectionId);
+
+    expect(GitCredential::query()->where('organisation_id', $this->organisation->id)->where('is_read_only', true)->count())->toBe(1)
+        ->and($source->refresh()->gitCredential?->secret)->toBe($replacement['secret'])
+        ->and($source->gitCredential?->expires_at->toDateString())->toBe($replacement['expires_at'])
+        ->and($manual->refresh()->secret)->toBe('fixture-manual-token')
+        ->and($foreign->refresh()->secret)->toBe('fixture-foreign-token');
+});
+
 it('refuses a missing check, a changed location and unauthorised trust choices', function (): void {
     fakeSourceAccessProbe();
     $checked = $this->postJson(route('sources.check-access'), [
