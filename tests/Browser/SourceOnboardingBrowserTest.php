@@ -417,3 +417,14 @@ it('opens field help by tap or keyboard within a narrow viewport', function (): 
         ->keys('[data-slot="popover-content"]', 'Escape')
         ->assertDontSee('Trust controls whether agents treat statements');
 });
+
+it('keeps visibility, sharing and sync in the collapsed advanced section', function (): void {
+    openSourceReviewForStepUp()
+        ->assertSee('Visibility, sharing and sync schedule')
+        ->assertAttribute('[data-slot="collapsible-trigger"]', 'aria-expanded', 'false')
+        ->assertDontSee('Who can read it')
+        ->click('[data-slot="collapsible-trigger"]')
+        ->assertAttribute('[data-slot="collapsible-trigger"]', 'aria-expanded', 'true')
+        ->assertSee('Who can read it')
+        ->assertSee('Every 15 minutes');
+});

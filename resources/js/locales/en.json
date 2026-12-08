@@ -979,7 +979,6 @@
                 },
                 "password": "Current password",
                 "typeName": "Type {{name}} to confirm",
-                "advanced": "Advanced",
                 "visibility": "Who can read it",
                 "visibilities": {
                     "internal": "Internal",
@@ -1008,7 +1007,8 @@
                     "trust": "Agents will treat this source as {{level}}.",
                     "personalData": "Files with personal data will be included with Restricted access only.",
                     "confirm": "Confirm and add source"
-                }
+                },
+                "advancedHint": "Visibility, sharing and sync schedule"
             }
         },
         "keys": {
@@ -2209,5 +2209,8 @@
         "description": "Leave this form and discard your changes?",
         "discard": "Discard changes",
         "keepEditing": "Keep editing"
+    },
+    "collapsibleSection": {
+        "advanced": "Advanced"
     }
 }

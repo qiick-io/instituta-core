@@ -2,14 +2,9 @@ import type { InertiaFormProps } from '@inertiajs/react';
 import type { ReactNode, RefObject } from 'react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ChevronDown, CircleHelp } from 'lucide-react';
+import { CircleHelp } from 'lucide-react';
 import InputError from '@/components/input-error';
-import { Button } from '@/components/ui/button';
-import {
-    Collapsible,
-    CollapsibleContent,
-    CollapsibleTrigger,
-} from '@/components/ui/collapsible';
+import { CollapsibleSection } from '@/components/collapsible-section';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
@@ -383,83 +378,64 @@ export function SourceOnboardingFields({
                     </div>
                 )}
             </WizardSection>
-            <Collapsible>
-                <CollapsibleTrigger asChild>
-                    <Button
-                        className="group w-full justify-between"
-                        type="button"
-                        variant="outline"
-                    >
-                        {t('brain.sources.wizard.advanced')}
-                        <ChevronDown
-                            aria-hidden="true"
-                            className="size-4 transition-transform group-data-[state=open]:rotate-180"
-                        />
-                    </Button>
-                </CollapsibleTrigger>
-                <CollapsibleContent className="grid gap-4 pt-4">
-                    <WizardSection
-                        title={t('brain.sources.wizard.sections.whoCanRead')}
-                    >
-                        <ChoiceCards
-                            label={t('brain.sources.wizard.visibility')}
-                            choices={VISIBILITIES.map((value) => ({
-                                value,
-                                label: t(
-                                    `brain.sources.wizard.visibilities.${value}`,
-                                ),
-                            }))}
-                            value={form.data.default_visibility}
-                            onChange={(choice) =>
-                                form.setData('default_visibility', choice)
+            <CollapsibleSection hint={t('brain.sources.wizard.advancedHint')}>
+                <WizardSection
+                    title={t('brain.sources.wizard.sections.whoCanRead')}
+                >
+                    <ChoiceCards
+                        label={t('brain.sources.wizard.visibility')}
+                        choices={VISIBILITIES.map((value) => ({
+                            value,
+                            label: t(
+                                `brain.sources.wizard.visibilities.${value}`,
+                            ),
+                        }))}
+                        value={form.data.default_visibility}
+                        onChange={(choice) =>
+                            form.setData('default_visibility', choice)
+                        }
+                        help={{
+                            label: t(
+                                'brain.sources.wizard.fieldHelp.visibility',
+                            ),
+                            text: t(
+                                'brain.sources.wizard.fieldHelp.visibilityText',
+                            ),
+                        }}
+                    />
+                    <Field orientation="horizontal">
+                        <Checkbox
+                            id={shareId}
+                            checked={form.data.is_shared}
+                            onCheckedChange={(checked) =>
+                                form.setData('is_shared', checked === true)
                             }
-                            help={{
-                                label: t(
-                                    'brain.sources.wizard.fieldHelp.visibility',
-                                ),
-                                text: t(
-                                    'brain.sources.wizard.fieldHelp.visibilityText',
-                                ),
-                            }}
                         />
-                        <Field orientation="horizontal">
-                            <Checkbox
-                                id={shareId}
-                                checked={form.data.is_shared}
-                                onCheckedChange={(checked) =>
-                                    form.setData('is_shared', checked === true)
-                                }
-                            />
-                            <FieldLabel htmlFor={shareId}>
-                                {t('brain.sources.wizard.shared')}
-                            </FieldLabel>
-                        </Field>
-                    </WizardSection>
-                    <WizardSection
-                        title={t('brain.sources.wizard.sections.sync')}
-                    >
-                        <ChoiceCards
-                            label={t('brain.sources.wizard.syncTitle')}
-                            choices={SYNC_INTERVALS.map((value) => ({
-                                value,
-                                label: t(
-                                    `brain.sources.wizard.syncIntervals.${value}`,
-                                ),
-                            }))}
-                            value={form.data.sync_interval_minutes}
-                            onChange={(choice) =>
-                                form.setData('sync_interval_minutes', choice)
-                            }
-                            help={{
-                                label: t('brain.sources.wizard.fieldHelp.sync'),
-                                text: t(
-                                    'brain.sources.wizard.fieldHelp.syncText',
-                                ),
-                            }}
-                        />
-                    </WizardSection>
-                </CollapsibleContent>
-            </Collapsible>
+                        <FieldLabel htmlFor={shareId}>
+                            {t('brain.sources.wizard.shared')}
+                        </FieldLabel>
+                    </Field>
+                </WizardSection>
+                <WizardSection title={t('brain.sources.wizard.sections.sync')}>
+                    <ChoiceCards
+                        label={t('brain.sources.wizard.syncTitle')}
+                        choices={SYNC_INTERVALS.map((value) => ({
+                            value,
+                            label: t(
+                                `brain.sources.wizard.syncIntervals.${value}`,
+                            ),
+                        }))}
+                        value={form.data.sync_interval_minutes}
+                        onChange={(choice) =>
+                            form.setData('sync_interval_minutes', choice)
+                        }
+                        help={{
+                            label: t('brain.sources.wizard.fieldHelp.sync'),
+                            text: t('brain.sources.wizard.fieldHelp.syncText'),
+                        }}
+                    />
+                </WizardSection>
+            </CollapsibleSection>
         </div>
     );
 }

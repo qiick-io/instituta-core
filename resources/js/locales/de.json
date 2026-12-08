@@ -979,7 +979,6 @@
                 },
                 "password": "Aktuelles Passwort",
                 "typeName": "Gib {{name}} zur Bestätigung ein",
-                "advanced": "Erweitert",
                 "visibility": "Wer kann die Quelle lesen",
                 "visibilities": {
                     "internal": "Intern",
@@ -1008,7 +1007,8 @@
                     "trust": "Agenten behandeln diese Quelle als {{level}}.",
                     "personalData": "Dateien mit personenbezogenen Daten werden nur mit eingeschränktem Zugriff aufgenommen.",
                     "confirm": "Bestätigen und Quelle hinzufügen"
-                }
+                },
+                "advancedHint": "Sichtbarkeit, Freigabe und Synchronisierungsintervall"
             }
         },
         "keys": {
@@ -2209,5 +2209,8 @@
         "description": "Möchten Sie das Formular verlassen und Ihre Änderungen verwerfen?",
         "discard": "Änderungen verwerfen",
         "keepEditing": "Weiter bearbeiten"
+    },
+    "collapsibleSection": {
+        "advanced": "Erweitert"
     }
 }

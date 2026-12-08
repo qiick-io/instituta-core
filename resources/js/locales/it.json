@@ -979,7 +979,6 @@
                 },
                 "password": "Password attuale",
                 "typeName": "Digita {{name}} per confermare",
-                "advanced": "Avanzate",
                 "visibility": "Chi può leggerla",
                 "visibilities": {
                     "internal": "Interna",
@@ -1008,7 +1007,8 @@
                     "trust": "Gli agenti tratteranno questa fonte come {{level}}.",
                     "personalData": "I file con dati personali saranno inclusi solo con accesso riservato.",
                     "confirm": "Conferma e aggiungi la fonte"
-                }
+                },
+                "advancedHint": "Visibilità, condivisione e frequenza di sincronizzazione"
             }
         },
         "keys": {
@@ -2209,5 +2209,8 @@
         "description": "Vuoi lasciare il modulo e scartare le modifiche?",
         "discard": "Scarta modifiche",
         "keepEditing": "Continua a modificare"
+    },
+    "collapsibleSection": {
+        "advanced": "Avanzate"
     }
 }
