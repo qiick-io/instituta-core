@@ -186,7 +186,7 @@ export default function BrainSources({
     useDrawerDeepLink({
         onEdit: (id) => {
             const source = sources.find((row) => row.id === id);
-            if (source && canManage) {
+            if (source) {
                 openEdit(source);
             }
         },

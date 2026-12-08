@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Data\SourceTrustConfirmationData;
 use App\Models\Source;
+use App\Models\SourcePolicyRequest;
 use App\Services\SourceTrustService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -26,6 +27,9 @@ final class SetSourceTrustAction
                 $this->validateConfirmation($confirmation, $current, $isPromotion, $ceiling);
             }
 
+            // The confirmed request is consumed once, before the change makes every request stale.
+            $policyRequestId = SourcePolicyRequest::consume($current, SourcePolicyRequest::KIND_TRUST, $confirmation?->policyRequestId, $ceiling);
+
             if ($previous === $ceiling) {
                 return;
             }
@@ -36,7 +40,8 @@ final class SetSourceTrustAction
                 'last_synced_commit' => null,
             ])->save();
 
-            app(SourceTrustService::class)->recordCeilingChange($current, $previous, $confirmation?->actor);
+            SourcePolicyRequest::invalidate($current, SourcePolicyRequest::KIND_TRUST);
+            app(SourceTrustService::class)->recordCeilingChange($current, $previous, $confirmation?->actor, $policyRequestId);
 
             if ($isPromotion && $confirmation !== null && $shouldQueuePromotion) {
                 app(QueueSourceSyncAction::class)->execute($current, Str::uuid7()->toString());

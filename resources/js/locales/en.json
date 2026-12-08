@@ -855,7 +855,9 @@
                 "confirmTitle": "Allow personal data in {{source}}?",
                 "consequence": "The next sync can import files containing emails, phone numbers, IBANs or postal addresses. Only people with Restricted access can read those items. Secrets are always skipped.",
                 "password": "Current password",
-                "saveError": "Could not save the personal data setting."
+                "saveError": "Could not save the personal data setting.",
+                "requestedAllow": "An API key asked to allow personal data. Allow it here to confirm.",
+                "requestedDisable": "An API key asked to disable personal data. Disable it here to confirm."
             },
             "trust": {
                 "title": "How agents use it",
@@ -880,7 +882,8 @@
                 "confirmDescription": "The maximum will be {{level}}. The change applies after the next sync.",
                 "password": "Current password",
                 "passwordRequired": "Enter your current password to confirm.",
-                "confirm": "Raise trust"
+                "confirm": "Raise trust",
+                "requested": "An API key asked to raise this to {{level}}. Review it and save to confirm."
             },
             "wizard": {
                 "tabs": "Source settings",
@@ -1016,7 +1019,9 @@
             "expiryHint_other": "Keys require an expiry within {{count}} days.",
             "resourceLabel": "AI clients (MCP server) and REST API",
             "brainAccess": "Brain access",
-            "brainAccessDescription": "Limit what this key can see and who it acts as inside the Brain."
+            "brainAccessDescription": "Limit what this key can see and who it acts as inside the Brain.",
+            "sourcesResourceLabel": "Sources (MCP tools)",
+            "sourcesScopeDescription": "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm."
         },
         "clients": {
             "title": "Clients",

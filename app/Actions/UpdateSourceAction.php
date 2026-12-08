@@ -8,6 +8,7 @@ use App\Brain\Enums\TrustLevelEnum;
 use App\Data\SourceFormData;
 use App\Enums\SourceProviderEnum;
 use App\Models\Source;
+use App\Models\SourcePolicyRequest;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\DenylistGuardService;
@@ -87,6 +88,11 @@ final class UpdateSourceAction
             }
 
             $current->save();
+
+            if ($hasMoved) {
+                // Pending agent requests were made for the old repository or folder.
+                SourcePolicyRequest::invalidate($current);
+            }
 
             if ($hasMoved && $previous !== TrustLevelEnum::Untrusted) {
                 app(SourceTrustService::class)->recordCeilingChange($current, $previous, $actor);

@@ -7,6 +7,7 @@ namespace App\Data;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\ApiKeyScopeEnum;
 use Carbon\CarbonImmutable;
 
 /**
@@ -31,6 +32,7 @@ readonly class CreateBrainApiKeyData
         public array $pathPrefixes = [],
         public ?array $ipAllowlist = null,
         public ?int $rateLimitPerMinute = null,
+        public ?ApiKeyScopeEnum $sourcesScope = null,
     ) {}
 
     /**
@@ -69,6 +71,11 @@ readonly class CreateBrainApiKeyData
             rateLimitPerMinute: isset($validated['rate_limit_per_minute']) && is_numeric($validated['rate_limit_per_minute'])
                 ? (int) $validated['rate_limit_per_minute']
                 : null,
+            sourcesScope: match ($validated['sources_access'] ?? null) {
+                'read' => ApiKeyScopeEnum::SourcesRead,
+                'write' => ApiKeyScopeEnum::SourcesWrite,
+                default => null,
+            },
         );
     }
 

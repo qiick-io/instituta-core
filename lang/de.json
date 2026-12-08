@@ -8,5 +8,9 @@
     " Areas: :areas.": " Bereiche: :areas.",
     " Folders: :folders.": " Ordner: :folders.",
     "It cannot approve proposals, change settings or act as you.": "Er kann keine Vorschläge genehmigen, Einstellungen ändern oder als du handeln.",
-    "It cannot open or approve proposals, change settings or act as you.": "Er kann keine Vorschläge öffnen oder genehmigen, Einstellungen ändern oder als du handeln."
+    "It cannot open or approve proposals, change settings or act as you.": "Er kann keine Vorschläge öffnen oder genehmigen, Einstellungen ändern oder als du handeln.",
+    " It can list sources with their sync status.": " Er kann Quellen mit ihrem Sync-Status auflisten.",
+    " It never handles connection secrets.": " Er verarbeitet nie Geheimnisse von Verbindungen.",
+    " It can list sources and connections, change their schedule and default visibility and start syncs, as far as your own current permissions allow. Adding sources, trust increases and personal data wait for a person in Instituta.": " Er kann Quellen und Verbindungen auflisten, ihren Zeitplan und ihre Standardsichtbarkeit ändern und Syncs starten, soweit deine aktuellen Berechtigungen es erlauben. Neue Quellen, höheres Vertrauen und personenbezogene Daten erledigt eine Person in Instituta.",
+    "This request was replaced, already answered or is no longer valid. Review the source again.": "Diese Anfrage wurde ersetzt, bereits beantwortet oder ist nicht mehr gültig. Prüfe die Quelle erneut."
 }

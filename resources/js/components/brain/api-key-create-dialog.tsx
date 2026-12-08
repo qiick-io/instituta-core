@@ -157,6 +157,7 @@ export function ApiKeyCreateDialog({
                     ? null
                     : Number(values.rate_limit_per_minute),
             can_write: access === 'write',
+            sources_access: apiKeyAccessLevel(values.scopes, 'sources'),
         }));
 
         form.post(KeysController.store.url(), {
@@ -248,6 +249,20 @@ export function ApiKeyCreateDialog({
                                         disabledActions: canGrantWrite
                                             ? []
                                             : ['write'],
+                                    },
+                                    {
+                                        resource: 'sources',
+                                        label: t(
+                                            'brain.keys.sourcesResourceLabel',
+                                        ),
+                                        description: t(
+                                            'brain.keys.sourcesScopeDescription',
+                                        ),
+                                        availableActions: ['read', 'write'],
+                                        disabledActions:
+                                            form.data.role === 'owner'
+                                                ? []
+                                                : ['write'],
                                     },
                                 ]}
                                 expiry={{

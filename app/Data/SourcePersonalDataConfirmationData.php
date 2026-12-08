@@ -13,5 +13,6 @@ final readonly class SourcePersonalDataConfirmationData
         public User $actor,
         public bool $allowsPersonalData,
         public string $fingerprint,
+        public ?string $policyRequestId = null,
     ) {}
 }

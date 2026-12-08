@@ -21,6 +21,11 @@ export type SourcePersonalDataRow = {
     name: string;
     allows_personal_data: boolean | null;
     personal_data_configuration: string | null;
+    /** A change an API key asked for; only a person applies it. */
+    personal_data_request?: {
+        id: string;
+        allows_personal_data: boolean;
+    } | null;
 };
 
 export function SourcePersonalDataSection({
@@ -33,6 +38,13 @@ export function SourcePersonalDataSection({
     const passwordId = useId();
     const returnFocus = useReturnFocus(`[id="${buttonId}"]`);
     const [confirmation, setConfirmation] = useState<string | null>(null);
+    // The agent request shown when the decision started; a newer one is never answered by it.
+    const [requestId, setRequestId] = useState<string | null>(null);
+    const requestFor = (allowsPersonalData: boolean): string | null =>
+        source.personal_data_request?.allows_personal_data ===
+        allowsPersonalData
+            ? source.personal_data_request.id
+            : null;
     const [password, setPassword] = useState('');
     const [error, setError] = useState<string>();
     const [isSaving, setIsSaving] = useState(false);
@@ -43,7 +55,11 @@ export function SourcePersonalDataSection({
         setError(undefined);
     };
 
-    const save = (configuration: string, allowsPersonalData: boolean): void => {
+    const save = (
+        configuration: string,
+        allowsPersonalData: boolean,
+        answeredRequestId: string | null,
+    ): void => {
         setIsSaving(true);
         setError(undefined);
 
@@ -53,6 +69,9 @@ export function SourcePersonalDataSection({
                 personal_data_configuration: configuration,
                 allows_personal_data: allowsPersonalData,
                 ...(allowsPersonalData ? { confirmed: true, password } : {}),
+                ...(answeredRequestId
+                    ? { policy_request_id: answeredRequestId }
+                    : {}),
             },
             {
                 preserveScroll: true,
@@ -87,6 +106,13 @@ export function SourcePersonalDataSection({
                     ? t('brain.sources.personalData.enabled')
                     : t('brain.sources.personalData.disabled')}
             </p>
+            {configuration !== null && source.personal_data_request ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                    {source.personal_data_request.allows_personal_data
+                        ? t('brain.sources.personalData.requestedAllow')
+                        : t('brain.sources.personalData.requestedDisable')}
+                </p>
+            ) : null}
             {configuration !== null ? (
                 <Button
                     id={buttonId}
@@ -96,9 +122,10 @@ export function SourcePersonalDataSection({
                     disabled={isSaving}
                     onClick={() => {
                         if (source.allows_personal_data) {
-                            save(configuration, false);
+                            save(configuration, false, requestFor(false));
                         } else {
                             setError(undefined);
+                            setRequestId(requestFor(true));
                             setConfirmation(configuration);
                         }
                     }}
@@ -137,7 +164,7 @@ export function SourcePersonalDataSection({
                             event.preventDefault();
                             event.stopPropagation();
                             if (confirmation !== null && !isSaving) {
-                                save(confirmation, true);
+                                save(confirmation, true, requestId);
                             }
                         }}
                     >

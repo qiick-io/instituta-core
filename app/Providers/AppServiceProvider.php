@@ -75,7 +75,7 @@ use Spatie\Permission\Models\Permission;
  */
 class AppServiceProvider extends ServiceProvider
 {
-    private const int SOURCE_SYNC_REQUESTS_PER_MINUTE = 10;
+    public const int SOURCE_SYNC_REQUESTS_PER_MINUTE = 10;
 
     /**
      * Register any application services.

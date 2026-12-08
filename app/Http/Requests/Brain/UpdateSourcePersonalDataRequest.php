@@ -33,6 +33,7 @@ final class UpdateSourcePersonalDataRequest extends FormRequest
             'personal_data_configuration' => ['required', 'string', 'size:64'],
             'confirmed' => $isEnabling ? ['required', 'accepted'] : ['prohibited'],
             'password' => $isEnabling ? ['bail', 'required', 'string', 'max:1024', 'current_password:web'] : ['prohibited'],
+            'policy_request_id' => ['nullable', 'uuid'],
         ];
     }
 
@@ -45,6 +46,7 @@ final class UpdateSourcePersonalDataRequest extends FormRequest
             actor: $actor,
             allowsPersonalData: $this->boolean('allows_personal_data'),
             fingerprint: (string) $this->validated('personal_data_configuration'),
+            policyRequestId: $this->validated('policy_request_id'),
         );
     }
 }

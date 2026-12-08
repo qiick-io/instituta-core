@@ -35,6 +35,8 @@ type PendingPromotion = {
     configuration: string;
     level: TrustLevel;
     sourceName: string;
+    /** The agent request shown when the dialog opened, if this decision answers it. */
+    requestId: string | null;
 };
 
 export type SourceTrustRow = {
@@ -44,6 +46,8 @@ export type SourceTrustRow = {
     declared_trust_level: TrustLevel | null;
     trust_level: TrustLevel;
     trust_configuration: string | null;
+    /** A trust increase an API key asked for; only a person applies it. */
+    trust_request?: { id: string; trust_level: TrustLevel | null } | null;
 };
 
 /** A source details drawer for people who cannot edit its repository settings. */
@@ -75,7 +79,10 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
     const { t } = useTranslation();
     const labelId = useId();
     const passwordId = useId();
-    const [selectedLevel, setSelectedLevel] = useState<TrustLevel | null>(null);
+    const requested = source.trust_request?.trust_level ?? null;
+    const [selectedLevel, setSelectedLevel] = useState<TrustLevel | null>(
+        requested,
+    );
     const [promotion, setPromotion] = useState<PendingPromotion | null>(null);
     const [isSaving, setIsSaving] = useState(false);
     const [password, setPassword] = useState('');
@@ -135,6 +142,10 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
                 trust_level: level,
                 trust_configuration: configuration,
                 ...(confirmedPromotion ? { confirmed: true, password } : {}),
+                // Names the request captured when the dialog opened, never a newer one.
+                ...(confirmedPromotion?.requestId
+                    ? { policy_request_id: confirmedPromotion.requestId }
+                    : {}),
                 // The shared dialog only invokes this after the typed name matches.
                 ...(confirmedPromotion?.level === 'authoritative'
                     ? {
@@ -197,6 +208,13 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
                     {t('brain.sources.trust.pending')}
                 </p>
             ) : null}
+            {requested !== null && source.trust_configuration !== null ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                    {t('brain.sources.trust.requested', {
+                        level: levelLabel(requested),
+                    })}
+                </p>
+            ) : null}
             {source.trust_configuration !== null ? (
                 <Field>
                     <FieldLabel htmlFor="source-trust-ceiling">
@@ -242,6 +260,11 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
                                             source.trust_configuration,
                                         level: target,
                                         sourceName: source.name,
+                                        requestId:
+                                            source.trust_request &&
+                                            target === requested
+                                                ? source.trust_request.id
+                                                : null,
                                     });
                                 } else {
                                     saveTrust();

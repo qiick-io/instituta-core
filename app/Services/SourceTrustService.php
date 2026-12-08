@@ -29,7 +29,7 @@ final class SourceTrustService
     }
 
     /** Audit a ceiling decision in the write transaction, including automatic location resets. */
-    public function recordCeilingChange(Source $source, TrustLevelEnum $previous, ?User $actor): void
+    public function recordCeilingChange(Source $source, TrustLevelEnum $previous, ?User $actor, ?string $policyRequestId = null): void
     {
         $event = activity('sources')->performedOn($source)->event('source.trust_changed')
             ->withProperties([
@@ -37,6 +37,7 @@ final class SourceTrustService
                 'trust_level' => $source->maximum_trust_level->value,
                 'from' => $previous->value,
                 'to' => $source->maximum_trust_level->value,
+                ...($policyRequestId === null ? [] : ['policy_request_id' => $policyRequestId]),
             ]);
 
         ($actor === null ? $event->causedByAnonymous() : $event->causedBy($actor))->log('source.trust_changed');

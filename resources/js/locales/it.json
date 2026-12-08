@@ -855,7 +855,9 @@
                 "confirmTitle": "Consentire i dati personali in {{source}}?",
                 "consequence": "La prossima sincronizzazione può importare file con indirizzi email, numeri di telefono, IBAN o indirizzi postali. Solo le persone con accesso riservato possono leggere questi elementi. I file con credenziali vengono sempre ignorati.",
                 "password": "Password attuale",
-                "saveError": "Impossibile salvare l’impostazione per i dati personali."
+                "saveError": "Impossibile salvare l’impostazione per i dati personali.",
+                "requestedAllow": "Una chiave API ha chiesto di consentire i dati personali. Consentili qui per confermare.",
+                "requestedDisable": "Una chiave API ha chiesto di disattivare i dati personali. Disattivali qui per confermare."
             },
             "trust": {
                 "title": "Come la usano gli agenti",
@@ -880,7 +882,8 @@
                 "confirmDescription": "Il nuovo limite sarà {{level}}. La modifica si applica dopo la prossima sincronizzazione.",
                 "password": "Password attuale",
                 "passwordRequired": "Inserisci la password attuale per confermare.",
-                "confirm": "Aumenta l’attendibilità"
+                "confirm": "Aumenta l’attendibilità",
+                "requested": "Una chiave API ha chiesto di alzare questo livello a {{level}}. Controlla e salva per confermare."
             },
             "wizard": {
                 "tabs": "Impostazioni delle fonti",
@@ -1016,7 +1019,9 @@
             "expiryHint_other": "Le chiavi devono scadere entro {{count}} giorni.",
             "resourceLabel": "Client AI (server MCP) e API REST",
             "brainAccess": "Accesso al Brain",
-            "brainAccessDescription": "Limita cosa può vedere questa chiave e per chi agisce nel Brain."
+            "brainAccessDescription": "Limita cosa può vedere questa chiave e per chi agisce nel Brain.",
+            "sourcesResourceLabel": "Fonti (strumenti MCP)",
+            "sourcesScopeDescription": "Lettura elenca le fonti e il loro stato di sincronizzazione. Scrittura aggiunge anche fonti con una connessione esistente, ne modifica le impostazioni e avvia le sincronizzazioni, nei limiti dei tuoi permessi. Scrittura richiede il ruolo Owner. Le chiavi non gestiscono mai segreti; aumenti di fiducia e dati personali attendono la conferma di una persona."
         },
         "clients": {
             "title": "Clienti",
