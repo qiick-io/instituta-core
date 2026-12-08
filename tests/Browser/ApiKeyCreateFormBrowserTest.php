@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
-use App\Enums\RoleEnum;
+use App\Brain\Enums\RoleEnum;
 use App\Models\Organisation;
 use App\Models\User;
 
