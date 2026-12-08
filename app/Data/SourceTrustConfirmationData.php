@@ -15,5 +15,6 @@ final readonly class SourceTrustConfirmationData
         public bool $isConfirmed,
         public bool $hasConfirmedPassword,
         public ?string $sourceName,
+        public ?string $policyRequestId = null,
     ) {}
 }

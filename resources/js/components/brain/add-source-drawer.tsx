@@ -2,7 +2,6 @@ import { useForm, useHttp } from '@inertiajs/react';
 import { Folder, GitBranch, GitFork } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import OnboardSourceController from '@/actions/App/Http/Controllers/Brain/OnboardSourceController';
 import ReconnectSourceController from '@/actions/App/Http/Controllers/Brain/ReconnectSourceController';
 import SourceAccessController from '@/actions/App/Http/Controllers/Brain/SourceAccessController';
 import { Button } from '@/components/ui/button';
@@ -24,6 +23,7 @@ import {
     type SourceReview,
 } from './source-onboarding-fields';
 import { SourceAccessFields } from './source-access-fields';
+import { SourceStepUpDialog, useSourceCreation } from './source-step-up-dialog';
 import type { SourceCreationOptions, SourceDraft } from './source-form-drawer';
 
 export type AccessFields = {
@@ -241,34 +241,11 @@ export function AddSourceDrawer({
         setStep(2);
     };
 
-    const create = () => {
-        form.transform((payload) => ({
-            ...payload,
-            return_to: returnTo,
-            password:
-                payload.trust_level !== 'untrusted' ||
-                payload.allows_personal_data
-                    ? payload.password
-                    : '',
-        }));
-        form.post(OnboardSourceController.url(), {
-            preserveScroll: true,
-            onSuccess: onClose,
-            onError: (errors) => {
-                form.setData('password', '');
-                if (
-                    errors.access_receipt ||
-                    errors.git_credential_id ||
-                    errors.remote_url ||
-                    errors.local_path
-                ) {
-                    setStep(1);
-                    setChecked(null);
-                    setFailure('check_again');
-                }
-            },
-        });
-    };
+    const creation = useSourceCreation(form, returnTo, onClose, () => {
+        setStep(1);
+        setChecked(null);
+        setFailure('check_again');
+    });
 
     return (
         <UnsavedChangesGuard
@@ -310,7 +287,7 @@ export function AddSourceDrawer({
                                 onSubmit={(event) => {
                                     event.preventDefault();
                                     if (step === 2) {
-                                        create();
+                                        creation.submit();
                                     } else if (step === 1) {
                                         check();
                                     }
@@ -390,6 +367,10 @@ export function AddSourceDrawer({
                                     close={close}
                                 />
                             </form>
+                            <SourceStepUpDialog
+                                form={form}
+                                {...creation.dialog}
+                            />
                         </DrawerContent>
                     </Drawer>
                 );

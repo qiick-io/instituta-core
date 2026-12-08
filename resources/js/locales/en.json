@@ -855,7 +855,9 @@
                 "confirmTitle": "Allow personal data in {{source}}?",
                 "consequence": "The next sync can import files containing emails, phone numbers, IBANs or postal addresses. Only people with Restricted access can read those items. Secrets are always skipped.",
                 "password": "Current password",
-                "saveError": "Could not save the personal data setting."
+                "saveError": "Could not save the personal data setting.",
+                "requestedAllow": "An API key asked to allow personal data. Allow it here to confirm.",
+                "requestedDisable": "An API key asked to disable personal data. Disable it here to confirm."
             },
             "trust": {
                 "title": "How agents use it",
@@ -880,12 +882,34 @@
                 "confirmDescription": "The maximum will be {{level}}. The change applies after the next sync.",
                 "password": "Current password",
                 "passwordRequired": "Enter your current password to confirm.",
-                "confirm": "Raise trust"
+                "confirm": "Raise trust",
+                "requested": "An API key asked to raise this to {{level}}. Review it and save to confirm."
             },
             "wizard": {
                 "tabs": "Source settings",
                 "connections": "Connections",
                 "stepsLabel": "Add source steps",
+                "sections": {
+                    "source": "Source",
+                    "access": "Access / connection",
+                    "whoCanRead": "Who can read it",
+                    "sync": "Sync"
+                },
+                "fieldHelp": {
+                    "branch": "About branch or tag",
+                    "branchText": "Choose which branch or tag should be read. Leave blank for the repository default.",
+                    "folder": "About folder",
+                    "format": "About format",
+                    "formatText": "Instituta detects the format automatically. Change it only if the source structure differs.",
+                    "trust": "About trust",
+                    "trustText": "Trust controls whether agents treat statements as evidence or as higher-authority guidance.",
+                    "personalData": "About personal data",
+                    "personalDataText": "Personal data is excluded unless you explicitly allow it with Restricted access.",
+                    "visibility": "About default visibility",
+                    "visibilityText": "Default visibility is applied to the items indexed from this source.",
+                    "sync": "About sync schedule",
+                    "syncText": "The source is checked on this schedule. Manual sync is always available."
+                },
                 "steps": {
                     "choose": {
                         "title": "Choose",
@@ -958,7 +982,6 @@
                 },
                 "password": "Current password",
                 "typeName": "Type {{name}} to confirm",
-                "advanced": "Advanced",
                 "visibility": "Who can read it",
                 "visibilities": {
                     "internal": "Internal",
@@ -981,7 +1004,14 @@
                 "personalDataIncluded": "Restricted only",
                 "personalDataSkipped": "Skipped",
                 "readOnlyConnection": "Read-only token",
-                "chooseTokenExpiry": "Give the token an expiration date."
+                "chooseTokenExpiry": "Give the token an expiration date.",
+                "stepUp": {
+                    "title": "Confirm settings for {{name}}",
+                    "trust": "Agents will treat this source as {{level}}.",
+                    "personalData": "Files with personal data will be included with Restricted access only.",
+                    "confirm": "Confirm and add source"
+                },
+                "advancedHint": "Visibility, sharing and sync schedule"
             }
         },
         "keys": {
@@ -1016,7 +1046,9 @@
             "expiryHint_other": "Keys require an expiry within {{count}} days.",
             "resourceLabel": "AI clients (MCP server) and REST API",
             "brainAccess": "Brain access",
-            "brainAccessDescription": "Limit what this key can see and who it acts as inside the Brain."
+            "brainAccessDescription": "Limit what this key can see and who it acts as inside the Brain.",
+            "sourcesResourceLabel": "Sources (MCP tools)",
+            "sourcesScopeDescription": "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm."
         },
         "clients": {
             "title": "Clients",
@@ -2195,5 +2227,8 @@
         "description": "Leave this form and discard your changes?",
         "discard": "Discard changes",
         "keepEditing": "Keep editing"
+    },
+    "collapsibleSection": {
+        "advanced": "Advanced"
     }
 }

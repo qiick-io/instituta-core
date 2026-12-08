@@ -60,7 +60,7 @@ class SourceFactory extends Factory
     {
         return $this->state(fn (): array => [
             'provider' => SourceProviderEnum::Github,
-            'remote_url' => 'https://github.com/'.fake()->userName().'/'.fake()->slug(),
+            'remote_url' => 'https://github.com/'.fake()->slug(2).'/'.fake()->slug(),
             'local_path' => null,
         ]);
     }

@@ -60,6 +60,12 @@ final class GitSourceSyncService
             throw new InvalidArgumentException('Git and GitHub sources require an HTTPS repository URL without credentials, query or fragment.');
         }
 
+        // GitHub repositories have one canonical owner/name spelling; anything else (encoded or nested
+        // paths) could resolve to a repository the never-ingest check did not see.
+        if ($host === 'github.com' && preg_match('#\A/[a-z\d][a-z\d-]*/[a-z\d_.-]+/?\z#iD', $path) !== 1) {
+            throw new InvalidArgumentException('GitHub sources require a https://github.com/owner/repository URL.');
+        }
+
         $allowedHosts = array_map(trim(...), explode(',', strtolower(Config::string('instituta.ingest.git_allowed_hosts'))));
 
         if (! in_array($host.':'.$port, $allowedHosts, true)) {

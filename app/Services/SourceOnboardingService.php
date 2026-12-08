@@ -241,13 +241,10 @@ final readonly class SourceOnboardingService
         }
 
         try {
+            // The same decoded denylist and canonical repository checks run again at registration and fetch.
             $this->denylist->assertAllowed(remoteUrl: $location);
-            $this->denylist->assertAllowed(remoteUrl: rawurldecode($location));
             $remote = $this->gitSources->validateRemote($location);
             $path = preg_replace('/\.git$/D', '', rtrim((string) parse_url($remote['url'], PHP_URL_PATH), '/')) ?? '';
-            if ($remote['host'] === 'github.com' && preg_match('#\A/[a-z\d][a-z\d-]*/[a-z\d_.-]+\z#iD', $path) !== 1) {
-                throw new InvalidArgumentException;
-            }
 
             $remotePath = $remote['host'] === 'github.com' ? $path : rtrim((string) parse_url($remote['url'], PHP_URL_PATH), '/');
 

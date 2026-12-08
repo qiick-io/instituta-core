@@ -855,7 +855,9 @@
                 "confirmTitle": "Consentire i dati personali in {{source}}?",
                 "consequence": "La prossima sincronizzazione può importare file con indirizzi email, numeri di telefono, IBAN o indirizzi postali. Solo le persone con accesso riservato possono leggere questi elementi. I file con credenziali vengono sempre ignorati.",
                 "password": "Password attuale",
-                "saveError": "Impossibile salvare l’impostazione per i dati personali."
+                "saveError": "Impossibile salvare l’impostazione per i dati personali.",
+                "requestedAllow": "Una chiave API ha chiesto di consentire i dati personali. Consentili qui per confermare.",
+                "requestedDisable": "Una chiave API ha chiesto di disattivare i dati personali. Disattivali qui per confermare."
             },
             "trust": {
                 "title": "Come la usano gli agenti",
@@ -880,12 +882,34 @@
                 "confirmDescription": "Il nuovo limite sarà {{level}}. La modifica si applica dopo la prossima sincronizzazione.",
                 "password": "Password attuale",
                 "passwordRequired": "Inserisci la password attuale per confermare.",
-                "confirm": "Aumenta l’attendibilità"
+                "confirm": "Aumenta l’attendibilità",
+                "requested": "Una chiave API ha chiesto di alzare questo livello a {{level}}. Controlla e salva per confermare."
             },
             "wizard": {
                 "tabs": "Impostazioni delle fonti",
                 "connections": "Connessioni",
                 "stepsLabel": "Passaggi per aggiungere una fonte",
+                "sections": {
+                    "source": "Fonte",
+                    "access": "Accesso / connessione",
+                    "whoCanRead": "Chi può leggerla",
+                    "sync": "Sincronizzazione"
+                },
+                "fieldHelp": {
+                    "branch": "Informazioni su branch o tag",
+                    "branchText": "Scegli quale branch o tag deve essere letto. Lascia vuoto per usare quello predefinito.",
+                    "folder": "Informazioni sulla cartella",
+                    "format": "Informazioni sul formato",
+                    "formatText": "Instituta rileva il formato automaticamente. Modificalo solo se la struttura della fonte è diversa.",
+                    "trust": "Informazioni sull’attendibilità",
+                    "trustText": "L’attendibilità stabilisce se gli agenti considerano le informazioni come prove o come istruzioni autorevoli.",
+                    "personalData": "Informazioni sui dati personali",
+                    "personalDataText": "I dati personali vengono esclusi salvo esplicita autorizzazione con accesso riservato.",
+                    "visibility": "Informazioni sulla visibilità predefinita",
+                    "visibilityText": "La visibilità predefinita viene applicata agli elementi indicizzati da questa fonte.",
+                    "sync": "Informazioni sulla frequenza di sincronizzazione",
+                    "syncText": "La fonte viene controllata secondo questa frequenza. La sincronizzazione manuale resta disponibile."
+                },
                 "steps": {
                     "choose": {
                         "title": "Scegli",
@@ -958,7 +982,6 @@
                 },
                 "password": "Password attuale",
                 "typeName": "Digita {{name}} per confermare",
-                "advanced": "Avanzate",
                 "visibility": "Chi può leggerla",
                 "visibilities": {
                     "internal": "Interna",
@@ -981,7 +1004,14 @@
                 "personalDataIncluded": "Solo riservati",
                 "personalDataSkipped": "Saltati",
                 "readOnlyConnection": "Token di sola lettura",
-                "chooseTokenExpiry": "Imposta una data di scadenza per il token."
+                "chooseTokenExpiry": "Imposta una data di scadenza per il token.",
+                "stepUp": {
+                    "title": "Conferma le impostazioni per {{name}}",
+                    "trust": "Gli agenti tratteranno questa fonte come {{level}}.",
+                    "personalData": "I file con dati personali saranno inclusi solo con accesso riservato.",
+                    "confirm": "Conferma e aggiungi la fonte"
+                },
+                "advancedHint": "Visibilità, condivisione e frequenza di sincronizzazione"
             }
         },
         "keys": {
@@ -1016,7 +1046,9 @@
             "expiryHint_other": "Le chiavi devono scadere entro {{count}} giorni.",
             "resourceLabel": "Client AI (server MCP) e API REST",
             "brainAccess": "Accesso al Brain",
-            "brainAccessDescription": "Limita cosa può vedere questa chiave e per chi agisce nel Brain."
+            "brainAccessDescription": "Limita cosa può vedere questa chiave e per chi agisce nel Brain.",
+            "sourcesResourceLabel": "Fonti (strumenti MCP)",
+            "sourcesScopeDescription": "Lettura elenca le fonti e il loro stato di sincronizzazione. Scrittura aggiunge anche fonti con una connessione esistente, ne modifica le impostazioni e avvia le sincronizzazioni, nei limiti dei tuoi permessi. Scrittura richiede il ruolo Owner. Le chiavi non gestiscono mai segreti; aumenti di fiducia e dati personali attendono la conferma di una persona."
         },
         "clients": {
             "title": "Clienti",
@@ -2195,5 +2227,8 @@
         "description": "Vuoi lasciare il modulo e scartare le modifiche?",
         "discard": "Scarta modifiche",
         "keepEditing": "Continua a modificare"
+    },
+    "collapsibleSection": {
+        "advanced": "Avanzate"
     }
 }

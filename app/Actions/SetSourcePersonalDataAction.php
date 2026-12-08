@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Data\SourcePersonalDataConfirmationData;
 use App\Models\Source;
+use App\Models\SourcePolicyRequest;
 use App\Services\ActivityEventLoggerService;
 use App\Services\LocalSourceSnapshotService;
 use Illuminate\Support\Facades\DB;
@@ -26,6 +27,7 @@ final class SetSourcePersonalDataAction
                 ]);
             }
 
+            $policyRequestId = SourcePolicyRequest::consume($current, SourcePolicyRequest::KIND_PERSONAL_DATA, $confirmation->policyRequestId, $confirmation->allowsPersonalData);
             $previous = $current->personal_data_consent_id !== null;
 
             if ($previous === $confirmation->allowsPersonalData) {
@@ -42,7 +44,8 @@ final class SetSourcePersonalDataAction
                 'last_synced_commit' => null,
             ])->save();
 
-            app(ActivityEventLoggerService::class)->sourcePersonalDataChanged($current, $previous, $confirmation->actor);
+            SourcePolicyRequest::invalidate($current, SourcePolicyRequest::KIND_PERSONAL_DATA);
+            app(ActivityEventLoggerService::class)->sourcePersonalDataChanged($current, $previous, $confirmation->actor, $policyRequestId);
         }, attempts: 3);
     }
 }

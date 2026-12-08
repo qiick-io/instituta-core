@@ -855,7 +855,9 @@
                 "confirmTitle": "Personenbezogene Daten in {{source}} erlauben?",
                 "consequence": "Beim nächsten Abgleich können Dateien mit E-Mail-Adressen, Telefonnummern, IBANs oder Postanschriften importiert werden. Nur Personen mit Zugriff auf eingeschränkte Einträge können diese lesen. Dateien mit Zugangsdaten werden immer übersprungen.",
                 "password": "Aktuelles Passwort",
-                "saveError": "Die Einstellung für personenbezogene Daten konnte nicht gespeichert werden."
+                "saveError": "Die Einstellung für personenbezogene Daten konnte nicht gespeichert werden.",
+                "requestedAllow": "Ein API-Schlüssel hat beantragt, personenbezogene Daten zuzulassen. Lasse sie hier zu, um zu bestätigen.",
+                "requestedDisable": "Ein API-Schlüssel hat beantragt, personenbezogene Daten zu deaktivieren. Deaktiviere sie hier, um zu bestätigen."
             },
             "trust": {
                 "title": "Wie Agenten die Quelle nutzen",
@@ -880,12 +882,34 @@
                 "confirmDescription": "Der Höchstwert wird auf {{level}} gesetzt. Die Änderung gilt nach der nächsten Synchronisierung.",
                 "password": "Aktuelles Passwort",
                 "passwordRequired": "Gib zur Bestätigung dein aktuelles Passwort ein.",
-                "confirm": "Vertrauensstufe erhöhen"
+                "confirm": "Vertrauensstufe erhöhen",
+                "requested": "Ein API-Schlüssel hat beantragt, dies auf {{level}} anzuheben. Prüfe es und speichere, um zu bestätigen."
             },
             "wizard": {
                 "tabs": "Quelleneinstellungen",
                 "connections": "Verbindungen",
                 "stepsLabel": "Schritte zum Hinzufügen einer Quelle",
+                "sections": {
+                    "source": "Quelle",
+                    "access": "Zugriff / Verbindung",
+                    "whoCanRead": "Wer kann die Quelle lesen",
+                    "sync": "Synchronisierung"
+                },
+                "fieldHelp": {
+                    "branch": "Informationen zu Branch oder Tag",
+                    "branchText": "Wähle den zu lesenden Branch oder Tag. Leer lassen, um den Standard zu verwenden.",
+                    "folder": "Informationen zum Ordner",
+                    "format": "Informationen zum Format",
+                    "formatText": "Instituta erkennt das Format automatisch. Ändere es nur, wenn die Quellstruktur anders aufgebaut ist.",
+                    "trust": "Informationen zur Vertrauensstufe",
+                    "trustText": "Die Vertrauensstufe legt fest, ob Agenten Angaben als Belege oder als verbindliche Vorgaben behandeln.",
+                    "personalData": "Informationen zu personenbezogenen Daten",
+                    "personalDataText": "Personenbezogene Daten werden ausgeschlossen, sofern du sie nicht ausdrücklich mit eingeschränktem Zugriff erlaubst.",
+                    "visibility": "Informationen zur Standardsichtbarkeit",
+                    "visibilityText": "Die Standardsichtbarkeit wird auf alle aus dieser Quelle indizierten Einträge angewendet.",
+                    "sync": "Informationen zum Synchronisierungsintervall",
+                    "syncText": "Die Quelle wird nach diesem Zeitplan geprüft. Eine manuelle Synchronisierung bleibt verfügbar."
+                },
                 "steps": {
                     "choose": {
                         "title": "Auswählen",
@@ -958,7 +982,6 @@
                 },
                 "password": "Aktuelles Passwort",
                 "typeName": "Gib {{name}} zur Bestätigung ein",
-                "advanced": "Erweitert",
                 "visibility": "Wer kann die Quelle lesen",
                 "visibilities": {
                     "internal": "Intern",
@@ -981,7 +1004,14 @@
                 "personalDataIncluded": "Nur eingeschränkt",
                 "personalDataSkipped": "Übersprungen",
                 "readOnlyConnection": "Schreibgeschütztes Token",
-                "chooseTokenExpiry": "Lege ein Ablaufdatum für das Token fest."
+                "chooseTokenExpiry": "Lege ein Ablaufdatum für das Token fest.",
+                "stepUp": {
+                    "title": "Einstellungen für {{name}} bestätigen",
+                    "trust": "Agenten behandeln diese Quelle als {{level}}.",
+                    "personalData": "Dateien mit personenbezogenen Daten werden nur mit eingeschränktem Zugriff aufgenommen.",
+                    "confirm": "Bestätigen und Quelle hinzufügen"
+                },
+                "advancedHint": "Sichtbarkeit, Freigabe und Synchronisierungsintervall"
             }
         },
         "keys": {
@@ -1016,7 +1046,9 @@
             "expiryHint_other": "Schlüssel müssen innerhalb von {{count}} Tagen ablaufen.",
             "resourceLabel": "KI-Clients (MCP-Server) und REST-API",
             "brainAccess": "Brain-Zugriff",
-            "brainAccessDescription": "Begrenzt, was dieser Schlüssel im Brain sehen und als wen er handeln darf."
+            "brainAccessDescription": "Begrenzt, was dieser Schlüssel im Brain sehen und als wen er handeln darf.",
+            "sourcesResourceLabel": "Quellen (MCP-Tools)",
+            "sourcesScopeDescription": "Lesen listet Quellen und ihren Sync-Status. Schreiben fügt außerdem Quellen mit einer bestehenden Verbindung hinzu, ändert ihre Einstellungen und startet Syncs, im Rahmen deiner eigenen Berechtigungen. Schreiben erfordert die Rolle Owner. Schlüssel verarbeiten nie Geheimnisse; höheres Vertrauen und personenbezogene Daten bestätigt eine Person."
         },
         "clients": {
             "title": "Kunden",
@@ -2195,5 +2227,8 @@
         "description": "Möchten Sie das Formular verlassen und Ihre Änderungen verwerfen?",
         "discard": "Änderungen verwerfen",
         "keepEditing": "Weiter bearbeiten"
+    },
+    "collapsibleSection": {
+        "advanced": "Erweitert"
     }
 }

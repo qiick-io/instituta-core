@@ -22,28 +22,39 @@ final class QueueSourceSyncAction
     public function execute(Source $source, ?string $trustPromotionId = null, bool $shouldRebuild = false, ?CarbonInterface $staleBefore = null): void
     {
         DB::afterCommit(function () use ($source, $trustPromotionId, $shouldRebuild, $staleBefore): void {
-            $job = (new SyncSourceJob($source->id, trustPromotionId: $trustPromotionId, shouldRebuild: $shouldRebuild))->beforeCommit();
-            $locks = new UniqueLock(Cache::store());
-
-            if (! $locks->acquire($job)) {
-                return;
-            }
-
-            try {
-                // Synchronous imports need their own bounded transactions.
-                $isSynchronous = Queue::connection()::class === SyncQueue::class;
-                $dispatch = fn (): bool => $this->dispatch($job, $staleBefore, $isSynchronous);
-                $hasDispatched = $isSynchronous ? $dispatch() : DB::transaction($dispatch);
-            } catch (Throwable $exception) {
-                $locks->release($job);
-
-                throw $exception;
-            }
-
-            if (! $hasDispatched) {
-                $locks->release($job);
-            }
+            $this->dispatchNow($source, $trustPromotionId, $shouldRebuild, $staleBefore);
         });
+    }
+
+    /**
+     * Dispatches outside any transaction and says whether this call queued the sync: false means a
+     * sync already holds the uniqueness lock, or the source is gone.
+     */
+    public function dispatchNow(Source $source, ?string $trustPromotionId = null, bool $shouldRebuild = false, ?CarbonInterface $staleBefore = null): bool
+    {
+        $job = (new SyncSourceJob($source->id, trustPromotionId: $trustPromotionId, shouldRebuild: $shouldRebuild))->beforeCommit();
+        $locks = new UniqueLock(Cache::store());
+
+        if (! $locks->acquire($job)) {
+            return false;
+        }
+
+        try {
+            // Synchronous imports need their own bounded transactions.
+            $isSynchronous = Queue::connection()::class === SyncQueue::class;
+            $dispatch = fn (): bool => $this->dispatch($job, $staleBefore, $isSynchronous);
+            $hasDispatched = $isSynchronous ? $dispatch() : DB::transaction($dispatch);
+        } catch (Throwable $exception) {
+            $locks->release($job);
+
+            throw $exception;
+        }
+
+        if (! $hasDispatched) {
+            $locks->release($job);
+        }
+
+        return $hasDispatched;
     }
 
     /** The async worker must wait for the status write before advancing the source. */

@@ -49,18 +49,40 @@ final class DenylistGuardService
         return $tokens;
     }
 
+    /** Enough rounds for any double or triple percent-encoding a Git host might resolve. */
+    private const int MAX_DECODE_ROUNDS = 3;
+
     /**
-     * Refuse when name, remote URL or local path hits the denylist (case-insensitive).
+     * Refuse when name, remote URL or local path hits the denylist (case-insensitive). Locations are
+     * also checked percent-decoded, because a host can resolve an encoded path to a denied repository.
      *
      * @throws DenylistHitException
      */
     public function assertAllowed(?string $name = null, ?string $remoteUrl = null, ?string $localPath = null): void
     {
         $haystacks = array_values(array_filter(
-            [$name ?? '', $remoteUrl ?? '', $localPath ?? ''],
+            [$name ?? '', ...$this->spellings($remoteUrl), ...$this->spellings($localPath)],
             static fn (string $value): bool => $value !== '',
         ));
 
         $this->scanner->assertAllowed($this->tokens(), $haystacks);
+    }
+
+    /** @return list<string> */
+    private function spellings(?string $location): array
+    {
+        $spellings = [$location ?? ''];
+
+        for ($round = 0; $round < self::MAX_DECODE_ROUNDS; $round++) {
+            $decoded = rawurldecode(end($spellings));
+
+            if ($decoded === end($spellings)) {
+                break;
+            }
+
+            $spellings[] = $decoded;
+        }
+
+        return $spellings;
     }
 }

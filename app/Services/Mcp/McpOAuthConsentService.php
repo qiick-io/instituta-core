@@ -66,6 +66,8 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
         if ($perimeter === null || $decision->organisationId !== $this->organisation($perimeter)
             || $decision->hasAllResources || $decision->resources !== [$perimeter->scopeType->value.':'.$perimeter->scopeId]
             || ! in_array(ApiKeyScopeEnum::BrainRead->value, $decision->scopes, true)
+            // Connected apps get Brain scopes only; source management needs an API key issued by an owner.
+            || array_diff($decision->scopes, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value]) !== []
             || ($hasWrite && ! $this->canWrite($perimeter))) {
             throw new AccessDeniedHttpException('Your current brain scope cannot authorize this connection.');
         }
