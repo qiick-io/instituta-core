@@ -8,6 +8,7 @@ use App\Actions\QueueSourceSyncAction;
 use App\Data\McpSourceActorData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Mcp\Concerns\ManagesSourcesTrait;
+use App\Models\Source;
 use App\Services\Mcp\McpSourceManagementService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Facades\DB;
@@ -26,7 +27,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * "Sync now" over MCP: queues a sync like the Sources page does.
  */
 #[Name('instituta_source_sync')]
-#[Description('Queue a sync of one source, like "Sync now" on the Sources page. Needs sources:write, and the key and the person who created it must be owners who may manage the source. The key and the person who created it need access to the whole scope (no area or folder limits). Returns sync requested, or coalesced when a sync is already queued or running. It never changes settings or trust. Poll instituta_sources with source_id for sync_status and last_sync.')]
+#[Description('Queue a sync of one source, like "Sync now" on the Sources page. Needs sources:write, and the key and the person who created it must be owners who may manage the source. The key and the person who created it need access to the whole scope (no area or folder limits). Returns sync requested when this call queued a sync, or coalesced when a queued or running sync already covers it. It never changes settings or trust. Poll instituta_sources with source_id for sync_status and last_sync.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -46,19 +47,16 @@ class InstitutaSourceSyncTool extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->runSourceTool($request, fn (McpSourceActorData $actor, array $arguments): array => DB::transaction(function () use ($actor, $arguments): array {
-            $source = $this->sources->manageableSource($actor, $arguments['source_id']);
+        return $this->runSourceTool($request, function (McpSourceActorData $actor, array $arguments): array {
+            $source = DB::transaction(fn (): Source => $this->sources->manageableSource($actor, $arguments['source_id']));
             $this->auditedSourceId = $source->id;
-            // A queued or running sync already covers this request; say so instead of queueing again.
-            $isCoalesced = $source->sync_status->isActive();
-            $this->auditDetails['sync'] = $isCoalesced ? 'coalesced' : 'requested';
-
-            if (! $isCoalesced) {
-                $this->sources->asPerson($actor, static fn () => app(QueueSourceSyncAction::class)->execute($source));
-            }
+            // The queue's own uniqueness lock decides, like "Sync now" in the web UI; a stale status flag does not.
+            $this->auditDetails['sync'] = 'failed';
+            $hasDispatched = $this->sources->asPerson($actor, static fn (): bool => app(QueueSourceSyncAction::class)->dispatchNow($source));
+            $this->auditDetails['sync'] = $hasDispatched ? 'requested' : 'coalesced';
 
             return ['sync' => $this->auditDetails['sync'], 'source_id' => $source->id];
-        }));
+        });
     }
 
     protected function requiredScope(): ApiKeyScopeEnum

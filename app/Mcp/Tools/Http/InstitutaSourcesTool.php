@@ -42,11 +42,17 @@ class InstitutaSourcesTool extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->runSourceTool($request, fn (McpSourceActorData $actor, array $arguments): array => [
-            'sources' => $this->sources->sources($actor, $arguments['source_id'] ?? null),
-            'connections' => $this->sources->connections($actor),
-            'links' => $this->sources->links(),
-        ]);
+        return $this->runSourceTool($request, function (McpSourceActorData $actor, array $arguments): array {
+            $sources = $this->sources->sources($actor, $arguments['source_id'] ?? null);
+            // Only a targeted read of a source found inside the perimeter names it in the audit.
+            $this->auditedSourceId = isset($arguments['source_id']) && $sources !== [] ? $sources[0]['id'] : null;
+
+            return [
+                'sources' => $sources,
+                'connections' => $this->sources->connections($actor),
+                'links' => $this->sources->links(),
+            ];
+        });
     }
 
     protected function requiredScope(): ApiKeyScopeEnum

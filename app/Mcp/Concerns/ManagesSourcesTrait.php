@@ -10,6 +10,7 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Mcp\Support\HttpBrainContext;
+use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\Mcp\McpSecretArgumentGuardService;
 use App\Services\Mcp\McpSourceManagementService;
@@ -98,11 +99,13 @@ trait ManagesSourcesTrait
     private function auditCall(HttpBrainContext $brain, ?McpSourceActorData $actor, string $outcome): void
     {
         $key = $brain->apiKey();
+        // A refusal before the actor resolves (lost role, missing scope) still names the key's creator.
+        $creator = $actor !== null ? $actor->person : ($key->created_by === null ? null : User::withTrashed()->find($key->created_by));
 
-        app(ActivityEventLoggerService::class)->log('sources', 'source.mcp_call', 'source.mcp_call', null, $actor?->person, [
+        app(ActivityEventLoggerService::class)->log('sources', 'source.mcp_call', 'source.mcp_call', null, $creator, [
             'organisation_id' => $key->organisation_id,
             'api_key_id' => $key->id,
-            'creator_id' => $actor?->person->id,
+            'creator_id' => $key->created_by,
             'source_id' => $this->auditedSourceId,
             'tool' => $this->name(),
             'outcome' => $outcome,

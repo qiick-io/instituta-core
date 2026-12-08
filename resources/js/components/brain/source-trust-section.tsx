@@ -35,6 +35,8 @@ type PendingPromotion = {
     configuration: string;
     level: TrustLevel;
     sourceName: string;
+    /** The agent request shown when the dialog opened, if this decision answers it. */
+    requestId: string | null;
 };
 
 export type SourceTrustRow = {
@@ -140,9 +142,9 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
                 trust_level: level,
                 trust_configuration: configuration,
                 ...(confirmedPromotion ? { confirmed: true, password } : {}),
-                // Names the agent request only when this decision is exactly what it asked for.
-                ...(source.trust_request && level === requested
-                    ? { policy_request_id: source.trust_request.id }
+                // Names the request captured when the dialog opened, never a newer one.
+                ...(confirmedPromotion?.requestId
+                    ? { policy_request_id: confirmedPromotion.requestId }
                     : {}),
                 // The shared dialog only invokes this after the typed name matches.
                 ...(confirmedPromotion?.level === 'authoritative'
@@ -258,6 +260,11 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
                                             source.trust_configuration,
                                         level: target,
                                         sourceName: source.name,
+                                        requestId:
+                                            source.trust_request &&
+                                            target === requested
+                                                ? source.trust_request.id
+                                                : null,
                                     });
                                 } else {
                                     saveTrust();

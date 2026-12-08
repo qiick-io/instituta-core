@@ -27,6 +27,7 @@ use App\Services\BrainRequestScopeService;
 use App\Services\SourceSyncService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -96,7 +97,9 @@ it('hides source tools from keys without the scope and refuses their calls', fun
 
     $names = fn (string $plain): array => array_column(sourceMcp($plain, 'tools/list')->json('result.tools'), 'name');
     expect($names($brainOnly))->not->toContain('instituta_sources')
-        ->and($names($reader))->toContain('instituta_sources')->not->toContain('instituta_source_update');
+        ->and($names($reader))->toContain('instituta_sources')->not->toContain('instituta_source_update')
+        ->and($names(sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value])))
+        ->toContain('instituta_source_update')->not->toContain('instituta_source_add');
 
     expect(sourceToolError(sourceTool($brainOnly, 'instituta_sources')))->toStartWith('[ability_missing]')
         ->and(sourceToolError(sourceTool($reader, 'instituta_source_sync', ['source_id' => $this->source->id])))->toStartWith('[ability_missing]');
@@ -121,10 +124,11 @@ it('lists an allowlisted status view without locations, reports or secrets', fun
     expect($result['sources'][0])->toMatchArray(['id' => $this->source->id, 'host' => 'github.com', 'sync_status' => 'failed'])
         ->and($result['sources'][0]['last_sync']['reason'])->toBe('sync_failed')
         ->and($result['connections'][0])->toBe([
-            'id' => $this->connection->id, 'name' => 'GitHub read', 'host' => 'github.com', 'kind' => 'github_fine_grained',
+            'id' => $this->connection->id, 'host' => 'github.com', 'kind' => 'github_fine_grained',
             'is_read_only' => (bool) $this->connection->is_read_only, 'expires_at' => $this->connection->expires_at->toIso8601String(),
         ]);
-    foreach (['handbook-private-name', 'secret-folder', '/srv/checkout', 'acme-secret', 'salaries', $this->connection->secret, 'secret_hint'] as $hidden) {
+    // Names are free text a person typed in the UI, so they stay there too.
+    foreach (['Handbook', 'GitHub read', 'handbook-private-name', 'secret-folder', '/srv/checkout', 'acme-secret', 'salaries', $this->connection->secret, 'secret_hint'] as $hidden) {
         expect($encoded)->not->toContain($hidden);
     }
 });
@@ -282,7 +286,8 @@ it('refuses a denied repository at registration and fetch even when its path is 
     $this->source->forceFill(['remote_url' => 'https://github.com/acme/%2573ecret-repo'])->save();
     app(SourceSyncService::class)->sync($this->source->refresh());
 
-    expect($this->source->refresh()->sync_status)->toBe(SyncStatusEnum::Failed);
+    expect($this->source->refresh()->sync_status)->toBe(SyncStatusEnum::Failed)
+        ->and($this->source->last_sync_report['reason'])->toBe('denylist_hit');
     Process::assertNothingRan();
     Http::assertNothingSent();
     Queue::assertNotPushed(SyncSourceJob::class);
@@ -332,4 +337,92 @@ it('issues source scopes from the key form and describes them in the summary', f
     ])->assertSessionHasNoErrors();
 
     expect(ApiKey::query()->sole()->scopes)->toBe(['brain:read', 'sources:write']);
+});
+
+/** @return array<string, mixed> */
+function trustDecision(Source $source, string $level, ?string $requestId): array
+{
+    return [
+        'trust_level' => $level, 'trust_configuration' => $source->refresh()->trustConfigurationFingerprint(),
+        'confirmed' => true, 'password' => 'password', 'source_name_confirmation' => $source->name,
+        ...($requestId === null ? [] : ['policy_request_id' => $requestId]),
+    ];
+}
+
+it('refuses a replaced, replayed, mismatched or unauthorised request id and keeps every state', function (): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $request = fn (string $level): string => sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'trust_level' => $level])
+        ->json('result.structuredContent.source.pending_requests.0.id');
+    $decide = fn (string $level, ?string $requestId) => $this->actingAs($this->owner)
+        ->patch(route('repositories.trust.update', $this->source), trustDecision($this->source, $level, $requestId));
+
+    $replaced = $request('reference');
+    $replacement = $request('authoritative');
+    $decide('reference', $replaced)->assertSessionHasErrors('policy_request_id');
+    expect($this->source->refresh()->maximum_trust_level)->toBe(TrustLevelEnum::Untrusted)
+        ->and(SourcePolicyRequest::query()->sole()->id)->toBe($replacement);
+
+    $decide('reference', $replacement)->assertSessionHasErrors('policy_request_id');
+    expect($this->source->refresh()->maximum_trust_level)->toBe(TrustLevelEnum::Untrusted)
+        ->and(SourcePolicyRequest::query()->sole()->id)->toBe($replacement);
+
+    $decide('authoritative', $replacement)->assertSessionHasNoErrors();
+    $decide('authoritative', $replacement)->assertSessionHasErrors('policy_request_id');
+    expect($this->source->refresh()->maximum_trust_level)->toBe(TrustLevelEnum::Authoritative)
+        ->and(Activity::query()->where('event', 'source.trust_changed')->count())->toBe(1);
+
+    $this->source->forceFill(['maximum_trust_level' => TrustLevelEnum::Untrusted, 'trust_level' => TrustLevelEnum::Untrusted])->save();
+    $unauthorised = $request('reference');
+    // The key no longer holds sources:write, so it could not ask for this now.
+    ApiKey::query()->update(['scopes' => [ApiKeyScopeEnum::BrainRead->value]]);
+    expect(SourcePolicyRequest::query()->with('apiKey')->sole()->isEligibleFor($this->source->refresh()))->toBeFalse();
+    $decide('reference', $unauthorised)->assertSessionHasErrors('policy_request_id');
+    expect($this->source->refresh()->maximum_trust_level)->toBe(TrustLevelEnum::Untrusted);
+
+    $decide('reference', null)->assertSessionHasNoErrors();
+    expect($this->source->refresh()->maximum_trust_level)->toBe(TrustLevelEnum::Reference)
+        ->and(SourcePolicyRequest::query()->count())->toBe(0);
+});
+
+it('refuses a request whose creator lost the owner role', function (): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'allows_personal_data' => true]);
+
+    app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Member);
+
+    expect(SourcePolicyRequest::query()->with('apiKey')->sole()->isEligibleFor($this->source->refresh()))->toBeFalse();
+});
+
+it('names the key creator and the targeted source in the call audit, even on refusal', function (): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+
+    sourceTool($plain, 'instituta_sources');
+    sourceTool($plain, 'instituta_sources', ['source_id' => $this->source->id]);
+    app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Member);
+    sourceTool($plain, 'instituta_source_sync', ['source_id' => $this->source->id]);
+
+    $calls = Activity::query()->where('event', 'source.mcp_call')->orderBy('id')->get();
+    expect($calls->pluck('properties.source_id')->all())->toBe([null, $this->source->id, null])
+        ->and($calls[2]->properties['outcome'])->toBe('forbidden')
+        ->and((int) $calls[2]->causer_id)->toBe($this->owner->id)
+        ->and((int) $calls[2]->properties['creator_id'])->toBe($this->owner->id);
+});
+
+it('takes the sync decision from the queue lock, not from a stale status flag', function (): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $this->source->forceFill(['sync_status' => SyncStatusEnum::Queued])->save();
+
+    expect(sourceTool($plain, 'instituta_source_sync', ['source_id' => $this->source->id])->json('result.structuredContent.sync'))->toBe('requested')
+        ->and(sourceTool($plain, 'instituta_source_sync', ['source_id' => $this->source->id])->json('result.structuredContent.sync'))->toBe('coalesced');
+    Queue::assertPushed(SyncSourceJob::class, 1);
+});
+
+it('refuses a source write while another call holds the reservation lock', function (): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $lock = Cache::lock('mcp-source-write:'.ApiKey::query()->value('id').':reservation', 10);
+    $lock->get();
+
+    expect(sourceToolError(sourceTool($plain, 'instituta_source_sync', ['source_id' => $this->source->id])))->toStartWith('[rate_limited]');
+    Queue::assertNothingPushed();
+    $lock->release();
 });

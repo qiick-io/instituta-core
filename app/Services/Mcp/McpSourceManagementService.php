@@ -26,10 +26,13 @@ use App\Services\BrainRequestScopeService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SourceTrustService;
 use Closure;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
 
 /**
@@ -42,6 +45,10 @@ final readonly class McpSourceManagementService
     private const array VISIBILITY_RANK = ['public' => 0, 'internal' => 1, 'restricted' => 2];
 
     private const int RATE_LIMIT_DECAY_SECONDS = 60;
+
+    private const int RATE_LIMIT_LOCK_SECONDS = 5;
+
+    private const int RATE_LIMIT_LOCK_WAIT_SECONDS = 3;
 
     public function __construct(
         private BrainRequestScopeService $scopes,
@@ -131,10 +138,44 @@ final readonly class McpSourceManagementService
     {
         $key = 'mcp-source-write:'.$actor->key->id;
 
-        // One atomic increment admits or refuses, so concurrent calls cannot all pass a separate check.
-        if (RateLimiter::increment($key, self::RATE_LIMIT_DECAY_SECONDS) > AppServiceProvider::SOURCE_SYNC_REQUESTS_PER_MINUTE) {
-            throw new ContractException(ContractErrorCodeEnum::RateLimited, 'Too many source changes. Retry in '.RateLimiter::availableIn($key).' seconds.');
+        try {
+            // The check and the hit run under one shared lock, so no cache store can interleave
+            // concurrent reservations or reset a window another call already counted in.
+            $isAdmitted = Cache::lock($key.':reservation', self::RATE_LIMIT_LOCK_SECONDS)->block(self::RATE_LIMIT_LOCK_WAIT_SECONDS, static function () use ($key): bool {
+                if (RateLimiter::tooManyAttempts($key, AppServiceProvider::SOURCE_SYNC_REQUESTS_PER_MINUTE)) {
+                    return false;
+                }
+
+                RateLimiter::hit($key, self::RATE_LIMIT_DECAY_SECONDS);
+
+                return true;
+            });
+        } catch (LockTimeoutException) {
+            $isAdmitted = false;
         }
+
+        if (! $isAdmitted) {
+            throw new ContractException(ContractErrorCodeEnum::RateLimited, 'Too many source changes. Retry in '.max(1, RateLimiter::availableIn($key)).' seconds.');
+        }
+    }
+
+    /**
+     * Whether a pending request's key could still ask for it now: usable, with sources:write, in
+     * the source's organisation, and with a creator who still has the owner role on the whole scope.
+     */
+    public function requesterStillAuthorised(?ApiKey $key, Source $source): bool
+    {
+        if ($key === null || $key->revoked_at !== null || ($key->expires_at !== null && $key->expires_at->isPast()) || $key->organisation_id !== $source->organisation_id) {
+            return false;
+        }
+
+        try {
+            $this->actor($key, $this->scopes->fromApiKey($key), ApiKeyScopeEnum::SourcesWrite);
+        } catch (ContractException|InvalidArgumentException) {
+            return false;
+        }
+
+        return true;
     }
 
     private function isWholeScope(PerimeterData $perimeter): bool
@@ -152,8 +193,9 @@ final readonly class McpSourceManagementService
     }
 
     /**
-     * An allowlisted status view of the sources in the key's perimeter. Locations, raw reports and
-     * messages stay in the web UI: they can hold paths, file names or values a person typed.
+     * An allowlisted status view of the sources in the key's perimeter: ids, enums, hosts, times and
+     * counts. Names, locations, raw reports and messages stay in the web UI, because a person may
+     * have typed a secret into any free-text field.
      *
      * @return list<array<string, mixed>>
      */
@@ -169,7 +211,6 @@ final readonly class McpSourceManagementService
 
         return array_values($sources->map(fn (Source $source): array => [
             'id' => $source->id,
-            'name' => $source->name,
             'provider' => $source->provider->value,
             'host' => $source->remote_url === null ? null : parse_url($source->remote_url, PHP_URL_HOST),
             'adapter' => $source->adapter->value,
@@ -221,9 +262,10 @@ final readonly class McpSourceManagementService
     }
 
     /**
-     * Usable connections for new sources, without secrets or hints. Only for people who may add sources.
+     * Usable connections for new sources by id and host, without names, secrets or hints. Only for
+     * people who may add sources.
      *
-     * @return list<array{id: string, name: string, host: string, kind: string, is_read_only: bool, expires_at: string}>
+     * @return list<array{id: string, host: string, kind: string, is_read_only: bool, expires_at: string}>
      */
     public function connections(McpSourceActorData $actor): array
     {
@@ -236,7 +278,6 @@ final readonly class McpSourceManagementService
         return array_values(GitCredential::query()->active()->where('organisation_id', $organisationId)->orderBy('name')->get()
             ->map(static fn (GitCredential $credential): array => [
                 'id' => $credential->id,
-                'name' => $credential->name,
                 'host' => $credential->host,
                 'kind' => $credential->kind->value,
                 'is_read_only' => $credential->is_read_only,

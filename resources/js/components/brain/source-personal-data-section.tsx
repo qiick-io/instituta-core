@@ -38,6 +38,13 @@ export function SourcePersonalDataSection({
     const passwordId = useId();
     const returnFocus = useReturnFocus(`[id="${buttonId}"]`);
     const [confirmation, setConfirmation] = useState<string | null>(null);
+    // The agent request shown when the decision started; a newer one is never answered by it.
+    const [requestId, setRequestId] = useState<string | null>(null);
+    const requestFor = (allowsPersonalData: boolean): string | null =>
+        source.personal_data_request?.allows_personal_data ===
+        allowsPersonalData
+            ? source.personal_data_request.id
+            : null;
     const [password, setPassword] = useState('');
     const [error, setError] = useState<string>();
     const [isSaving, setIsSaving] = useState(false);
@@ -48,7 +55,11 @@ export function SourcePersonalDataSection({
         setError(undefined);
     };
 
-    const save = (configuration: string, allowsPersonalData: boolean): void => {
+    const save = (
+        configuration: string,
+        allowsPersonalData: boolean,
+        answeredRequestId: string | null,
+    ): void => {
         setIsSaving(true);
         setError(undefined);
 
@@ -58,9 +69,8 @@ export function SourcePersonalDataSection({
                 personal_data_configuration: configuration,
                 allows_personal_data: allowsPersonalData,
                 ...(allowsPersonalData ? { confirmed: true, password } : {}),
-                ...(source.personal_data_request?.allows_personal_data ===
-                allowsPersonalData
-                    ? { policy_request_id: source.personal_data_request.id }
+                ...(answeredRequestId
+                    ? { policy_request_id: answeredRequestId }
                     : {}),
             },
             {
@@ -112,9 +122,10 @@ export function SourcePersonalDataSection({
                     disabled={isSaving}
                     onClick={() => {
                         if (source.allows_personal_data) {
-                            save(configuration, false);
+                            save(configuration, false, requestFor(false));
                         } else {
                             setError(undefined);
+                            setRequestId(requestFor(true));
                             setConfirmation(configuration);
                         }
                     }}
@@ -153,7 +164,7 @@ export function SourcePersonalDataSection({
                             event.preventDefault();
                             event.stopPropagation();
                             if (confirmation !== null && !isSaving) {
-                                save(confirmation, true);
+                                save(confirmation, true, requestId);
                             }
                         }}
                     >

@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Brain\Enums\TrustLevelEnum;
+use App\Services\Mcp\McpSourceManagementService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Validation\ValidationException;
 
 /**
  * A pending trust increase or personal data change an API key asked for. It is only a hint for
@@ -65,20 +67,25 @@ class SourcePolicyRequest extends Model
         return $kind === self::KIND_TRUST ? $source->trustConfigurationFingerprint() : $source->personalDataConfigurationFingerprint();
     }
 
-    /** Shown and confirmable only for the unchanged source, from a key that is still usable. */
+    /**
+     * Shown and confirmable only for the unchanged source, while its key and the key's creator
+     * could still ask for it now. Checked live on every display and confirmation.
+     */
     public function isEligibleFor(Source $source): bool
     {
-        $key = $this->apiKey;
-
         return $this->source_id === $source->id
             && $this->organisation_id === $source->organisation_id
             && hash_equals(self::fingerprintFor($source, $this->kind), $this->configuration_fingerprint)
-            && $key !== null && $key->revoked_at === null && ($key->expires_at === null || $key->expires_at->isFuture());
+            && app(McpSourceManagementService::class)->requesterStillAuthorised($this->apiKey, $source);
     }
 
     /**
-     * Consumes the confirmed request once, under the caller's source lock, when the person decided
-     * exactly what it asked for. Returns its id so the decision audit can name it.
+     * Consumes the confirmed request once, under the caller's source lock. Without an id the person
+     * decided on their own and nothing is consumed. A supplied id that is missing, replaced, already
+     * used, stale or asks for something else refuses the whole decision, so a stale dialog can
+     * neither apply its setting nor clear a newer request.
+     *
+     * @throws ValidationException
      */
     public static function consume(Source $lockedSource, string $kind, ?string $requestId, TrustLevelEnum|bool $decision): ?string
     {
@@ -88,12 +95,13 @@ class SourcePolicyRequest extends Model
 
         $request = self::query()->with('apiKey')->whereKey($requestId)
             ->where('organisation_id', $lockedSource->organisation_id)->where('source_id', $lockedSource->id)->where('kind', $kind)
-            ->first();
-
+            ->lockForUpdate()->first();
         $requested = $kind === self::KIND_TRUST ? $request?->trust_level : $request?->allows_personal_data;
 
         if ($request === null || $requested !== $decision || ! $request->isEligibleFor($lockedSource)) {
-            return null;
+            throw ValidationException::withMessages([
+                'policy_request_id' => __('This request was replaced, already answered or is no longer valid. Review the source again.'),
+            ]);
         }
 
         $request->delete();
