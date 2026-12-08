@@ -1,18 +1,15 @@
 import type { InertiaFormProps } from '@inertiajs/react';
+import type { ReactNode, RefObject } from 'react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
+import { CircleHelp } from 'lucide-react';
 import InputError from '@/components/input-error';
-import PasswordInput from '@/components/password-input';
-import { Button } from '@/components/ui/button';
-import {
-    Collapsible,
-    CollapsibleContent,
-    CollapsibleTrigger,
-} from '@/components/ui/collapsible';
+import { CollapsibleSection } from '@/components/collapsible-section';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Checkbox } from '@/components/ui/checkbox';
+import { Separator } from '@/components/ui/separator';
 import {
     Select,
     SelectContent,
@@ -20,6 +17,11 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
+import {
+    Popover,
+    PopoverContent,
+    PopoverTrigger,
+} from '@/components/ui/popover';
 import type { SourceCreationOptions, SourceForm } from './source-form-drawer';
 
 export type SourceKind = 'github' | 'git' | 'local';
@@ -40,24 +42,73 @@ const SYNC_INTERVALS = ['15', '60', '1440', '0'];
 
 type Choice = { value: string; label: string; description?: string };
 
+/** A tap-, click- and keyboard-operable help toggle beside a field label. */
+function FieldHelp({ label, text }: { label: string; text: string }) {
+    return (
+        <Popover>
+            <PopoverTrigger asChild>
+                <button
+                    type="button"
+                    className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+                    aria-label={label}
+                >
+                    <CircleHelp aria-hidden="true" className="size-4" />
+                </button>
+            </PopoverTrigger>
+            <PopoverContent
+                aria-label={label}
+                collisionPadding={16}
+                className="w-auto max-w-[min(20rem,calc(100vw-2rem))] text-sm"
+            >
+                {text}
+            </PopoverContent>
+        </Popover>
+    );
+}
+
+/** Draws a titled section without breaking the form's reading order. */
+function WizardSection({
+    title,
+    children,
+}: {
+    title: string;
+    children: ReactNode;
+}) {
+    return (
+        <section className="grid gap-4">
+            <div className="grid gap-2">
+                <h3 className="text-sm font-semibold">{title}</h3>
+                <Separator />
+            </div>
+            {children}
+        </section>
+    );
+}
+
 /** A labelled set of individually described, keyboard-operable choices. */
 function ChoiceCards({
     label,
     choices,
     value,
     onChange,
+    help,
 }: {
     label: string;
     choices: Choice[];
     value: string;
     onChange: (choice: string) => void;
+    help?: { label: string; text: string };
 }) {
     const groupId = useId();
 
     return (
         <fieldset className="space-y-2">
-            <legend className="text-sm font-medium" id={groupId}>
-                {label}
+            <legend
+                className="flex items-center gap-1 text-sm font-medium"
+                id={groupId}
+            >
+                <span>{label}</span>
+                {help ? <FieldHelp {...help} /> : null}
             </legend>
             <RadioGroup
                 aria-labelledby={groupId}
@@ -113,31 +164,31 @@ function ReviewInput({
     label,
     hint,
     placeholder,
+    help,
 }: {
     form: InertiaFormProps<SourceReview>;
-    name: 'name' | 'ref' | 'path' | 'source_name_confirmation' | 'password';
+    name: 'name' | 'ref' | 'path';
     label: string;
     hint?: string;
     placeholder?: string;
+    help?: { label: string; text: string };
 }) {
     const fieldId = useId();
     const error = form.errors[name];
-    const Control = name === 'password' ? PasswordInput : Input;
 
     return (
         <Field data-invalid={Boolean(error)}>
-            <FieldLabel htmlFor={fieldId}>{label}</FieldLabel>
-            <Control
+            <div className="flex items-center gap-1">
+                <FieldLabel htmlFor={fieldId}>{label}</FieldLabel>
+                {help ? <FieldHelp {...help} /> : null}
+            </div>
+            <Input
                 id={fieldId}
                 name={name}
                 value={form.data[name]}
                 placeholder={placeholder}
-                autoComplete={name === 'password' ? 'current-password' : 'off'}
-                required={
-                    name === 'name' ||
-                    name === 'source_name_confirmation' ||
-                    name === 'password'
-                }
+                autoComplete="off"
+                required={name === 'name'}
                 aria-invalid={Boolean(error)}
                 aria-describedby={
                     error
@@ -168,151 +219,169 @@ export function SourceOnboardingFields({
     form: InertiaFormProps<SourceReview>;
     options: SourceCreationOptions;
     declaredTrust: Trust | null;
-    nameRef: React.RefObject<HTMLDivElement | null>;
+    nameRef: RefObject<HTMLDivElement | null>;
 }) {
     const { t } = useTranslation();
     const formatId = useId();
     const shareId = useId();
     const isLocal = form.data.provider === 'local';
-    const shouldConfirm =
-        form.data.trust_level !== 'untrusted' || form.data.allows_personal_data;
 
     return (
         <div ref={nameRef} className="grid gap-5">
-            <ReviewInput
-                form={form}
-                name="name"
-                label={t('brain.sources.colName')}
-            />
-            <p className="rounded-md border p-3 text-sm wrap-anywhere text-muted-foreground">
-                {isLocal ? form.data.local_path : form.data.remote_url}
-            </p>
-            {!isLocal ? (
+            <WizardSection title={t('brain.sources.wizard.sections.source')}>
                 <ReviewInput
                     form={form}
-                    name="ref"
-                    label={t('brain.sources.wizard.branch')}
+                    name="name"
+                    label={t('brain.sources.colName')}
                 />
-            ) : null}
-            <ReviewInput
-                form={form}
-                name="path"
-                label={t('brain.sources.wizard.folder')}
-                placeholder={t('brain.sources.wizard.wholeSource')}
-                hint={t('brain.sources.wizard.folderHint')}
-            />
-            <Field>
-                <FieldLabel htmlFor={formatId}>
-                    {t('brain.sources.wizard.format')}
-                </FieldLabel>
-                <Select
-                    value={form.data.adapter}
-                    onValueChange={(value) => form.setData('adapter', value)}
-                >
-                    <SelectTrigger id={formatId}>
-                        <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                        {FORMATS.map((format) => (
-                            <SelectItem key={format} value={format}>
-                                {t(`brain.sources.wizard.formats.${format}`)}
-                            </SelectItem>
-                        ))}
-                    </SelectContent>
-                </Select>
-                <InputError message={form.errors.adapter} />
-            </Field>
-            {options.canManageTrust ? (
-                <ChoiceCards
-                    label={t('brain.sources.trust.title')}
-                    choices={TRUST_LEVELS.map((value) => ({
-                        value,
-                        label: t(`brain.sources.trust.levels.${value}`),
-                        description: t(`brain.sources.trust.meanings.${value}`),
-                    }))}
-                    value={form.data.trust_level}
-                    onChange={(choice) =>
-                        form.setData('trust_level', choice as Trust)
-                    }
-                />
-            ) : (
-                <div>
-                    <p className="text-sm font-medium">
-                        {t('brain.sources.trust.title')}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                        {t('brain.sources.wizard.trustDefault')}
-                    </p>
-                </div>
-            )}
-            {options.canManageTrust &&
-            declaredTrust &&
-            declaredTrust !== 'authoritative' ? (
-                <p className="text-sm text-muted-foreground">
-                    {t('brain.sources.wizard.trustCeiling', {
-                        level: t(`brain.sources.trust.levels.${declaredTrust}`),
-                    })}
+                <p className="rounded-md border p-3 text-sm wrap-anywhere text-muted-foreground">
+                    {isLocal ? form.data.local_path : form.data.remote_url}
                 </p>
-            ) : null}
-            {options.canManagePersonalData ? (
-                <ChoiceCards
-                    label={t('brain.sources.wizard.personalData')}
-                    choices={['skip', 'include'].map((value) => ({
-                        value,
-                        label: t(
-                            `brain.sources.wizard.personalDataChoices.${value}.title`,
-                        ),
-                        description: t(
-                            `brain.sources.wizard.personalDataChoices.${value}.description`,
-                        ),
-                    }))}
-                    value={form.data.allows_personal_data ? 'include' : 'skip'}
-                    onChange={(choice) =>
-                        form.setData(
-                            'allows_personal_data',
-                            choice === 'include',
-                        )
-                    }
-                />
-            ) : (
-                <div>
-                    <p className="text-sm font-medium">
-                        {t('brain.sources.wizard.personalData')}
-                    </p>
-                    <p className="text-sm text-muted-foreground">
-                        {t(
-                            'brain.sources.wizard.personalDataChoices.skip.title',
-                        )}
-                    </p>
-                </div>
-            )}
-            {shouldConfirm ? (
+                {!isLocal ? (
+                    <ReviewInput
+                        form={form}
+                        name="ref"
+                        label={t('brain.sources.wizard.branch')}
+                        help={{
+                            label: t('brain.sources.wizard.fieldHelp.branch'),
+                            text: t(
+                                'brain.sources.wizard.fieldHelp.branchText',
+                            ),
+                        }}
+                    />
+                ) : null}
                 <ReviewInput
                     form={form}
-                    name="password"
-                    label={t('brain.sources.wizard.password')}
+                    name="path"
+                    label={t('brain.sources.wizard.folder')}
+                    placeholder={t('brain.sources.wizard.wholeSource')}
+                    help={{
+                        label: t('brain.sources.wizard.fieldHelp.folder'),
+                        text: t('brain.sources.wizard.folderHint'),
+                    }}
                 />
-            ) : null}
-            {form.data.trust_level === 'authoritative' ? (
-                <ReviewInput
-                    form={form}
-                    name="source_name_confirmation"
-                    label={t('brain.sources.wizard.typeName', {
-                        name: form.data.name,
-                    })}
-                />
-            ) : null}
-            <Collapsible>
-                <CollapsibleTrigger asChild>
-                    <Button
-                        className="w-full justify-start"
-                        type="button"
-                        variant="outline"
+                <Field>
+                    <div className="flex items-center gap-1">
+                        <FieldLabel htmlFor={formatId}>
+                            {t('brain.sources.wizard.format')}
+                        </FieldLabel>
+                        <FieldHelp
+                            label={t('brain.sources.wizard.fieldHelp.format')}
+                            text={t(
+                                'brain.sources.wizard.fieldHelp.formatText',
+                            )}
+                        />
+                    </div>
+                    <Select
+                        value={form.data.adapter}
+                        onValueChange={(value) =>
+                            form.setData('adapter', value)
+                        }
                     >
-                        {t('brain.sources.wizard.advanced')}
-                    </Button>
-                </CollapsibleTrigger>
-                <CollapsibleContent className="grid gap-4 pt-4">
+                        <SelectTrigger id={formatId}>
+                            <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                            {FORMATS.map((format) => (
+                                <SelectItem key={format} value={format}>
+                                    {t(
+                                        `brain.sources.wizard.formats.${format}`,
+                                    )}
+                                </SelectItem>
+                            ))}
+                        </SelectContent>
+                    </Select>
+                    <InputError message={form.errors.adapter} />
+                </Field>
+            </WizardSection>
+            <WizardSection title={t('brain.sources.wizard.sections.access')}>
+                {options.canManageTrust ? (
+                    <ChoiceCards
+                        label={t('brain.sources.trust.title')}
+                        choices={TRUST_LEVELS.map((value) => ({
+                            value,
+                            label: t(`brain.sources.trust.levels.${value}`),
+                            description: t(
+                                `brain.sources.trust.meanings.${value}`,
+                            ),
+                        }))}
+                        value={form.data.trust_level}
+                        onChange={(choice) =>
+                            form.setData('trust_level', choice as Trust)
+                        }
+                        help={{
+                            label: t('brain.sources.wizard.fieldHelp.trust'),
+                            text: t('brain.sources.wizard.fieldHelp.trustText'),
+                        }}
+                    />
+                ) : (
+                    <div>
+                        <p className="text-sm font-medium">
+                            {t('brain.sources.trust.title')}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                            {t('brain.sources.wizard.trustDefault')}
+                        </p>
+                    </div>
+                )}
+                {options.canManageTrust &&
+                declaredTrust &&
+                declaredTrust !== 'authoritative' ? (
+                    <p className="text-sm text-muted-foreground">
+                        {t('brain.sources.wizard.trustCeiling', {
+                            level: t(
+                                `brain.sources.trust.levels.${declaredTrust}`,
+                            ),
+                        })}
+                    </p>
+                ) : null}
+                {options.canManagePersonalData ? (
+                    <ChoiceCards
+                        label={t('brain.sources.wizard.personalData')}
+                        choices={['skip', 'include'].map((value) => ({
+                            value,
+                            label: t(
+                                `brain.sources.wizard.personalDataChoices.${value}.title`,
+                            ),
+                            description: t(
+                                `brain.sources.wizard.personalDataChoices.${value}.description`,
+                            ),
+                        }))}
+                        value={
+                            form.data.allows_personal_data ? 'include' : 'skip'
+                        }
+                        onChange={(choice) =>
+                            form.setData(
+                                'allows_personal_data',
+                                choice === 'include',
+                            )
+                        }
+                        help={{
+                            label: t(
+                                'brain.sources.wizard.fieldHelp.personalData',
+                            ),
+                            text: t(
+                                'brain.sources.wizard.fieldHelp.personalDataText',
+                            ),
+                        }}
+                    />
+                ) : (
+                    <div>
+                        <p className="text-sm font-medium">
+                            {t('brain.sources.wizard.personalData')}
+                        </p>
+                        <p className="text-sm text-muted-foreground">
+                            {t(
+                                'brain.sources.wizard.personalDataChoices.skip.title',
+                            )}
+                        </p>
+                    </div>
+                )}
+            </WizardSection>
+            <CollapsibleSection hint={t('brain.sources.wizard.advancedHint')}>
+                <WizardSection
+                    title={t('brain.sources.wizard.sections.whoCanRead')}
+                >
                     <ChoiceCards
                         label={t('brain.sources.wizard.visibility')}
                         choices={VISIBILITIES.map((value) => ({
@@ -325,6 +394,14 @@ export function SourceOnboardingFields({
                         onChange={(choice) =>
                             form.setData('default_visibility', choice)
                         }
+                        help={{
+                            label: t(
+                                'brain.sources.wizard.fieldHelp.visibility',
+                            ),
+                            text: t(
+                                'brain.sources.wizard.fieldHelp.visibilityText',
+                            ),
+                        }}
                     />
                     <Field orientation="horizontal">
                         <Checkbox
@@ -338,6 +415,8 @@ export function SourceOnboardingFields({
                             {t('brain.sources.wizard.shared')}
                         </FieldLabel>
                     </Field>
+                </WizardSection>
+                <WizardSection title={t('brain.sources.wizard.sections.sync')}>
                     <ChoiceCards
                         label={t('brain.sources.wizard.syncTitle')}
                         choices={SYNC_INTERVALS.map((value) => ({
@@ -350,9 +429,13 @@ export function SourceOnboardingFields({
                         onChange={(choice) =>
                             form.setData('sync_interval_minutes', choice)
                         }
+                        help={{
+                            label: t('brain.sources.wizard.fieldHelp.sync'),
+                            text: t('brain.sources.wizard.fieldHelp.syncText'),
+                        }}
                     />
-                </CollapsibleContent>
-            </Collapsible>
+                </WizardSection>
+            </CollapsibleSection>
         </div>
     );
 }
