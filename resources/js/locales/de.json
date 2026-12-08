@@ -2217,5 +2217,9 @@
     },
     "collapsibleSection": {
         "advanced": "Erweitert"
+    },
+    "stepper": {
+        "label": "Fortschritt",
+        "completed": "abgeschlossen"
     }
 }
