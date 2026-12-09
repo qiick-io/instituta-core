@@ -6,6 +6,385 @@
     "frontendRoots": ["resources/js"],
     "oxlint": true,
     "app": true,
+    "uiParity": {
+        "divergences": {
+            "api-keys/create": {
+                "reason": "Instituta issues Brain keys: Brain and Sources resources with Brain Read by default, Brain access fields (key for, agent, visibility, folder, role) in the documented afterPermissions slot, and a Brain effective-access summary. Externa selects a CMS owner and role and can restrict collections. Section titles, Set all to and field order are shared and not excepted.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/584",
+                "review_by": "2027-01-31",
+                "changes": {
+                    "/fields": {
+                        "expected": [
+                            {
+                                "label": "Name",
+                                "kind": "text",
+                                "hasRequiredMarker": true,
+                                "isRequired": true,
+                                "isReadOnly": false,
+                                "value": "",
+                                "placeholder": null,
+                                "descriptions": []
+                            },
+                            {
+                                "label": "Owner",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": true,
+                                "isReadOnly": false,
+                                "value": "Ada Admin (admin@example.test)",
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "The owner must have a verified email address. The key cannot exceed the owner's permissions.",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Role",
+                                "kind": "select",
+                                "hasRequiredMarker": true,
+                                "isRequired": true,
+                                "isReadOnly": false,
+                                "value": "Parity reader",
+                                "placeholder": null,
+                                "descriptions": []
+                            },
+                            {
+                                "label": "Set all to",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "Choose a level",
+                                "placeholder": null,
+                                "descriptions": []
+                            },
+                            {
+                                "label": "Collections",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "No access",
+                                "placeholder": null,
+                                "descriptions": []
+                            },
+                            {
+                                "label": "Files",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "No access",
+                                "placeholder": null,
+                                "descriptions": []
+                            },
+                            {
+                                "label": "Collection allowlist (optional, comma-separated slugs)",
+                                "kind": "text",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "",
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "Leave empty to allow every collection the role can access. Scopes only narrow access.",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Expires",
+                                "kind": "text",
+                                "hasRequiredMarker": true,
+                                "isRequired": true,
+                                "isReadOnly": false,
+                                "value": "10/12/2026 08:00",
+                                "placeholder": "11/24/2026 14:30",
+                                "descriptions": [
+                                    {
+                                        "text": "Format: 11/24/2026 14:30 (America/New_York).",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Allowed IP addresses",
+                                "kind": "text",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "",
+                                "placeholder": "203.0.113.4, 10.0.0.0/8",
+                                "descriptions": []
+                            },
+                            {
+                                "label": "Requests per minute",
+                                "kind": "number",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "",
+                                "placeholder": null,
+                                "descriptions": []
+                            }
+                        ],
+                        "actual": [
+                            {
+                                "label": "Name",
+                                "kind": "text",
+                                "hasRequiredMarker": true,
+                                "isRequired": true,
+                                "isReadOnly": false,
+                                "value": "",
+                                "placeholder": null,
+                                "descriptions": []
+                            },
+                            {
+                                "label": "Set all to",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "Choose a level",
+                                "placeholder": null,
+                                "descriptions": []
+                            },
+                            {
+                                "label": "AI clients (MCP server) and REST API",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "Read",
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "Read: query the Brain over MCP and the REST API. Write includes Read and opens Brain change proposals for a person to review (never direct writes).",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Sources (MCP tools)",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "No access",
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
+                                        "key": null
+                                    },
+                                    {
+                                        "text": "Highest you can grant: Read.",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Key for",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": true,
+                                "isReadOnly": false,
+                                "value": "A new agent",
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "Give each agent its own key, so you can see and revoke it on its own.",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Agent name",
+                                "kind": "text",
+                                "hasRequiredMarker": true,
+                                "isRequired": true,
+                                "isReadOnly": false,
+                                "value": "",
+                                "placeholder": "Cursor",
+                                "descriptions": []
+                            },
+                            {
+                                "label": "Widest visibility",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "Internal",
+                                "placeholder": null,
+                                "descriptions": []
+                            },
+                            {
+                                "label": "Folder",
+                                "kind": "text",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "",
+                                "placeholder": "e.g. rules/engineering",
+                                "descriptions": [
+                                    {
+                                        "text": "Optional: only items inside this folder of the brain.",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Role",
+                                "kind": "select",
+                                "hasRequiredMarker": true,
+                                "isRequired": true,
+                                "isReadOnly": false,
+                                "value": "Member",
+                                "placeholder": null,
+                                "descriptions": []
+                            },
+                            {
+                                "label": "Expires",
+                                "kind": "text",
+                                "hasRequiredMarker": true,
+                                "isRequired": true,
+                                "isReadOnly": false,
+                                "value": "10/12/2026 08:00",
+                                "placeholder": "11/24/2026 14:30",
+                                "descriptions": [
+                                    {
+                                        "text": "Format: 11/24/2026 14:30 (America/New_York).",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Allowed IP addresses",
+                                "kind": "text",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "",
+                                "placeholder": "203.0.113.4, 10.0.0.0/8",
+                                "descriptions": []
+                            },
+                            {
+                                "label": "Requests per minute",
+                                "kind": "number",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "",
+                                "placeholder": null,
+                                "descriptions": []
+                            }
+                        ]
+                    },
+                    "/helperText": {
+                        "expected": [
+                            {
+                                "text": "Name the key after the client that uses it, pick what it may do, and set a required expiry within 365 days.",
+                                "key": null
+                            },
+                            {
+                                "text": "The owner must have a verified email address. The key cannot exceed the owner's permissions.",
+                                "key": null
+                            },
+                            {
+                                "text": "Permissions *",
+                                "key": null
+                            },
+                            {
+                                "text": "Leave empty to allow every collection the role can access. Scopes only narrow access.",
+                                "key": null
+                            },
+                            {
+                                "text": "Format: 11/24/2026 14:30 (America/New_York).",
+                                "key": null
+                            }
+                        ],
+                        "actual": [
+                            {
+                                "text": "Name the key after the client that uses it, pick what it may do, and set a required expiry within 365 days.",
+                                "key": null
+                            },
+                            {
+                                "text": "Permissions *",
+                                "key": null
+                            },
+                            {
+                                "text": "Read: query the Brain over MCP and the REST API. Write includes Read and opens Brain change proposals for a person to review (never direct writes).",
+                                "key": null
+                            },
+                            {
+                                "text": "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
+                                "key": null
+                            },
+                            {
+                                "text": "Highest you can grant: Read.",
+                                "key": null
+                            },
+                            {
+                                "text": "Brain access",
+                                "key": null
+                            },
+                            {
+                                "text": "Limit what this key can see and who it acts as inside the Brain.",
+                                "key": null
+                            },
+                            {
+                                "text": "Give each agent its own key, so you can see and revoke it on its own.",
+                                "key": null
+                            },
+                            {
+                                "text": "Optional: only items inside this folder of the brain.",
+                                "key": null
+                            },
+                            {
+                                "text": "Format: 11/24/2026 14:30 (America/New_York).",
+                                "key": null
+                            }
+                        ]
+                    },
+                    "/paragraphs": {
+                        "expected": [
+                            "Name the key after the client that uses it, pick what it may do, and set a required expiry within 365 days.",
+                            "Fields marked with * are required.",
+                            "The owner must have a verified email address. The key cannot exceed the owner's permissions.",
+                            "Leave empty to allow every collection the role can access. Scopes only narrow access.",
+                            "This key has no effective access.",
+                            "It cannot read collections and items, create collection items, edit collection items, delete collection items, create collections, configure collection fields, read files, read private files, upload files, edit files, delete files or manage users, keys or settings.",
+                            "Format: 11/24/2026 14:30 (America/New_York)."
+                        ],
+                        "actual": [
+                            "Name the key after the client that uses it, pick what it may do, and set a required expiry within 365 days.",
+                            "Fields marked with * are required.",
+                            "Read: query the Brain over MCP and the REST API. Write includes Read and opens Brain change proposals for a person to review (never direct writes).",
+                            "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
+                            "Highest you can grant: Read.",
+                            "Limit what this key can see and who it acts as inside the Brain.",
+                            "Give each agent its own key, so you can see and revoke it on its own.",
+                            "Optional: only items inside this folder of the brain.",
+                            "This key can read the brain and report gaps. Access follows the key’s current perimeter and visibility limit. Gap reports count towards the key’s request rate limit.",
+                            "It cannot open or approve proposals, change settings or act as you.",
+                            "Format: 11/24/2026 14:30 (America/New_York)."
+                        ]
+                    },
+                    "/footerActions/1/isDisabled": {
+                        "expected": true,
+                        "actual": false
+                    },
+                    "/statusMessages/0": {
+                        "expected": "This key has no effective access. It cannot read collections and items, create collection items, edit collection items, delete collection items, create collections, configure collection fields, read files, read private files, upload files, edit files, delete files or manage users, keys or settings.",
+                        "actual": "This key can read the brain and report gaps. Access follows the key’s current perimeter and visibility limit. Gap reports count towards the key’s request rate limit. It cannot open or approve proposals, change settings or act as you."
+                    }
+                }
+            }
+        }
+    },
     "patterns": ["command-palette", "keyboard-shortcuts", "date-picker"],
     "requiredItems": [
         "theme",

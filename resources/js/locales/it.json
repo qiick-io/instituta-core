@@ -1961,8 +1961,6 @@
             "name": "Nome",
             "nameRequired": "Inserisci un nome.",
             "nameDescription": "Indica cosa usa la chiave, così la ritrovi quando va ruotata o revocata.",
-            "restrictions": "Restrizioni",
-            "restrictionsDescription": "Limiti facoltativi all’uso della chiave.",
             "expiresAt": "Scadenza",
             "expiresAtDescription": "La chiave smette di funzionare a quest’ora. Scegli una scadenza entro {{maximum}} giorni.",
             "ipAllowlist": "Indirizzi IP consentiti",
@@ -1974,7 +1972,17 @@
             "selectRole": "Seleziona un ruolo",
             "create": "Crea chiave API",
             "createDescription": "Dai alla chiave il nome del client che la usa, scegli cosa può fare e imposta una scadenza obbligatoria entro {{maximum}} giorni.",
-            "expiryUnavailableTime": "Questo orario non esiste nel tuo fuso orario. Scegli un altro orario."
+            "expiryUnavailableTime": "Questo orario non esiste nel tuo fuso orario. Scegli un altro orario.",
+            "sections": {
+                "keyDetails": "Dettagli della chiave",
+                "permissions": "Permessi",
+                "expiry": "Scadenza",
+                "restrictions": "Restrizioni"
+            },
+            "nameHelpLabel": "Informazioni sul nome della chiave",
+            "expiresAtHelpLabel": "Informazioni sulla scadenza",
+            "ipAllowlistHelpLabel": "Informazioni sugli indirizzi IP consentiti",
+            "rateLimitHelpLabel": "Informazioni sul limite di richieste"
         },
         "scopes": {
             "legend": "Permessi",
@@ -1983,7 +1991,12 @@
             "unavailable": "Il tuo account non può concedere l’accesso a questa risorsa.",
             "unavailableLevel": "Il livello di accesso selezionato non è disponibile. Scegli un altro livello.",
             "read": "Lettura",
-            "write": "Scrittura"
+            "write": "Scrittura",
+            "helpLabel": "Informazioni sui permessi",
+            "setAll": "Imposta tutti a",
+            "setAllPlaceholder": "Scegli un livello",
+            "maximum": "Massimo disponibile",
+            "maximumAvailable": "Il massimo che puoi concedere: {{level}}."
         },
         "secret": {
             "createdTitle": "Copia la chiave per “{{name}}”",

@@ -72,6 +72,43 @@ export function withApiKeyAccessLevel(
 }
 
 /**
+ * The highest access level among the actions the current user may grant on a resource.
+ * Empty choosable actions mean No access.
+ */
+export function highestGrantableApiKeyAccessLevel(
+    choosableActions: readonly ApiKeyScopeAction[],
+): ApiKeyAccessLevel {
+    if (choosableActions.includes('write')) {
+        return 'write';
+    }
+
+    if (choosableActions.includes('read')) {
+        return 'read';
+    }
+
+    return 'none';
+}
+
+/**
+ * Cap a requested level at what the user may grant. Write falls back to Read when only
+ * Read is choosable; an unavailable Read becomes No access.
+ */
+export function cappedApiKeyAccessLevel(
+    desiredLevel: ApiKeyAccessLevel,
+    choosableActions: readonly ApiKeyScopeAction[],
+): ApiKeyAccessLevel {
+    if (desiredLevel === 'none') {
+        return 'none';
+    }
+
+    if (desiredLevel === 'write') {
+        return highestGrantableApiKeyAccessLevel(choosableActions);
+    }
+
+    return choosableActions.includes('read') ? 'read' : 'none';
+}
+
+/**
  * Revoked wins over expired: a revoked key stays revoked whatever its expiry says.
  *
  * @param key - The key's `revoked_at` and `expires_at` (ISO-8601 or null)

@@ -103,6 +103,11 @@ jobs:
           tests/Browser/SourceTrustBrowserTest.php
           tests/Browser/SourceOnboardingBrowserTest.php
           tests/Browser/SourcePersonalDataBrowserTest.php
+          tests/Browser/ApiKeyCreateFormBrowserTest.php
+
+      - name: Rendered UI parity (API key create drawer, #577 for the other surfaces)
+        if: matrix.php == '8.4'
+        uses: qiick-io/app-ui/.github/actions/browser-parity@35b0072b687685c85d3961993884ecae11a1616b # app-ui develop after #429
 
       - name: Settings horizontal scroll (desktop and 390px, light and dark)
         if: matrix.php == '8.4'

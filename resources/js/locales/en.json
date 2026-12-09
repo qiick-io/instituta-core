@@ -1961,8 +1961,6 @@
             "name": "Name",
             "nameRequired": "Enter a name.",
             "nameDescription": "Say what uses the key, so it can be found when it has to be rotated or revoked.",
-            "restrictions": "Restrictions",
-            "restrictionsDescription": "Optional limits on how the key can be used.",
             "expiresAt": "Expires",
             "expiresAtDescription": "The key stops working at this time. Choose an expiry within {{maximum}} days.",
             "ipAllowlist": "Allowed IP addresses",
@@ -1974,7 +1972,17 @@
             "selectRole": "Choose a role",
             "create": "Create API key",
             "createDescription": "Name the key after the client that uses it, pick what it may do, and set a required expiry within {{maximum}} days.",
-            "expiryUnavailableTime": "This time does not exist in your time zone. Choose another time."
+            "expiryUnavailableTime": "This time does not exist in your time zone. Choose another time.",
+            "sections": {
+                "keyDetails": "Key details",
+                "permissions": "Permissions",
+                "expiry": "Expiry",
+                "restrictions": "Restrictions"
+            },
+            "nameHelpLabel": "About the key name",
+            "expiresAtHelpLabel": "About the expiry",
+            "ipAllowlistHelpLabel": "About allowed IP addresses",
+            "rateLimitHelpLabel": "About the request rate limit"
         },
         "scopes": {
             "legend": "Permissions",
@@ -1983,7 +1991,12 @@
             "unavailable": "Your account cannot grant access to this resource.",
             "unavailableLevel": "The selected access level is unavailable. Choose another level.",
             "read": "Read",
-            "write": "Write"
+            "write": "Write",
+            "helpLabel": "About permissions",
+            "setAll": "Set all to",
+            "setAllPlaceholder": "Choose a level",
+            "maximum": "Maximum available",
+            "maximumAvailable": "Highest you can grant: {{level}}."
         },
         "secret": {
             "createdTitle": "Copy the key for “{{name}}”",

@@ -9,6 +9,7 @@ import {
     FieldLegend,
     FieldSet,
 } from '@/components/ui/field';
+import { FieldHelp } from '@/components/ui/field-help';
 import {
     Select,
     SelectContent,
@@ -16,10 +17,15 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import { apiKeyAccessLevel, withApiKeyAccessLevel } from '@/lib/api-key-scopes';
 import type {
     ApiKeyAccessLevel,
     ApiKeyScopeAction,
+} from '@/lib/api-key-scopes';
+import {
+    apiKeyAccessLevel,
+    cappedApiKeyAccessLevel,
+    highestGrantableApiKeyAccessLevel,
+    withApiKeyAccessLevel,
 } from '@/lib/api-key-scopes';
 
 /** One resource a key can be given access to, as the app names and describes it. */
@@ -47,10 +53,53 @@ export type ApiKeyScopePickerProps = {
     isDisabled?: boolean;
 };
 
+type QuickSetLevel = ApiKeyAccessLevel | 'maximum';
+
+/** Choosable actions for a resource row (available minus disabled). */
+function choosableActionsFor(
+    scopeResource: ApiKeyScopeResource,
+): ApiKeyScopeAction[] {
+    const availableActions = scopeResource.availableActions ?? [
+        'read',
+        'write',
+    ];
+    const disabledActions = new Set(scopeResource.disabledActions ?? []);
+
+    return availableActions.filter((action) => !disabledActions.has(action));
+}
+
+/**
+ * Apply a quick-set choice to every resource, capping each row at what the user may grant.
+ */
+function scopesForQuickSet(
+    resources: readonly ApiKeyScopeResource[],
+    currentScopes: readonly string[],
+    quickSetLevel: QuickSetLevel,
+): string[] {
+    let nextScopes = [...currentScopes];
+
+    for (const scopeResource of resources) {
+        const choosableActions = choosableActionsFor(scopeResource);
+        const desiredLevel =
+            quickSetLevel === 'maximum'
+                ? highestGrantableApiKeyAccessLevel(choosableActions)
+                : cappedApiKeyAccessLevel(quickSetLevel, choosableActions);
+
+        nextScopes = withApiKeyAccessLevel(
+            nextScopes,
+            scopeResource.resource,
+            desiredLevel,
+        );
+    }
+
+    return nextScopes;
+}
+
 /**
  * Each resource has a short Select (No access / Read / Write). Write includes read, so
  * the value carries at most one scope per resource. Uses the registry Select, not a
- * native <select> (F50 / docs/forms.md).
+ * native <select> (F50 / docs/forms.md). A “Set all to” control above the rows applies
+ * one level to every resource, capped at each row's grantable maximum.
  */
 export function ApiKeyScopePicker({
     resources,
@@ -62,19 +111,71 @@ export function ApiKeyScopePicker({
     const { t } = useTranslation();
     const pickerId = useId();
     const errorId = `${pickerId}-error`;
+    const setAllId = `${pickerId}-set-all`;
 
     return (
         <FieldSet
             className="gap-3"
             data-invalid={error ? true : undefined}
             aria-describedby={error ? errorId : undefined}
+            data-test="api-key-permissions"
         >
-            <FieldLegend variant="label" className="mb-0">
-                {t('apiKeys.scopes.legend')} *
-            </FieldLegend>
-            <FieldDescription>
-                {t('apiKeys.scopes.description')}
-            </FieldDescription>
+            <div className="flex items-center gap-1">
+                <FieldLegend variant="label" className="mb-0">
+                    {t('apiKeys.scopes.legend')} *
+                </FieldLegend>
+                <FieldHelp label={t('apiKeys.scopes.helpLabel')}>
+                    {t('apiKeys.scopes.description')}
+                </FieldHelp>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+                <FieldLabel
+                    htmlFor={setAllId}
+                    className="text-muted-foreground"
+                >
+                    {t('apiKeys.scopes.setAll')}
+                </FieldLabel>
+                {/* An action, not a state: reset to the placeholder so the same choice applies again. */}
+                <Select
+                    value=""
+                    disabled={isDisabled || resources.length === 0}
+                    onValueChange={(nextLevel) =>
+                        onChange(
+                            scopesForQuickSet(
+                                resources,
+                                value,
+                                nextLevel as QuickSetLevel,
+                            ),
+                        )
+                    }
+                >
+                    <SelectTrigger
+                        id={setAllId}
+                        className="w-[12.5rem]"
+                        data-test="api-key-set-all"
+                    >
+                        <SelectValue
+                            placeholder={t('apiKeys.scopes.setAllPlaceholder')}
+                        />
+                    </SelectTrigger>
+                    <SelectContent>
+                        <SelectItem value="none">
+                            {t('apiKeys.scopes.none')}
+                        </SelectItem>
+                        <SelectItem value="read">
+                            {t('apiKeys.scopes.read')}
+                        </SelectItem>
+                        <SelectItem value="write">
+                            {t('apiKeys.scopes.write')}
+                        </SelectItem>
+                        <SelectItem value="maximum">
+                            {t('apiKeys.scopes.maximum')}
+                        </SelectItem>
+                    </SelectContent>
+                </Select>
+            </div>
+
             <div className="flex flex-col divide-y rounded-md border">
                 {resources.map((scopeResource) => {
                     const selectId = `${pickerId}-${scopeResource.resource}`;
@@ -86,9 +187,7 @@ export function ApiKeyScopePicker({
                     const disabledActions = new Set(
                         scopeResource.disabledActions ?? [],
                     );
-                    const choosableActions = availableActions.filter(
-                        (action) => !disabledActions.has(action),
-                    );
+                    const choosableActions = choosableActionsFor(scopeResource);
                     const hasActions = choosableActions.length > 0;
                     const level = apiKeyAccessLevel(
                         value,
@@ -97,6 +196,8 @@ export function ApiKeyScopePicker({
                     // Keep a stale level visible until the user changes or clears it.
                     const isLevelUnavailable =
                         level !== 'none' && !choosableActions.includes(level);
+                    const maximumLevel =
+                        highestGrantableApiKeyAccessLevel(choosableActions);
                     const description = isLevelUnavailable
                         ? t('apiKeys.scopes.unavailableLevel')
                         : hasActions
@@ -117,6 +218,15 @@ export function ApiKeyScopePicker({
                                 {description ? (
                                     <FieldDescription id={descriptionId}>
                                         {description}
+                                    </FieldDescription>
+                                ) : null}
+                                {hasActions && maximumLevel !== 'write' ? (
+                                    <FieldDescription>
+                                        {t('apiKeys.scopes.maximumAvailable', {
+                                            level: t(
+                                                `apiKeys.scopes.${maximumLevel}`,
+                                            ),
+                                        })}
                                     </FieldDescription>
                                 ) : null}
                             </FieldContent>
