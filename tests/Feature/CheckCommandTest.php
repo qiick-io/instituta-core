@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\Organisation;
 use App\Models\Source;
 use App\Models\VaultVersion;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
@@ -71,5 +72,22 @@ it('reports missing tables as well as altered column types and nullability', fun
         ->expectsOutputToContain('Table [cache_locks] is missing.')
         ->expectsOutputToContain('Column [cache.value] has type [integer], expected [text].')
         ->expectsOutputToContain('Column [cache.value] must be non-nullable.')
+        ->assertFailed();
+});
+
+it('rejects a MariaDB JSON column replaced with unchecked longtext', function (): void {
+    $connection = DB::connection();
+
+    if (! $connection instanceof MySqlConnection || ! $connection->isMaria()) {
+        $this->markTestSkipped('MariaDB represents JSON as longtext with a check constraint.');
+    }
+
+    Schema::dropColumns('proposals', ['frontmatter_changes']);
+    Schema::table('proposals', function (Blueprint $table): void {
+        $table->longText('frontmatter_changes')->nullable()->collation('utf8mb4_bin');
+    });
+
+    $this->artisan('instituta:check')
+        ->expectsOutputToContain('Column [proposals.frontmatter_changes] has type [longtext], expected [json].')
         ->assertFailed();
 });

@@ -44,6 +44,7 @@ final class CreateMigrationSchemaService
                 }
 
                 $liveColumns = array_column($schema->getColumns($table), null, 'name');
+                $legacyJsonColumns = null;
 
                 foreach ($columns as $column) {
                     $name = (string) $column->string('name');
@@ -57,8 +58,17 @@ final class CreateMigrationSchemaService
                     }
 
                     $expectedTypes = $this->typeNames($connection, $column);
+                    $liveType = $liveColumn['type_name'];
 
-                    if ($expectedTypes !== [] && ! in_array($liveColumn['type_name'], $expectedTypes, true)) {
+                    if ($expectedTypes === ['json'] && $liveType === 'longtext' && $connection instanceof MySqlConnection && $connection->isMaria()) {
+                        $legacyJsonColumns ??= $this->mariaDbJsonColumnNames($connection, $table);
+
+                        if (in_array($name, $legacyJsonColumns, true)) {
+                            $liveType = 'json';
+                        }
+                    }
+
+                    if ($expectedTypes !== [] && ! in_array($liveType, $expectedTypes, true)) {
                         $problems[] = "Column [{$qualifiedName}] has type [{$liveColumn['type']}], expected [".implode(' or ', $expectedTypes).'].';
                     }
 
@@ -77,6 +87,31 @@ final class CreateMigrationSchemaService
         }
 
         return $problems;
+    }
+
+    /**
+     * Older Laravel versions report MariaDB JSON as longtext. The matching
+     * JSON_VALID constraint distinguishes JSON storage from unchecked text.
+     *
+     * @return list<string>
+     */
+    private function mariaDbJsonColumnNames(MySqlConnection $connection, string $table): array
+    {
+        /** @var list<object{column_name: string}> $jsonColumns */
+        $jsonColumns = $connection->selectFromWriteConnection(<<<'SQL'
+            select column_metadata.column_name
+            from information_schema.columns as column_metadata
+            where column_metadata.table_schema = schema()
+                and column_metadata.table_name = ? and column_metadata.data_type = 'longtext'
+                and exists (
+                    select 1 from information_schema.check_constraints as constraint_metadata
+                    where constraint_metadata.constraint_schema = column_metadata.table_schema
+                        and constraint_metadata.table_name = column_metadata.table_name
+                        and constraint_metadata.check_clause = concat('json_valid(`', replace(column_metadata.column_name, '`', '``'), '`)')
+                )
+            SQL, [$connection->getTablePrefix().$table]);
+
+        return array_column($jsonColumns, 'column_name');
     }
 
     /**
@@ -216,7 +251,7 @@ final class CreateMigrationSchemaService
                 'integer' => ['int'],
                 'smallInteger' => ['smallint'],
                 'boolean', 'tinyInteger' => ['tinyint'],
-                'json', 'jsonb' => $connection instanceof MySqlConnection && $connection->isMaria() ? ['longtext'] : ['json'],
+                'json', 'jsonb' => ['json'],
                 'dateTime', 'longText', 'mediumText' => [strtolower($type)],
                 'char', 'date', 'enum', 'text', 'timestamp' => [$type],
                 default => [],
