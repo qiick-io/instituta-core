@@ -252,6 +252,25 @@ it('pins old sections and their provenance across syncs, checks the credential a
     $this->getJson('/api/v1/context?'.http_build_query(['scope' => $this->organisation->id, 'q' => 'teal', 'session' => $session]), $this->headers)
         ->assertOk()->assertJsonPath('snapshot', 'instituta@v1')->assertSee('Primary: teal.')->assertDontSee('Primary: blue.');
 
+    $searchUrl = '/api/v1/search?'.http_build_query(['scope' => $this->organisation->id, 'q' => 'teal', 'session' => $session]);
+    $connection = DB::connection();
+    $connection->enableQueryLog();
+
+    try {
+        $this->getJson($searchUrl, $this->headers)
+            ->assertOk()->assertJsonPath('results.0.id', $item->id)->assertSee('Primary: teal.');
+        $membershipQueries = array_values(array_filter(array_column($connection->getQueryLog(), 'query'),
+            static fn (string $sql): bool => str_contains($sql, 'vault_version_items')));
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+
+    if ($connection->getDriverName() === 'mysql') {
+        expect($membershipQueries)->toHaveCount(1)
+            ->and($membershipQueries[0])->toStartWith('select `item_revisions`.`id` from');
+    }
+
     $secondKey = app(CreateApiKeyAction::class)->execute(
         principal: $this->key->principal,
         name: 'another credential',
@@ -272,6 +291,7 @@ it('pins old sections and their provenance across syncs, checks the credential a
 
     $item->fresh()->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
     $this->getJson('/api/v1/items/'.$item->id.'?session='.$session, $this->headers)->assertNotFound();
+    $this->getJson($searchUrl, $this->headers)->assertOk()->assertJsonPath('results', []);
 });
 
 it('serves a freeze from a published revision and rolls back an invalid source publication', function (): void {

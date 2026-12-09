@@ -628,7 +628,7 @@ final class IndexedContractService
             ?: strcmp($left['id'], $right['id'])
             ?: strcmp($left['anchor'], $right['anchor']);
 
-        foreach ($items->lazyById(100) as $revision) {
+        foreach ($this->snapshots()->revisionsForSearch($items) as $revision) {
             $item = $this->readItem($revision);
             $matches = [];
 
@@ -1244,20 +1244,20 @@ final class IndexedContractService
     }
 
     /** @return Builder<Item>|Builder<ItemRevision> */
-    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read): Builder
+    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false): Builder
     {
-        return $read->usesLiveIndex() ? $this->liveItems($perimeter, $read) : $this->readRevisions($perimeter, $read)
+        return $read->usesLiveIndex() ? $this->liveItems($perimeter, $read) : $this->readRevisions($perimeter, $read, $shouldMaterializeKeys)
             ->when($perimeter->scopeType === ScopeTypeEnum::Product, fn (Builder $items) => $items->where('product_id', $perimeter->scopeId));
     }
 
     /** @return Builder<ItemRevision> */
-    private function readRevisions(PerimeterData $perimeter, VaultReadData $read): Builder
+    private function readRevisions(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false): Builder
     {
         if ($read->snapshot === null) {
             return ItemRevision::query()->whereRaw('1 = 0');
         }
 
-        return $this->snapshots()->revisions($perimeter, $read->snapshot, $read->isPublishedFallback);
+        return $this->snapshots()->revisions($perimeter, $read->snapshot, $read->isPublishedFallback, $shouldMaterializeKeys);
     }
 
     private function readItem(Item|ItemRevision $record): Item
@@ -1342,7 +1342,7 @@ final class IndexedContractService
      */
     private function searchItemsQuery(PerimeterData $perimeter, ?string $area, ?string $productId, VaultReadData $read): Builder
     {
-        $items = $this->itemsQuery($perimeter, $read);
+        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: true);
 
         if ($area !== null && $area !== '') {
             $items->where('area', $area);
