@@ -2230,5 +2230,9 @@
     },
     "collapsibleSection": {
         "advanced": "Avanzate"
+    },
+    "stepper": {
+        "label": "Avanzamento",
+        "completed": "completato"
     }
 }

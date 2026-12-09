@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import ReconnectSourceController from '@/actions/App/Http/Controllers/Brain/ReconnectSourceController';
 import SourceAccessController from '@/actions/App/Http/Controllers/Brain/SourceAccessController';
+import { Stepper } from '@/components/stepper';
 import { Button } from '@/components/ui/button';
 import {
     Drawer,
@@ -225,6 +226,13 @@ export function AddSourceDrawer({
             return;
         }
 
+        // Back from Review without a new access check: keep what the user already reviewed.
+        if (form.data.access_receipt === checked.receipt) {
+            setStep(2);
+
+            return;
+        }
+
         form.setData({
             ...EMPTY_REVIEW,
             provider: kind,
@@ -281,6 +289,7 @@ export function AddSourceDrawer({
                                 step={step}
                                 shouldSkipChoice={kinds.length === 1}
                                 isReconnect={Boolean(reconnect)}
+                                onStepSelect={isBusy ? undefined : setStep}
                             />
                             <form
                                 className="flex min-h-0 flex-1 flex-col"
@@ -379,17 +388,24 @@ export function AddSourceDrawer({
     );
 }
 
-/** Describes the current step in the accessible drawer header. */
+/**
+ * Describes the current step in the drawer header. Finished steps go back
+ * like the Back button, keeping what was entered; the choice step is left out
+ * when there is only one kind of source.
+ */
 function SourceWizardHeader({
     step,
     shouldSkipChoice,
     isReconnect,
+    onStepSelect,
 }: {
     step: number;
     shouldSkipChoice: boolean;
     isReconnect: boolean;
+    onStepSelect?: (step: number) => void;
 }) {
     const { t } = useTranslation();
+    const firstShownStep = shouldSkipChoice ? 1 : 0;
 
     return (
         <DrawerHeader>
@@ -404,24 +420,21 @@ function SourceWizardHeader({
                 {t(`brain.sources.wizard.steps.${STEPS[step]}.description`)}
             </DrawerDescription>
             {isReconnect ? null : (
-                <ol
-                    className="flex flex-wrap gap-3 text-sm text-muted-foreground"
+                <Stepper
+                    className="pt-2"
                     aria-label={t('brain.sources.wizard.stepsLabel')}
-                >
-                    {STEPS.map((item, index) =>
-                        shouldSkipChoice && index === 0 ? null : (
-                            <li
-                                key={item}
-                                aria-current={
-                                    index === step ? 'step' : undefined
-                                }
-                                className="aria-[current=step]:font-semibold aria-[current=step]:text-foreground"
-                            >
-                                {t(`brain.sources.wizard.steps.${item}.title`)}
-                            </li>
-                        ),
-                    )}
-                </ol>
+                    steps={STEPS.slice(firstShownStep).map((item) => ({
+                        id: item,
+                        title: t(`brain.sources.wizard.steps.${item}.title`),
+                    }))}
+                    currentStepIndex={step - firstShownStep}
+                    onStepSelect={
+                        onStepSelect
+                            ? (stepIndex) =>
+                                  onStepSelect(stepIndex + firstShownStep)
+                            : undefined
+                    }
+                />
             )}
         </DrawerHeader>
     );
