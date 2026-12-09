@@ -20,7 +20,10 @@ import {
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { LogoField } from '@/components/brain/logo-field';
+import { useSlugAutofill } from '@/hooks/use-slug-autofill';
 import { STRING_LIMITS } from '@/lib/string-limits';
+
+const CLIENT_SLUG_MAX_LENGTH = 64;
 
 const EMPTY_CLIENT_FORM: {
     name: string;
@@ -60,6 +63,10 @@ export function ClientFormDrawer({
     const { t } = useTranslation();
     const form = useForm({ ...EMPTY_CLIENT_FORM });
     const isCreate = editing === null;
+    const { suggestSlug, setHasEditedSlug } = useSlugAutofill({
+        isCreate,
+        maximumLength: CLIENT_SLUG_MAX_LENGTH,
+    });
 
     useEffect(() => {
         if (!open) {
@@ -79,9 +86,10 @@ export function ClientFormDrawer({
             form.setDefaults({ ...EMPTY_CLIENT_FORM });
             form.reset();
             form.clearErrors();
+            setHasEditedSlug(false);
         }
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable
-    }, [editing, open]);
+    }, [editing, open, setHasEditedSlug]);
 
     const submit = (): void => {
         const opts = {
@@ -144,10 +152,17 @@ export function ClientFormDrawer({
                             </FieldLabel>
                             <Input
                                 id="client_name"
+                                name="name"
                                 value={form.data.name}
-                                onChange={(event) =>
-                                    form.setData('name', event.target.value)
-                                }
+                                onChange={(event) => {
+                                    const name = event.target.value;
+                                    const suggestion = suggestSlug(name);
+                                    form.setData((current) => ({
+                                        ...current,
+                                        name,
+                                        slug: suggestion ?? current.slug,
+                                    }));
+                                }}
                                 required
                                 maxLength={STRING_LIMITS.NAME}
                                 autoComplete="organization"
@@ -174,12 +189,17 @@ export function ClientFormDrawer({
                             </FieldLabel>
                             <Input
                                 id="client_slug"
+                                name="slug"
                                 value={form.data.slug}
-                                onChange={(event) =>
-                                    form.setData('slug', event.target.value)
-                                }
+                                onChange={(event) => {
+                                    setHasEditedSlug(true);
+                                    form.setData('slug', event.target.value);
+                                }}
                                 required
-                                maxLength={64}
+                                maxLength={CLIENT_SLUG_MAX_LENGTH}
+                                autoCorrect="off"
+                                autoCapitalize="none"
+                                spellCheck={false}
                                 className="font-mono text-sm"
                                 placeholder={t('brain.clients.slugPlaceholder')}
                                 aria-invalid={
