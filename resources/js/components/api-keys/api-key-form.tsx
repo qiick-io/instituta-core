@@ -14,7 +14,7 @@ import {
 import { FieldHelp } from '@/components/ui/field-help';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
-import { dateFromWire, isDatePickerTimeZone } from '@/lib/date-picker';
+import { dateFromWire, isDatePickerTimeZone } from '../../lib/date-picker';
 
 const DEFAULT_EXPIRY_DAYS = 90;
 const MAXIMUM_EXPIRY_DAYS = 365;
