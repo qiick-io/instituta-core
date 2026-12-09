@@ -16,7 +16,9 @@ use App\Models\ItemSection;
 use App\Models\StructuredRow;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
+use App\Services\Authorization\BrainPerimeterQueryService;
 use Carbon\CarbonImmutable;
+use Generator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -25,6 +27,8 @@ use InvalidArgumentException;
 /** Resolves snapshot selectors and projects historical rows through today's resource evaluator. */
 final readonly class VaultSnapshotService
 {
+    private const int SEARCH_BATCH_SIZE = 100;
+
     public function __construct(private PerimeterScopeColumnsService $scopeColumns) {}
 
     public function select(PerimeterData $perimeter, ApiKey $apiKey, mixed $session, mixed $asOf): ?VaultVersion
@@ -91,18 +95,47 @@ final readonly class VaultSnapshotService
     }
 
     /** @return Builder<ItemRevision> */
-    public function revisions(PerimeterData $perimeter, VaultVersion $vault, bool $isPublishedFallback = false): Builder
-    {
-        $revisions = ItemRevision::query()->withinPerimeter($perimeter)
+    public function revisions(
+        PerimeterData $perimeter,
+        VaultVersion $vault,
+        bool $isPublishedFallback = false,
+        bool $shouldMaterializeKeys = false,
+    ): Builder {
+        $authorization = app(BrainPerimeterQueryService::class);
+        $revisions = $authorization->restrict(ItemRevision::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys)
             ->whereIn('id', $vault->getConnection()->table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'));
 
         if (! $isPublishedFallback) {
             // Historical pins also require access to the current item. During a draft the latest
             // publication itself supplies the current coordinates for unpinned reads.
-            $revisions->whereIn('item_id', Item::query()->withinPerimeter($perimeter)->select('id'));
+            $currentItems = $authorization->restrict(Item::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys);
+            $revisions->whereIn('item_id', $currentItems->select('id'));
         }
 
         return app(SourceTrustService::class)->withCurrentLevel($revisions);
+    }
+
+    /**
+     * MySQL authorizes the snapshot in one narrow ID query. The read transaction then
+     * loads the immutable revision bodies by those IDs in bounded batches.
+     *
+     * @param  Builder<ItemRevision>  $revisions
+     * @return Generator<int, ItemRevision>
+     */
+    public function revisionsForSearch(Builder $revisions): Generator
+    {
+        if ($revisions->getModel()->getConnection()->getDriverName() !== 'mysql') {
+            yield from $revisions->lazyById(self::SEARCH_BATCH_SIZE);
+
+            return;
+        }
+
+        $revisionIds = (clone $revisions)->select('item_revisions.id')->toBase()->cursor();
+        $revisionBodies = app(SourceTrustService::class)->withCurrentLevel(ItemRevision::query());
+
+        foreach ($revisionIds->chunk(self::SEARCH_BATCH_SIZE) as $batch) {
+            yield from (clone $revisionBodies)->whereKey($batch->pluck('id')->all())->get();
+        }
     }
 
     public function find(PerimeterData $perimeter, VaultVersion $vault, string $reference, bool $isProductLayerOnly, bool $isPublishedFallback = false): ?Item

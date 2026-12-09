@@ -423,6 +423,33 @@ it('returns MySQL search snippets and context for matching megabyte sections', f
         ->assertJsonPath('omitted.0.anchor', 'body');
 });
 
+it('ranks MySQL prefixes without timing out on megabyte sections that miss a term', function (): void {
+    if (DB::getDriverName() !== 'mysql') {
+        $this->markTestSkipped('This regression exercises the MySQL keyword driver.');
+    }
+
+    $seed = searchSeed();
+    $ascii = searchIndexItem($seed, 'ASCII section', 'CANARY, '.str_repeat('repeat ', 225_000), 'rules/ascii.md');
+    $unicode = searchIndexItem($seed, 'Unicode section', 'Kelvin_guide — canaries and Äpfel.', 'rules/unicode.md');
+    searchIndexItem($seed, 'Infixes', 'subcanary x_kelvin_guide', 'rules/infixes.md');
+    $headers = ['Authorization' => 'Bearer '.$seed['plain']];
+    $query = http_build_query(['scope' => $seed['org']->id, 'q' => 'canar kelvin_g missing']);
+
+    $this->getJson('/api/v1/search?'.$query, $headers)
+        ->assertOk()
+        ->assertJsonCount(2, 'results')
+        ->assertJsonPath('results.0.id', $unicode->id)
+        ->assertJsonPath('results.0.score', 2)
+        ->assertJsonPath('results.1.id', $ascii->id)
+        ->assertJsonPath('results.1.score', 1);
+
+    $unicodeQuery = http_build_query(['scope' => $seed['org']->id, 'q' => 'äpf']);
+    $this->getJson('/api/v1/search?'.$unicodeQuery, $headers)
+        ->assertOk()
+        ->assertJsonCount(1, 'results')
+        ->assertJsonPath('results.0.id', $unicode->id);
+});
+
 it('refuses search on unsupported drivers', function (): void {
     $this->app->bind(SearchIndexContract::class, fn (): SearchIndexContract => new UnsupportedSearchDriver);
 

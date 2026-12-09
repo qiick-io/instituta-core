@@ -34,8 +34,12 @@ final readonly class BrainPerimeterQueryService
      * @param  Builder<ResourceModel>  $query
      * @return Builder<ResourceModel>
      */
-    public function restrict(Builder $query, PerimeterData $perimeter, string $action = BrainResourceRegistryService::READ): Builder
-    {
+    public function restrict(
+        Builder $query,
+        PerimeterData $perimeter,
+        string $action = BrainResourceRegistryService::READ,
+        bool $shouldMaterializeKeys = false,
+    ): Builder {
         $request = $this->request($perimeter, $action);
         $model = $query->getModel();
         $table = $model->getTable();
@@ -53,7 +57,17 @@ final readonly class BrainPerimeterQueryService
             }
 
             // Authorize the typed candidate only: never scan the multi-type UNION ALL view.
-            $keys = $this->evaluator->constraintFor($request, $table)->query()->selectRaw('1')
+            $authorized = $this->evaluator->constraintFor($request, $table)->query();
+            if ($shouldMaterializeKeys && $connection->getDriverName() === 'mysql') {
+                // Keep bulk historical reads from joining every revision to the grants
+                // again through the unindexed expression that builds its record key.
+                $authorized = $connection->query()->fromSub(
+                    $authorized->select('record_key', 'boundary_key')->distinct(),
+                    'access_authorized',
+                );
+            }
+
+            $keys = $authorized->selectRaw('1')
                 ->whereColumn('access_authorized.record_key', 'brain_records.record_key')
                 ->whereColumn('access_authorized.boundary_key', 'brain_records.organisation_id');
             $records = $connection->table("{$candidateTable} as brain_records")->selectRaw('1')

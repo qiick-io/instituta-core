@@ -17,6 +17,10 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
 {
     private const int SNIPPET_LENGTH = 160;
 
+    private const string SECTION_TEXT = "CONCAT_WS(' ', item_sections.heading, item_sections.body)";
+
+    private const string WORD_START = '(?<![[:alnum:]_])';
+
     /** Bound transferred text while leaving room to trim leading whitespace in PHP. */
     private const int SNIPPET_PREFIX_LENGTH = 1024;
 
@@ -31,22 +35,22 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         ?string $area = null,
         int $limit = 20,
     ): array {
-        preg_match_all('/[\p{L}\p{N}_]+/u', mb_strtolower($query), $terms);
-        $prefixes = array_map(static fn (string $term): string => '(^|[^[:alnum:]_])'.$term, array_unique($terms[0]));
+        preg_match_all('/[\p{L}\p{N}_]+/u', mb_strtolower($query), $matches);
+        $terms = array_values(array_unique($matches[0]));
 
-        if ($prefixes === []) {
+        if ($terms === []) {
             return [];
         }
 
         $limit = max(1, min(50, $limit));
-        $score = implode(' + ', array_fill(0, count($prefixes), "REGEXP_LIKE(CONCAT_WS(' ', item_sections.heading, item_sections.body), ?, 'i')"));
 
         // ponytail: scan only eligible sections. Use the MySQL FULLTEXT index from #24 when it ships.
         $ranked = DB::table('item_sections')->useWritePdo()
             // Materialize eligible IDs once, so authorization runs per item instead of per section.
             ->joinSub((clone $allowedItems)->distinct(), 'allowed_items', 'allowed_items.id', '=', 'item_sections.item_id')
-            ->select(['item_sections.id as section_id', 'item_sections.item_id'])
-            ->selectRaw($score.' AS score', $prefixes)
+            ->select(['item_sections.id as section_id', 'item_sections.item_id']);
+
+        $this->rankPrefixes($ranked, $terms)
             ->having('score', '>', 0)
             ->orderByDesc('score')
             ->orderBy('item_sections.id')
@@ -70,5 +74,34 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             ]);
 
         return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit);
+    }
+
+    /**
+     * Normalize ASCII sections once for bytewise prefix checks. Keep ICU's Unicode
+     * word boundaries and case folding whenever the terms or the section need them.
+     *
+     * @param  list<string>  $terms
+     */
+    private function rankPrefixes(Builder $ranked, array $terms): Builder
+    {
+        $regexScore = implode(' + ', array_fill(0, count($terms), 'REGEXP_LIKE('.self::SECTION_TEXT.", ?, 'i')"));
+        $regexPrefixes = array_map(static fn (string $term): string => self::WORD_START.$term, $terms);
+
+        if (! mb_check_encoding(implode('', $terms), 'ASCII')) {
+            return $ranked->selectRaw($regexScore.' AS score', $regexPrefixes);
+        }
+
+        $text = 'CONVERT('.self::SECTION_TEXT.' USING utf8mb4)';
+        // LIMIT prevents the lateral expression from being inlined into every term check.
+        $ranked->joinLateral(DB::query()->selectRaw("
+            CASE WHEN OCTET_LENGTH($text) = CHAR_LENGTH($text) THEN
+                CAST(CONCAT(' ', REGEXP_REPLACE(LOWER($text COLLATE utf8mb4_bin), '[^a-z0-9_ ]+', ' ', 1, 0, 'c')) AS BINARY)
+            END AS ascii_words
+        ")->limit(1), 'keyword_text');
+
+        $asciiScore = implode(' + ', array_fill(0, count($terms), '(LOCATE(CAST(? AS BINARY), keyword_text.ascii_words) > 0)'));
+        $asciiPrefixes = array_map(static fn (string $term): string => ' '.$term, $terms);
+
+        return $ranked->selectRaw("IF(keyword_text.ascii_words IS NULL, $regexScore, $asciiScore) AS score", [...$regexPrefixes, ...$asciiPrefixes]);
     }
 }
