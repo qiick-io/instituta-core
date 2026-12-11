@@ -12,7 +12,7 @@ use Illuminate\Database\Eloquent\Builder;
  * Single query scope that applies PerimeterData to models with scope columns: the scope, the
  * visibility ceiling, and the area and path limits.
  *
- * @method static Builder<static> withinPerimeter(PerimeterData $perimeter)
+ * @method static Builder<static> withinPerimeter(PerimeterData $perimeter, bool $shouldMaterializeKeys = false)
  */
 trait AppliesPerimeterScopeTrait
 {
@@ -20,9 +20,9 @@ trait AppliesPerimeterScopeTrait
      * @param  Builder<static>  $query
      * @return Builder<static>
      */
-    public function scopeWithinPerimeter(Builder $query, PerimeterData $perimeter): Builder
+    public function scopeWithinPerimeter(Builder $query, PerimeterData $perimeter, bool $shouldMaterializeKeys = false): Builder
     {
-        return app(BrainPerimeterQueryService::class)->restrict($query, $perimeter);
+        return app(BrainPerimeterQueryService::class)->restrict($query, $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys);
     }
 
     /**

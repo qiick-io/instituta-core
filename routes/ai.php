@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Middleware\AuthenticateMcpMiddleware;
 use App\Http\Middleware\EnsureMcpEnabledMiddleware;
+use App\Http\Middleware\LimitMcpDatabaseWorkMiddleware;
 use App\Http\Middleware\SetPermissionsTeamFromOrganisationMiddleware;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Servers\LocalBrainServer;
@@ -18,6 +19,7 @@ Mcp::web('/mcp', HttpBrainServer::class)
     ->withoutMiddleware(AddWwwAuthenticateHeader::class)
     ->middleware([
         EnsureMcpEnabledMiddleware::class,
+        LimitMcpDatabaseWorkMiddleware::class,
         McpChallengeMiddleware::class,
         AuthenticateMcpMiddleware::class,
         SetPermissionsTeamFromOrganisationMiddleware::class,

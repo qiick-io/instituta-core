@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mcp\Tools\Http;
 
 use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\HybridSearchService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -97,8 +98,13 @@ class InstitutaSearchTool extends Tool
                 $mode,
                 $productId,
                 $snapshot,
+                embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
             ));
         } catch (RuntimeException $exception) {
+            if (McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
+                throw $exception;
+            }
+
             return Response::error(ContractErrorCodeEnum::SearchUnsupported->mcpText($exception->getMessage()));
         } catch (Throwable $exception) {
             report($exception);

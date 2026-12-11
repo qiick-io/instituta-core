@@ -27,6 +27,8 @@ use App\Services\BrainRequestScopeService;
 use App\Services\SourceSyncService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Queue\SyncQueue;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
@@ -314,6 +316,18 @@ it('runs the whole source flow over MCP', function (): void {
         ->and($synced['sync'])->toBe('requested')
         ->and($status[0]['sync_status'])->toBe('queued');
     Queue::assertPushed(SyncSourceJob::class);
+});
+
+it('keeps a Git sync out of the MCP request on the synchronous queue', function (): void {
+    Queue::shouldReceive('connection')->andReturn(new SyncQueue);
+    Bus::fake([SyncSourceJob::class]);
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+
+    $response = sourceTool($plain, 'instituta_source_sync', ['source_id' => $this->source->id]);
+
+    expect(sourceToolError($response))->toBe('[request_failed] MCP source sync requires a background queue.')
+        ->and($this->source->refresh()->sync_status)->toBe(SyncStatusEnum::Idle);
+    Bus::assertNotDispatched(SyncSourceJob::class);
 });
 
 it('issues source scopes from the key form and describes them in the summary', function (): void {

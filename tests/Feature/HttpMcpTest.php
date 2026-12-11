@@ -34,6 +34,7 @@ use App\Models\VaultVersion;
 use App\Services\ApiKeyEffectiveAccessService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\BrainRequestScopeService;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\Fluent\AssertableJson;
@@ -124,6 +125,71 @@ it('returns 401 without a bearer key when MCP is enabled', function (): void {
             'protocolVersion' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
             'capabilities' => [],
             'clientInfo' => ['name' => 'test', 'version' => '0']]], $headers)->assertUnauthorized()->assertJsonPath('error.data.error', 'unauthenticated');
+});
+
+it('returns a retryable MCP tool error without database details when a select times out', function (): void {
+    config(['instituta.mcp.enabled' => true, 'app.debug' => false]);
+    $seed = seedOwnerKey();
+    $connection = DB::connection();
+    $grammar = $connection->getQueryGrammar();
+    $organisationRead = 'select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ';
+    $shouldTimeout = true;
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($organisationRead, &$shouldTimeout): void {
+        if ($shouldTimeout && str_starts_with($query, $organisationRead)) {
+            $shouldTimeout = false;
+            $exception = new PDOException('Private database details.');
+            $exception->errorInfo = ['HY000', 3024, 'Private database details.'];
+
+            throw new QueryException('mysql', $query, $bindings, $exception);
+        }
+    });
+
+    $call = fn (): TestResponse => mcpHttpCall($seed['plain'], 'tools/call', [
+        'name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword'],
+    ]);
+
+    $call()->assertOk()
+        ->assertJsonPath('id', 1)
+        ->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.')
+        ->assertDontSee('Private database details.');
+
+    $call()->assertOk()->assertJsonPath('result.isError', false);
+});
+
+it('limits native MCP statements and restores the session for later queries', function (): void {
+    $connection = DB::connection();
+    $driver = $connection->getDriverName();
+
+    if (! in_array($driver, ['mysql', 'pgsql'], true)) {
+        $this->markTestSkipped('This regression needs a MySQL or PostgreSQL statement timeout.');
+    }
+
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $pdo = $connection->getPdo();
+    $readLimit = $driver === 'pgsql' ? "SELECT setting FROM pg_settings WHERE name = 'statement_timeout'" : 'SELECT @@SESSION.max_execution_time';
+    $slowSelect = $driver === 'pgsql' ? 'SELECT pg_sleep(0.25)' : 'SELECT 1 WHERE SLEEP(0.25) = 0';
+    $lowerLimit = $driver === 'pgsql' ? 'SET SESSION statement_timeout = 100' : 'SET SESSION max_execution_time = 100';
+    $previousLimit = $pdo->query($readLimit)->fetchColumn();
+    $grammar = $connection->getQueryGrammar();
+    $organisationRead = 'select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ';
+    $observedLimit = null;
+    $connection->beforeExecuting(static function (string $query) use ($connection, $pdo, $organisationRead, $readLimit, $lowerLimit, $slowSelect, &$observedLimit): void {
+        if ($observedLimit === null && str_starts_with($query, $organisationRead)) {
+            $observedLimit = (int) $pdo->query($readLimit)->fetchColumn();
+            $pdo->exec($lowerLimit);
+            $connection->select($slowSelect);
+        }
+    });
+
+    mcpHttpCall($seed['plain'], 'tools/call', [
+        'name' => 'instituta_context', 'arguments' => ['q' => 'brand'],
+    ])->assertOk()->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
+
+    expect($observedLimit)->toBeGreaterThan(0)->toBeLessThanOrEqual(8000)
+        ->and($pdo->query($readLimit)->fetchColumn())->toBe($previousLimit);
 });
 
 it('filters catalog pages and still resolves the outline of an item named page', function (): void {

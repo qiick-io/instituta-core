@@ -29,6 +29,7 @@ use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Dashboard\DashboardOverviewMetricsService;
 use App\Services\EmailTemplateService;
+use App\Services\Mcp\McpDatabaseBudgetService;
 use App\Services\ReviewCountsService;
 use App\Services\Search\MysqlKeywordSearchDriver;
 use App\Services\Search\PgsqlFullTextSearchDriver;
@@ -44,6 +45,7 @@ use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Date;
@@ -124,6 +126,14 @@ class AppServiceProvider extends ServiceProvider
         $this->configureActivityLogging();
         $this->registerAuthActivityListeners();
         $this->registerTwoFactorActivityListeners();
+
+        Event::listen(ConnectionEstablished::class, static function (ConnectionEstablished $event): void {
+            $budget = app()->bound('request') ? request()->attributes->get(McpDatabaseBudgetService::REQUEST_ATTRIBUTE) : null;
+
+            if ($budget instanceof McpDatabaseBudgetService) {
+                $budget->limit($event->connection);
+            }
+        });
 
         Item::observe(ItemObserver::class);
         ItemSection::observe(ItemSectionObserver::class);

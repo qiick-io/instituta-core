@@ -1,0 +1,62 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Middleware;
+
+use App\Exceptions\McpDatabaseTimeoutException;
+use App\Services\Mcp\McpDatabaseBudgetService;
+use Closure;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Laravel\Mcp\Transport\JsonRpcResponse;
+use Symfony\Component\HttpFoundation\Response;
+use Throwable;
+
+/** Sets a short database budget before authentication, discovery and tool dispatch. */
+final class LimitMcpDatabaseWorkMiddleware
+{
+    /** @param Closure(Request): Response $next */
+    public function handle(Request $request, Closure $next): Response
+    {
+        if (! $request->isMethod('POST')) {
+            return $next($request);
+        }
+
+        $budget = new McpDatabaseBudgetService;
+        $request->attributes->set(McpDatabaseBudgetService::REQUEST_ATTRIBUTE, $budget);
+
+        try {
+            $budget->limit(DB::connection());
+            $response = $next($request);
+
+            // Laravel's route pipeline renders middleware exceptions before returning here.
+            if (isset($response->exception) && $response->exception instanceof Throwable
+                && McpDatabaseTimeoutException::isDatabaseTimeout($response->exception)) {
+                return $this->timeoutResponse($request);
+            }
+
+            return $response;
+        } catch (Throwable $exception) {
+            if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
+                throw $exception;
+            }
+
+            return $this->timeoutResponse($request);
+        } finally {
+            $request->attributes->remove(McpDatabaseBudgetService::REQUEST_ATTRIBUTE);
+            $budget->restore();
+        }
+    }
+
+    private function timeoutResponse(Request $request): Response
+    {
+        $id = $request->input('id');
+
+        return response()->json(JsonRpcResponse::error(
+            is_int($id) || is_string($id) ? $id : null,
+            McpDatabaseTimeoutException::JSON_RPC_ERROR,
+            McpDatabaseTimeoutException::clientMessage(),
+        )->toArray(), 503);
+    }
+}

@@ -8,8 +8,10 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Models\Item;
 use App\Models\ItemChange;
+use App\Models\ItemRevision;
 use App\Models\Source;
 use App\Models\User;
+use Generator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 
@@ -17,6 +19,8 @@ use Illuminate\Database\Eloquent\Model;
 final class SourceTrustService
 {
     public const string CURRENT_LEVEL_ATTRIBUTE = 'current_source_trust_level';
+
+    private const int READ_BATCH_SIZE = 100;
 
     /** @return array{maximum_trust_level: string, declared_trust_level: string|null, trust_level: string} */
     public function state(Source $source): array
@@ -61,6 +65,45 @@ final class SourceTrustService
             Source::query()->select('trust_level')->whereColumn('sources.id', $records->qualifyColumn('source_id')),
             self::CURRENT_LEVEL_ATTRIBUTE,
         );
+    }
+
+    /**
+     * MySQL authorizes and orders a narrow set of revision IDs once. The caller's
+     * read transaction loads immutable revisions in batches, preserving precedence.
+     * Mutable items continue to be authorized in the statement that loads them.
+     *
+     * @template TRecord of Model
+     *
+     * @param  Builder<covariant TRecord>  $records
+     * @return Generator<int, TRecord>
+     */
+    public function iterateWithCurrentLevel(Builder $records): Generator
+    {
+        $model = $records->getModel();
+
+        if (! $model instanceof ItemRevision || $model->getConnection()->getDriverName() !== 'mysql') {
+            yield from $records->getQuery()->orders === null
+                ? $records->lazyById(self::READ_BATCH_SIZE)
+                : $records->lazy(self::READ_BATCH_SIZE);
+
+            return;
+        }
+
+        $recordIds = (clone $records)->select($model->getQualifiedKeyName())->toBase()->cursor();
+        $recordBodies = $this->withCurrentLevel($model->newQuery());
+
+        foreach ($recordIds->chunk(self::READ_BATCH_SIZE) as $batch) {
+            $ids = $batch->pluck($model->getKeyName())->all();
+            $bodies = (clone $recordBodies)->whereKey($ids)->get()->keyBy($model->getKeyName());
+
+            foreach ($ids as $id) {
+                $body = $bodies->get($id);
+
+                if ($body !== null) {
+                    yield $body;
+                }
+            }
+        }
     }
 
     public function flag(Item|ItemChange $record): string

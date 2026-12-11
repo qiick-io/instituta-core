@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mcp\Servers;
 
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Prompts\InstitutaProductContextPrompt;
 use App\Mcp\Prompts\InstitutaProposeChangePrompt;
 use App\Mcp\Resources\InstitutaBrainMapResource;
@@ -26,10 +27,18 @@ use App\Mcp\Tools\Http\InstitutaSearchTool;
 use App\Mcp\Tools\Http\InstitutaSourcesTool;
 use App\Mcp\Tools\Http\InstitutaSourceSyncTool;
 use App\Mcp\Tools\Http\InstitutaSourceUpdateTool;
+use Closure;
+use Laravel\Mcp\Exceptions\JsonRpcException;
+use Laravel\Mcp\Response;
 use Laravel\Mcp\Server;
 use Laravel\Mcp\Server\Attributes\Instructions;
 use Laravel\Mcp\Server\Attributes\Name;
 use Laravel\Mcp\Server\Attributes\Version;
+use Laravel\Mcp\Server\ServerContext;
+use Laravel\Mcp\Transport\JsonRpcRequest;
+use Laravel\Mcp\Transport\JsonRpcResponse;
+use LogicException;
+use Throwable;
 
 #[Name('Instituta Brain')]
 #[Version('0.1.0')]
@@ -70,10 +79,49 @@ class HttpBrainServer extends Server
 
     protected function boot(): void
     {
+        // Laravel MCP invokes these handlers through the container and otherwise masks timeouts.
+        foreach ([...$this->tools, ...$this->resources, ...$this->prompts] as $primitive) {
+            app()->bindMethod([$primitive, 'handle'], static function (object $handler): mixed {
+                $handle = [$handler, 'handle'];
+
+                if (! is_callable($handle)) {
+                    throw new LogicException('An HTTP MCP primitive must have a public handler.');
+                }
+
+                try {
+                    return app()->call(Closure::fromCallable($handle));
+                } catch (Throwable $exception) {
+                    if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
+                        throw $exception;
+                    }
+
+                    return Response::error(McpDatabaseTimeoutException::clientMessage());
+                }
+            });
+        }
+
         $brain = app(HttpBrainContext::class);
         $this->skills = [
             new InstitutaAreaSkill('rules', $brain),
             new InstitutaAreaSkill('style', $brain),
         ];
+    }
+
+    /** @return iterable<JsonRpcResponse>|JsonRpcResponse */
+    protected function runMethodHandle(JsonRpcRequest $request, ServerContext $context): iterable|JsonRpcResponse
+    {
+        try {
+            return parent::runMethodHandle($request, $context);
+        } catch (Throwable $exception) {
+            if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
+                throw $exception;
+            }
+
+            throw new JsonRpcException(
+                McpDatabaseTimeoutException::clientMessage(),
+                McpDatabaseTimeoutException::JSON_RPC_ERROR,
+                $request->id,
+            );
+        }
     }
 }

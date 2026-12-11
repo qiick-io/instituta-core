@@ -26,6 +26,8 @@ use RuntimeException;
  */
 final class HttpBrainContext
 {
+    public const int EMBEDDING_TIMEOUT_SECONDS = 5;
+
     public function __construct(
         private readonly IndexedContractService $contract = new IndexedContractService,
     ) {}
