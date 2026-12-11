@@ -7,7 +7,6 @@ import {
 } from 'lucide-react';
 import { useId } from 'react';
 import type { ReactNode } from 'react';
-import { trendOf } from '@/components/stat-card';
 import { Card } from '@/components/ui/card';
 import { cn } from '@/lib/utils';
 
@@ -33,20 +32,21 @@ export function kpiDeltaOf(
     previous: number | null,
     isIncreaseGood: boolean | null,
 ): KpiDelta | null {
-    const trend = trendOf(value, previous);
-
-    if (trend === null) {
+    if (previous === null) {
         return null;
     }
 
-    if (trend.delta === 0) {
-        return { label: trend.label, direction: 'flat', tone: 'neutral' };
+    const change = value - previous;
+    const label = changeLabelOf(change, previous);
+
+    if (change === 0) {
+        return { label, direction: 'flat', tone: 'neutral' };
     }
 
-    const isIncrease = trend.delta > 0;
+    const isIncrease = change > 0;
 
     return {
-        label: trend.label,
+        label,
         direction: isIncrease ? 'up' : 'down',
         tone:
             isIncreaseGood === null
@@ -55,6 +55,20 @@ export function kpiDeltaOf(
                   ? 'good'
                   : 'bad',
     };
+}
+
+/**
+ * The signed text of a change: a percentage of the previous value, or the absolute
+ * change when the previous value is zero (a percentage of zero is meaningless).
+ */
+function changeLabelOf(change: number, previous: number): string {
+    if (previous === 0) {
+        return change === 0 ? '0' : `${change > 0 ? '+' : ''}${change}`;
+    }
+
+    const percent = (change / previous) * 100;
+
+    return `${percent > 0 ? '+' : ''}${percent.toFixed(Math.abs(percent) < 10 ? 1 : 0)}%`;
 }
 
 const DELTA_ICON = { up: ArrowUpRight, down: ArrowDownRight, flat: Minus };
