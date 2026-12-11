@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Mcp;
 
 use App\Exceptions\McpDatabaseTimeoutException;
+use Closure;
 use Illuminate\Database\Connection;
 use Illuminate\Database\MySqlConnection;
 use PDO;
@@ -25,15 +26,20 @@ final class McpDatabaseBudgetService
 
     private readonly float $deadline;
 
+    /** @var Closure(): (int|float) */
+    private readonly Closure $monotonicNanoseconds;
+
     /** @var WeakMap<Connection, true>|null */
     private static ?WeakMap $watchedConnections = null;
 
     /** @var array<int, array{Connection, PDO, string}> */
     private array $sessionRestores = [];
 
-    public function __construct()
+    /** @param (Closure(): (int|float))|null $monotonicNanoseconds */
+    public function __construct(?Closure $monotonicNanoseconds = null)
     {
-        $this->deadline = hrtime(true) + self::QUERY_START_WINDOW_NANOSECONDS;
+        $this->monotonicNanoseconds = $monotonicNanoseconds ?? static fn (): int|float => hrtime(true);
+        $this->deadline = ($this->monotonicNanoseconds)() + self::QUERY_START_WINDOW_NANOSECONDS;
     }
 
     /** Applies to new PDOs too when Laravel reconnects after a lost connection. */
@@ -93,7 +99,7 @@ final class McpDatabaseBudgetService
         }
 
         $connection->beforeExecuting(static function (): void {
-            $budget = request()->attributes->get(self::REQUEST_ATTRIBUTE);
+            $budget = app()->bound('request') ? request()->attributes->get(self::REQUEST_ATTRIBUTE) : null;
 
             if ($budget instanceof self) {
                 $budget->assertCanStartQuery();
@@ -104,7 +110,7 @@ final class McpDatabaseBudgetService
 
     private function assertCanStartQuery(): void
     {
-        if (hrtime(true) >= $this->deadline) {
+        if (($this->monotonicNanoseconds)() >= $this->deadline) {
             throw new McpDatabaseTimeoutException;
         }
     }

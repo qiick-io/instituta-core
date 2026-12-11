@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mcp\Servers;
 
+use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Prompts\InstitutaProductContextPrompt;
 use App\Mcp\Prompts\InstitutaProposeChangePrompt;
@@ -28,6 +29,7 @@ use App\Mcp\Tools\Http\InstitutaSourcesTool;
 use App\Mcp\Tools\Http\InstitutaSourceSyncTool;
 use App\Mcp\Tools\Http\InstitutaSourceUpdateTool;
 use Closure;
+use Laravel\Mcp\Enums\ErrorCode;
 use Laravel\Mcp\Exceptions\JsonRpcException;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\Server;
@@ -38,6 +40,7 @@ use Laravel\Mcp\Server\ServerContext;
 use Laravel\Mcp\Transport\JsonRpcRequest;
 use Laravel\Mcp\Transport\JsonRpcResponse;
 use LogicException;
+use PDOException;
 use Throwable;
 
 #[Name('Instituta Brain')]
@@ -79,7 +82,7 @@ class HttpBrainServer extends Server
 
     protected function boot(): void
     {
-        // Laravel MCP invokes these handlers through the container and otherwise masks timeouts.
+        // Keep database details in server logs, including when Laravel MCP runs in debug mode.
         foreach ([...$this->tools, ...$this->resources, ...$this->prompts] as $primitive) {
             app()->bindMethod([$primitive, 'handle'], static function (object $handler): mixed {
                 $handle = [$handler, 'handle'];
@@ -91,11 +94,13 @@ class HttpBrainServer extends Server
                 try {
                     return app()->call(Closure::fromCallable($handle));
                 } catch (Throwable $exception) {
-                    if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
+                    $message = self::databaseErrorMessage($exception);
+
+                    if ($message === null) {
                         throw $exception;
                     }
 
-                    return Response::error(McpDatabaseTimeoutException::clientMessage());
+                    return Response::error($message);
                 }
             });
         }
@@ -113,15 +118,34 @@ class HttpBrainServer extends Server
         try {
             return parent::runMethodHandle($request, $context);
         } catch (Throwable $exception) {
-            if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
+            $message = self::databaseErrorMessage($exception);
+
+            if ($message === null) {
                 throw $exception;
             }
 
             throw new JsonRpcException(
-                McpDatabaseTimeoutException::clientMessage(),
-                McpDatabaseTimeoutException::JSON_RPC_ERROR,
+                $message,
+                McpDatabaseTimeoutException::isDatabaseTimeout($exception)
+                    ? McpDatabaseTimeoutException::JSON_RPC_ERROR
+                    : ErrorCode::INTERNAL_ERROR->value,
                 $request->id,
             );
         }
+    }
+
+    private static function databaseErrorMessage(Throwable $exception): ?string
+    {
+        if (McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
+            return McpDatabaseTimeoutException::clientMessage();
+        }
+
+        if (! $exception instanceof PDOException) {
+            return null;
+        }
+
+        report($exception);
+
+        return ContractErrorCodeEnum::RequestFailed->mcpText('The MCP database request failed.');
     }
 }

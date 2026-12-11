@@ -19,6 +19,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+use PDOException;
 use RuntimeException;
 
 /**
@@ -104,11 +105,9 @@ class InstitutaContextTool extends Tool
                 $snapshot,
                 embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
             ));
+        } catch (McpDatabaseTimeoutException|PDOException $exception) {
+            throw $exception;
         } catch (RuntimeException $exception) {
-            if (McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
-                throw $exception;
-            }
-
             return Response::error(ContractErrorCodeEnum::SearchUnsupported->mcpText($exception->getMessage()));
         }
     }

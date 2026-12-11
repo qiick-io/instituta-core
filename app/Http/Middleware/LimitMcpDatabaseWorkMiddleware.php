@@ -23,7 +23,7 @@ final class LimitMcpDatabaseWorkMiddleware
             return $next($request);
         }
 
-        $budget = new McpDatabaseBudgetService;
+        $budget = app(McpDatabaseBudgetService::class);
         $request->attributes->set(McpDatabaseBudgetService::REQUEST_ATTRIBUTE, $budget);
 
         try {
