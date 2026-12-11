@@ -145,6 +145,13 @@ it('counts only authorized proposals and gap references in an inheriting product
     expect($visibleProposals(BrainResourceRegistryService::READ))->toBe([$proposals['notes/readable.md']->id])
         ->and($visibleProposals(BrainResourceRegistryService::EXPORT))->toBe([]);
 
+    if (DB::getDriverName() === 'mysql') {
+        // DISTINCT keeps MySQL from merging the proposal and base-revision perimeters
+        // into a per-row scan that compares computed record keys.
+        $sql = app(BrainPerimeterQueryService::class)->restrict(Proposal::query(), $perimeter)->toSql();
+        expect(substr_count($sql, 'select distinct `record_key`, `boundary_key`'))->toBe(2);
+    }
+
     $source->forceFill(['personal_data_consent_id' => null])->save();
     app()->forgetScopedInstances();
 
