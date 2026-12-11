@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Dashboard key numbers link to their lists.** The four dashboard numbers use the shared app-ui `KpiTile` instead of `StatCard`. Each tile is one link, named by its label and value: Items and Areas covered open the Explorer, Sources opens Settings → Sources, Open proposals opens Review filtered to open, and Active API keys opens Settings → API keys. Counts stay inside the viewer's perimeter. The tiles show no trend, because the brain keeps no history of these counts.
+
 - **Source sync item limits** (#556, #557). Each item can contain up to 768 KiB of encoded data and 500 index rows, including sections, links, structured tables, and their rows. Sync reports items that exceed either limit and keeps their previously indexed versions when available.
 
 - **Shared selection controls** (#519): short choices use Select and time zones and repository credentials use searchable Combobox. The current time zone appears first. The app-ui #414 pin enables the F50 check and supplies trailing selection checks.
