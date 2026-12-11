@@ -6,12 +6,12 @@ namespace App\Services;
 
 use App\Enums\ThemePresetEnum;
 use App\Models\Setting;
-use App\Rules\CommonPasswordRule;
-use App\Rules\PasswordByteLengthRule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Password;
+use Qiick\Access\Enums\PasswordPolicyEnum;
+use Qiick\Access\Passwords\PasswordPolicyService;
 
 /**
  * Instance settings stored in the `settings` table, merged over defaults, with typed getters
@@ -38,16 +38,12 @@ final class SettingsRepositoryService
 
     public const string MCP_OAUTH_ALLOWED = 'is_mcp_oauth_allowed';
 
-    public const array PASSWORD_POLICIES = ['weak', 'medium', 'strong'];
-
     /**
-     * Minimum length of each password policy, in characters (Unicode code points). The same
-     * values as Excubia. `strong` is the NIST SP 800-63B-4 §3.1.1.2 minimum for a password used
-     * as the only factor; the shorter ones are an explicit admin choice.
-     *
-     * @var array<string, int>
+     * Always strong: NIST SP 800-63B-4 allows a shorter password only when every password
+     * sign-in challenges a second factor, and here a user with a passkey but no TOTP signs in
+     * with the password alone, so the package's medium and weak policies are not offered.
      */
-    public const array PASSWORD_MIN_LENGTHS = ['weak' => 8, 'medium' => 12, 'strong' => 15];
+    public const PasswordPolicyEnum PASSWORD_POLICY = PasswordPolicyEnum::Strong;
 
     public const array APPEARANCES = ['system', 'light', 'dark'];
 
@@ -105,11 +101,10 @@ final class SettingsRepositoryService
             'public_favicon' => null,
             'sidebar_modules' => null,
             'email_templates' => [],
-            'password_policy' => app()->isProduction() ? 'strong' : 'weak',
             'login_max_attempts' => 5,
             'login_lockout_threshold' => 5,
             'login_lockout_minutes' => 15,
-            // Off by default: when on, Laravel's uncompromised() sends the first five characters
+            // Off by default: when on, the package's breach check sends the first five characters
             // of the password's SHA-1 hash to Have I Been Pwned (k-anonymity range API).
             'password_reject_compromised' => false,
             'two_factor_required' => false,
@@ -342,34 +337,18 @@ final class SettingsRepositoryService
         return array_values($modules);
     }
 
-    public function passwordPolicy(): string
-    {
-        $policy = $this->all()['password_policy'];
-
-        return in_array($policy, self::PASSWORD_POLICIES, true) ? $policy : 'strong';
-    }
-
-    public function passwordMinLength(): int
-    {
-        return self::PASSWORD_MIN_LENGTHS[$this->passwordPolicy()];
-    }
-
     public function isPasswordRejectCompromised(): bool
     {
         return (bool) $this->all()['password_reject_compromised'];
     }
 
     /**
-     * The password rule of the saved policy, used as `Password::defaults()` wherever a password
-     * is set. NIST SP 800-63B-4 §3.1.1.2: a minimum length, no composition rules, a blocklist
-     * check, and a maximum above 64 characters (bcrypt's 72 bytes, see PasswordByteLengthRule).
+     * The fleet password rule with this instance's breach-check setting, used as
+     * `Password::defaults()` wherever a password is set.
      */
     public function passwordRule(): Password
     {
-        $rule = Password::min($this->passwordMinLength())
-            ->rules([new PasswordByteLengthRule, new CommonPasswordRule]);
-
-        return $this->isPasswordRejectCompromised() ? $rule->uncompromised() : $rule;
+        return app(PasswordPolicyService::class)->rule(self::PASSWORD_POLICY, $this->isPasswordRejectCompromised(), false);
     }
 
     /**

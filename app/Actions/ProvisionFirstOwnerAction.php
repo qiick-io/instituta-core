@@ -13,8 +13,8 @@ use App\Models\Organisation;
 use App\Models\User;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\SetupTokenService;
-use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Qiick\Access\Passwords\PasswordPolicyService;
 
 /** Creates the first organisation and the owner with both brain and instance access. */
 class ProvisionFirstOwnerAction
@@ -22,6 +22,7 @@ class ProvisionFirstOwnerAction
     public function __construct(
         private readonly GrantOrganisationAccessAction $grantOrganisationAccess,
         private readonly InstanceSuperAdminGroupService $instanceSuperAdmins,
+        private readonly PasswordPolicyService $passwords,
     ) {}
 
     /** Runs inside the first-owner transaction held by {@see SetupTokenService}. */
@@ -41,7 +42,7 @@ class ProvisionFirstOwnerAction
             'first_name' => $owner->firstName,
             'last_name' => $owner->lastName,
             'email' => $owner->email,
-            'password' => Hash::make($owner->password),
+            'password' => $this->passwords->validatedHash($owner->password),
         ]);
         $user->forceFill(['email_verified_at' => now()])->save();
 

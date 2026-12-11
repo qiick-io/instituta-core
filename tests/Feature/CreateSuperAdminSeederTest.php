@@ -63,16 +63,15 @@ it('is a no-op when the email already exists in every environment', function ():
         ->and(Hash::check('changed-locally', $existing->password))->toBeTrue();
 });
 
-it('seeds the local default password in local and testing', function (string $environment): void {
+it('skips the known default password in local and testing too', function (string $environment): void {
     app()->detectEnvironment(fn (): string => $environment);
     config(['super_admin.password' => 'password']);
 
-    $this->seed(DatabaseSeeder::class);
+    $this->artisan('db:seed', ['--class' => CreateSuperAdminSeeder::class])
+        ->expectsOutputToContain('Skipped the initial super admin: INITIAL_SUPER_ADMIN_PASSWORD is the default password.')
+        ->assertSuccessful();
 
-    $superAdmin = User::query()->where('email', 'superadmin@example.com')->sole();
-
-    expect(app(EffectivePermissionResolverService::class)->isSuperAdmin($superAdmin))->toBeTrue()
-        ->and(Hash::check('password', $superAdmin->password))->toBeTrue();
+    expect(User::query()->exists())->toBeFalse();
 })->with(['local', 'testing']);
 
 it('creates a super admin outside local and testing with a strong password', function (string $environment): void {

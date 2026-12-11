@@ -30,7 +30,6 @@ use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Dashboard\DashboardOverviewMetricsService;
 use App\Services\EmailTemplateService;
 use App\Services\Mcp\McpDatabaseBudgetService;
-use App\Services\PwnedPasswordVerifierService;
 use App\Services\ReviewCountsService;
 use App\Services\Search\MysqlKeywordSearchDriver;
 use App\Services\Search\PgsqlFullTextSearchDriver;
@@ -45,7 +44,6 @@ use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
-use Illuminate\Contracts\Validation\UncompromisedVerifier;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Http\Request;
@@ -87,10 +85,6 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(SettingsRepositoryService::class);
-        $this->app->extend(
-            UncompromisedVerifier::class,
-            fn (): PwnedPasswordVerifierService => $this->app->make(PwnedPasswordVerifierService::class),
-        );
         $this->app->singleton(AccessSupportService::class);
         $this->app->bind(TeamContextContract::class, SpatieTeamContext::class);
         $this->app->scoped(BrainPerimeterActorResolverService::class);

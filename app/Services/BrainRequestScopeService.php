@@ -12,7 +12,7 @@ use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Services\Authorization\BrainGrantService;
 use InvalidArgumentException;
-use Qiick\Access\Principals\PrincipalDirectory;
+use Qiick\Access\Contracts\PrincipalDirectoryContract;
 
 /** Resolves the selected scope and its display metadata for an authenticated brain request. */
 final readonly class BrainRequestScopeService
@@ -20,7 +20,7 @@ final readonly class BrainRequestScopeService
     public function __construct(
         private BrainGrantService $grants,
         private PerimeterScopeColumnsService $scopeColumns,
-        private PrincipalDirectory $principals,
+        private PrincipalDirectoryContract $principals,
     ) {}
 
     /** @throws InvalidArgumentException when the verified credential has no usable binding. */

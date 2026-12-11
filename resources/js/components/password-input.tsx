@@ -74,7 +74,8 @@ export default function PasswordInput({
     ...props
 }: PasswordInputProps) {
     const { t } = useTranslation();
-    const { passwordMinLength } = usePage().props.instanceSettings;
+    const { passwordMinLength, passwordGuidance } =
+        usePage().props.instanceSettings;
     const generateButtonLabel =
         generateLabel ?? t('common.generateSecurePassword');
     const [showPassword, setShowPassword] = useState(false);
@@ -159,9 +160,7 @@ export default function PasswordInput({
                         className={cn('h-1.5 bg-muted', meterColor)}
                     />
                     <p className="text-xs text-muted-foreground">
-                        {t('common.passwordLengthHint', {
-                            min: passwordMinLength,
-                        })}
+                        {passwordGuidance}
                     </p>
                     {value !== '' && (
                         <p

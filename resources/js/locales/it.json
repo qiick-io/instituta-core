@@ -159,7 +159,6 @@
         "confirm": "Conferma",
         "generateSecurePassword": "Genera password sicura",
         "passwordStrength": "Robustezza della password",
-        "passwordLengthHint": "Usa almeno {{min}} caratteri. Una frase di più parole non collegate è lunga e facile da ricordare. Non serve combinare tipi di caratteri diversi.",
         "passwordMeetsPolicy": "Rispetta la policy delle password.",
         "passwordBelowPolicy": "Continua per rispettare la policy delle password.",
         "copy": "Copia",
@@ -346,20 +345,15 @@
             "name": "Nome",
             "passwordPolicies": {
                 "medium": {
-                    "description": "Minimo 12 caratteri.",
                     "label": "Media"
                 },
                 "strong": {
-                    "description": "Minimo 15 caratteri.",
                     "label": "Forte"
                 },
                 "weak": {
-                    "description": "Minimo 8 caratteri.",
                     "label": "Debole"
                 }
             },
-            "passwordPolicy": "Sicurezza password",
-            "passwordPolicyHint": "Ogni policy rifiuta le password comuni e accetta fino a 72 byte (circa 72 caratteri). Non serve combinare tipi di caratteri diversi e le password non scadono mai.",
             "passwordRejectCompromised": "Rifiuta le password trovate in violazioni di dati note",
             "passwordRejectCompromisedHint": "Disattivato per impostazione predefinita. Se attivo, Instituta invia solo i primi cinque caratteri dell'hash SHA-1 della password a Have I Been Pwned (API a k-anonimato). La password non lascia mai questo server. Se il servizio non è raggiungibile, la password viene accettata.",
             "reportBugUrl": "URL segnalazione bug",

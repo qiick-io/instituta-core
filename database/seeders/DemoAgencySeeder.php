@@ -42,10 +42,10 @@ use App\Services\SourceSyncService;
 use Illuminate\Database\Seeder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
-use Illuminate\Support\Facades\Hash;
+use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\Access\Passwords\PasswordPolicyService;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
-use Qiick\Access\Principals\PrincipalDirectory;
 
 /**
  * A fictional agency for demos and screenshots (#323): "Northwind Studio" with its handbook brain,
@@ -55,7 +55,7 @@ use Qiick\Access\Principals\PrincipalDirectory;
  *
  * Every name and every line of content is invented; the brains live in `database/demo/`. Run on an
  * empty database only: `php artisan migrate:fresh && php artisan db:seed --class=DemoAgencySeeder`.
- * Sign in as ada@northwind.example / `password`, or as the development super admin from
+ * Sign in as ada@northwind.example / `Northwind-Demo-Agency-2026`, or as the development super admin from
  * `config/super_admin.php` (#362), who owns the demo brain too.
  *
  * @side-effect Syncs the demo sources (copies demo assets to private storage) and issues API keys.
@@ -64,7 +64,7 @@ final class DemoAgencySeeder extends Seeder
 {
     public const string OWNER_EMAIL = 'ada@northwind.example';
 
-    public const string PASSWORD = 'password';
+    public const string PASSWORD = 'Northwind-Demo-Agency-2026';
 
     /** @var array<string, array{name: string, products: list<array{slug: string, name: string}>, brain_product: string}> */
     private const array CLIENTS = [
@@ -191,7 +191,7 @@ final class DemoAgencySeeder extends Seeder
             'first_name' => $firstName,
             'last_name' => $lastName,
             'email' => $email,
-            'password' => Hash::make(self::PASSWORD),
+            'password' => app(PasswordPolicyService::class)->validatedHash(self::PASSWORD),
         ]);
         $user->forceFill(['email_verified_at' => now()])->save();
 
@@ -266,7 +266,7 @@ final class DemoAgencySeeder extends Seeder
         $storedOwner = AccessPrincipal::query()->findOrFail($owner->id);
 
         foreach (['Claude Code · Northwind' => [ScopeTypeEnum::Organisation, $organisation->id], 'Cursor · Fjord Mobility' => [ScopeTypeEnum::Company, $companies['fjord-mobility']->id], 'Codex · Harbor Coffee' => [ScopeTypeEnum::Company, $companies['harbor-coffee']->id]] as $name => [$scopeType, $scopeId]) {
-            $storedAgent = app(PrincipalDirectory::class)->createService(PrincipalTypeEnum::Agent->value, $organisation->id, $name, $storedOwner);
+            $storedAgent = app(PrincipalDirectoryContract::class)->createService(PrincipalTypeEnum::Agent->value, $organisation->id, $name, $storedOwner);
             $principal = Principal::query()->findOrFail($storedAgent->id);
             app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteBrainGrantAction::class)->execute(
                 GrantSubjectEnum::Principal, $principal->id, $organisation->id,

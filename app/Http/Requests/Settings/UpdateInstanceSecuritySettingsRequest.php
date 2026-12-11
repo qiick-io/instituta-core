@@ -4,14 +4,12 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Settings;
 
-use App\Services\SettingsRepositoryService;
 use App\Traits\AuthorizesInstanceSettingsTrait;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
-use Illuminate\Validation\Rule;
 
 /**
- * Validates Settings → Authentication & security: password policy, the opt-in breach check,
+ * Validates Settings → Authentication & security: the opt-in password breach check,
  * rate limit, lockout, and required two-factor authentication.
  */
 final class UpdateInstanceSecuritySettingsRequest extends FormRequest
@@ -24,7 +22,6 @@ final class UpdateInstanceSecuritySettingsRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'password_policy' => ['required', Rule::in(SettingsRepositoryService::PASSWORD_POLICIES)],
             'login_max_attempts' => ['required', 'integer', 'between:1,100'],
             'login_lockout_threshold' => ['required', 'integer', 'between:1,100'],
             'login_lockout_minutes' => ['required', 'integer', 'between:1,1440'],
@@ -34,12 +31,11 @@ final class UpdateInstanceSecuritySettingsRequest extends FormRequest
     }
 
     /**
-     * @return array{password_policy: string, login_max_attempts: int, login_lockout_threshold: int, login_lockout_minutes: int, two_factor_required: bool, password_reject_compromised: bool}
+     * @return array{login_max_attempts: int, login_lockout_threshold: int, login_lockout_minutes: int, two_factor_required: bool, password_reject_compromised: bool}
      */
     public function settings(): array
     {
         return [
-            'password_policy' => $this->string('password_policy')->toString(),
             'login_max_attempts' => $this->integer('login_max_attempts'),
             'login_lockout_threshold' => $this->integer('login_lockout_threshold'),
             'login_lockout_minutes' => $this->integer('login_lockout_minutes'),

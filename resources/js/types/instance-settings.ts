@@ -1,4 +1,4 @@
-/** Password policies accepted by Settings → Authentication & security. */
+/** Password strength levels shown by the new-password meter. */
 export type PasswordPolicy = 'weak' | 'medium' | 'strong';
 
 /** Light/dark/system theme. */
@@ -13,8 +13,8 @@ export type SharedSidebarModule = {
 
 export type SharedInstanceSettings = {
     reportBugUrl: string | null;
-    passwordPolicy: PasswordPolicy;
     passwordMinLength: number;
+    passwordGuidance: string;
     sidebarModules: SharedSidebarModule[];
 };
 
@@ -29,7 +29,6 @@ export type InstanceSettingsForm = {
     activity_retention_days: number;
     default_language: string;
     default_appearance: DefaultAppearance;
-    password_policy: PasswordPolicy;
     login_max_attempts: number;
     login_lockout_threshold: number;
     login_lockout_minutes: number;

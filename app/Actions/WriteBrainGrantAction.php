@@ -23,7 +23,7 @@ final readonly class WriteBrainGrantAction
 
     public function execute(
         GrantSubjectEnum $subjectKind,
-        int|string $subject,
+        string $subject,
         string $organisationId,
         BrainGrantData $grant,
         bool $isProvisioning = false,

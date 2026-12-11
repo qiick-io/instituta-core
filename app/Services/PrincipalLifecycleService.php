@@ -10,9 +10,9 @@ use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\DeactivationReasonEnum;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
-use Qiick\Access\Principals\PrincipalDirectory;
 
 /**
  * Deactivation / expiry cascades: owned agent principals and keys stop working.
@@ -23,7 +23,7 @@ final class PrincipalLifecycleService
     {
         return DB::transaction(function () use ($principal): Principal {
             $now = now();
-            app(PrincipalDirectory::class)->deactivate(AccessPrincipal::query()->findOrFail($principal->id), DeactivationReasonEnum::Offboarded);
+            app(PrincipalDirectoryContract::class)->deactivate(AccessPrincipal::query()->findOrFail($principal->id), DeactivationReasonEnum::Offboarded);
 
             $ownedIds = Principal::query()
                 ->where('owner_principal_id', $principal->id)

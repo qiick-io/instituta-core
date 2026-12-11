@@ -13,21 +13,13 @@ import {
     FieldLabel,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import {
-    Select,
-    SelectContent,
-    SelectItem,
-    SelectTrigger,
-    SelectValue,
-} from '@/components/ui/select';
 import { edit as editSecurity } from '@/routes/instance/security';
-import type { InstanceSettingsForm, PasswordPolicy } from '@/types';
+import type { InstanceSettingsForm } from '@/types';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 
 type SecurityInstanceSettings = Pick<
     InstanceSettingsForm,
-    | 'password_policy'
     | 'login_max_attempts'
     | 'login_lockout_threshold'
     | 'login_lockout_minutes'
@@ -37,12 +29,10 @@ type SecurityInstanceSettings = Pick<
 
 type Props = {
     instance: SecurityInstanceSettings;
-    passwordPolicies: PasswordPolicy[];
 };
 
 function buildFormState(instance: SecurityInstanceSettings) {
     return {
-        password_policy: instance.password_policy,
         login_max_attempts: instance.login_max_attempts,
         login_lockout_threshold: instance.login_lockout_threshold,
         login_lockout_minutes: instance.login_lockout_minutes,
@@ -52,13 +42,11 @@ function buildFormState(instance: SecurityInstanceSettings) {
 }
 
 /**
- * Settings → Authentication & Security: password policy, login attempts per minute,
- * and required two-factor authentication. Copied from Excubia / externa without Excubia's SSO section.
+ * Settings → Authentication & Security: the opt-in password breach check, login attempts per
+ * minute, and required two-factor authentication. The password policy itself is the fleet's
+ * fixed strong policy (qiick/laravel-access). Copied from Excubia / externa without Excubia's SSO section.
  */
-export default function InstanceSecuritySettingsPage({
-    instance,
-    passwordPolicies,
-}: Props) {
+export default function InstanceSecuritySettingsPage({ instance }: Props) {
     const { t } = useTranslation();
     const layoutProps = {
         breadcrumbs: [
@@ -103,11 +91,6 @@ export default function InstanceSecuritySettingsPage({
                                     form.password_reject_compromised ? '1' : '0'
                                 }
                             />
-                            <input
-                                type="hidden"
-                                name="password_policy"
-                                value={form.password_policy}
-                            />
 
                             <div className="space-y-6">
                                 <Heading
@@ -121,106 +104,6 @@ export default function InstanceSecuritySettingsPage({
                                 />
 
                                 <FieldGroup className="gap-6">
-                                    <Field
-                                        data-invalid={
-                                            errors.password_policy
-                                                ? true
-                                                : undefined
-                                        }
-                                    >
-                                        <FieldLabel htmlFor="password_policy">
-                                            {t(
-                                                'settings.instance.passwordPolicy',
-                                            )}
-                                        </FieldLabel>
-                                        <Select
-                                            value={form.password_policy}
-                                            onValueChange={(value) => {
-                                                if (
-                                                    value === 'weak' ||
-                                                    value === 'medium' ||
-                                                    value === 'strong'
-                                                ) {
-                                                    setForm((current) => ({
-                                                        ...current,
-                                                        password_policy: value,
-                                                    }));
-                                                }
-                                            }}
-                                        >
-                                            <SelectTrigger
-                                                id="password_policy"
-                                                className="w-full"
-                                                aria-invalid={
-                                                    errors.password_policy
-                                                        ? true
-                                                        : undefined
-                                                }
-                                                aria-describedby={
-                                                    errors.password_policy
-                                                        ? 'password-policy-error'
-                                                        : undefined
-                                                }
-                                            >
-                                                <SelectValue>
-                                                    {t(
-                                                        `settings.instance.passwordPolicies.${form.password_policy}.label`,
-                                                    )}
-                                                </SelectValue>
-                                            </SelectTrigger>
-                                            <SelectContent>
-                                                {passwordPolicies.map(
-                                                    (policy) => (
-                                                        <SelectItem
-                                                            key={policy}
-                                                            value={policy}
-                                                            textValue={t(
-                                                                `settings.instance.passwordPolicies.${policy}.label`,
-                                                            )}
-                                                            className="items-start py-2"
-                                                        >
-                                                            <span className="flex flex-col gap-0.5 text-left">
-                                                                <span>
-                                                                    {t(
-                                                                        `settings.instance.passwordPolicies.${policy}.label`,
-                                                                    )}
-                                                                </span>
-                                                                <span className="text-xs font-normal whitespace-normal text-muted-foreground">
-                                                                    {t(
-                                                                        `settings.instance.passwordPolicies.${policy}.description`,
-                                                                    )}
-                                                                </span>
-                                                            </span>
-                                                        </SelectItem>
-                                                    ),
-                                                )}
-                                            </SelectContent>
-                                        </Select>
-                                        <ul className="list-disc space-y-1 pl-6 text-sm text-muted-foreground">
-                                            {passwordPolicies.map((policy) => (
-                                                <li key={`hint-${policy}`}>
-                                                    <span className="font-medium text-foreground">
-                                                        {t(
-                                                            `settings.instance.passwordPolicies.${policy}.label`,
-                                                        )}
-                                                        :
-                                                    </span>{' '}
-                                                    {t(
-                                                        `settings.instance.passwordPolicies.${policy}.description`,
-                                                    )}
-                                                </li>
-                                            ))}
-                                        </ul>
-                                        <FieldDescription>
-                                            {t(
-                                                'settings.instance.passwordPolicyHint',
-                                            )}
-                                        </FieldDescription>
-                                        <FieldError id="password-policy-error">
-                                            {errors.password_policy}
-                                        </FieldError>
-                                    </Field>
-
                                     <Field
                                         data-invalid={
                                             errors.password_reject_compromised

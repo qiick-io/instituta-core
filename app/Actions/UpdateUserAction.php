@@ -8,6 +8,7 @@ use App\Models\Principal;
 use App\Models\User;
 use App\Services\Authorization\SuperAdminGuardService;
 use Illuminate\Validation\ValidationException;
+use Qiick\Access\Passwords\PasswordPolicyService;
 
 /**
  * Updates a dashboard user. A null password keeps the current one.
@@ -20,6 +21,7 @@ class UpdateUserAction
         private SuperAdminGuardService $superAdminGuard,
         private SyncUserRolesAction $syncRoles,
         private SyncUserGroupsAction $syncGroups,
+        private PasswordPolicyService $passwords,
     ) {}
 
     /**
@@ -53,7 +55,7 @@ class UpdateUserAction
             ]);
 
             if ($password !== null) {
-                $user->password = $password;
+                $user->password = $this->passwords->validatedHash($password);
             }
 
             $user->save();

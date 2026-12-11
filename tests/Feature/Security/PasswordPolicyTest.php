@@ -2,95 +2,58 @@
 
 declare(strict_types=1);
 
+use App\Actions\CreateUserAction;
+use App\Actions\ProvisionFirstOwnerAction;
+use App\Data\FirstOwnerData;
+use App\Enums\RoleEnum;
 use App\Models\User;
 use App\Services\SettingsRepositoryService;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 
 /**
- * The instance password rule (`Password::defaults()`) follows NIST SP 800-63B-4 §3.1.1.2:
- * a length minimum, no composition rules, a local blocklist, bcrypt's 72-byte ceiling, and the
- * Have I Been Pwned range check only when an admin turns it on.
+ * Instituta registers the qiick/laravel-access password rule (NIST SP 800-63B-4) with its own
+ * breach-check setting, routes every password writer through it, and stores Argon2id. The
+ * rule's details (blocklist, length in characters, HIBP request) are the package's tests.
  */
 function passesPasswordDefaults(string $password): bool
 {
     return validator(['password' => $password], ['password' => Password::defaults()])->passes();
 }
 
-function usePasswordSettings(array $values): void
-{
-    app(SettingsRepositoryService::class)->save($values);
-}
-
 beforeEach(function (): void {
     Http::preventStrayRequests();
 });
 
-it('defaults to the 15-character policy in production with the breach check off', function (): void {
-    app()->detectEnvironment(fn (): string => 'production');
+it('uses the strong 15-character policy in every environment with the breach check off', function (): void {
+    app()->detectEnvironment(fn (): string => 'local');
 
-    expect(app(SettingsRepositoryService::class)->defaults())
-        ->toMatchArray(['password_policy' => 'strong', 'password_reject_compromised' => false]);
-});
-
-it('rejects 14 characters and accepts 15 under the strong policy, without composition rules', function (): void {
-    usePasswordSettings(['password_policy' => 'strong']);
-
-    expect(passesPasswordDefaults('lantern-meadow'))->toBeFalse()
+    expect(app(SettingsRepositoryService::class)->isPasswordRejectCompromised())->toBeFalse()
+        ->and(passesPasswordDefaults('lantern-meadow'))->toBeFalse()
         ->and(passesPasswordDefaults('lantern-meadows'))->toBeTrue()
-        ->and(passesPasswordDefaults('lanternmeadowss'))->toBeTrue();
+        ->and(passesPasswordDefaults('1q2w3e4r5t6y7u8i'))->toBeFalse();
 
     Http::assertNothingSent();
 });
 
-it('counts the minimum in characters, not bytes', function (): void {
-    usePasswordSettings(['password_policy' => 'strong']);
-
-    expect(passesPasswordDefaults(str_repeat('é', 14)))->toBeFalse()
-        ->and(passesPasswordDefaults(str_repeat('é', 15)))->toBeTrue();
-});
-
-it('rejects a blocklisted password in any case, under every policy', function (string $policy): void {
-    usePasswordSettings(['password_policy' => $policy]);
-
-    expect(passesPasswordDefaults('1q2w3e4r5t6y7u8i'))->toBeFalse()
-        ->and(passesPasswordDefaults('1Q2W3E4R5T6Y7U8I'))->toBeFalse();
-})->with(SettingsRepositoryService::PASSWORD_POLICIES);
-
-it('rejects a password longer than the 72 bytes bcrypt reads', function (): void {
-    usePasswordSettings(['password_policy' => 'strong']);
-
-    expect(passesPasswordDefaults(str_repeat('a', 64).'-meadows'))->toBeTrue()
-        ->and(passesPasswordDefaults(str_repeat('a', 65).'-meadows'))->toBeFalse()
-        // 37 characters, 74 bytes: refused on bytes, not characters.
-        ->and(passesPasswordDefaults(str_repeat('é', 37)))->toBeFalse();
-});
-
-it('checks Have I Been Pwned with a padded range request only when the setting is on', function (): void {
+it('checks Have I Been Pwned only when the instance setting is on', function (): void {
     $password = 'lantern-meadows-river';
     $hash = strtoupper(sha1($password));
-    Http::fake(['api.pwnedpasswords.com/*' => Http::response(substr($hash, 5).":42\r\n0000000000000000000000000000000000A:0")]);
+    Http::fake(['api.pwnedpasswords.com/*' => Http::response(substr($hash, 5).':42')]);
 
-    usePasswordSettings(['password_policy' => 'strong', 'password_reject_compromised' => true]);
+    app(SettingsRepositoryService::class)->save(['password_reject_compromised' => true]);
 
     expect(passesPasswordDefaults($password))->toBeFalse();
-
-    Http::assertSent(fn (Request $request): bool => $request->url() === 'https://api.pwnedpasswords.com/range/'.substr($hash, 0, 5)
-        && $request->hasHeader('Add-Padding', 'true'));
-});
-
-it('accepts the password when Have I Been Pwned cannot be reached', function (): void {
-    Http::fake(['api.pwnedpasswords.com/*' => Http::response('', 503)]);
-
-    usePasswordSettings(['password_policy' => 'strong', 'password_reject_compromised' => true]);
-
-    expect(passesPasswordDefaults('lantern-meadows-river'))->toBeTrue();
+    Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), 'https://api.pwnedpasswords.com/range/'.substr($hash, 0, 5)));
 });
 
 it('applies the policy when a person changes their password', function (): void {
-    usePasswordSettings(['password_policy' => 'strong']);
     $user = User::factory()->create();
 
     $this->actingAs($user)->from(route('security.edit'))->put(route('user-password.update'), [
@@ -100,4 +63,61 @@ it('applies the policy when a person changes their password', function (): void 
     ])->assertSessionHasErrors('password');
 
     expect(Hash::check('password', $user->refresh()->password))->toBeTrue();
+});
+
+it('applies the policy when an administrator creates a user and stores Argon2id', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $admin = grantInstanceSuperAdmin(User::factory()->create());
+    $payload = [
+        'first_name' => 'Grace',
+        'email' => 'grace@example.com',
+        'roles' => [RoleEnum::SuperAdmin->value],
+        'is_active' => true,
+    ];
+
+    $this->actingAs($admin)->post(route('users.store'), [...$payload, 'password' => 'lantern-meadow'])
+        ->assertSessionHasErrors('password');
+    $this->actingAs($admin)->post(route('users.store'), [...$payload, 'password' => Hash::make('lantern-meadows')])
+        ->assertSessionHasErrors('password');
+    $this->actingAs($admin)->post(route('users.store'), [...$payload, 'password' => 'lantern-meadows'])
+        ->assertSessionHasNoErrors();
+
+    $stored = User::query()->where('email', 'grace@example.com')->sole()->password;
+    expect(password_get_info($stored)['algoName'])->toBe('argon2id')
+        ->and(Hash::check('lantern-meadows', $stored))->toBeTrue();
+});
+
+it('validates passwords set outside a form request', function (Closure $write): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $usersBefore = User::query()->count();
+
+    expect(fn () => DB::transaction(fn () => $write('lantern-meadow')))->toThrow(ValidationException::class)
+        ->and(User::query()->count())->toBe($usersBefore);
+})->with([
+    'console and MCP user creation' => [fn (string $password) => app(CreateUserAction::class)
+        ->execute('Grace', null, null, 'grace@example.com', $password, [RoleEnum::SuperAdmin->value])],
+    'first owner provisioning' => [fn (string $password) => app(ProvisionFirstOwnerAction::class)
+        ->execute(new FirstOwnerData('Acme', 'acme', 'Acme', 'Grace', null, 'grace@example.com', $password))],
+]);
+
+it('moves a legacy bcrypt hash to Argon2id at the next password sign-in', function (): void {
+    $user = User::factory()->create();
+    DB::table('users')->where('id', $user->id)->update(['password' => password_hash('legacy-password', PASSWORD_BCRYPT)]);
+
+    $this->post(route('login.store'), ['email' => $user->email, 'password' => 'legacy-password']);
+
+    $this->assertAuthenticatedAs($user);
+    $stored = $user->refresh()->password;
+    expect(password_get_info($stored)['algoName'])->toBe('argon2id')
+        ->and(Hash::check('legacy-password', $stored))->toBeTrue();
+});
+
+it('refuses a legacy bcrypt match on 72 bytes or more', function (): void {
+    $password = str_repeat('a', 72);
+    $user = User::factory()->create();
+    DB::table('users')->where('id', $user->id)->update(['password' => password_hash($password, PASSWORD_BCRYPT)]);
+
+    $this->post(route('login.store'), ['email' => $user->email, 'password' => $password.'-anything']);
+
+    $this->assertGuest();
 });

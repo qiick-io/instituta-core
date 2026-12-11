@@ -17,6 +17,7 @@ use App\Services\ThemePresetService;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Middleware;
+use Qiick\Access\Passwords\PasswordPolicyService;
 
 class HandleInertiaRequests extends Middleware
 {
@@ -83,8 +84,8 @@ class HandleInertiaRequests extends Middleware
             )),
             'instanceSettings' => [
                 'reportBugUrl' => $settings->reportBugUrl(),
-                'passwordPolicy' => $settings->passwordPolicy(),
-                'passwordMinLength' => $settings->passwordMinLength(),
+                'passwordMinLength' => SettingsRepositoryService::PASSWORD_POLICY->minLength(),
+                'passwordGuidance' => app(PasswordPolicyService::class)->guidance(SettingsRepositoryService::PASSWORD_POLICY),
                 'sidebarModules' => $settings->sidebarModules(),
             ],
             'notifications' => Inertia::defer(function () use ($user): array {

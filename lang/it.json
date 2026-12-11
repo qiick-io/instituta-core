@@ -12,7 +12,5 @@
     " It can list sources with their sync status.": " Può elencare le fonti con il loro stato di sincronizzazione.",
     " It never handles connection secrets.": " Non gestisce mai i segreti delle connessioni.",
     " It can list sources and connections, change their schedule and default visibility and start syncs, as far as your own current permissions allow. Adding sources, trust increases and personal data wait for a person in Instituta.": " Può elencare fonti e connessioni, modificarne la pianificazione e la visibilità predefinita e avviare sincronizzazioni, nei limiti dei tuoi permessi attuali. Nuove fonti, aumenti di fiducia e dati personali restano a una persona in Instituta.",
-    "This request was replaced, already answered or is no longer valid. Review the source again.": "Questa richiesta è stata sostituita, ha già una risposta o non è più valida. Controlla di nuovo la fonte.",
-    "This password is too common. Choose a longer phrase that is unique to you.": "Questa password è troppo comune. Scegli una frase più lunga che usi solo tu.",
-    "The password can be at most :max bytes: about :max characters, fewer with accented letters or emoji.": "La password può essere lunga al massimo :max byte: circa :max caratteri, meno con lettere accentate o emoji."
+    "This request was replaced, already answered or is no longer valid. Review the source again.": "Questa richiesta è stata sostituita, ha già una risposta o non è più valida. Controlla di nuovo la fonte."
 }

@@ -159,7 +159,6 @@
         "confirm": "Bestätigen",
         "generateSecurePassword": "Sicheres Passwort erzeugen",
         "passwordStrength": "Passwortstärke",
-        "passwordLengthHint": "Verwende mindestens {{min}} Zeichen. Eine Phrase aus mehreren unzusammenhängenden Wörtern ist lang und leicht zu merken. Eine Mischung aus Zeichenarten ist nicht erforderlich.",
         "passwordMeetsPolicy": "Erfüllt die Passwortrichtlinie.",
         "passwordBelowPolicy": "Noch etwas länger, um die Passwortrichtlinie zu erfüllen.",
         "copy": "Kopieren",
@@ -346,20 +345,15 @@
             "name": "Name",
             "passwordPolicies": {
                 "medium": {
-                    "description": "Mindestens 12 Zeichen.",
                     "label": "Mittel"
                 },
                 "strong": {
-                    "description": "Mindestens 15 Zeichen.",
                     "label": "Stark"
                 },
                 "weak": {
-                    "description": "Mindestens 8 Zeichen.",
                     "label": "Schwach"
                 }
             },
-            "passwordPolicy": "Passwortsicherheit",
-            "passwordPolicyHint": "Jede Richtlinie lehnt häufige Passwörter ab und erlaubt bis zu 72 Bytes (etwa 72 Zeichen). Eine Mischung aus Zeichenarten ist nicht erforderlich, und Passwörter laufen nie ab.",
             "passwordRejectCompromised": "Passwörter aus bekannten Datenlecks ablehnen",
             "passwordRejectCompromisedHint": "Standardmäßig aus. Wenn aktiv, sendet Instituta nur die ersten fünf Zeichen des SHA-1-Hashs des Passworts an Have I Been Pwned (k-Anonymitäts-API). Das Passwort selbst verlässt diesen Server nie. Ist der Dienst nicht erreichbar, wird das Passwort akzeptiert.",
             "reportBugUrl": "URL für Bug melden",

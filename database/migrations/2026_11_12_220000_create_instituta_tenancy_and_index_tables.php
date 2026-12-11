@@ -107,7 +107,12 @@ return new class extends Migration
             $table->dateTime('expires_at')->nullable()->index();
             $table->dateTime('deactivated_at')->nullable()->index();
             $table->string('deactivation_reason', 32)->nullable();
-            $table->string('source', 16)->nullable();
+            $source = $table->string('source', 96)->nullable();
+
+            if ($externalIdCollation !== null) {
+                $source->collation($externalIdCollation);
+            }
+
             $table->uuid('source_connection_public_id')->nullable();
             $externalId = $table->string('external_id')->nullable();
 

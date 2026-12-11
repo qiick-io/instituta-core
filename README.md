@@ -51,7 +51,7 @@ php artisan instituta:create-user
 
 The first user defaults to `super-admin`, later users to `reader`. The user also gets a brain perimeter in an organisation (picked automatically when there is only one): the organisation's first person becomes its brain `owner`, later ones `member`. Pass `--first-name`, `--last-name`, `--email`, `--role`, `--organisation` (UUID or slug) and `--brain-role` (`owner`, `member`, `guest`) for non-interactive use; the password is always prompted. Users created from the Users admin page join the creating admin's organisation as members.
 
-When explicitly running `db:seed`, `INITIAL_SUPER_ADMIN_*` configures the optional seed account. Outside `local` and `testing`, the password must be explicitly set and pass the instance password policy. The seeder skips the initial account if those checks fail and leaves existing accounts untouched.
+When explicitly running `db:seed`, `INITIAL_SUPER_ADMIN_*` configures the optional seed account. In every environment the password must be explicitly set, must not be `password` and must pass the instance password policy (15 characters or more). The seeder skips the initial account if those checks fail and leaves existing accounts untouched.
 
 Health probes (auth-free): `GET /health/live` (process up) and `GET /health/ready` (database, and redis when cache/queue/session/broadcasting use it; `503` when a check fails).
 

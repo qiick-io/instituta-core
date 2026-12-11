@@ -55,8 +55,16 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::authenticateUsing(function (Request $request): ?User {
             $user = User::query()->where('email', $request->input(Fortify::username()))->first();
 
-            if ($user === null || ! $user->is_active || $user->password === null || ! Hash::check((string) $request->input('password'), $user->password)) {
+            $password = (string) $request->input('password');
+
+            if ($user === null || ! $user->is_active || $user->password === null || ! Hash::check($password, $user->password)) {
                 return null;
+            }
+
+            // Fortify rehashes only on its default path, so a custom callback has to move a
+            // legacy bcrypt hash to Argon2id itself.
+            if (config('hashing.rehash_on_login', true) && Hash::needsRehash($user->password)) {
+                $user->forceFill(['password' => Hash::make($password)])->save();
             }
 
             return $user;
