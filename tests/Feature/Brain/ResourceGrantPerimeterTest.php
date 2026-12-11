@@ -107,7 +107,7 @@ it('counts only authorized proposals and gap references in an inheriting product
             'created_at' => now(),
             'personal_data_consent_id' => $consentId,
         ]);
-        Proposal::factory()->create([
+        $proposals[$item->path] = Proposal::factory()->create([
             ...$item->only(['organisation_id', 'source_id', 'path', 'stable_key']),
             'scope_type' => ScopeTypeEnum::Product,
             'scope_id' => $product->id,
@@ -138,11 +138,18 @@ it('counts only authorized proposals and gap references in an inheriting product
     expect($perimeter)->not->toBeNull();
     expect(app(ReviewCountsService::class)->counts($perimeter)['open_proposals'])->toBe(1);
     expect(app(GapReportQueryService::class)->openCount($perimeter))->toBe(1);
+    // The proposal perimeter nests the revision perimeter; it must parse on SQLite before 3.46
+    // and keep the restricted revision's proposal out. A member grant carries no export.
+    $visibleProposals = fn (string $action): array => app(BrainPerimeterQueryService::class)
+        ->restrict(Proposal::query(), $perimeter, $action)->pluck('id')->all();
+    expect($visibleProposals(BrainResourceRegistryService::READ))->toBe([$proposals['notes/readable.md']->id])
+        ->and($visibleProposals(BrainResourceRegistryService::EXPORT))->toBe([]);
 
     $source->forceFill(['personal_data_consent_id' => null])->save();
     app()->forgetScopedInstances();
 
-    expect(app(ReviewCountsService::class)->counts($perimeter)['open_proposals'])->toBe(0);
+    expect(app(ReviewCountsService::class)->counts($perimeter)['open_proposals'])->toBe(0)
+        ->and($visibleProposals(BrainResourceRegistryService::READ))->toBe([]);
 });
 
 it('runs the credential ceiling probe against an actual REST item', function (): void {
