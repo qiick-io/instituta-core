@@ -18,9 +18,10 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\DeactivationReasonEnum;
 use Qiick\Access\Enums\GrantSubjectEnum;
-use Qiick\Access\Principals\PrincipalDirectory;
+use Qiick\Access\Passwords\PasswordPolicyService;
 use Qiick\Access\Resources\WriteResourceGrantAction;
 
 /**
@@ -33,13 +34,14 @@ final class AcceptOrganisationInvitationAction
 {
     public function __construct(
         private readonly SyncUserRolesAction $syncUserRoles,
-        private readonly PrincipalDirectory $principals,
+        private readonly PrincipalDirectoryContract $principals,
         private readonly BrainGrantGovernanceService $governance,
         private readonly WriteBrainGrantAction $writeGrant,
         private readonly WriteResourceGrantAction $resourceGrants,
         private readonly GrantOrganisationAccessAction $grantOrganisationAccess,
         private readonly RoleGrantService $roleGrants,
         private readonly PermissionsTeamContextService $teamContext,
+        private readonly PasswordPolicyService $passwords,
     ) {}
 
     /**
@@ -70,7 +72,7 @@ final class AcceptOrganisationInvitationAction
                     ]);
                 }
 
-                $user->forceFill(['password' => $password])->save();
+                $user->forceFill(['password' => $this->passwords->validatedHash($password)])->save();
             } else {
                 $this->assertHasCredentials($user);
             }

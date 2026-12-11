@@ -30,10 +30,10 @@ use App\Services\GapReportQueryService;
 use App\Services\ReviewCountsService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\DeactivationReasonEnum;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
-use Qiick\Access\Principals\PrincipalDirectory;
 use Qiick\Access\Resources\WriteResourceGrantAction;
 use Qiick\Access\Testing\PerimeterConformanceService;
 use Qiick\ApiKeys\Testing\CredentialCeilingConformanceService;
@@ -155,7 +155,7 @@ it('runs the credential ceiling probe against an actual REST item', function ():
     $ceiling = Principal::query()->findOrFail($credential->ceiling_principal_id);
     $grant = app(BrainGrantService::class)->directScopeGrant($ceiling, ScopeTypeEnum::Organisation, $organisation->id);
     expect($grant?->publicId)->toBeUuid();
-    $other = app(PrincipalDirectory::class)->createService('ceiling', Organisation::factory()->create()->id, 'Independent ceiling');
+    $other = app(PrincipalDirectoryContract::class)->createService('ceiling', Organisation::factory()->create()->id, 'Independent ceiling');
 
     app(CredentialCeilingConformanceService::class)->assertConforms(
         DB::connection(), $credential->id, $other->id,
@@ -163,7 +163,7 @@ it('runs the credential ceiling probe against an actual REST item', function ():
             'Authorization' => 'Bearer '.$issued['plain'], 'X-Instituta-Organisation' => $boundary,
         ])->getStatusCode(),
         fn () => app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteResourceGrantAction::class)->revoke($grant->publicId, $organisation->id, 'credential-revoked')),
-        fn () => app(PrincipalDirectory::class)->deactivate(AccessPrincipal::query()->findOrFail($principal->id), DeactivationReasonEnum::Admin),
+        fn () => app(PrincipalDirectoryContract::class)->deactivate(AccessPrincipal::query()->findOrFail($principal->id), DeactivationReasonEnum::Admin),
         publicIdColumn: 'id',
     );
 });

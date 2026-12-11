@@ -15,8 +15,8 @@ use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\GrantSubjectEnum;
-use Qiick\Access\Principals\PrincipalDirectory;
 
 /**
  * Gives a dashboard user a perimeter in an organisation: their person principal plus an
@@ -31,7 +31,7 @@ use Qiick\Access\Principals\PrincipalDirectory;
 class GrantOrganisationAccessAction
 {
     public function __construct(
-        private readonly PrincipalDirectory $principals,
+        private readonly PrincipalDirectoryContract $principals,
         private readonly BrainGrantGovernanceService $governance,
         private readonly BrainGrantService $grants,
         private readonly WriteBrainGrantAction $writeGrant,

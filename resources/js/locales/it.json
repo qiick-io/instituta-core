@@ -159,6 +159,8 @@
         "confirm": "Conferma",
         "generateSecurePassword": "Genera password sicura",
         "passwordStrength": "Robustezza della password",
+        "passwordMeetsPolicy": "Rispetta la policy delle password.",
+        "passwordBelowPolicy": "Continua per rispettare la policy delle password.",
         "copy": "Copia",
         "copied": "Copiato",
         "restore": "Ripristina",
@@ -343,19 +345,17 @@
             "name": "Nome",
             "passwordPolicies": {
                 "medium": {
-                    "description": "Minimo 8 caratteri, con maiuscole e minuscole e almeno un numero.",
                     "label": "Media"
                 },
                 "strong": {
-                    "description": "Minimo 12 caratteri, maiuscole/minuscole, lettere, numeri, simboli e non presente in breach note.",
                     "label": "Forte"
                 },
                 "weak": {
-                    "description": "Minimo 6 caratteri. Nessun requisito di maiuscole/minuscole, numeri o simboli.",
                     "label": "Debole"
                 }
             },
-            "passwordPolicy": "Sicurezza password",
+            "passwordRejectCompromised": "Rifiuta le password trovate in violazioni di dati note",
+            "passwordRejectCompromisedHint": "Disattivato per impostazione predefinita. Se attivo, Instituta invia solo i primi cinque caratteri dell'hash SHA-1 della password a Have I Been Pwned (API a k-anonimato). La password non lascia mai questo server. Se il servizio non è raggiungibile, la password viene accettata.",
             "reportBugUrl": "URL segnalazione bug",
             "reportBugUrlHint": "Lascia vuoto per usare il tracker delle issue di Instituta.",
             "reportingDescription": "Link opzionali per segnalare problemi, bug ed errori",

@@ -77,15 +77,15 @@ it('password can be updated', function (): void {
         ->from(route('security.edit'))
         ->put(route('user-password.update'), [
             'current_password' => 'password',
-            'password' => 'new-password',
-            'password_confirmation' => 'new-password',
+            'password' => 'new-password-phrase',
+            'password_confirmation' => 'new-password-phrase',
         ]);
 
     $response
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('security.edit'));
 
-    $this->assertTrue(Hash::check('new-password', $user->refresh()->password));
+    $this->assertTrue(Hash::check('new-password-phrase', $user->refresh()->password));
 });
 
 it('correct password must be provided to update password', function (): void {
@@ -96,8 +96,8 @@ it('correct password must be provided to update password', function (): void {
         ->from(route('security.edit'))
         ->put(route('user-password.update'), [
             'current_password' => 'wrong-password',
-            'password' => 'new-password',
-            'password_confirmation' => 'new-password',
+            'password' => 'new-password-phrase',
+            'password_confirmation' => 'new-password-phrase',
         ]);
 
     $response
@@ -110,8 +110,8 @@ it('rejects a malformed current password before changing it', function (mixed $p
 
     $this->actingAs($user)->putJson(route('user-password.update'), [
         'current_password' => $password,
-        'password' => 'new-password',
-        'password_confirmation' => 'new-password',
+        'password' => 'new-password-phrase',
+        'password_confirmation' => 'new-password-phrase',
     ])->assertUnprocessable()->assertJsonValidationErrors('current_password');
 
     expect(Hash::check('password', $user->refresh()->password))->toBeTrue();

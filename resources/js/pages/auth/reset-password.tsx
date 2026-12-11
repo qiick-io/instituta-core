@@ -77,13 +77,15 @@ export default function ResetPassword({ token, email }: Props) {
                                 className="mt-1 block w-full"
                                 autoFocus
                                 placeholder={t('common.password')}
+                                showStrength
+                                strengthId="password-strength"
                                 aria-invalid={
                                     errors.password ? true : undefined
                                 }
                                 aria-describedby={
                                     errors.password
-                                        ? 'password-error'
-                                        : undefined
+                                        ? 'password-error password-strength'
+                                        : 'password-strength'
                                 }
                             />
                             <FieldError id="password-error">

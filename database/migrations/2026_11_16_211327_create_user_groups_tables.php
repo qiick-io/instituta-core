@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\Schema;
  * grants nothing. Brain access and grant linkage are folded in before the first stable release.
  *
  * Shared group shape with an organisation FK and an exact installation/organisation boundary.
- * https://github.com/qiick-io/laravel-access/blob/8d6ac373533aa9c1b29b4a66a12fd86460659747/database/migrations/groups/2026_11_22_120000_create_user_groups_tables.php
+ * https://github.com/qiick-io/laravel-access/blob/f82c14a297fdae8df800b8a65cdea604a7026bc3/database/migrations/groups/2026_11_22_120000_create_user_groups_tables.php
  */
 return new class extends Migration
 {
@@ -40,7 +40,12 @@ return new class extends Migration
             $table->string('name');
             $table->string('description', 1000)->nullable();
             $table->json('metadata')->nullable();
-            $table->string('source', 16)->nullable();
+            $source = $table->string('source', 96)->nullable();
+
+            if ($externalIdCollation !== null) {
+                $source->collation($externalIdCollation);
+            }
+
             $table->uuid('source_connection_public_id')->nullable();
             $externalId = $table->string('external_id')->nullable();
 
@@ -61,12 +66,17 @@ return new class extends Migration
 
         $this->enforceInstanceOrganisationXor();
 
-        Schema::create('user_group_user', function (Blueprint $table): void {
+        Schema::create('user_group_user', function (Blueprint $table) use ($externalIdCollation): void {
             $table->foreignId('user_group_id')->constrained('user_groups')->cascadeOnDelete();
             $table->foreignId('user_id')->index()->constrained('users')->cascadeOnDelete();
             $table->dateTime('starts_at')->nullable();
             $table->dateTime('expires_at')->nullable()->index();
-            $table->string('source', 16)->nullable();
+            $source = $table->string('source', 96)->nullable();
+
+            if ($externalIdCollation !== null) {
+                $source->collation($externalIdCollation);
+            }
+
             $table->foreignId('granted_by')->nullable()->index()->constrained('users')->nullOnDelete();
             $table->datetimes();
 

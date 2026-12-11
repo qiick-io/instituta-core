@@ -12,8 +12,8 @@ use App\Models\UserGroup;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
 use Illuminate\Auth\Access\AuthorizationException;
+use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\GrantSubjectEnum;
-use Qiick\Access\Principals\PrincipalDirectory;
 use Qiick\Access\Resources\WriteResourceGrantAction;
 
 /** Provisions one group predicate and lets the package follow live memberships at read time. */
@@ -24,7 +24,7 @@ final readonly class SyncGroupBrainGrantsAction
         private WriteResourceGrantAction $resourceGrants,
         private BrainGrantService $grants,
         private BrainGrantGovernanceService $governance,
-        private PrincipalDirectory $principals,
+        private PrincipalDirectoryContract $principals,
     ) {}
 
     /** @param list<array{organisation_id: string, scope_type: string, scope_id: string, role: string, max_visibility: ?string, areas: list<string>, path_prefixes: list<string>}>|null $accesses */
@@ -56,7 +56,7 @@ final readonly class SyncGroupBrainGrantsAction
                     }
 
                     $role = RoleEnum::from($access['role']);
-                    $this->write->execute(GrantSubjectEnum::Group, $group->id, $organisationId, new BrainGrantData(
+                    $this->write->execute(GrantSubjectEnum::Group, $group->public_id, $organisationId, new BrainGrantData(
                         $access['scope_id'], ScopeTypeEnum::from($access['scope_type']), $role,
                         $access['max_visibility'] === null ? GrantOrganisationAccessAction::defaultVisibilityFor($role) : VisibilityEnum::from($access['max_visibility']),
                         $access['areas'], $access['path_prefixes'],

@@ -21,12 +21,12 @@ use App\Services\McpApiKeyLifetimeService;
 use App\Services\PerimeterScopeColumnsService;
 use DateTimeImmutable;
 use InvalidArgumentException;
+use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Data\ResourceGrantData;
 use Qiick\Access\Data\ResourceScopeData;
 use Qiick\Access\Enums\GrantEffectEnum;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
-use Qiick\Access\Principals\PrincipalDirectory;
 use Qiick\Access\Resources\ResourceRegistryService;
 use Qiick\Access\Resources\WriteResourceGrantAction;
 use Qiick\Access\SuperAdminMutex;
@@ -45,7 +45,7 @@ final class CreateApiKeyAction
         private readonly ApiKeyIssuerService $issuer,
         private readonly BrainGrantService $grants,
         private readonly BrainGrantGovernanceService $governance,
-        private readonly PrincipalDirectory $principals,
+        private readonly PrincipalDirectoryContract $principals,
         private readonly PerimeterScopeColumnsService $scopeColumns,
         private readonly WriteBrainGrantAction $writeGrant,
         private readonly WriteResourceGrantAction $writeResourceGrant,

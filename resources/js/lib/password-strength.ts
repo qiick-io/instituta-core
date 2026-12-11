@@ -1,4 +1,4 @@
-export type PasswordPolicy = 'weak' | 'medium' | 'strong';
+import type { PasswordPolicy } from '@/types';
 
 export type PasswordStrength = {
     progress: number;
@@ -6,56 +6,32 @@ export type PasswordStrength = {
     meetsPolicy: boolean;
 };
 
+/** Minimum lengths of the password policies, as in SettingsRepositoryService. */
+const POLICY_MIN_LENGTHS = {
+    weak: 8,
+    medium: 12,
+    strong: 15,
+} satisfies Record<PasswordPolicy, number>;
+
+/**
+ * Advisory meter for a new password. NIST SP 800-63B-4 counts length only, so the meter
+ * does too: no character classes are rewarded. Length is in code points, like the server.
+ */
 export function evaluatePasswordStrength(
     value: string,
-    policy: PasswordPolicy,
+    minLength: number,
 ): PasswordStrength {
-    const hasLower = /[a-z]/.test(value);
-    const hasUpper = /[A-Z]/.test(value);
-    const hasLetter = /[A-Za-z]/.test(value);
-    const hasNumber = /\d/.test(value);
-    const hasSymbol = /[^A-Za-z0-9]/.test(value);
-    const hasMixedCase = hasLower && hasUpper;
-
-    const checksByPolicy = {
-        weak: [value.length >= 6],
-        medium: [value.length >= 8, hasMixedCase, hasNumber],
-        strong: [
-            value.length >= 12,
-            hasLetter,
-            hasMixedCase,
-            hasNumber,
-            hasSymbol,
-        ],
-    } satisfies Record<PasswordPolicy, boolean[]>;
-
-    const policyChecks = checksByPolicy[policy];
-    const meetsPolicy = policyChecks.every(Boolean);
-
+    const length = Array.from(value).length;
     const level: PasswordPolicy =
-        value.length >= 12 &&
-        hasLetter &&
-        hasMixedCase &&
-        hasNumber &&
-        hasSymbol
+        length >= POLICY_MIN_LENGTHS.strong
             ? 'strong'
-            : value.length >= 8 && hasMixedCase && hasNumber
+            : length >= POLICY_MIN_LENGTHS.medium
               ? 'medium'
               : 'weak';
+    const progress = Math.min(
+        100,
+        Math.round((length / POLICY_MIN_LENGTHS.strong) * 100),
+    );
 
-    const entropyChecks = [
-        value.length >= 6,
-        value.length >= 8,
-        hasMixedCase,
-        hasNumber,
-        hasSymbol,
-        value.length >= 12,
-    ];
-    const metEntropy = entropyChecks.filter(Boolean).length;
-    const progress =
-        value.length === 0
-            ? 0
-            : Math.round((metEntropy / entropyChecks.length) * 100);
-
-    return { progress, level, meetsPolicy };
+    return { progress, level, meetsPolicy: length >= minLength };
 }

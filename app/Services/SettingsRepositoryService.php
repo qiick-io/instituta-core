@@ -10,6 +10,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Password;
+use Qiick\Access\Enums\PasswordPolicyEnum;
+use Qiick\Access\Passwords\PasswordPolicyService;
 
 /**
  * Instance settings stored in the `settings` table, merged over defaults, with typed getters
@@ -36,7 +38,12 @@ final class SettingsRepositoryService
 
     public const string MCP_OAUTH_ALLOWED = 'is_mcp_oauth_allowed';
 
-    public const array PASSWORD_POLICIES = ['weak', 'medium', 'strong'];
+    /**
+     * Always strong: NIST SP 800-63B-4 allows a shorter password only when every password
+     * sign-in challenges a second factor, and here a user with a passkey but no TOTP signs in
+     * with the password alone, so the package's medium and weak policies are not offered.
+     */
+    public const PasswordPolicyEnum PASSWORD_POLICY = PasswordPolicyEnum::Strong;
 
     public const array APPEARANCES = ['system', 'light', 'dark'];
 
@@ -94,10 +101,12 @@ final class SettingsRepositoryService
             'public_favicon' => null,
             'sidebar_modules' => null,
             'email_templates' => [],
-            'password_policy' => app()->isProduction() ? 'strong' : 'weak',
             'login_max_attempts' => 5,
             'login_lockout_threshold' => 5,
             'login_lockout_minutes' => 15,
+            // Off by default: when on, the package's breach check sends the first five characters
+            // of the password's SHA-1 hash to Have I Been Pwned (k-anonymity range API).
+            'password_reject_compromised' => false,
             'two_factor_required' => false,
             self::MCP_OAUTH_ALLOWED => true,
             'activity_retention_days' => (int) config('activitylog.clean_after_days', 365),
@@ -328,23 +337,18 @@ final class SettingsRepositoryService
         return array_values($modules);
     }
 
-    public function passwordPolicy(): string
+    public function isPasswordRejectCompromised(): bool
     {
-        $policy = $this->all()['password_policy'];
-
-        return in_array($policy, self::PASSWORD_POLICIES, true) ? $policy : 'strong';
+        return (bool) $this->all()['password_reject_compromised'];
     }
 
     /**
-     * The password rule of the saved policy, used as `Password::defaults()`.
+     * The fleet password rule with this instance's breach-check setting, used as
+     * `Password::defaults()` wherever a password is set.
      */
     public function passwordRule(): Password
     {
-        return match ($this->passwordPolicy()) {
-            'weak' => Password::min(6),
-            'medium' => Password::min(8)->mixedCase()->numbers(),
-            default => Password::min(12)->mixedCase()->letters()->numbers()->symbols()->uncompromised(),
-        };
+        return app(PasswordPolicyService::class)->rule(self::PASSWORD_POLICY, $this->isPasswordRejectCompromised(), false);
     }
 
     /**

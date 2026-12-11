@@ -8,6 +8,7 @@ use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Models\Organisation;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\Passwords\PasswordPolicyService;
 
 /**
  * Creates a dashboard user with the given roles. The email counts as verified because an
@@ -24,6 +25,7 @@ class CreateUserAction
         private SyncUserRolesAction $syncRoles,
         private GrantOrganisationAccessAction $grantOrganisationAccess,
         private SyncUserGroupsAction $syncGroups,
+        private PasswordPolicyService $passwords,
     ) {}
 
     /**
@@ -48,7 +50,7 @@ class CreateUserAction
                 'last_name' => $lastName,
                 'username' => $username,
                 'email' => $email,
-                'password' => $password,
+                'password' => $this->passwords->validatedHash($password),
                 'is_active' => $isActive,
                 'email_verified_at' => now(),
             ]);

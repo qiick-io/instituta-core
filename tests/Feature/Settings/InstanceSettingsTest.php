@@ -16,7 +16,6 @@ use App\Services\ThemePresetService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\RateLimiter;
-use Illuminate\Validation\Rules\Password;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function (): void {
@@ -49,11 +48,11 @@ function generalSettingsPayload(array $overrides = []): array
 function securitySettingsPayload(array $overrides = []): array
 {
     return [
-        'password_policy' => 'medium',
         'login_max_attempts' => 3,
         'login_lockout_threshold' => 5,
         'login_lockout_minutes' => 15,
         'two_factor_required' => '0',
+        'password_reject_compromised' => '1',
         ...$overrides,
     ];
 }
@@ -213,7 +212,7 @@ it('shows the defaults until a value is saved', function (): void {
         ->assertInertia(fn (Assert $page) => $page
             ->where('instance.login_max_attempts', 5)
             ->where('instance.two_factor_required', false)
-            ->where('passwordPolicies', SettingsRepositoryService::PASSWORD_POLICIES));
+            ->where('instance.password_reject_compromised', false));
 });
 
 it('saves the general settings and the app uses them', function (): void {
@@ -251,25 +250,22 @@ it('saves the authentication and security settings and the app uses them', funct
 
     $settings = app(SettingsRepositoryService::class);
 
-    expect($settings->passwordPolicy())->toBe('medium')
+    expect($settings->isPasswordRejectCompromised())->toBeTrue()
         ->and($settings->loginMaxAttempts())->toBe(3)
         ->and($settings->isTwoFactorRequired())->toBeFalse();
-
-    expect(validator(['password' => 'alllowercase'], ['password' => Password::default()])->fails())->toBeTrue()
-        ->and(validator(['password' => 'Mixed1Case'], ['password' => Password::default()])->passes())->toBeTrue();
 });
 
 it('validates the authentication and security settings', function (): void {
     $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.security.update'), securitySettingsPayload([
-            'password_policy' => 'none',
+            'password_reject_compromised' => 'maybe',
             'login_max_attempts' => 0,
             'login_lockout_threshold' => 0,
             'login_lockout_minutes' => 0,
             'two_factor_required' => 'maybe',
         ]))
         ->assertSessionHasErrors([
-            'password_policy',
+            'password_reject_compromised',
             'login_max_attempts',
             'login_lockout_threshold',
             'login_lockout_minutes',

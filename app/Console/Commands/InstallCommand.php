@@ -203,7 +203,7 @@ class InstallCommand extends Command
         InitialSuperAdminPasswordService $passwordValidation,
     ): int {
         $plainPassword = (string) $this->option('owner-password');
-        $reason = $passwordValidation->failureReason($plainPassword, app()->environment());
+        $reason = $passwordValidation->failureReason($plainPassword);
 
         if ($reason !== null) {
             $this->error("Refusing: {$reason}");

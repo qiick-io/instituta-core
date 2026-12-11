@@ -12,6 +12,7 @@ use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
 use Inertia\Response;
 use Laravel\Fortify\Features;
+use Qiick\Access\Passwords\PasswordPolicyService;
 
 class SecurityController extends Controller
 {
@@ -64,7 +65,7 @@ class SecurityController extends Controller
         abort_unless($user instanceof User, 403);
 
         $user->update([
-            'password' => $request->password,
+            'password' => app(PasswordPolicyService::class)->validatedHash((string) $request->string('password')),
         ]);
 
         app(ActivityEventLoggerService::class)->settingsUpdated($user, ['password']);

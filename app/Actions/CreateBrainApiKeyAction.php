@@ -16,9 +16,9 @@ use App\Models\User;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
+use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
-use Qiick\Access\Principals\PrincipalDirectory;
 
 /**
  * Issues an API key from the Keys page (#201), in the owner's current scope.
@@ -36,7 +36,7 @@ final class CreateBrainApiKeyAction
         private readonly CreateApiKeyAction $createApiKey,
         private readonly WriteBrainGrantAction $writeGrant,
         private readonly BrainGrantGovernanceService $governance,
-        private readonly PrincipalDirectory $principals,
+        private readonly PrincipalDirectoryContract $principals,
     ) {}
 
     /**

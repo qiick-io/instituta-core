@@ -55,8 +55,28 @@ class FortifyServiceProvider extends ServiceProvider
         Fortify::authenticateUsing(function (Request $request): ?User {
             $user = User::query()->where('email', $request->input(Fortify::username()))->first();
 
-            if ($user === null || ! $user->is_active || $user->password === null || ! Hash::check((string) $request->input('password'), $user->password)) {
+            $password = (string) $request->input('password');
+
+            if ($user === null || ! $user->is_active || $user->password === null || ! Hash::check($password, $user->password)) {
                 return null;
+            }
+
+            // Fortify rehashes only on its default path, so a custom callback has to move a
+            // legacy bcrypt hash to Argon2id itself. This runs before any TOTP challenge; it
+            // rewrites the same password, and only over the hash just verified on a still active
+            // account, so a reset or change committed meanwhile wins and this sign-in fails.
+            if (config('hashing.rehash_on_login', true) && Hash::needsRehash($user->password)) {
+                $rehash = Hash::make($password);
+                $isRehashed = User::query()->whereKey($user->getKey())
+                    ->where('password', $user->password)
+                    ->where('is_active', true)
+                    ->update(['password' => $rehash]) === 1;
+
+                if (! $isRehashed) {
+                    return null;
+                }
+
+                $user->setRawAttributes(['password' => $rehash] + $user->getAttributes(), true);
             }
 
             return $user;
