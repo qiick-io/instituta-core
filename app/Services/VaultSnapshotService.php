@@ -18,7 +18,6 @@ use App\Models\StructuredTable;
 use App\Models\VaultVersion;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use Carbon\CarbonImmutable;
-use Generator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Str;
@@ -27,8 +26,6 @@ use InvalidArgumentException;
 /** Resolves snapshot selectors and projects historical rows through today's resource evaluator. */
 final readonly class VaultSnapshotService
 {
-    private const int SEARCH_BATCH_SIZE = 100;
-
     public function __construct(private PerimeterScopeColumnsService $scopeColumns) {}
 
     public function select(PerimeterData $perimeter, ApiKey $apiKey, mixed $session, mixed $asOf): ?VaultVersion
@@ -113,29 +110,6 @@ final readonly class VaultSnapshotService
         }
 
         return app(SourceTrustService::class)->withCurrentLevel($revisions);
-    }
-
-    /**
-     * MySQL authorizes the snapshot in one narrow ID query. The read transaction then
-     * loads the immutable revision bodies by those IDs in bounded batches.
-     *
-     * @param  Builder<ItemRevision>  $revisions
-     * @return Generator<int, ItemRevision>
-     */
-    public function revisionsForSearch(Builder $revisions): Generator
-    {
-        if ($revisions->getModel()->getConnection()->getDriverName() !== 'mysql') {
-            yield from $revisions->lazyById(self::SEARCH_BATCH_SIZE);
-
-            return;
-        }
-
-        $revisionIds = (clone $revisions)->select('item_revisions.id')->toBase()->cursor();
-        $revisionBodies = app(SourceTrustService::class)->withCurrentLevel(ItemRevision::query());
-
-        foreach ($revisionIds->chunk(self::SEARCH_BATCH_SIZE) as $batch) {
-            yield from (clone $revisionBodies)->whereKey($batch->pluck('id')->all())->get();
-        }
     }
 
     public function find(PerimeterData $perimeter, VaultVersion $vault, string $reference, bool $isProductLayerOnly, bool $isPublishedFallback = false): ?Item

@@ -35,6 +35,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Enumerable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use PDOException;
 use RuntimeException;
 use Throwable;
 
@@ -200,13 +201,17 @@ final class IndexedContractService
         string $mode = HybridSearchService::MODE_HYBRID,
         ?string $productId = null,
         ?VaultVersion $snapshot = null,
+        ?int $embeddingTimeoutSeconds = null,
     ): array {
         return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $mode, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $area, $limit, $mode, $productId): array {
             try {
                 $items = $this->searchItemsQuery($perimeter, $area, $productId, $read);
                 ['mode' => $modeUsed, 'results' => $results] = $this->searchFor($perimeter, $items, $q, $limit, $mode, $read, $embedding);
             } catch (RuntimeException $exception) {
-                $this->audit->record('instituta_search', $perimeter, $apiKey, []);
+                // A failed SQL statement can leave the read transaction unable to write an audit.
+                if (! $exception instanceof PDOException) {
+                    $this->audit->record('instituta_search', $perimeter, $apiKey, []);
+                }
 
                 throw $exception;
             }
@@ -224,7 +229,7 @@ final class IndexedContractService
                 'results' => $results,
                 ...$this->freezeMeta($read->freeze),
             ];
-        });
+        }, $embeddingTimeoutSeconds);
     }
 
     /**
@@ -246,6 +251,7 @@ final class IndexedContractService
         ?string $area = null,
         int $budget = self::CONTEXT_DEFAULT_BUDGET,
         ?VaultVersion $snapshot = null,
+        ?int $embeddingTimeoutSeconds = null,
     ): array {
         return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget): array {
             $vault = $read->snapshot;
@@ -261,7 +267,7 @@ final class IndexedContractService
             }
 
             return $payload;
-        });
+        }, $embeddingTimeoutSeconds);
     }
 
     /** @return array<string, mixed> */
@@ -404,7 +410,7 @@ final class IndexedContractService
         $rules = [];
         $claimedKeys = [];
 
-        foreach ($items->lazy(100) as $record) {
+        foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $record) {
             $item = $this->readItem($record);
             $conditions = $item->applies_to ?? [];
             $products = $conditions['products'] ?? [];
@@ -487,8 +493,8 @@ final class IndexedContractService
         return $this->readConsistently($perimeter, null, function (VaultReadData $read) use ($perimeter, $apiKey, $since, $area, $cursor, $limit): array {
             $limit = max(1, min(200, $limit));
             $visibleItems = $read->isPublishedFallback
-                ? $this->readRevisions($perimeter, $read)->select('item_id')
-                : Item::query()->withinPerimeter($perimeter)->select('id');
+                ? $this->readRevisions($perimeter, $read, shouldMaterializeKeys: true)->select('item_id')
+                : Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: true)->select('id');
             $currentItems = $read->isPublishedFallback
                 ? DB::table('vault_version_items')->where('vault_version_id', $read->snapshot?->id)->select('item_id')
                 : Item::query()->select('id');
@@ -497,7 +503,7 @@ final class IndexedContractService
                 ->whereColumn('item_aliases.path', 'item_changes.previous_path')
                 ->whereColumn('item_aliases.vault_version_id', 'item_changes.vault_version_id')
                 ->limit(1);
-            $query = ItemChange::query()->withinPerimeter($perimeter)->select('item_changes.*')
+            $query = ItemChange::query()->withinPerimeter($perimeter, shouldMaterializeKeys: true)->select('item_changes.*')
                 ->selectSub($previousPaths, 'visible_previous_path')
                 ->where(fn (Builder $changes) => $changes->whereIn('item_id', $visibleItems)
                     ->orWhere(fn (Builder $removals) => $removals->where('kind', ItemChangeKindEnum::Removed->value)
@@ -628,7 +634,7 @@ final class IndexedContractService
             ?: strcmp($left['id'], $right['id'])
             ?: strcmp($left['anchor'], $right['anchor']);
 
-        foreach ($this->snapshots()->revisionsForSearch($items) as $revision) {
+        foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $revision) {
             $item = $this->readItem($revision);
             $matches = [];
 
@@ -1065,8 +1071,10 @@ final class IndexedContractService
         // Within the same trust tier the more specific layer can replace an inherited entry.
         foreach (array_reverse($layers) as $layer) {
             $query = ($read->usesLiveIndex()
-                ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(Item::query()->withinPerimeter($perimeter), $read->freeze))
-                : $this->readRevisions($perimeter, $read))
+                ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(
+                    Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: true), $read->freeze,
+                ))
+                : $this->readRevisions($perimeter, $read, shouldMaterializeKeys: true))
                 ->where('organisation_id', $company->organisation_id)
                 ->whereNotNull('resolution_key')
                 ->where('resolution_key', '!=', '');
@@ -1235,9 +1243,9 @@ final class IndexedContractService
     }
 
     /** @return Builder<Item> */
-    private function liveItems(PerimeterData $perimeter, VaultReadData $read): Builder
+    private function liveItems(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false): Builder
     {
-        $items = Item::query()->withinPerimeter($perimeter)
+        $items = Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys)
             ->when($perimeter->scopeType === ScopeTypeEnum::Product, fn (Builder $items) => $items->where('product_id', $perimeter->scopeId));
 
         return $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter($items, $read->freeze));
@@ -1246,7 +1254,7 @@ final class IndexedContractService
     /** @return Builder<Item>|Builder<ItemRevision> */
     private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false): Builder
     {
-        return $read->usesLiveIndex() ? $this->liveItems($perimeter, $read) : $this->readRevisions($perimeter, $read, $shouldMaterializeKeys)
+        return $read->usesLiveIndex() ? $this->liveItems($perimeter, $read, $shouldMaterializeKeys) : $this->readRevisions($perimeter, $read, $shouldMaterializeKeys)
             ->when($perimeter->scopeType === ScopeTypeEnum::Product, fn (Builder $items) => $items->where('product_id', $perimeter->scopeId));
     }
 
@@ -1286,6 +1294,7 @@ final class IndexedContractService
         ?string $productId,
         string $mode,
         Closure $read,
+        ?int $embeddingTimeoutSeconds,
     ): array {
         $canEmbed = $mode !== HybridSearchService::MODE_KEYWORD && HybridSearchService::isSemanticAvailable();
         $result = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $selection) use ($perimeter, $area, $productId, $canEmbed, $read): ?array {
@@ -1300,7 +1309,7 @@ final class IndexedContractService
             return $result;
         }
 
-        $embedding = app(BrainEmbeddingService::class)->embedQuery($query);
+        $embedding = app(BrainEmbeddingService::class)->embedQuery($query, $embeddingTimeoutSeconds);
 
         return $this->readConsistently($perimeter, $snapshot, fn (VaultReadData $selection): array => $read($selection, $embedding));
     }

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mcp\Tools\Http;
 
 use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\IndexedContractService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -18,6 +19,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsDestructive;
 use Laravel\Mcp\Server\Tools\Annotations\IsIdempotent;
 use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
+use PDOException;
 use RuntimeException;
 
 /**
@@ -101,7 +103,10 @@ class InstitutaContextTool extends Tool
                 is_string($area) && $area !== '' ? $area : null,
                 is_numeric($budget) ? (int) $budget : IndexedContractService::CONTEXT_DEFAULT_BUDGET,
                 $snapshot,
+                embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
             ));
+        } catch (McpDatabaseTimeoutException|PDOException $exception) {
+            throw $exception;
         } catch (RuntimeException $exception) {
             return Response::error(ContractErrorCodeEnum::SearchUnsupported->mcpText($exception->getMessage()));
         }

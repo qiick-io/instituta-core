@@ -7,11 +7,15 @@ namespace App\Mcp\Tools\Http;
 use App\Actions\QueueSourceSyncAction;
 use App\Data\McpSourceActorData;
 use App\Enums\ApiKeyScopeEnum;
+use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractException;
 use App\Mcp\Concerns\ManagesSourcesTrait;
 use App\Models\Source;
 use App\Services\Mcp\McpSourceManagementService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Queue\SyncQueue;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -50,6 +54,11 @@ class InstitutaSourceSyncTool extends Tool
         return $this->runSourceTool($request, function (McpSourceActorData $actor, array $arguments): array {
             $source = DB::transaction(fn (): Source => $this->sources->manageableSource($actor, $arguments['source_id']));
             $this->auditedSourceId = $source->id;
+
+            if (Queue::connection()::class === SyncQueue::class) {
+                throw new ContractException(ContractErrorCodeEnum::RequestFailed, 'MCP source sync requires a background queue.');
+            }
+
             // The queue's own uniqueness lock decides, like "Sync now" in the web UI; a stale status flag does not.
             $this->auditDetails['sync'] = 'failed';
             $hasDispatched = $this->sources->asPerson($actor, static fn (): bool => app(QueueSourceSyncAction::class)->dispatchNow($source));

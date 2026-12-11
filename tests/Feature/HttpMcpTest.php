@@ -34,7 +34,10 @@ use App\Models\VaultVersion;
 use App\Services\ApiKeyEffectiveAccessService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\BrainRequestScopeService;
+use App\Services\Mcp\McpDatabaseBudgetService;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Illuminate\Testing\TestResponse;
@@ -124,6 +127,163 @@ it('returns 401 without a bearer key when MCP is enabled', function (): void {
             'protocolVersion' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
             'capabilities' => [],
             'clientInfo' => ['name' => 'test', 'version' => '0']]], $headers)->assertUnauthorized()->assertJsonPath('error.data.error', 'unauthenticated');
+});
+
+it('returns a retryable MCP tool error without database details when a select times out', function (): void {
+    config(['instituta.mcp.enabled' => true, 'app.debug' => false]);
+    $seed = seedOwnerKey();
+    $connection = DB::connection();
+    $grammar = $connection->getQueryGrammar();
+    $organisationRead = 'select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ';
+    $shouldTimeout = true;
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($organisationRead, &$shouldTimeout): void {
+        if ($shouldTimeout && str_starts_with($query, $organisationRead)) {
+            $shouldTimeout = false;
+            $exception = new PDOException('Private database details.');
+            $exception->errorInfo = ['HY000', 3024, 'Private database details.'];
+
+            throw new QueryException('mysql', $query, $bindings, $exception);
+        }
+    });
+
+    $call = fn (): TestResponse => mcpHttpCall($seed['plain'], 'tools/call', [
+        'name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword'],
+    ]);
+
+    $call()->assertOk()
+        ->assertJsonPath('id', 1)
+        ->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.')
+        ->assertDontSee('Private database details.');
+
+    $call()->assertOk()->assertJsonPath('result.isError', false);
+});
+
+it('returns a JSON-RPC 503 when the key lookup times out before tool dispatch', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $connection = DB::connection();
+    $keyLookup = ' from '.$connection->getQueryGrammar()->wrapTable('api_keys');
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($keyLookup): void {
+        if (str_starts_with($query, 'select ') && str_contains($query, $keyLookup)) {
+            $exception = new PDOException('Private key lookup details.');
+            $exception->errorInfo = ['HY000', 3024, 'Private key lookup details.'];
+
+            throw new QueryException('mysql', $query, $bindings, $exception);
+        }
+    });
+
+    mcpHttpCall($seed['plain'], 'tools/list', [])
+        ->assertStatus(503)
+        ->assertJsonPath('jsonrpc', '2.0')
+        ->assertJsonPath('id', 1)
+        ->assertJsonPath('error.code', -32000)
+        ->assertJsonPath('error.message', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.')
+        ->assertDontSee('Private key lookup details.');
+});
+
+it('reports database details server-side and returns a generic MCP tool error', function (string $tool, array $arguments, int $driverCode): void {
+    config(['instituta.mcp.enabled' => true, 'app.debug' => true]);
+    $seed = seedOwnerKey();
+    Exceptions::fake();
+    $connection = DB::connection();
+    $grammar = $connection->getQueryGrammar();
+    $organisationRead = 'select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ';
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($organisationRead, $driverCode): void {
+        if (str_starts_with($query, $organisationRead)) {
+            $exception = new PDOException('Private database details.');
+            $exception->errorInfo = ['HY000', $driverCode, 'Private database details.'];
+
+            throw new QueryException('mysql', $query, $bindings, $exception);
+        }
+    });
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => $arguments])
+        ->assertOk()
+        ->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database request failed.')
+        ->assertDontSee('Private database details.')
+        ->assertDontSee($seed['org']->id);
+
+    Exceptions::assertReported(fn (QueryException $exception): bool => $exception->errorInfo[1] === $driverCode
+        && in_array($seed['org']->id, $exception->getBindings(), true));
+})->with([
+    'search interrupted' => ['instituta_search', ['q' => 'brand'], 1317],
+    'context deadlocked' => ['instituta_context', ['q' => 'brand'], 1213],
+    'changes failed' => ['instituta_changes', ['since' => '2026-01-01T00:00:00Z'], 1028],
+]);
+
+it('stops starting database statements at the ten-second MCP window', function (): void {
+    $connection = DB::connection();
+
+    if (! in_array($connection->getDriverName(), ['mysql', 'pgsql'], true)) {
+        $this->markTestSkipped('This regression needs an engine with the MCP database budget enabled.');
+    }
+
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $elapsedNanoseconds = 0;
+    $this->app->bind(McpDatabaseBudgetService::class, function () use (&$elapsedNanoseconds): McpDatabaseBudgetService {
+        return new McpDatabaseBudgetService(static function () use (&$elapsedNanoseconds): int {
+            return $elapsedNanoseconds;
+        });
+    });
+
+    $grammar = $connection->getQueryGrammar();
+    $organisationRead = 'select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ';
+    $hasQueriedInWindow = false;
+    $connection->beforeExecuting(static function (string $query) use ($connection, $organisationRead, &$hasQueriedInWindow, &$elapsedNanoseconds): void {
+        if (! $hasQueriedInWindow && str_starts_with($query, $organisationRead)) {
+            $elapsedNanoseconds = 9_999_999_999;
+            $hasQueriedInWindow = $connection->scalar('select 1') !== null;
+            $elapsedNanoseconds = 10_000_000_000;
+        }
+    });
+
+    $call = fn (): TestResponse => mcpHttpCall($seed['plain'], 'tools/call', [
+        'name' => 'instituta_search', 'arguments' => ['q' => '...', 'mode' => 'keyword'],
+    ]);
+
+    $call()->assertOk()->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
+    expect($hasQueriedInWindow)->toBeTrue();
+
+    $call()->assertOk()->assertJsonPath('result.isError', false);
+});
+
+it('limits native MCP statements and restores the session for later queries', function (): void {
+    $connection = DB::connection();
+    $driver = $connection->getDriverName();
+
+    if (! in_array($driver, ['mysql', 'pgsql'], true)) {
+        $this->markTestSkipped('This regression needs a MySQL or PostgreSQL statement timeout.');
+    }
+
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $pdo = $connection->getPdo();
+    $readLimit = $driver === 'pgsql' ? "SELECT setting FROM pg_settings WHERE name = 'statement_timeout'" : 'SELECT @@SESSION.max_execution_time';
+    $slowSelect = $driver === 'pgsql' ? 'SELECT pg_sleep(0.25)' : 'SELECT 1 WHERE SLEEP(0.25) = 0';
+    $lowerLimit = $driver === 'pgsql' ? 'SET SESSION statement_timeout = 100' : 'SET SESSION max_execution_time = 100';
+    $previousLimit = $pdo->query($readLimit)->fetchColumn();
+    $grammar = $connection->getQueryGrammar();
+    $organisationRead = 'select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ';
+    $observedLimit = null;
+    $connection->beforeExecuting(static function (string $query) use ($connection, $pdo, $organisationRead, $readLimit, $lowerLimit, $slowSelect, &$observedLimit): void {
+        if ($observedLimit === null && str_starts_with($query, $organisationRead)) {
+            $observedLimit = (int) $pdo->query($readLimit)->fetchColumn();
+            $pdo->exec($lowerLimit);
+            $connection->select($slowSelect);
+        }
+    });
+
+    mcpHttpCall($seed['plain'], 'tools/call', [
+        'name' => 'instituta_context', 'arguments' => ['q' => 'brand'],
+    ])->assertOk()->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.');
+
+    expect($observedLimit)->toBeGreaterThan(0)->toBeLessThanOrEqual(8000)
+        ->and($pdo->query($readLimit)->fetchColumn())->toBe($previousLimit);
 });
 
 it('filters catalog pages and still resolves the outline of an item named page', function (): void {

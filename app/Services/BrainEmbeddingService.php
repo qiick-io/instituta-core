@@ -102,10 +102,10 @@ final class BrainEmbeddingService
     }
 
     /** The provider call can run before a search opens its consistent read transaction. */
-    public function embedQuery(string $query): ?QueryEmbeddingData
+    public function embedQuery(string $query, ?int $timeoutSeconds = null): ?QueryEmbeddingData
     {
         $model = $this->activeModel();
-        $vector = $this->generate($query, $model);
+        $vector = $this->generate($query, $model, $timeoutSeconds);
 
         return $vector === null ? null : new QueryEmbeddingData($model->id, $vector);
     }
@@ -176,9 +176,15 @@ final class BrainEmbeddingService
     }
 
     /** @return list<float>|null */
-    private function generate(string $text, EmbeddingVersion $model): ?array
+    private function generate(string $text, EmbeddingVersion $model, ?int $timeoutSeconds = null): ?array
     {
-        $response = Embeddings::for([$text])->dimensions($model->dimensions)->generate(model: $model->name);
+        $pending = Embeddings::for([$text])->dimensions($model->dimensions);
+
+        if ($timeoutSeconds !== null) {
+            $pending->timeout($timeoutSeconds);
+        }
+
+        $response = $pending->generate(model: $model->name);
         $vector = array_map(static fn (mixed $value): float => (float) $value, array_values($response->first()));
         $norm = array_sum(array_map(static fn (float $coordinate): float => $coordinate ** 2, $vector));
 

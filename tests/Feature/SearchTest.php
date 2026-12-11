@@ -423,6 +423,32 @@ it('returns MySQL search snippets and context for matching megabyte sections', f
         ->assertJsonPath('omitted.0.anchor', 'body');
 });
 
+it('materializes MySQL live search authorisation before ranking sections', function (): void {
+    $connection = DB::connection();
+
+    if ($connection->getDriverName() !== 'mysql') {
+        $this->markTestSkipped('This regression exercises the MySQL ranking plan.');
+    }
+
+    $seed = searchSeed();
+    $item = searchIndexItem($seed, 'Brand guidance', 'Use the brand voice.', 'rules/brand.md');
+    $headers = ['Authorization' => 'Bearer '.$seed['plain']];
+    $query = http_build_query(['scope' => $seed['org']->id, 'q' => 'brand']);
+    $connection->enableQueryLog();
+
+    try {
+        $this->getJson('/api/v1/search?'.$query, $headers)
+            ->assertOk()->assertJsonPath('results.0.id', $item->id);
+        $ranking = collect($connection->getQueryLog())->first(fn (array $entry): bool => str_contains($entry['query'], 'ranked_sections'));
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+
+    // DISTINCT keeps MySQL from merging the authorized-key relation into a per-item scan.
+    expect($ranking['query'])->toContain('select distinct `record_key`, `boundary_key`');
+});
+
 it('ranks MySQL prefixes without timing out on megabyte sections that miss a term', function (): void {
     if (DB::getDriverName() !== 'mysql') {
         $this->markTestSkipped('This regression exercises the MySQL keyword driver.');
