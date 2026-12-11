@@ -129,7 +129,8 @@ export function ApiKeyScopePicker({
                 </FieldHelp>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2">
+            {/* Same padding and select width as the rows below, so the quick-set select sits in their column. */}
+            <div className="flex items-center justify-between gap-4 border-x border-transparent px-3">
                 <FieldLabel
                     htmlFor={setAllId}
                     className="text-muted-foreground"
@@ -152,7 +153,7 @@ export function ApiKeyScopePicker({
                 >
                     <SelectTrigger
                         id={setAllId}
-                        className="w-[12.5rem]"
+                        className="w-[9.5rem] shrink-0"
                         data-test="api-key-set-all"
                     >
                         <SelectValue
@@ -209,7 +210,8 @@ export function ApiKeyScopePicker({
                         <Field
                             key={scopeResource.resource}
                             orientation="horizontal"
-                            className="items-center justify-between gap-4 px-3 py-2"
+                            // The horizontal Field top-aligns rows that have FieldContent; centre the select against one or two text lines.
+                            className="justify-between gap-4 px-3 py-2 has-[>[data-slot=field-content]]:items-center"
                         >
                             <FieldContent>
                                 <FieldLabel htmlFor={selectId}>
@@ -248,7 +250,7 @@ export function ApiKeyScopePicker({
                             >
                                 <SelectTrigger
                                     id={selectId}
-                                    className="w-[9.5rem]"
+                                    className="w-[9.5rem] shrink-0"
                                     aria-describedby={
                                         description ? descriptionId : undefined
                                     }
