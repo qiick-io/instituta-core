@@ -254,7 +254,7 @@ it('shows translated password strength and policy copy in New user', function (s
         ->click('New user')
         ->assertSeeIn('[role="dialog"]', 'Password strength')
         ->assertSeeIn('[role="dialog"]', 'Weak')
-        ->assertSeeIn('[role="dialog"]', 'Minimum 6 characters. No mixed case, numbers, or symbols required.')
+        ->assertSeeIn('[role="dialog"]', 'Use at least 8 characters.')
         ->assertNoJavaScriptErrors();
 })->with(['light', 'dark']);
 
