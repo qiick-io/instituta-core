@@ -13,6 +13,7 @@ use App\Services\PerimeterScopeColumnsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Data\PerimeterRequestData;
 use Qiick\Access\Data\ResourceScopeData;
@@ -40,8 +41,18 @@ final readonly class BrainPerimeterQueryService
         string $action = BrainResourceRegistryService::READ,
         bool $shouldMaterializeKeys = false,
     ): Builder {
+        $table = $query->getModel()->getTable();
+
+        // Restrict the input relation itself so caller disjunctions cannot escape it.
+        $query->fromSub($this->eligible($query->getModel(), $perimeter, $action, $shouldMaterializeKeys), $table)->useWritePdo();
+
+        return $query;
+    }
+
+    /** The authorized rows of the model's table, unwrapped so another query can nest it without a derived table. */
+    private function eligible(Model $model, PerimeterData $perimeter, string $action, bool $shouldMaterializeKeys): QueryBuilder
+    {
         $request = $this->request($perimeter, $action);
-        $model = $query->getModel();
         $table = $model->getTable();
         $connection = $model->getConnection();
         $eligible = $connection->table($table === 'item_changes' ? 'published_item_changes as item_changes' : $table)->useWritePdo();
@@ -67,20 +78,18 @@ final readonly class BrainPerimeterQueryService
                 );
             }
 
-            $keys = $authorized->selectRaw('1')
-                ->whereColumn('access_authorized.record_key', 'brain_records.record_key')
-                ->whereColumn('access_authorized.boundary_key', 'brain_records.organisation_id');
-            $records = $connection->table("{$candidateTable} as brain_records")->selectRaw('1')
-                ->whereColumn('brain_records.record_id', $model->getQualifiedKeyName())
-                ->whereExists($keys);
+            // One EXISTS joining the candidate, not an EXISTS inside an EXISTS: SQLite before
+            // 3.46 has a fixed parser stack, and proposals nest a second perimeter.
+            $records = $authorized->selectRaw('1')
+                ->join("{$candidateTable} as brain_records", fn (JoinClause $join): JoinClause => $join
+                    ->on('brain_records.record_key', '=', 'access_authorized.record_key')
+                    ->on('brain_records.organisation_id', '=', 'access_authorized.boundary_key'))
+                ->whereColumn('brain_records.record_id', $model->getQualifiedKeyName());
             $eligible->whereExists($records);
             $this->restrictPersonalData($eligible, $table, $perimeter, $action);
         }
 
-        // Restrict the input relation itself so caller disjunctions cannot escape it.
-        $query->fromSub($eligible, $table)->useWritePdo();
-
-        return $query;
+        return $eligible;
     }
 
     /** Match the current approval on live and historical records before returning any content. */
@@ -104,17 +113,15 @@ final readonly class BrainPerimeterQueryService
 
             if ($canReadPersonalData) {
                 $blockedItem->whereNotExists($this->activePersonalDataConsent($eligible, 'items'));
-                // Check the referenced revision by primary key. Materializing all visible
-                // revisions makes the cost of showing a proposal grow with unrelated history.
-                $allowedRevision = $this->restrict(ItemRevision::query(), $perimeter, $action)
-                    ->selectRaw('1')
-                    ->whereColumn('item_revisions.id', 'base_revision.id');
+                // A flat NOT IN over the revision perimeter, not a derived table inside NOT EXISTS:
+                // this nests a second perimeter, and SQLite before 3.46 has a fixed parser stack.
+                $allowedRevisionIds = $this->eligible(new ItemRevision, $perimeter, $action, false)->select('item_revisions.id');
 
                 if (! $requiresCurrentConsent) {
-                    $allowedRevision->whereExists($this->activePersonalDataConsent($eligible, 'item_revisions'));
+                    $allowedRevisionIds->whereExists($this->activePersonalDataConsent($eligible, 'item_revisions'));
                 }
 
-                $blockedRevision->whereNotExists($allowedRevision->toBase());
+                $blockedRevision->whereNotIn('base_revision.id', $allowedRevisionIds);
             }
 
             $eligible->whereNotExists($blockedItem)->whereNotExists($blockedRevision);
