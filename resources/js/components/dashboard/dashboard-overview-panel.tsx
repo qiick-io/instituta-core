@@ -10,11 +10,11 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { FirstSourceEmptyState } from '@/components/brain/add-source';
+import { KpiTile } from '@/components/charts/kpi-tile';
 import type {
     DashboardActivityEvent,
     DashboardOverviewMetrics,
 } from '@/components/dashboard/dashboard-types';
-import { StatCard } from '@/components/stat-card';
 import { Badge } from '@/components/ui/badge';
 import {
     Card,
@@ -34,11 +34,13 @@ import {
 import { formatRelativeTime } from '@/lib/relative-time';
 import { cn } from '@/lib/utils';
 import activityRoutes from '@/routes/activity';
+import { index as apiKeysIndex } from '@/routes/api-keys';
 import explorerRoutes from '@/routes/explorer';
+import { index as repositoriesIndex } from '@/routes/repositories';
 import proposalRoutes from '@/routes/review/proposals';
 
 /**
- * The dashboard overview: four key numbers, then content per area and sources, then open
+ * The dashboard overview: four linked key numbers, then content per area and sources, then open
  * proposals and the latest activity. Layout copied from externa-core's overview panel
  * (app-ui `docs/dashboard.md`): flat cards in a 12-column grid, tables capped at `max-h-64`.
  */
@@ -66,62 +68,53 @@ export function DashboardOverviewPanel({
             {addSourceAction && sources.length === 0 ? (
                 <FirstSourceEmptyState compact action={addSourceAction} />
             ) : null}
-            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-12">
-                <StatCard
-                    className="xl:col-span-3"
+            {/* No sparklines or deltas: the brain keeps no history of these counts. */}
+            <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                <KpiTile
                     label={t('dashboard.statItems')}
                     value={contentStats.items_count.toLocaleString()}
-                    headline={t('dashboard.statItemsHeadline', {
+                    secondary={t('dashboard.statItemsHeadline', {
                         sections: contentStats.sections_count.toLocaleString(),
                         links: contentStats.links_count.toLocaleString(),
                     })}
-                    context={t('dashboard.statItemsContext', {
-                        covered: contentStats.areas_covered,
-                        total: contentStats.areas_total,
-                    })}
+                    href={explorerRoutes.index.url()}
                 />
-                <StatCard
-                    className="xl:col-span-3"
+                <KpiTile
                     label={t('dashboard.statSources')}
                     value={sources.length.toLocaleString()}
-                    headline={t('dashboard.statSourcesHeadline', {
+                    secondary={t('dashboard.statSourcesHeadline', {
                         count: syncedSourcesCount,
                     })}
-                    context={
-                        health === null
-                            ? t('dashboard.statSourcesContext')
-                            : t('dashboard.statSourcesHealth', {
-                                  errors: t('dashboard.healthErrors', {
-                                      count: health.error_count,
-                                  }),
-                                  warnings: t('dashboard.healthWarnings', {
-                                      count: health.warning_count,
-                                  }),
-                              })
-                    }
+                    href={repositoriesIndex.url()}
                 />
-                <StatCard
-                    className="xl:col-span-3"
+                <KpiTile
                     label={t('dashboard.statOpenProposals')}
                     value={proposals.open_count.toLocaleString()}
-                    context={t('dashboard.statOpenProposalsContext')}
+                    href={proposalRoutes.index.url({
+                        query: { status: 'open' },
+                    })}
                 />
                 {apiKeys !== null ? (
-                    <StatCard
-                        className="xl:col-span-3"
+                    <KpiTile
                         label={t('dashboard.statApiKeys')}
                         value={apiKeys.active_count.toLocaleString()}
-                        headline={t('dashboard.statApiKeysHeadline', {
+                        secondary={t('dashboard.statApiKeysHeadline', {
                             count: apiKeys.expiring_soon_count,
                         })}
-                        context={t('dashboard.statApiKeysContext')}
+                        href={apiKeysIndex.url()}
                     />
                 ) : (
-                    <StatCard
-                        className="xl:col-span-3"
+                    <KpiTile
                         label={t('dashboard.statAreas')}
-                        value={`${contentStats.areas_covered} / ${contentStats.areas_total}`}
-                        context={t('dashboard.statAreasContext')}
+                        value={
+                            <>
+                                {contentStats.areas_covered}
+                                <span className="text-lg text-muted-foreground">
+                                    /{contentStats.areas_total}
+                                </span>
+                            </>
+                        }
+                        href={explorerRoutes.index.url()}
                     />
                 )}
             </section>
