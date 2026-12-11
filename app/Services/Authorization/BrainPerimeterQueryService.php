@@ -69,9 +69,10 @@ final readonly class BrainPerimeterQueryService
 
             // Authorize the typed candidate only: never scan the multi-type UNION ALL view.
             $authorized = $this->evaluator->constraintFor($request, $table)->query();
-            if ($shouldMaterializeKeys && $connection->getDriverName() === 'mysql') {
-                // Keep bulk historical reads from joining every revision to the grants
-                // again through the unindexed expression that builds its record key.
+            if (($shouldMaterializeKeys || $table === 'proposals') && $connection->getDriverName() === 'mysql') {
+                // Keep bulk historical reads and proposals (which nest the revision
+                // perimeter) from joining every record to the grants again through
+                // the unindexed expression that builds its record key.
                 $authorized = $connection->query()->fromSub(
                     $authorized->select('record_key', 'boundary_key')->distinct(),
                     'access_authorized',
@@ -115,7 +116,7 @@ final readonly class BrainPerimeterQueryService
                 $blockedItem->whereNotExists($this->activePersonalDataConsent($eligible, 'items'));
                 // A flat NOT IN over the revision perimeter, not a derived table inside NOT EXISTS:
                 // this nests a second perimeter, and SQLite before 3.46 has a fixed parser stack.
-                $allowedRevisionIds = $this->eligible(new ItemRevision, $perimeter, $action, false)->select('item_revisions.id');
+                $allowedRevisionIds = $this->eligible(new ItemRevision, $perimeter, $action, true)->select('item_revisions.id');
 
                 if (! $requiresCurrentConsent) {
                     $allowedRevisionIds->whereExists($this->activePersonalDataConsent($eligible, 'item_revisions'));
