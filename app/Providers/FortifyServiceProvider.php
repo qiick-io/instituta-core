@@ -62,9 +62,21 @@ class FortifyServiceProvider extends ServiceProvider
             }
 
             // Fortify rehashes only on its default path, so a custom callback has to move a
-            // legacy bcrypt hash to Argon2id itself.
+            // legacy bcrypt hash to Argon2id itself. This runs before any TOTP challenge; it
+            // rewrites the same password, and only over the hash just verified on a still active
+            // account, so a reset or change committed meanwhile wins and this sign-in fails.
             if (config('hashing.rehash_on_login', true) && Hash::needsRehash($user->password)) {
-                $user->forceFill(['password' => Hash::make($password)])->save();
+                $rehash = Hash::make($password);
+                $isRehashed = User::query()->whereKey($user->getKey())
+                    ->where('password', $user->password)
+                    ->where('is_active', true)
+                    ->update(['password' => $rehash]) === 1;
+
+                if (! $isRehashed) {
+                    return null;
+                }
+
+                $user->setRawAttributes(['password' => $rehash] + $user->getAttributes(), true);
             }
 
             return $user;

@@ -10,7 +10,7 @@ use Illuminate\Validation\Rules\Password;
 /**
  * The one fleet rule for the first super admin's password (knowledge decision 2026-11-19).
  *
- * The password must be explicitly set, must not be the well-known `password`, and must satisfy
+ * The password must be explicitly set, must not be the well-known `password` (any case), and must satisfy
  * `Password::defaults()` in every environment, since the seeder and the installer store it with
  * the package's validatedHash(). The seeder and the installer call this class so they cannot
  * drift. Existing accounts are a separate concern: the callers decide whether to leave them

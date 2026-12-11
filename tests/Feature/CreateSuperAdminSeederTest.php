@@ -10,6 +10,7 @@ use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\DemoAgencySeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Dotenv\Dotenv;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
@@ -106,6 +107,21 @@ it('skips outside local and testing when the password is weak', function (): voi
 
     $this->artisan('db:seed', ['--class' => CreateSuperAdminSeeder::class, '--force' => true])
         ->expectsOutputToContain('Skipped the initial super admin: INITIAL_SUPER_ADMIN_PASSWORD does not meet Password::defaults()')
+        ->assertSuccessful();
+
+    expect(User::query()->exists())->toBeFalse();
+});
+
+it('never seeds a production super admin from the example environment', function (): void {
+    $example = Dotenv::parse((string) file_get_contents(base_path('.env.example')));
+    app()->detectEnvironment(fn (): string => 'production');
+    config([
+        'super_admin.email' => $example['INITIAL_SUPER_ADMIN_EMAIL'],
+        'super_admin.password' => $example['INITIAL_SUPER_ADMIN_PASSWORD'] === '' ? null : $example['INITIAL_SUPER_ADMIN_PASSWORD'],
+    ]);
+
+    $this->artisan('db:seed', ['--class' => CreateSuperAdminSeeder::class, '--force' => true])
+        ->expectsOutputToContain('Skipped the initial super admin: INITIAL_SUPER_ADMIN_PASSWORD is not set.')
         ->assertSuccessful();
 
     expect(User::query()->exists())->toBeFalse();

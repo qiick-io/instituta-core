@@ -6,6 +6,7 @@ use App\Concerns\PasswordValidationRules;
 use App\Models\User;
 use Illuminate\Support\Facades\Validator;
 use Laravel\Fortify\Contracts\ResetsUserPasswords;
+use Qiick\Access\Passwords\PasswordPolicyService;
 
 class ResetUserPassword implements ResetsUserPasswords
 {
@@ -23,7 +24,7 @@ class ResetUserPassword implements ResetsUserPasswords
         ])->validate();
 
         $user->forceFill([
-            'password' => $input['password'],
+            'password' => app(PasswordPolicyService::class)->validatedHash($input['password']),
         ])->save();
     }
 }

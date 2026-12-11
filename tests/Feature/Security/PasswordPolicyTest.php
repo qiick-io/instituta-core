@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\CreateUserAction;
+use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\ProvisionFirstOwnerAction;
 use App\Data\FirstOwnerData;
 use App\Enums\RoleEnum;
@@ -10,12 +11,14 @@ use App\Models\User;
 use App\Services\SettingsRepositoryService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
+use Laravel\Fortify\Features;
 
 /**
  * Instituta registers the qiick/laravel-access password rule (NIST SP 800-63B-4) with its own
@@ -120,4 +123,52 @@ it('refuses a legacy bcrypt match on 72 bytes or more', function (): void {
     $this->post(route('login.store'), ['email' => $user->email, 'password' => $password.'-anything']);
 
     $this->assertGuest();
+});
+
+it('moves a legacy bcrypt hash to Argon2id before the two-factor challenge', function (): void {
+    $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
+    $user = User::factory()->withTwoFactor()->create();
+    DB::table('users')->where('id', $user->id)->update(['password' => password_hash('legacy-password', PASSWORD_BCRYPT)]);
+
+    $this->post(route('login.store'), ['email' => $user->email, 'password' => 'legacy-password'])
+        ->assertRedirect(route('two-factor.login'));
+
+    $this->assertGuest();
+    $stored = $user->refresh()->password;
+    expect(password_get_info($stored)['algoName'])->toBe('argon2id')
+        ->and(Hash::check('legacy-password', $stored))->toBeTrue();
+});
+
+it('never overwrites a password reset committed during a legacy sign-in', function (): void {
+    $user = User::factory()->create();
+    DB::table('users')->where('id', $user->id)->update(['password' => password_hash('legacy-password', PASSWORD_BCRYPT)]);
+    $resetHash = Hash::make('lantern-meadows-reset');
+    $isReset = false;
+
+    // The reset commits right after the sign-in has read the old hash.
+    DB::listen(function (QueryExecuted $query) use ($user, $resetHash, &$isReset): void {
+        if (! $isReset && str_starts_with($query->sql, 'select * from "users" where "email"')) {
+            $isReset = true;
+            DB::table('users')->where('id', $user->id)->update(['password' => $resetHash]);
+        }
+    });
+
+    $this->post(route('login.store'), ['email' => $user->email, 'password' => 'legacy-password']);
+
+    $this->assertGuest();
+    expect($isReset)->toBeTrue()
+        ->and($user->refresh()->password)->toBe($resetHash);
+});
+
+it('stores an explicit Argon2id hash on a password reset', function (): void {
+    $user = User::factory()->create();
+
+    app(ResetUserPassword::class)->reset($user, ['password' => 'lantern-meadows', 'password_confirmation' => 'lantern-meadows']);
+
+    $stored = $user->refresh()->password;
+    expect(password_get_info($stored)['algoName'])->toBe('argon2id')
+        ->and(Hash::check('lantern-meadows', $stored))->toBeTrue();
+
+    expect(fn () => app(ResetUserPassword::class)->reset($user, ['password' => 'lantern-meadow', 'password_confirmation' => 'lantern-meadow']))
+        ->toThrow(ValidationException::class);
 });
