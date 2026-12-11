@@ -232,8 +232,11 @@ function SetupField({
     isRequired?: boolean;
 }) {
     const isEmailField = type === 'email';
+    // The new password (the field with password rules) shows the policy's length guidance.
+    const showStrength = passwordRules !== undefined;
     const describedBy = [
         description ? `${name}-description` : undefined,
+        showStrength ? `${name}-strength` : undefined,
         error ? `${name}-error` : undefined,
     ]
         .filter(Boolean)
@@ -254,7 +257,12 @@ function SetupField({
                 {isRequired && ' *'}
             </FieldLabel>
             {type === 'password' ? (
-                <PasswordInput {...inputProps} passwordrules={passwordRules} />
+                <PasswordInput
+                    {...inputProps}
+                    passwordrules={passwordRules}
+                    showStrength={showStrength}
+                    strengthId={`${name}-strength`}
+                />
             ) : (
                 <Input
                     {...inputProps}

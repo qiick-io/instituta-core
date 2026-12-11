@@ -33,6 +33,7 @@ final class InstanceSecuritySettingsController extends Controller
                 'login_lockout_threshold',
                 'login_lockout_minutes',
                 'two_factor_required',
+                'password_reject_compromised',
             ]),
             'passwordPolicies' => SettingsRepositoryService::PASSWORD_POLICIES,
         ]);

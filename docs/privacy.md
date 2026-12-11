@@ -31,6 +31,10 @@ Assistant prompts and responses are stored in the conversation tables. The curre
 operator turns the assistant on (`AI_ASSISTANT_ENABLED`). Source webhooks and Git remotes receive
 brain content, never user data. `qiick/laravel-outbound` signs and sends those requests and keeps
 no personal data of its own.
+Have I Been Pwned (`api.pwnedpasswords.com`) is contacted only when an admin turns on **Reject
+passwords found in known data breaches** in Settings → Authentication & security. It then receives
+the first five characters of a new password's SHA-1 hash (k-anonymity range request, padded),
+never the password, the full hash or the account.
 
 ## Records of processing
 
@@ -51,13 +55,13 @@ transfer outside the EEA that their hosting or AI provider causes.
 
 Out of the box (Art. 25):
 
-- **Off until the operator turns it on:** the AI assistant, registration, and API or MCP writes to
-  the brain.
+- **Off until the operator turns it on:** the AI assistant, registration, API or MCP writes to
+  the brain, and the Have I Been Pwned password check.
 - **Optional fields:** last name, username, passkeys and two-factor authentication.
 - **Retention:** the data retention setting governs the audit trail; notifications are pruned
   after 30 days and password resets expire on their own.
-- **Nothing leaves the server unless configured:** no telemetry; only the AI provider and the
-  source remotes the operator sets up are contacted.
+- **Nothing leaves the server unless configured:** no telemetry; only the AI provider, the
+  source remotes and, when turned on, Have I Been Pwned are contacted.
 
 ## Personal data in imported repositories
 

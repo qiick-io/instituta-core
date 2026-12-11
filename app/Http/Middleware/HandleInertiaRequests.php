@@ -84,6 +84,7 @@ class HandleInertiaRequests extends Middleware
             'instanceSettings' => [
                 'reportBugUrl' => $settings->reportBugUrl(),
                 'passwordPolicy' => $settings->passwordPolicy(),
+                'passwordMinLength' => $settings->passwordMinLength(),
                 'sidebarModules' => $settings->sidebarModules(),
             ],
             'notifications' => Inertia::defer(function () use ($user): array {

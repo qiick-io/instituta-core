@@ -1,4 +1,4 @@
-import { useForm, usePage } from '@inertiajs/react';
+import { useForm } from '@inertiajs/react';
 import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -66,7 +66,6 @@ export function UserFormDrawer({
 }: UserFormDrawerProps) {
     const { t } = useTranslation();
     const { can } = useCan();
-    const { instanceSettings } = usePage().props;
     // The group picker searches `groups.index`, which needs `can-show-groups`.
     const canPickGroups = can(PermissionEnum.CanShowGroups);
     const form = useForm({ ...EMPTY_USER_FORM });
@@ -316,7 +315,6 @@ export function UserFormDrawer({
                                     form.setData('password', password)
                                 }
                                 showStrength={isCreate}
-                                strengthPolicy={instanceSettings.passwordPolicy}
                                 strengthId="user_password_strength"
                                 aria-invalid={
                                     form.errors.password ? true : undefined

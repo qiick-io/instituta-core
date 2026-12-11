@@ -32,6 +32,7 @@ type SecurityInstanceSettings = Pick<
     | 'login_lockout_threshold'
     | 'login_lockout_minutes'
     | 'two_factor_required'
+    | 'password_reject_compromised'
 >;
 
 type Props = {
@@ -46,6 +47,7 @@ function buildFormState(instance: SecurityInstanceSettings) {
         login_lockout_threshold: instance.login_lockout_threshold,
         login_lockout_minutes: instance.login_lockout_minutes,
         two_factor_required: instance.two_factor_required,
+        password_reject_compromised: instance.password_reject_compromised,
     };
 }
 
@@ -93,6 +95,13 @@ export default function InstanceSecuritySettingsPage({
                                 type="hidden"
                                 name="two_factor_required"
                                 value={form.two_factor_required ? '1' : '0'}
+                            />
+                            <input
+                                type="hidden"
+                                name="password_reject_compromised"
+                                value={
+                                    form.password_reject_compromised ? '1' : '0'
+                                }
                             />
                             <input
                                 type="hidden"
@@ -202,8 +211,63 @@ export default function InstanceSecuritySettingsPage({
                                                 </li>
                                             ))}
                                         </ul>
+                                        <FieldDescription>
+                                            {t(
+                                                'settings.instance.passwordPolicyHint',
+                                            )}
+                                        </FieldDescription>
                                         <FieldError id="password-policy-error">
                                             {errors.password_policy}
+                                        </FieldError>
+                                    </Field>
+
+                                    <Field
+                                        data-invalid={
+                                            errors.password_reject_compromised
+                                                ? true
+                                                : undefined
+                                        }
+                                    >
+                                        <div className="flex items-center gap-3">
+                                            <Checkbox
+                                                id="password_reject_compromised"
+                                                checked={
+                                                    form.password_reject_compromised
+                                                }
+                                                onCheckedChange={(checked) =>
+                                                    setForm((current) => ({
+                                                        ...current,
+                                                        password_reject_compromised:
+                                                            checked === true,
+                                                    }))
+                                                }
+                                                aria-invalid={
+                                                    errors.password_reject_compromised
+                                                        ? true
+                                                        : undefined
+                                                }
+                                                aria-describedby={
+                                                    errors.password_reject_compromised
+                                                        ? 'password-reject-compromised-error'
+                                                        : 'password-reject-compromised-hint'
+                                                }
+                                            />
+                                            <FieldLabel htmlFor="password_reject_compromised">
+                                                {t(
+                                                    'settings.instance.passwordRejectCompromised',
+                                                )}
+                                            </FieldLabel>
+                                        </div>
+                                        <FieldDescription
+                                            id="password-reject-compromised-hint"
+                                            className="pl-8"
+                                        >
+                                            {t(
+                                                'settings.instance.passwordRejectCompromisedHint',
+                                            )}
+                                        </FieldDescription>
+                                        <FieldError id="password-reject-compromised-error">
+                                            {errors.password_reject_compromised}
                                         </FieldError>
                                     </Field>
 

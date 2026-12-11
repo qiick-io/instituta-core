@@ -14,6 +14,7 @@ export type SharedSidebarModule = {
 export type SharedInstanceSettings = {
     reportBugUrl: string | null;
     passwordPolicy: PasswordPolicy;
+    passwordMinLength: number;
     sidebarModules: SharedSidebarModule[];
 };
 
@@ -33,4 +34,5 @@ export type InstanceSettingsForm = {
     login_lockout_threshold: number;
     login_lockout_minutes: number;
     two_factor_required: boolean;
+    password_reject_compromised: boolean;
 };

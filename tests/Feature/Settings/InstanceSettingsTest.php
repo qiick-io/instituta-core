@@ -54,6 +54,7 @@ function securitySettingsPayload(array $overrides = []): array
         'login_lockout_threshold' => 5,
         'login_lockout_minutes' => 15,
         'two_factor_required' => '0',
+        'password_reject_compromised' => '0',
         ...$overrides,
     ];
 }
@@ -255,8 +256,9 @@ it('saves the authentication and security settings and the app uses them', funct
         ->and($settings->loginMaxAttempts())->toBe(3)
         ->and($settings->isTwoFactorRequired())->toBeFalse();
 
-    expect(validator(['password' => 'alllowercase'], ['password' => Password::default()])->fails())->toBeTrue()
-        ->and(validator(['password' => 'Mixed1Case'], ['password' => Password::default()])->passes())->toBeTrue();
+    // Medium is 12 characters, length only (NIST SP 800-63B-4: no composition rules).
+    expect(validator(['password' => 'elevenchars'], ['password' => Password::default()])->fails())->toBeTrue()
+        ->and(validator(['password' => 'alllowercase'], ['password' => Password::default()])->passes())->toBeTrue();
 });
 
 it('validates the authentication and security settings', function (): void {

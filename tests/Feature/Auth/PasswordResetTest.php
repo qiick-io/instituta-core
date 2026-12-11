@@ -55,8 +55,8 @@ it('password can be reset with valid token', function (): void {
         $response = $this->post(route('password.update'), [
             'token' => $notification->token,
             'email' => $user->email,
-            'password' => 'password',
-            'password_confirmation' => 'password',
+            'password' => 'correct-horse-battery',
+            'password_confirmation' => 'correct-horse-battery',
         ]);
 
         $response

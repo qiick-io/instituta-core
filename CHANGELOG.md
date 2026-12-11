@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Dashboard key numbers link to their lists.** The four dashboard numbers use the shared app-ui `KpiTile` instead of `StatCard`. Each tile is one link, named by its label and value: Items and Areas covered open the Explorer, Sources opens Settings → Sources, Open proposals opens Review filtered to open, and Active API keys opens Settings → API keys. Counts stay inside the viewer's perimeter. The tiles show no trend, because the brain keeps no history of these counts.
 
+- **Passwords follow NIST SP 800-63B-4** (security gap audit 6.1–6.3). The password policies are length-only: Strong (the production default) needs 15 characters, Medium 12 and Weak 8, with no required mix of character types and no forced expiry. Every policy rejects passwords from a local blocklist of common and breached passwords and passwords over 72 bytes, the length bcrypt reads. The Have I Been Pwned range check is a new opt-in setting under Settings → Authentication & security, off by default. New-password fields show the length guidance. Instances with a saved Strong policy keep it, now at 15 characters without composition rules.
+
 - **Source sync item limits** (#556, #557). Each item can contain up to 768 KiB of encoded data and 500 index rows, including sections, links, structured tables, and their rows. Sync reports items that exceed either limit and keeps their previously indexed versions when available.
 
 - **Shared selection controls** (#519): short choices use Select and time zones and repository credentials use searchable Combobox. The current time zone appears first. The app-ui #414 pin enables the F50 check and supplies trailing selection checks.

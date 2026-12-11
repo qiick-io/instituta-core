@@ -159,6 +159,9 @@
         "confirm": "Confirm",
         "generateSecurePassword": "Generate secure password",
         "passwordStrength": "Password strength",
+        "passwordLengthHint": "Use at least {{min}} characters. A phrase of several unrelated words is long and easy to remember. No mix of character types is required.",
+        "passwordMeetsPolicy": "Meets the password policy.",
+        "passwordBelowPolicy": "Keep going to meet the password policy.",
         "copy": "Copy",
         "copied": "Copied",
         "restore": "Restore",
@@ -343,19 +346,22 @@
             "name": "Name",
             "passwordPolicies": {
                 "medium": {
-                    "description": "Minimum 8 characters, with mixed case letters and at least one number.",
+                    "description": "Minimum 12 characters.",
                     "label": "Medium"
                 },
                 "strong": {
-                    "description": "Minimum 12 characters, mixed case, letters, numbers, symbols, and not found in known data breaches.",
+                    "description": "Minimum 15 characters.",
                     "label": "Strong"
                 },
                 "weak": {
-                    "description": "Minimum 6 characters. No mixed case, numbers, or symbols required.",
+                    "description": "Minimum 8 characters.",
                     "label": "Weak"
                 }
             },
             "passwordPolicy": "Password security",
+            "passwordPolicyHint": "Every policy rejects common passwords and accepts up to 72 bytes (about 72 characters). No mix of character types is required, and passwords never expire.",
+            "passwordRejectCompromised": "Reject passwords found in known data breaches",
+            "passwordRejectCompromisedHint": "Off by default. When enabled, Instituta sends only the first five characters of the password's SHA-1 hash to Have I Been Pwned (k-anonymity API). The password itself never leaves this server. If the service cannot be reached, the password is accepted.",
             "reportBugUrl": "Report bug URL",
             "reportBugUrlHint": "Leave empty to use the Instituta issue tracker.",
             "reportingDescription": "Where \"Report a bug\" in the settings nav points",

@@ -6,6 +6,8 @@ namespace App\Services;
 
 use App\Enums\ThemePresetEnum;
 use App\Models\Setting;
+use App\Rules\CommonPasswordRule;
+use App\Rules\PasswordByteLengthRule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -37,6 +39,15 @@ final class SettingsRepositoryService
     public const string MCP_OAUTH_ALLOWED = 'is_mcp_oauth_allowed';
 
     public const array PASSWORD_POLICIES = ['weak', 'medium', 'strong'];
+
+    /**
+     * Minimum length of each password policy, in characters (Unicode code points). The same
+     * values as Excubia. `strong` is the NIST SP 800-63B-4 §3.1.1.2 minimum for a password used
+     * as the only factor; the shorter ones are an explicit admin choice.
+     *
+     * @var array<string, int>
+     */
+    public const array PASSWORD_MIN_LENGTHS = ['weak' => 8, 'medium' => 12, 'strong' => 15];
 
     public const array APPEARANCES = ['system', 'light', 'dark'];
 
@@ -98,6 +109,9 @@ final class SettingsRepositoryService
             'login_max_attempts' => 5,
             'login_lockout_threshold' => 5,
             'login_lockout_minutes' => 15,
+            // Off by default: when on, Laravel's uncompromised() sends the first five characters
+            // of the password's SHA-1 hash to Have I Been Pwned (k-anonymity range API).
+            'password_reject_compromised' => false,
             'two_factor_required' => false,
             self::MCP_OAUTH_ALLOWED => true,
             'activity_retention_days' => (int) config('activitylog.clean_after_days', 365),
@@ -335,16 +349,27 @@ final class SettingsRepositoryService
         return in_array($policy, self::PASSWORD_POLICIES, true) ? $policy : 'strong';
     }
 
+    public function passwordMinLength(): int
+    {
+        return self::PASSWORD_MIN_LENGTHS[$this->passwordPolicy()];
+    }
+
+    public function isPasswordRejectCompromised(): bool
+    {
+        return (bool) $this->all()['password_reject_compromised'];
+    }
+
     /**
-     * The password rule of the saved policy, used as `Password::defaults()`.
+     * The password rule of the saved policy, used as `Password::defaults()` wherever a password
+     * is set. NIST SP 800-63B-4 §3.1.1.2: a minimum length, no composition rules, a blocklist
+     * check, and a maximum above 64 characters (bcrypt's 72 bytes, see PasswordByteLengthRule).
      */
     public function passwordRule(): Password
     {
-        return match ($this->passwordPolicy()) {
-            'weak' => Password::min(6),
-            'medium' => Password::min(8)->mixedCase()->numbers(),
-            default => Password::min(12)->mixedCase()->letters()->numbers()->symbols()->uncompromised(),
-        };
+        $rule = Password::min($this->passwordMinLength())
+            ->rules([new PasswordByteLengthRule, new CommonPasswordRule]);
+
+        return $this->isPasswordRejectCompromised() ? $rule->uncompromised() : $rule;
     }
 
     /**

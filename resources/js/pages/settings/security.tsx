@@ -161,6 +161,8 @@ export default function Security(props: Props) {
                                                 passwordrules={
                                                     props.passwordRules
                                                 }
+                                                showStrength
+                                                strengthId="password-strength"
                                                 aria-invalid={
                                                     formErrors.password
                                                         ? true
@@ -168,8 +170,8 @@ export default function Security(props: Props) {
                                                 }
                                                 aria-describedby={
                                                     formErrors.password
-                                                        ? 'password-error'
-                                                        : undefined
+                                                        ? 'password-error password-strength'
+                                                        : 'password-strength'
                                                 }
                                             />
 

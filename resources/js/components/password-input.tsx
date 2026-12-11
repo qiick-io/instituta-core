@@ -1,3 +1,4 @@
+import { usePage } from '@inertiajs/react';
 import { Eye, EyeOff, WandSparkles } from 'lucide-react';
 import type { ComponentProps, Ref } from 'react';
 import { useState } from 'react';
@@ -5,7 +6,6 @@ import { useTranslation } from 'react-i18next';
 import { Input } from '@/components/ui/input';
 import { Progress } from '@/components/ui/progress';
 import { evaluatePasswordStrength } from '@/lib/password-strength';
-import type { PasswordPolicy } from '@/lib/password-strength';
 import { cn } from '@/lib/utils';
 
 type PasswordInputProps = Omit<ComponentProps<'input'>, 'type'> & {
@@ -14,7 +14,6 @@ type PasswordInputProps = Omit<ComponentProps<'input'>, 'type'> & {
     generateLabel?: string;
     onGenerated?: (password: string) => void;
     showStrength?: boolean;
-    strengthPolicy?: PasswordPolicy;
     strengthId?: string;
 };
 
@@ -59,7 +58,8 @@ function generateSecurePassword(): string {
 }
 
 /**
- * Password input with toggle to reveal or hide the value.
+ * Password input with toggle to reveal or hide the value. `showStrength` adds the length
+ * guidance of the instance password policy and an advisory length meter.
  * @param {Omit<ComponentProps<'input'>, 'type'> & { ref?: Ref<HTMLInputElement> }} props - Standard input props without type.
  * @returns {JSX.Element}
  */
@@ -70,22 +70,21 @@ export default function PasswordInput({
     generateLabel,
     onGenerated,
     showStrength = false,
-    strengthPolicy = 'medium',
     strengthId,
     ...props
 }: PasswordInputProps) {
     const { t } = useTranslation();
+    const { passwordMinLength } = usePage().props.instanceSettings;
     const generateButtonLabel =
         generateLabel ?? t('common.generateSecurePassword');
     const [showPassword, setShowPassword] = useState(false);
-    const value =
-        typeof props.value === 'string'
-            ? props.value
-            : typeof props.defaultValue === 'string'
-              ? props.defaultValue
-              : '';
+    // Uncontrolled forms (setup, reset, security) still need the typed value for the meter.
+    const [typedValue, setTypedValue] = useState(
+        typeof props.defaultValue === 'string' ? props.defaultValue : '',
+    );
+    const value = typeof props.value === 'string' ? props.value : typedValue;
     const strength = showStrength
-        ? evaluatePasswordStrength(value, strengthPolicy)
+        ? evaluatePasswordStrength(value, passwordMinLength)
         : null;
     const meterColor =
         strength?.level === 'strong'
@@ -111,6 +110,10 @@ export default function PasswordInput({
                     )}
                     ref={ref}
                     {...props}
+                    onChange={(event) => {
+                        setTypedValue(event.target.value);
+                        props.onChange?.(event);
+                    }}
                 />
                 {showGenerateButton && (
                     <button
@@ -156,9 +159,9 @@ export default function PasswordInput({
                         className={cn('h-1.5 bg-muted', meterColor)}
                     />
                     <p className="text-xs text-muted-foreground">
-                        {t(
-                            `settings.instance.passwordPolicies.${strengthPolicy}.description`,
-                        )}
+                        {t('common.passwordLengthHint', {
+                            min: passwordMinLength,
+                        })}
                     </p>
                     {value !== '' && (
                         <p
@@ -170,8 +173,8 @@ export default function PasswordInput({
                             )}
                         >
                             {strength.meetsPolicy
-                                ? 'Meets project password policy.'
-                                : 'Keep going to meet project password policy.'}
+                                ? t('common.passwordMeetsPolicy')
+                                : t('common.passwordBelowPolicy')}
                         </p>
                     )}
                 </div>
