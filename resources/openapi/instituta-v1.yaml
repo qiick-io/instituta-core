@@ -722,6 +722,8 @@ paths:
             operationId: reportGap
             security:
                 - ApiKeyBearer: []
+            parameters:
+                - $ref: '#/components/parameters/IdempotencyKey'
             requestBody:
                 required: true
                 content:
@@ -765,10 +767,18 @@ paths:
                             schema:
                                 type: object
                                 additionalProperties: true
+                '400':
+                    $ref: '#/components/responses/IdempotencyRefused'
+                '409':
+                    $ref: '#/components/responses/IdempotencyRefused'
+                '415':
+                    $ref: '#/components/responses/IdempotencyRefused'
                 '401':
                     $ref: '#/components/responses/Unauthorized'
                 '422':
                     $ref: '#/components/responses/ValidationError'
+                '503':
+                    $ref: '#/components/responses/IdempotencyRefused'
     /proposals:
         get:
             tags: [Contract]
@@ -816,6 +826,8 @@ paths:
             operationId: createProposal
             security:
                 - ApiKeyBearer: []
+            parameters:
+                - $ref: '#/components/parameters/IdempotencyKey'
             requestBody:
                 required: true
                 content:
@@ -829,12 +841,20 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/ProposalSummary'
+                '400':
+                    $ref: '#/components/responses/IdempotencyRefused'
+                '409':
+                    $ref: '#/components/responses/IdempotencyRefused'
+                '415':
+                    $ref: '#/components/responses/IdempotencyRefused'
                 '401':
                     $ref: '#/components/responses/Unauthorized'
                 '403':
                     $ref: '#/components/responses/Forbidden'
                 '422':
                     $ref: '#/components/responses/ValidationError'
+                '503':
+                    $ref: '#/components/responses/IdempotencyRefused'
     /proposals/{id}:
         patch:
             tags: [Contract]
@@ -887,6 +907,22 @@ components:
             bearerFormat: API key
             description: Instituta API key with ability brain:read
     parameters:
+        IdempotencyKey:
+            name: Idempotency-Key
+            in: header
+            required: false
+            description: >-
+                Optional (draft-ietf-httpapi-idempotency-key-header). A UUID, bare or as an RFC 9651
+                String. Records are scoped to the API key and its organisation and kept for 24 hours.
+                A retry with the same key and the same request replays the stored response with
+                `Idempotent-Replayed: true`. The same key with a different request answers 422
+                `idempotency_payload_mismatch`; while the first request runs, 409
+                `idempotency_in_progress` with `Retry-After`. A malformed key answers 400
+                `idempotency_key_invalid`, a non-JSON body 415 `idempotency_unsupported_media`, and an
+                unavailable store 503 `idempotency_unavailable`.
+            schema:
+                type: string
+                maxLength: 128
         Scope:
             name: scope
             in: query
@@ -921,6 +957,26 @@ components:
             schema:
                 type: string
     responses:
+        IdempotencyRefused:
+            description: The Idempotency-Key was refused (see the IdempotencyKey parameter)
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        properties:
+                            message:
+                                type: string
+                            error:
+                                type: string
+                                enum:
+                                    [
+                                        idempotency_key_invalid,
+                                        idempotency_unsupported_media,
+                                        idempotency_payload_mismatch,
+                                        idempotency_in_progress,
+                                        idempotency_not_replayable,
+                                        idempotency_unavailable,
+                                    ]
         Unauthorized:
             description: Missing or invalid API key
             content:

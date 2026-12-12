@@ -298,6 +298,21 @@ For an agent that finds something missing or wrong but cannot write the fix (#22
 
 **Returns:** `201` with the report's `id`, `kind`, `status` (`open`), `summary` and `related`.
 
+### 3.13.1 Retrying a create: `Idempotency-Key` (#379)
+
+`POST /proposals` and `POST /gaps` accept an optional `Idempotency-Key` header ([draft-ietf-httpapi-idempotency-key-header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/)), handled by `qiick/laravel-http-basics`. Send a new UUID per operation and the same one on every retry of it; it may be bare or an RFC 9651 String (`"…"`). Without the header the request runs as before.
+
+| Situation | Answer |
+|---|---|
+| Same key, same API key, same request (method, path, JSON body, served locale) within 24 hours | The stored response, with `Idempotent-Replayed: true`. Nothing is created again. |
+| Same key, different request | `422` `idempotency_payload_mismatch`. Use a new key. |
+| Same key while the first request still runs | `409` `idempotency_in_progress` with `Retry-After`. Retry later with the same key. |
+| Key that is not a UUID | `400` `idempotency_key_invalid` |
+| Body that is not JSON | `415` `idempotency_unsupported_media` |
+| Record store unavailable | `503` `idempotency_unavailable`. Retry later with the same key. |
+
+Records belong to the API key that sent the request and its organisation: another key that sends the same `Idempotency-Key` and body gets its own result, never the first key's response. A failed request (an error, 429 or 5xx) leaves no record, so its retry runs again. MCP tool calls (`instituta_propose`, `instituta_feedback`) do not read the header; see the note in [`api-usage.md`](api-usage.md#retries-and-idempotency-key).
+
 ### 3.14 Health resource / `GET /health/brain`
 
 What the last syncs left wrong in the perimeter (#231), for **owner** keys (others: `forbidden`). Read from the index the syncs wrote, so it always matches the latest sync.
@@ -345,6 +360,11 @@ Every error carries a stable machine **code**: REST answers `{"message": "…", 
 | `embeddings_disabled` | 501 | Semantic search on an install without embeddings | Use `instituta_search` / `GET /search` (keyword). |
 | `search_unsupported` | 501 | Search on a driver without full-text support | Use list / outline instead. |
 | `request_failed` | other | Any other failure | Retry once, then report. |
+| `idempotency_key_invalid` | 400 | The `Idempotency-Key` is not a UUID (§3.13.1) | Send a new UUID. |
+| `idempotency_unsupported_media` | 415 | An `Idempotency-Key` with a non-JSON body | Send JSON. |
+| `idempotency_payload_mismatch` | 422 | The key was used for a different request | Use a new key for a new operation. |
+| `idempotency_in_progress` | 409 | The first request with the key still runs | Wait `Retry-After`, retry with the same key. |
+| `idempotency_unavailable` | 503 | The idempotency store cannot be reached | Retry later with the same key. |
 
 Validation errors keep Laravel's `errors` object; an unknown id stays a plain 404 (no cross-tenant leak), and a refused accept leaves the proposal `open`.
 

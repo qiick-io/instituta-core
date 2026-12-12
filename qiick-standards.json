@@ -468,11 +468,6 @@
             "decision": "knowledge/decisions/2026-11-20-fleet-contracts",
             "review_by": "2027-01-19"
         },
-        "C25": {
-            "reason": "There is no Idempotency-Key replay today and no natural-key uniqueness for these creates, so a retried POST can duplicate.",
-            "decision": "knowledge/decisions/2026-11-20-fleet-contracts",
-            "review_by": "2027-01-19"
-        },
         "C27": {
             "reason": "Outbound webhooks are not part of the current product surface; Instituta does not emit Standard Webhooks envelopes yet.",
             "decision": "knowledge/decisions/2026-11-19-shared-packages-for-api-keys-and-outbound-http",

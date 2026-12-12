@@ -20,6 +20,7 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 | `git_credentials`: `name`, `username`, `secret` (encrypted), `secret_hint`, `created_by`, `last_used_at`                                              | Organisation Git remote tokens for source sync                                 | Until revoked or the organisation is removed; secret never exported |
 | `proposals`, `gap_reports`, `context_freezes`                                                                                                       | Changes, gaps and freezes the person (or their agents) proposed or decided     | The organisation's lifetime; the author is a principal         |
 | `contract_calls`                                                                                                                                    | Which brain tools or endpoints a principal or key called, and when             | The organisation's lifetime                                    |
+| `idempotency_records`: `credential_public_id`, `organisation_id`, `request_id`, `body` (the stored response)                                                     | A retried `POST /proposals` or `POST /gaps` returns the first response (#379)      | 24 hours, pruned hourly; erased with the person's keys          |
 | `agent_sessions`                                                                                                                                   | When a key pinned a vault snapshot, scoped to that key                         | 30 days by default (`instituta:prune-vault-history`)           |
 | `model_has_roles`, `user_group_user`                                                                                                                | Roles and group memberships                                                    | Erasure (cascade with the account)                             |
 | `activity_log`: `causer_*`, `subject_*`, `properties`, `attribute_changes`                                                                          | The audit trail of changes and sign-ins                                        | Data retention setting (365 days by default); scrubbed at erasure |
@@ -88,6 +89,7 @@ file is the answer; nothing is emailed.
 The format is one JSON document, UTF-8, built by `PersonalDataExportService`, the read-only twin
 of the erasure (`DeleteUserAction`). The document includes Instituta's tables and incorporates
 the subject's resource grants from Laravel Access under `packages.instituta.grants`.
+`packages["qiick/laravel-http-basics"]` lists the `Idempotency-Key` records of the person's API keys.
 
 ```json
 {"product": "instituta", "exported_at": "<RFC 3339 UTC>", "packages": {
@@ -131,4 +133,6 @@ no audit entry is written.
 Deleting a user (Users → Delete, or Profile → Delete account) runs `DeleteUserAction`: the account
 becomes an anonymised, soft-deleted tombstone; principals are detached, deactivated and renamed;
 their keys are revoked and renamed; sessions, notifications, password resets and assistant
-conversations are deleted; and the person's values are removed from the activity log payloads.
+conversations are deleted; the `Idempotency-Key` records their keys sent are deleted (an HMAC
+tombstone without personal data refuses a retry until the record would have expired); and the
+person's values are removed from the activity log payloads.

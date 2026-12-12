@@ -19,6 +19,18 @@ Writes use **proposals** only when the key has `brain:write` (owner/member role;
 
 Proposal bodies are not echoed in list responses or activity logs.
 
+### Retries and `Idempotency-Key`
+
+`POST /api/v1/proposals` and `POST /api/v1/gaps` take an optional `Idempotency-Key` header (a UUID). A retry with the same key and body returns the first response instead of opening a second proposal or report; the full rules are in [`CONTRACTS.md` §3.13.1](CONTRACTS.md#3131-retrying-a-create-idempotency-key-379).
+
+```bash
+curl -X POST "$URL/api/v1/gaps" -H "Authorization: Bearer $KEY" \
+  -H "Content-Type: application/json" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"kind":"missing","summary":"No rule for PR size"}'
+```
+
+MCP does not use the header: one `/mcp` endpoint carries reads, writes and session messages as JSON-RPC, so an HTTP-level key cannot name one tool call. An MCP client that is unsure whether `instituta_propose` went through lists its open proposals before proposing again.
+
 ## MCP (HTTP `/mcp`)
 
 HTTP MCP is available by default and uses the same perimeter as REST. The server's instructions tell agents how to read progressively.

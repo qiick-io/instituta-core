@@ -23,6 +23,7 @@ use App\Http\Middleware\AuthenticateApiKeyMiddleware;
 use App\Http\Middleware\RequireBrainWriteMiddleware;
 use App\Http\Middleware\SetPermissionsTeamFromOrganisationMiddleware;
 use Illuminate\Support\Facades\Route;
+use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 
 Route::prefix('v1')
     ->middleware(['throttle:instituta-api'])
@@ -47,7 +48,8 @@ Route::prefix('v1')
         Route::get('items/{id}', [ItemController::class, 'show']);
         Route::get('context', ContextController::class);
         Route::get('changes', ChangesController::class);
-        Route::post('gaps', GapReportController::class);
+        // Retryable creates: an optional Idempotency-Key replays instead of duplicating (#379).
+        Route::post('gaps', GapReportController::class)->middleware(HandleIdempotencyMiddleware::class.':optional');
         Route::get('health/brain', BrainHealthController::class);
         Route::get('search', SearchController::class);
         Route::get('similar', SimilarSearchController::class);
@@ -55,7 +57,7 @@ Route::prefix('v1')
 
         Route::middleware([RequireBrainWriteMiddleware::class])->group(function (): void {
             Route::get('proposals', [ProposalController::class, 'index']);
-            Route::post('proposals', [ProposalController::class, 'store']);
+            Route::post('proposals', [ProposalController::class, 'store'])->middleware(HandleIdempotencyMiddleware::class.':optional');
             Route::patch('proposals/{id}', [ProposalController::class, 'update']);
         });
     });

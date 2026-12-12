@@ -45,6 +45,7 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `MCP_OAUTH_ENABLED` | `true` | Set to `false` to disable OAuth for the deployment. Administrators can manage OAuth connections from Instance → Integrations. |
 | `MCP_OAUTH_CIMD_ENABLED` | `true` | Resolve public Client ID Metadata Documents when OAuth is enabled |
 | `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` | `15` | Lifetime of a newly issued MCP access token |
+| `HTTP_BASICS_IDEMPOTENCY_STORE` | `database` | Where `Idempotency-Key` records live (`qiick/laravel-http-basics`). `database` keeps them in `idempotency_records`, bounded at 1 MiB per response and 24 hours, and the scheduler prunes expired rows hourly. `cache` relies on the cache store's own expiry. Other `HTTP_BASICS_IDEMPOTENCY_*` settings keep the package defaults. |
 | `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` | `false` | Let agent and service keys accept other principals' proposals over REST |
 | `INSTITUTA_GIT_ALLOWED_HOSTS` | `github.com:443` | Comma-separated `host:port` allowlist for Git remotes and for hosts selectable when creating a Git credential |
 | `INSTITUTA_LOCAL_SOURCE_ROOT` | empty | Absolute import directory for server-side local sources |
