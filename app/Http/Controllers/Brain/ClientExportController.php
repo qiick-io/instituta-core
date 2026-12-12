@@ -48,7 +48,7 @@ final class ClientExportController extends Controller
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => __('Client export ready (:count items).', ['count' => $itemCount]),
+            'message' => trans_choice('Client export ready (:count item).|Client export ready (:count items).', $itemCount, ['count' => $itemCount]),
         ]);
 
         return to_route('clients.index', [

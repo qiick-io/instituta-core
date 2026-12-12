@@ -246,6 +246,31 @@ it('notifies admins fourteen days and one day before credential expiry', functio
     );
 });
 
+it('pluralizes the git credential expiry mail subject in every locale', function (): void {
+    $seed = gitCredentialsAdmin();
+    Notification::fake();
+    GitCredential::factory()->create([
+        'organisation_id' => $seed['organisation']->id,
+        'expires_at' => now()->addDays(1)->addHours(12),
+        'created_by' => $seed['user']->id,
+    ]);
+
+    $this->artisan('instituta:notify-expiring-git-credentials')->assertSuccessful();
+
+    $notification = Notification::sent($seed['user'], GitCredentialExpiringNotification::class)->sole();
+    $subjects = collect(['en', 'de', 'it'])->mapWithKeys(function (string $locale) use ($notification, $seed): array {
+        app()->setLocale($locale);
+
+        return [$locale => $notification->toMail($seed['user'])->subject];
+    });
+
+    expect($subjects->all())->toBe([
+        'en' => 'Git credential expires in 1 day',
+        'de' => 'Git-Zugangsdaten laufen in 1 Tag ab',
+        'it' => 'La credenziale Git scade tra 1 giorno',
+    ]);
+});
+
 it('forbids readers from managing git credentials', function (): void {
     $organisation = Organisation::factory()->create();
     $reader = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader, $organisation->id);
