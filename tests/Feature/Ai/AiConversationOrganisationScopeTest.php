@@ -30,7 +30,8 @@ use Qiick\AiConversations\Models\ConversationContext;
  */
 beforeEach(function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    config(['ai.assistant.enabled' => true, 'ai.daily_prompt_limit' => 0, 'ai.daily_token_budget' => 0, 'ai.conversations.generate_title' => false]);
+    config(['ai.daily_prompt_limit' => 0, 'ai.daily_token_budget' => 0, 'ai.conversations.generate_title' => false]);
+    setAiAssistantEnabled(true);
 
     $this->organisationA = Organisation::factory()->create();
     $this->organisationB = Organisation::factory()->create();

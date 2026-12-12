@@ -44,7 +44,6 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` | `15` | Lifetime of a newly issued MCP access token |
 | `INSTITUTA_GIT_ALLOWED_HOSTS` | `github.com:443` | Comma-separated `host:port` allowlist for Git remotes and for hosts selectable when creating a Git credential |
 | `INSTITUTA_LOCAL_SOURCE_ROOT` | empty | Absolute import directory for server-side local sources |
-| `AI_ASSISTANT_ENABLED` | `false` | In-app assistant (ask the brain, proposal drafts); nothing calls a provider while off |
 | `AI_ASSISTANT_PROVIDER` | `openai-compatible` | `openai-compatible` (local Ollama / LM Studio at `OPENAI_COMPATIBLE_URL`), `anthropic`, `openai` or `gemini` (with their `*_API_KEY`) |
 | `AI_DAILY_PROMPT_LIMIT` | `0` | Prompts per user per day (chat and drafts); `0` = no limit |
 | `AI_DAILY_TOKEN_BUDGET` | `0` | Tokens per user per day; `0` = no limit |

@@ -29,7 +29,7 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 Assistant prompts and responses are stored in the conversation tables. The current audit entries carry only public IDs and operational metadata. Older prompt previews are scrubbed during user erasure. Set `AI_CONVERSATIONS_RETENTION_DAYS` to a positive integer to enable the package's daily prune.
 
 **Outbound destinations.** An AI provider receives questions and brain excerpts only when the
-operator turns the assistant on (`AI_ASSISTANT_ENABLED`). Source webhooks and Git remotes receive
+operator turns the assistant on (Settings → AI → Models). Source webhooks and Git remotes receive
 brain content, never user data. `qiick/laravel-outbound` signs and sends those requests and keeps
 no personal data of its own.
 Have I Been Pwned (`api.pwnedpasswords.com`) is contacted only when an admin turns on **Reject

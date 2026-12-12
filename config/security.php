@@ -5,14 +5,13 @@ declare(strict_types=1);
 /**
  * Browser defense headers for the Inertia/web stack.
  *
- * HSTS belongs on the reverse proxy. The default script policy uses a response nonce
+ * There is no off switch: every web response carries these headers, and operators tune the
+ * values below. HSTS belongs on the reverse proxy. The default script policy uses a response nonce
  * shared with Vite. SECURITY_CSP can use the {nonce} placeholder to keep that binding.
  * Copied from externa-core `config/security.php` (microphone self for parity;
  * no AI voice in Instituta yet).
  */
 return [
-
-    'enabled' => (bool) env('SECURITY_HEADERS_ENABLED', true),
 
     'x_frame_options' => env('SECURITY_X_FRAME_OPTIONS', 'DENY'),
 

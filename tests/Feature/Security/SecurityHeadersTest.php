@@ -124,8 +124,9 @@ test('a configured CSP can include the response nonce', function (): void {
     expect($headers->get('Content-Security-Policy'))->toBe("script-src 'nonce-".Vite::cspNonce()."'; object-src 'none'");
 });
 
-test('security headers can be disabled', function (): void {
+test('security headers have no off switch', function (): void {
     config(['security.enabled' => false]);
 
-    expect(securityHeadersForWebPage()->has('X-Frame-Options'))->toBeFalse();
+    expect(securityHeadersForWebPage()->get('X-Frame-Options'))->toBe('DENY')
+        ->and(require base_path('config/security.php'))->not->toHaveKey('enabled');
 });

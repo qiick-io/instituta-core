@@ -20,7 +20,7 @@ use Database\Seeders\RoleSeeder;
  */
 beforeEach(function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    config(['ai.assistant.enabled' => true]);
+    setAiAssistantEnabled(true);
 
     $this->organisation = Organisation::factory()->create();
     $this->user = assignOrganisationRole(
@@ -84,7 +84,7 @@ it('refuses items outside the perimeter, while off, and over the daily limit', f
     activity('ai')->causedBy($this->user)->event('ai_prompt')->log('ai_prompt');
     $this->actingAs($this->user)->postJson(route('ai.drafts'), ['request' => 'Change it'])->assertStatus(429);
 
-    config(['ai.assistant.enabled' => false]);
+    setAiAssistantEnabled(false);
     $this->actingAs($this->user)->postJson(route('ai.drafts'), ['request' => 'Change it'])->assertStatus(503);
 
     ProposalDraftWriter::assertNeverPrompted();

@@ -23,7 +23,7 @@ final class SetSecurityHeadersMiddleware
      */
     public function handle(Request $request, Closure $next): Response
     {
-        if (! (bool) config('security.enabled', true) || $request->is('api', 'api/*', 'mcp', 'mcp/*')) {
+        if ($request->is('api', 'api/*', 'mcp', 'mcp/*')) {
             return $next($request);
         }
 

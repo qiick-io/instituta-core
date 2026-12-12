@@ -1,12 +1,24 @@
-import { Head } from '@inertiajs/react';
+import { Form, Head } from '@inertiajs/react';
 import { Bot } from 'lucide-react';
+import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import Heading from '@/components/heading';
+import { SettingsFormActions } from '@/components/settings-form-actions';
 import { Badge } from '@/components/ui/badge';
+import {
+    Field,
+    FieldDescription,
+    FieldError,
+    FieldLabel,
+} from '@/components/ui/field';
+import { Switch } from '@/components/ui/switch';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
-import { edit as editAiModels } from '@/routes/ai-settings/models';
+import {
+    edit as editAiModels,
+    update as updateAiModels,
+} from '@/routes/ai-settings/models';
 
 type AssistantStatus = {
     enabled: boolean;
@@ -17,7 +29,7 @@ type AssistantStatus = {
 };
 
 /**
- * AI → Models: configured assistant provider and model status.
+ * AI → Models: the audited assistant switch, then provider and model status.
  */
 export default function AiModelsSettingsPage({
     assistant,
@@ -26,6 +38,11 @@ export default function AiModelsSettingsPage({
 }) {
     const { t } = useTranslation();
     const title = t('settingsNavigation.items.models');
+    const [isEnabledSelection, setIsEnabledSelection] = useState(
+        assistant.enabled,
+    );
+    const toggleId = useId();
+    const descriptionId = useId();
 
     return (
         <AppLayout breadcrumbs={[{ title, href: editAiModels.url() }]}>
@@ -38,6 +55,45 @@ export default function AiModelsSettingsPage({
                         title={title}
                         description={t('settings.aiModels.description')}
                     />
+                    <Form
+                        {...updateAiModels.form()}
+                        className="space-y-4"
+                        transform={() => ({ is_enabled: isEnabledSelection })}
+                        options={{ preserveScroll: true }}
+                    >
+                        {({ errors, processing, recentlySuccessful }) => (
+                            <>
+                                <Field
+                                    data-invalid={Boolean(errors.is_enabled)}
+                                >
+                                    <div className="flex items-center gap-3">
+                                        <Switch
+                                            id={toggleId}
+                                            checked={isEnabledSelection}
+                                            onCheckedChange={
+                                                setIsEnabledSelection
+                                            }
+                                            aria-describedby={descriptionId}
+                                            disabled={processing}
+                                        />
+                                        <FieldLabel htmlFor={toggleId}>
+                                            {t('settings.aiModels.enable')}
+                                        </FieldLabel>
+                                    </div>
+                                    <FieldDescription id={descriptionId}>
+                                        {t(
+                                            'settings.aiModels.enableDescription',
+                                        )}
+                                    </FieldDescription>
+                                    <FieldError>{errors.is_enabled}</FieldError>
+                                </Field>
+                                <SettingsFormActions
+                                    processing={processing}
+                                    recentlySuccessful={recentlySuccessful}
+                                />
+                            </>
+                        )}
+                    </Form>
                     {!assistant.enabled ? (
                         <PageEmptyState
                             compact
