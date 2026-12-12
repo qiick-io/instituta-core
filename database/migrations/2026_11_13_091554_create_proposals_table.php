@@ -31,6 +31,9 @@ return new class extends Migration
             $table->string('area')->nullable();
             $table->foreignUuid('proposed_by_principal_id')->index()->constrained('principals')->cascadeOnDelete();
             $table->foreignUuid('api_key_id')->nullable()->index()->constrained('api_keys')->nullOnDelete();
+            // The Idempotency-Key the API key sent (#379): a retry finds this row instead of creating another.
+            $table->uuid('idempotency_key')->nullable();
+            $table->string('idempotency_fingerprint', 64)->nullable();
             $table->longText('body')->nullable();
             $table->json('frontmatter_changes')->nullable();
             $table->string('base_content_hash', 64)->nullable();
@@ -51,6 +54,7 @@ return new class extends Migration
             $table->index(['scope_type', 'scope_id']);
             $table->index('status');
             $table->index('stable_key');
+            $table->unique(['api_key_id', 'idempotency_key']);
         });
     }
 

@@ -298,6 +298,21 @@ For an agent that finds something missing or wrong but cannot write the fix (#22
 
 **Returns:** `201` with the report's `id`, `kind`, `status` (`open`), `summary` and `related`.
 
+### 3.13.1 Retrying a create: `Idempotency-Key` (#379)
+
+`POST /proposals` and `POST /gaps` accept an optional `Idempotency-Key` header ([draft-ietf-httpapi-idempotency-key-header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/)). Send a new UUID per operation and the same one, with the same query string and body bytes, on every retry of it. The key may be bare or an RFC 9651 String (`"…"`). Without the header the request runs as before.
+
+| Situation | Answer |
+|---|---|
+| Same key, same API key, same request (method, path, raw query string, exact body bytes) | `201` with the created proposal or report as the key sees it **now**, and `Idempotent-Replayed: true`. Nothing is created again. |
+| The same, but the proposal, the item an update or delete changes, or a gap report's related item has since left the key's perimeter or been removed | The refusal a new request would get (`404 not_found` for the proposal, `422 not_found` for a missing item, `422 guest_refused`). The stored row is never shown. |
+| Same key, different request (re-encoded JSON counts as different) | `422` `idempotency_payload_mismatch`. Use a new key. |
+| Same key while the first request still runs | `409` `idempotency_in_progress` with `Retry-After`. Retry later with the same key. |
+| Key that is not a UUID | `400` `idempotency_key_invalid` |
+| Body that is not JSON | `415` `idempotency_unsupported_media` |
+
+The key is stored on the row the request creates, in the same transaction, unique per API key and endpoint. So a retry finds the row even when the first response was lost after the commit, and two racing requests never both create. A refused request (4xx) creates no row and leaves the key free. No response is stored: a replay rebuilds the answer from the row under the current perimeter. A key stays bound to its row for the row's lifetime, and is cleared when its API key is revoked or the principal owning the key (directly or through agents at any depth) is deactivated or erased. Every path that touches credentials takes its locks in one global order, at the start of its outermost transaction: the super-admin mutex (when the transaction takes it), then principal rows, then API key rows (each in ascending id order), then the rows it writes (`CredentialLockService`). Revocation, deactivation, erasure and client offboarding lock and revoke the affected keys, then clear in the same transaction; a keyed create locks its principal chain and key the same way and checks the key and every owner up its chain again. So a keyed request that authenticated before the revocation and reaches the create after it is refused with `401 unauthenticated` and writes nothing. Inherent to per-request authentication: a request **without** `Idempotency-Key` that authenticated just before a revocation can still complete, as on every endpoint. A key deleted outright is cleared just before its delete; a binding orphaned by a database-level delete is never matched again (lookups use `api_key_id`) and is cleared by the next cleanup; a deleted proposal or report frees the key too, so a later retry creates again. Request validation runs first: a retry whose body is invalid gets the validation `422`, not `idempotency_payload_mismatch`, and the header is checked only for a valid request. Another API key that sends the same `Idempotency-Key` and body gets its own result, never the first key's. MCP tool calls (`instituta_propose`, `instituta_feedback`) do not read the header; see [`api-usage.md`](api-usage.md#retries-and-idempotency-key).
+
 ### 3.14 Health resource / `GET /health/brain`
 
 What the last syncs left wrong in the perimeter (#231), for **owner** keys (others: `forbidden`). Read from the index the syncs wrote, so it always matches the latest sync.
@@ -345,6 +360,10 @@ Every error carries a stable machine **code**: REST answers `{"message": "…", 
 | `embeddings_disabled` | 501 | Semantic search on an install without embeddings | Use `instituta_search` / `GET /search` (keyword). |
 | `search_unsupported` | 501 | Search on a driver without full-text support | Use list / outline instead. |
 | `request_failed` | other | Any other failure | Retry once, then report. |
+| `idempotency_key_invalid` | 400 | The `Idempotency-Key` is not a UUID (§3.13.1) | Send a UUID. |
+| `idempotency_unsupported_media` | 415 | An `Idempotency-Key` with a non-JSON body | Send JSON. |
+| `idempotency_payload_mismatch` | 422 | The key was used for a different request | Use a new key for a new operation. |
+| `idempotency_in_progress` | 409 | The first request with the key still runs | Wait `Retry-After`, retry with the same key. |
 
 Validation errors keep Laravel's `errors` object; an unknown id stays a plain 404 (no cross-tenant leak), and a refused accept leaves the proposal `open`.
 

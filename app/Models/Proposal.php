@@ -39,6 +39,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $area
  * @property string $proposed_by_principal_id
  * @property string|null $api_key_id
+ * @property string|null $idempotency_key
+ * @property string|null $idempotency_fingerprint
  * @property array<string, mixed>|null $frontmatter_changes Frontmatter keys to set (null removes) (#219).
  * @property string|null $base_content_hash
  * @property string|null $base_commit
@@ -73,6 +75,8 @@ use Illuminate\Support\Carbon;
     'area',
     'proposed_by_principal_id',
     'api_key_id',
+    'idempotency_key',
+    'idempotency_fingerprint',
     'body',
     'frontmatter_changes',
     'base_content_hash',

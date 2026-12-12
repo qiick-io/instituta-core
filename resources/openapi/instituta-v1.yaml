@@ -722,6 +722,8 @@ paths:
             operationId: reportGap
             security:
                 - ApiKeyBearer: []
+            parameters:
+                - $ref: '#/components/parameters/IdempotencyKey'
             requestBody:
                 required: true
                 content:
@@ -765,6 +767,12 @@ paths:
                             schema:
                                 type: object
                                 additionalProperties: true
+                '400':
+                    $ref: '#/components/responses/IdempotencyRefused'
+                '409':
+                    $ref: '#/components/responses/IdempotencyRefused'
+                '415':
+                    $ref: '#/components/responses/IdempotencyRefused'
                 '401':
                     $ref: '#/components/responses/Unauthorized'
                 '422':
@@ -816,6 +824,8 @@ paths:
             operationId: createProposal
             security:
                 - ApiKeyBearer: []
+            parameters:
+                - $ref: '#/components/parameters/IdempotencyKey'
             requestBody:
                 required: true
                 content:
@@ -829,6 +839,12 @@ paths:
                         application/json:
                             schema:
                                 $ref: '#/components/schemas/ProposalSummary'
+                '400':
+                    $ref: '#/components/responses/IdempotencyRefused'
+                '409':
+                    $ref: '#/components/responses/IdempotencyRefused'
+                '415':
+                    $ref: '#/components/responses/IdempotencyRefused'
                 '401':
                     $ref: '#/components/responses/Unauthorized'
                 '403':
@@ -887,6 +903,22 @@ components:
             bearerFormat: API key
             description: Instituta API key with ability brain:read
     parameters:
+        IdempotencyKey:
+            name: Idempotency-Key
+            in: header
+            required: false
+            description: >-
+                Optional (draft-ietf-httpapi-idempotency-key-header). A UUID, bare or as an RFC 9651
+                String, bound to the row this API key creates with it. A retry with the same key and the
+                same query string and body bytes answers 201 with that proposal or report as the key sees it now, with
+                `Idempotent-Replayed: true`, or the refusal a new request would get once it has left the
+                perimeter. The same key with a different request answers 422
+                `idempotency_payload_mismatch`; while the first request runs, 409
+                `idempotency_in_progress` with `Retry-After`. A malformed key answers 400
+                `idempotency_key_invalid`, and a non-JSON body 415 `idempotency_unsupported_media`.
+            schema:
+                type: string
+                maxLength: 128
         Scope:
             name: scope
             in: query
@@ -921,6 +953,24 @@ components:
             schema:
                 type: string
     responses:
+        IdempotencyRefused:
+            description: The Idempotency-Key was refused (see the IdempotencyKey parameter)
+            content:
+                application/json:
+                    schema:
+                        type: object
+                        properties:
+                            message:
+                                type: string
+                            error:
+                                type: string
+                                enum:
+                                    [
+                                        idempotency_key_invalid,
+                                        idempotency_unsupported_media,
+                                        idempotency_payload_mismatch,
+                                        idempotency_in_progress,
+                                    ]
         Unauthorized:
             description: Missing or invalid API key
             content:

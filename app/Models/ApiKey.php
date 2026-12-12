@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Actions\ForgetIdempotencyKeysAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -97,6 +98,12 @@ class ApiKey extends Model
 
     /** Three-letter product prefix in the fleet token format. */
     public const DEFAULT_PREFIX = 'ins';
+
+    protected static function booted(): void
+    {
+        // A deleted key nulls api_key_id on its rows; clear the Idempotency-Key it bound first (#379).
+        static::deleting(static fn (self $key) => app(ForgetIdempotencyKeysAction::class)->execute([$key->id]));
+    }
 
     /**
      * @return array<string, string>
