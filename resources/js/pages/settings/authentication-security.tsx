@@ -13,6 +13,7 @@ import {
     FieldLabel,
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { edit as editSecurity } from '@/routes/instance/security';
 import type { InstanceSettingsForm } from '@/types';
 import AppLayout from '@/layouts/app-layout';
@@ -25,11 +26,15 @@ type SecurityInstanceSettings = Pick<
     | 'login_lockout_minutes'
     | 'two_factor_required'
     | 'password_reject_compromised'
+    | 'ingest_denylist'
 >;
 
 type Props = {
     instance: SecurityInstanceSettings;
 };
+
+/** Mirrors UpdateInstanceSecuritySettingsRequest's limit on the typed denylist. */
+const INGEST_DENYLIST_MAX_LENGTH = 10000;
 
 function buildFormState(instance: SecurityInstanceSettings) {
     return {
@@ -43,7 +48,8 @@ function buildFormState(instance: SecurityInstanceSettings) {
 
 /**
  * Settings → Authentication & Security: the opt-in password breach check, login attempts per
- * minute, and required two-factor authentication. The password policy itself is the fleet's
+ * minute, required two-factor authentication, and the never-ingest denylist that refuses
+ * matching repositories. The password policy itself is the fleet's
  * fixed strong policy (qiick/laravel-access). Copied from Excubia / externa without Excubia's SSO section.
  */
 export default function InstanceSecuritySettingsPage({ instance }: Props) {
@@ -337,6 +343,13 @@ export default function InstanceSecuritySettingsPage({ instance }: Props) {
                                 </FieldGroup>
                             </div>
 
+                            <IngestDenylistSection
+                                defaultValue={instance.ingest_denylist.join(
+                                    '\n',
+                                )}
+                                error={errors.ingest_denylist}
+                            />
+
                             <SettingsFormActions
                                 processing={processing}
                                 recentlySuccessful={recentlySuccessful}
@@ -347,5 +360,50 @@ export default function InstanceSecuritySettingsPage({ instance }: Props) {
                 </Form>
             </SettingsLayout>
         </AppLayout>
+    );
+}
+
+/**
+ * Never-ingest denylist: tokens typed one per line or comma-separated; the server trims,
+ * lowercases and drops empties before storing the instance setting.
+ */
+function IngestDenylistSection({
+    defaultValue,
+    error,
+}: {
+    defaultValue: string;
+    error?: string;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <div className="space-y-6">
+            <Heading
+                variant="small"
+                title={t('settings.instance.ingestDenylist')}
+                description={t('settings.instance.ingestDenylistDescription')}
+            />
+
+            <Field data-invalid={error ? true : undefined}>
+                <FieldLabel htmlFor="ingest_denylist">
+                    {t('settings.instance.ingestDenylistLabel')}
+                </FieldLabel>
+                <FieldDescription id="ingest-denylist-hint">
+                    {t('settings.instance.ingestDenylistHint')}
+                </FieldDescription>
+                <Textarea
+                    id="ingest_denylist"
+                    name="ingest_denylist"
+                    rows={4}
+                    maxLength={INGEST_DENYLIST_MAX_LENGTH}
+                    defaultValue={defaultValue}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={
+                        error ? 'ingest-denylist-error' : 'ingest-denylist-hint'
+                    }
+                />
+                <FieldError id="ingest-denylist-error">{error}</FieldError>
+            </Field>
+        </div>
     );
 }

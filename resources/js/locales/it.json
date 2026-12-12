@@ -336,6 +336,10 @@
             "generalDescription": "Identità del marchio e link di supporto",
             "generalTitle": "Generale",
             "head": "Impostazioni istanza",
+            "ingestDenylist": "Denylist di mai-ingestione",
+            "ingestDenylistDescription": "Repository che Instituta non deve mai leggere",
+            "ingestDenylistHint": "Uno per riga o separati da virgole. Un repository il cui nome, URL remoto o percorso contiene un termine (senza distinzione tra maiuscole e minuscole) viene rifiutato quando viene aggiunto e a ogni sincronizzazione. Vuota per impostazione predefinita.",
+            "ingestDenylistLabel": "Termini",
             "localization": {
                 "breadcrumb": "Impostazioni di localizzazione",
                 "description": "Lingua predefinita dell’interfaccia admin",

@@ -86,7 +86,7 @@ Writes go through **proposals** only (`brain:write` on the key; never direct dur
 
 ## Security and tenancy
 
-Every read and write is scoped to an organisation perimeter (grants + API key scope). Cross-tenant isolation is covered by Pest; a configurable never-ingest denylist (`INSTITUTA_INGEST_DENYLIST`) refuses matching organisations on name, remote URL and path. Do not expose a public install until HTTP security headers and a legal name clearance (`#76`) are settled.
+Every read and write is scoped to an organisation perimeter (grants + API key scope). Cross-tenant isolation is covered by Pest; a never-ingest denylist, set by the instance super-admin in Settings → Authentication & security, refuses matching organisations on name, remote URL and path. Do not expose a public install until HTTP security headers and a legal name clearance (`#76`) are settled.
 
 ## Licence
 

@@ -2,8 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Services\DenylistGuardService;
-
 return [
 
     /*
@@ -41,20 +39,14 @@ return [
     | Ingest
     |--------------------------------------------------------------------------
     |
-    | Never-ingest tokens from INSTITUTA_INGEST_DENYLIST (comma-separated,
-    | trimmed, lowercased; empty entries dropped). Default is empty: installs
-    | that must refuse named organisations set the env. The brain module reader
-    | receives these as ReadRequestData input and never calls config() itself;
-    | the app layer copies this list when wiring ingest / CLI / MCP.
+    | The never-ingest denylist is an instance setting (Settings →
+    | Authentication & security), not an env value. The brain module reader
+    | receives it as ReadRequestData input and never reads settings itself.
     |
     */
 
     'ingest' => [
         'local_source_roots' => array_filter([env('INSTITUTA_LOCAL_SOURCE_ROOT')], 'is_string'),
-
-        'denylist' => DenylistGuardService::parseTokens(
-            (string) env('INSTITUTA_INGEST_DENYLIST', ''),
-        ),
 
         'git_allowed_hosts' => env('INSTITUTA_GIT_ALLOWED_HOSTS', 'github.com:443'),
         'git_timeout_seconds' => (int) env('INSTITUTA_GIT_TIMEOUT_SECONDS', 120),

@@ -326,6 +326,10 @@
             "generalDescription": "Name, description and support link of this instance",
             "generalTitle": "General",
             "head": "Instance settings",
+            "ingestDenylist": "Never-ingest denylist",
+            "ingestDenylistDescription": "Repositories Instituta must never read",
+            "ingestDenylistHint": "One per line or separated by commas. A repository whose name, remote URL or path contains a token (case-insensitive) is refused when it is added and at every sync. Empty by default.",
+            "ingestDenylistLabel": "Tokens",
             "localization": {
                 "breadcrumb": "Localization settings",
                 "description": "Default language for people without a personal choice, the login page included",

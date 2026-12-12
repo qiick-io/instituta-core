@@ -326,6 +326,10 @@
             "generalDescription": "Instanzidentität und Support-Links",
             "generalTitle": "Allgemein",
             "head": "Instanzeinstellungen",
+            "ingestDenylist": "Never-Ingest-Sperrliste",
+            "ingestDenylistDescription": "Repositories, die Instituta nie lesen darf",
+            "ingestDenylistHint": "Einer pro Zeile oder durch Kommas getrennt. Ein Repository, dessen Name, Remote-URL oder Pfad einen Begriff enthält (ohne Groß-/Kleinschreibung), wird beim Hinzufügen und bei jeder Synchronisierung abgelehnt. Standardmäßig leer.",
+            "ingestDenylistLabel": "Begriffe",
             "localization": {
                 "breadcrumb": "Lokalisierungseinstellungen",
                 "description": "Standardsprache der Admin-Oberfläche",
