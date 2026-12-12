@@ -38,6 +38,8 @@ final class SettingsRepositoryService
 
     public const string MCP_OAUTH_ALLOWED = 'is_mcp_oauth_allowed';
 
+    public const string MCP_CIMD_ALLOWED = 'is_mcp_cimd_allowed';
+
     /**
      * Always strong: NIST SP 800-63B-4 allows a shorter password only when every password
      * sign-in challenges a second factor, and here a user with a passkey but no TOTP signs in
@@ -109,6 +111,7 @@ final class SettingsRepositoryService
             'password_reject_compromised' => false,
             'two_factor_required' => false,
             self::MCP_OAUTH_ALLOWED => true,
+            self::MCP_CIMD_ALLOWED => true,
             'activity_retention_days' => (int) config('activitylog.clean_after_days', 365),
         ];
     }
@@ -150,8 +153,19 @@ final class SettingsRepositoryService
     /** Read the primary on every OAuth request so another replica's change takes effect immediately. */
     public function isMcpOAuthAllowed(): bool
     {
+        return $this->isOAuthSettingAllowed(self::MCP_OAUTH_ALLOWED);
+    }
+
+    /** CIMD decisions use the primary even if the request has loaded settings earlier. */
+    public function isMcpCimdAllowed(): bool
+    {
+        return $this->isOAuthSettingAllowed(self::MCP_CIMD_ALLOWED);
+    }
+
+    private function isOAuthSettingAllowed(string $key): bool
+    {
         try {
-            $setting = $this->instanceAppQuery()->useWritePdo()->where('key', self::MCP_OAUTH_ALLOWED)->first(['value']);
+            $setting = $this->instanceAppQuery()->useWritePdo()->where('key', $key)->first(['value']);
         } catch (QueryException) {
             return false;
         }

@@ -130,7 +130,7 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
             'passport.private_key' => $privateKey,
             'passport.public_key' => openssl_pkey_get_details($signingKey)['key'],
         ]);
-        $client = 'https://client.example.com/metadata.json';
+        $client = 'https://metadata.example.com/metadata.json';
         $fetcher = Mockery::mock(ClientMetadataDocumentFetcherContract::class);
         $fetcher->shouldReceive('fetch')->with($client, null)->once()->andReturn(new ClientMetadataDocumentData(
             ClientMetadataFetchStatusEnum::Fetched,
@@ -192,7 +192,15 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
         ->assertJsonPath('props.requestedProductScopes', ['brain:write'])
         ->assertJsonPath('props.options.organisations.0.label', $organisation->name)
         ->assertJsonPath('props.options.scopes.0.value', 'brain:read')
-        ->assertJsonPath('props.options.scopes.1.value', 'brain:write');
+        ->assertJsonPath('props.options.scopes.1.value', 'brain:write')
+        ->assertJsonPath('props.client.redirectHost', 'client.example.com');
+
+    if ($isCimd) {
+        $page->assertJsonPath('props.client.metadataDocumentHost', 'metadata.example.com');
+    } else {
+        $page->assertJsonMissingPath('props.client.metadataDocumentHost');
+    }
+
     $preview = [
         'organisation' => $organisation->id,
         'resources' => ['organisation:'.$organisation->id],

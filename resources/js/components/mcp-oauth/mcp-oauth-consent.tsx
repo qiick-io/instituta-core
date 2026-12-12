@@ -39,6 +39,7 @@ export type McpOAuthConsentOption = {
 export type McpOAuthConsentClient = {
     name: string;
     redirectHost: string;
+    metadataDocumentHost?: string;
     isNameSelfAsserted: boolean;
     isRedirectLoopback: boolean;
     operatorName?: string;
@@ -153,6 +154,13 @@ function McpOAuthConsentClientSummary({
                     host: client.redirectHost,
                 })}
             </p>
+            {client.metadataDocumentHost ? (
+                <p>
+                    {t('mcpOAuth.consent.metadataHost', {
+                        host: client.metadataDocumentHost,
+                    })}
+                </p>
+            ) : null}
             {client.operatorName ? (
                 <p>
                     {t('mcpOAuth.consent.operator', {

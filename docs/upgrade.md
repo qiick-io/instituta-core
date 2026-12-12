@@ -14,6 +14,10 @@ Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (req
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
+## Client ID Metadata Documents
+
+The CIMD control is now **Allow Client ID Metadata Documents** under **Instance → Integrations**. It starts enabled. If the old `MCP_OAUTH_CIMD_ENABLED` variable was false, keep MCP OAuth off during the upgrade, turn off the CIMD setting in the UI, and then restore MCP OAuth. Remove the retired variable from the deployment. Run `php artisan mcp-oauth:check` to confirm the desired CIMD state.
+
 ## Recreate an earlier beta database
 
 Pre-release schema changes such as `proposals.materialisation_attempt` are folded into their create migrations. `instituta:check` validates live table and column names, supported native base types, and nullability for ordinary columns even when those migrations are already recorded. Type comparisons ignore string length limits, and generated columns are checked for presence and base type. An upgrade exits with `beta schema drift: reset the database (docs/upgrade.md)` if this check fails. Run `php artisan instituta:check` directly to identify the differences.

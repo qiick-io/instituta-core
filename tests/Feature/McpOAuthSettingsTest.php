@@ -24,6 +24,7 @@ it('shows instance administrators the enabled OAuth setting and canonical MCP UR
         ->assertOk()->assertInertia(fn (AssertableInertia $page) => $page
         ->component('settings/integrations')
         ->where('mcpOAuth.isAllowed', true)
+        ->where('mcpOAuth.isCimdEnabled', true)
         ->where('mcpOAuth.url', 'https://brain.example.com/mcp'));
 });
 
@@ -70,6 +71,30 @@ it('audits a validated administrator change and refuses new OAuth requests while
     $this->put($url, ['is_allowed' => true])->assertRedirect(route('instance.integrations.edit'));
     $this->getJson('/.well-known/oauth-authorization-server')->assertOk();
     expect(Activity::query()->where('event', 'mcp_oauth_enabled')->exists())->toBeTrue();
+});
+
+it('lets the administrator suspend CIMD independently and audits both choices', function (): void {
+    config(['app.url' => 'https://brain.example.com']);
+    $discovery = '/.well-known/oauth-authorization-server';
+    $url = route('instance.integrations.mcp-oauth.cimd.update');
+
+    $this->artisan('mcp-oauth:check')->expectsOutput('CIMD: on')->assertSuccessful();
+    $this->getJson($discovery)->assertOk()->assertJsonPath('client_id_metadata_document_supported', true);
+    $this->actingAs(User::factory()->create())->putJson($url, ['is_allowed' => false])->assertForbidden();
+
+    $administrator = grantInstanceSuperAdmin(User::factory()->create());
+    $this->actingAs($administrator)->withSession(['auth.password_confirmed_at' => time()]);
+    $this->putJson($url, ['is_allowed' => 'invalid'])->assertUnprocessable()->assertJsonValidationErrors('is_allowed');
+    $this->put($url, ['is_allowed' => false])->assertRedirect(route('instance.integrations.edit'));
+
+    expect(Activity::query()->where('event', 'mcp_cimd_disabled')->sole()->causer?->is($administrator))->toBeTrue();
+    $this->getJson($discovery)->assertOk()
+        ->assertJsonMissingPath('client_id_metadata_document_supported')
+        ->assertJsonPath('registration_endpoint', 'https://brain.example.com/oauth/register');
+
+    $this->put($url, ['is_allowed' => true])->assertRedirect(route('instance.integrations.edit'));
+    expect(Activity::query()->where('event', 'mcp_cimd_enabled')->sole()->causer?->is($administrator))->toBeTrue();
+    $this->getJson($discovery)->assertOk()->assertJsonPath('client_id_metadata_document_supported', true);
 });
 
 it('preserves a stored OAuth binding from the previous package pin during upgrade', function (): void {
