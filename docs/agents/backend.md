@@ -31,7 +31,7 @@ How the five layers look in a qiick app. Each topic has a pattern page with its 
 
 ## API
 
-Only when the spec asks for one: REST under `/api/v1`, `*Resource` responses, a hand-written OpenAPI file served at `/api/v1/openapi.json`, named rate limiters. List query params: `page`, `per_page` (cap 100), `sort` (`field` / `-field`), `search`, plus flat snake_case filters (no `filter[...]` nesting unless OpenAPI declares it). Require `Idempotency-Key` on create and other retryable writes (`qiick/laravel-http-basics`). Emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` on 429. Details: https://github.com/qiick-io/app-ui/blob/develop/docs/api.md. API keys (hashed, `<resource>:(read|write)` scopes, show-once secret, rotation): https://github.com/qiick-io/app-ui/blob/develop/docs/api-keys.md
+Only when the spec asks for one: REST under `/api/v1`, `*Resource` responses, a hand-written OpenAPI file served at `/api/v1/openapi.json`, named rate limiters. List query params: `page`, `per_page` (cap 100), `sort` (`field` / `-field`), `search`, plus flat snake_case filters (no `filter[...]` nesting unless OpenAPI declares it). Require `Idempotency-Key` on create and other retryable writes (`qiick/laravel-http-basics`). Emit `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `Retry-After` on 429. Details: https://github.com/qiick-io/app-ui/blob/develop/docs/api.md. API keys (hashed, `<resource>:(read|write)` scopes shared by REST and MCP, show-once secret, rotation). Show the server-computed effective access in the create drawer and on saved keys, using the intersection of scopes and the principal’s current permissions: https://github.com/qiick-io/app-ui/blob/develop/docs/api-keys.md
 
 ## Security
 
@@ -60,7 +60,7 @@ If the product adopts multi-endpoint webhook management, follow the [outbound we
 
 ## AI
 
-AI writes are on by default: read and reversible write tools work out of the box (in-app with approval, over MCP with an `mcp:write` key), an env switch turns writes off; destructive and security tools are off by default and approved one call at a time, and security actions never reach MCP. Every tool acts with the user's own permissions and every call is logged; tests fake the agent. Details: https://github.com/qiick-io/app-ui/blob/develop/docs/ai-backend.md
+AI writes are on by default: read and reversible write tools work out of the box (in-app with approval, over MCP with the tool's resource write scope), an env switch turns writes off; destructive and security tools are off by default and approved one call at a time, and security actions never reach MCP. Any valid resource scope opens the enabled MCP surface. Each tool checks the same resource scope as REST and the principal's current permissions at discovery and invocation. Every call is logged; tests fake the agent. Details: https://github.com/qiick-io/app-ui/blob/develop/docs/ai-backend.md
 
 ## Operations
 
