@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
+use App\Actions\ReportGapAction;
 use App\Actions\RevokeApiKeyAction;
 use App\Actions\WriteBrainGrantAction;
 use App\Brain\Enums\RoleEnum;
@@ -11,7 +12,9 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Data\BrainGrantData;
 use App\Data\IdempotencyKeyData;
+use App\Data\ReportGapData;
 use App\Enums\ApiKeyScopeEnum;
+use App\Enums\GapReportKindEnum;
 use App\Models\ApiKey;
 use App\Models\GapReport;
 use App\Models\Item;
@@ -21,12 +24,15 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
+use App\Services\BrainRequestScopeService;
 use App\Services\IdempotencyKeyService;
 use App\Services\PrincipalLifecycleService;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
 use Qiick\Access\Enums\GrantSubjectEnum;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Idempotency-Key on the retryable REST creates (#379): the key lives on the row the create inserts.
@@ -381,14 +387,55 @@ it('finishes an interrupted cleanup when the revocation is retried', function ()
     expect(Proposal::query()->whereNotNull('idempotency_key')->count())->toBe(0);
 });
 
-it('binds no Idempotency-Key for a key revoked while its create was in flight', function (): void {
+/**
+ * A gap report from a request that passed authentication before the credential was shut down.
+ *
+ * @param  array{organisation: Organisation, principal: Principal, key: ApiKey, headers: array<string, string>}  $writer
+ */
+function reportGapAfterAuthentication(array $writer, Closure $shutDown): ?Response
+{
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($writer['key']);
+    $shutDown();
+
+    try {
+        app(ReportGapAction::class)->execute($perimeter, $writer['key'], new ReportGapData(GapReportKindEnum::Missing, 'No rule'), 'api', new IdempotencyKeyData(IDEMPOTENCY_TEST_KEY, str_repeat('a', 64)));
+    } catch (HttpResponseException $exception) {
+        return $exception->getResponse();
+    }
+
+    return null;
+}
+
+it('refuses a keyed create whose key was revoked after authentication, and writes nothing', function (): void {
     $writer = idempotencyWriteKey();
-    $idempotency = new IdempotencyKeyData(IDEMPOTENCY_TEST_KEY, str_repeat('a', 64));
-    $service = app(IdempotencyKeyService::class);
 
-    expect($service->bindable($writer['key'], $idempotency))->toBe($idempotency);
+    $response = reportGapAfterAuthentication($writer, fn () => app(RevokeApiKeyAction::class)->execute($writer['key']));
 
-    $writer['key']->forceFill(['revoked_at' => now()])->save();
+    expect($response?->getStatusCode())->toBe(401)
+        ->and(json_decode((string) $response?->getContent(), true)['error'] ?? null)->toBe('unauthenticated')
+        ->and(GapReport::query()->count())->toBe(0);
+});
 
-    expect($service->bindable($writer['key'], $idempotency))->toBeNull();
+it('refuses a keyed create once an owner up the key\'s principal chain is deactivated', function (): void {
+    $person = idempotencyWriteKey();
+    $agent = Principal::factory()->agent()->create(['organisation_id' => $person['organisation']->id, 'owner_principal_id' => $person['principal']->id]);
+    $writer = idempotencyWriteKey(principal: $agent);
+
+    // Only the owner row changes: the key itself is still unrevoked.
+    $response = reportGapAfterAuthentication($writer, fn () => $person['principal']->forceFill(['deactivated_at' => now()])->save());
+
+    expect($response?->getStatusCode())->toBe(401)
+        ->and(GapReport::query()->count())->toBe(0);
+});
+
+it('clears the binding of a keyed create that committed before the revocation took the key lock', function (): void {
+    $writer = idempotencyWriteKey();
+    // The revocation arrives while the create holds the key row lock; it runs once the create's row exists.
+    GapReport::created(fn () => app(RevokeApiKeyAction::class)->execute($writer['key']));
+
+    reportGapWithIdempotencyKey($writer['headers'])->assertCreated();
+
+    expect(GapReport::query()->count())->toBe(1)
+        ->and(GapReport::query()->whereNotNull('idempotency_key')->count())->toBe(0)
+        ->and($writer['key']->refresh()->revoked_at)->not->toBeNull();
 });

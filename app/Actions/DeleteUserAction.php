@@ -65,7 +65,8 @@ class DeleteUserAction
                 ? []
                 : array_values(ApiKey::query()->whereIn('owner_principal_id', $principalIds)->pluck('id')->all());
 
-            // Idempotency-Keys (#379) of the person's keys and their agents' at any depth, before the access eraser detaches them.
+            // Lock and revoke the keys of the person and their agents at any depth, then clear their
+            // Idempotency-Keys (#379), before the access eraser detaches the agents.
             app(ForgetIdempotencyKeysAction::class)->forPrincipals($principalIds);
             app(McpOAuthEraser::class)->erase($databaseKey, $publicId, McpOAuthEraser::ANONYMISE);
             app(AccessEraser::class)->erase($databaseKey, $publicId, AccessEraser::ANONYMISE);

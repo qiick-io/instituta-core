@@ -14,9 +14,11 @@ use App\Models\Proposal;
  * of revoked, deleted or erased API keys. Such a key can never send a retry again, so the binding
  * has no further use; the proposals and reports themselves keep their own retention.
  *
- * Callers run it in the transaction that revokes or erases, and it only clears, so a retry of an
- * interrupted revocation or erasure clears again. A create that binds a key locks the key row and
- * skips the binding once the key is revoked (see the create actions), so no binding outlives this.
+ * Lock order (#379): revocation, deactivation and erasure lock and revoke the key rows first, then
+ * clear, in one transaction; a keyed create locks its key row in its own transaction and refuses
+ * once the key or an owner is inactive (IdempotencyKeyService::assertBindable). Either the create
+ * commits first and the clear removes its binding, or it sees the revocation and writes nothing.
+ * It only clears, so a retried revocation or erasure clears again.
  */
 final class ForgetIdempotencyKeysAction
 {
@@ -35,12 +37,14 @@ final class ForgetIdempotencyKeysAction
     }
 
     /**
-     * The keys of these principals and of every agent they own, at any depth, as the access
-     * directory walks the subtree for deactivation and erasure.
+     * Revokes and clears the keys of these principals and of every agent they own, at any depth, as
+     * the access directory walks the subtree for deactivation and erasure. The key rows are locked
+     * and revoked first, the order a keyed create takes, so no create can bind after the clear.
      *
      * @param  list<string>  $principalIds
+     * @return list<string> The principals whose keys were revoked: these and every agent they own.
      */
-    public function forPrincipals(array $principalIds): void
+    public function forPrincipals(array $principalIds): array
     {
         $ownerIds = $principalIds;
 
@@ -49,6 +53,11 @@ final class ForgetIdempotencyKeysAction
             $ownerIds = [...$ownerIds, ...$owned];
         }
 
-        $this->execute(array_values(ApiKey::query()->whereIn('owner_principal_id', $ownerIds)->pluck('id')->all()));
+        /** @var list<string> $apiKeyIds */
+        $apiKeyIds = array_values(ApiKey::query()->useWritePdo()->whereIn('owner_principal_id', $ownerIds)->lockForUpdate()->pluck('id')->all());
+        ApiKey::query()->whereIn('id', $apiKeyIds)->whereNull('revoked_at')->update(['revoked_at' => now()]);
+        $this->execute($apiKeyIds);
+
+        return $ownerIds;
     }
 }

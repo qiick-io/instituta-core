@@ -18,19 +18,27 @@ final class RevokeApiKeyAction
     public function execute(ApiKey $key, ?User $actor = null): ApiKey
     {
         return DB::transaction(function () use ($key, $actor): ApiKey {
-            // Also on an already revoked key, so a retry completes an interrupted cleanup (#379).
-            app(ForgetIdempotencyKeysAction::class)->execute([$key->id]);
+            // The key row first, the lock a keyed create takes, then the clear (#379). Reloaded under
+            // the lock so a concurrent or repeated revocation sees the current state.
+            $locked = ApiKey::query()->useWritePdo()->whereKey($key->id)->lockForUpdate()->firstOrFail();
+            $key->setRawAttributes($locked->getAttributes(), sync: true);
+            $isRevoked = $key->revoked_at !== null;
 
-            if ($key->revoked_at !== null) {
-                return $key;
+            if (! $isRevoked) {
+                $key->forceFill([
+                    'revoked_at' => now(),
+                    'previous_key_prefix' => null,
+                    'previous_key_hash' => null,
+                    'previous_key_valid_until' => null,
+                ])->save();
             }
 
-            $key->forceFill([
-                'revoked_at' => now(),
-                'previous_key_prefix' => null,
-                'previous_key_hash' => null,
-                'previous_key_valid_until' => null,
-            ])->save();
+            // Also on an already revoked key, so a retry completes an interrupted cleanup.
+            app(ForgetIdempotencyKeysAction::class)->execute([$key->id]);
+
+            if ($isRevoked) {
+                return $key;
+            }
 
             $key->loadMissing('principal.user');
 

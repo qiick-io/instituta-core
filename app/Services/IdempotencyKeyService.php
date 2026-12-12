@@ -7,9 +7,11 @@ namespace App\Services;
 use App\Data\IdempotencyKeyData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Models\ApiKey;
+use App\Models\Principal;
 use Closure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -88,9 +90,14 @@ final class IdempotencyKeyService
     }
 
     /**
-     * The binding to write with a create, inside its transaction. Locking the key row orders the
-     * write against a revocation, deactivation or erasure (which update that row): a key revoked
-     * first gets no binding, and a revocation that comes after clears the committed one.
+     * The binding to write with a create, inside its transaction. A keyed create locks its key row,
+     * the row revocation, deactivation and erasure lock and revoke first, and then checks that the
+     * key and every owner up its principal chain are still active. So either the create commits
+     * first and their clear removes its binding, or it sees them and writes nothing: it is refused
+     * as a revoked key is. A create without a key is not checked again: like every request, it
+     * stands on the authentication it passed when it arrived.
+     *
+     * @throws HttpResponseException 401 when the key or an owner is no longer active.
      */
     public function bindable(?ApiKey $apiKey, ?IdempotencyKeyData $idempotency): ?IdempotencyKeyData
     {
@@ -98,9 +105,33 @@ final class IdempotencyKeyService
             return null;
         }
 
-        $isActive = ApiKey::query()->useWritePdo()->whereKey($apiKey->id)->whereNull('revoked_at')->lockForUpdate()->exists();
+        $key = ApiKey::query()->useWritePdo()->whereKey($apiKey->id)->lockForUpdate()->first();
 
-        return $isActive ? $idempotency : null;
+        if ($key === null || $key->revoked_at !== null || $key->expires_at?->isPast() || ! $this->isChainActive($key->owner_principal_id)) {
+            throw new HttpResponseException(new JsonResponse(
+                ['message' => 'API key has been revoked.', 'error' => ContractErrorCodeEnum::Unauthenticated->value],
+                401,
+                ['WWW-Authenticate' => 'Bearer error="invalid_token"'],
+            ));
+        }
+
+        return $idempotency;
+    }
+
+    /** The key's principal and each owner above it exist and are neither deactivated nor expired. */
+    private function isChainActive(?string $principalId): bool
+    {
+        for ($seen = []; $principalId !== null; $principalId = $principal->owner_principal_id) {
+            $principal = Principal::query()->useWritePdo()->find($principalId);
+
+            if ($principal === null || in_array($principalId, $seen, true) || $principal->deactivated_at !== null || $principal->expires_at?->isPast()) {
+                return false;
+            }
+
+            $seen[] = $principalId;
+        }
+
+        return true;
     }
 
     /**
