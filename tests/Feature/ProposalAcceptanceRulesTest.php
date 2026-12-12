@@ -91,16 +91,15 @@ function decideOverRest(string $proposalId, string $plainKey, string $status): T
 }
 
 it('refuses self-acceptance over REST and keeps decisions off MCP', function (): void {
-    $agent = acceptanceKey($this->organisation, PrincipalTypeEnum::Agent);
-    config(['instituta.proposals.agents_can_accept' => true]);
-    $proposalId = openProposalWith($agent['plain']);
+    $author = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
+    $proposalId = openProposalWith($author['plain']);
 
-    decideOverRest($proposalId, $agent['plain'], 'accepted')
+    decideOverRest($proposalId, $author['plain'], 'accepted')
         ->assertUnprocessable()
         ->assertJsonPath('message', 'A proposal cannot be accepted by the key or principal that opened it.')
         ->assertJsonPath('error', 'self_accept_refused');
 
-    $otherAgent = acceptanceKey($this->organisation, PrincipalTypeEnum::Agent);
+    $otherPerson = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
     $this->postJson('/mcp', [
         'jsonrpc' => '2.0',
         'id' => 1,
@@ -108,7 +107,7 @@ it('refuses self-acceptance over REST and keeps decisions off MCP', function ():
         'params' => [
             'name' => 'instituta_update_proposal',
             'arguments' => ['id' => $proposalId, 'status' => 'accepted']]], [
-                'Authorization' => 'Bearer '.$otherAgent['plain'],
+                'Authorization' => 'Bearer '.$otherPerson['plain'],
                 'Accept' => 'application/json, text/event-stream',
                 'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25'])->assertBadRequest()->assertJsonPath('error.code', -32602);
 
@@ -131,10 +130,9 @@ it('refuses another key of the same principal accepting its proposal', function 
     decideOverRest($proposalId, $secondKey['plain'], 'accepted')->assertUnprocessable();
 });
 
-it('refuses MCP proposal decisions even when the CI key may decide over REST', function (ProposalStatusEnum $status): void {
-    config(['instituta.proposals.agents_can_accept' => true]);
-    $author = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
-    $reviewer = acceptanceKey($this->organisation, PrincipalTypeEnum::Agent);
+it('refuses MCP proposal decisions even when the key may decide over REST', function (ProposalStatusEnum $status): void {
+    $author = acceptanceKey($this->organisation, PrincipalTypeEnum::Agent);
+    $reviewer = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
     $proposalId = openProposalWith($author['plain']);
     $proposal = Proposal::query()->findOrFail($proposalId);
     $perimeter = app(BrainRequestScopeService::class)->fromApiKey($reviewer['key']);
@@ -155,7 +153,7 @@ it('refuses MCP proposal decisions even when the CI key may decide over REST', f
         ->assertOk()->assertJsonPath('status', $status->value);
 })->with([ProposalStatusEnum::Accepted, ProposalStatusEnum::Rejected]);
 
-it('refuses agent and service keys accepting by default but lets them reject', function (PrincipalTypeEnum $type): void {
+it('refuses agent and service keys accepting but lets them reject', function (PrincipalTypeEnum $type): void {
     $author = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
     $decider = acceptanceKey($this->organisation, $type);
 
@@ -169,15 +167,8 @@ it('refuses agent and service keys accepting by default but lets them reject', f
         ->assertJsonPath('status', 'rejected');
 })->with([PrincipalTypeEnum::Agent, PrincipalTypeEnum::Service]);
 
-it('lets an agent key accept another principal\'s proposal when the install allows it', function (): void {
-    config(['instituta.proposals.agents_can_accept' => true]);
-    $author = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
-    $agent = acceptanceKey($this->organisation, PrincipalTypeEnum::Agent);
-    $proposalId = openProposalWith($author['plain']);
-
-    decideOverRest($proposalId, $agent['plain'], 'accepted')->assertOk();
-
-    Queue::assertPushed(MaterialiseProposalJob::class);
+it('has no install-wide override that lets agent keys accept (item 250)', function (): void {
+    expect(config('instituta.proposals'))->toBeNull();
 });
 
 it('lets a person key accept an agent\'s proposal', function (): void {
