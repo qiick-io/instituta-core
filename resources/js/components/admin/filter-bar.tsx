@@ -405,7 +405,7 @@ export function FilterBar({
                             onClick={onClearSelection}
                         >
                             <X className="size-4" aria-hidden="true" />
-                            {t('common.selectedCount', {
+                            {t('dataTable.selectedRows', {
                                 count: selectedCount,
                             })}
                         </Button>

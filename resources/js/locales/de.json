@@ -165,7 +165,8 @@
         "restore": "Wiederherstellen",
         "deletePermanently": "Dauerhaft löschen",
         "pageOf": "Seite {{page}} von {{total}}",
-        "export": "Exportieren"
+        "export": "Exportieren",
+        "emailAddressPlaceholder": "z. B. email@example.com"
     },
     "confirmDestructive": {
         "typeToConfirm": "Tippe „{{name}}“ zur Bestätigung"
@@ -287,7 +288,8 @@
             "passkeysDescription": "Passkeys für die Anmeldung ohne Passwort verwalten",
             "passkeysEmpty": "Noch keine Passkeys registriert.",
             "description": "Verwalte dein Passwort, deine Passkeys und die Zwei-Faktor-Authentifizierung.",
-            "savePassword": "Passwort speichern"
+            "savePassword": "Passwort speichern",
+            "passkeyNamePlaceholder": "z. B. MacBook Pro, iPhone"
         },
         "connectedApps": {
             "description": "Prüfe, welchen Apps du Zugriff auf Instituta erteilt hast.",
@@ -1006,7 +1008,9 @@
                     "confirm": "Bestätigen und Quelle hinzufügen"
                 },
                 "advancedHint": "Sichtbarkeit, Freigabe und Synchronisierungsintervall"
-            }
+            },
+            "fieldRemoteUrlPlaceholder": "z. B. https://github.com/acme/brain",
+            "fieldRefPlaceholder": "z. B. main"
         },
         "keys": {
             "title": "API-Schlüssel",
@@ -1297,7 +1301,9 @@
             "fieldStatus": "Status",
             "statusUnchanged": "Unverändert",
             "fieldSupersededBy": "Ersetzt durch",
-            "supersededByHint": "Stabiler Schlüssel des Eintrags, der diesen ersetzt."
+            "supersededByHint": "Stabiler Schlüssel des Eintrags, der diesen ersetzt.",
+            "fieldPathPlaceholder": "z. B. rules/naming.md",
+            "fieldStableKeyPlaceholder": "z. B. rules/naming"
         },
         "itemStatus": {
             "draft": "Entwurf",
@@ -1905,7 +1911,9 @@
         "selected": "Ausgewählt",
         "sheetDescription": "Wählen Sie ein Feld und dann seine Werte. Änderungen gelten sofort.",
         "timeRange": "Zeitraum",
-        "to": "Bis"
+        "to": "Bis",
+        "selectedValues_one": "{{count}} ausgewählt",
+        "selectedValues_other": "{{count}} ausgewählt"
     },
     "settingsNavigation": {
         "title": "Einstellungen",
@@ -1951,7 +1959,7 @@
             "expiresAtDescription": "Der Schlüssel funktioniert ab diesem Zeitpunkt nicht mehr. Wählen Sie ein Ablaufdatum innerhalb von {{maximum}} Tagen.",
             "ipAllowlist": "Erlaubte IP-Adressen",
             "ipAllowlistDescription": "Adressen oder CIDR-Bereiche, durch Kommas getrennt. Anfragen von anderen Adressen werden abgelehnt.",
-            "ipAllowlistPlaceholder": "203.0.113.4, 10.0.0.0/8",
+            "ipAllowlistPlaceholder": "z. B. 203.0.113.4, 10.0.0.0/8",
             "rateLimit": "Anfragen pro Minute",
             "rateLimitDescription": "Anfragen über diesem Limit werden bis zum Ende der Minute mit 429 abgelehnt.",
             "role": "Rolle",
@@ -2024,8 +2032,8 @@
             "confirm": "Widerrufen"
         },
         "effectiveAccess": {
-            "loading": "Berechtigungen dieses Schlüssels werden geprüft…",
-            "unavailable": "Die Berechtigungen dieses Schlüssels konnten nicht geprüft werden."
+            "loading": "Zugriff wird geprüft…",
+            "unavailable": "Der Zugriff konnte nicht geprüft werden."
         },
         "detail": {
             "title": "Details zum API-Schlüssel"
@@ -2194,7 +2202,8 @@
             "connectionWorks": "Verbindung funktioniert für {{host}}",
             "sourceHandoffHint": "Speichere diese Anmeldedaten und fahre mit dem Repository-Formular fort.",
             "addRepositorySource": "Dieses Repository als Quelle hinzufügen",
-            "failureTitle": "Verbindung fehlgeschlagen"
+            "failureTitle": "Verbindung fehlgeschlagen",
+            "remoteUrlPlaceholder": "z. B. https://github.com/org/repo"
         },
         "offer": {
             "title": "Dieses Repository braucht Anmeldedaten",
@@ -2233,5 +2242,9 @@
         },
         "meetsPolicy": "Erfüllt die Passwortrichtlinie.",
         "belowPolicy": "Noch etwas länger, um die Passwortrichtlinie zu erfüllen."
+    },
+    "dataTable": {
+        "selectedRows_one": "{{count}} ausgewählt",
+        "selectedRows_other": "{{count}} ausgewählt"
     }
 }
