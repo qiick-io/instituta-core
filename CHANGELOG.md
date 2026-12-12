@@ -47,6 +47,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **Example placeholders read “e.g. …”** (Team Leader item 248). Agent name in Brain access shows “e.g. Claude, ChatGPT” instead of the bare “Cursor”, which looked like a filled value. The client name and slug and the AI proposal prompt use the same prefix, translated as “es. …” and “z. B. …”. The rendered-parity divergence for the create drawer records the new placeholder.
+
 - **Perimeter queries parse on SQLite before 3.46** (Debian bookworm ships 3.40). `qiick/laravel-access` moves to `3ff9aa3` (laravel-access #149, shallower perimeter SQL), and the brain perimeter joins its candidate view inside one `EXISTS` instead of nesting two. Proposals check their base revision against the revision perimeter with a flat `NOT IN` instead of a derived table inside `NOT EXISTS`. Results are unchanged.
 
 - **Header scope switcher row alignment and own-company naming** (#517): menu rows keep icons and names aligned and mark the selected scope with the Select check at the end of the row (never a radio dot; fleet single-choice picker rule); type badges carry hierarchy instead of per-row indent; the trigger drops the type chip so the organisation name keeps width and only gets a title when truncated; setup and `instituta:install` name the own company after the organisation while the type label stays **Your company**. Screenshots: `docs/screenshots/scope-switcher/`.
