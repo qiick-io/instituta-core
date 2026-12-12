@@ -51,6 +51,9 @@ export type ApiKeyScopePickerProps = {
     /** The server's validation message for the scopes. */
     error?: string;
     isDisabled?: boolean;
+    /** Replaces the key wording where another grant reuses the picker (MCP OAuth consent). */
+    legend?: string;
+    description?: string;
 };
 
 type QuickSetLevel = ApiKeyAccessLevel | 'maximum';
@@ -107,6 +110,8 @@ export function ApiKeyScopePicker({
     onChange,
     error,
     isDisabled = false,
+    legend,
+    description: helpText,
 }: ApiKeyScopePickerProps) {
     const { t } = useTranslation();
     const pickerId = useId();
@@ -122,10 +127,10 @@ export function ApiKeyScopePicker({
         >
             <div className="flex items-center gap-1">
                 <FieldLegend variant="label" className="mb-0">
-                    {t('apiKeys.scopes.legend')} *
+                    {legend ?? t('apiKeys.scopes.legend')} *
                 </FieldLegend>
                 <FieldHelp label={t('apiKeys.scopes.helpLabel')}>
-                    {t('apiKeys.scopes.description')}
+                    {helpText ?? t('apiKeys.scopes.description')}
                 </FieldHelp>
             </div>
 

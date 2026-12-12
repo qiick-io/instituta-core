@@ -179,7 +179,8 @@
         "restore": "Ripristina",
         "deletePermanently": "Elimina definitivamente",
         "pageOf": "Pagina {{page}} di {{total}}",
-        "export": "Esporta"
+        "export": "Esporta",
+        "emailAddressPlaceholder": "es. email@example.com"
     },
     "confirmDestructive": {
         "typeToConfirm": "Digita \"{{name}}\" per confermare"
@@ -302,7 +303,8 @@
             "passkeysDescription": "Gestisci le passkey per l'accesso senza password",
             "passkeysEmpty": "Nessuna passkey registrata.",
             "description": "Gestisci la password, le passkey e l’autenticazione a due fattori.",
-            "savePassword": "Salva password"
+            "savePassword": "Salva password",
+            "passkeyNamePlaceholder": "es. MacBook Pro, iPhone"
         },
         "connectedApps": {
             "description": "Controlla quali app hai autorizzato ad accedere a Instituta.",
@@ -1042,7 +1044,9 @@
                     "confirm": "Conferma e aggiungi la fonte"
                 },
                 "advancedHint": "Visibilità, condivisione e frequenza di sincronizzazione"
-            }
+            },
+            "fieldRemoteUrlPlaceholder": "es. https://github.com/acme/brain",
+            "fieldRefPlaceholder": "es. main"
         },
         "keys": {
             "title": "Chiavi API",
@@ -1342,7 +1346,9 @@
             "fieldStatus": "Stato",
             "statusUnchanged": "Invariato",
             "fieldSupersededBy": "Sostituita da",
-            "supersededByHint": "Chiave stabile della voce che sostituisce questa."
+            "supersededByHint": "Chiave stabile della voce che sostituisce questa.",
+            "fieldPathPlaceholder": "es. rules/naming.md",
+            "fieldStableKeyPlaceholder": "es. rules/naming"
         },
         "itemStatus": {
             "draft": "Bozza",
@@ -1957,7 +1963,10 @@
         "selected": "Selezionato",
         "sheetDescription": "Scegli un campo, poi i suoi valori. Le modifiche si applicano subito.",
         "timeRange": "Periodo",
-        "to": "A"
+        "to": "A",
+        "selectedValues_one": "{{count}} selezionato",
+        "selectedValues_many": "{{count}} selezionati",
+        "selectedValues_other": "{{count}} selezionati"
     },
     "settingsNavigation": {
         "title": "Impostazioni",
@@ -2003,7 +2012,7 @@
             "expiresAtDescription": "La chiave smette di funzionare a quest’ora. Scegli una scadenza entro {{maximum}} giorni.",
             "ipAllowlist": "Indirizzi IP consentiti",
             "ipAllowlistDescription": "Indirizzi o intervalli CIDR, separati da virgole. Le richieste da qualsiasi altro indirizzo vengono rifiutate.",
-            "ipAllowlistPlaceholder": "203.0.113.4, 10.0.0.0/8",
+            "ipAllowlistPlaceholder": "es. 203.0.113.4, 10.0.0.0/8",
             "rateLimit": "Richieste al minuto",
             "rateLimitDescription": "Le richieste oltre questo limite vengono rifiutate con 429 fino alla fine del minuto.",
             "role": "Ruolo",
@@ -2077,8 +2086,8 @@
             "confirm": "Revoca"
         },
         "effectiveAccess": {
-            "loading": "Verifica delle autorizzazioni della chiave…",
-            "unavailable": "Impossibile verificare le autorizzazioni di questa chiave."
+            "loading": "Verifica dell'accesso…",
+            "unavailable": "Impossibile verificare l'accesso."
         },
         "detail": {
             "title": "Dettagli della chiave API"
@@ -2247,7 +2256,8 @@
             "connectionWorks": "Connessione riuscita per {{host}}",
             "sourceHandoffHint": "Salva questa credenziale e continua al modulo del repository.",
             "addRepositorySource": "Aggiungi questo repository come sorgente",
-            "failureTitle": "Connessione non riuscita"
+            "failureTitle": "Connessione non riuscita",
+            "remoteUrlPlaceholder": "es. https://github.com/org/repo"
         },
         "offer": {
             "title": "Questo repository richiede una credenziale",
@@ -2273,5 +2283,10 @@
     "stepper": {
         "label": "Avanzamento",
         "completed": "completato"
+    },
+    "dataTable": {
+        "selectedRows_one": "{{count}} selezionato",
+        "selectedRows_many": "{{count}} selezionati",
+        "selectedRows_other": "{{count}} selezionati"
     }
 }

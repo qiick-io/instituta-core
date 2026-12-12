@@ -158,7 +158,9 @@ export default function Login({
                                     required
                                     autoFocus
                                     autoComplete="email"
-                                    placeholder="email@example.com"
+                                    placeholder={t(
+                                        'common.emailAddressPlaceholder',
+                                    )}
                                     aria-invalid={
                                         errors.email ? true : undefined
                                     }
