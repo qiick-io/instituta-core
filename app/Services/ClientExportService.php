@@ -75,11 +75,13 @@ final class ClientExportService
             - $items->filter(static fn (Item $item): bool => $item->hasPersonalData())->count();
         $omittedRevisions = $this->inventory->protectedRevisions(ItemRevision::query(), $company)->count() - $personalDataRevisions->count();
         if ($omittedItems > 0 || $omittedRevisions > 0) {
-            throw new InvalidArgumentException(sprintf(
-                'Client export would omit %d item(s) and %d protected revision(s). Use an organisation owner session with access to the full client scope.',
-                $omittedItems,
-                $omittedRevisions,
-            ));
+            throw new InvalidArgumentException(
+                'Client export would omit '
+                .trans_choice(':count item|:count items', $omittedItems, ['count' => $omittedItems])
+                .' and '
+                .trans_choice(':count protected revision|:count protected revisions', $omittedRevisions, ['count' => $omittedRevisions])
+                .'. Use an organisation owner session with access to the full client scope.',
+            );
         }
 
         $sections = $itemIds === []

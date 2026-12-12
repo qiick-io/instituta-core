@@ -264,7 +264,7 @@ it('refuses a CLI key export that would omit protected live items or revisions',
     putenv('INSTITUTA_API_KEY='.$key['plain']);
     try {
         $this->artisan('instituta:export', $args)
-            ->expectsOutputToContain('Client export would omit 1 item(s) and 1 protected revision(s).')->assertFailed();
+            ->expectsOutputToContain('Client export would omit 1 item and 1 protected revision.')->assertFailed();
 
         $this->patch(route('repositories.personal-data.update', $source), [
             'allows_personal_data' => false,
@@ -273,7 +273,7 @@ it('refuses a CLI key export that would omit protected live items or revisions',
         app(SourceSyncService::class)->sync($source);
 
         $this->artisan('instituta:export', $args)
-            ->expectsOutputToContain('Client export would omit 0 item(s) and 1 protected revision(s).')->assertFailed();
+            ->expectsOutputToContain('Client export would omit 0 items and 1 protected revision.')->assertFailed();
     } finally {
         putenv('INSTITUTA_API_KEY');
     }

@@ -36,7 +36,7 @@ final class ClientEraseController extends Controller
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => __('Client erased (:count items removed).', [
+            'message' => trans_choice('Client erased (:count item removed).|Client erased (:count items removed).', $result['deleted_items'], [
                 'count' => $result['deleted_items'],
             ]),
         ]);

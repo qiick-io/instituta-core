@@ -12,6 +12,8 @@ use Illuminate\Support\Facades\Schema;
  * User groups (#258): named sets of users that carry Spatie roles, so members inherit the
  * roles' permissions on top of their direct roles. Groups are soft-deleted; a trashed group
  * grants nothing. Brain access and grant linkage are folded in before the first stable release.
+ * The pivots key on their pair with a primary key, not a unique index: managed MySQL
+ * (sql_require_primary_key) refuses a table without one.
  *
  * Shared group shape with an organisation FK and an exact installation/organisation boundary.
  * https://github.com/qiick-io/laravel-access/blob/f82c14a297fdae8df800b8a65cdea604a7026bc3/database/migrations/groups/2026_11_22_120000_create_user_groups_tables.php
@@ -80,7 +82,7 @@ return new class extends Migration
             $table->foreignId('granted_by')->nullable()->index()->constrained('users')->nullOnDelete();
             $table->datetimes();
 
-            $table->unique(['user_group_id', 'user_id']);
+            $table->primary(['user_group_id', 'user_id']);
         });
 
         Schema::create('user_group_role', function (Blueprint $table): void {
@@ -88,7 +90,7 @@ return new class extends Migration
             $table->unsignedBigInteger('role_id')->index();
             $table->datetimes();
 
-            $table->unique(['user_group_id', 'role_id']);
+            $table->primary(['user_group_id', 'role_id']);
 
             $table->foreign('role_id')
                 ->references('id')

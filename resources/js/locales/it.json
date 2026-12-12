@@ -13,14 +13,18 @@
         "pageActions": "Azioni della pagina",
         "moreActions": "Altre azioni",
         "notifications": "Notifiche",
-        "notificationsUnread": "Notifiche, {{count}} non lette",
+        "notificationsUnread_one": "Notifiche, {{count}} non letta",
+        "notificationsUnread_many": "Notifiche, {{count}} non lette",
+        "notificationsUnread_other": "Notifiche, {{count}} non lette",
         "saving": "Salvataggio",
         "scrollableContent": "Contenuto scorrevole",
         "scrollableTable": "Tabella scorrevole",
         "search": "Cerca",
         "skipToContent": "Vai al contenuto",
         "toggleSidebar": "Attiva/disattiva barra laterale",
-        "unreadCount": "{{count}} non lette",
+        "unreadCount_one": "{{count}} non letto",
+        "unreadCount_many": "{{count}} non letti",
+        "unreadCount_other": "{{count}} non letti",
         "selectAll": "Seleziona tutto",
         "selectRow": "Seleziona {{name}}",
         "trashList": "Cestino",
@@ -35,6 +39,7 @@
         "repository": "Repository",
         "users": "Utenti",
         "openCount_one": ", {{count}} da rivedere",
+        "openCount_many": ", {{count}} da rivedere",
         "openCount_other": ", {{count}} da rivedere",
         "groups": "Gruppi",
         "settings": "Impostazioni"
@@ -47,10 +52,12 @@
             "thinking": "Sto ragionando…",
             "thoughtFewSeconds": "Ha ragionato per qualche secondo",
             "thoughtFor_one": "Ha ragionato per {{count}} secondo",
+            "thoughtFor_many": "Ha ragionato per {{count}} secondi",
             "thoughtFor_other": "Ha ragionato per {{count}} secondi"
         },
         "sources": {
             "used_one": "{{count}} fonte usata",
+            "used_many": "{{count}} fonti usate",
             "used_other": "{{count}} fonti usate"
         },
         "tool": {
@@ -65,8 +72,10 @@
                 "web_search": "Ho cercato sul web"
             },
             "steps_one": "Fatto in {{count}} passaggio",
+            "steps_many": "Fatto in {{count}} passaggi",
             "steps_other": "Fatto in {{count}} passaggi",
             "stepsRunning_one": "Al lavoro, {{count}} passaggio finora",
+            "stepsRunning_many": "Al lavoro, {{count}} passaggi finora",
             "stepsRunning_other": "Al lavoro, {{count}} passaggi finora"
         },
         "usage": {
@@ -122,11 +131,15 @@
         "offline": "Offline",
         "online": "Online",
         "pageRange": "{{from}}–{{to}} di {{total}}",
-        "perPageOption": "{{count}} / pagina",
+        "perPageOption_one": "{{count}} / pagina",
+        "perPageOption_many": "{{count}} / pagina",
+        "perPageOption_other": "{{count}} / pagina",
         "rowsPerPage": "Righe per pagina",
         "save": "Salva",
         "saved": "Salvato",
-        "selectedCount": "{{count}} selezionati",
+        "selectedCount_one": "{{count}} selezionato",
+        "selectedCount_many": "{{count}} selezionati",
+        "selectedCount_other": "{{count}} selezionati",
         "sortAscending": "Ordine crescente",
         "sortDescending": "Ordine decrescente",
         "emailAddress": "Indirizzo e-mail",
@@ -166,6 +179,7 @@
             "select": "Seleziona {{name}}",
             "moreActions": "Altre azioni per {{name}}",
             "tagsMenu_one": "{{count}} tag su {{name}}",
+            "tagsMenu_many": "{{count}} tag su {{name}}",
             "tagsMenu_other": "{{count}} tag su {{name}}"
         },
         "loadMore": "Carica altri",
@@ -462,7 +476,9 @@
         },
         "jobs": {
             "description": "Job in attesa e falliti sulla connessione coda {{connection}}.",
-            "pendingCount": "{{count}} job in attesa.",
+            "pendingCount_one": "{{count}} job in attesa.",
+            "pendingCount_many": "{{count}} job in attesa.",
+            "pendingCount_other": "{{count}} job in attesa.",
             "failedHeading": "Job falliti",
             "noFailed": "Nessun job fallito.",
             "emptyTitle": "La coda è inattiva",
@@ -559,7 +575,9 @@
     "userMenu": {
         "accessibility": "Accessibilità",
         "accessibilityOff": "Off",
-        "accessibilityOnCount": "{{count}} attive",
+        "accessibilityOnCount_one": "{{count}} attiva",
+        "accessibilityOnCount_many": "{{count}} attive",
+        "accessibilityOnCount_other": "{{count}} attive",
         "appearance": "Aspetto",
         "highContrast": "Alto contrasto",
         "language": "Lingua",
@@ -602,7 +620,9 @@
         "types": {
             "syncFinished": {
                 "title": "Sincronizzazione completata: {{name}}",
-                "body": "{{count}} elementi indicizzati."
+                "body_one": "{{count}} elemento indicizzato.",
+                "body_many": "{{count}} elementi indicizzati.",
+                "body_other": "{{count}} elementi indicizzati."
             },
             "syncFailed": {
                 "title": "Sincronizzazione non riuscita: {{name}}",
@@ -669,6 +689,7 @@
             "description": "Copertura per area nell'ambito corrente. Le aree vuote compaiono come lacune.",
             "gap": "Lacuna",
             "count_one": "{{count}} voce",
+            "count_many": "{{count}} voci",
             "count_other": "{{count}} voci",
             "emptyHint": "Niente di indicizzato qui.",
             "openTree": "Apri l'albero di quest'area."
@@ -677,6 +698,7 @@
             "title": "Albero del brain",
             "description": "Concetti nell'ambito corrente, raggruppati per area e percorso.",
             "count_one": "{{count}} elemento",
+            "count_many": "{{count}} elementi",
             "count_other": "{{count}} elementi",
             "empty": "Nessun concetto in questo ambito ancora.",
             "clearArea": "Mostra tutte le aree",
@@ -716,7 +738,9 @@
             "product": "Prodotto",
             "searchPlaceholder": "Cerca chiavi di risoluzione…",
             "agentToggle": "Cosa vedrebbe l'agente",
-            "tokens": "~{{count}} token",
+            "tokens_one": "~{{count}} token",
+            "tokens_many": "~{{count}} token",
+            "tokens_other": "~{{count}} token",
             "noProducts": "Nessun prodotto in questo ambito.",
             "empty": "Nessuna chiave di risoluzione ancora.",
             "colKey": "Chiave",
@@ -821,8 +845,11 @@
                 "failed": "Sincronizzazione della fonte non riuscita",
                 "reading": "Lettura dei file…",
                 "indexing": "Indicizzazione dei file",
-                "indexed": "Indicizzazione dei file… {{count}} di {{total}}",
+                "indexed_one": "Indicizzazione dei file… {{count}} di {{total}}",
+                "indexed_many": "Indicizzazione dei file… {{count}} di {{total}}",
+                "indexed_other": "Indicizzazione dei file… {{count}} di {{total}}",
                 "items_one": "{{count}} elemento indicizzato",
+                "items_many": "{{count}} elementi indicizzati",
                 "items_other": "{{count}} elementi indicizzati",
                 "openItem": "Apri il primo elemento",
                 "dismiss": "Chiudi",
@@ -987,8 +1014,11 @@
                     "1440": "Ogni giorno"
                 },
                 "submitHelp": "La prima sincronizzazione inizia subito. Puoi cambiare queste impostazioni in seguito in Fonti.",
-                "usedByMore": "{{names}} e altri {{count}}",
+                "usedByMore_one": "{{names}} e {{count}} altra",
+                "usedByMore_many": "{{names}} e altre {{count}}",
+                "usedByMore_other": "{{names}} e altre {{count}}",
                 "usedByCount_one": "{{count}} fonte",
+                "usedByCount_many": "{{count}} fonti",
                 "usedByCount_other": "{{count}} fonti",
                 "notAvailable": "Nessuna",
                 "personalDataIncluded": "Solo riservati",
@@ -1033,6 +1063,7 @@
             "guestWriteDisabled": "Le chiavi per ospiti possono consultare il Brain. Scegli un altro ruolo per consentire le proposte.",
             "rotateError": "Non è stato possibile ruotare la chiave API.",
             "expiryHint_one": "Le chiavi devono scadere entro {{count}} giorno.",
+            "expiryHint_many": "Le chiavi devono scadere entro {{count}} giorni.",
             "expiryHint_other": "Le chiavi devono scadere entro {{count}} giorni.",
             "resourceLabel": "Client AI (server MCP) e API REST",
             "brainAccess": "Accesso al Brain",
@@ -1195,6 +1226,7 @@
                 "removed": "Rimosso:"
             },
             "overlappingTitle_one": "{{count}} altra proposta aperta modifica lo stesso contenuto",
+            "overlappingTitle_many": "{{count}} altre proposte aperte modificano lo stesso contenuto",
             "overlappingTitle_other": "{{count}} altre proposte aperte modificano lo stesso contenuto",
             "principalType": {
                 "person": "Persona",
@@ -1217,6 +1249,7 @@
             "legendLabel": "Colori delle aree",
             "emptyDescription": "Sincronizza un repository: qui compaiono le sue voci e i link tra loro.",
             "links_one": "{{count}} link",
+            "links_many": "{{count}} link",
             "links_other": "{{count}} link",
             "open": "Apri",
             "clearSelection": "Deseleziona",
@@ -1225,6 +1258,7 @@
             "fitView": "Adatta alla vista",
             "neighbours": "Elementi collegati",
             "moreNeighbours_one": "e altro {{count}}",
+            "moreNeighbours_many": "e altri {{count}}",
             "moreNeighbours_other": "e altri {{count}}",
             "preview": "Anteprima",
             "previewLoading": "Caricamento dell'anteprima…",
@@ -1232,11 +1266,13 @@
             "previewEmpty": "Questo elemento non ha ancora contenuto.",
             "previewMore": "Apri l'elemento per leggere il resto.",
             "matches_one": "{{count}} risultato",
+            "matches_many": "{{count}} risultati",
             "matches_other": "{{count}} risultati",
             "resetLayout": "Ripristina disposizione",
             "constellationsHint": "Raggruppa gli elementi per area",
             "pathTitle": "Percorso",
             "pathSteps_one": "{{count}} passaggio",
+            "pathSteps_many": "{{count}} passaggi",
             "pathSteps_other": "{{count}} passaggi",
             "pathNone": "{{from}} e {{to}} non sono collegati.",
             "clearPath": "Cancella percorso",
@@ -1249,6 +1285,7 @@
             "listAlternative": "Mostra gli elementi come elenco",
             "keyboardHint": "Le frecce si spostano tra elementi collegati, Invio apre quello selezionato, Esc deseleziona, più e meno per lo zoom, 0 adatta la vista.",
             "selectedAnnouncement_one": "{{title}} selezionato, {{area}}, {{count}} collegamento",
+            "selectedAnnouncement_many": "{{title}} selezionato, {{area}}, {{count}} collegamenti",
             "selectedAnnouncement_other": "{{title}} selezionato, {{area}}, {{count}} collegamenti",
             "reviewFilter": "Review",
             "reviewFilterLabel": "Mostra solo gli elementi in attesa di review",
@@ -1262,8 +1299,10 @@
             "freshNew": "Oggi",
             "changed": "Modificato {{when}}",
             "openProposals_one": "{{count}} proposta aperta",
+            "openProposals_many": "{{count}} proposte aperte",
             "openProposals_other": "{{count}} proposte aperte",
             "openGaps_one": "{{count}} lacuna aperta",
+            "openGaps_many": "{{count}} lacune aperte",
             "openGaps_other": "{{count}} lacune aperte",
             "exportImage": "Salva come immagine"
         },
@@ -1473,6 +1512,7 @@
         "descriptions": {
             "source": {
                 "scanner_skip_one": "{{count}} file saltato",
+                "scanner_skip_many": "{{count}} file saltati",
                 "scanner_skip_other": "{{count}} file saltati"
             }
         },
@@ -1719,10 +1759,12 @@
         "statItemsHeadline": "{{sections}} sezioni · {{links}} link",
         "statSources": "Fonti",
         "statSourcesHeadline_one": "{{count}} sincronizzata",
+        "statSourcesHeadline_many": "{{count}} sincronizzate",
         "statSourcesHeadline_other": "{{count}} sincronizzate",
         "statOpenProposals": "Proposte aperte",
         "statApiKeys": "Chiavi API attive",
         "statApiKeysHeadline_one": "{{count}} in scadenza entro 30 giorni",
+        "statApiKeysHeadline_many": "{{count}} in scadenza entro 30 giorni",
         "statApiKeysHeadline_other": "{{count}} in scadenza entro 30 giorni",
         "statAreas": "Aree coperte",
         "areasTitle": "Contenuto per area",
@@ -1834,9 +1876,13 @@
         "confirm": {
             "deleteTitle": "Eliminare il gruppo “{{name}}”?",
             "deleteDescription": "Il gruppo va nel cestino e i suoi membri perdono i suoi ruoli finché non viene ripristinato.",
-            "bulkDeleteTitle": "Eliminare {{count}} gruppi selezionati?",
+            "bulkDeleteTitle_one": "Eliminare {{count}} gruppo selezionato?",
+            "bulkDeleteTitle_many": "Eliminare {{count}} gruppi selezionati?",
+            "bulkDeleteTitle_other": "Eliminare {{count}} gruppi selezionati?",
             "bulkDeleteDescription": "I gruppi selezionati verranno spostati nel cestino.",
-            "bulkForceDeleteTitle": "Eliminare definitivamente {{count}} gruppi selezionati?",
+            "bulkForceDeleteTitle_one": "Eliminare definitivamente {{count}} gruppo selezionato?",
+            "bulkForceDeleteTitle_many": "Eliminare definitivamente {{count}} gruppi selezionati?",
+            "bulkForceDeleteTitle_other": "Eliminare definitivamente {{count}} gruppi selezionati?",
             "bulkForceDeleteDescription": "I gruppi selezionati verranno rimossi definitivamente. L’operazione non può essere annullata.",
             "forceDeleteTitle": "Eliminare definitivamente il gruppo “{{name}}”?",
             "forceDeleteDescription": "Il gruppo verrà rimosso definitivamente. L’operazione non può essere annullata."
@@ -1854,6 +1900,7 @@
             "actions": "Azioni"
         },
         "membersCount_one": "{{count}} membro",
+        "membersCount_many": "{{count}} membri",
         "membersCount_other": "{{count}} membri",
         "form": {
             "editTitle": "Modifica gruppo",
@@ -1872,6 +1919,7 @@
     },
     "filterBar": {
         "activeCount_one": "{{count}} filtro attivo",
+        "activeCount_many": "{{count}} filtri attivi",
         "activeCount_other": "{{count}} filtri attivi",
         "activeFilters": "Filtri attivi",
         "apply": "Applica",
@@ -2005,6 +2053,7 @@
             "rotate": "Ruota {{name}}",
             "revoke": "Revoca {{name}}",
             "morePermissions_one": "{{count}} altro permesso",
+            "morePermissions_many": "{{count}} altri permessi",
             "morePermissions_other": "{{count}} altri permessi"
         },
         "status": {

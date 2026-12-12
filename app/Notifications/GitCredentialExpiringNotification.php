@@ -50,7 +50,7 @@ class GitCredentialExpiringNotification extends Notification implements ShouldQu
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject(__('Git credential expires in :days day(s)', ['days' => $this->daysRemaining]))
+            ->subject(trans_choice('Git credential expires in :days day|Git credential expires in :days days', $this->daysRemaining, ['days' => $this->daysRemaining]))
             ->line(__('The Git credential ":name" for :host expires on :date.', [
                 'name' => $this->credential->name,
                 'host' => $this->credential->host,
