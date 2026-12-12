@@ -40,6 +40,9 @@ final class SettingsRepositoryService
 
     public const string MCP_CIMD_ALLOWED = 'is_mcp_cimd_allowed';
 
+    /** The in-app assistant: off until an administrator turns it on, so no provider is called before. */
+    public const string AI_ASSISTANT_ENABLED = 'is_ai_assistant_enabled';
+
     /** Never-ingest tokens (lowercased list), refused on source name, remote URL and path. */
     public const string INGEST_DENYLIST = 'ingest_denylist';
 
@@ -115,6 +118,7 @@ final class SettingsRepositoryService
             'two_factor_required' => false,
             self::MCP_OAUTH_ALLOWED => true,
             self::MCP_CIMD_ALLOWED => ! $this->hasLegacyCimdOptOut(),
+            self::AI_ASSISTANT_ENABLED => false,
             // Empty by default: installs that must refuse named organisations add them in the UI.
             self::INGEST_DENYLIST => [],
             'activity_retention_days' => (int) config('activitylog.clean_after_days', 365),
@@ -158,13 +162,19 @@ final class SettingsRepositoryService
     /** Read the primary on every OAuth request so another replica's change takes effect immediately. */
     public function isMcpOAuthAllowed(): bool
     {
-        return $this->isOAuthSettingAllowed(self::MCP_OAUTH_ALLOWED);
+        return $this->isSwitchOn(self::MCP_OAUTH_ALLOWED);
+    }
+
+    /** Read from the primary: a queue worker keeps this singleton, and turning it off must stop the next call. */
+    public function isAiAssistantEnabled(): bool
+    {
+        return $this->isSwitchOn(self::AI_ASSISTANT_ENABLED, false);
     }
 
     /** CIMD decisions use the primary even if the request has loaded settings earlier. */
     public function isMcpCimdAllowed(): bool
     {
-        return $this->isOAuthSettingAllowed(self::MCP_CIMD_ALLOWED, ! $this->hasLegacyCimdOptOut());
+        return $this->isSwitchOn(self::MCP_CIMD_ALLOWED, ! $this->hasLegacyCimdOptOut());
     }
 
     /** Seeds an absent UI setting. The caller commits the audit entry with it. */
@@ -193,7 +203,8 @@ final class SettingsRepositoryService
         return $legacy !== null && filter_var($legacy, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === false;
     }
 
-    private function isOAuthSettingAllowed(string $key, bool $isAllowedByDefault = true): bool
+    /** A boolean switch, read from the primary; a database error reads as off. */
+    private function isSwitchOn(string $key, bool $isAllowedByDefault = true): bool
     {
         try {
             $setting = $this->instanceAppQuery()->useWritePdo()->where('key', $key)->first(['value']);

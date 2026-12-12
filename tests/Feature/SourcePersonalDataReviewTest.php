@@ -38,7 +38,8 @@ beforeEach(function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     Queue::fake();
     Storage::fake('local');
-    config(['instituta.mcp.enabled' => true, 'instituta.files_disk' => 'local', 'ai.assistant.enabled' => true]);
+    config(['instituta.mcp.enabled' => true, 'instituta.files_disk' => 'local']);
+    setAiAssistantEnabled(true);
     $this->organisation = Organisation::factory()->create();
     $this->owner = User::factory()->create();
     $this->principal = app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);

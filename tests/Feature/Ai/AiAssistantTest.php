@@ -30,7 +30,8 @@ use Qiick\AiConversations\Models\ConversationContext;
  */
 beforeEach(function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    config(['ai.assistant.enabled' => true, 'ai.daily_prompt_limit' => 0, 'ai.daily_token_budget' => 0]);
+    config(['ai.daily_prompt_limit' => 0, 'ai.daily_token_budget' => 0]);
+    setAiAssistantEnabled(true);
 
     $this->organisation = Organisation::factory()->create();
     $this->user = assignOrganisationRole(
@@ -41,7 +42,7 @@ beforeEach(function (): void {
 });
 
 it('reports the assistant off by default and never probes a provider then', function (): void {
-    config(['ai.assistant.enabled' => false]);
+    setAiAssistantEnabled(false);
     Http::fake();
 
     $this->actingAs($this->user)
@@ -116,7 +117,7 @@ it('refuses a new prompt once the daily prompt limit is used', function (): void
 
     AppAssistant::assertNeverPrompted();
 
-    config(['ai.assistant.enabled' => true]);
+    setAiAssistantEnabled(true);
     $this->actingAs($this->user)->getJson(route('ai.status'))->assertJsonPath('daily_usage.prompts_used', 1);
 });
 
@@ -180,7 +181,7 @@ it('lets the brain tools read only inside the user perimeter', function (): void
 });
 
 it('renders the assistant page with its status, also while the assistant is off', function (): void {
-    config(['ai.assistant.enabled' => false]);
+    setAiAssistantEnabled(false);
 
     $this->withoutVite()
         ->actingAs($this->user)

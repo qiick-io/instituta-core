@@ -100,6 +100,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('settings/system', [SystemSettingsController::class, 'index'])->name('system.index');
 
         Route::get('settings/ai/models', [AiModelsSettingsController::class, 'edit'])->name('ai-settings.models.edit');
+        Route::put('settings/ai/models', [AiModelsSettingsController::class, 'update'])->name('ai-settings.models.update');
         Route::get('settings/ai/tools', [AiToolsSettingsController::class, 'edit'])->name('ai-settings.tools.edit');
     });
 });
