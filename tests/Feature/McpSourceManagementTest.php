@@ -504,3 +504,37 @@ it('refuses a source write whose key was revoked after authentication, judging t
     expect(fn () => DB::transaction(fn () => $sources->manageableSource($actor, $this->source->id)))
         ->toThrow(fn (ContractException $exception) => expect($exception->errorCode)->toBe(ContractErrorCodeEnum::Unauthenticated));
 });
+
+it('refuses a source whose perimeter columns changed between the perimeter read and its lock', function (string $column, mixed $value): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $sourceId = $this->source->id;
+    $hasMoved = false;
+    // Right after the perimeter read and before the locking read: a writer that committed meanwhile.
+    DB::listen(function (QueryExecuted $query) use ($sourceId, $column, $value, &$hasMoved): void {
+        if (! $hasMoved && str_contains($query->sql, 'as "sources"') && in_array($sourceId, $query->bindings, true)) {
+            $hasMoved = true;
+            DB::table('sources')->where('id', $sourceId)->update([$column => $value]);
+        }
+    });
+
+    expect(sourceToolError(sourceTool($plain, 'instituta_source_update', ['source_id' => $sourceId, 'sync_interval_minutes' => 30])))->toContain('No source with this source_id')
+        ->and($hasMoved)->toBeTrue()
+        ->and(Source::query()->findOrFail($sourceId)->sync_interval_minutes)->not->toBe(30);
+})->with([
+    'folder' => ['path', 'elsewhere'],
+    'visibility' => ['default_visibility', 'restricted'],
+]);
+
+it('never locks a source of another organisation', function (): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $foreign = Source::factory()->github()->shared()->create();
+    $foreignReads = [];
+    DB::listen(function (QueryExecuted $query) use ($foreign, &$foreignReads): void {
+        if (str_starts_with($query->sql, 'select * from "sources" where') && in_array($foreign->id, $query->bindings, true)) {
+            $foreignReads[] = $query->sql;
+        }
+    });
+
+    expect(sourceToolError(sourceTool($plain, 'instituta_source_update', ['source_id' => $foreign->id, 'sync_interval_minutes' => 30])))->toContain('No source with this source_id')
+        ->and($foreignReads)->toBe([]);
+});

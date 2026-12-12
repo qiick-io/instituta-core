@@ -121,13 +121,17 @@ final readonly class McpSourceManagementService
     public function manageableSource(McpSourceActorData $actor, mixed $sourceId): Source
     {
         $this->lockActorCredential($actor);
-        // The base row first: a locking read through the perimeter's derived table would read InnoDB's
-        // snapshot, so a source erased while this call waited on a lock could still be returned.
-        $source = is_string($sourceId) && Str::isUuid($sourceId)
-            ? Source::query()->useWritePdo()->whereKey($sourceId)->lockForUpdate()->first()
+        // Resolved in the key's organisation and perimeter first, so no other tenant's row is ever locked.
+        $candidate = is_string($sourceId) && Str::isUuid($sourceId)
+            ? $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)
+                ->where('organisation_id', $actor->key->organisation_id)->whereKey($sourceId)->first()
             : null;
+        // Then the base row, by a locking read: the perimeter read above can come from InnoDB's snapshot,
+        // which predates the lock waits, so it may show a source erased or moved meanwhile.
+        $source = $candidate === null ? null
+            : Source::query()->useWritePdo()->where('organisation_id', $actor->key->organisation_id)->whereKey($candidate->id)->lockForUpdate()->first();
 
-        if ($source === null || ! $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)->whereKey($source->id)->exists()) {
+        if ($source === null || ! $this->hasSameEligibility($candidate, $source)) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'No source with this source_id in the key\'s perimeter. List them with instituta_sources.');
         }
 
@@ -136,6 +140,22 @@ final readonly class McpSourceManagementService
         }
 
         return $source;
+    }
+
+    /**
+     * The columns the source perimeter reads (BrainPerimeterViewsService: organisation, company, product,
+     * folder, visibility) are unchanged between the perimeter read and the locked row. Anything else
+     * means the source moved while this call waited: refused, never authorised on the older state.
+     */
+    private function hasSameEligibility(Source $candidate, Source $locked): bool
+    {
+        foreach (['organisation_id', 'company_id', 'product_id', 'path', 'default_visibility'] as $column) {
+            if ($candidate->getRawOriginal($column) !== $locked->getRawOriginal($column)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

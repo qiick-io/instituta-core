@@ -69,6 +69,14 @@ final class AuthenticateApiKeyMiddleware
             return $this->invalidToken($request, 'Invalid API key.');
         }
 
+        // The IP allowlist before any answer about the key's state (organisation, revocation, expiry,
+        // principals, scope): from outside the allowlist every request with this secret gets this 403.
+        $clientIp = (string) $request->ip();
+
+        if (! $key->allowsIp($clientIp)) {
+            return $this->forbidden($request, 'API key is not allowed from this IP address.');
+        }
+
         $requestedOrganisation = $request->header('X-Instituta-Organisation');
 
         if ($requestedOrganisation !== null && $requestedOrganisation !== $key->organisation_id) {
@@ -109,12 +117,6 @@ final class AuthenticateApiKeyMiddleware
             return $this->insufficientScope($request, 'Scope brain:read is required.', ApiKeyScopeEnum::BrainRead->value);
         }
 
-        $clientIp = (string) $request->ip();
-
-        if (! $key->allowsIp($clientIp)) {
-            return $this->forbidden($request, 'API key is not allowed from this IP address.');
-        }
-
         $rateLimit = $key->rate_limit_per_minute
             ?? (int) config('api.default_rate_limit_per_minute', 60);
 
@@ -143,8 +145,7 @@ final class AuthenticateApiKeyMiddleware
         }
 
         try {
-            // After the IP check, so a caller outside the allowlist learns nothing about the owners. It
-            // checks every owner up the principal chain (PrincipalDirectoryContract::isActive) once.
+            // Checks every owner up the principal chain (PrincipalDirectoryContract::isActive) once.
             $perimeter = $this->perimeters->fromApiKey($key);
         } catch (InvalidArgumentException $exception) {
             return $this->invalidToken($request, $exception->getMessage());

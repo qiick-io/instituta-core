@@ -693,6 +693,24 @@ it('checks the IP allowlist before it reveals whether an owner is inactive', fun
         ->getJson('/api/v1/health/brain', $writers['agent']['headers'])->assertUnauthorized();
 });
 
+it('answers the same 403 from outside the IP allowlist whatever state the key is in', function (string $state): void {
+    $writer = idempotencyWriteKey();
+    $writer['key']->forceFill(['ip_allowlist' => ['203.0.113.7']])->save();
+    $headers = $writer['headers'];
+
+    match ($state) {
+        'active' => null,
+        'revoked' => $writer['key']->forceFill(['revoked_at' => now()])->save(),
+        'expired' => $writer['key']->forceFill(['expires_at' => now()->subMinute()])->save(),
+        'principal deactivated' => Principal::query()->whereKey($writer['principal']->id)->update(['deactivated_at' => now()]),
+        'other organisation' => $headers['X-Instituta-Organisation'] = (string) Str::uuid(),
+    };
+
+    test()->getJson('/api/v1/health/brain', $headers)
+        ->assertForbidden()
+        ->assertExactJson(['message' => 'API key is not allowed from this IP address.', 'error' => 'forbidden']);
+})->with(['active', 'revoked', 'expired', 'principal deactivated', 'other organisation']);
+
 it('walks the key\'s owner chain once per admission', function (): void {
     $writers = ownedAgentWriter();
     $ownerReads = 0;
