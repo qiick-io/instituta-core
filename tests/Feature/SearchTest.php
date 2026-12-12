@@ -225,6 +225,11 @@ it('resolves four thousand live entries with one perimeter select per layer', fu
     }
 
     $connection = DB::connection();
+    if ($connection->getDriverName() === 'pgsql') {
+        // The freshly filled fixture is still uncommitted, so autovacuum cannot sample it.
+        $connection->statement('ANALYZE items');
+    }
+
     $connection->enableQueryLog();
 
     try {
