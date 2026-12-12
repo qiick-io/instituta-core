@@ -258,6 +258,7 @@ it('refuses brain:write on a guest principal', function (): void {
 });
 
 it('enforces rate_limit_per_minute and records last_used_ip', function (): void {
+    $this->freezeSecond();
     $issued = baselineIssueKey();
     $issued['key']->forceFill(['rate_limit_per_minute' => 1])->save();
     RateLimiter::clear('api-key:'.$issued['key']->id);
@@ -267,7 +268,10 @@ it('enforces rate_limit_per_minute and records last_used_ip', function (): void 
 
     $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$issued['plain']])
         ->assertStatus(429)
-        ->assertJsonPath('error', 'rate_limited');
+        ->assertExactJson(['message' => 'API key rate limit exceeded.', 'error' => 'rate_limited'])
+        ->assertHeader('Retry-After', '60')
+        ->assertHeader('RateLimit-Policy', '"api-key";q=1;w=60')
+        ->assertHeader('RateLimit', '"api-key";a=0;w=60');
 
     expect($issued['key']->fresh()->last_used_ip)->not->toBeNull()
         ->and($issued['key']->fresh()->last_used_at)->not->toBeNull();
