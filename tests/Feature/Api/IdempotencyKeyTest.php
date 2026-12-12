@@ -10,6 +10,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Data\BrainGrantData;
+use App\Data\IdempotencyKeyData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\ApiKey;
 use App\Models\GapReport;
@@ -21,6 +22,7 @@ use App\Models\Source;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\IdempotencyKeyService;
+use App\Services\PrincipalLifecycleService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
@@ -318,4 +320,75 @@ it('clears the Idempotency-Keys of a deleted person\'s keys and of the agents th
     expect(Proposal::query()->whereNotNull('idempotency_key')->count())->toBe(0)
         ->and(GapReport::query()->whereNotNull('idempotency_key')->count())->toBe(0)
         ->and(GapReport::query()->whereNotNull('idempotency_fingerprint')->count())->toBe(0);
+});
+
+it('compares the raw query string, so a reordered query is a different request', function (): void {
+    $writer = idempotencyWriteKey();
+    $body = ['kind' => 'missing', 'summary' => 'No rule for PR size'];
+    $headers = [...$writer['headers'], 'Idempotency-Key' => IDEMPOTENCY_TEST_KEY];
+
+    test()->postJson('/api/v1/gaps?question=Q&note=1', $body, $headers)->assertCreated();
+    test()->postJson('/api/v1/gaps?note=1&question=Q', $body, $headers)
+        ->assertUnprocessable()
+        ->assertJsonPath('error', 'idempotency_payload_mismatch');
+});
+
+it('refuses to replay an update once its source is removed, even if another source has an item with that stable key', function (): void {
+    $writer = idempotencyWriteKey();
+    $source = Source::factory()->create(['organisation_id' => $writer['organisation']->id]);
+    $item = Item::factory()->create(['source_id' => $source->id, 'area' => 'rules', 'path' => 'rules/backed.md', 'stable_key' => 'rules/backed']);
+    $send = fn (): TestResponse => test()->postJson('/api/v1/proposals', [
+        'action' => 'update',
+        'stable_key' => 'rules/backed',
+        'title' => 'Backed rule',
+        'path' => 'rules/backed.md',
+        'area' => 'rules',
+        'body' => '# Backed',
+        'base_content_hash' => $item->content_hash,
+    ], [...$writer['headers'], 'Idempotency-Key' => IDEMPOTENCY_TEST_KEY]);
+    $send()->assertCreated();
+
+    $other = Source::factory()->create(['organisation_id' => $writer['organisation']->id]);
+    Item::factory()->create(['source_id' => $other->id, 'area' => 'rules', 'path' => 'rules/backed.md', 'stable_key' => 'rules/backed']);
+    $item->delete();
+    $source->delete();
+
+    $send()->assertUnprocessable()->assertJsonPath('error', 'not_found');
+});
+
+it('clears the Idempotency-Keys of agents owned at any depth when their owner is erased or deactivated', function (string $how): void {
+    $person = idempotencyWriteKey();
+    $agent = Principal::factory()->agent()->create(['organisation_id' => $person['organisation']->id, 'owner_principal_id' => $person['principal']->id]);
+    $subAgent = Principal::factory()->agent()->create(['organisation_id' => $person['organisation']->id, 'owner_principal_id' => $agent->id]);
+    reportGapWithIdempotencyKey(idempotencyWriteKey(principal: $subAgent)['headers'])->assertCreated();
+
+    $how === 'erased'
+        ? app(DeleteUserAction::class)->execute($person['principal']->user)
+        : app(PrincipalLifecycleService::class)->deactivate($person['principal']);
+
+    expect(GapReport::query()->whereNotNull('idempotency_key')->count())->toBe(0)
+        ->and(GapReport::query()->whereNotNull('idempotency_fingerprint')->count())->toBe(0);
+})->with(['erased', 'deactivated']);
+
+it('finishes an interrupted cleanup when the revocation is retried', function (): void {
+    $writer = idempotencyWriteKey();
+    proposeWithIdempotencyKey($writer['headers'])->assertCreated();
+    // The key was revoked, but the cleanup never ran.
+    $writer['key']->forceFill(['revoked_at' => now()])->save();
+
+    app(RevokeApiKeyAction::class)->execute($writer['key']);
+
+    expect(Proposal::query()->whereNotNull('idempotency_key')->count())->toBe(0);
+});
+
+it('binds no Idempotency-Key for a key revoked while its create was in flight', function (): void {
+    $writer = idempotencyWriteKey();
+    $idempotency = new IdempotencyKeyData(IDEMPOTENCY_TEST_KEY, str_repeat('a', 64));
+    $service = app(IdempotencyKeyService::class);
+
+    expect($service->bindable($writer['key'], $idempotency))->toBe($idempotency);
+
+    $writer['key']->forceFill(['revoked_at' => now()])->save();
+
+    expect($service->bindable($writer['key'], $idempotency))->toBeNull();
 });

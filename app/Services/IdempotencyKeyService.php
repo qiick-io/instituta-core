@@ -88,6 +88,22 @@ final class IdempotencyKeyService
     }
 
     /**
+     * The binding to write with a create, inside its transaction. Locking the key row orders the
+     * write against a revocation, deactivation or erasure (which update that row): a key revoked
+     * first gets no binding, and a revocation that comes after clears the committed one.
+     */
+    public function bindable(?ApiKey $apiKey, ?IdempotencyKeyData $idempotency): ?IdempotencyKeyData
+    {
+        if ($apiKey === null || $idempotency === null) {
+            return null;
+        }
+
+        $isActive = ApiKey::query()->useWritePdo()->whereKey($apiKey->id)->whereNull('revoked_at')->lockForUpdate()->exists();
+
+        return $isActive ? $idempotency : null;
+    }
+
+    /**
      * @template TModel of Model
      *
      * @param  TModel  $existing
@@ -115,8 +131,9 @@ final class IdempotencyKeyService
     }
 
     /**
-     * Every input the handler reads: the method, the target path, the query string (Laravel fills
-     * fields the JSON body omits from it) and the exact body bytes, so no JSON re-encoding can merge
+     * Every input the handler reads: the method, the target path, the raw query string as received
+     * (Laravel fills fields the JSON body omits from it; Symfony's normalised form sorts and keeps
+     * spellings PHP merges, so it could hide a change) and the exact body bytes, so no JSON re-encoding can merge
      * distinct values (a big integer and a string of the same digits, {} and []). A client retries
      * by resending the same request.
      */
@@ -125,7 +142,7 @@ final class IdempotencyKeyService
         return hash('sha256', implode("\n", [
             $request->getMethod(),
             $request->getPathInfo(),
-            (string) $request->getQueryString(),
+            $request->server->getString('QUERY_STRING'),
             $request->getContent(),
         ]));
     }

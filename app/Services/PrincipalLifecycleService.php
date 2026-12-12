@@ -31,9 +31,11 @@ final class PrincipalLifecycleService
                 ->pluck('id')
                 ->all();
 
-            $keys = ApiKey::query()->whereIn('owner_principal_id', [$principal->id, ...$ownedIds]);
-            (clone $keys)->whereNull('revoked_at')->update(['revoked_at' => $now]);
-            app(ForgetIdempotencyKeysAction::class)->execute(array_values($keys->pluck('id')->all()));
+            ApiKey::query()
+                ->whereIn('owner_principal_id', [$principal->id, ...$ownedIds])
+                ->whereNull('revoked_at')
+                ->update(['revoked_at' => $now]);
+            app(ForgetIdempotencyKeysAction::class)->forPrincipals([$principal->id]);
 
             // AccessDirectory updates skip Eloquent model events; revoke invitations here.
             if ($principal->user_id !== null) {

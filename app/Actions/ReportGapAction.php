@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Notifications\GapReportedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ContractAuditService;
+use App\Services\IdempotencyKeyService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
 use Illuminate\Support\Facades\DB;
@@ -53,6 +54,7 @@ final readonly class ReportGapAction
         $related = array_map(fn (array $entry): array => $this->relatedEntry($perimeter, $entry['item'], $entry['anchor']), $payload->related);
 
         $gapReport = DB::transaction(function () use ($perimeter, $apiKey, $payload, $surface, $idempotency, $organisationId, $companyId, $productId, $related): GapReport {
+            $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
             $gapReport = GapReport::query()->create([
                 'organisation_id' => $organisationId,
                 'company_id' => $companyId,
@@ -66,8 +68,8 @@ final readonly class ReportGapAction
                 'related' => $related === [] ? null : $related,
                 'reported_by_principal_id' => $perimeter->principalId,
                 'api_key_id' => $apiKey?->id,
-                'idempotency_key' => $idempotency?->key,
-                'idempotency_fingerprint' => $idempotency?->fingerprint,
+                'idempotency_key' => $binding?->key,
+                'idempotency_fingerprint' => $binding?->fingerprint,
             ]);
 
             $this->audit->record($surface === 'mcp' ? 'instituta_feedback' : 'POST /gaps', $perimeter, $apiKey, array_column($related, 'item'));
