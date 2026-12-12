@@ -3,7 +3,7 @@ import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DatePicker } from '@/components/admin/date-picker';
 import InputError from '@/components/input-error';
-import PasswordInput from '@/components/password-input';
+import { PasswordInput } from '@/components/password-input';
 import { GitCredentialHostGuide } from '@/components/settings/git-credential-host-guide';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';

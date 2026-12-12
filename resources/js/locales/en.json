@@ -151,7 +151,6 @@
         "continue": "Continue",
         "email": "Email",
         "password": "Password",
-        "hide": "Hide",
         "view": "View",
         "created": "Created",
         "updated": "Updated",
@@ -161,10 +160,6 @@
         "description": "Description",
         "close": "Close",
         "confirm": "Confirm",
-        "generateSecurePassword": "Generate secure password",
-        "passwordStrength": "Password strength",
-        "passwordMeetsPolicy": "Meets the password policy.",
-        "passwordBelowPolicy": "Keep going to meet the password policy.",
         "copy": "Copy",
         "copied": "Copied",
         "restore": "Restore",
@@ -349,17 +344,6 @@
             },
             "loginMaxAttempts": "Max login attempts per minute",
             "name": "Name",
-            "passwordPolicies": {
-                "medium": {
-                    "label": "Medium"
-                },
-                "strong": {
-                    "label": "Strong"
-                },
-                "weak": {
-                    "label": "Weak"
-                }
-            },
             "passwordRejectCompromised": "Reject passwords found in known data breaches",
             "passwordRejectCompromisedHint": "Off by default. When enabled, Instituta sends only the first five characters of the password's SHA-1 hash to Have I Been Pwned (k-anonymity API). The password itself never leaves this server. If the service cannot be reached, the password is accepted.",
             "reportBugUrl": "Report bug URL",
@@ -2245,6 +2229,19 @@
     "stepper": {
         "label": "Progress",
         "completed": "completed"
+    },
+    "passwordInput": {
+        "show": "Show password",
+        "hide": "Hide password",
+        "generate": "Generate a random password",
+        "strength": "Password strength",
+        "levels": {
+            "weak": "Weak",
+            "medium": "Medium",
+            "strong": "Strong"
+        },
+        "meetsPolicy": "Meets the password policy.",
+        "belowPolicy": "Keep going to meet the password policy."
     },
     "dataTable": {
         "selectedRows_one": "{{count}} selected",

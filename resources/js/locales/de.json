@@ -151,7 +151,6 @@
         "continue": "Weiter",
         "email": "E-Mail",
         "password": "Passwort",
-        "hide": "Ausblenden",
         "view": "Anzeigen",
         "created": "Erstellt",
         "updated": "Aktualisiert",
@@ -161,10 +160,6 @@
         "description": "Beschreibung",
         "close": "Schließen",
         "confirm": "Bestätigen",
-        "generateSecurePassword": "Sicheres Passwort erzeugen",
-        "passwordStrength": "Passwortstärke",
-        "passwordMeetsPolicy": "Erfüllt die Passwortrichtlinie.",
-        "passwordBelowPolicy": "Noch etwas länger, um die Passwortrichtlinie zu erfüllen.",
         "copy": "Kopieren",
         "copied": "Kopiert",
         "restore": "Wiederherstellen",
@@ -349,17 +344,6 @@
             },
             "loginMaxAttempts": "Max. Login-Versuche pro Minute",
             "name": "Name",
-            "passwordPolicies": {
-                "medium": {
-                    "label": "Mittel"
-                },
-                "strong": {
-                    "label": "Stark"
-                },
-                "weak": {
-                    "label": "Schwach"
-                }
-            },
             "passwordRejectCompromised": "Passwörter aus bekannten Datenlecks ablehnen",
             "passwordRejectCompromisedHint": "Standardmäßig aus. Wenn aktiv, sendet Instituta nur die ersten fünf Zeichen des SHA-1-Hashs des Passworts an Have I Been Pwned (k-Anonymitäts-API). Das Passwort selbst verlässt diesen Server nie. Ist der Dienst nicht erreichbar, wird das Passwort akzeptiert.",
             "reportBugUrl": "URL für Bug melden",
@@ -2245,6 +2229,19 @@
     "stepper": {
         "label": "Fortschritt",
         "completed": "abgeschlossen"
+    },
+    "passwordInput": {
+        "show": "Passwort anzeigen",
+        "hide": "Passwort ausblenden",
+        "generate": "Zufälliges Passwort erzeugen",
+        "strength": "Passwortstärke",
+        "levels": {
+            "weak": "Schwach",
+            "medium": "Mittel",
+            "strong": "Stark"
+        },
+        "meetsPolicy": "Erfüllt die Passwortrichtlinie.",
+        "belowPolicy": "Noch etwas länger, um die Passwortrichtlinie zu erfüllen."
     },
     "dataTable": {
         "selectedRows_one": "{{count}} ausgewählt",
