@@ -65,7 +65,7 @@ class SecurityController extends Controller
         abort_unless($user instanceof User, 403);
 
         $user->update([
-            'password' => app(PasswordPolicyService::class)->validatedHash((string) $request->string('password')),
+            'password' => app(PasswordPolicyService::class)->validatedHash((string) $request->string('password'), $user),
         ]);
 
         app(ActivityEventLoggerService::class)->settingsUpdated($user, ['password']);

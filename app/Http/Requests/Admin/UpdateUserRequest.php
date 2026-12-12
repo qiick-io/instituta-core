@@ -10,7 +10,6 @@ use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\Authorization\PermissionsTeamContextService;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\Validator;
 
 /**
@@ -36,7 +35,7 @@ class UpdateUserRequest extends StoreUserRequest
             'last_name' => ['nullable', 'string', 'max:255'],
             'username' => self::usernameRules($this->target()->id),
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique(User::class)->ignore($this->target())],
-            'password' => ['nullable', 'string', Password::default()],
+            'password' => ['nullable', 'string', $this->passwordRule()],
             'is_active' => ['boolean'],
             ...$this->roleRules(),
         ];

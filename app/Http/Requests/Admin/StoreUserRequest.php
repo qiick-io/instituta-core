@@ -14,6 +14,7 @@ use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Qiick\Access\Passwords\PasswordPolicyService;
 
 /**
  * Validates a new dashboard user. The actor may only grant roles they hold, directly or
@@ -50,7 +51,7 @@ class StoreUserRequest extends FormRequest
             'last_name' => ['nullable', 'string', 'max:255'],
             'username' => self::usernameRules(),
             'email' => ['required', 'string', 'lowercase', 'email', 'max:255', Rule::unique(User::class)],
-            'password' => ['required', 'string', Password::default()],
+            'password' => ['required', 'string', $this->passwordRule()],
             'is_active' => ['boolean'],
             ...$this->roleRules(),
         ];
@@ -127,5 +128,15 @@ class StoreUserRequest extends FormRequest
                 }
             }],
         ];
+    }
+
+    /**
+     * Password::defaults() checked against the account being saved, never the signed-in admin.
+     */
+    protected function passwordRule(): Password
+    {
+        $owner = User::passwordOwner($this->input('first_name'), $this->input('last_name'), $this->input('email'), $this->input('username'));
+
+        return app(PasswordPolicyService::class)->forAccount($owner);
     }
 }

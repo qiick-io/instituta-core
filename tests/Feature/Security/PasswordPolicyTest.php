@@ -9,6 +9,7 @@ use App\Data\FirstOwnerData;
 use App\Enums\RoleEnum;
 use App\Models\User;
 use App\Services\SettingsRepositoryService;
+use Database\Seeders\CreateSuperAdminSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Database\Events\QueryExecuted;
@@ -171,4 +172,66 @@ it('stores an explicit Argon2id hash on a password reset', function (): void {
 
     expect(fn () => app(ResetUserPassword::class)->reset($user, ['password' => 'lantern-meadow', 'password_confirmation' => 'lantern-meadow']))
         ->toThrow(ValidationException::class);
+});
+
+it('refuses the product words and the current Application Name, and accepts a passphrase that only contains one', function (): void {
+    expect(passesPasswordDefaults('InStItUtA-2026-2027'))->toBeFalse()
+        ->and(passesPasswordDefaults('QIICK-2026-2027-!!'))->toBeFalse()
+        ->and(passesPasswordDefaults('Instituta2026!harbour'))->toBeTrue()
+        ->and(passesPasswordDefaults('harbour_lights_2026'))->toBeTrue();
+
+    app(SettingsRepositoryService::class)->save(['app_name' => 'Harbour Lights']);
+
+    expect(passesPasswordDefaults('harbour_lights_2026'))->toBeFalse();
+});
+
+it('checks the new account\'s words when an administrator creates a user, never the administrator\'s', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $admin = grantInstanceSuperAdmin(User::factory()->create(['first_name' => 'Margaret', 'last_name' => 'Hamilton']));
+    $payload = [
+        'first_name' => 'Grace',
+        'last_name' => 'Hopper',
+        'email' => 'grace@example.com',
+        'roles' => [RoleEnum::SuperAdmin->value],
+        'is_active' => true,
+    ];
+
+    $this->actingAs($admin)->post(route('users.store'), [...$payload, 'password' => 'Grace-Hopper-1906!'])
+        ->assertSessionHasErrors(['password' => __('access::passwords.context_specific')]);
+    $this->actingAs($admin)->post(route('users.store'), [...$payload, 'password' => 'Margaret-Hamilton-1936'])
+        ->assertSessionHasNoErrors();
+});
+
+it('checks the password owner in writers outside a form request', function (Closure $write): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+
+    expect(fn () => DB::transaction(fn () => $write('Harbourmaster-2026!')))
+        ->toThrow(ValidationException::class, __('access::passwords.context_specific'));
+})->with([
+    'a reset, for the account the broker resolved' => [fn (string $password) => app(ResetUserPassword::class)
+        ->reset(User::factory()->create(['first_name' => 'Harbourmaster']), ['password' => $password, 'password_confirmation' => $password])],
+    'console and MCP user creation' => [fn (string $password) => app(CreateUserAction::class)
+        ->execute('Harbourmaster', null, null, 'grace@example.com', $password, [RoleEnum::SuperAdmin->value])],
+    'first owner provisioning' => [fn (string $password) => app(ProvisionFirstOwnerAction::class)
+        ->execute(new FirstOwnerData('Acme', 'acme', 'Acme', 'Harbourmaster', null, 'grace@example.com', $password))],
+]);
+
+it('skips the initial super admin whose password is built from its own name', function (): void {
+    config(['super_admin.first_name' => 'Harbourmaster', 'super_admin.password' => 'Harbourmaster-2026!']);
+
+    $this->seed([PermissionSeeder::class, RoleSeeder::class, CreateSuperAdminSeeder::class]);
+
+    expect(User::query()->where('email', config('super_admin.email'))->exists())->toBeFalse();
+});
+
+it('answers a validation error, not 500, when a name used for the password words is not a string', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+
+    $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()))->post(route('users.store'), [
+        'first_name' => 'Grace',
+        'last_name' => ['Hopper'],
+        'email' => ['grace@example.com'],
+        'roles' => [RoleEnum::SuperAdmin->value],
+        'password' => 'lantern-meadows',
+    ])->assertSessionHasErrors(['last_name', 'email']);
 });

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
+use App\Data\IdempotencyKeyData;
 use App\Data\ReportGapData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\GapReportStatusEnum;
@@ -16,8 +17,10 @@ use App\Models\User;
 use App\Notifications\GapReportedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ContractAuditService;
+use App\Services\IdempotencyKeyService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Files a gap report (#229). Open to any key that can read, guests included: a report changes
@@ -34,11 +37,13 @@ final readonly class ReportGapAction
     ) {}
 
     /**
-     * Notifies the organisation's users (queued) and writes an activity entry.
+     * Notifies the organisation's users (queued) and writes an activity entry. The report, its
+     * Idempotency-Key, the audit row and the activity entry commit together, so a failure leaves
+     * nothing a retry could duplicate (#379).
      *
      * @throws ContractException When a related item is not in the perimeter, or the perimeter has no organisation.
      */
-    public function execute(PerimeterData $perimeter, ?ApiKey $apiKey, ReportGapData $payload, string $surface): GapReport
+    public function execute(PerimeterData $perimeter, ?ApiKey $apiKey, ReportGapData $payload, string $surface, ?IdempotencyKeyData $idempotency = null): GapReport
     {
         [$organisationId, $companyId, $productId] = $this->scopeColumns->columnsFor($perimeter);
 
@@ -48,35 +53,63 @@ final readonly class ReportGapAction
 
         $related = array_map(fn (array $entry): array => $this->relatedEntry($perimeter, $entry['item'], $entry['anchor']), $payload->related);
 
-        $gapReport = GapReport::query()->create([
-            'organisation_id' => $organisationId,
-            'company_id' => $companyId,
-            'product_id' => $productId,
-            'scope_type' => $perimeter->scopeType,
-            'scope_id' => $perimeter->scopeId,
-            'kind' => $payload->kind,
-            'status' => GapReportStatusEnum::Open,
-            'summary' => $payload->summary,
-            'question' => $payload->question,
-            'related' => $related === [] ? null : $related,
-            'reported_by_principal_id' => $perimeter->principalId,
-            'api_key_id' => $apiKey?->id,
-        ]);
+        $gapReport = DB::transaction(function () use ($perimeter, $apiKey, $payload, $surface, $idempotency, $organisationId, $companyId, $productId, $related): GapReport {
+            $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
+            $gapReport = GapReport::query()->create([
+                'organisation_id' => $organisationId,
+                'company_id' => $companyId,
+                'product_id' => $productId,
+                'scope_type' => $perimeter->scopeType,
+                'scope_id' => $perimeter->scopeId,
+                'kind' => $payload->kind,
+                'status' => GapReportStatusEnum::Open,
+                'summary' => $payload->summary,
+                'question' => $payload->question,
+                'related' => $related === [] ? null : $related,
+                'reported_by_principal_id' => $perimeter->principalId,
+                'api_key_id' => $apiKey?->id,
+                'idempotency_key' => $binding?->key,
+                'idempotency_fingerprint' => $binding?->fingerprint,
+            ]);
 
-        $this->audit->record($surface === 'mcp' ? 'instituta_feedback' : 'POST /gaps', $perimeter, $apiKey, array_column($related, 'item'));
+            $this->audit->record($surface === 'mcp' ? 'instituta_feedback' : 'POST /gaps', $perimeter, $apiKey, array_column($related, 'item'));
 
-        $apiKey?->loadMissing('principal.user');
-        $causer = $apiKey?->principal?->user;
-        $this->activity->gapReport('reported', $gapReport, $causer instanceof User ? $causer : null, [
-            'organisation_id' => $organisationId,
-            'gap_report_id' => $gapReport->id,
-            'api_key_id' => $apiKey?->id,
-            'kind' => $payload->kind->value,
-        ]);
+            $apiKey?->loadMissing('principal.user');
+            $causer = $apiKey?->principal?->user;
+            $this->activity->gapReport('reported', $gapReport, $causer instanceof User ? $causer : null, [
+                'organisation_id' => $organisationId,
+                'gap_report_id' => $gapReport->id,
+                'api_key_id' => $apiKey?->id,
+                'kind' => $payload->kind->value,
+            ]);
 
-        $this->notifier->notify($organisationId, new GapReportedNotification($gapReport));
+            return $gapReport;
+        });
+
+        // After commit and failure-isolated: a lost notice must not turn a stored report into an error.
+        rescue(fn () => $this->notifier->notify($organisationId, new GapReportedNotification($gapReport)));
 
         return $gapReport;
+    }
+
+    /**
+     * A stored report's related items as the perimeter sees them now: a replayed answer (#379)
+     * never shows an item the key can no longer read.
+     *
+     * @return list<array{item: string, stable_key: string, path: string, title: string, anchor: string|null}>
+     *
+     * @throws ContractException When a related item (or its anchor) has left the perimeter.
+     */
+    public function currentRelated(PerimeterData $perimeter, GapReport $gapReport): array
+    {
+        return array_map(
+            fn (array $entry): array => $this->entryFor(
+                Item::query()->withinPerimeter($perimeter)->whereKey($entry['item'])->first(),
+                $entry['item'],
+                $entry['anchor'],
+            ),
+            $gapReport->related ?? [],
+        );
     }
 
     /**
@@ -86,11 +119,20 @@ final readonly class ReportGapAction
      */
     private function relatedEntry(PerimeterData $perimeter, string $itemReference, ?string $anchor): array
     {
-        $item = Item::query()
-            ->withinPerimeter($perimeter)
-            ->matchingReference($itemReference, $perimeter)
-            ->first();
+        return $this->entryFor(
+            Item::query()->withinPerimeter($perimeter)->matchingReference($itemReference, $perimeter)->first(),
+            $itemReference,
+            $anchor,
+        );
+    }
 
+    /**
+     * @return array{item: string, stable_key: string, path: string, title: string, anchor: string|null}
+     *
+     * @throws ContractException When the item (or its anchor) is not in the perimeter.
+     */
+    private function entryFor(?Item $item, string $itemReference, ?string $anchor): array
+    {
         if ($item === null || ($anchor !== null && ! $item->sections()->where('anchor', $anchor)->exists())) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'A related item or section is not in your perimeter: '.$itemReference.($anchor !== null ? '#'.$anchor : '').'.');
         }

@@ -55,7 +55,7 @@ class UpdateUserAction
             ]);
 
             if ($password !== null) {
-                $user->password = $this->passwords->validatedHash($password);
+                $user->password = $this->passwords->validatedHash($password, User::passwordOwner($firstName, $lastName, $email, $username));
             }
 
             $user->save();

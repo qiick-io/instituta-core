@@ -35,7 +35,8 @@ class CreateSuperAdminSeeder extends Seeder
         $instanceSuperAdmins ??= app(InstanceSuperAdminGroupService::class);
         $configuredPassword = config('super_admin.password');
         $password = is_string($configuredPassword) ? $configuredPassword : null;
-        $reason = $passwordValidation->failureReason($password);
+        $owner = User::passwordOwner((string) config('super_admin.first_name'), (string) config('super_admin.last_name'), (string) config('super_admin.email'));
+        $reason = $passwordValidation->failureReason($password, $owner);
 
         if ($reason !== null) {
             $this->command?->warn("Skipped the initial super admin: {$reason}");
@@ -56,7 +57,7 @@ class CreateSuperAdminSeeder extends Seeder
             'first_name' => (string) config('super_admin.first_name'),
             'last_name' => (string) config('super_admin.last_name'),
             'email' => $email,
-            'password' => app(PasswordPolicyService::class)->validatedHash((string) $password),
+            'password' => app(PasswordPolicyService::class)->validatedHash((string) $password, $owner),
             'email_verified_at' => now(),
             'is_active' => true,
         ]);

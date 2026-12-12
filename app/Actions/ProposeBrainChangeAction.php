@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\IdempotencyKeyData;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
@@ -23,6 +24,7 @@ use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\ContractAuditService;
 use App\Services\FrontmatterEditorService;
+use App\Services\IdempotencyKeyService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +59,7 @@ final class ProposeBrainChangeAction
         ProposeBrainChangeData $payload,
         string $surface,
         ?User $actor = null,
+        ?IdempotencyKeyData $idempotency = null,
     ): Proposal {
         if ($perimeter->role === RoleEnum::Guest) {
             throw new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guests cannot propose changes.');
@@ -72,7 +75,7 @@ final class ProposeBrainChangeAction
 
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
-        $proposal = $connection->transaction(function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey): Proposal {
+        $proposal = $connection->transaction(function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency): Proposal {
             SuperAdminMutex::acquire($connection);
             $base = $this->resolveBase($perimeter, $payload);
             $this->assertHasContent($payload);
@@ -86,7 +89,8 @@ final class ProposeBrainChangeAction
                 throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal source is outside the selected scope.');
             }
 
-            return Proposal::query()->create([
+            $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
+            $proposal = Proposal::query()->create([
                 'organisation_id' => $organisationId,
                 'company_id' => $companyId,
                 'product_id' => $productId,
@@ -107,9 +111,59 @@ final class ProposeBrainChangeAction
                 'base_commit' => $base['base_commit'],
                 'section_anchor' => $payload->sectionAnchor,
                 'base_section_hash' => $base['base_section_hash'],
+                'idempotency_key' => $binding?->key,
+                'idempotency_fingerprint' => $binding?->fingerprint,
             ]);
+
+            // One commit with the proposal and its Idempotency-Key, so a failure leaves nothing a retry could duplicate (#379).
+            $this->recordOpened($proposal, $perimeter, $apiKey, $payload, $surface, $actor, $organisationId);
+
+            return $proposal;
         });
 
+        // After commit and failure-isolated: a lost notice must not turn a stored proposal into an error.
+        rescue(fn () => app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
+            $proposal,
+            new ProposalOpenedNotification($proposal),
+        ));
+
+        return $proposal;
+    }
+
+    /**
+     * A replayed update or delete (#379) shows its proposal only while the item it changes is still
+     * in the perimeter: once that item is gone, the replay gets the refusal a new proposal would.
+     * The item is found only in its own recorded source: once that source is removed (source_id
+     * nulled), an item with the same stable_key elsewhere is a different item.
+     *
+     * @throws ContractException When the backing item is no longer in the perimeter.
+     */
+    public function assertBackingItem(PerimeterData $perimeter, Proposal $proposal): void
+    {
+        if ($proposal->action === ProposalActionEnum::Create) {
+            return;
+        }
+
+        $isPresent = $proposal->source_id !== null
+            && app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, BrainResourceRegistryService::WRITE)
+                ->where('source_id', $proposal->source_id)
+                ->where('stable_key', $proposal->stable_key)
+                ->exists();
+
+        if (! $isPresent) {
+            throw new ContractException(ContractErrorCodeEnum::NotFound, 'No item with this stable_key in your perimeter; re-read the brain.');
+        }
+    }
+
+    private function recordOpened(
+        Proposal $proposal,
+        PerimeterData $perimeter,
+        ?ApiKey $apiKey,
+        ProposeBrainChangeData $payload,
+        string $surface,
+        ?User $actor,
+        string $organisationId,
+    ): void {
         $this->audit->record(
             toolOrEndpoint: match ($surface) {
                 'mcp' => 'instituta_propose',
@@ -130,13 +184,6 @@ final class ProposeBrainChangeAction
             'stable_key' => $payload->stableKey,
             'status' => ProposalStatusEnum::Open->value,
         ]);
-
-        app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
-            $proposal,
-            new ProposalOpenedNotification($proposal),
-        );
-
-        return $proposal;
     }
 
     /**
