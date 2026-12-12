@@ -63,11 +63,12 @@ it('audits a validated administrator change and refuses new OAuth requests while
 
     $this->getJson('/.well-known/oauth-authorization-server')->assertOk();
     expect(DB::table('oauth_signing_keys')->count())->toBe(1);
-    $this->artisan('mcp-oauth:check')->assertSuccessful();
+    $this->artisan('mcp-oauth:check')->expectsOutput('Admin setting: on')->assertSuccessful();
 
     $this->put($url, ['is_allowed' => false])->assertRedirect(route('instance.integrations.edit'));
     $event = Activity::query()->where('event', 'mcp_oauth_disabled')->sole();
     expect($event->causer?->is($admin))->toBeTrue();
+    $this->artisan('mcp-oauth:check')->expectsOutput('Admin setting: off')->assertSuccessful();
     $this->getJson('/oauth/authorize')->assertNotFound();
     $this->postJson('/oauth/token')->assertNotFound();
 

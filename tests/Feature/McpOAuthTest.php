@@ -22,10 +22,12 @@ use Inertia\Testing\AssertableInertia;
 use Laravel\Mcp\Enums\ProtocolVersion;
 use Qiick\Access\Testing\PerimeterConformanceService;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
+use Qiick\McpOAuth\Contracts\AdminSwitchContract;
 use Qiick\McpOAuth\Contracts\ClientMetadataDocumentFetcherContract;
 use Qiick\McpOAuth\Data\ClientMetadataDocumentData;
 use Qiick\McpOAuth\Enums\ClientMetadataFetchStatusEnum;
 use Qiick\McpOAuth\McpOAuthServer;
+use Qiick\McpOAuth\Testing\FakeAdminSwitch;
 
 function oauthMcpHeaders(?string $token = null): array
 {
@@ -42,7 +44,7 @@ function mcpOAuthCall(string $method, array $parameters): array
 }
 
 it('requires a dated CI API key on MCP and keeps REST key lifetime compatibility', function (): void {
-    config(['mcp-oauth.enabled' => false]);
+    $this->app->instance(AdminSwitchContract::class, new FakeAdminSwitch(false));
     $organisation = Organisation::factory()->create();
     $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
     $issued = app(CreateApiKeyAction::class)->execute(

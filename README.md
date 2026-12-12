@@ -70,7 +70,7 @@ Multi-arch bake (no push): `docker buildx bake -f docker-bake.hcl production`. P
 | Surface | Entry           | Notes                                                         |
 | ------- | --------------- | ------------------------------------------------------------- |
 | REST    | `/api/v1/*`     | Bearer API key; OpenAPI at `/api/v1/openapi.json`             |
-| MCP     | `/mcp` (HTTP)   | Same perimeter as REST; enable via `instituta.mcp.enabled`    |
+| MCP     | `/mcp` (HTTP)   | Same perimeter as REST. Manage OAuth under Instance → Integrations.    |
 | Artisan | `instituta:*`   | Read, sync, embed, export, freeze, install, upgrade           |
 | UI      | Inertia / React | Map, tree, reading, resolved, graph, proposals, agency portal |
 
