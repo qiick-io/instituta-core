@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\VaultVersion;
+use App\Services\Authorization\BrainPerimeterViewsService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\CreateMigrationSchemaService;
 use Illuminate\Console\Command;
@@ -27,7 +28,7 @@ class CheckCommand extends Command
 
     private const string RESET_HINT = 'Beta databases must reset: php artisan migrate:fresh --drop-views --seed, then php artisan instituta:setup-link.';
 
-    public function handle(BrainResourceRegistryService $resources, CreateMigrationSchemaService $schema, DatabaseManager $database): int
+    public function handle(BrainResourceRegistryService $resources, CreateMigrationSchemaService $schema, DatabaseManager $database, BrainPerimeterViewsService $views): int
     {
         $schemaProblems = $schema->problems($database);
 
@@ -52,6 +53,15 @@ class CheckCommand extends Command
         foreach ($resources->candidateTables() as $recordType => $view) {
             if (! $this->viewExists($view)) {
                 $problems[] = "Candidate view [{$view}] for record type [{$recordType}] is missing (typed perimeter reads need every brain_*_candidates view). ".self::RESET_HINT;
+            }
+        }
+
+        $connection = $database->connection();
+        if ($problems === [] && $connection->getDriverName() === 'mysql') {
+            $problems = $views->mysqlRecordKeyProblems($connection->getSchemaBuilder());
+
+            if ($problems !== []) {
+                $problems[] = self::SCHEMA_DRIFT_HINT;
             }
         }
 

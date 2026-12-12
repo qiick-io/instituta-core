@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Schema;
  */
 return new class extends Migration
 {
+    private const int UUID_LENGTH = 36;
+
     public function up(): void
     {
         Schema::create('organisations', function (Blueprint $table): void {
@@ -86,6 +88,7 @@ return new class extends Migration
         });
 
         $connection = Schema::getConnection();
+        $hasIndexedPerimeterKeys = $connection->getDriverName() === 'mysql';
         $uuidAsText = static fn (string $column): string => match ($connection->getDriverName()) {
             'pgsql' => "{$column}::text",
             'mysql', 'mariadb' => "CAST({$column} AS CHAR(36))",
@@ -281,8 +284,11 @@ return new class extends Migration
             $table->unique(['product_id', 'source_id']);
         });
 
-        Schema::create('items', function (Blueprint $table) use ($externalIdCollation): void {
+        Schema::create('items', function (Blueprint $table) use ($externalIdCollation, $hasIndexedPerimeterKeys): void {
             $table->uuid('id')->primary();
+            if ($hasIndexedPerimeterKeys) {
+                $this->addPerimeterKey($table, 'items:');
+            }
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
             $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->nullOnDelete();
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
@@ -451,8 +457,11 @@ return new class extends Migration
             $table->index(['organisation_id', 'company_id', 'product_id']);
         });
 
-        Schema::create('item_revisions', function (Blueprint $table) use ($externalIdCollation): void {
+        Schema::create('item_revisions', function (Blueprint $table) use ($externalIdCollation, $hasIndexedPerimeterKeys): void {
             $table->uuid('id')->primary();
+            if ($hasIndexedPerimeterKeys) {
+                $this->addPerimeterKey($table, 'item_revisions:');
+            }
             // A removal from the live index preserves history. Source or scope erasure removes it.
             $table->uuid('item_id')->index();
             $table->foreignUuid('source_id')->index()->constrained('sources')->cascadeOnDelete();
@@ -591,6 +600,13 @@ return new class extends Migration
 
             $table->unique(['product_id', 'system']);
         });
+    }
+
+    /** Keep the evaluator's key indexable and out of wildcard reads and revision payloads. */
+    private function addPerimeterKey(Blueprint $table, string $prefix): void
+    {
+        $table->string('perimeter_record_key', strlen($prefix) + self::UUID_LENGTH)
+            ->virtualAs("concat('{$prefix}', id)")->invisible()->unique();
     }
 
     public function down(): void

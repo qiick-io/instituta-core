@@ -23,9 +23,10 @@ use App\Http\Middleware\AuthenticateApiKeyMiddleware;
 use App\Http\Middleware\RequireBrainWriteMiddleware;
 use App\Http\Middleware\SetPermissionsTeamFromOrganisationMiddleware;
 use Illuminate\Support\Facades\Route;
+use Qiick\HttpBasics\Http\ThrottleRequestsWithRateLimitHeadersMiddleware;
 
 Route::prefix('v1')
-    ->middleware(['throttle:instituta-api'])
+    ->middleware([ThrottleRequestsWithRateLimitHeadersMiddleware::using('instituta-api')])
     ->group(function (): void {
         Route::get('openapi.json', OpenApiController::class);
     });
@@ -34,7 +35,8 @@ Route::prefix('v1')
     ->middleware([
         AuthenticateApiKeyMiddleware::class,
         SetPermissionsTeamFromOrganisationMiddleware::class,
-        'throttle:instituta-api',
+        // Keyed requests are limited per key in AuthenticateApiKeyMiddleware; this limiter covers keyless traffic.
+        ThrottleRequestsWithRateLimitHeadersMiddleware::using('instituta-api'),
     ])
     ->group(function (): void {
         Route::get('scopes', ScopeController::class);

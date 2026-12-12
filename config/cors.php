@@ -8,7 +8,7 @@ return [
     'allowed_origins' => ['*'],
     'allowed_origins_patterns' => [],
     'allowed_headers' => ['*'],
-    'exposed_headers' => ['WWW-Authenticate', 'MCP-Protocol-Version', 'Retry-After'],
+    'exposed_headers' => ['WWW-Authenticate', 'MCP-Protocol-Version', 'Retry-After', 'RateLimit', 'RateLimit-Policy'],
     'max_age' => 0,
     'supports_credentials' => false,
 ];
