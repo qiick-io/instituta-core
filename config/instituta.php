@@ -21,21 +21,6 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Proposal decisions (#197)
-    |--------------------------------------------------------------------------
-    |
-    | Accepting a write proposal is a human decision. Off by default: agent and
-    | service keys may reject over REST. REST keys can never accept a proposal
-    | they or their principals opened. Decisions are unavailable over MCP.
-    |
-    */
-
-    'proposals' => [
-        'agents_can_accept' => (bool) env('INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS', false),
-    ],
-
-    /*
-    |--------------------------------------------------------------------------
     | Ingest
     |--------------------------------------------------------------------------
     |

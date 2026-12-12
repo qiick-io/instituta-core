@@ -42,7 +42,6 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `API_KEYS_FAILED_ATTEMPTS_PER_MINUTE` | `20` | Pre-auth per-IP limit for missing, unknown or invalid Bearer keys on `/api/v1` and `/mcp` (`FailedAttemptLimiter`). Returns 429 once the bucket is full. `0` disables. |
 | `INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS` | `365` | Maximum MCP API-key lifetime from issuance, configurable from 1 to 365 days |
 | `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` | `15` | Lifetime of a newly issued MCP access token |
-| `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` | `false` | Let agent and service keys accept other principals' proposals over REST |
 | `INSTITUTA_GIT_ALLOWED_HOSTS` | `github.com:443` | Comma-separated `host:port` allowlist for Git remotes and for hosts selectable when creating a Git credential |
 | `INSTITUTA_LOCAL_SOURCE_ROOT` | empty | Absolute import directory for server-side local sources |
 | `AI_ASSISTANT_ENABLED` | `false` | In-app assistant (ask the brain, proposal drafts); nothing calls a provider while off |

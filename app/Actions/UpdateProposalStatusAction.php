@@ -145,7 +145,8 @@ final class UpdateProposalStatusAction
         $apiKey->loadMissing('principal');
         $isPersonKey = $apiKey->principal?->type === PrincipalTypeEnum::Person;
 
-        if (! $isPersonKey && ! (bool) config('instituta.proposals.agents_can_accept', false)) {
+        // Accepting is a human decision: agent and service keys may only reject (#197).
+        if (! $isPersonKey) {
             throw new ContractException(ContractErrorCodeEnum::AgentAcceptRefused, 'Agent and service keys cannot accept proposals; a person must accept them.');
         }
     }
