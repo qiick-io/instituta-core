@@ -29,6 +29,7 @@ final readonly class BrainPerimeterQueryService
         private BrainPerimeterActorResolverService $actors,
         private ResourceRegistryService $registry,
         private BrainResourceRegistryService $resources,
+        private BrainPerimeterViewsService $views,
     ) {}
 
     /** @template ResourceModel of Model
@@ -69,24 +70,42 @@ final readonly class BrainPerimeterQueryService
 
             // Authorize the typed candidate only: never scan the multi-type UNION ALL view.
             $authorized = $this->evaluator->constraintFor($request, $table)->query();
-            if (($shouldMaterializeKeys || $table === 'proposals') && $connection->getDriverName() === 'mysql') {
-                // Keep bulk historical reads and proposals (which nest the revision
-                // perimeter) from joining every record to the grants again through
-                // the unindexed expression that builds its record key.
+            $isMysql = $connection->getDriverName() === 'mysql';
+            $hasIndexedKey = $isMysql && in_array($table, ['items', 'item_revisions'], true);
+
+            if ($isMysql && in_array($table, ['items', 'item_revisions', 'item_aliases', 'products'], true)) {
+                $candidates = $connection->table($candidateTable)
+                    ->select('record_key', 'record_type', 'organisation_id', 'company_id', 'product_id')
+                    ->where('organisation_id', $request->organisationId);
+                $productScope = $this->views->productScopeSql('brain_scoped_candidates');
+                // Every product check refers to the same typed, organisation-local relation in this statement.
+                $authorized = $connection->query()
+                    ->fromSub("WITH brain_scoped_candidates AS ({$candidates->toSql()}), brain_perimeter_product_scope AS ({$productScope}) {$authorized->toSql()}", 'access_authorized')
+                    ->addBinding([...$candidates->getBindings(), ...$authorized->getBindings()], 'from');
+            }
+
+            if (($shouldMaterializeKeys || $table === 'proposals') && $isMysql) {
+                // Bulk ranking and nested proposal reads reuse one authorization key set.
                 $authorized = $connection->query()->fromSub(
                     $authorized->select('record_key', 'boundary_key')->distinct(),
                     'access_authorized',
                 );
             }
 
-            // One EXISTS joining the candidate, not an EXISTS inside an EXISTS: SQLite before
-            // 3.46 has a fixed parser stack, and proposals nest a second perimeter.
-            $records = $authorized->selectRaw('1')
-                ->join("{$candidateTable} as brain_records", fn (JoinClause $join): JoinClause => $join
+            $authorized->selectRaw('1');
+            if ($hasIndexedKey) {
+                // The indexed key identifies this row in the same typed relation without a second candidate scan.
+                $authorized->whereColumn('access_authorized.record_key', $table.'.perimeter_record_key')
+                    ->whereColumn('access_authorized.boundary_key', $table.'.organisation_id');
+            } else {
+                // A single EXISTS keeps nested proposal checks within the SQLite 3.45 parser stack.
+                $authorized->join("{$candidateTable} as brain_records", fn (JoinClause $join): JoinClause => $join
                     ->on('brain_records.record_key', '=', 'access_authorized.record_key')
                     ->on('brain_records.organisation_id', '=', 'access_authorized.boundary_key'))
-                ->whereColumn('brain_records.record_id', $model->getQualifiedKeyName());
-            $eligible->whereExists($records);
+                    ->whereColumn('brain_records.record_id', $model->getQualifiedKeyName());
+            }
+
+            $eligible->whereExists($authorized);
             $this->restrictPersonalData($eligible, $table, $perimeter, $action);
         }
 

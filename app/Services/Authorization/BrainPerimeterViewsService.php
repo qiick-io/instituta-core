@@ -43,10 +43,10 @@ final class BrainPerimeterViewsService
             ? "CAST('' AS CHAR(255) CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci"
             : "''";
 
-        $items = $keyFor('items');
+        $items = $driver === 'mysql' ? 'perimeter_record_key' : $keyFor('items');
         $aliases = $keyFor('item_aliases');
         $changes = $keyFor('item_changes');
-        $revisions = $keyFor('item_revisions');
+        $revisions = $driver === 'mysql' ? 'perimeter_record_key' : $keyFor('item_revisions');
         $proposals = $keyFor('proposals', 'proposals.id');
         $sources = $keyFor('sources');
         $gaps = $keyFor('gap_reports');

@@ -856,19 +856,18 @@ final class IndexedContractService
      */
     private function findSectionItems(PerimeterData $perimeter, VaultReadData $read, array $references): array
     {
-        $liveItems = $read->usesLiveIndex() ? $this->liveItems($perimeter, $read) : null;
+        $itemsQuery = $this->itemsQuery($perimeter, $read);
         $ids = array_filter($references, static fn (string $reference): bool => Str::isUuid($reference) && strtolower($reference) === $reference);
-        $items = $liveItems !== null && $ids !== []
-            ? (clone $liveItems)->whereKey(array_values($ids))->get()->keyBy('id')->all()
+        $identityColumn = $read->usesLiveIndex() ? 'id' : 'item_id';
+        $items = $ids !== []
+            ? (clone $itemsQuery)->whereIn($identityColumn, array_values($ids))->get()->map($this->readItem(...))->keyBy('id')->all()
             : [];
 
         foreach (array_diff($references, array_keys($items)) as $reference) {
-            $item = $liveItems === null
-                ? $this->findItem($perimeter, $reference, $read)
-                : (clone $liveItems)->matchingReference($reference, $perimeter)->first();
+            $record = (clone $itemsQuery)->matchingReference($reference, $perimeter, $identityColumn, $read->snapshot?->sequence)->first();
 
-            if ($item !== null) {
-                $items[$reference] = $item;
+            if ($record !== null) {
+                $items[$reference] = $this->readItem($record);
             }
         }
 
@@ -1072,9 +1071,9 @@ final class IndexedContractService
         foreach (array_reverse($layers) as $layer) {
             $query = ($read->usesLiveIndex()
                 ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(
-                    Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: true), $read->freeze,
+                    Item::query()->withinPerimeter($perimeter), $read->freeze,
                 ))
-                : $this->readRevisions($perimeter, $read, shouldMaterializeKeys: true))
+                : $this->readRevisions($perimeter, $read))
                 ->where('organisation_id', $company->organisation_id)
                 ->whereNotNull('resolution_key')
                 ->where('resolution_key', '!=', '');
@@ -1085,7 +1084,9 @@ final class IndexedContractService
                 $query->where('area', $area);
             }
 
-            foreach ($query->orderBy('path')->orderBy('id')->get() as $record) {
+            $query->orderBy('path')->orderBy('id');
+
+            foreach ($this->sourceTrust()->iterateWithCurrentLevel($query) as $record) {
                 $item = $this->readItem($record);
                 $key = (string) $item->resolution_key;
                 $trust = $this->trust($item);
@@ -1351,7 +1352,9 @@ final class IndexedContractService
      */
     private function searchItemsQuery(PerimeterData $perimeter, ?string $area, ?string $productId, VaultReadData $read): Builder
     {
-        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: true);
+        // Live full-text ranking reuses the authorized keys. Pinned reads already restrict the
+        // candidates to the snapshot, so they can probe those revisions by their indexed keys.
+        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $read->usesLiveIndex());
 
         if ($area !== null && $area !== '') {
             $items->where('area', $area);

@@ -29,6 +29,7 @@ use App\Services\BrainRequestScopeService;
 use App\Services\GapReportQueryService;
 use App\Services\ReviewCountsService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\DeactivationReasonEnum;
@@ -74,6 +75,53 @@ it('keeps complete grant predicates and the organisation boundary together', fun
             $create($foreignPrincipal, 'support', 'handbook/foreign.md');
         },
     );
+});
+
+it('matches MySQL items and revisions on indexed keys inside the authorised boundary', function (): void {
+    $principal = Principal::factory()->person()->create();
+    $this->actingAs($principal->user);
+    $organisationId = $principal->organisation_id;
+    createBrainGrant(['principal_id' => $principal->id, 'areas' => ['support'], 'path_prefixes' => ['handbook']]);
+    $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Organisation, $organisationId);
+    expect($perimeter)->not->toBeNull();
+
+    $consentId = Str::uuid()->toString();
+    $source = Source::factory()->create(['organisation_id' => $organisationId, 'personal_data_consent_id' => $consentId]);
+    $foreignSource = Source::factory()->create();
+    $visible = Item::factory()->for($source)->create(['area' => 'support', 'path' => 'handbook/visible.md']);
+    $protected = Item::factory()->for($source)->create(['area' => 'support', 'path' => 'handbook/protected.md', 'personal_data_consent_id' => $consentId]);
+    $wrongArea = Item::factory()->for($source)->create(['area' => 'policy', 'path' => 'handbook/wrong-area.md']);
+    $wrongPath = Item::factory()->for($source)->create(['area' => 'support', 'path' => 'handbook-other/wrong-path.md']);
+    $restricted = Item::factory()->for($source)->restricted()->create(['area' => 'support', 'path' => 'handbook/restricted.md']);
+    $foreign = Item::factory()->for($foreignSource)->create(['area' => 'support', 'path' => 'handbook/visible.md']);
+
+    foreach ([$visible, $protected, $wrongArea, $wrongPath, $restricted, $foreign] as $item) {
+        $revision = ItemRevision::query()->create([
+            ...$item->only(['organisation_id', 'source_id', 'path', 'stable_key', 'area', 'type', 'visibility', 'personal_data_consent_id']),
+            'item_id' => $item->id,
+            'revision_hash' => hash('sha256', $item->id),
+            'metadata' => [],
+            'created_at' => now(),
+        ]);
+        $revisions[$item->id] = $revision->id;
+    }
+
+    $source->forceFill(['personal_data_consent_id' => null])->save();
+
+    foreach ([Item::class, ItemRevision::class] as $model) {
+        $query = $model::query()->withinPerimeter($perimeter)->orWhereNotNull('id');
+        $expectedId = $model === Item::class ? $visible->id : $revisions[$visible->id];
+        expect((clone $query)->pluck('id')->all())->toBe([$expectedId]);
+
+        if (DB::getDriverName() === 'mysql') {
+            $table = $query->getModel()->getTable();
+            expect($query->toSql())->toContain('`access_authorized`.`record_key` = `'.$table.'`.`perimeter_record_key`')
+                ->toContain('`access_authorized`.`boundary_key` = `'.$table.'`.`organisation_id`')
+                ->not->toContain('as `brain_records`');
+            expect(Schema::hasIndex($table, ['perimeter_record_key'], 'unique'))->toBeTrue()
+                ->and($query->firstOrFail()->getAttributes())->not->toHaveKey('perimeter_record_key');
+        }
+    }
 });
 
 it('counts only authorized proposals and gap references in an inheriting product', function (): void {
