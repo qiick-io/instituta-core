@@ -1,8 +1,8 @@
 /** Lengths of the meter's steps: NIST SP 800-63B-4 asks 15 for a single-factor password. */
-export const STRONG_PASSWORD_LENGTH = 15;
-export const MEDIUM_PASSWORD_LENGTH = 12;
+const STRONG_PASSWORD_LENGTH = 15;
+const MEDIUM_PASSWORD_LENGTH = 12;
 
-export type PasswordStrengthLevel = 'weak' | 'medium' | 'strong';
+type PasswordStrengthLevel = 'weak' | 'medium' | 'strong';
 
 export type PasswordStrength = {
     level: PasswordStrengthLevel;
