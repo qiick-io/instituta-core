@@ -16,7 +16,7 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 ## Client ID Metadata Documents
 
-The CIMD control is now **Allow Client ID Metadata Documents** under **Instance → Integrations**. It starts enabled. If the old `MCP_OAUTH_CIMD_ENABLED` variable was false, keep MCP OAuth off during the upgrade, turn off the CIMD setting in the UI, and then restore MCP OAuth. Remove the retired variable from the deployment. Run `php artisan mcp-oauth:check` to confirm the desired CIMD state.
+The CIMD control is now **Allow Client ID Metadata Documents** under **Instance → Integrations**. It starts enabled on new installations. If the previous `MCP_OAUTH_CIMD_ENABLED` value was false, keep that value in place for `php artisan instituta:upgrade`. The upgrade saves the opt-out as an audited UI setting if no administrator choice exists. Before the first upgrade, the legacy opt-out also keeps CIMD off while the UI setting is absent. After upgrading, remove the retired variable and use `php artisan mcp-oauth:check` to confirm the state. The check warns while the retired key is present.
 
 ## Recreate an earlier beta database
 

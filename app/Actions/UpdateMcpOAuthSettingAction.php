@@ -33,6 +33,21 @@ final readonly class UpdateMcpOAuthSettingAction
         });
     }
 
+    /** Keep an existing opt-out and attribute the change to the upgrade. */
+    public function preserveLegacyCimdOptOut(): void
+    {
+        DB::transaction(function (): void {
+            if ($this->settings->seedLegacyCimdOptOut()) {
+                $this->audit->log(
+                    'settings',
+                    'mcp_cimd_disabled',
+                    'Preserved legacy Client ID Metadata Documents opt-out',
+                    properties: ['source' => 'upgrade'],
+                );
+            }
+        });
+    }
+
     public function updateCimd(bool $isAllowed, User $administrator): void
     {
         DB::transaction(function () use ($isAllowed, $administrator): void {

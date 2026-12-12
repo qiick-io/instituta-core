@@ -13,6 +13,8 @@ import type {
 import AuthLayout from '@/layouts/auth-layout';
 import { approve, deny } from '@/routes/passport/authorizations';
 
+const CONSENT_PREVIEW_DEBOUNCE_MS = 350;
+
 type AuthorizeProps = {
     authToken: string;
     client: McpOAuthConsentClient;
@@ -102,7 +104,10 @@ export default function OAuthAuthorize({
                 }}
                 effectiveAccess={
                     previewUrl ? (
-                        <ApiKeyEffectiveAccessPreview url={previewUrl} />
+                        <ApiKeyEffectiveAccessPreview
+                            url={previewUrl}
+                            debounceMilliseconds={CONSENT_PREVIEW_DEBOUNCE_MS}
+                        />
                     ) : undefined
                 }
                 errors={errors}
