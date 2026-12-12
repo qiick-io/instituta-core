@@ -30,6 +30,7 @@ use App\Services\BrainResolvedService;
 use App\Services\IndexedContractService;
 use App\Services\Search\UnsupportedSearchDriver;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Laravel\Ai\Embeddings;
 use Laravel\Ai\Tools\Request;
@@ -196,6 +197,55 @@ it('limits MCP search, context and product resolution to the requested product',
     expect(array_column($context['sections'], 'item'))->toBe([$seed['selectedItem']->id])
         ->and(array_column($search['results'], 'id'))->toBe([$seed['selectedItem']->id])
         ->and(array_column($resolved['entries'], 'resolution_key'))->toBe(['rules.selected']);
+});
+
+it('resolves four thousand live entries with one perimeter select per layer', function (): void {
+    $seed = searchSeed();
+    $seed['product']->update(['inherits_from_parent' => false]);
+    $attributes = Item::factory()->make([
+        'organisation_id' => $seed['org']->id,
+        'company_id' => $seed['company']->id,
+        'product_id' => $seed['product']->id,
+        'source_id' => $seed['source']->id,
+    ])->getAttributes();
+    $entryCount = 4000;
+
+    foreach (array_chunk(range(1, $entryCount + 1), 100) as $batch) {
+        DB::table('items')->insert(array_map(static function (int $number) use ($attributes, $entryCount): array {
+            $suffix = sprintf('%04d', $number);
+
+            return [
+                ...$attributes,
+                'id' => Str::uuid()->toString(),
+                'path' => "rules/{$suffix}.md",
+                'stable_key' => "rules/{$suffix}",
+                'resolution_key' => $number > $entryCount ? 'rules.0001' : "rules.{$suffix}",
+            ];
+        }, $batch));
+    }
+
+    $connection = DB::connection();
+    if ($connection->getDriverName() === 'pgsql') {
+        // The freshly filled fixture is still uncommitted, so autovacuum cannot sample it.
+        $connection->statement('ANALYZE items');
+    }
+
+    $connection->enableQueryLog();
+
+    try {
+        $this->getJson('/api/v1/products/'.$seed['product']->id.'/resolved', ['Authorization' => 'Bearer '.$seed['plain']])
+            ->assertOk()
+            ->assertJsonCount($entryCount, 'entries')
+            ->assertJsonPath('entries.0.resolution_key', 'rules.0001')
+            ->assertJsonPath('entries.0.origin.path', 'rules/4001.md');
+
+        $resolvedQueries = array_filter(array_column($connection->getQueryLog(), 'query'),
+            static fn (string $sql): bool => str_starts_with($sql, 'select ') && str_contains($sql, 'resolution_key'));
+        expect($resolvedQueries)->toHaveCount(1);
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
 });
 
 /**

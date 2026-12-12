@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Authorization;
 
+use Illuminate\Database\Schema\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -43,10 +44,10 @@ final class BrainPerimeterViewsService
             ? "CAST('' AS CHAR(255) CHARACTER SET utf8mb4) COLLATE utf8mb4_unicode_ci"
             : "''";
 
-        $items = $keyFor('items');
+        $items = $driver === 'mysql' ? 'perimeter_record_key' : $keyFor('items');
         $aliases = $keyFor('item_aliases');
         $changes = $keyFor('item_changes');
-        $revisions = $keyFor('item_revisions');
+        $revisions = $driver === 'mysql' ? 'perimeter_record_key' : $keyFor('item_revisions');
         $proposals = $keyFor('proposals', 'proposals.id');
         $sources = $keyFor('sources');
         $gaps = $keyFor('gap_reports');
@@ -154,6 +155,39 @@ final class BrainPerimeterViewsService
                 AND (records.company_id = companies.id OR records.company_id IS NULL)
             WHERE products.inherits_from_parent = TRUE AND records.record_type IN ('items', 'item_aliases', 'item_changes', 'item_revisions', 'proposals')
             SQL;
+    }
+
+    /**
+     * The SQLite migration preview cannot see the indexed keys or prove that MySQL views use them.
+     *
+     * @return list<string>
+     */
+    public function mysqlRecordKeyProblems(Builder $schema): array
+    {
+        $definitions = array_column($schema->getViews($schema->getCurrentSchemaName()), 'definition', 'name');
+        $problems = [];
+
+        foreach (['items', 'item_revisions'] as $table) {
+            if (! $schema->hasColumn($table, 'perimeter_record_key')) {
+                $problems[] = "Column [{$table}.perimeter_record_key] is missing.";
+            } elseif (! $schema->hasIndex($table, ['perimeter_record_key'], 'unique')) {
+                $problems[] = "Unique index on [{$table}.perimeter_record_key] is missing.";
+            }
+
+            $projection = "`{$table}`.`perimeter_record_key` as `record_key`";
+
+            foreach ([$this->candidateView($table), 'brain_perimeter_records'] as $view) {
+                $definition = $definitions[$view] ?? '';
+
+                if ($definition === '') {
+                    $problems[] = "View definition [{$view}] is unavailable. Verify SHOW VIEW permission.";
+                } elseif (! str_contains(strtolower($definition), $projection)) {
+                    $problems[] = "View [{$view}] must project [{$table}.perimeter_record_key] as [record_key].";
+                }
+            }
+        }
+
+        return array_values(array_unique($problems));
     }
 
     /** Drop the union, product scope and every registered candidate view. */

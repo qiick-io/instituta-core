@@ -294,6 +294,39 @@ it('pins old sections and their provenance across syncs, checks the credential a
     $this->getJson($searchUrl, $this->headers)->assertOk()->assertJsonPath('results', []);
 });
 
+it('batches pinned section UUIDs while rechecking access to each current item', function (): void {
+    $brand = Item::query()->where('source_id', $this->source->id)->where('stable_key', 'rules/brand')->sole();
+    $decision = Item::query()->where('source_id', $this->source->id)->where('stable_key', 'decisions/one-repo')->sole();
+    $foreign = Item::query()->where('organisation_id', '!=', $this->organisation->id)->where('stable_key', 'rules/brand')->sole();
+    $decisionAnchor = $decision->sections()->firstOrFail()->anchor;
+    $decision->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
+
+    $connection = DB::connection();
+    $connection->enableQueryLog();
+
+    try {
+        $this->postJson('/api/v1/sections', ['as_of' => 'instituta@v1', 'sections' => [
+            ['item' => $brand->id, 'anchor' => 'brand/colours'],
+            ['item' => $decision->id, 'anchor' => $decisionAnchor],
+            ['item' => $foreign->id, 'anchor' => 'brand/colours'],
+            ['item' => $brand->path, 'anchor' => 'brand/typography'],
+        ]], $this->headers)->assertOk()
+            ->assertJsonPath('sections.0.section.body', "## Colours\nPrimary: teal.")
+            ->assertJsonPath('sections.1.error', 'not_found')
+            ->assertJsonPath('sections.2.error', 'not_found')
+            ->assertJsonPath('sections.3.section.body', "## Typography\nInter.");
+
+        $grammar = $connection->getQueryGrammar();
+        $batch = $grammar->wrap('item_id').' in (?, ?, ?)';
+        $revisionQueries = array_column($connection->getQueryLog(), 'query');
+        expect(array_filter($revisionQueries, static fn (string $sql): bool => str_contains($sql, 'vault_version_items')
+            && str_contains($sql, $batch)))->toHaveCount(1);
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+});
+
 it('serves a freeze from a published revision and rolls back an invalid source publication', function (): void {
     $first = VaultVersion::query()->where('organisation_id', $this->organisation->id)->sole();
     $item = Item::query()->where('source_id', $this->source->id)->where('stable_key', 'rules/brand')->sole();

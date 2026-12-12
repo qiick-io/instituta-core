@@ -10,7 +10,10 @@ use App\Models\Company;
 use App\Models\Item;
 use App\Models\Product;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainPerimeterViewsService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\JoinClause;
 
 /**
  * Human UI resolved view: product > company > organisation keys with origin.
@@ -39,10 +42,13 @@ final class BrainResolvedService
     public function visibleProducts(PerimeterData $perimeter): Builder
     {
         $authorizedProducts = app(BrainPerimeterQueryService::class)->restrict(Product::query(), $perimeter)->select('products.id');
+        $itemCandidates = app(BrainResourceRegistryService::class)->candidateTable('items');
+        $itemProductScope = app(BrainPerimeterViewsService::class)->productScopeSql($itemCandidates);
         $inheritingProducts = Item::query()->withinPerimeter($perimeter)
-            ->join('brain_perimeter_records as item_records', 'item_records.record_id', '=', 'items.id')
-            ->join('brain_perimeter_product_scope as item_products', 'item_products.record_key', '=', 'item_records.record_key')
-            ->where('item_records.record_type', 'items')
+            ->join("{$itemCandidates} as item_records", 'item_records.record_id', '=', 'items.id')
+            ->joinSub($itemProductScope, 'item_products', fn (JoinClause $join): JoinClause => $join
+                ->on('item_products.record_key', '=', 'item_records.record_key')
+                ->on('item_products.organisation_id', '=', 'item_records.organisation_id'))
             ->select('item_products.product_id');
 
         // An authorised inherited item may make its own subtree usable, but cannot select a different client's product.

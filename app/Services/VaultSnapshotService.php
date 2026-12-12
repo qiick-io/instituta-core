@@ -120,7 +120,9 @@ final readonly class VaultSnapshotService
             $revisions->where('product_id', $perimeter->scopeId);
         }
 
-        $revision = $revisions->matchingReference($reference, $perimeter, 'item_id', $vault->sequence)->first();
+        // A snapshot pins one revision per item. Try the indexed identity before checking path aliases.
+        $revision = (Str::isUuid($reference) ? (clone $revisions)->where('item_id', $reference)->first() : null)
+            ?? $revisions->matchingReference($reference, $perimeter, 'item_id', $vault->sequence)->first();
 
         return $revision === null ? null : $this->item($revision);
     }
