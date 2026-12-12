@@ -160,7 +160,6 @@
         "continue": "Continua",
         "email": "Email",
         "password": "Password",
-        "hide": "Nascondi",
         "view": "Mostra",
         "created": "Creato",
         "updated": "Aggiornato",
@@ -170,10 +169,6 @@
         "description": "Descrizione",
         "close": "Chiudi",
         "confirm": "Conferma",
-        "generateSecurePassword": "Genera password sicura",
-        "passwordStrength": "Robustezza della password",
-        "passwordMeetsPolicy": "Rispetta la policy delle password.",
-        "passwordBelowPolicy": "Continua per rispettare la policy delle password.",
         "copy": "Copia",
         "copied": "Copiato",
         "restore": "Ripristina",
@@ -357,17 +352,6 @@
             },
             "loginMaxAttempts": "Tentativi di login massimi al minuto",
             "name": "Nome",
-            "passwordPolicies": {
-                "medium": {
-                    "label": "Media"
-                },
-                "strong": {
-                    "label": "Forte"
-                },
-                "weak": {
-                    "label": "Debole"
-                }
-            },
             "passwordRejectCompromised": "Rifiuta le password trovate in violazioni di dati note",
             "passwordRejectCompromisedHint": "Disattivato per impostazione predefinita. Se attivo, Instituta invia solo i primi cinque caratteri dell'hash SHA-1 della password a Have I Been Pwned (API a k-anonimato). La password non lascia mai questo server. Se il servizio non è raggiungibile, la password viene accettata.",
             "reportBugUrl": "URL segnalazione bug",
@@ -2273,5 +2257,18 @@
     "stepper": {
         "label": "Avanzamento",
         "completed": "completato"
+    },
+    "passwordInput": {
+        "show": "Mostra password",
+        "hide": "Nascondi password",
+        "generate": "Genera una password casuale",
+        "strength": "Robustezza della password",
+        "levels": {
+            "weak": "Debole",
+            "medium": "Media",
+            "strong": "Forte"
+        },
+        "meetsPolicy": "Rispetta la policy delle password.",
+        "belowPolicy": "Continua per rispettare la policy delle password."
     }
 }

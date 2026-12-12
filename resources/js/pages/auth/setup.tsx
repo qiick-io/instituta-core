@@ -1,7 +1,7 @@
 import { Form, Head, useHttp } from '@inertiajs/react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import PasswordInput from '@/components/password-input';
+import { PasswordInput } from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import {
     Field,
@@ -184,6 +184,7 @@ function FirstOwnerForm({
                         label={t('common.password')}
                         type="password"
                         autoComplete="new-password"
+                        isNewPassword
                         passwordRules={passwordRules}
                         error={errors.password}
                         isRequired
@@ -220,6 +221,7 @@ function SetupField({
     defaultValue,
     description,
     isRequired,
+    isNewPassword,
 }: {
     name: string;
     label: string;
@@ -230,13 +232,12 @@ function SetupField({
     defaultValue?: string;
     description?: string;
     isRequired?: boolean;
+    /** The password the owner chooses: the shared strength meter and guidance. */
+    isNewPassword?: boolean;
 }) {
     const isEmailField = type === 'email';
-    // The new password (the field with password rules) shows the policy's length guidance.
-    const showStrength = passwordRules !== undefined;
     const describedBy = [
         description ? `${name}-description` : undefined,
-        showStrength ? `${name}-strength` : undefined,
         error ? `${name}-error` : undefined,
     ]
         .filter(Boolean)
@@ -260,8 +261,7 @@ function SetupField({
                 <PasswordInput
                     {...inputProps}
                     passwordrules={passwordRules}
-                    showStrength={showStrength}
-                    strengthId={`${name}-strength`}
+                    isNewPassword={isNewPassword}
                 />
             ) : (
                 <Input

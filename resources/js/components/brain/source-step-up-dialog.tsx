@@ -3,7 +3,7 @@ import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import OnboardSourceController from '@/actions/App/Http/Controllers/Brain/OnboardSourceController';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import PasswordInput from '@/components/password-input';
+import { PasswordInput } from '@/components/password-input';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import type { SourceReturnTo } from './add-source-drawer';

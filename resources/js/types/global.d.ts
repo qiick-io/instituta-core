@@ -21,6 +21,10 @@ declare module '@inertiajs/core' {
             sidebarOpen: boolean;
             instituta: InstitutaShared;
             instanceSettings: SharedInstanceSettings;
+            /** qiick/laravel-access guidance() for the instance policy, under every new-password field. */
+            passwordGuidance: string;
+            /** The minimum length of that policy, for the strength meter. */
+            passwordMinLength: number;
             /** Deferred: absent on the first paint until the client loads the badge. */
             notifications?: {
                 unread_count: number;
