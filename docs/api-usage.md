@@ -21,7 +21,7 @@ Proposal bodies are not echoed in list responses or activity logs.
 
 ### Retries and `Idempotency-Key`
 
-`POST /api/v1/proposals` and `POST /api/v1/gaps` take an optional `Idempotency-Key` header (a UUID). A retry with the same key and body returns the first response instead of opening a second proposal or report; the full rules are in [`CONTRACTS.md` §3.13.1](CONTRACTS.md#3131-retrying-a-create-idempotency-key-379).
+`POST /api/v1/proposals` and `POST /api/v1/gaps` take an optional `Idempotency-Key` header (a UUID). A retry with the same key and body returns the created proposal or report (as the key may see it now) instead of opening a second one; the full rules are in [`CONTRACTS.md` §3.13.1](CONTRACTS.md#3131-retrying-a-create-idempotency-key-379).
 
 ```bash
 curl -X POST "$URL/api/v1/gaps" -H "Authorization: Bearer $KEY" \

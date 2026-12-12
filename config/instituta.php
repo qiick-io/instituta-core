@@ -23,19 +23,6 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Idempotency-Key records (#379)
-    |--------------------------------------------------------------------------
-    |
-    | Where qiick/laravel-http-basics keeps Idempotency-Key records. `database`
-    | (the default here) uses the bounded `idempotency_records` table, pruned
-    | hourly by the scheduler. `cache` relies on the cache store's own expiry.
-    |
-    */
-
-    'idempotency_store' => env('HTTP_BASICS_IDEMPOTENCY_STORE', 'database'),
-
-    /*
-    |--------------------------------------------------------------------------
     | Proposal decisions (#197)
     |--------------------------------------------------------------------------
     |

@@ -29,7 +29,6 @@ use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Dashboard\DashboardOverviewMetricsService;
 use App\Services\EmailTemplateService;
-use App\Services\IdempotencyBucketResolverService;
 use App\Services\Mcp\McpDatabaseBudgetService;
 use App\Services\ReviewCountsService;
 use App\Services\Search\MysqlKeywordSearchDriver;
@@ -70,7 +69,6 @@ use Qiick\Access\Contracts\TwoFactorResponderContract;
 use Qiick\Access\Laravel\SpatieTeamContext;
 use Qiick\Access\Resources\ResourceRegistryService;
 use Qiick\AiConversations\Contracts\ConversationPolicyContract;
-use Qiick\HttpBasics\Contracts\CredentialBucketResolverContract;
 use Spatie\Activitylog\Facades\Activity as ActivityFacade;
 use Spatie\Permission\Models\Permission;
 
@@ -89,9 +87,6 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton(SettingsRepositoryService::class);
         $this->app->singleton(AccessSupportService::class);
         $this->app->bind(TeamContextContract::class, SpatieTeamContext::class);
-        $this->app->bind(CredentialBucketResolverContract::class, IdempotencyBucketResolverService::class);
-        // The package defaults to the cache store; Instituta defaults to the pruned table.
-        config(['http-basics.idempotency.store' => config('instituta.idempotency_store')]);
         $this->app->scoped(BrainPerimeterActorResolverService::class);
         $this->app->alias(BrainPerimeterActorResolverService::class, PerimeterActorResolverContract::class);
         $this->app->scoped(BrainGrantGovernanceService::class);

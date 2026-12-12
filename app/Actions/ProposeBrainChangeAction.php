@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\IdempotencyKeyData;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
@@ -57,6 +58,7 @@ final class ProposeBrainChangeAction
         ProposeBrainChangeData $payload,
         string $surface,
         ?User $actor = null,
+        ?IdempotencyKeyData $idempotency = null,
     ): Proposal {
         if ($perimeter->role === RoleEnum::Guest) {
             throw new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guests cannot propose changes.');
@@ -72,7 +74,7 @@ final class ProposeBrainChangeAction
 
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
-        $proposal = $connection->transaction(function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey): Proposal {
+        $proposal = $connection->transaction(function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency): Proposal {
             SuperAdminMutex::acquire($connection);
             $base = $this->resolveBase($perimeter, $payload);
             $this->assertHasContent($payload);
@@ -86,7 +88,7 @@ final class ProposeBrainChangeAction
                 throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal source is outside the selected scope.');
             }
 
-            return Proposal::query()->create([
+            $proposal = Proposal::query()->create([
                 'organisation_id' => $organisationId,
                 'company_id' => $companyId,
                 'product_id' => $productId,
@@ -107,9 +109,34 @@ final class ProposeBrainChangeAction
                 'base_commit' => $base['base_commit'],
                 'section_anchor' => $payload->sectionAnchor,
                 'base_section_hash' => $base['base_section_hash'],
+                'idempotency_key' => $idempotency?->key,
+                'idempotency_fingerprint' => $idempotency?->fingerprint,
             ]);
+
+            // One commit with the proposal and its Idempotency-Key, so a failure leaves nothing a retry could duplicate (#379).
+            $this->recordOpened($proposal, $perimeter, $apiKey, $payload, $surface, $actor, $organisationId);
+
+            return $proposal;
         });
 
+        // After commit and failure-isolated: a lost notice must not turn a stored proposal into an error.
+        rescue(fn () => app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
+            $proposal,
+            new ProposalOpenedNotification($proposal),
+        ));
+
+        return $proposal;
+    }
+
+    private function recordOpened(
+        Proposal $proposal,
+        PerimeterData $perimeter,
+        ?ApiKey $apiKey,
+        ProposeBrainChangeData $payload,
+        string $surface,
+        ?User $actor,
+        string $organisationId,
+    ): void {
         $this->audit->record(
             toolOrEndpoint: match ($surface) {
                 'mcp' => 'instituta_propose',
@@ -130,13 +157,6 @@ final class ProposeBrainChangeAction
             'stable_key' => $payload->stableKey,
             'status' => ProposalStatusEnum::Open->value,
         ]);
-
-        app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
-            $proposal,
-            new ProposalOpenedNotification($proposal),
-        );
-
-        return $proposal;
     }
 
     /**

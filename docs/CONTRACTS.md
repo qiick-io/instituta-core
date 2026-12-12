@@ -300,18 +300,18 @@ For an agent that finds something missing or wrong but cannot write the fix (#22
 
 ### 3.13.1 Retrying a create: `Idempotency-Key` (#379)
 
-`POST /proposals` and `POST /gaps` accept an optional `Idempotency-Key` header ([draft-ietf-httpapi-idempotency-key-header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/)), handled by `qiick/laravel-http-basics`. Send a new UUID per operation and the same one on every retry of it; it may be bare or an RFC 9651 String (`"…"`). Without the header the request runs as before.
+`POST /proposals` and `POST /gaps` accept an optional `Idempotency-Key` header ([draft-ietf-httpapi-idempotency-key-header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/)). Send a new UUID per operation and the same one, with the same body bytes, on every retry of it. The key may be bare or an RFC 9651 String (`"…"`). Without the header the request runs as before.
 
 | Situation | Answer |
 |---|---|
-| Same key, same API key, same request (method, path, JSON body, served locale) within 24 hours | The stored response, with `Idempotent-Replayed: true`. Nothing is created again. |
+| Same key, same API key, same request (method, path, body bytes) | `201` with the created proposal or report as the key sees it **now**, and `Idempotent-Replayed: true`. Nothing is created again. |
+| The same, but the proposal or a related item has since left the key's perimeter | The refusal a new request would get (`404 not_found` for a proposal, `422 not_found` for a gap report's related item, `422 guest_refused`). The stored row is never shown. |
 | Same key, different request | `422` `idempotency_payload_mismatch`. Use a new key. |
 | Same key while the first request still runs | `409` `idempotency_in_progress` with `Retry-After`. Retry later with the same key. |
 | Key that is not a UUID | `400` `idempotency_key_invalid` |
 | Body that is not JSON | `415` `idempotency_unsupported_media` |
-| Record store unavailable | `503` `idempotency_unavailable`. Retry later with the same key. |
 
-Records belong to the API key that sent the request and its organisation: another key that sends the same `Idempotency-Key` and body gets its own result, never the first key's response. A failed request (an error, 429 or 5xx) leaves no record, so its retry runs again. MCP tool calls (`instituta_propose`, `instituta_feedback`) do not read the header; see the note in [`api-usage.md`](api-usage.md#retries-and-idempotency-key).
+The key is stored on the row the request creates, in the same transaction, unique per API key and endpoint. So a retry finds the row even when the first response was lost after the commit, and two racing requests never both create. A refused request (4xx) creates no row and leaves the key free. No response is stored: a replay rebuilds the answer from the row under the current perimeter. A key stays bound to its row for the row's lifetime. Another API key that sends the same `Idempotency-Key` and body gets its own result, never the first key's. MCP tool calls (`instituta_propose`, `instituta_feedback`) do not read the header; see [`api-usage.md`](api-usage.md#retries-and-idempotency-key).
 
 ### 3.14 Health resource / `GET /health/brain`
 
@@ -360,11 +360,10 @@ Every error carries a stable machine **code**: REST answers `{"message": "…", 
 | `embeddings_disabled` | 501 | Semantic search on an install without embeddings | Use `instituta_search` / `GET /search` (keyword). |
 | `search_unsupported` | 501 | Search on a driver without full-text support | Use list / outline instead. |
 | `request_failed` | other | Any other failure | Retry once, then report. |
-| `idempotency_key_invalid` | 400 | The `Idempotency-Key` is not a UUID (§3.13.1) | Send a new UUID. |
+| `idempotency_key_invalid` | 400 | The `Idempotency-Key` is not a UUID (§3.13.1) | Send a UUID. |
 | `idempotency_unsupported_media` | 415 | An `Idempotency-Key` with a non-JSON body | Send JSON. |
 | `idempotency_payload_mismatch` | 422 | The key was used for a different request | Use a new key for a new operation. |
 | `idempotency_in_progress` | 409 | The first request with the key still runs | Wait `Retry-After`, retry with the same key. |
-| `idempotency_unavailable` | 503 | The idempotency store cannot be reached | Retry later with the same key. |
 
 Validation errors keep Laravel's `errors` object; an unknown id stays a plain 404 (no cross-tenant leak), and a refused accept leaves the proposal `open`.
 

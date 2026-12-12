@@ -35,6 +35,10 @@ enum ContractErrorCodeEnum: string
     case EmbeddingsDisabled = 'embeddings_disabled';
     case SearchUnsupported = 'search_unsupported';
     case RequestFailed = 'request_failed';
+    case IdempotencyKeyInvalid = 'idempotency_key_invalid';
+    case IdempotencyUnsupportedMedia = 'idempotency_unsupported_media';
+    case IdempotencyPayloadMismatch = 'idempotency_payload_mismatch';
+    case IdempotencyInProgress = 'idempotency_in_progress';
 
     /**
      * The code of an error response that did not set a more specific one.

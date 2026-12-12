@@ -13,7 +13,6 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\Export\AccessExporter;
 use Qiick\AiConversations\Export\ConversationExporterService;
-use Qiick\HttpBasics\Export\HttpBasicsExporter;
 use Qiick\McpOAuth\Export\McpOAuthExporter;
 use stdClass;
 
@@ -80,33 +79,8 @@ final class PersonalDataExportService
             'packages' => [
                 'instituta' => $this->productData($user),
                 'qiick/laravel-mcp-oauth' => app(McpOAuthExporter::class)->export((string) $user->id, $user->public_id),
-                // Idempotency-Key records name the API key that sent them (#379).
-                'qiick/laravel-http-basics' => app(HttpBasicsExporter::class)->export((string) $user->id, $user->public_id, $this->apiKeyIds($user)),
             ],
         ];
-    }
-
-    /**
-     * The person's principals and the agent principals they own.
-     *
-     * @return Collection<int, string>
-     */
-    private function principalIds(User $user): Collection
-    {
-        $personPrincipalIds = DB::table('principals')->where('user_id', $user->id)->pluck('id');
-
-        return DB::table('principals')
-            ->whereIn('id', $personPrincipalIds)
-            ->orWhereIn('owner_principal_id', $personPrincipalIds)
-            ->pluck('id');
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function apiKeyIds(User $user): array
-    {
-        return array_values(DB::table('api_keys')->whereIn('owner_principal_id', $this->principalIds($user))->pluck('id')->all());
     }
 
     /**
@@ -114,8 +88,12 @@ final class PersonalDataExportService
      */
     private function productData(User $user): array
     {
-        $principalIds = $this->principalIds($user);
-        $apiKeyIds = collect($this->apiKeyIds($user));
+        $personPrincipalIds = DB::table('principals')->where('user_id', $user->id)->pluck('id');
+        $principalIds = DB::table('principals')
+            ->whereIn('id', $personPrincipalIds)
+            ->orWhereIn('owner_principal_id', $personPrincipalIds)
+            ->pluck('id');
+        $apiKeyIds = DB::table('api_keys')->whereIn('owner_principal_id', $principalIds)->pluck('id');
 
         return [
             'users' => $this->store(self::OBSERVED, $this->userRows($user)),

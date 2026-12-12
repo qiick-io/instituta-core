@@ -14,7 +14,6 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Qiick\Access\Erasure\AccessEraser;
 use Qiick\AiConversations\Erasure\AiConversationsEraser;
-use Qiick\HttpBasics\Erasure\HttpBasicsEraser;
 use Qiick\McpOAuth\Erasure\McpOAuthEraser;
 
 /**
@@ -71,8 +70,6 @@ class DeleteUserAction
             $this->anonymiseApiKeys($principalIds, $publicId);
             $this->anonymiseActivity($databaseKey, $principalIds, $apiKeyIds);
             app(AiConversationsEraser::class)->erase($databaseKey, $publicId, AiConversationsEraser::DELETE);
-            // Idempotency-Key records name the API key that sent them (#379).
-            app(HttpBasicsEraser::class)->erase($databaseKey, $publicId, HttpBasicsEraser::DELETE, publicIds: $apiKeyIds);
             $this->deletePersonalRows($user, $originalEmail);
             $this->anonymiseUser($user, $publicId);
 

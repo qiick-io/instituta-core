@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "d363b43e6187d755b29dd0e2ca527d06",
+    "content-hash": "404fc1e23833907089328737617e4dd0",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -5917,87 +5917,6 @@
             },
             "time": "2026-12-05T14:53:48+00:00",
             "published-time": "2026-12-05T14:53:53+00:00"
-        },
-        {
-            "name": "qiick/laravel-http-basics",
-            "version": "dev-develop",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/qiick-io/laravel-http-basics.git",
-                "reference": "61c46a0113fe17ba720a8dda3e1079e9865e1f67"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-http-basics/zipball/61c46a0113fe17ba720a8dda3e1079e9865e1f67",
-                "reference": "61c46a0113fe17ba720a8dda3e1079e9865e1f67",
-                "shasum": ""
-            },
-            "require": {
-                "ext-fileinfo": "*",
-                "illuminate/cache": "^12.0 || ^13.0",
-                "illuminate/contracts": "^12.0 || ^13.0",
-                "illuminate/http": "^12.0 || ^13.0",
-                "illuminate/support": "^12.0 || ^13.0",
-                "php": "^8.4"
-            },
-            "require-dev": {
-                "illuminate/database": "^12.0 || ^13.0",
-                "larastan/larastan": "^3.3",
-                "laravel/pint": "^1.30",
-                "nunomaduro/collision": "^8.5",
-                "orchestra/testbench": "^10.0 || ^11.0",
-                "pestphp/pest": "^4.0",
-                "pestphp/pest-plugin-mutate": "^4.0",
-                "phpstan/phpstan": "^2.1"
-            },
-            "suggest": {
-                "ext-zip": "Required for upload contexts with an archive expansion limit, including the shipped default.",
-                "illuminate/database": "Required for the optional DatabaseIdempotencyStore adapter."
-            },
-            "default-branch": true,
-            "type": "library",
-            "extra": {
-                "laravel": {
-                    "providers": [
-                        "Qiick\\HttpBasics\\Laravel\\HttpBasicsServiceProvider"
-                    ]
-                }
-            },
-            "autoload": {
-                "files": [
-                    "src/Testing/functions.php"
-                ],
-                "psr-4": {
-                    "Qiick\\HttpBasics\\": "src/"
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Qiick",
-                    "homepage": "https://qiick.io"
-                }
-            ],
-            "description": "Shared HTTP runtime for qiick Laravel products: X-Request-Id, Accept-Language / Content-Language, security headers, and Idempotency-Key.",
-            "homepage": "https://github.com/qiick-io/laravel-http-basics",
-            "keywords": [
-                "http",
-                "idempotency",
-                "laravel",
-                "locale",
-                "qiick",
-                "request-id",
-                "security-headers"
-            ],
-            "support": {
-                "issues": "https://github.com/qiick-io/laravel-http-basics/issues",
-                "source": "https://github.com/qiick-io/laravel-http-basics"
-            },
-            "time": "2026-12-09T19:00:50+00:00",
-            "published-time": "2026-12-09T19:00:55+00:00"
         },
         {
             "name": "qiick/laravel-mcp-oauth",
@@ -16616,7 +16535,6 @@
         "qiick/laravel-access": 20,
         "qiick/laravel-ai-conversations": 20,
         "qiick/laravel-api-keys": 20,
-        "qiick/laravel-http-basics": 20,
         "qiick/laravel-mcp-oauth": 20,
         "qiick/laravel-outbound": 20
     },

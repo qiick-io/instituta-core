@@ -57,7 +57,7 @@ jobs:
           if [ "$status" -ne 0 ]; then
             test "$status" -eq 1
             warnings=$(printf '%s\n' "$validation" | grep '^- ')
-            pin_warning='^- The package "(qiick/laravel-access|qiick/laravel-ai-conversations|qiick/laravel-http-basics|qiick/laravel-mcp-oauth)" is pointing to a commit-ref, this is bad practice and can cause unforeseen issues\.$'
+            pin_warning='^- The package "(qiick/laravel-access|qiick/laravel-ai-conversations|qiick/laravel-mcp-oauth)" is pointing to a commit-ref, this is bad practice and can cause unforeseen issues\.$'
             while IFS= read -r warning; do
               [[ "$warning" =~ $pin_warning ]]
               package="${BASH_REMATCH[1]}"

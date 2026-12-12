@@ -30,6 +30,8 @@ use Illuminate\Support\Carbon;
  * @property list<array{item: string, stable_key: string, path: string, title: string, anchor: string|null}>|null $related
  * @property string $reported_by_principal_id
  * @property string|null $api_key_id
+ * @property string|null $idempotency_key
+ * @property string|null $idempotency_fingerprint
  * @property int|null $decided_by_user_id
  * @property Carbon|null $decided_at
  * @property string|null $proposal_id
@@ -50,6 +52,8 @@ use Illuminate\Support\Carbon;
     'related',
     'reported_by_principal_id',
     'api_key_id',
+    'idempotency_key',
+    'idempotency_fingerprint',
     'decided_by_user_id',
     'decided_at',
     'proposal_id',

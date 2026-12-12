@@ -20,7 +20,6 @@ use Qiick\Access\Enums\ActorKindEnum;
 use Qiick\Access\Laravel\AccessContext;
 use Qiick\ApiKeys\FailedAttemptLimiter;
 use Qiick\ApiKeys\UsageRecorder;
-use Qiick\HttpBasics\Idempotency\HandleIdempotencyMiddleware;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -146,12 +145,6 @@ final class AuthenticateApiKeyMiddleware
         // API-key auth binds the key on the request only — never a web session.
         $request->attributes->set('instituta.api_key', $key);
         $request->attributes->set('instituta.perimeter', $perimeter);
-        // Idempotency records name the key (for erasure and export) and the organisation (bucket).
-        $request->attributes->set(HandleIdempotencyMiddleware::CREDENTIAL_PUBLIC_ID_ATTRIBUTE, $key->id);
-
-        if ($key->organisation_id !== null) {
-            $request->attributes->set(HandleIdempotencyMiddleware::ORGANISATION_ID_ATTRIBUTE, $key->organisation_id);
-        }
 
         $context = app(AccessContext::class);
         $context->push(new ActorContextData(ActorKindEnum::ApiKey, null, $key->id));

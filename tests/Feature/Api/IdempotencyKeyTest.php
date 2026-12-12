@@ -3,27 +3,34 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
-use App\Actions\DeleteUserAction;
+use App\Actions\WriteBrainGrantAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\BrainGrantData;
 use App\Enums\ApiKeyScopeEnum;
+use App\Models\ApiKey;
 use App\Models\GapReport;
+use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
-use App\Services\PersonalDataExportService;
+use App\Models\Source;
+use App\Services\Authorization\BrainGrantGovernanceService;
+use App\Services\Authorization\BrainGrantService;
+use App\Services\IdempotencyKeyService;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\TestResponse;
-use Qiick\HttpBasics\Idempotency\IdempotencyRecord;
+use Qiick\Access\Enums\GrantSubjectEnum;
 
 /**
- * Idempotency-Key on the retryable REST creates (#379), through qiick/laravel-http-basics.
+ * Idempotency-Key on the retryable REST creates (#379): the key lives on the row the create inserts.
  */
 const IDEMPOTENCY_TEST_KEY = '0b9c7d1e-4f3a-4c2b-9a8e-1f2d3c4b5a6e';
 
 /**
- * @return array{organisation: Organisation, principal: Principal, headers: array<string, string>}
+ * @return array{organisation: Organisation, key: ApiKey, headers: array<string, string>}
  */
 function idempotencyWriteKey(?Organisation $organisation = null): array
 {
@@ -47,7 +54,7 @@ function idempotencyWriteKey(?Organisation $organisation = null): array
         scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
     );
 
-    return ['organisation' => $organisation, 'principal' => $principal, 'headers' => ['Authorization' => 'Bearer '.$created['plain']]];
+    return ['organisation' => $organisation, 'key' => $created['key'], 'headers' => ['Authorization' => 'Bearer '.$created['plain']]];
 }
 
 /**
@@ -65,10 +72,40 @@ function proposeWithIdempotencyKey(array $headers, string $title = 'Idempotent r
     ], [...$headers, 'Idempotency-Key' => $key]);
 }
 
-it('replays the stored response for the same key and request without creating a second proposal', function (): void {
+/**
+ * @param  array<string, string>  $headers
+ * @param  list<array{item: string}>  $related
+ */
+function reportGapWithIdempotencyKey(array $headers, array $related = []): TestResponse
+{
+    return test()->postJson('/api/v1/gaps', [
+        'kind' => 'missing',
+        'summary' => 'No rule for PR size',
+        'related' => $related,
+    ], [...$headers, 'Idempotency-Key' => IDEMPOTENCY_TEST_KEY]);
+}
+
+/**
+ * The key's access ceiling now covers only the decisions area: rules items and proposals leave its perimeter.
+ *
+ * @param  array{organisation: Organisation, key: ApiKey, headers: array<string, string>}  $writer
+ */
+function narrowIdempotencyKeyToDecisions(array $writer): void
+{
+    $ceiling = Principal::query()->findOrFail($writer['key']->ceiling_principal_id);
+    $organisationId = $writer['organisation']->id;
+    $grant = app(BrainGrantService::class)->directScopeGrant($ceiling, ScopeTypeEnum::Organisation, $organisationId);
+    app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteBrainGrantAction::class)->execute(
+        GrantSubjectEnum::Principal, $ceiling->id, $organisationId,
+        new BrainGrantData($organisationId, ScopeTypeEnum::Organisation, RoleEnum::Owner, VisibilityEnum::Restricted, ['decisions'], [], null, $grant?->publicId),
+        isProvisioning: true,
+    ));
+}
+
+it('replays a retried proposal instead of opening a second one', function (): void {
     $writer = idempotencyWriteKey();
 
-    $first = proposeWithIdempotencyKey($writer['headers'])->assertCreated();
+    $first = proposeWithIdempotencyKey($writer['headers'])->assertCreated()->assertHeaderMissing('Idempotent-Replayed');
     $retry = proposeWithIdempotencyKey($writer['headers'])->assertCreated()->assertHeader('Idempotent-Replayed', 'true');
 
     expect($retry->json('id'))->toBe($first->json('id'))
@@ -79,7 +116,7 @@ it('accepts the key as an RFC 9651 String, the same key as its bare form', funct
     $writer = idempotencyWriteKey();
 
     proposeWithIdempotencyKey($writer['headers'])->assertCreated();
-    proposeWithIdempotencyKey($writer['headers'], key: '"'.IDEMPOTENCY_TEST_KEY.'"')->assertHeader('Idempotent-Replayed', 'true');
+    proposeWithIdempotencyKey($writer['headers'], key: '"'.strtoupper(IDEMPOTENCY_TEST_KEY).'"')->assertHeader('Idempotent-Replayed', 'true');
 
     expect(Proposal::query()->count())->toBe(1);
 });
@@ -95,27 +132,38 @@ it('refuses the same key with a different request with 422', function (): void {
     expect(Proposal::query()->count())->toBe(1);
 });
 
-it('answers 409 with Retry-After while the first request with the key is still running', function (): void {
+it('treats a big JSON integer and a string of the same digits as different requests', function (): void {
     $writer = idempotencyWriteKey();
-    $retry = null;
+    $send = fn (string $body): TestResponse => test()->call('POST', '/api/v1/gaps', server: [
+        'CONTENT_TYPE' => 'application/json',
+        'HTTP_ACCEPT' => 'application/json',
+        'HTTP_AUTHORIZATION' => $writer['headers']['Authorization'],
+        'HTTP_IDEMPOTENCY_KEY' => IDEMPOTENCY_TEST_KEY,
+    ], content: $body);
 
-    // The retry arrives while the first request is inside its handler.
-    Proposal::created(function () use ($writer, &$retry): void {
-        $retry ??= proposeWithIdempotencyKey($writer['headers']);
-    });
+    $send('{"kind":"missing","summary":"12345678901234567890123"}')->assertCreated();
+    $send('{"kind":"missing","summary":12345678901234567890123}')->assertUnprocessable();
 
-    proposeWithIdempotencyKey($writer['headers'])->assertCreated();
-
-    expect($retry)->not->toBeNull();
-    $retry->assertConflict()
-        ->assertJsonPath('error', 'idempotency_in_progress')
-        ->assertHeader('Retry-After');
-    expect(Proposal::query()->count())->toBe(1);
+    expect(GapReport::query()->count())->toBe(1);
 });
 
-it('never replays one API key\'s response to another key that sends the same key and request', function (): void {
+it('answers 409 with Retry-After while a request with the key is still running', function (): void {
+    $writer = idempotencyWriteKey();
+    $lock = Cache::lock('idempotency:'.$writer['key']->id.':'.IDEMPOTENCY_TEST_KEY, IdempotencyKeyService::LOCK_SECONDS);
+    $lock->get();
+
+    proposeWithIdempotencyKey($writer['headers'])
+        ->assertConflict()
+        ->assertJsonPath('error', 'idempotency_in_progress')
+        ->assertHeader('Retry-After', (string) IdempotencyKeyService::LOCK_SECONDS);
+
+    $lock->release();
+    expect(Proposal::query()->count())->toBe(0);
+});
+
+it('never replays one API key\'s result to another key that sends the same key and request', function (): void {
     $first = idempotencyWriteKey();
-    // Same organisation: only the API key separates the two records.
+    // Same organisation: only the API key separates the two rows.
     $second = idempotencyWriteKey($first['organisation']);
 
     $firstId = proposeWithIdempotencyKey($first['headers'])->assertCreated()->json('id');
@@ -125,7 +173,7 @@ it('never replays one API key\'s response to another key that sends the same key
         ->and(Proposal::query()->count())->toBe(2);
 });
 
-it('refuses a malformed key before the handler runs', function (): void {
+it('refuses a malformed key before anything runs', function (): void {
     $writer = idempotencyWriteKey();
 
     proposeWithIdempotencyKey($writer['headers'], key: 'not-a-uuid')
@@ -135,36 +183,63 @@ it('refuses a malformed key before the handler runs', function (): void {
     expect(Proposal::query()->count())->toBe(0);
 });
 
-it('replays a gap report instead of filing it twice', function (): void {
+it('keeps no record of a refused request, so the key stays free', function (): void {
     $writer = idempotencyWriteKey();
-    $send = fn (): TestResponse => test()->postJson('/api/v1/gaps', [
-        'kind' => 'missing',
-        'summary' => 'No rule for PR size',
-    ], [...$writer['headers'], 'Idempotency-Key' => IDEMPOTENCY_TEST_KEY]);
 
-    $firstId = $send()->assertCreated()->json('id');
-
-    expect($send()->assertCreated()->assertHeader('Idempotent-Replayed', 'true')->json('id'))->toBe($firstId)
-        ->and(GapReport::query()->count())->toBe(1);
+    test()->postJson('/api/v1/proposals', ['action' => 'create'], [...$writer['headers'], 'Idempotency-Key' => IDEMPOTENCY_TEST_KEY])
+        ->assertUnprocessable();
+    proposeWithIdempotencyKey($writer['headers'])->assertCreated()->assertHeaderMissing('Idempotent-Replayed');
 });
 
-it('erases the records of a deleted user\'s API keys', function (): void {
+it('replays a create whose response failed after its commit, without creating it again', function (): void {
+    $writer = idempotencyWriteKey();
+    $hasFailed = false;
+    Proposal::created(function () use (&$hasFailed): void {
+        DB::afterCommit(function () use (&$hasFailed): void {
+            if (! $hasFailed) {
+                $hasFailed = true;
+
+                throw new RuntimeException('Connection lost after the commit.');
+            }
+        });
+    });
+
+    proposeWithIdempotencyKey($writer['headers'])->assertServerError();
+    $retry = proposeWithIdempotencyKey($writer['headers'])->assertCreated()->assertHeader('Idempotent-Replayed', 'true');
+
+    expect(Proposal::query()->count())->toBe(1)
+        ->and($retry->json('id'))->toBe(Proposal::query()->value('id'));
+});
+
+it('refuses to replay a proposal that has left the key\'s perimeter', function (): void {
     $writer = idempotencyWriteKey();
     proposeWithIdempotencyKey($writer['headers'])->assertCreated();
 
-    expect(DB::table(IdempotencyRecord::TABLE_NAME)->count())->toBe(1);
+    narrowIdempotencyKeyToDecisions($writer);
 
-    app(DeleteUserAction::class)->execute($writer['principal']->user);
-
-    // A detached tombstone without personal data may stay until expiry; nothing names the key.
-    expect(DB::table(IdempotencyRecord::TABLE_NAME)->whereNotNull('credential_public_id')->count())->toBe(0);
+    proposeWithIdempotencyKey($writer['headers'])->assertNotFound()->assertJsonMissing(['title' => 'Idempotent rule']);
+    expect(Proposal::query()->count())->toBe(1);
 });
 
-it('exports the records of the person\'s API keys', function (): void {
+it('replays a gap report, and refuses the replay once a related item left the perimeter', function (): void {
     $writer = idempotencyWriteKey();
-    proposeWithIdempotencyKey($writer['headers'])->assertCreated();
+    $source = Source::factory()->create(['organisation_id' => $writer['organisation']->id]);
+    $item = Item::factory()->create(['source_id' => $source->id, 'area' => 'rules', 'title' => 'PR size rule']);
 
-    $stores = app(PersonalDataExportService::class)->export($writer['principal']->user, 'cli')['packages']['qiick/laravel-http-basics'];
+    $firstId = reportGapWithIdempotencyKey($writer['headers'], [['item' => $item->id]])
+        ->assertCreated()
+        ->assertJsonPath('related.0.title', 'PR size rule')
+        ->json('id');
+    reportGapWithIdempotencyKey($writer['headers'], [['item' => $item->id]])
+        ->assertCreated()
+        ->assertHeader('Idempotent-Replayed', 'true')
+        ->assertJsonPath('id', $firstId);
 
-    expect(collect($stores)->sum(fn (array $store): int => count($store['rows'])))->toBe(1);
+    narrowIdempotencyKeyToDecisions($writer);
+
+    reportGapWithIdempotencyKey($writer['headers'], [['item' => $item->id]])
+        ->assertUnprocessable()
+        ->assertJsonPath('error', 'not_found')
+        ->assertDontSee('PR size rule');
+    expect(GapReport::query()->count())->toBe(1);
 });
