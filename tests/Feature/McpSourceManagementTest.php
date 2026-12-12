@@ -269,7 +269,7 @@ it('caps source writes per key and audits every call with its outcome', function
 });
 
 it('refuses a denied repository at registration and fetch even when its path is encoded', function (): void {
-    config(['instituta.ingest.denylist' => ['secret-repo']]);
+    setIngestDenylist(['secret-repo']);
     Process::fake();
     Http::fake();
     $form = SourceFormData::fromValidated([

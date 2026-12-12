@@ -284,7 +284,9 @@ export function ProposeChangeDrawer({
                                         }
                                         required
                                         className="font-mono text-sm"
-                                        placeholder="rules/naming.md"
+                                        placeholder={t(
+                                            'brain.propose.fieldPathPlaceholder',
+                                        )}
                                         aria-invalid={
                                             form.errors.path ? true : undefined
                                         }
@@ -319,7 +321,9 @@ export function ProposeChangeDrawer({
                                         }
                                         required
                                         className="font-mono text-sm"
-                                        placeholder="rules/naming"
+                                        placeholder={t(
+                                            'brain.propose.fieldStableKeyPlaceholder',
+                                        )}
                                         aria-invalid={
                                             form.errors.stable_key
                                                 ? true

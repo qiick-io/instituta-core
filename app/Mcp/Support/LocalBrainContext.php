@@ -7,6 +7,7 @@ namespace App\Mcp\Support;
 use App\Brain\Data\BrainRepositoryData;
 use App\Brain\Data\ReadRequestData;
 use App\Brain\Readers\LocalContractReader;
+use App\Services\DenylistGuardService;
 use RuntimeException;
 
 final class LocalBrainContext
@@ -27,8 +28,7 @@ final class LocalBrainContext
             throw new RuntimeException('INSTITUTA_BRAIN_PATH is not set. Start via php artisan instituta:mcp --path=…');
         }
 
-        /** @var list<string> $denylist */
-        $denylist = config('instituta.ingest.denylist', []);
+        $denylist = app(DenylistGuardService::class)->tokens();
 
         return new ReadRequestData(
             path: $path,

@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use App\Brain\Data\ReadRequestData;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Readers\LocalContractReader;
+use App\Services\DenylistGuardService;
 use Illuminate\Console\Command;
 use JsonException;
 
@@ -36,8 +37,7 @@ class InstitutaReadCommand extends Command
 
         $action = (string) $this->argument('action');
 
-        /** @var list<string> $denylist */
-        $denylist = config('instituta.ingest.denylist', []);
+        $denylist = app(DenylistGuardService::class)->tokens();
 
         $request = new ReadRequestData(
             path: $path,

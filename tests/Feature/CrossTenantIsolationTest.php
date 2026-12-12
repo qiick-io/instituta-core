@@ -599,14 +599,14 @@ it('keeps proposals UI inside the organisation perimeter', function (): void {
 });
 
 it('refuses denylist hits on name url and path when tokens are configured', function (): void {
-    config(['instituta.ingest.denylist' => ['acme', 'globex', 'initech']]);
+    setIngestDenylist(['acme', 'globex', 'initech']);
     $guard = app(DenylistGuardService::class);
 
     expect(fn () => $guard->assertAllowed(name: 'Acme Docs'))->toThrow(DenylistHitException::class)
         ->and(fn () => $guard->assertAllowed(remoteUrl: 'https://github.com/example/GLOBEX-docs.git'))->toThrow(DenylistHitException::class)
         ->and(fn () => $guard->assertAllowed(localPath: '/tmp/initech-brain'))->toThrow(DenylistHitException::class);
 
-    config(['instituta.ingest.denylist' => []]);
+    setIngestDenylist([]);
 
     $guard->assertAllowed(name: 'Acme Globex Initech Docs', remoteUrl: 'https://github.com/acme/globex.git', localPath: '/tmp/initech');
 });

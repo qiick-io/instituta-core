@@ -1,6 +1,3 @@
-/** Password strength levels shown by the new-password meter. */
-export type PasswordPolicy = 'weak' | 'medium' | 'strong';
-
 /** Light/dark/system theme. */
 export type DefaultAppearance = 'system' | 'light' | 'dark';
 
@@ -13,8 +10,6 @@ export type SharedSidebarModule = {
 
 export type SharedInstanceSettings = {
     reportBugUrl: string | null;
-    passwordMinLength: number;
-    passwordGuidance: string;
     sidebarModules: SharedSidebarModule[];
 };
 
@@ -34,4 +29,5 @@ export type InstanceSettingsForm = {
     login_lockout_minutes: number;
     two_factor_required: boolean;
     password_reject_compromised: boolean;
+    ingest_denylist: string[];
 };

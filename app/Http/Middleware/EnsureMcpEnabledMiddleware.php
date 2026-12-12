@@ -9,7 +9,7 @@ use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
- * Gates the HTTP MCP route behind instituta.mcp.enabled (default off).
+ * Refuses HTTP MCP before checking credentials if the product disables the route.
  */
 final class EnsureMcpEnabledMiddleware
 {
@@ -23,7 +23,7 @@ final class EnsureMcpEnabledMiddleware
                 'jsonrpc' => '2.0',
                 'error' => [
                     'code' => -32000,
-                    'message' => 'MCP is disabled. Set INSTITUTA_MCP_ENABLED=true to enable.',
+                    'message' => 'MCP is disabled.',
                 ],
             ], 404);
         }

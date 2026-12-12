@@ -77,7 +77,7 @@ it('validates and refuses denylist paths', function (): void {
     ]))->toBe(0)
         ->and(Artisan::output())->toContain('issues');
 
-    config(['instituta.ingest.denylist' => ['acme', 'globex', 'initech']]);
+    setIngestDenylist(['acme', 'globex', 'initech']);
 
     expect(Artisan::call('instituta:read', [
         'action' => 'list',

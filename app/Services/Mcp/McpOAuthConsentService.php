@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace App\Services\Mcp;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\VisibilityEnum;
+use App\Data\BrainGrantData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\Organisation;
 use App\Models\User;
@@ -55,6 +59,8 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
             canGrant: $canGrant,
             organisations: $organisationId === null ? [] : [new ConsentOptionData($organisationId, (string) Organisation::query()->whereKey($organisationId)->value('name'), true)],
             consentVersion: $perimeter === null ? null : '1-'.substr(hash('sha256', json_encode($perimeter->toArray(), JSON_THROW_ON_ERROR)), 0, 30),
+            workspaceName: $perimeter !== null && $perimeter->scopeType !== ScopeTypeEnum::Organisation ? $this->sessions->labelFor($perimeter) : null,
+            effectiveAccessUrl: route('passport.authorizations.effective-access', absolute: false),
         );
     }
 
@@ -65,7 +71,7 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
 
         if ($perimeter === null || $decision->organisationId !== $this->organisation($perimeter)
             || $decision->hasAllResources || $decision->resources !== [$perimeter->scopeType->value.':'.$perimeter->scopeId]
-            || ! in_array(ApiKeyScopeEnum::BrainRead->value, $decision->scopes, true)
+            || ! ApiKeyScopeEnum::grants($decision->scopes, ApiKeyScopeEnum::BrainRead)
             // Connected apps get Brain scopes only; source management needs an API key issued by an owner.
             || array_diff($decision->scopes, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value]) !== []
             || ($hasWrite && ! $this->canWrite($perimeter))) {
@@ -85,6 +91,23 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
     public function organisation(?PerimeterData $perimeter): ?string
     {
         return $perimeter === null ? null : $this->scopeColumns->columnsFor($perimeter)[0];
+    }
+
+    /**
+     * Preview and issuance use the same role and visibility ceiling.
+     *
+     * @param  list<string>  $scopes
+     */
+    public function credentialGrant(PerimeterData $perimeter, array $scopes): BrainGrantData
+    {
+        return new BrainGrantData(
+            $perimeter->scopeId,
+            $perimeter->scopeType,
+            ApiKeyScopeEnum::grants($scopes, ApiKeyScopeEnum::BrainWrite) ? RoleEnum::Member : RoleEnum::Guest,
+            $perimeter->maxVisibility === VisibilityEnum::Restricted ? VisibilityEnum::Internal : $perimeter->maxVisibility,
+            $perimeter->areas,
+            $perimeter->pathPrefixes,
+        );
     }
 
     private function canWrite(?PerimeterData $perimeter): bool

@@ -1,17 +1,7 @@
 {
     "oauth": {
         "authorize": {
-            "title": "Connetti un client MCP",
-            "client": "{{name}} ti reindirizzerà a {{host}}.",
-            "claimedName": "Il nome è dichiarato dal client. Controlla l’host di ritorno prima di connetterti.",
-            "operator": "Gestito da {{name}}.",
-            "loopback": "L’approvazione torna a un programma su questo computer.",
-            "access": "Accesso alla base di conoscenza",
-            "read": "Il client può leggere questo ambito fino al livello Interno.",
-            "propose": "Consenti al client di aprire proposte da sottoporre a revisione umana",
-            "unavailable": "Il tuo ambito attuale non è disponibile.",
-            "deny": "Nega",
-            "approve": "Connetti"
+            "title": "Connetti un client MCP"
         }
     },
     "a11y": {
@@ -160,7 +150,6 @@
         "continue": "Continua",
         "email": "Email",
         "password": "Password",
-        "hide": "Nascondi",
         "view": "Mostra",
         "created": "Creato",
         "updated": "Aggiornato",
@@ -170,16 +159,13 @@
         "description": "Descrizione",
         "close": "Chiudi",
         "confirm": "Conferma",
-        "generateSecurePassword": "Genera password sicura",
-        "passwordStrength": "Robustezza della password",
-        "passwordMeetsPolicy": "Rispetta la policy delle password.",
-        "passwordBelowPolicy": "Continua per rispettare la policy delle password.",
         "copy": "Copia",
         "copied": "Copiato",
         "restore": "Ripristina",
         "deletePermanently": "Elimina definitivamente",
         "pageOf": "Pagina {{page}} di {{total}}",
-        "export": "Esporta"
+        "export": "Esporta",
+        "emailAddressPlaceholder": "es. email@example.com"
     },
     "confirmDestructive": {
         "typeToConfirm": "Digita \"{{name}}\" per confermare"
@@ -302,7 +288,8 @@
             "passkeysDescription": "Gestisci le passkey per l'accesso senza password",
             "passkeysEmpty": "Nessuna passkey registrata.",
             "description": "Gestisci la password, le passkey e l’autenticazione a due fattori.",
-            "savePassword": "Salva password"
+            "savePassword": "Salva password",
+            "passkeyNamePlaceholder": "es. MacBook Pro, iPhone"
         },
         "connectedApps": {
             "description": "Controlla quali app hai autorizzato ad accedere a Instituta.",
@@ -349,6 +336,10 @@
             "generalDescription": "Identità del marchio e link di supporto",
             "generalTitle": "Generale",
             "head": "Impostazioni istanza",
+            "ingestDenylist": "Denylist di mai-ingestione",
+            "ingestDenylistDescription": "Repository che Instituta non deve mai leggere",
+            "ingestDenylistHint": "Uno per riga o separati da virgole. Un repository il cui nome, URL remoto o percorso contiene un termine (senza distinzione tra maiuscole e minuscole) viene rifiutato quando viene aggiunto e a ogni sincronizzazione. Vuota per impostazione predefinita.",
+            "ingestDenylistLabel": "Termini",
             "localization": {
                 "breadcrumb": "Impostazioni di localizzazione",
                 "description": "Lingua predefinita dell’interfaccia admin",
@@ -357,17 +348,6 @@
             },
             "loginMaxAttempts": "Tentativi di login massimi al minuto",
             "name": "Nome",
-            "passwordPolicies": {
-                "medium": {
-                    "label": "Media"
-                },
-                "strong": {
-                    "label": "Forte"
-                },
-                "weak": {
-                    "label": "Debole"
-                }
-            },
             "passwordRejectCompromised": "Rifiuta le password trovate in violazioni di dati note",
             "passwordRejectCompromisedHint": "Disattivato per impostazione predefinita. Se attivo, Instituta invia solo i primi cinque caratteri dell'hash SHA-1 della password a Have I Been Pwned (API a k-anonimato). La password non lascia mai questo server. Se il servizio non è raggiungibile, la password viene accettata.",
             "reportBugUrl": "URL segnalazione bug",
@@ -472,6 +452,8 @@
                 "title": "Client IA",
                 "allow": "Consenti ai client IA di connettersi con OAuth",
                 "description": "La disattivazione blocca le nuove connessioni e i token OAuth esistenti. I token non scaduti possono funzionare di nuovo dopo la riattivazione.",
+                "allowCimd": "Consenti documenti di metadati degli ID client",
+                "cimdDescription": "I client possono connettersi tramite un documento di metadati pubblico. La disattivazione sospende le connessioni di questi client.",
                 "issuerWarning": "OAuth non è disponibile. Imposta APP_URL su un URL HTTPS. HTTP è consentito solo su localhost, 127.0.0.1 e [::1].",
                 "url": "URL MCP",
                 "copy": "Copia URL MCP",
@@ -1018,10 +1000,10 @@
                 "shared": "Condividi tra clienti e prodotti",
                 "syncTitle": "Frequenza di sincronizzazione",
                 "syncIntervals": {
+                    "0": "Solo manualmente",
                     "15": "Ogni 15 minuti",
                     "60": "Ogni ora",
-                    "1440": "Ogni giorno",
-                    "0": "Solo manualmente"
+                    "1440": "Ogni giorno"
                 },
                 "submitHelp": "La prima sincronizzazione inizia subito. Puoi cambiare queste impostazioni in seguito in Fonti.",
                 "usedByMore_one": "{{names}} e {{count}} altra",
@@ -1042,7 +1024,9 @@
                     "confirm": "Conferma e aggiungi la fonte"
                 },
                 "advancedHint": "Visibilità, condivisione e frequenza di sincronizzazione"
-            }
+            },
+            "fieldRemoteUrlPlaceholder": "es. https://github.com/acme/brain",
+            "fieldRefPlaceholder": "es. main"
         },
         "keys": {
             "title": "Chiavi API",
@@ -1342,7 +1326,9 @@
             "fieldStatus": "Stato",
             "statusUnchanged": "Invariato",
             "fieldSupersededBy": "Sostituita da",
-            "supersededByHint": "Chiave stabile della voce che sostituisce questa."
+            "supersededByHint": "Chiave stabile della voce che sostituisce questa.",
+            "fieldPathPlaceholder": "es. rules/naming.md",
+            "fieldStableKeyPlaceholder": "es. rules/naming"
         },
         "itemStatus": {
             "draft": "Bozza",
@@ -1957,7 +1943,10 @@
         "selected": "Selezionato",
         "sheetDescription": "Scegli un campo, poi i suoi valori. Le modifiche si applicano subito.",
         "timeRange": "Periodo",
-        "to": "A"
+        "to": "A",
+        "selectedValues_one": "{{count}} selezionato",
+        "selectedValues_many": "{{count}} selezionati",
+        "selectedValues_other": "{{count}} selezionati"
     },
     "settingsNavigation": {
         "title": "Impostazioni",
@@ -2003,7 +1992,7 @@
             "expiresAtDescription": "La chiave smette di funzionare a quest’ora. Scegli una scadenza entro {{maximum}} giorni.",
             "ipAllowlist": "Indirizzi IP consentiti",
             "ipAllowlistDescription": "Indirizzi o intervalli CIDR, separati da virgole. Le richieste da qualsiasi altro indirizzo vengono rifiutate.",
-            "ipAllowlistPlaceholder": "203.0.113.4, 10.0.0.0/8",
+            "ipAllowlistPlaceholder": "es. 203.0.113.4, 10.0.0.0/8",
             "rateLimit": "Richieste al minuto",
             "rateLimitDescription": "Le richieste oltre questo limite vengono rifiutate con 429 fino alla fine del minuto.",
             "role": "Ruolo",
@@ -2077,8 +2066,8 @@
             "confirm": "Revoca"
         },
         "effectiveAccess": {
-            "loading": "Verifica delle autorizzazioni della chiave…",
-            "unavailable": "Impossibile verificare le autorizzazioni di questa chiave."
+            "loading": "Verifica dell'accesso…",
+            "unavailable": "Impossibile verificare l'accesso."
         },
         "detail": {
             "title": "Dettagli della chiave API"
@@ -2247,7 +2236,8 @@
             "connectionWorks": "Connessione riuscita per {{host}}",
             "sourceHandoffHint": "Salva questa credenziale e continua al modulo del repository.",
             "addRepositorySource": "Aggiungi questo repository come sorgente",
-            "failureTitle": "Connessione non riuscita"
+            "failureTitle": "Connessione non riuscita",
+            "remoteUrlPlaceholder": "es. https://github.com/org/repo"
         },
         "offer": {
             "title": "Questo repository richiede una credenziale",
@@ -2273,5 +2263,43 @@
     "stepper": {
         "label": "Avanzamento",
         "completed": "completato"
+    },
+    "mcpOAuth": {
+        "consent": {
+            "formLabel": "Collega questo client",
+            "client": "{{name}} ti riporterà a {{host}}.",
+            "operator": "Gestito da {{name}}.",
+            "metadataHost": "Metadati del client da {{host}}",
+            "claimedName": "Il nome è stato fornito dal client. Controlla l'host di ritorno prima di collegarlo.",
+            "loopback": "L'approvazione torna a un programma su questo computer.",
+            "organisation": "Organizzazione",
+            "chooseOrganisation": "Scegli un'organizzazione",
+            "workspace": "Area di lavoro",
+            "workspaceLine": "Area di lavoro: {{name}}",
+            "access": "Accesso",
+            "accessDescription": "Cosa può fare il client con ogni risorsa. Puoi ridurre ciò che ha chiesto, mai aumentarlo. La scrittura include la lettura.",
+            "effectiveAccess": "Questo client può…",
+            "unavailable": "Non hai accessi da condividere con questo client.",
+            "deny": "Nega",
+            "approve": "Collega"
+        }
+    },
+    "passwordInput": {
+        "show": "Mostra password",
+        "hide": "Nascondi password",
+        "generate": "Genera una password casuale",
+        "strength": "Robustezza della password",
+        "levels": {
+            "weak": "Debole",
+            "medium": "Media",
+            "strong": "Forte"
+        },
+        "meetsPolicy": "Rispetta la policy delle password.",
+        "belowPolicy": "Continua per rispettare la policy delle password."
+    },
+    "dataTable": {
+        "selectedRows_one": "{{count}} selezionato",
+        "selectedRows_many": "{{count}} selezionati",
+        "selectedRows_other": "{{count}} selezionati"
     }
 }

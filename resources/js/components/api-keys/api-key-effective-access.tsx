@@ -22,16 +22,32 @@ export function ApiKeyEffectiveAccess({
 }
 
 /** Keep the live region mounted while each selection gets a fresh preview request. */
-export function ApiKeyEffectiveAccessPreview({ url }: { url: string }) {
+export function ApiKeyEffectiveAccessPreview({
+    url,
+    debounceMilliseconds = 0,
+}: {
+    url: string;
+    debounceMilliseconds?: number;
+}) {
     return (
         <div role="status">
-            <ApiKeyEffectiveAccessRequest key={url} url={url} />
+            <ApiKeyEffectiveAccessRequest
+                key={url}
+                url={url}
+                debounceMilliseconds={debounceMilliseconds}
+            />
         </div>
     );
 }
 
 /** A changed selection drops the previous result and cancels its request. */
-function ApiKeyEffectiveAccessRequest({ url }: { url: string }) {
+function ApiKeyEffectiveAccessRequest({
+    url,
+    debounceMilliseconds,
+}: {
+    url: string;
+    debounceMilliseconds: number;
+}) {
     const { t } = useTranslation();
     const [summary, setSummary] = useState<ApiKeyEffectiveAccessData | null>();
 
@@ -72,10 +88,18 @@ function ApiKeyEffectiveAccessRequest({ url }: { url: string }) {
             }
         }
 
-        void loadSummary();
+        let timer: number | undefined;
+        if (debounceMilliseconds > 0) {
+            timer = window.setTimeout(loadSummary, debounceMilliseconds);
+        } else {
+            void loadSummary();
+        }
 
-        return () => controller.abort();
-    }, [url]);
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [debounceMilliseconds, url]);
 
     if (summary) {
         return <ApiKeyEffectiveAccess summary={summary} />;

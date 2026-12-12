@@ -2,7 +2,7 @@ import { router } from '@inertiajs/react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import SourcePersonalDataController from '@/actions/App/Http/Controllers/Brain/SourcePersonalDataController';
-import PasswordInput from '@/components/password-input';
+import { PasswordInput } from '@/components/password-input';
 import {
     AlertDialog,
     AlertDialogCancel,

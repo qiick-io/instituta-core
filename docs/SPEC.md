@@ -68,7 +68,7 @@ Connected-systems registry / Externa plugin, per-vendor plugins, marketplace lis
 
 - Security is core: scope isolation is a tested requirement.
 - One ACL everywhere via `PerimeterData`.
-- Configurable never-ingest denylist (`INSTITUTA_INGEST_DENYLIST`); default empty.
+- Never-ingest denylist as an audited instance setting (Settings → Authentication & security); default empty.
 - Never open denylisted trees as fixtures or references.
 - Audit rows never store content or secrets.
 

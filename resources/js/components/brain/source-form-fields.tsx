@@ -223,13 +223,13 @@ export function SourceFormFields({
                 : textField('remote_url', t('brain.sources.fieldRemoteUrl'), {
                       isRequired: true,
                       isMono: true,
-                      placeholder: 'https://github.com/acme/brain',
+                      placeholder: t('brain.sources.fieldRemoteUrlPlaceholder'),
                   })}
             {isLocal
                 ? null
                 : textField('ref', t('brain.sources.fieldRef'), {
                       isMono: true,
-                      placeholder: 'main',
+                      placeholder: t('brain.sources.fieldRefPlaceholder'),
                   })}
             {isLocal ? null : (
                 <>

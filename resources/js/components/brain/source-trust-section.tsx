@@ -5,7 +5,7 @@ import SourceTrustController from '@/actions/App/Http/Controllers/Brain/SourceTr
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
 import { SourcePersonalDataSection } from '@/components/brain/source-personal-data-section';
 import type { SourcePersonalDataRow } from '@/components/brain/source-personal-data-section';
-import PasswordInput from '@/components/password-input';
+import { PasswordInput } from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import {
     DrawerBody,

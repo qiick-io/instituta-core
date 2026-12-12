@@ -17,6 +17,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\RateLimiter;
 use Inertia\Testing\AssertableInertia as Assert;
+use Spatie\Activitylog\Models\Activity;
 
 beforeEach(function (): void {
     $this->withoutVite();
@@ -53,6 +54,7 @@ function securitySettingsPayload(array $overrides = []): array
         'login_lockout_minutes' => 15,
         'two_factor_required' => '0',
         'password_reject_compromised' => '1',
+        'ingest_denylist' => "Acme\n globex, Initech\n",
         ...$overrides,
     ];
 }
@@ -252,8 +254,47 @@ it('saves the authentication and security settings and the app uses them', funct
 
     expect($settings->isPasswordRejectCompromised())->toBeTrue()
         ->and($settings->loginMaxAttempts())->toBe(3)
-        ->and($settings->isTwoFactorRequired())->toBeFalse();
+        ->and($settings->isTwoFactorRequired())->toBeFalse()
+        ->and($settings->ingestDenylist())->toBe(['acme', 'globex', 'initech']);
 });
+
+it('audits a denylist change with the saved keys but never the tokens', function (): void {
+    $admin = instanceSettingsSuperAdmin();
+
+    $this->actingAs($admin)
+        ->put(route('instance.security.update'), securitySettingsPayload())
+        ->assertRedirect(route('instance.security.edit'));
+
+    $activity = Activity::query()->where('event', 'settings_updated')->sole();
+
+    expect($activity->causer?->is($admin))->toBeTrue()
+        ->and($activity->properties['section'])->toBe('security')
+        ->and($activity->properties['keys'])->toContain(SettingsRepositoryService::INGEST_DENYLIST)
+        ->and(json_encode($activity->properties))->not->toContain('globex');
+});
+
+it('clears the denylist when the field is saved empty', function (): void {
+    setIngestDenylist(['acme']);
+
+    $this->actingAs(instanceSettingsSuperAdmin())
+        ->put(route('instance.security.update'), securitySettingsPayload(['ingest_denylist' => '']))
+        ->assertRedirect(route('instance.security.edit'));
+
+    expect(app(SettingsRepositoryService::class)->ingestDenylist())->toBe([]);
+});
+
+it('refuses a denylist that is not a string or is too long', function (mixed $denylist): void {
+    setIngestDenylist(['acme']);
+
+    $this->actingAs(instanceSettingsSuperAdmin())
+        ->put(route('instance.security.update'), securitySettingsPayload(['ingest_denylist' => $denylist]))
+        ->assertSessionHasErrors(['ingest_denylist']);
+
+    expect(app(SettingsRepositoryService::class)->ingestDenylist())->toBe(['acme']);
+})->with([
+    'array' => [['acme', 'globex']],
+    'too long' => [str_repeat('a', 10001)],
+]);
 
 it('validates the authentication and security settings', function (): void {
     $this->actingAs(instanceSettingsSuperAdmin())
