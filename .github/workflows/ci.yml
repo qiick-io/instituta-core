@@ -271,6 +271,17 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/ApiKeyBaselineTest.php --filter='passes both live package checks against the fresh product schema'
 
+      # Root: setting sql_require_primary_key per session and creating the scratch database need it.
+      - name: Pest primary keys on MySQL (sql_require_primary_key)
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: instituta_core
+          DB_USERNAME: root
+          DB_PASSWORD: root-secret
+        run: php artisan test --compact tests/Feature/DatabasePrimaryKeysTest.php
+
       - name: Pest perimeter, search and conversation scope on MySQL
         env:
           DB_CONNECTION: mysql

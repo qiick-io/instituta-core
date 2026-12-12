@@ -22,7 +22,7 @@
         "laravel/wayfinder": "^0.1.14",
         "league/commonmark": "^2.10",
         "league/flysystem-aws-s3-v3": "^3.25",
-        "qiick/laravel-access": "dev-develop#3ff9aa3989c0145b9b450e1e7b7771d510f509d6",
+        "qiick/laravel-access": "dev-develop#92aec33d6a13c1de4ea20962285a993430e5be16",
         "qiick/laravel-ai-conversations": "dev-develop#769e3f97f4c5c13077f8bb43361b6a66c1301d25 as 0.1.0-beta",
         "qiick/laravel-api-keys": "dev-develop",
         "qiick/laravel-mcp-oauth": "dev-develop#a3396a0fa4791cd7aceea40d0c0f0c2bca2421e8 as 1.0.0-beta.3",
