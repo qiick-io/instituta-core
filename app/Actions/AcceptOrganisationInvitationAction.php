@@ -72,7 +72,7 @@ final class AcceptOrganisationInvitationAction
                     ]);
                 }
 
-                $user->forceFill(['password' => $this->passwords->validatedHash($password)])->save();
+                $user->forceFill(['password' => $this->passwords->validatedHash($password, $user)])->save();
             } else {
                 $this->assertHasCredentials($user);
             }

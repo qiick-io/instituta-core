@@ -20,4 +20,9 @@ return [
         'prune_days' => 365,
         'schedule' => true,
     ],
+
+    'passwords' => [
+        // Product words a password may not be built from (NIST SP 800-63B-4 context-specific words).
+        'context_words' => ['instituta', 'qiick'],
+    ],
 ];

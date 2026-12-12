@@ -6,10 +6,12 @@ namespace App\Http\Requests\Auth;
 
 use App\Data\FirstOwnerData;
 use App\Models\Organisation;
+use App\Models\User;
 use App\Services\SetupTokenService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use Qiick\Access\Passwords\PasswordPolicyService;
 
 /** Applies the instance password policy and authenticates the initial owner claim. */
 class StoreFirstOwnerRequest extends FormRequest
@@ -40,23 +42,23 @@ class StoreFirstOwnerRequest extends FormRequest
             'first_name' => ['required', 'string', 'max:255'],
             'last_name' => ['nullable', 'string', 'max:255'],
             'email' => ['required', 'string', 'email', 'max:255'],
-            'password' => ['required', 'string', 'confirmed', Password::default()],
+            'password' => ['required', 'string', 'confirmed', app(PasswordPolicyService::class)->forAccount(User::passwordOwner($this->input('first_name'), $this->input('last_name'), $this->input('email')))],
         ];
     }
 
     public function owner(): FirstOwnerData
     {
-        $organisationName = $this->string('organisation_name')->toString();
+        $organisationName = $this->input('organisation_name');
 
         return new FirstOwnerData(
             organisationName: $organisationName,
-            organisationSlug: $this->string('organisation_slug')->toString(),
+            organisationSlug: $this->input('organisation_slug'),
             // Same display name as the organisation; the "Your company" type label distinguishes it.
             companyName: $organisationName,
-            firstName: $this->string('first_name')->toString(),
-            lastName: $this->filled('last_name') ? $this->string('last_name')->toString() : null,
-            email: $this->string('email')->toString(),
-            password: $this->string('password')->toString(),
+            firstName: $this->input('first_name'),
+            lastName: $this->filled('last_name') ? $this->input('last_name') : null,
+            email: $this->input('email'),
+            password: $this->input('password'),
         );
     }
 }

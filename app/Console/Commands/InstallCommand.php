@@ -13,6 +13,7 @@ use App\Console\Concerns\ManagesDotEnvTrait;
 use App\Data\FirstOwnerData;
 use App\Data\ProvisionedFirstOwnerData;
 use App\Models\Organisation;
+use App\Models\User;
 use App\Services\InitialSuperAdminPasswordService;
 use App\Services\SetupTokenService;
 use Database\Seeders\RoleSeeder;
@@ -203,14 +204,6 @@ class InstallCommand extends Command
         InitialSuperAdminPasswordService $passwordValidation,
     ): int {
         $plainPassword = (string) $this->option('owner-password');
-        $reason = $passwordValidation->failureReason($plainPassword);
-
-        if ($reason !== null) {
-            $this->error("Refusing: {$reason}");
-
-            return self::FAILURE;
-        }
-
         $organisationName = (string) $this->option('org-name');
         $organisationSlug = (string) ($this->option('org-slug') ?: Str::slug($organisationName));
         $companyNameOption = (string) $this->option('company-name');
@@ -226,6 +219,14 @@ class InstallCommand extends Command
             email: (string) $this->option('owner-email'),
             password: $plainPassword,
         );
+        $reason = $passwordValidation->failureReason($plainPassword, User::passwordOwner($owner->firstName, $owner->lastName, $owner->email));
+
+        if ($reason !== null) {
+            $this->error("Refusing: {$reason}");
+
+            return self::FAILURE;
+        }
+
         $plainKey = null;
         $created = $setupTokens->claimFromInstaller(function () use ($provisionOwner, $createApiKey, $owner, &$plainKey): ?ProvisionedFirstOwnerData {
             if (Organisation::query()->exists()) {
