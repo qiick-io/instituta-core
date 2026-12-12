@@ -105,7 +105,9 @@ final class IdempotencyKeyService
             return null;
         }
 
-        $key = ApiKey::query()->useWritePdo()->whereKey($apiKey->id)->lockForUpdate()->first();
+        // The key's principal chain, then the key, in the global lock order (CredentialLockService).
+        app(CredentialLockService::class)->lock($this->chainIds($apiKey->owner_principal_id), [$apiKey->id]);
+        $key = ApiKey::query()->useWritePdo()->find($apiKey->id);
 
         if ($key === null || $key->revoked_at !== null || $key->expires_at?->isPast() || ! $this->isChainActive($key->owner_principal_id)) {
             throw new HttpResponseException(new JsonResponse(
@@ -116,6 +118,23 @@ final class IdempotencyKeyService
         }
 
         return $idempotency;
+    }
+
+    /**
+     * The key's principal and its owners, read before locking.
+     *
+     * @return list<string>
+     */
+    private function chainIds(?string $principalId): array
+    {
+        $ids = [];
+
+        while ($principalId !== null && ! in_array($principalId, $ids, true)) {
+            $ids[] = $principalId;
+            $principalId = Principal::query()->useWritePdo()->whereKey($principalId)->value('owner_principal_id');
+        }
+
+        return $ids;
     }
 
     /** The key's principal and each owner above it exist and are neither deactivated nor expired. */

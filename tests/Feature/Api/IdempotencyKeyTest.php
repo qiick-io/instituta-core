@@ -15,9 +15,12 @@ use App\Data\IdempotencyKeyData;
 use App\Data\ReportGapData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\GapReportKindEnum;
+use App\Enums\OffboardingStatusEnum;
 use App\Models\ApiKey;
+use App\Models\Company;
 use App\Models\GapReport;
 use App\Models\Item;
+use App\Models\OffboardingRequest;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
@@ -25,8 +28,10 @@ use App\Models\Source;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\BrainRequestScopeService;
+use App\Services\ClientErasureService;
 use App\Services\IdempotencyKeyService;
 use App\Services\PrincipalLifecycleService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -439,3 +444,68 @@ it('clears the binding of a keyed create that committed before the revocation to
         ->and(GapReport::query()->whereNotNull('idempotency_key')->count())->toBe(0)
         ->and($writer['key']->refresh()->revoked_at)->not->toBeNull();
 });
+
+/**
+ * The credential locks a callback takes, in order: 1 the super-admin mutex, 2 principal rows,
+ * 3 API key rows (the shapes CredentialLockService and SuperAdminMutex issue).
+ *
+ * @return list<int>
+ */
+function credentialLockSequence(Closure $callback): array
+{
+    $sequence = [];
+    DB::listen(function (QueryExecuted $query) use (&$sequence): void {
+        $rank = match (true) {
+            str_contains($query->sql, '"access_locks"') && str_starts_with($query->sql, 'select') => 1,
+            preg_match('/^select "id" from "principals" where "id" in \(.*\) order by "id" asc/', $query->sql) === 1 => 2,
+            preg_match('/^select "id" from "api_keys" where "id" in \(.*\) order by "id" asc/', $query->sql) === 1 => 3,
+            default => null,
+        };
+
+        if ($rank !== null) {
+            $sequence[] = $rank;
+        }
+    });
+
+    try {
+        $callback();
+    } catch (Throwable) {
+        // Only the locks taken matter here.
+    }
+
+    return $sequence;
+}
+
+it('takes the mutex, then principals, then keys, on every path that touches credentials', function (string $path): void {
+    $person = idempotencyWriteKey();
+    $agent = Principal::factory()->agent()->create(['organisation_id' => $person['organisation']->id, 'owner_principal_id' => $person['principal']->id]);
+    $agentWriter = idempotencyWriteKey(principal: $agent);
+
+    $sequence = credentialLockSequence(match ($path) {
+        'keyed gap report' => fn () => reportGapWithIdempotencyKey($agentWriter['headers'])->assertCreated(),
+        'keyed proposal' => fn () => proposeWithIdempotencyKey($person['headers'])->assertCreated(),
+        'deactivation' => fn () => app(PrincipalLifecycleService::class)->deactivate($person['principal']),
+        'erasure' => fn () => app(DeleteUserAction::class)->execute($person['principal']->user),
+        'client offboarding' => function () use ($person): void {
+            $client = Company::factory()->client()->create(['organisation_id' => $person['organisation']->id]);
+            $person['key']->forceFill(['scope_type' => ScopeTypeEnum::Company, 'scope_id' => $client->id])->save();
+            app(ClientErasureService::class)->erase(OffboardingRequest::factory()->create([
+                'company_id' => $client->id,
+                'status' => OffboardingStatusEnum::Exported,
+                'export_path' => storage_path('framework/testing/lock-order'),
+            ]));
+        },
+    });
+
+    // A later mutex query re-enters a lock already held; a principal lock after a key lock breaks the order.
+    $firstKeyLock = array_search(3, $sequence, true);
+    $principalLocks = array_keys($sequence, 2, true);
+
+    expect($principalLocks)->not->toBeEmpty()
+        ->and($firstKeyLock)->not->toBeFalse()
+        ->and(max($principalLocks))->toBeLessThan($firstKeyLock);
+
+    if ($path !== 'keyed gap report') {
+        expect($sequence[0])->toBe(1);
+    }
+})->with(['keyed gap report', 'keyed proposal', 'deactivation', 'erasure', 'client offboarding']);

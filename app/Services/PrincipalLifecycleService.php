@@ -22,7 +22,8 @@ final class PrincipalLifecycleService
     public function deactivate(Principal $principal): Principal
     {
         return DB::transaction(function () use ($principal): Principal {
-            // Lock and revoke every key of the subtree before anything else, then clear their Idempotency-Keys (#379).
+            // First in the global lock order (CredentialLockService): the mutex, the subtree's principals
+            // and keys; then revoke them and clear their Idempotency-Keys (#379) before the directory writes.
             $revokedKeyPrincipalIds = app(ForgetIdempotencyKeysAction::class)->forPrincipals([$principal->id]);
             $ownedIds = Principal::query()->where('owner_principal_id', $principal->id)->pluck('id')->all();
             app(PrincipalDirectoryContract::class)->deactivate(AccessPrincipal::query()->findOrFail($principal->id), DeactivationReasonEnum::Offboarded);
