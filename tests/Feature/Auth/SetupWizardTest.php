@@ -71,6 +71,18 @@ it('shares a rate limit between link checks and setup submissions', function ():
     $this->postJson(route('setup.store'))->assertTooManyRequests();
 });
 
+it('shares the package password guidance and its minimum with the setup page', function (): void {
+    app(SetupTokenService::class)->issue();
+
+    // @qiick/password-input reads both top-level props under every new-password field.
+    $this->get(route('setup.show'))
+        ->assertOk()
+        ->assertInertia(fn (AssertableInertia $page) => $page
+            ->component('auth/setup')
+            ->where('passwordGuidance', __('access::passwords.guidance', ['min' => 15, 'max' => 128]))
+            ->where('passwordMinLength', 15));
+});
+
 it('locks setup for an existing account including a soft-deleted account', function (bool $isDeleted): void {
     $token = app(SetupTokenService::class)->issue();
     User::factory()->create(['deleted_at' => $isDeleted ? now() : null]);

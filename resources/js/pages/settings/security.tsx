@@ -7,7 +7,7 @@ import type { Props as ManagePasskeysProps } from '@/components/manage-passkeys'
 import ManagePasskeys from '@/components/manage-passkeys';
 import type { Props as ManageTwoFactorProps } from '@/components/manage-two-factor';
 import ManageTwoFactor from '@/components/manage-two-factor';
-import PasswordInput from '@/components/password-input';
+import { PasswordInput } from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import {
     Field,
@@ -161,8 +161,7 @@ export default function Security(props: Props) {
                                                 passwordrules={
                                                     props.passwordRules
                                                 }
-                                                showStrength
-                                                strengthId="password-strength"
+                                                isNewPassword
                                                 aria-invalid={
                                                     formErrors.password
                                                         ? true
@@ -170,8 +169,8 @@ export default function Security(props: Props) {
                                                 }
                                                 aria-describedby={
                                                     formErrors.password
-                                                        ? 'password-error password-strength'
-                                                        : 'password-strength'
+                                                        ? 'password-error'
+                                                        : undefined
                                                 }
                                             />
 
