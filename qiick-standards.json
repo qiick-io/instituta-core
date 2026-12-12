@@ -420,6 +420,7 @@
         "api-key-secret-dialog",
         "api-key-list-row",
         "api-key-scopes",
+        "mcp-oauth-consent",
         "invitation-flow"
     ],
     "conformance": {

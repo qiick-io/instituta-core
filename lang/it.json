@@ -1,4 +1,8 @@
 {
+    "This client has no effective access.": "Questo client non ha accesso effettivo.",
+    "This client can read the brain, report gaps and open or edit its change proposals.": "Questo client può leggere il Brain, segnalare lacune e aprire o modificare le proprie proposte.",
+    "This client can read the brain and report gaps.": "Questo client può leggere il Brain e segnalare lacune.",
+    " Access follows the client’s current perimeter and visibility limit.": " L’accesso segue il perimetro e il limite di visibilità attuali del client.",
     "This key has no effective access.": "Questa chiave non ha accesso effettivo.",
     "It cannot read the brain, open proposals or change settings.": "Non può leggere il Brain, aprire proposte o modificare le impostazioni.",
     "This key can read the brain, report gaps and open or edit its change proposals.": "Questa chiave può leggere il Brain, segnalare lacune e aprire o modificare le proprie proposte.",
