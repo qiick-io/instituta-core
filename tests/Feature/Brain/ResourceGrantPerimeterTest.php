@@ -124,6 +124,46 @@ it('matches MySQL items and revisions on indexed keys inside the authorised boun
     }
 });
 
+it('rejects stale MySQL perimeter indexes, view projections and columns before upgrade', function (): void {
+    $connection = DB::connection();
+
+    if ($connection->getDriverName() !== 'mysql') {
+        $this->markTestSkipped('MySQL uses generated perimeter keys in these views.');
+    }
+
+    $this->artisan('instituta:check')->assertSuccessful();
+
+    Schema::table('items', fn ($table) => $table->dropUnique(['perimeter_record_key']));
+    $this->artisan('instituta:check')
+        ->expectsOutputToContain('Unique index on [items.perimeter_record_key] is missing.')
+        ->assertFailed();
+    Schema::table('items', fn ($table) => $table->unique('perimeter_record_key'));
+
+    $grammar = $connection->getQueryGrammar();
+    $definitions = array_column(Schema::getViews($connection->getDatabaseName()), 'definition', 'name');
+
+    foreach (['items', 'item_revisions'] as $table) {
+        $view = app(BrainResourceRegistryService::class)->candidateTable($table);
+        $recordKey = $grammar->wrap($connection->getDatabaseName().".{$table}.perimeter_record_key");
+        $legacyKey = "concat('{$table}:', ".$grammar->wrap($table.'.id').')';
+
+        foreach ([$view, 'brain_perimeter_records'] as $viewName) {
+            $legacyDefinition = str_replace($recordKey, $legacyKey, $definitions[$viewName]);
+            DB::unprepared('CREATE OR REPLACE VIEW '.$grammar->wrapTable($viewName).' AS '.$legacyDefinition);
+            $this->artisan('instituta:check')
+                ->expectsOutputToContain("View [{$viewName}] must project [{$table}.perimeter_record_key] as [record_key].")
+                ->assertFailed();
+        }
+
+        $definitions['brain_perimeter_records'] = $legacyDefinition;
+        Schema::dropColumns($table, ['perimeter_record_key']);
+        $this->artisan('instituta:check')
+            ->expectsOutputToContain("Column [{$table}.perimeter_record_key] is missing.")
+            ->expectsOutputToContain('beta schema drift: reset the database (docs/upgrade.md)')
+            ->assertFailed();
+    }
+});
+
 it('counts only authorized proposals and gap references in an inheriting product', function (): void {
     $principal = Principal::factory()->person()->create();
     $this->actingAs($principal->user);

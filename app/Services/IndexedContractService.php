@@ -1071,7 +1071,11 @@ final class IndexedContractService
         foreach (array_reverse($layers) as $layer) {
             $query = ($read->usesLiveIndex()
                 ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(
-                    Item::query()->withinPerimeter($perimeter), $read->freeze,
+                    Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: true)->select([
+                        'id', 'stable_key', 'source_id', 'path', 'commit', 'resolution_key', 'trust_level', 'severity',
+                        'applies_to', 'title', 'summary', 'visibility', 'token_estimate', 'status', 'superseded_by',
+                        'decision_date', 'effective_date', 'review_date',
+                    ]), $read->freeze,
                 ))
                 : $this->readRevisions($perimeter, $read))
                 ->where('organisation_id', $company->organisation_id)
@@ -1086,7 +1090,10 @@ final class IndexedContractService
 
             $query->orderBy('path')->orderBy('id');
 
-            foreach ($this->sourceTrust()->iterateWithCurrentLevel($query) as $record) {
+            // Resolve each live layer in one ordered statement so its grant window cannot shift between pages.
+            $records = $read->usesLiveIndex() ? $query->get() : $this->sourceTrust()->iterateWithCurrentLevel($query);
+
+            foreach ($records as $record) {
                 $item = $this->readItem($record);
                 $key = (string) $item->resolution_key;
                 $trust = $this->trust($item);
