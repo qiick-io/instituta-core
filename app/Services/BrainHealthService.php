@@ -106,7 +106,7 @@ final class BrainHealthService
                     'warning',
                     null,
                     $paths[0],
-                    $source->name.': the sync skipped '.count($paths).' file(s) ('.$reason.'), first '.implode(', ', array_slice($paths, 0, 3)).'.',
+                    $source->name.': '.trans_choice('the sync skipped :count file|the sync skipped :count files', count($paths), ['count' => count($paths)]).' ('.$reason.'), first '.implode(', ', array_slice($paths, 0, 3)).'.',
                     'Move the files inside the brain format, or exclude them on purpose.',
                 );
             }
