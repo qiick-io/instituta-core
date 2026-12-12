@@ -1,37 +1,43 @@
-import type { PasswordPolicy } from '@/types';
+/** Lengths of the meter's steps: NIST SP 800-63B-4 asks 15 for a single-factor password. */
+export const STRONG_PASSWORD_LENGTH = 15;
+export const MEDIUM_PASSWORD_LENGTH = 12;
+
+export type PasswordStrengthLevel = 'weak' | 'medium' | 'strong';
 
 export type PasswordStrength = {
+    level: PasswordStrengthLevel;
+    /** Fill of the meter, 0–100; full at the strong length. */
     progress: number;
-    level: PasswordPolicy;
+    /** Whether the value is long enough for the product's password policy. */
     meetsPolicy: boolean;
 };
 
-/** Minimum lengths of the password policies, as in SettingsRepositoryService. */
-const POLICY_MIN_LENGTHS = {
-    weak: 8,
-    medium: 12,
-    strong: 15,
-} satisfies Record<PasswordPolicy, number>;
-
 /**
- * Advisory meter for a new password. NIST SP 800-63B-4 counts length only, so the meter
- * does too: no character classes are rewarded. Length is in code points, like the server.
+ * Advisory meter for a new password. NIST SP 800-63B-4 §3.1.1.2 counts length
+ * only and forbids composition rules, so mixing character classes earns
+ * nothing here either. Length is in code points, like the server's
+ * `mb_strlen()`, not UTF-16 units. The server's policy (qiick/laravel-access)
+ * stays the only check that accepts or rejects the password.
  */
 export function evaluatePasswordStrength(
     value: string,
-    minLength: number,
+    policyMinimumLength: number,
 ): PasswordStrength {
     const length = Array.from(value).length;
-    const level: PasswordPolicy =
-        length >= POLICY_MIN_LENGTHS.strong
+    const level: PasswordStrengthLevel =
+        length >= STRONG_PASSWORD_LENGTH
             ? 'strong'
-            : length >= POLICY_MIN_LENGTHS.medium
+            : length >= MEDIUM_PASSWORD_LENGTH
               ? 'medium'
               : 'weak';
-    const progress = Math.min(
-        100,
-        Math.round((length / POLICY_MIN_LENGTHS.strong) * 100),
-    );
 
-    return { progress, level, meetsPolicy: length >= minLength };
+    return {
+        level,
+        progress: Math.round(
+            (Math.min(length, STRONG_PASSWORD_LENGTH) /
+                STRONG_PASSWORD_LENGTH) *
+                100,
+        ),
+        meetsPolicy: length >= policyMinimumLength,
+    };
 }

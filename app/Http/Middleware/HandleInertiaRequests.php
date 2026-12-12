@@ -82,10 +82,11 @@ class HandleInertiaRequests extends Middleware
             'review' => Inertia::defer(fn (): array => app(ReviewCountsService::class)->counts(
                 app(SessionBootstrapService::class)->forRequest(request())->perimeter,
             )),
+            // The hint under every new-password field and its policy minimum (@qiick/password-input).
+            'passwordGuidance' => fn (): string => app(PasswordPolicyService::class)->guidance(SettingsRepositoryService::PASSWORD_POLICY),
+            'passwordMinLength' => fn (): int => SettingsRepositoryService::PASSWORD_POLICY->minLength(),
             'instanceSettings' => [
                 'reportBugUrl' => $settings->reportBugUrl(),
-                'passwordMinLength' => SettingsRepositoryService::PASSWORD_POLICY->minLength(),
-                'passwordGuidance' => app(PasswordPolicyService::class)->guidance(SettingsRepositoryService::PASSWORD_POLICY),
                 'sidebarModules' => $settings->sidebarModules(),
             ],
             'notifications' => Inertia::defer(function () use ($user): array {

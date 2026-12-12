@@ -1,6 +1,6 @@
 import { Form, Head } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
-import PasswordInput from '@/components/password-input';
+import { PasswordInput } from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import {
     Field,
@@ -77,15 +77,14 @@ export default function ResetPassword({ token, email }: Props) {
                                 className="mt-1 block w-full"
                                 autoFocus
                                 placeholder={t('common.password')}
-                                showStrength
-                                strengthId="password-strength"
+                                isNewPassword
                                 aria-invalid={
                                     errors.password ? true : undefined
                                 }
                                 aria-describedby={
                                     errors.password
-                                        ? 'password-error password-strength'
-                                        : 'password-strength'
+                                        ? 'password-error'
+                                        : undefined
                                 }
                             />
                             <FieldError id="password-error">
