@@ -13,9 +13,11 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Data\SourceFormData;
 use App\Enums\ApiKeyScopeEnum;
+use App\Enums\ContractErrorCodeEnum;
 use App\Enums\RoleEnum as ApplicationRoleEnum;
 use App\Enums\SyncStatusEnum;
 use App\Exceptions\ApiKeyScopeException;
+use App\Exceptions\ContractException;
 use App\Jobs\SyncSourceJob;
 use App\Models\ApiKey;
 use App\Models\GitCredential;
@@ -24,12 +26,15 @@ use App\Models\Source;
 use App\Models\SourcePolicyRequest;
 use App\Models\User;
 use App\Services\BrainRequestScopeService;
+use App\Services\Mcp\McpSourceManagementService;
 use App\Services\SourceSyncService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Queue\SyncQueue;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -466,4 +471,70 @@ it('lists pending requests from several keys', function (): void {
     $sources = sourceTool($first, 'instituta_sources')->json('result.structuredContent.sources');
 
     expect(collect($sources)->sum(fn (array $source): int => count($source['pending_requests'])))->toBe(2);
+});
+
+it('locks the key\'s owner chain, the key and the organisation before the source, as client offboarding does', function (): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $sql = [];
+    DB::listen(function (QueryExecuted $query) use (&$sql): void {
+        $sql[] = $query->sql;
+    });
+
+    sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'trust_level' => 'reference']);
+
+    $first = fn (string $pattern): int|false => collect($sql)->search(fn (string $query): bool => preg_match($pattern, $query) === 1);
+    $principals = $first('/^select "principals"\.\* from "principals" where "id" in \(.*\) order by "id" asc/');
+    $key = $first('/^select "api_keys"\.\* from "api_keys" where "id" in \(.*\) order by "id" asc/');
+    $organisation = $first('/^select \* from "organisations" where "organisations"\."id" = \? limit 1/');
+    $source = $first('/from "sources" .*"sources"\."id" = \?/');
+
+    expect([$principals, $key, $organisation, $source])->not->toContain(false)
+        ->and($principals)->toBeLessThan($key)
+        ->and($key)->toBeLessThan($organisation)
+        ->and($organisation)->toBeLessThan($source);
+});
+
+it('refuses a source write whose key was revoked after authentication, judging the locked key row', function (): void {
+    sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $key = ApiKey::query()->latest('created_at')->firstOrFail();
+    $sources = app(McpSourceManagementService::class);
+    $actor = $sources->actor($key, app(BrainRequestScopeService::class)->fromApiKey($key), ApiKeyScopeEnum::SourcesWrite);
+    ApiKey::query()->whereKey($key->id)->update(['revoked_at' => now()]);
+
+    expect(fn () => DB::transaction(fn () => $sources->manageableSource($actor, $this->source->id)))
+        ->toThrow(fn (ContractException $exception) => expect($exception->errorCode)->toBe(ContractErrorCodeEnum::Unauthenticated));
+});
+
+it('refuses a source whose perimeter columns changed between the perimeter read and its lock', function (string $column, mixed $value): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $sourceId = $this->source->id;
+    $hasMoved = false;
+    // Right after the perimeter read and before the locking read: a writer that committed meanwhile.
+    DB::listen(function (QueryExecuted $query) use ($sourceId, $column, $value, &$hasMoved): void {
+        if (! $hasMoved && str_contains($query->sql, 'as "sources"') && in_array($sourceId, $query->bindings, true)) {
+            $hasMoved = true;
+            DB::table('sources')->where('id', $sourceId)->update([$column => $value]);
+        }
+    });
+
+    expect(sourceToolError(sourceTool($plain, 'instituta_source_update', ['source_id' => $sourceId, 'sync_interval_minutes' => 30])))->toContain('No source with this source_id')
+        ->and($hasMoved)->toBeTrue()
+        ->and(Source::query()->findOrFail($sourceId)->sync_interval_minutes)->not->toBe(30);
+})->with([
+    'folder' => ['path', 'elsewhere'],
+    'visibility' => ['default_visibility', 'restricted'],
+]);
+
+it('never locks a source of another organisation', function (): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $foreign = Source::factory()->github()->shared()->create();
+    $foreignReads = [];
+    DB::listen(function (QueryExecuted $query) use ($foreign, &$foreignReads): void {
+        if (str_starts_with($query->sql, 'select * from "sources" where') && in_array($foreign->id, $query->bindings, true)) {
+            $foreignReads[] = $query->sql;
+        }
+    });
+
+    expect(sourceToolError(sourceTool($plain, 'instituta_source_update', ['source_id' => $foreign->id, 'sync_interval_minutes' => 30])))->toContain('No source with this source_id')
+        ->and($foreignReads)->toBe([]);
 });

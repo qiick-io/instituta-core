@@ -13,6 +13,7 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\GitCredential;
+use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
@@ -23,6 +24,7 @@ use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\BrainRequestScopeService;
+use App\Services\CredentialLockService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SourceTrustService;
 use Closure;
@@ -118,11 +120,18 @@ final readonly class McpSourceManagementService
      */
     public function manageableSource(McpSourceActorData $actor, mixed $sourceId): Source
     {
-        $source = is_string($sourceId) && Str::isUuid($sourceId)
-            ? $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)->whereKey($sourceId)->lockForUpdate()->first()
+        $this->lockActorCredential($actor);
+        // Resolved in the key's organisation and perimeter first, so no other tenant's row is ever locked.
+        $candidate = is_string($sourceId) && Str::isUuid($sourceId)
+            ? $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)
+                ->where('organisation_id', $actor->key->organisation_id)->whereKey($sourceId)->first()
             : null;
+        // Then the base row, by a locking read: the perimeter read above can come from InnoDB's snapshot,
+        // which predates the lock waits, so it may show a source erased or moved meanwhile.
+        $source = $candidate === null ? null
+            : Source::query()->useWritePdo()->where('organisation_id', $actor->key->organisation_id)->whereKey($candidate->id)->lockForUpdate()->first();
 
-        if ($source === null) {
+        if ($source === null || ! $this->hasSameEligibility($candidate, $source)) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'No source with this source_id in the key\'s perimeter. List them with instituta_sources.');
         }
 
@@ -131,6 +140,44 @@ final readonly class McpSourceManagementService
         }
 
         return $source;
+    }
+
+    /**
+     * The columns the source perimeter reads (BrainPerimeterViewsService: organisation, company, product,
+     * folder, visibility) are unchanged between the perimeter read and the locked row. Anything else
+     * means the source moved while this call waited: refused, never authorised on the older state.
+     */
+    private function hasSameEligibility(Source $candidate, Source $locked): bool
+    {
+        foreach (['organisation_id', 'company_id', 'product_id', 'path', 'default_visibility'] as $column) {
+            if ($candidate->getRawOriginal($column) !== $locked->getRawOriginal($column)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * The key's owner chain, the key, then the organisation row, before the source: the order client
+     * offboarding takes them in (CredentialLockService), so neither waits on the other in a cycle. The
+     * policy request insert references the key and the organisation, whose foreign key checks would
+     * otherwise lock them after the source. Judged on the locked rows: a key revoked or an owner
+     * deactivated meanwhile writes nothing.
+     *
+     * @throws ContractException
+     */
+    private function lockActorCredential(McpSourceActorData $actor): void
+    {
+        $locks = app(CredentialLockService::class);
+        $locked = $locks->lock($locks->ownerChain($actor->key->owner_principal_id), [$actor->key->id]);
+        $key = $locked['keys']->get($actor->key->id);
+
+        if ($key === null || $key->revoked_at !== null || $key->expires_at?->isPast() || ! $locks->isChainActive($key->owner_principal_id, $locked['principals'])) {
+            throw new ContractException(ContractErrorCodeEnum::Unauthenticated, 'API key has been revoked.');
+        }
+
+        Organisation::query()->useWritePdo()->whereKey($key->organisation_id)->sharedLock()->first();
     }
 
     /** @throws ContractException */

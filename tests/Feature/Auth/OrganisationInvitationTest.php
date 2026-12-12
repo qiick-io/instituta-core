@@ -13,6 +13,8 @@ use App\Notifications\OrganisationInvitationNotification;
 use App\Services\PrincipalLifecycleService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Activitylog\Models\Activity;
@@ -569,4 +571,42 @@ it('lets a former member accept a fresh invitation and reactivates membership', 
             ->active()
             ->exists(),
     )->toBeTrue();
+});
+
+it('reactivates a former member under the credential lock order: the mutex first, then the member\'s principal rows', function (): void {
+    $admin = invitationAdmin();
+    $organisation = Organisation::query()->findOrFail(
+        Principal::query()->where('user_id', $admin->id)->value('organisation_id'),
+    );
+    $former = assignOrganisationRole(User::factory()->create(['email' => 'locked-return@example.test']), RoleEnum::Reader->value, $organisation->id);
+    $principalId = Principal::query()->where('user_id', $former->id)->where('organisation_id', $organisation->id)->value('id');
+    Principal::query()->whereKey($principalId)->update(['deactivated_at' => now()]);
+    OrganisationInvitation::query()->create([
+        'organisation_id' => $organisation->id,
+        'email' => 'locked-return@example.test',
+        'roles' => [RoleEnum::Reader->value],
+        'token_hash' => hash('sha256', 'locked-return-token'),
+        'invited_by_user_id' => $admin->id,
+        'expires_at' => now()->addDay(),
+    ]);
+    $queries = [];
+    DB::listen(function (QueryExecuted $query) use (&$queries): void {
+        $queries[] = ['sql' => $query->sql, 'bindings' => $query->bindings];
+    });
+
+    $this->actingAs($former)
+        ->post(route('invitations.accept.store', ['token' => 'locked-return-token']))
+        ->assertRedirect(route('dashboard'));
+
+    $sql = array_column($queries, 'sql');
+    $firstMutex = collect($sql)->search(fn (string $query): bool => str_contains($query, '"access_locks"'));
+    // lockPendingInvitation's first locking read: the invitation's organisation row.
+    $firstInvitationLock = collect($sql)->search(fn (string $query): bool => str_starts_with($query, 'select exists(select * from "organisations"'));
+    $principalLock = collect($queries)->first(fn (array $query): bool => preg_match('/^select "principals"\.\* from "principals" where "id" in \(.*\) order by "id" asc/', $query['sql']) === 1);
+
+    expect($firstMutex)->not->toBeFalse()
+        ->and($firstInvitationLock)->not->toBeFalse()
+        ->and($firstMutex)->toBeLessThan($firstInvitationLock)
+        ->and($principalLock['bindings'] ?? null)->toBe([$principalId])
+        ->and(Principal::query()->whereKey($principalId)->value('deactivated_at'))->toBeNull();
 });
