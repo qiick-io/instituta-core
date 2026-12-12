@@ -297,7 +297,7 @@ Every PHP repo's test setup (`tests/Pest.php` or `tests/TestCase.php`) calls `Ht
 
 - is versioned in its path, `/api/v1/…`; a breaking change (a removed or renamed field or route, a new required parameter, a changed type or error code) is a new version, `/api/v2`, never a change to `v1`;
 - is described by a hand-written OpenAPI 3.1 file in `resources/openapi/<api>-v<N>.yaml`, served at `/api/v<N>/openapi.json`, with a test that fails when a route in `routes/api.php` is missing from the file (`docs/api.md`);
-- answers errors in the fleet shape (F11), with named rate limiters and their `RateLimit-*` / `Retry-After` headers;
+- answers errors in the fleet shape (F11), with named rate limiters and the IETF `RateLimit-Policy` / `RateLimit` fields (draft-ietf-httpapi-ratelimit-headers-12), plus `Retry-After` on a 429 (`docs/api.md`, Limits); `X-RateLimit-*` is deprecated and stays for one minor only;
 - retires a version only after announcing it: every response of the old version carries `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers for at least six months, the CHANGELOG and the API docs say so, and the version is removed only in a major release.
 
 **Why.** On 2026-11-25 three products had an OpenAPI file (externa-core, instituta-core, signaculum-core) and excubia-app had API routes without one; nothing said how a version ends. Clients of a self-hosted product upgrade on the operator's schedule, not ours, so an API change they cannot see coming breaks them silently.
