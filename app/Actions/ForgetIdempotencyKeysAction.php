@@ -47,9 +47,11 @@ final class ForgetIdempotencyKeysAction
     public function forPrincipals(array $principalIds): array
     {
         $locks = app(CredentialLockService::class);
+        // The mutex before enumerating: issuance takes it too, so the set below is complete.
+        $locks->mutex();
         $ownerIds = $locks->withOwnedAgents($principalIds);
         $apiKeyIds = $locks->keysOf($ownerIds);
-        $locks->lock($ownerIds, $apiKeyIds, withMutex: true);
+        $locks->lock($ownerIds, $apiKeyIds);
 
         ApiKey::query()->whereIn('id', $apiKeyIds)->whereNull('revoked_at')->update(['revoked_at' => now()]);
         $this->execute($apiKeyIds);

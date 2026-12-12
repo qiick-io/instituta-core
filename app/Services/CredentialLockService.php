@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\ApiKey;
 use App\Models\Principal;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\SuperAdminMutex;
 
@@ -24,22 +25,29 @@ use Qiick\Access\SuperAdminMutex;
 final class CredentialLockService
 {
     /**
+     * Step 1. Shutdown and offboarding take it before they enumerate the credentials they will lock,
+     * so no key issued meanwhile (issuance takes it too) escapes the set.
+     */
+    public function mutex(): void
+    {
+        SuperAdminMutex::acquire(DB::connection(), shouldAdvance: false);
+    }
+
+    /**
+     * Steps 2 and 3. The locking reads return the rows as last committed; validate against these,
+     * never against an earlier plain read, which on InnoDB REPEATABLE READ is the transaction's
+     * snapshot and can predate a revocation.
+     *
      * @param  list<string>  $principalIds
      * @param  list<string>  $apiKeyIds
+     * @return array{principals: Collection<string, Principal>, keys: Collection<string, ApiKey>}
      */
-    public function lock(array $principalIds, array $apiKeyIds, bool $withMutex = false): void
+    public function lock(array $principalIds, array $apiKeyIds): array
     {
-        if ($withMutex) {
-            SuperAdminMutex::acquire(DB::connection(), shouldAdvance: false);
-        }
-
-        if ($principalIds !== []) {
-            Principal::query()->useWritePdo()->whereIn('id', $principalIds)->orderBy('id')->lockForUpdate()->pluck('id');
-        }
-
-        if ($apiKeyIds !== []) {
-            ApiKey::query()->useWritePdo()->whereIn('id', $apiKeyIds)->orderBy('id')->lockForUpdate()->pluck('id');
-        }
+        return [
+            'principals' => $principalIds === [] ? new Collection : Principal::query()->useWritePdo()->select('principals.*')->whereIn('id', $principalIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id'),
+            'keys' => $apiKeyIds === [] ? new Collection : ApiKey::query()->useWritePdo()->select('api_keys.*')->whereIn('id', $apiKeyIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id'),
+        ];
     }
 
     /**

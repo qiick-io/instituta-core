@@ -204,6 +204,8 @@ final class ClientErasureService
     private function lockCredentials(string $organisationId, string $companyId, array $productIds): void
     {
         $locks = app(CredentialLockService::class);
+        // The mutex before enumerating: issuance takes it too, so no key issued meanwhile escapes.
+        $locks->mutex();
         $scopedKeys = $this->scopedKeys($companyId, $productIds)->get(['id', 'owner_principal_id']);
         /** @var list<string> $roots */
         $roots = array_values(array_unique([
@@ -214,7 +216,7 @@ final class ClientErasureService
         /** @var list<string> $scopedKeyIds */
         $scopedKeyIds = $scopedKeys->pluck('id')->all();
 
-        $locks->lock($principalIds, array_values(array_unique([...$scopedKeyIds, ...$locks->keysOf($principalIds)])), withMutex: true);
+        $locks->lock($principalIds, array_values(array_unique([...$scopedKeyIds, ...$locks->keysOf($principalIds)])));
     }
 
     /**

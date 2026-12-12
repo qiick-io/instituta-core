@@ -457,8 +457,8 @@ function credentialLockSequence(Closure $callback): array
     DB::listen(function (QueryExecuted $query) use (&$sequence): void {
         $rank = match (true) {
             str_contains($query->sql, '"access_locks"') && str_starts_with($query->sql, 'select') => 1,
-            preg_match('/^select "id" from "principals" where "id" in \(.*\) order by "id" asc/', $query->sql) === 1 => 2,
-            preg_match('/^select "id" from "api_keys" where "id" in \(.*\) order by "id" asc/', $query->sql) === 1 => 3,
+            preg_match('/^select "principals"\.\* from "principals" where "id" in \(.*\) order by "id" asc/', $query->sql) === 1 => 2,
+            preg_match('/^select "api_keys"\.\* from "api_keys" where "id" in \(.*\) order by "id" asc/', $query->sql) === 1 => 3,
             default => null,
         };
 
@@ -509,3 +509,52 @@ it('takes the mutex, then principals, then keys, on every path that touches cred
         expect($sequence[0])->toBe(1);
     }
 })->with(['keyed gap report', 'keyed proposal', 'deactivation', 'erasure', 'client offboarding']);
+
+it('validates a keyed create only against the rows its locking reads return', function (): void {
+    $writer = idempotencyWriteKey();
+    $queries = [];
+    DB::listen(function (QueryExecuted $query) use (&$queries): void {
+        $queries[] = $query->sql;
+    });
+
+    DB::transaction(fn () => app(IdempotencyKeyService::class)->bindable($writer['key'], new IdempotencyKeyData(IDEMPOTENCY_TEST_KEY, str_repeat('a', 64))));
+
+    $isLock = fn (string $sql): bool => preg_match('/^select "(principals|api_keys)"\.\* from "(principals|api_keys)" where "id" in \(.*\) order by "id" asc/', $sql) === 1;
+    $firstLock = collect($queries)->search($isLock);
+    // After the first lock, no plain read of a key or principal: on InnoDB it would see the older snapshot.
+    $plainReadsAfter = collect($queries)->slice((int) $firstLock)
+        ->filter(fn (string $sql): bool => preg_match('/from "(principals|api_keys)"/', $sql) === 1 && ! $isLock($sql));
+
+    expect($firstLock)->not->toBeFalse()
+        ->and($plainReadsAfter->all())->toBe([]);
+});
+
+it('takes the super-admin mutex before it enumerates the credentials to shut down', function (string $path): void {
+    $person = idempotencyWriteKey();
+    Principal::factory()->agent()->create(['organisation_id' => $person['organisation']->id, 'owner_principal_id' => $person['principal']->id]);
+    $client = Company::factory()->client()->create(['organisation_id' => $person['organisation']->id]);
+    $person['key']->forceFill(['scope_type' => ScopeTypeEnum::Company, 'scope_id' => $client->id])->save();
+    $queries = [];
+    DB::listen(function (QueryExecuted $query) use (&$queries): void {
+        $queries[] = $query->sql;
+    });
+
+    try {
+        $path === 'deactivation'
+            ? app(PrincipalLifecycleService::class)->deactivate($person['principal'])
+            : app(ClientErasureService::class)->erase(OffboardingRequest::factory()->create([
+                'company_id' => $client->id,
+                'status' => OffboardingStatusEnum::Exported,
+                'export_path' => storage_path('framework/testing/mutex-first'),
+            ]));
+    } catch (Throwable) {
+        // Only the order of the first queries matters here.
+    }
+
+    $firstMutex = collect($queries)->search(fn (string $sql): bool => str_contains($sql, '"access_locks"'));
+    $firstEnumeration = collect($queries)->search(fn (string $sql): bool => preg_match('/from "(principals|api_keys)" where .*"(owner_principal_id|scope_type|organisation_id)"/', $sql) === 1);
+
+    expect($firstMutex)->not->toBeFalse()
+        ->and($firstEnumeration)->not->toBeFalse()
+        ->and($firstMutex)->toBeLessThan($firstEnumeration);
+})->with(['deactivation', 'client offboarding']);

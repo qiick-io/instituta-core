@@ -9,6 +9,7 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Models\ApiKey;
 use App\Models\Principal;
 use Closure;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -105,11 +106,12 @@ final class IdempotencyKeyService
             return null;
         }
 
-        // The key's principal chain, then the key, in the global lock order (CredentialLockService).
-        app(CredentialLockService::class)->lock($this->chainIds($apiKey->owner_principal_id), [$apiKey->id]);
-        $key = ApiKey::query()->useWritePdo()->find($apiKey->id);
+        // The key's principal chain, then the key, in the global lock order (CredentialLockService);
+        // validated only against the rows those locking reads return.
+        $locked = app(CredentialLockService::class)->lock($this->chainIds($apiKey->owner_principal_id), [$apiKey->id]);
+        $key = $locked['keys']->get($apiKey->id);
 
-        if ($key === null || $key->revoked_at !== null || $key->expires_at?->isPast() || ! $this->isChainActive($key->owner_principal_id)) {
+        if ($key === null || $key->revoked_at !== null || $key->expires_at?->isPast() || ! $this->isChainActive($key->owner_principal_id, $locked['principals'])) {
             throw new HttpResponseException(new JsonResponse(
                 ['message' => 'API key has been revoked.', 'error' => ContractErrorCodeEnum::Unauthenticated->value],
                 401,
@@ -137,11 +139,17 @@ final class IdempotencyKeyService
         return $ids;
     }
 
-    /** The key's principal and each owner above it exist and are neither deactivated nor expired. */
-    private function isChainActive(?string $principalId): bool
+    /**
+     * The key's principal and each owner above it, among the locked rows, are neither deactivated
+     * nor expired. An owner missing from the locked set means the chain changed after it was read:
+     * refused rather than trusted.
+     *
+     * @param  Collection<string, Principal>  $locked
+     */
+    private function isChainActive(?string $principalId, Collection $locked): bool
     {
         for ($seen = []; $principalId !== null; $principalId = $principal->owner_principal_id) {
-            $principal = Principal::query()->useWritePdo()->find($principalId);
+            $principal = $locked->get($principalId);
 
             if ($principal === null || in_array($principalId, $seen, true) || $principal->deactivated_at !== null || $principal->expires_at?->isPast()) {
                 return false;
