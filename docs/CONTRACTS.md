@@ -17,7 +17,7 @@ Shared abilities: `brain:read` (required for every HTTP contract call) and `brai
 
 OAuth uses PKCE S256 and validates the `APP_URL/mcp` audience on every call. The grant's access ceiling is intersected with the human owner's current perimeter. Access tokens default to 15 minutes. The caller chooses whether to allow proposals when consenting to a connection.
 
-Rate limit (HTTP): 60 requests per minute per credential by default.
+Rate limit (HTTP): 60 requests per minute per credential by default. Keyless REST traffic (`throttle:instituta-api`) also gets the IETF `RateLimit-Policy` and `RateLimit` fields (draft-ietf-httpapi-ratelimit-headers-12), for example `RateLimit-Policy: "instituta-api";q=60;w=60`; its `429` carries `Retry-After`, and the `X-RateLimit-*` headers there are deprecated. The per-key limit does not send these fields yet.
 
 ## 2. Common types
 
