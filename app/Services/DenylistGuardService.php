@@ -8,7 +8,8 @@ use App\Brain\Exceptions\DenylistHitException;
 use App\Brain\Scanners\DenylistScanner;
 
 /**
- * App-layer never-ingest guard over config('instituta.ingest.denylist').
+ * App-layer never-ingest guard over the instance `ingest_denylist` setting (Settings →
+ * Authentication & security).
  */
 final class DenylistGuardService
 {
@@ -17,16 +18,17 @@ final class DenylistGuardService
     ) {}
 
     /**
-     * Pure parse of a comma-separated denylist string (trim, lowercase, drop empties).
+     * Pure parse of a denylist typed one per line or comma-separated (trim, lowercase, drop
+     * empties and duplicates).
      *
      * @return list<string>
      */
     public static function parseTokens(string $raw): array
     {
-        return array_values(array_filter(array_map(
+        return array_values(array_unique(array_filter(array_map(
             static fn (string $token): string => mb_strtolower(trim($token)),
-            explode(',', $raw),
-        ), static fn (string $token): bool => $token !== ''));
+            preg_split('/[,\r\n]+/', $raw) ?: [],
+        ), static fn (string $token): bool => $token !== '')));
     }
 
     /**
@@ -34,19 +36,7 @@ final class DenylistGuardService
      */
     public function tokens(): array
     {
-        $configured = config('instituta.ingest.denylist', []);
-        if (! is_array($configured)) {
-            return [];
-        }
-
-        $tokens = [];
-        foreach ($configured as $token) {
-            if (is_string($token) && trim($token) !== '') {
-                $tokens[] = $token;
-            }
-        }
-
-        return $tokens;
+        return app(SettingsRepositoryService::class)->ingestDenylist();
     }
 
     /** Enough rounds for any double or triple percent-encoding a Git host might resolve. */

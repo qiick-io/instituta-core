@@ -38,6 +38,9 @@ final class SettingsRepositoryService
 
     public const string MCP_OAUTH_ALLOWED = 'is_mcp_oauth_allowed';
 
+    /** Never-ingest tokens (lowercased list), refused on source name, remote URL and path. */
+    public const string INGEST_DENYLIST = 'ingest_denylist';
+
     /**
      * Always strong: NIST SP 800-63B-4 allows a shorter password only when every password
      * sign-in challenges a second factor, and here a user with a passkey but no TOTP signs in
@@ -109,6 +112,8 @@ final class SettingsRepositoryService
             'password_reject_compromised' => false,
             'two_factor_required' => false,
             self::MCP_OAUTH_ALLOWED => true,
+            // Empty by default: installs that must refuse named organisations add them in the UI.
+            self::INGEST_DENYLIST => [],
             'activity_retention_days' => (int) config('activitylog.clean_after_days', 365),
         ];
     }
@@ -157,6 +162,33 @@ final class SettingsRepositoryService
         }
 
         return $setting === null || $setting->value === true;
+    }
+
+    /**
+     * Never-ingest tokens, read from the primary on every call: the settings singleton lives
+     * across jobs in a queue worker, and a token an admin just added must stop the next sync.
+     * A database error propagates, so ingest fails closed.
+     *
+     * @return list<string>
+     */
+    public function ingestDenylist(): array
+    {
+        $setting = $this->instanceAppQuery()->useWritePdo()->where('key', self::INGEST_DENYLIST)->first(['value']);
+        $stored = $setting?->value;
+
+        if (! is_array($stored)) {
+            return [];
+        }
+
+        $tokens = [];
+
+        foreach ($stored as $token) {
+            if (is_string($token) && trim($token) !== '') {
+                $tokens[] = mb_strtolower(trim($token));
+            }
+        }
+
+        return $tokens;
     }
 
     /**

@@ -48,7 +48,6 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` | `false` | Let agent and service keys accept other principals' proposals over REST |
 | `INSTITUTA_GIT_ALLOWED_HOSTS` | `github.com:443` | Comma-separated `host:port` allowlist for Git remotes and for hosts selectable when creating a Git credential |
 | `INSTITUTA_LOCAL_SOURCE_ROOT` | empty | Absolute import directory for server-side local sources |
-| `INSTITUTA_INGEST_DENYLIST` | empty | Never-ingest tokens (comma-separated; matched case-insensitively on name, remote URL and path) |
 | `AI_ASSISTANT_ENABLED` | `false` | In-app assistant (ask the brain, proposal drafts); nothing calls a provider while off |
 | `AI_ASSISTANT_PROVIDER` | `openai-compatible` | `openai-compatible` (local Ollama / LM Studio at `OPENAI_COMPATIBLE_URL`), `anthropic`, `openai` or `gemini` (with their `*_API_KEY`) |
 | `AI_DAILY_PROMPT_LIMIT` | `0` | Prompts per user per day (chat and drafts); `0` = no limit |
@@ -59,7 +58,9 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `AI_EMBEDDINGS_MODEL_VERSION` | `1` | Increase when changing the dimensions or replacing a model under the same name. |
 | `AI_EMBEDDINGS_DIMENSIONS` | `768` | Vector size of the embedding model (`nomic-embed-text`: 768) |
 
-Upgrades replace `INSTITUTA_MCP_OAUTH_ALLOWED` with the audited instance setting.
+Upgrades replace `INSTITUTA_MCP_OAUTH_ALLOWED` and `INSTITUTA_INGEST_DENYLIST` with audited instance settings.
+Neither env value is read or imported any more: re-enter a never-ingest denylist in
+Settings → Authentication & security before the next sync.
 Explicit deployment overrides on `MCP_OAUTH_ENABLED` and `INSTITUTA_MCP_ENABLED`
 continue to take effect.
 
@@ -67,7 +68,7 @@ Full shapes: [`CONTRACTS.md`](CONTRACTS.md), [`config/instituta.php`](../config/
 
 ## Tenancy and denylist
 
-Reads and writes are organisation-scoped (grants + API key perimeter). A configurable never-ingest denylist (`INSTITUTA_INGEST_DENYLIST`, comma-separated; default empty) refuses matching tokens case-insensitively on name, remote URL and path.
+Reads and writes are organisation-scoped (grants + API key perimeter). An instance super-admin sets the never-ingest denylist in Settings → Authentication & security (one token per line or comma-separated; default empty). It refuses matching tokens case-insensitively on name, remote URL and path, when a source is added and at every sync. Each save is recorded in the activity log with the changed keys, never the tokens.
 
 Only an instance super-admin can register or retarget a server-side local source. Configure `INSTITUTA_LOCAL_SOURCE_ROOT` to a dedicated directory and grant the server read access to it. Registration and sync resolve source paths inside that directory. The server's private storage is excluded. Sync and proposal materialisation verify local paths and opened files while copying them into private workspaces. A changed path or symbolic link aborts the copy. Hard-linked files are skipped and logged. Git providers require explicit HTTPS URLs on `INSTITUTA_GIT_ALLOWED_HOSTS`. Link an organisation Git credential from Settings → Instance → Integrations for each private repository. Sources without a linked credential use anonymous Git access. For CLI registration, provide `INSTITUTA_API_KEY` from an instance super-admin with unrestricted owner access to the target organisation. To seed the demo agency, set the import directory to the absolute path of `database/demo` before running the seeder.
 

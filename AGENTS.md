@@ -63,7 +63,7 @@ Products use the official Laravel React starter kit (Laravel, Inertia, React, Ty
 
 # Instituta Core
 
-Instituta is the operating company brain, a Laravel 13, Inertia 3, React 19 and Vite+ app. Keep `app/Brain` self-contained. Observe `INSTITUTA_INGEST_DENYLIST` and never proxy writes to other qiick products. Keep the working-name publishing restrictions. Migrations are forward-only after the first tagged release.
+Instituta is the operating company brain, a Laravel 13, Inertia 3, React 19 and Vite+ app. Keep `app/Brain` self-contained. Observe the never-ingest denylist (instance setting `ingest_denylist`) and never proxy writes to other qiick products. Keep the working-name publishing restrictions. Migrations are forward-only after the first tagged release.
 
 - Run focused tests with `php artisan test <path>` or `--filter`.
 - Read [docs/agents/instituta.md](docs/agents/instituta.md) before changing the brain, ingest, contracts, theme, migrations or releases.

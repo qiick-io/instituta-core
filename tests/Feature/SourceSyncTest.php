@@ -55,9 +55,7 @@ use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Symfony\Component\Process\Process as SymfonyProcess;
 
 beforeEach(function (): void {
-    config([
-        'instituta.ingest.denylist' => ['acme', 'globex', 'initech'],
-    ]);
+    setIngestDenylist(['acme', 'globex', 'initech']);
 });
 
 it('refuses to add a source that hits the denylist', function (): void {
@@ -74,7 +72,7 @@ it('refuses to add a source that hits the denylist', function (): void {
 });
 
 it('allows sources when the denylist is empty', function (): void {
-    config(['instituta.ingest.denylist' => []]);
+    setIngestDenylist([]);
     $organisation = Organisation::factory()->create();
 
     $source = app(SourceRegistryService::class)->add(
