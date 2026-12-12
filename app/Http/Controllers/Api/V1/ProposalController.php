@@ -70,7 +70,7 @@ final class ProposalController extends Controller
         return $this->idempotency->handle(
             $request,
             $apiKey,
-            fn (string $key): ?Proposal => Proposal::query()->where('api_key_id', $apiKey->id)->where('idempotency_key', $key)->first(),
+            fn (string $key): ?Proposal => Proposal::query()->useWritePdo()->where('api_key_id', $apiKey->id)->where('idempotency_key', $key)->first(),
             fn (Proposal $proposal): JsonResponse => $this->replayed($perimeter, $proposal),
             fn (?IdempotencyKeyData $idempotency): JsonResponse => $this->open($request, $perimeter, $apiKey, $idempotency),
         );
@@ -118,6 +118,14 @@ final class ProposalController extends Controller
             return (new ApiMessageResource(['message' => 'Not found.', 'error' => ContractErrorCodeEnum::NotFound->value]))
                 ->response()
                 ->setStatusCode(404);
+        }
+
+        try {
+            $this->propose->assertBackingItem($perimeter, $current);
+        } catch (ContractException $exception) {
+            return (new ApiMessageResource(['message' => $exception->getMessage(), 'error' => $exception->errorCode->value]))
+                ->response()
+                ->setStatusCode(422);
         }
 
         return (new ProposalSummaryResource($this->queries->toProposedSummary($perimeter, $current)))

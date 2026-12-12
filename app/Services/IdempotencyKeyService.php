@@ -115,12 +115,19 @@ final class IdempotencyKeyService
     }
 
     /**
-     * The exact body bytes: no JSON re-encoding can merge distinct values (a big integer and a
-     * string of the same digits, {} and []). A client retries by resending the same bytes.
+     * Every input the handler reads: the method, the target path, the query string (Laravel fills
+     * fields the JSON body omits from it) and the exact body bytes, so no JSON re-encoding can merge
+     * distinct values (a big integer and a string of the same digits, {} and []). A client retries
+     * by resending the same request.
      */
     private function fingerprint(Request $request): string
     {
-        return hash('sha256', $request->getMethod()."\n".$request->getPathInfo()."\n".$request->getContent());
+        return hash('sha256', implode("\n", [
+            $request->getMethod(),
+            $request->getPathInfo(),
+            (string) $request->getQueryString(),
+            $request->getContent(),
+        ]));
     }
 
     private function refuse(ContractErrorCodeEnum $code, string $message, int $status): JsonResponse

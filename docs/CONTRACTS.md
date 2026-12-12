@@ -300,18 +300,18 @@ For an agent that finds something missing or wrong but cannot write the fix (#22
 
 ### 3.13.1 Retrying a create: `Idempotency-Key` (#379)
 
-`POST /proposals` and `POST /gaps` accept an optional `Idempotency-Key` header ([draft-ietf-httpapi-idempotency-key-header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/)). Send a new UUID per operation and the same one, with the same body bytes, on every retry of it. The key may be bare or an RFC 9651 String (`"…"`). Without the header the request runs as before.
+`POST /proposals` and `POST /gaps` accept an optional `Idempotency-Key` header ([draft-ietf-httpapi-idempotency-key-header](https://datatracker.ietf.org/doc/draft-ietf-httpapi-idempotency-key-header/)). Send a new UUID per operation and the same one, with the same query string and body bytes, on every retry of it. The key may be bare or an RFC 9651 String (`"…"`). Without the header the request runs as before.
 
 | Situation | Answer |
 |---|---|
-| Same key, same API key, same request (method, path, body bytes) | `201` with the created proposal or report as the key sees it **now**, and `Idempotent-Replayed: true`. Nothing is created again. |
-| The same, but the proposal or a related item has since left the key's perimeter | The refusal a new request would get (`404 not_found` for a proposal, `422 not_found` for a gap report's related item, `422 guest_refused`). The stored row is never shown. |
-| Same key, different request | `422` `idempotency_payload_mismatch`. Use a new key. |
+| Same key, same API key, same request (method, path, query string, exact body bytes) | `201` with the created proposal or report as the key sees it **now**, and `Idempotent-Replayed: true`. Nothing is created again. |
+| The same, but the proposal, the item an update or delete changes, or a gap report's related item has since left the key's perimeter or been removed | The refusal a new request would get (`404 not_found` for the proposal, `422 not_found` for a missing item, `422 guest_refused`). The stored row is never shown. |
+| Same key, different request (re-encoded JSON counts as different) | `422` `idempotency_payload_mismatch`. Use a new key. |
 | Same key while the first request still runs | `409` `idempotency_in_progress` with `Retry-After`. Retry later with the same key. |
 | Key that is not a UUID | `400` `idempotency_key_invalid` |
 | Body that is not JSON | `415` `idempotency_unsupported_media` |
 
-The key is stored on the row the request creates, in the same transaction, unique per API key and endpoint. So a retry finds the row even when the first response was lost after the commit, and two racing requests never both create. A refused request (4xx) creates no row and leaves the key free. No response is stored: a replay rebuilds the answer from the row under the current perimeter. A key stays bound to its row for the row's lifetime. Another API key that sends the same `Idempotency-Key` and body gets its own result, never the first key's. MCP tool calls (`instituta_propose`, `instituta_feedback`) do not read the header; see [`api-usage.md`](api-usage.md#retries-and-idempotency-key).
+The key is stored on the row the request creates, in the same transaction, unique per API key and endpoint. So a retry finds the row even when the first response was lost after the commit, and two racing requests never both create. A refused request (4xx) creates no row and leaves the key free. No response is stored: a replay rebuilds the answer from the row under the current perimeter. A key stays bound to its row for the row's lifetime, and is cleared when its API key is revoked or deleted or the person who owns the key (or the agent's owner) is erased; a deleted proposal or report frees the key too, so a later retry creates again. Request validation runs first: a retry whose body is invalid gets the validation `422`, not `idempotency_payload_mismatch`, and the header is checked only for a valid request. Another API key that sends the same `Idempotency-Key` and body gets its own result, never the first key's. MCP tool calls (`instituta_propose`, `instituta_feedback`) do not read the header; see [`api-usage.md`](api-usage.md#retries-and-idempotency-key).
 
 ### 3.14 Health resource / `GET /health/brain`
 

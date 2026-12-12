@@ -128,6 +128,28 @@ final class ProposeBrainChangeAction
         return $proposal;
     }
 
+    /**
+     * A replayed update or delete (#379) shows its proposal only while the item it changes is still
+     * in the perimeter: once that item is gone, the replay gets the refusal a new proposal would.
+     *
+     * @throws ContractException When the backing item is no longer in the perimeter.
+     */
+    public function assertBackingItem(PerimeterData $perimeter, Proposal $proposal): void
+    {
+        if ($proposal->action === ProposalActionEnum::Create) {
+            return;
+        }
+
+        $isPresent = app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, BrainResourceRegistryService::WRITE)
+            ->where('stable_key', $proposal->stable_key)
+            ->when($proposal->source_id !== null, fn ($query) => $query->where('source_id', $proposal->source_id))
+            ->exists();
+
+        if (! $isPresent) {
+            throw new ContractException(ContractErrorCodeEnum::NotFound, 'No item with this stable_key in your perimeter; re-read the brain.');
+        }
+    }
+
     private function recordOpened(
         Proposal $proposal,
         PerimeterData $perimeter,

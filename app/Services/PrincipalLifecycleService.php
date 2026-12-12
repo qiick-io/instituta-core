@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\RevokePendingOrganisationInvitationsForInviteeAction;
 use App\Actions\RevokePendingOrganisationInvitationsForInviterAction;
 use App\Models\ApiKey;
@@ -30,10 +31,9 @@ final class PrincipalLifecycleService
                 ->pluck('id')
                 ->all();
 
-            ApiKey::query()
-                ->whereIn('owner_principal_id', [$principal->id, ...$ownedIds])
-                ->whereNull('revoked_at')
-                ->update(['revoked_at' => $now]);
+            $keys = ApiKey::query()->whereIn('owner_principal_id', [$principal->id, ...$ownedIds]);
+            (clone $keys)->whereNull('revoked_at')->update(['revoked_at' => $now]);
+            app(ForgetIdempotencyKeysAction::class)->execute(array_values($keys->pluck('id')->all()));
 
             // AccessDirectory updates skip Eloquent model events; revoke invitations here.
             if ($principal->user_id !== null) {

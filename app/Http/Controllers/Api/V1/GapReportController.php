@@ -38,7 +38,7 @@ final class GapReportController extends Controller
         return $this->idempotency->handle(
             $request,
             $apiKey,
-            fn (string $key): ?GapReport => GapReport::query()->where('api_key_id', $apiKey->id)->where('idempotency_key', $key)->first(),
+            fn (string $key): ?GapReport => GapReport::query()->useWritePdo()->where('api_key_id', $apiKey->id)->where('idempotency_key', $key)->first(),
             fn (GapReport $gapReport): JsonResponse => $this->replayed($perimeter, $gapReport),
             fn (?IdempotencyKeyData $idempotency): JsonResponse => $this->file($request, $perimeter, $apiKey, $idempotency),
         );

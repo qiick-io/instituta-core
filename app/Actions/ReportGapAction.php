@@ -101,7 +101,11 @@ final readonly class ReportGapAction
     public function currentRelated(PerimeterData $perimeter, GapReport $gapReport): array
     {
         return array_map(
-            fn (array $entry): array => $this->relatedEntry($perimeter, $entry['item'], $entry['anchor']),
+            fn (array $entry): array => $this->entryFor(
+                Item::query()->withinPerimeter($perimeter)->whereKey($entry['item'])->first(),
+                $entry['item'],
+                $entry['anchor'],
+            ),
             $gapReport->related ?? [],
         );
     }
@@ -113,11 +117,20 @@ final readonly class ReportGapAction
      */
     private function relatedEntry(PerimeterData $perimeter, string $itemReference, ?string $anchor): array
     {
-        $item = Item::query()
-            ->withinPerimeter($perimeter)
-            ->matchingReference($itemReference, $perimeter)
-            ->first();
+        return $this->entryFor(
+            Item::query()->withinPerimeter($perimeter)->matchingReference($itemReference, $perimeter)->first(),
+            $itemReference,
+            $anchor,
+        );
+    }
 
+    /**
+     * @return array{item: string, stable_key: string, path: string, title: string, anchor: string|null}
+     *
+     * @throws ContractException When the item (or its anchor) is not in the perimeter.
+     */
+    private function entryFor(?Item $item, string $itemReference, ?string $anchor): array
+    {
         if ($item === null || ($anchor !== null && ! $item->sections()->where('anchor', $anchor)->exists())) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'A related item or section is not in your perimeter: '.$itemReference.($anchor !== null ? '#'.$anchor : '').'.');
         }

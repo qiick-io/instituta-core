@@ -22,6 +22,10 @@ After installing the new code and Composer dependencies, confirm that `.env` poi
 
 Recreation deletes every table and all data in that database. Reimport sources, re-enter Git credentials under Settings → Integrations, issue fresh API keys, and reconnect OAuth clients on the new installation. An installation that must keep its data needs a verified conversion before deploy.
 
+### Idempotency-Key columns (#379)
+
+The `proposals` and `gap_reports` create migrations add `idempotency_key`, `idempotency_fingerprint` and a unique `(api_key_id, idempotency_key)` index. Recreate an earlier disposable beta database using the steps above; `instituta:check` reports the missing columns as schema drift.
+
 ### Incremental Git source sync (#561)
 
 The index create migration includes per-item Git blob metadata and the original targets of shortened links. Recreate an earlier disposable beta database using the steps above. To rebuild the index and screen a registered source again, run `php artisan instituta:sync <source> --full`. Add `--queue` to run the rebuild in a background worker.

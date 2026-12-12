@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\DeleteUserAction;
+use App\Actions\RevokeApiKeyAction;
 use App\Actions\WriteBrainGrantAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
@@ -30,12 +32,12 @@ use Qiick\Access\Enums\GrantSubjectEnum;
 const IDEMPOTENCY_TEST_KEY = '0b9c7d1e-4f3a-4c2b-9a8e-1f2d3c4b5a6e';
 
 /**
- * @return array{organisation: Organisation, key: ApiKey, headers: array<string, string>}
+ * @return array{organisation: Organisation, principal: Principal, key: ApiKey, headers: array<string, string>}
  */
-function idempotencyWriteKey(?Organisation $organisation = null): array
+function idempotencyWriteKey(?Organisation $organisation = null, ?Principal $principal = null): array
 {
-    $organisation ??= Organisation::factory()->create();
-    $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
+    $organisation ??= $principal?->organisation ?? Organisation::factory()->create();
+    $principal ??= Principal::factory()->create(['organisation_id' => $organisation->id]);
     createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
@@ -54,7 +56,7 @@ function idempotencyWriteKey(?Organisation $organisation = null): array
         scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
     );
 
-    return ['organisation' => $organisation, 'key' => $created['key'], 'headers' => ['Authorization' => 'Bearer '.$created['plain']]];
+    return ['organisation' => $organisation, 'principal' => $principal, 'key' => $created['key'], 'headers' => ['Authorization' => 'Bearer '.$created['plain']]];
 }
 
 /**
@@ -132,7 +134,7 @@ it('refuses the same key with a different request with 422', function (): void {
     expect(Proposal::query()->count())->toBe(1);
 });
 
-it('treats a big JSON integer and a string of the same digits as different requests', function (): void {
+it('compares the exact body bytes, so a re-encoded body is a different request', function (): void {
     $writer = idempotencyWriteKey();
     $send = fn (string $body): TestResponse => test()->call('POST', '/api/v1/gaps', server: [
         'CONTENT_TYPE' => 'application/json',
@@ -142,7 +144,23 @@ it('treats a big JSON integer and a string of the same digits as different reque
     ], content: $body);
 
     $send('{"kind":"missing","summary":"12345678901234567890123"}')->assertCreated();
-    $send('{"kind":"missing","summary":12345678901234567890123}')->assertUnprocessable();
+    $send('{"summary":"12345678901234567890123","kind":"missing"}')
+        ->assertUnprocessable()
+        ->assertJsonPath('error', 'idempotency_payload_mismatch');
+
+    expect(GapReport::query()->count())->toBe(1);
+});
+
+it('treats a field sent in the query string as part of the request', function (): void {
+    $writer = idempotencyWriteKey();
+    $body = ['kind' => 'missing', 'summary' => 'No rule for PR size'];
+    $headers = [...$writer['headers'], 'Idempotency-Key' => IDEMPOTENCY_TEST_KEY];
+
+    test()->postJson('/api/v1/gaps', $body, $headers)->assertCreated();
+    // Laravel fills a field the JSON body omits from the query string.
+    test()->postJson('/api/v1/gaps?question=Changed+question', $body, $headers)
+        ->assertUnprocessable()
+        ->assertJsonPath('error', 'idempotency_payload_mismatch');
 
     expect(GapReport::query()->count())->toBe(1);
 });
@@ -242,4 +260,62 @@ it('replays a gap report, and refuses the replay once a related item left the pe
         ->assertJsonPath('error', 'not_found')
         ->assertDontSee('PR size rule');
     expect(GapReport::query()->count())->toBe(1);
+});
+
+it('refuses to replay an update once its backing item is gone, as a new update would be refused', function (): void {
+    $writer = idempotencyWriteKey();
+    $source = Source::factory()->create(['organisation_id' => $writer['organisation']->id]);
+    $item = Item::factory()->create(['source_id' => $source->id, 'area' => 'rules', 'path' => 'rules/backed.md', 'stable_key' => 'rules/backed']);
+    $send = fn (): TestResponse => test()->postJson('/api/v1/proposals', [
+        'action' => 'update',
+        'stable_key' => 'rules/backed',
+        'title' => 'Backed rule',
+        'path' => 'rules/backed.md',
+        'area' => 'rules',
+        'body' => '# Backed',
+        'base_content_hash' => $item->content_hash,
+    ], [...$writer['headers'], 'Idempotency-Key' => IDEMPOTENCY_TEST_KEY]);
+
+    $send()->assertCreated();
+    $send()->assertCreated()->assertHeader('Idempotent-Replayed', 'true');
+
+    $item->delete();
+
+    $send()->assertUnprocessable()->assertJsonPath('error', 'not_found')->assertDontSee('rules/backed.md');
+    expect(Proposal::query()->count())->toBe(1);
+});
+
+it('clears the Idempotency-Key of a revoked or deleted API key', function (): void {
+    $writer = idempotencyWriteKey();
+    proposeWithIdempotencyKey($writer['headers'])->assertCreated();
+    reportGapWithIdempotencyKey($writer['headers'])->assertCreated();
+
+    app(RevokeApiKeyAction::class)->execute($writer['key']);
+
+    expect(Proposal::query()->whereNotNull('idempotency_key')->count())->toBe(0)
+        ->and(Proposal::query()->whereNotNull('idempotency_fingerprint')->count())->toBe(0)
+        ->and(GapReport::query()->whereNotNull('idempotency_key')->count())->toBe(0);
+
+    $other = idempotencyWriteKey();
+    reportGapWithIdempotencyKey($other['headers'])->assertCreated();
+    $other['key']->delete();
+
+    expect(GapReport::query()->whereNotNull('idempotency_key')->count())->toBe(0);
+});
+
+it('clears the Idempotency-Keys of a deleted person\'s keys and of the agents they own', function (): void {
+    $person = idempotencyWriteKey();
+    $agent = Principal::factory()->agent()->create([
+        'organisation_id' => $person['organisation']->id,
+        'owner_principal_id' => $person['principal']->id,
+    ]);
+    $agentWriter = idempotencyWriteKey(principal: $agent);
+    proposeWithIdempotencyKey($person['headers'])->assertCreated();
+    reportGapWithIdempotencyKey($agentWriter['headers'])->assertCreated();
+
+    app(DeleteUserAction::class)->execute($person['principal']->user);
+
+    expect(Proposal::query()->whereNotNull('idempotency_key')->count())->toBe(0)
+        ->and(GapReport::query()->whereNotNull('idempotency_key')->count())->toBe(0)
+        ->and(GapReport::query()->whereNotNull('idempotency_fingerprint')->count())->toBe(0);
 });

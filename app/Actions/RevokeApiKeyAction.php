@@ -26,6 +26,7 @@ final class RevokeApiKeyAction
             'previous_key_hash' => null,
             'previous_key_valid_until' => null,
         ])->save();
+        app(ForgetIdempotencyKeysAction::class)->execute([$key->id]);
 
         $key->loadMissing('principal.user');
 
