@@ -8,8 +8,21 @@ use App\Models\Organisation;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 use Pest\Browser\Support\Selector;
 use Qiick\McpOAuth\McpOAuthServer;
+
+beforeEach(function (): void {
+    // CI has no storage/oauth-*.key files.
+    $signingKey = openssl_pkey_new(['private_key_bits' => 2048]);
+    expect($signingKey)->not->toBeFalse()
+        ->and(openssl_pkey_export($signingKey, $privateKey))->toBeTrue();
+    config([
+        'passport.private_key' => $privateKey,
+        'passport.public_key' => openssl_pkey_get_details($signingKey)['key'],
+    ]);
+});
 
 it('previews only the final selection after rapid scope changes', function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
@@ -83,4 +96,79 @@ it('previews only the final selection after rapid scope changes', function (): v
 
     $page->waitForText('This client can read the brain, report gaps and open or edit its change proposals.')
         ->assertScript('() => window.consentPreview.scopes', [['brain:write']]);
+});
+
+/**
+ * Registers a public loopback client the way Claude Code does and returns the
+ * authorize URL, its verifier and the callback the browser returns to: the
+ * test server itself, so the browser can load it.
+ *
+ * @return array{string, string, string, string}
+ */
+function loopbackAuthorization(): array
+{
+    $client = test()->postJson('/oauth/register', [
+        'client_name' => 'Loopback client',
+        'redirect_uris' => ['http://localhost/callback'],
+        'token_endpoint_auth_method' => 'none',
+    ])->assertCreated()->json('client_id');
+
+    Route::get('callback', static fn (): string => 'Loopback callback');
+    $verifier = Str::random(64);
+    $callback = 'http://localhost:'.parse_url((string) config('app.url'), PHP_URL_PORT).'/callback';
+    $authorize = '/oauth/authorize?'.http_build_query([
+        'response_type' => 'code',
+        'client_id' => $client,
+        'redirect_uri' => $callback,
+        'state' => 'opaque-state',
+        'resource' => app(McpOAuthServer::class)->resourceIdentifier(),
+        'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', $verifier, true)), '+/', '-_'), '='),
+        'code_challenge_method' => 'S256',
+        'scope' => 'mcp:use',
+    ]);
+
+    return [$client, $authorize, $verifier, $callback];
+}
+
+it('connects a loopback client and returns a code the client exchanges for a token', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $owner = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
+    $this->actingAs($owner);
+    [$client, $authorize, $verifier, $callback] = loopbackAuthorization();
+
+    $page = visit($authorize)->waitForText('This client can read the brain and report gaps.');
+    $page->click('button[type="submit"]')->waitForText('Loopback callback');
+
+    $returned = $page->url();
+    parse_str((string) parse_url($returned, PHP_URL_QUERY), $response);
+    expect(strtok($returned, '?'))->toBe($callback)
+        ->and($response)->toHaveKeys(['code', 'state', 'iss'])
+        ->and($response['state'])->toBe('opaque-state');
+
+    $this->postJson('/oauth/token', [
+        'grant_type' => 'authorization_code',
+        'client_id' => $client,
+        'redirect_uri' => $callback,
+        'code' => $response['code'],
+        'code_verifier' => $verifier,
+        'resource' => app(McpOAuthServer::class)->resourceIdentifier(),
+    ])->assertOk()->assertJsonPath('token_type', 'Bearer')->assertJsonPath('scope', 'mcp:use');
+});
+
+it('returns access_denied to the loopback client when the user denies', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $owner = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
+    $this->actingAs($owner);
+    [, $authorize, , $callback] = loopbackAuthorization();
+
+    $page = visit($authorize)->waitForText('This client can read the brain and report gaps.');
+    $page->click('Deny')->waitForText('Loopback callback');
+
+    parse_str((string) parse_url($page->url(), PHP_URL_QUERY), $response);
+    expect(strtok($page->url(), '?'))->toBe($callback)
+        ->and($response)->not->toHaveKey('code')
+        ->and($response['error'] ?? null)->toBe('access_denied')
+        ->and($response['state'] ?? null)->toBe('opaque-state');
 });
