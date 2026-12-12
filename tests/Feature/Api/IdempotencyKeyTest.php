@@ -678,6 +678,31 @@ it('refuses a request whose key is active once an owner up its principal chain i
 
     test()->getJson('/api/v1/health/brain', $writers['agent']['headers'])
         ->assertUnauthorized()
-        ->assertJsonPath('message', 'API key owner is inactive.');
+        ->assertJsonPath('message', 'API key principal or ceiling is inactive.');
     test()->getJson('/api/v1/health/brain', $writers['person']['headers'])->assertUnauthorized();
+});
+
+it('checks the IP allowlist before it reveals whether an owner is inactive', function (): void {
+    $writers = ownedAgentWriter();
+    $writers['agent']['key']->forceFill(['ip_allowlist' => ['203.0.113.7']])->save();
+    Principal::query()->whereKey($writers['person']['principal']->id)->update(['deactivated_at' => now()]);
+
+    // From outside the allowlist the answer is the same 403 whether the owner is active or not.
+    test()->getJson('/api/v1/health/brain', $writers['agent']['headers'])->assertForbidden();
+    test()->withServerVariables(['REMOTE_ADDR' => '203.0.113.7'])
+        ->getJson('/api/v1/health/brain', $writers['agent']['headers'])->assertUnauthorized();
+});
+
+it('walks the key\'s owner chain once per admission', function (): void {
+    $writers = ownedAgentWriter();
+    $ownerReads = 0;
+    DB::listen(function (QueryExecuted $query) use (&$ownerReads, $writers): void {
+        if (str_starts_with($query->sql, 'select * from "principals" where "principals"."id" = ?') && in_array($writers['person']['principal']->id, $query->bindings, true)) {
+            $ownerReads++;
+        }
+    });
+
+    test()->getJson('/api/v1/health/brain', $writers['agent']['headers'])->assertOk();
+
+    expect($ownerReads)->toBe(1);
 });

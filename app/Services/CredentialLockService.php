@@ -18,7 +18,9 @@ use Qiick\Access\SuperAdminMutex;
  * 1. the super-admin mutex, when the transaction takes it at all;
  * 2. principal rows, in ascending id order;
  * 3. API key rows, in ascending id order;
- * 4. the rows the transaction then writes.
+ * 4. OAuth grant bindings and Passport rows;
+ * 5. the organisation row, then source rows;
+ * 6. the rows the transaction then writes.
  *
  * Every caller takes everything it will lock in steps 1–3 through one call, at the start of its
  * outermost transaction. A later call in the same transaction locks only rows it already holds.

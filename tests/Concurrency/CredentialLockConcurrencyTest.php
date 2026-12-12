@@ -3,15 +3,32 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\RotateApiKeyAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Enums\ApiKeyScopeEnum;
+use App\Enums\OffboardingStatusEnum;
+use App\Enums\RoleEnum as ApplicationRoleEnum;
 use App\Models\ApiKey;
+use App\Models\Company;
+use App\Models\OffboardingRequest;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Source;
+use App\Models\SourcePolicyRequest;
+use App\Models\User;
+use App\Services\BrainRequestScopeService;
+use App\Services\ClientErasureService;
+use App\Services\ClientExportService;
 use App\Services\PrincipalLifecycleService;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
+use Laravel\Mcp\Enums\ProtocolVersion;
 
 /**
  * Two real sessions on MySQL (InnoDB, REPEATABLE READ) racing on the credential lock order
@@ -105,7 +122,7 @@ function raceSessions(Closure $holder, Closure $waiter): array
 
     // The waiter is blocked once its connection sits in a locking read or a write that this session's locks cover.
     while (! collect(DB::select('show full processlist'))->contains(fn (object $thread): bool => (int) $thread->Id !== $ownId
-        && preg_match('/^update |for update$/', strtolower(trim((string) $thread->Info))) === 1)) {
+        && preg_match('/^update |for update$|lock in share mode$/', strtolower(trim((string) $thread->Info))) === 1)) {
         if (time() > $deadline) {
             posix_kill($pid, SIGKILL);
             DB::rollBack();
@@ -189,4 +206,94 @@ it('revokes a key whose rotation a deactivation of the owner waited on', functio
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
         ->and($key->last_rotated_at)->not->toBeNull()
         ->and($key->revoked_at)->not->toBeNull();
+});
+
+/**
+ * A client company with one source, exported and ready to erase, and an organisation owner's
+ * sources:write key, the MCP source tools' actor. All committed.
+ *
+ * @return array{source: Source, request: OffboardingRequest, plain: string}
+ */
+function concurrencyClientWithSource(): array
+{
+    config(['instituta.mcp.enabled' => true]);
+    test()->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $organisation = Organisation::factory()->create();
+    $owner = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    assignOrganisationRole($owner, ApplicationRoleEnum::Admin, $organisation->id);
+    $client = Company::factory()->client()->create(['organisation_id' => $organisation->id]);
+    $source = Source::factory()->github()->create(['organisation_id' => $organisation->id, 'company_id' => $client->id, 'scope_type' => ScopeTypeEnum::Company]);
+    $issued = app(CreateApiKeyAction::class)->execute(
+        principal: $principal,
+        name: 'source agent',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $organisation->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Internal,
+        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value],
+        expiresAt: now()->addDay(),
+        createdBy: $owner,
+    );
+    $destination = storage_path('framework/testing/exports/concurrency');
+    File::deleteDirectory($destination);
+    test()->actingAs($owner);
+    $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Organisation, $organisation->id);
+
+    return ['source' => $source, 'request' => app(ClientExportService::class)->export($client, $perimeter, $destination)['request'], 'plain' => $issued['plain']];
+}
+
+/**
+ * instituta_source_update over MCP with a trust raise: it locks and authorises the source, then
+ * inserts the policy request that references the key and the organisation.
+ */
+function requestSourceTrustRaise(string $plain, string $sourceId): string
+{
+    $response = test()->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+        'params' => ['name' => 'instituta_source_update', 'arguments' => ['source_id' => $sourceId, 'trust_level' => TrustLevelEnum::Reference->value]],
+    ], [
+        'Authorization' => 'Bearer '.$plain,
+        'Accept' => 'application/json, text/event-stream',
+        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
+    ]);
+
+    return $response->json('result.isError') === true ? 'error: '.$response->json('result.content.0.text') : 'requested';
+}
+
+it('lets a source policy write that waited on a client offboarding find the source gone', function (): void {
+    $fixture = concurrencyClientWithSource();
+
+    $result = raceSessions(
+        fn () => app(ClientErasureService::class)->erase($fixture['request']),
+        fn () => requestSourceTrustRaise($fixture['plain'], $fixture['source']->id),
+    );
+
+    expect($result['outcome'])->toStartWith('ok:error: [not_found] No source with this source_id')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and(Source::query()->whereKey($fixture['source']->id)->exists())->toBeFalse()
+        ->and(SourcePolicyRequest::query()->count())->toBe(0);
+});
+
+it('lets a client offboarding that waited on a source policy write erase the source', function (): void {
+    $fixture = concurrencyClientWithSource();
+    $request = $fixture['request'];
+    $requested = null;
+
+    $result = raceSessions(
+        function () use ($fixture, &$requested): void {
+            $requested = requestSourceTrustRaise($fixture['plain'], $fixture['source']->id);
+        },
+        function () use ($request): string {
+            app(ClientErasureService::class)->erase($request);
+
+            return $request->id;
+        },
+    );
+
+    expect($requested)->toBe('requested')
+        ->and($result['outcome'])->toStartWith('ok:')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and(Source::query()->whereKey($fixture['source']->id)->exists())->toBeFalse()
+        ->and(OffboardingRequest::query()->whereKey($request->id)->firstOrFail()->status)->toBe(OffboardingStatusEnum::Erased);
 });

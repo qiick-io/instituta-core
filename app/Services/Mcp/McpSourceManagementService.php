@@ -13,6 +13,7 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\GitCredential;
+use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
@@ -23,6 +24,7 @@ use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\BrainRequestScopeService;
+use App\Services\CredentialLockService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SourceTrustService;
 use Closure;
@@ -118,11 +120,14 @@ final readonly class McpSourceManagementService
      */
     public function manageableSource(McpSourceActorData $actor, mixed $sourceId): Source
     {
+        $this->lockActorCredential($actor);
+        // The base row first: a locking read through the perimeter's derived table would read InnoDB's
+        // snapshot, so a source erased while this call waited on a lock could still be returned.
         $source = is_string($sourceId) && Str::isUuid($sourceId)
-            ? $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)->whereKey($sourceId)->lockForUpdate()->first()
+            ? Source::query()->useWritePdo()->whereKey($sourceId)->lockForUpdate()->first()
             : null;
 
-        if ($source === null) {
+        if ($source === null || ! $this->perimeters->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)->whereKey($source->id)->exists()) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'No source with this source_id in the key\'s perimeter. List them with instituta_sources.');
         }
 
@@ -131,6 +136,28 @@ final readonly class McpSourceManagementService
         }
 
         return $source;
+    }
+
+    /**
+     * The key's owner chain, the key, then the organisation row, before the source: the order client
+     * offboarding takes them in (CredentialLockService), so neither waits on the other in a cycle. The
+     * policy request insert references the key and the organisation, whose foreign key checks would
+     * otherwise lock them after the source. Judged on the locked rows: a key revoked or an owner
+     * deactivated meanwhile writes nothing.
+     *
+     * @throws ContractException
+     */
+    private function lockActorCredential(McpSourceActorData $actor): void
+    {
+        $locks = app(CredentialLockService::class);
+        $locked = $locks->lock($locks->ownerChain($actor->key->owner_principal_id), [$actor->key->id]);
+        $key = $locked['keys']->get($actor->key->id);
+
+        if ($key === null || $key->revoked_at !== null || $key->expires_at?->isPast() || ! $locks->isChainActive($key->owner_principal_id, $locked['principals'])) {
+            throw new ContractException(ContractErrorCodeEnum::Unauthenticated, 'API key has been revoked.');
+        }
+
+        Organisation::query()->useWritePdo()->whereKey($key->organisation_id)->sharedLock()->first();
     }
 
     /** @throws ContractException */
