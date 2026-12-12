@@ -15,6 +15,7 @@ use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use InvalidArgumentException;
+use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Data\ActorContextData;
 use Qiick\Access\Enums\ActorKindEnum;
 use Qiick\Access\Laravel\AccessContext;
@@ -44,6 +45,7 @@ final class AuthenticateApiKeyMiddleware
         private readonly McpApiKeyLifetimeService $mcpLifetime,
         private readonly FailedAttemptLimiter $failedAttempts,
         private readonly UsageRecorder $usageRecorder,
+        private readonly PrincipalDirectoryContract $principals,
     ) {}
 
     /**
@@ -103,6 +105,12 @@ final class AuthenticateApiKeyMiddleware
 
         if ($principal->expires_at !== null && $principal->expires_at->isPast()) {
             return $this->invalidToken($request, 'API key principal has expired.');
+        }
+
+        // Every owner up the chain too, so a key of an agent whose owner was deactivated stops at once,
+        // also for creates that never lock the key (CredentialLockService::isChainActive covers those that do).
+        if (! $this->principals->isActive($principal->id)) {
+            return $this->invalidToken($request, 'API key owner is inactive.');
         }
 
         if (! $key->hasScope(ApiKeyScopeEnum::BrainRead)) {

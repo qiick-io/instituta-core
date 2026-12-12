@@ -17,6 +17,7 @@ use App\Services\ApiKeyIssuerService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\BrainWriteGateService;
+use App\Services\CredentialLockService;
 use App\Services\McpApiKeyLifetimeService;
 use App\Services\PerimeterScopeColumnsService;
 use DateTimeImmutable;
@@ -50,6 +51,7 @@ final class CreateApiKeyAction
         private readonly WriteBrainGrantAction $writeGrant,
         private readonly WriteResourceGrantAction $writeResourceGrant,
         private readonly McpApiKeyLifetimeService $lifetime,
+        private readonly CredentialLockService $locks,
         private readonly BrainWriteGateService $writeGate = new BrainWriteGateService,
     ) {}
 
@@ -124,11 +126,14 @@ final class CreateApiKeyAction
 
         return $this->governance->provision(fn (): array => $connection->transaction(function () use ($connection, $principal, $name, $scopeType, $scopeId, $role, $maxVisibility, $scopes, $ipAllowlist, $rateLimitPerMinute, $expiresAt, $createdBy, $requested, $isOwnerEquivalent, $credentialKind): array {
             SuperAdminMutex::acquire($connection);
-            $principal = $principal->newQuery()->useWritePdo()->findOrFail($principal->id);
+            // The owner chain after the mutex, in the global order (CredentialLockService): a deactivation
+            // up the chain either committed before (refused below) or waits until this key exists and revokes it.
+            $locked = $this->locks->lock($this->locks->ownerChain($principal->id), []);
+            $principal = ($locked['principals']->get($principal->id) ?? throw new InvalidArgumentException('API key perimeter is not covered by a grant.'))->loadMissing('user');
             $organisationId = $principal->organisation_id;
 
             if ($organisationId === null || $this->scopeColumns->forScope($scopeType, $scopeId)[0] !== $organisationId
-                || ! $this->principals->isActive($principal->id)) {
+                || ! $this->locks->isChainActive($principal->id, $locked['principals']) || ! $this->principals->isActive($principal->id)) {
                 throw new InvalidArgumentException('API key perimeter is not covered by a grant.');
             }
 

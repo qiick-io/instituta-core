@@ -12,7 +12,8 @@ use Qiick\Access\SuperAdminMutex;
 
 /**
  * The one lock order for credentials (#379), so a revocation, a deactivation, an erasure, a client
- * offboarding and a keyed create can never wait on each other in a cycle:
+ * offboarding, a keyed create, a key issuance or rotation, an OAuth grant revocation and a principal
+ * reactivation can never wait on each other in a cycle:
  *
  * 1. the super-admin mutex, when the transaction takes it at all;
  * 2. principal rows, in ascending id order;
@@ -67,6 +68,46 @@ final class CredentialLockService
         }
 
         return $ownerIds;
+    }
+
+    /**
+     * This principal and each owner above it, read before locking: lock these, then validate with
+     * isChainActive against the locked rows.
+     *
+     * @return list<string>
+     */
+    public function ownerChain(?string $principalId): array
+    {
+        $ids = [];
+
+        while ($principalId !== null && ! in_array($principalId, $ids, true)) {
+            $ids[] = $principalId;
+            $principalId = Principal::query()->useWritePdo()->whereKey($principalId)->value('owner_principal_id');
+        }
+
+        return $ids;
+    }
+
+    /**
+     * The principal and each owner above it, among the locked rows, are neither deactivated nor
+     * expired. An owner missing from the locked set means the chain changed after it was read:
+     * refused rather than trusted.
+     *
+     * @param  Collection<string, Principal>  $locked
+     */
+    public function isChainActive(?string $principalId, Collection $locked): bool
+    {
+        for ($seen = []; $principalId !== null; $principalId = $principal->owner_principal_id) {
+            $principal = $locked->get($principalId);
+
+            if ($principal === null || in_array($principalId, $seen, true) || $principal->deactivated_at !== null || $principal->expires_at?->isPast()) {
+                return false;
+            }
+
+            $seen[] = $principalId;
+        }
+
+        return true;
     }
 
     /**

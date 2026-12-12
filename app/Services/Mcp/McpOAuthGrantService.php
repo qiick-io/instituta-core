@@ -9,10 +9,12 @@ use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Models\User;
 use App\Services\Authorization\BrainGrantService;
+use App\Services\CredentialLockService;
 use DateTimeImmutable;
 use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
@@ -167,10 +169,20 @@ final class McpOAuthGrantService implements GrantCeilingContract, GrantStoreCont
         return ApiKey::query()->useWritePdo()->whereNotNull('oauth_client_id');
     }
 
-    /** @param Builder<ApiKey> $credentials */
+    /**
+     * Locks the matching credential rows in the global order (CredentialLockService) and revokes
+     * those still active as last committed, so it never waits in a cycle with a deactivation.
+     *
+     * @param  Builder<ApiKey>  $credentials
+     */
     private function revokeMatching(Builder $credentials, RevocationReasonEnum $reason): void
     {
-        $credentials->whereNull('revoked_at')->update(['revoked_at' => now(), 'oauth_revocation_reason' => $reason->value]);
+        DB::transaction(function () use ($credentials, $reason): void {
+            /** @var list<string> $ids */
+            $ids = array_values($credentials->pluck('id')->all());
+            $active = app(CredentialLockService::class)->lock([], $ids)['keys']->whereNull('revoked_at')->modelKeys();
+            $this->credentials()->whereKey($active)->update(['revoked_at' => now(), 'oauth_revocation_reason' => $reason->value]);
+        });
     }
 
     private function record(ApiKey $credential): GrantRecordData

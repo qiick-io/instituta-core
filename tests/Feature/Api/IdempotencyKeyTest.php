@@ -6,6 +6,7 @@ use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
 use App\Actions\ReportGapAction;
 use App\Actions\RevokeApiKeyAction;
+use App\Actions\RotateApiKeyAction;
 use App\Actions\WriteBrainGrantAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
@@ -30,13 +31,16 @@ use App\Services\Authorization\BrainGrantService;
 use App\Services\BrainRequestScopeService;
 use App\Services\ClientErasureService;
 use App\Services\IdempotencyKeyService;
+use App\Services\Mcp\McpOAuthGrantService;
 use App\Services\PrincipalLifecycleService;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -558,3 +562,122 @@ it('takes the super-admin mutex before it enumerates the credentials to shut dow
         ->and($firstEnumeration)->not->toBeFalse()
         ->and($firstMutex)->toBeLessThan($firstEnumeration);
 })->with(['deactivation', 'client offboarding']);
+
+/**
+ * An agent owned by a person, with its own write key: the owner chain is [agent, person].
+ *
+ * @return array{person: array{organisation: Organisation, principal: Principal, key: ApiKey, headers: array<string, string>}, agent: array{organisation: Organisation, principal: Principal, key: ApiKey, headers: array<string, string>}}
+ */
+function ownedAgentWriter(): array
+{
+    $person = idempotencyWriteKey();
+    $agent = Principal::factory()->agent()->create(['organisation_id' => $person['organisation']->id, 'owner_principal_id' => $person['principal']->id]);
+
+    return ['person' => $person, 'agent' => idempotencyWriteKey(principal: $agent)];
+}
+
+/**
+ * The ids each principal locking read (CredentialLockService::lock) asked for, in order.
+ *
+ * @return list<list<string>>
+ */
+function principalLockBindings(Closure $callback): array
+{
+    $locks = [];
+    DB::listen(function (QueryExecuted $query) use (&$locks): void {
+        if (preg_match('/^select "principals"\.\* from "principals" where "id" in \(.*\) order by "id" asc/', $query->sql) === 1) {
+            $locks[] = array_values(array_map(strval(...), $query->bindings));
+        }
+    });
+
+    $callback();
+
+    return $locks;
+}
+
+it('rotates a key only after locking its owner chain, then the key', function (): void {
+    $writers = ownedAgentWriter();
+
+    $sequence = credentialLockSequence(fn () => app(RotateApiKeyAction::class)->execute($writers['agent']['key']));
+    $chainLocks = principalLockBindings(fn () => app(RotateApiKeyAction::class)->execute($writers['agent']['key']->refresh()));
+
+    expect($sequence)->toBe([2, 3])
+        ->and($chainLocks[0])->toEqualCanonicalizing([$writers['agent']['principal']->id, $writers['person']['principal']->id]);
+});
+
+it('refuses to rotate a key once an owner up its principal chain is deactivated', function (): void {
+    $writers = ownedAgentWriter();
+    $hash = $writers['agent']['key']->key_hash;
+    // Only the owner row changes: the key itself is still unrevoked.
+    Principal::query()->whereKey($writers['person']['principal']->id)->update(['deactivated_at' => now()]);
+
+    expect(fn () => app(RotateApiKeyAction::class)->execute($writers['agent']['key']))
+        ->toThrow(InvalidArgumentException::class, 'An API key whose principal is inactive cannot be rotated.')
+        ->and($writers['agent']['key']->refresh()->key_hash)->toBe($hash);
+});
+
+it('refuses to rotate a key revoked after the caller loaded it, judging the locked row', function (): void {
+    $writer = idempotencyWriteKey();
+    $hash = $writer['key']->key_hash;
+    // A revocation committed after the caller read the key: the passed model still looks active.
+    ApiKey::query()->whereKey($writer['key']->id)->update(['revoked_at' => now()]);
+
+    expect(fn () => app(RotateApiKeyAction::class)->execute($writer['key']))
+        ->toThrow(InvalidArgumentException::class, 'A revoked API key cannot be rotated.')
+        ->and(ApiKey::query()->findOrFail($writer['key']->id)->key_hash)->toBe($hash);
+});
+
+it('issues a key only after locking the whole owner chain, after the mutex', function (): void {
+    $writers = ownedAgentWriter();
+    $sequence = [];
+
+    $chainLocks = principalLockBindings(function () use ($writers, &$sequence): void {
+        $sequence = credentialLockSequence(fn () => idempotencyWriteKey(principal: $writers['agent']['principal']));
+    });
+
+    expect($sequence[0])->toBe(1)
+        ->and($sequence)->toContain(2)
+        ->and($chainLocks[0])->toEqualCanonicalizing([$writers['agent']['principal']->id, $writers['person']['principal']->id]);
+});
+
+it('refuses to issue a key once an owner up the principal chain is deactivated', function (): void {
+    $writers = ownedAgentWriter();
+    Principal::query()->whereKey($writers['person']['principal']->id)->update(['deactivated_at' => now()]);
+
+    expect(fn () => app(CreateApiKeyAction::class)->execute(
+        principal: $writers['agent']['principal'],
+        name: 'after owner deactivation',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $writers['agent']['organisation']->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Restricted,
+    ))->toThrow(InvalidArgumentException::class, 'API key perimeter is not covered by a grant.')
+        ->and(ApiKey::query()->where('owner_principal_id', $writers['agent']['principal']->id)->count())->toBe(1);
+});
+
+it('revokes OAuth grants under their key row locks and keeps an earlier revocation as it was', function (): void {
+    $active = idempotencyWriteKey()['key'];
+    $revoked = idempotencyWriteKey()['key'];
+    $clientId = (string) Str::uuid();
+    $active->forceFill(['oauth_client_id' => $clientId])->save();
+    $revoked->forceFill(['oauth_client_id' => $clientId, 'revoked_at' => now()->subDay(), 'oauth_revocation_reason' => RevocationReasonEnum::User->value])->save();
+
+    $sequence = credentialLockSequence(fn () => app(McpOAuthGrantService::class)->revokeAllForClient($clientId, null, RevocationReasonEnum::Admin));
+
+    expect($sequence)->toBe([3])
+        ->and($active->refresh()->oauth_revocation_reason)->toBe(RevocationReasonEnum::Admin->value)
+        ->and($active->revoked_at)->not->toBeNull()
+        ->and($revoked->refresh()->oauth_revocation_reason)->toBe(RevocationReasonEnum::User->value);
+});
+
+it('refuses a request whose key is active once an owner up its principal chain is deactivated', function (): void {
+    $writers = ownedAgentWriter();
+    test()->getJson('/api/v1/health/brain', $writers['agent']['headers'])->assertOk();
+    // Only the owner row changes: the key and the agent principal are still active.
+    Principal::query()->whereKey($writers['person']['principal']->id)->update(['deactivated_at' => now()]);
+
+    test()->getJson('/api/v1/health/brain', $writers['agent']['headers'])
+        ->assertUnauthorized()
+        ->assertJsonPath('message', 'API key owner is inactive.');
+    test()->getJson('/api/v1/health/brain', $writers['person']['headers'])->assertUnauthorized();
+});

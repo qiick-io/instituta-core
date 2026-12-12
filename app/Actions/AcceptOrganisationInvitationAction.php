@@ -14,6 +14,7 @@ use App\Models\User;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\PermissionsTeamContextService;
 use App\Services\Authorization\RoleGrantService;
+use App\Services\CredentialLockService;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -42,6 +43,7 @@ final class AcceptOrganisationInvitationAction
         private readonly RoleGrantService $roleGrants,
         private readonly PermissionsTeamContextService $teamContext,
         private readonly PasswordPolicyService $passwords,
+        private readonly CredentialLockService $locks,
     ) {}
 
     /**
@@ -50,6 +52,9 @@ final class AcceptOrganisationInvitationAction
     public function execute(string $plainToken, User $user, ?string $password = null): OrganisationInvitation
     {
         return DB::transaction(function () use ($plainToken, $user, $password): OrganisationInvitation {
+            // Step 1 of the credential lock order (CredentialLockService) before any row lock: accepting
+            // may reactivate a principal, which a deactivation must never interleave with.
+            $this->locks->mutex();
             $invitation = $this->lockPendingInvitation($plainToken);
             $this->assertEmailMatches($invitation, $user);
 
@@ -316,18 +321,21 @@ final class AcceptOrganisationInvitationAction
      */
     private function reactivateOffboardedMembership(User $user, Organisation $organisation): void
     {
-        Principal::query()
+        // Under the mutex taken in execute(), lock the member's principal rows and decide on their
+        // committed state, so an erasure or admin deactivation committed meanwhile is never undone.
+        $principalIds = array_values(Principal::query()->useWritePdo()
             ->where('organisation_id', $organisation->getKey())
             ->where('user_id', $user->getKey())
-            ->whereNotNull('deactivated_at')
-            ->where(function ($query): void {
-                $query->whereNull('deactivation_reason')
-                    ->orWhere('deactivation_reason', DeactivationReasonEnum::Offboarded->value);
-            })
-            ->update([
-                'deactivated_at' => null,
-                'deactivation_reason' => null,
-            ]);
+            ->pluck('id')->all());
+        $reactivatable = $this->locks->lock($principalIds, [])['principals']
+            ->filter(fn (Principal $principal): bool => $principal->deactivated_at !== null
+                && in_array($principal->getAttribute('deactivation_reason'), [null, DeactivationReasonEnum::Offboarded->value], true))
+            ->modelKeys();
+
+        Principal::query()->whereKey($reactivatable)->update([
+            'deactivated_at' => null,
+            'deactivation_reason' => null,
+        ]);
     }
 
     private function grantPerimeter(User $user, Organisation $organisation, OrganisationInvitation $invitation): void

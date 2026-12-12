@@ -17,6 +17,7 @@ use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\SettingsRepositoryService;
+use Illuminate\Foundation\Testing\DatabaseMigrations;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -52,6 +53,11 @@ pest()->extend(TestCase::class)
 
 pest()->extend(TestCase::class)
     ->in('Arch');
+
+// Two-session lock races (MySQL only, outside the default suites): `php artisan test tests/Concurrency`.
+pest()->extend(TestCase::class)
+    ->use(DatabaseMigrations::class)
+    ->in('Concurrency');
 
 // Browser axe smoke (#52) runs outside the default suite: `vendor/bin/pest tests/Browser`.
 pest()->extend(TestCase::class)
