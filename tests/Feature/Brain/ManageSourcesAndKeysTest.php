@@ -29,7 +29,7 @@ use Qiick\Outbound\Ssrf\RemoteUrlGuard;
  */
 beforeEach(function (): void {
     $this->withoutVite();
-    config(['instituta.ingest.denylist' => ['acme', 'globex', 'initech']]);
+    setIngestDenylist(['acme', 'globex', 'initech']);
     $this->organisation = Organisation::factory()->create();
     $this->owner = User::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Owner);

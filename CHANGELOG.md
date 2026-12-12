@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **The never-ingest denylist is an instance setting** (Team Leader item 243). `INSTITUTA_INGEST_DENYLIST` and `config('instituta.ingest.denylist')` are removed. An instance super-admin edits the tokens in Settings → Authentication & security (one per line or comma-separated, trimmed, lowercased, default empty); each save is recorded in the activity log with the changed keys, never the tokens. Sync, registration, materialisation, `instituta:read` and the local MCP read the setting from the primary database on every check, so a queue worker enforces a new token without a restart. **Upgrade:** the env value is not imported; re-enter it in the settings page before the next sync.
+
 - **Every table has a primary key, so fresh installs work on managed MySQL.** Laravel Cloud's MySQL sets `sql_require_primary_key`, which refused the keyless `user_group_user` and `user_group_role` pivots with error 3750. Both are now keyed on their pair with a composite primary key instead of a unique index, as in `qiick/laravel-access` #151, and `qiick/laravel-access` moves to `92aec33` so `access:check` expects that key. A test fails if any table of the fresh schema lacks a primary key, and CI installs on MySQL 8.4 with the variable on. Rebuild beta databases (`migrate:fresh --drop-views --seed`): the change is in the create migration.
 
 - **Dashboard key numbers link to their lists.** The four dashboard numbers use the shared app-ui `KpiTile` instead of `StatCard`. Each tile is one link, named by its label and value: Items and Areas covered open the Explorer, Sources opens Settings → Sources, Open proposals opens Review filtered to open, and Active API keys opens Settings → API keys. Counts stay inside the viewer's perimeter. The tiles show no trend, because the brain keeps no history of these counts.
@@ -78,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **The filter bar never disappears on an empty list** (#422, qiick-io/app-ui#333): users, groups, clients, products, sources, proposals, gaps and API keys no longer hide the bar while the list is empty, so nothing jumps when the first record arrives. A search or filter that matches nothing keeps every control enabled and shows "No results for these filters" with **Clear all filters**. Before the first record the bar stays in place with its controls disabled (`aria-disabled`) above the onboarding empty state; groups keep it enabled for the trash filter. The `@qiick` registry pin moves to app-ui#333.
 
 ### Changed
+
+- **The never-ingest denylist is an instance setting** (Team Leader item 243). `INSTITUTA_INGEST_DENYLIST` and `config('instituta.ingest.denylist')` are removed. An instance super-admin edits the tokens in Settings → Authentication & security (one per line or comma-separated, trimmed, lowercased, default empty); each save is recorded in the activity log with the changed keys, never the tokens. Sync, registration, materialisation, `instituta:read` and the local MCP read the setting from the primary database on every check, so a queue worker enforces a new token without a restart. **Upgrade:** the env value is not imported; re-enter it in the settings page before the next sync.
 
 - Remote MCP now advertises six Instituta tools with structured output and operation hints (#416). Item and section reads use `instituta_read`, semantic search uses `instituta_search`, and gap reports use `instituta_feedback`. Browse the catalog, maps and resolved views through MCP resources. Proposal decisions remain outside MCP, and the change proposal prompt labels every embedded section with its trust level.
 
@@ -137,6 +141,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Serve perimeter-scoped rules and style playbooks through the MCP Skills extension (#417). The agent kit connects Codex or Claude Code and adds an Instituta pointer to the project's instructions (#350).
 
 ### Changed
+
+- **The never-ingest denylist is an instance setting** (Team Leader item 243). `INSTITUTA_INGEST_DENYLIST` and `config('instituta.ingest.denylist')` are removed. An instance super-admin edits the tokens in Settings → Authentication & security (one per line or comma-separated, trimmed, lowercased, default empty); each save is recorded in the activity log with the changed keys, never the tokens. Sync, registration, materialisation, `instituta:read` and the local MCP read the setting from the primary database on every check, so a queue worker enforces a new token without a restart. **Upgrade:** the env value is not imported; re-enter it in the settings page before the next sync.
 
 - Initial super admin follows the shared fleet password rule: `local`/`testing` keep the `.env` password, while other environments create the admin only with an explicit, non-default password that passes `Password::defaults()`, and warn which condition failed when they skip. Seeding outside local/testing never modifies an existing user; `instituta:install` and `instituta:create-user` use the same check.
 - Never-ingest denylist is configurable via `INSTITUTA_INGEST_DENYLIST` (issue #369): comma-separated, trimmed, lowercased, default empty. Hardcoded organisation names removed from config, code defaults, docs and tests.

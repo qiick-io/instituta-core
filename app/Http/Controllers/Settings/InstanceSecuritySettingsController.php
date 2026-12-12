@@ -14,7 +14,7 @@ use Inertia\Response;
 
 /**
  * Settings → Authentication & security: password policy, login rate limit, lockout,
- * and required two-factor authentication. Excubia's SSO section is left out:
+ * required two-factor authentication and the never-ingest denylist. Excubia's SSO section is left out:
  * Signaculum is the identity provider and has no upstream IdP in v1. Instance admins only
  * (SettingPolicy).
  */
@@ -33,6 +33,7 @@ final class InstanceSecuritySettingsController extends Controller
                 'login_lockout_minutes',
                 'two_factor_required',
                 'password_reject_compromised',
+                SettingsRepositoryService::INGEST_DENYLIST,
             ]),
         ]);
     }

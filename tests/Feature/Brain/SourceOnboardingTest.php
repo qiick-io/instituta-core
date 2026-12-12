@@ -116,7 +116,7 @@ it('normalizes a Git link and discovers its name, branch, format and declared ce
 });
 
 it('refuses denied and unapproved links before attempting a connection', function (string $location): void {
-    config(['instituta.ingest.denylist' => ['team-handbook']]);
+    setIngestDenylist(['team-handbook']);
     $this->postJson(route('sources.check-access'), ['provider' => 'github', 'remote_url' => $location])
         ->assertUnprocessable()->assertJsonValidationErrors('remote_url');
     Process::assertNothingRan();
