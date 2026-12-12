@@ -208,7 +208,7 @@
                                 "isRequired": true,
                                 "isReadOnly": false,
                                 "value": "",
-                                "placeholder": "Cursor",
+                                "placeholder": "e.g. Claude, ChatGPT",
                                 "descriptions": []
                             },
                             {
