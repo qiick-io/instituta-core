@@ -29,4 +29,5 @@ export type InstanceSettingsForm = {
     login_lockout_minutes: number;
     two_factor_required: boolean;
     password_reject_compromised: boolean;
+    ingest_denylist: string[];
 };

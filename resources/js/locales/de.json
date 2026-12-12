@@ -1,17 +1,7 @@
 {
     "oauth": {
         "authorize": {
-            "title": "MCP-Client verbinden",
-            "client": "{{name}} leitet dich zu {{host}} zurück.",
-            "claimedName": "Der Client hat diesen Namen angegeben. Prüfe den Rückgabehost vor dem Verbinden.",
-            "operator": "Betrieben von {{name}}.",
-            "loopback": "Die Genehmigung geht an ein Programm auf diesem Computer zurück.",
-            "access": "Zugriff auf die Wissensbasis",
-            "read": "Der Client kann diesen Bereich bis zur Sichtbarkeit Intern lesen.",
-            "propose": "Erlauben, Vorschläge zur menschlichen Prüfung zu erstellen",
-            "unavailable": "Dein aktueller Bereich ist nicht verfügbar.",
-            "deny": "Ablehnen",
-            "approve": "Verbinden"
+            "title": "MCP-Client verbinden"
         }
     },
     "a11y": {
@@ -336,6 +326,10 @@
             "generalDescription": "Instanzidentität und Support-Links",
             "generalTitle": "Allgemein",
             "head": "Instanzeinstellungen",
+            "ingestDenylist": "Never-Ingest-Sperrliste",
+            "ingestDenylistDescription": "Repositories, die Instituta nie lesen darf",
+            "ingestDenylistHint": "Einer pro Zeile oder durch Kommas getrennt. Ein Repository, dessen Name, Remote-URL oder Pfad einen Begriff enthält (ohne Groß-/Kleinschreibung), wird beim Hinzufügen und bei jeder Synchronisierung abgelehnt. Standardmäßig leer.",
+            "ingestDenylistLabel": "Begriffe",
             "localization": {
                 "breadcrumb": "Lokalisierungseinstellungen",
                 "description": "Standardsprache der Admin-Oberfläche",
@@ -448,6 +442,8 @@
                 "title": "KI-Clients",
                 "allow": "KI-Clients die Verbindung über OAuth erlauben",
                 "description": "Beim Ausschalten werden neue Verbindungen und vorhandene OAuth-Tokens blockiert. Noch gültige Tokens können nach dem Einschalten wieder funktionieren.",
+                "allowCimd": "Client-ID-Metadatendokumente zulassen",
+                "cimdDescription": "Clients können sich über ein öffentliches Metadatendokument verbinden. Beim Ausschalten werden diese Verbindungen ausgesetzt.",
                 "issuerWarning": "OAuth ist nicht verfügbar. Verwende für APP_URL eine HTTPS-URL. HTTP ist nur für localhost, 127.0.0.1 und [::1] zulässig.",
                 "url": "MCP-URL",
                 "copy": "MCP-URL kopieren",
@@ -986,10 +982,10 @@
                 "shared": "Für alle Kunden und Produkte freigeben",
                 "syncTitle": "Synchronisierungsintervall",
                 "syncIntervals": {
+                    "0": "Nur bei manueller Synchronisierung",
                     "15": "Alle 15 Minuten",
                     "60": "Stündlich",
-                    "1440": "Täglich",
-                    "0": "Nur bei manueller Synchronisierung"
+                    "1440": "Täglich"
                 },
                 "submitHelp": "Die erste Synchronisierung startet sofort. Du kannst diese Einstellungen später unter Quellen ändern.",
                 "usedByMore_one": "{{names}} und {{count}} weitere",
@@ -2229,6 +2225,26 @@
     "stepper": {
         "label": "Fortschritt",
         "completed": "abgeschlossen"
+    },
+    "mcpOAuth": {
+        "consent": {
+            "formLabel": "Diesen Client verbinden",
+            "client": "{{name}} leitet dich zu {{host}} zurück.",
+            "operator": "Betrieben von {{name}}.",
+            "metadataHost": "Client-Metadaten von {{host}}",
+            "claimedName": "Der Client hat diesen Namen selbst angegeben. Prüfe den Rückgabe-Host, bevor du verbindest.",
+            "loopback": "Die Freigabe geht an ein Programm auf diesem Computer zurück.",
+            "organisation": "Organisation",
+            "chooseOrganisation": "Organisation wählen",
+            "workspace": "Arbeitsbereich",
+            "workspaceLine": "Arbeitsbereich: {{name}}",
+            "access": "Zugriff",
+            "accessDescription": "Was der Client mit jeder Ressource tun darf. Du kannst die Anfrage einschränken, aber nicht erweitern. Schreiben schließt Lesen ein.",
+            "effectiveAccess": "Dieser Client kann…",
+            "unavailable": "Du hast keinen Zugriff, den du mit diesem Client teilen kannst.",
+            "deny": "Ablehnen",
+            "approve": "Verbinden"
+        }
     },
     "passwordInput": {
         "show": "Passwort anzeigen",

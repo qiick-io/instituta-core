@@ -33,6 +33,11 @@ use Throwable;
  */
 final class AuthenticateApiKeyMiddleware
 {
+    private const int RATE_LIMIT_WINDOW_SECONDS = 60;
+
+    /** The per-key policy's identifier in the RateLimit fields; never the key itself (draft-ietf-httpapi-ratelimit-headers-12 §10). */
+    private const string RATE_LIMIT_POLICY = 'api-key';
+
     public function __construct(
         private readonly ApiKeyIssuerService $keys,
         private readonly BrainRequestScopeService $perimeters,
@@ -117,7 +122,8 @@ final class AuthenticateApiKeyMiddleware
             $rateKey = 'api-key:'.$key->getKey();
 
             if (RateLimiter::tooManyAttempts($rateKey, $rateLimit)) {
-                return $this->refuse(
+                $retryAfterSeconds = max(1, RateLimiter::availableIn($rateKey));
+                $response = $this->refuse(
                     $request,
                     'API key rate limit exceeded.',
                     429,
@@ -125,9 +131,15 @@ final class AuthenticateApiKeyMiddleware
                     ContractErrorCodeEnum::RateLimited,
                     null,
                 );
+                // Same fields as the instituta-api throttle (draft §2, §3, §5): exhausted, w equals Retry-After.
+                $response->headers->set('Retry-After', (string) $retryAfterSeconds);
+                $response->headers->set('RateLimit-Policy', '"'.self::RATE_LIMIT_POLICY.'";q='.$rateLimit.';w='.self::RATE_LIMIT_WINDOW_SECONDS);
+                $response->headers->set('RateLimit', '"'.self::RATE_LIMIT_POLICY.'";a=0;w='.$retryAfterSeconds);
+
+                return $response;
             }
 
-            RateLimiter::hit($rateKey, 60);
+            RateLimiter::hit($rateKey, self::RATE_LIMIT_WINDOW_SECONDS);
         }
 
         try {

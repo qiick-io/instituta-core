@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Actions\UpdateMcpOAuthSettingAction;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -80,6 +81,8 @@ class UpgradeCommand extends Command
 
             return self::SCHEMA_DRIFT_EXIT_CODE;
         }
+
+        app(UpdateMcpOAuthSettingAction::class)->preserveLegacyCimdOptOut();
 
         if (! $this->option('no-permissions')) {
             $this->info('Running instituta:sync-permissions…');

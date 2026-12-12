@@ -38,17 +38,13 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | Variable | Default | Purpose |
 | -------- | ------- | ------- |
 | `API_KEYS_PRODUCT_PREFIX` | `ins` | Product prefix used by the API Keys deployment check |
-| `INSTITUTA_MCP_ENABLED` | `true` | Set to `false` to disable HTTP MCP for the deployment |
 | `INSTITUTA_MCP_RATE_LIMIT` | `60` | Per-IP rate limit for unauthenticated / keyless contract traffic (`throttle:instituta-api`). Authenticated API keys are limited only by each key's `rate_limit_per_minute` (form max 10000; default from `API_DEFAULT_RATE_LIMIT_PER_MINUTE` when unset). |
 | `API_KEYS_FAILED_ATTEMPTS_PER_MINUTE` | `20` | Pre-auth per-IP limit for missing, unknown or invalid Bearer keys on `/api/v1` and `/mcp` (`FailedAttemptLimiter`). Returns 429 once the bucket is full. `0` disables. |
 | `INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS` | `365` | Maximum MCP API-key lifetime from issuance, configurable from 1 to 365 days |
-| `MCP_OAUTH_ENABLED` | `true` | Set to `false` to disable OAuth for the deployment. Administrators can manage OAuth connections from Instance → Integrations. |
-| `MCP_OAUTH_CIMD_ENABLED` | `true` | Resolve public Client ID Metadata Documents when OAuth is enabled |
 | `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` | `15` | Lifetime of a newly issued MCP access token |
 | `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` | `false` | Let agent and service keys accept other principals' proposals over REST |
 | `INSTITUTA_GIT_ALLOWED_HOSTS` | `github.com:443` | Comma-separated `host:port` allowlist for Git remotes and for hosts selectable when creating a Git credential |
 | `INSTITUTA_LOCAL_SOURCE_ROOT` | empty | Absolute import directory for server-side local sources |
-| `INSTITUTA_INGEST_DENYLIST` | empty | Never-ingest tokens (comma-separated; matched case-insensitively on name, remote URL and path) |
 | `AI_ASSISTANT_ENABLED` | `false` | In-app assistant (ask the brain, proposal drafts); nothing calls a provider while off |
 | `AI_ASSISTANT_PROVIDER` | `openai-compatible` | `openai-compatible` (local Ollama / LM Studio at `OPENAI_COMPATIBLE_URL`), `anthropic`, `openai` or `gemini` (with their `*_API_KEY`) |
 | `AI_DAILY_PROMPT_LIMIT` | `0` | Prompts per user per day (chat and drafts); `0` = no limit |
@@ -59,15 +55,16 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `AI_EMBEDDINGS_MODEL_VERSION` | `1` | Increase when changing the dimensions or replacing a model under the same name. |
 | `AI_EMBEDDINGS_DIMENSIONS` | `768` | Vector size of the embedding model (`nomic-embed-text`: 768) |
 
-Upgrades replace `INSTITUTA_MCP_OAUTH_ALLOWED` with the audited instance setting.
-Explicit deployment overrides on `MCP_OAUTH_ENABLED` and `INSTITUTA_MCP_ENABLED`
-continue to take effect.
+Instance super-admins control MCP OAuth under **Instance → Integrations**. The audited switch is on by default. API keys remain available when OAuth is off. See the [upgrade guide](upgrade.md#mcp-oauth) if your deployment used an environment flag to disable access.
+
+Upgrades replace `INSTITUTA_INGEST_DENYLIST` with an audited instance setting.
+Re-enter any existing never-ingest denylist under **Settings → Authentication & security** before the next sync.
 
 Full shapes: [`CONTRACTS.md`](CONTRACTS.md), [`config/instituta.php`](../config/instituta.php), [`config/ai.php`](../config/ai.php).
 
 ## Tenancy and denylist
 
-Reads and writes are organisation-scoped (grants + API key perimeter). A configurable never-ingest denylist (`INSTITUTA_INGEST_DENYLIST`, comma-separated; default empty) refuses matching tokens case-insensitively on name, remote URL and path.
+Reads and writes are organisation-scoped (grants + API key perimeter). An instance super-admin sets the never-ingest denylist in Settings → Authentication & security (one token per line or comma-separated; default empty). It refuses matching tokens case-insensitively on name, remote URL and path, when a source is added and at every sync. Each save is recorded in the activity log with the changed keys, never the tokens.
 
 Only an instance super-admin can register or retarget a server-side local source. Configure `INSTITUTA_LOCAL_SOURCE_ROOT` to a dedicated directory and grant the server read access to it. Registration and sync resolve source paths inside that directory. The server's private storage is excluded. Sync and proposal materialisation verify local paths and opened files while copying them into private workspaces. A changed path or symbolic link aborts the copy. Hard-linked files are skipped and logged. Git providers require explicit HTTPS URLs on `INSTITUTA_GIT_ALLOWED_HOSTS`. Link an organisation Git credential from Settings → Instance → Integrations for each private repository. Sources without a linked credential use anonymous Git access. For CLI registration, provide `INSTITUTA_API_KEY` from an instance super-admin with unrestricted owner access to the target organisation. To seed the demo agency, set the import directory to the absolute path of `database/demo` before running the seeder.
 

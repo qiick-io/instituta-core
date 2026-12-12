@@ -22,10 +22,12 @@ use Inertia\Testing\AssertableInertia;
 use Laravel\Mcp\Enums\ProtocolVersion;
 use Qiick\Access\Testing\PerimeterConformanceService;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
+use Qiick\McpOAuth\Contracts\AdminSwitchContract;
 use Qiick\McpOAuth\Contracts\ClientMetadataDocumentFetcherContract;
 use Qiick\McpOAuth\Data\ClientMetadataDocumentData;
 use Qiick\McpOAuth\Enums\ClientMetadataFetchStatusEnum;
 use Qiick\McpOAuth\McpOAuthServer;
+use Qiick\McpOAuth\Testing\FakeAdminSwitch;
 
 function oauthMcpHeaders(?string $token = null): array
 {
@@ -42,7 +44,7 @@ function mcpOAuthCall(string $method, array $parameters): array
 }
 
 it('requires a dated CI API key on MCP and keeps REST key lifetime compatibility', function (): void {
-    config(['mcp-oauth.enabled' => false]);
+    $this->app->instance(AdminSwitchContract::class, new FakeAdminSwitch(false));
     $organisation = Organisation::factory()->create();
     $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $organisation, RoleEnum::Owner);
     $issued = app(CreateApiKeyAction::class)->execute(
@@ -130,7 +132,7 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
             'passport.private_key' => $privateKey,
             'passport.public_key' => openssl_pkey_get_details($signingKey)['key'],
         ]);
-        $client = 'https://client.example.com/metadata.json';
+        $client = 'https://metadata.example.com/metadata.json';
         $fetcher = Mockery::mock(ClientMetadataDocumentFetcherContract::class);
         $fetcher->shouldReceive('fetch')->with($client, null)->once()->andReturn(new ClientMetadataDocumentData(
             ClientMetadataFetchStatusEnum::Fetched,
@@ -179,6 +181,7 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
         'code_challenge' => $challenge,
         'code_challenge_method' => 'S256',
         'state' => 'test-state',
+        'scope' => 'mcp:use brain:write',
     ];
     $this->actingAs($owner);
     $this->getJson('/oauth/authorize?'.http_build_query([...$authorize, 'resource' => 'https://another.example.com/mcp']))->assertBadRequest();
@@ -187,7 +190,29 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
     $authorizationUrl = '/oauth/authorize?'.http_build_query($authorize);
     $assetVersion = app(HandleInertiaRequests::class)->version(Request::create($authorizationUrl));
     $page = $this->get($authorizationUrl, ['X-Inertia' => 'true', 'X-Inertia-Version' => $assetVersion ?? ''])->assertOk()
-        ->assertJsonPath('component', 'oauth/authorize');
+        ->assertJsonPath('component', 'oauth/authorize')
+        ->assertJsonPath('props.requestedProductScopes', ['brain:write'])
+        ->assertJsonPath('props.options.organisations.0.label', $organisation->name)
+        ->assertJsonPath('props.options.scopes.0.value', 'brain:read')
+        ->assertJsonPath('props.options.scopes.1.value', 'brain:write')
+        ->assertJsonPath('props.client.redirectHost', 'client.example.com');
+
+    if ($isCimd) {
+        $page->assertJsonPath('props.client.metadataDocumentHost', 'metadata.example.com');
+    } else {
+        $page->assertJsonMissingPath('props.client.metadataDocumentHost');
+    }
+
+    $preview = [
+        'organisation' => $organisation->id,
+        'resources' => ['organisation:'.$organisation->id],
+    ];
+    $this->getJson(route('passport.authorizations.effective-access', [...$preview, 'scopes' => ['brain:read']]))
+        ->assertOk()->assertJsonPath('can', 'This client can read the brain and report gaps. Access follows the client’s current perimeter and visibility limit.');
+    $this->getJson(route('passport.authorizations.effective-access', [...$preview, 'scopes' => ['brain:write']]))
+        ->assertOk()->assertJsonPath('can', 'This client can read the brain, report gaps and open or edit its change proposals. Access follows the client’s current perimeter and visibility limit.');
+    $this->getJson(route('passport.authorizations.effective-access', [...$preview, 'scopes' => ['sources:read']]))
+        ->assertUnprocessable();
     $authorization = $this->post('/oauth/authorize', [
         'auth_token' => $page->json('props.authToken'),
         'scopes' => ['brain:read'],

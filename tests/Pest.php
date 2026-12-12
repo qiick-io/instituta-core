@@ -16,6 +16,7 @@ use App\Models\UserGroup;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
+use App\Services\SettingsRepositoryService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -104,6 +105,16 @@ function permissionsOrganisation(?string $organisationId = null): string
     setPermissionsTeamId($organisationId);
 
     return $organisationId;
+}
+
+/**
+ * Store the instance never-ingest denylist setting.
+ *
+ * @param  list<string>  $tokens
+ */
+function setIngestDenylist(array $tokens): void
+{
+    app(SettingsRepositoryService::class)->save([SettingsRepositoryService::INGEST_DENYLIST => $tokens]);
 }
 
 /**

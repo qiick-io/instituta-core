@@ -770,6 +770,7 @@ it('describes the ceiling perimeter accepted by requests when the principal stil
 });
 
 it('lets a read key report a gap within its request rate limit', function (): void {
+    $this->freezeSecond();
     Notification::fake();
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
@@ -780,7 +781,12 @@ it('lets a read key report a gap within its request rate limit', function (): vo
     expect($summary['can'])->toContain('report gaps', 'request rate limit');
     mcpHttpCall($seed['plain'], 'tools/call', $feedback)->assertOk()
         ->assertJsonPath('result.structuredContent.status', 'open');
-    mcpHttpCall($seed['plain'], 'tools/call', $feedback)->assertTooManyRequests();
+    mcpHttpCall($seed['plain'], 'tools/call', $feedback)->assertTooManyRequests()
+        ->assertJsonPath('error.code', -32029)
+        ->assertJsonPath('error.data.error', 'rate_limited')
+        ->assertHeader('Retry-After', '60')
+        ->assertHeader('RateLimit-Policy', '"api-key";q=1;w=60')
+        ->assertHeader('RateLimit', '"api-key";a=0;w=60');
 
     expect(GapReport::query()->count())->toBe(1);
 });

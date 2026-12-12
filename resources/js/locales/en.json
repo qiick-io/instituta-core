@@ -1,17 +1,7 @@
 {
     "oauth": {
         "authorize": {
-            "title": "Connect an MCP client",
-            "client": "{{name}} will return you to {{host}}.",
-            "claimedName": "The client supplied this name. Check the return host before connecting.",
-            "operator": "Operated by {{name}}.",
-            "loopback": "The approval returns to a program on this computer.",
-            "access": "Brain access",
-            "read": "The client can read this scope up to Internal visibility.",
-            "propose": "Allow the client to open proposals for human review",
-            "unavailable": "Your current brain scope is unavailable.",
-            "deny": "Deny",
-            "approve": "Connect"
+            "title": "Connect an MCP client"
         }
     },
     "a11y": {
@@ -336,6 +326,10 @@
             "generalDescription": "Name, description and support link of this instance",
             "generalTitle": "General",
             "head": "Instance settings",
+            "ingestDenylist": "Never-ingest denylist",
+            "ingestDenylistDescription": "Repositories Instituta must never read",
+            "ingestDenylistHint": "One per line or separated by commas. A repository whose name, remote URL or path contains a token (case-insensitive) is refused when it is added and at every sync. Empty by default.",
+            "ingestDenylistLabel": "Tokens",
             "localization": {
                 "breadcrumb": "Localization settings",
                 "description": "Default language for people without a personal choice, the login page included",
@@ -448,6 +442,8 @@
                 "title": "AI clients",
                 "allow": "Allow AI clients to connect with OAuth",
                 "description": "Turning this off blocks new connections and existing OAuth tokens. Unexpired tokens can work again when you turn it back on.",
+                "allowCimd": "Allow Client ID Metadata Documents",
+                "cimdDescription": "Clients can connect using a public metadata document. Turning this off suspends connections from those clients.",
                 "issuerWarning": "OAuth is unavailable. Set APP_URL to an HTTPS URL. HTTP is allowed only on localhost, 127.0.0.1 and [::1].",
                 "url": "MCP URL",
                 "copy": "Copy MCP URL",
@@ -986,10 +982,10 @@
                 "shared": "Share across clients and products",
                 "syncTitle": "Sync schedule",
                 "syncIntervals": {
+                    "0": "Only when I sync",
                     "15": "Every 15 minutes",
                     "60": "Hourly",
-                    "1440": "Daily",
-                    "0": "Only when I sync"
+                    "1440": "Daily"
                 },
                 "submitHelp": "The first sync starts right away. You can change these settings later in Sources.",
                 "usedByMore_one": "{{names}} and {{count}} more",
@@ -2229,6 +2225,26 @@
     "stepper": {
         "label": "Progress",
         "completed": "completed"
+    },
+    "mcpOAuth": {
+        "consent": {
+            "formLabel": "Connect this client",
+            "client": "{{name}} will return you to {{host}}.",
+            "operator": "Operated by {{name}}.",
+            "metadataHost": "Client metadata from {{host}}",
+            "claimedName": "The client supplied this name. Check the return host before connecting.",
+            "loopback": "The approval returns to a program on this computer.",
+            "organisation": "Organisation",
+            "chooseOrganisation": "Choose an organisation",
+            "workspace": "Workspace",
+            "workspaceLine": "Workspace: {{name}}",
+            "access": "Access",
+            "accessDescription": "What the client can do with each resource. You can lower what it asked for, never raise it. Write includes read.",
+            "effectiveAccess": "This client can…",
+            "unavailable": "You have no access to share with this client.",
+            "deny": "Deny",
+            "approve": "Connect"
+        }
     },
     "passwordInput": {
         "show": "Show password",

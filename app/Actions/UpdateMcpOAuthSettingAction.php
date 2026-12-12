@@ -8,6 +8,7 @@ use App\Data\McpOAuthSettingsData;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\SettingsRepositoryService;
+use Illuminate\Support\Facades\DB;
 use Qiick\McpOAuth\Actions\SwitchMcpOAuthAction;
 
 /** Commits the instance setting and its audit event in the package switch transaction. */
@@ -29,6 +30,34 @@ final readonly class UpdateMcpOAuthSettingAction
                 $isAllowed ? 'AI client OAuth connections enabled' : 'AI client OAuth connections disabled',
                 causer: $administrator,
             );
+        });
+    }
+
+    /** Keep an existing opt-out and attribute the change to the upgrade. */
+    public function preserveLegacyCimdOptOut(): void
+    {
+        DB::transaction(function (): void {
+            if ($this->settings->seedLegacyCimdOptOut()) {
+                $this->audit->log(
+                    'settings',
+                    'mcp_cimd_disabled',
+                    'Preserved legacy Client ID Metadata Documents opt-out',
+                    properties: ['source' => 'upgrade'],
+                );
+            }
+        });
+    }
+
+    public function updateCimd(bool $isAllowed, User $administrator): void
+    {
+        DB::transaction(function () use ($isAllowed, $administrator): void {
+            $this->audit->log(
+                'settings',
+                $isAllowed ? 'mcp_cimd_enabled' : 'mcp_cimd_disabled',
+                $isAllowed ? 'Client ID Metadata Documents enabled' : 'Client ID Metadata Documents disabled',
+                causer: $administrator,
+            );
+            $this->settings->save([SettingsRepositoryService::MCP_CIMD_ALLOWED => $isAllowed]);
         });
     }
 }
