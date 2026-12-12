@@ -13,6 +13,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\ServiceProvider;
 use Qiick\McpOAuth\Contracts\AdminSwitchContract;
 use Qiick\McpOAuth\Contracts\ApiKeyAuthenticatorContract;
+use Qiick\McpOAuth\Contracts\ClientMetadataDocumentSwitchContract;
 use Qiick\McpOAuth\Contracts\ConsentProviderContract;
 use Qiick\McpOAuth\Contracts\GrantAuthorizerContract;
 use Qiick\McpOAuth\Contracts\GrantCeilingContract;
@@ -43,6 +44,15 @@ final class InstitutaMcpOAuthServiceProvider extends ServiceProvider
             public function isEnabled(): bool
             {
                 return $this->settings->isMcpOAuthAllowed();
+            }
+        });
+        $this->app->bind(ClientMetadataDocumentSwitchContract::class, fn (): ClientMetadataDocumentSwitchContract => new class($this->app->make(SettingsRepositoryService::class)) implements ClientMetadataDocumentSwitchContract
+        {
+            public function __construct(private readonly SettingsRepositoryService $settings) {}
+
+            public function isEnabled(): bool
+            {
+                return $this->settings->isMcpCimdAllowed();
             }
         });
         $this->app->bind(OAuthUserResolverContract::class, fn (): OAuthUserResolverContract => new class implements OAuthUserResolverContract

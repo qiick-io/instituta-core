@@ -23,7 +23,7 @@ final readonly class ApiKeyEffectiveAccessService
      * @param  list<string>  $scopes
      * @return array{can: string, cannot: string}
      */
-    public function preview(PerimeterData $issuer, BrainGrantData $requested, array $scopes): array
+    public function preview(PerimeterData $issuer, BrainGrantData $requested, array $scopes, bool $isOAuthClient = false): array
     {
         $ownerGrant = new BrainGrantData(
             $issuer->scopeId, $issuer->scopeType, $issuer->role, $issuer->maxVisibility, $issuer->areas, $issuer->pathPrefixes,
@@ -31,7 +31,7 @@ final readonly class ApiKeyEffectiveAccessService
         $grant = $ownerGrant->narrowForCredential($requested);
 
         if ($grant === null) {
-            return $this->describe(false, false);
+            return $this->describe(false, false, isOAuthClient: $isOAuthClient);
         }
 
         return $this->describe(
@@ -40,6 +40,7 @@ final readonly class ApiKeyEffectiveAccessService
             $grant->areas,
             $grant->pathPrefixes,
             $this->sourcesAccess($scopes, $grant->role),
+            isOAuthClient: $isOAuthClient,
         );
     }
 
@@ -85,17 +86,24 @@ final readonly class ApiKeyEffectiveAccessService
      * @param  list<string>  $paths
      * @return array{can: string, cannot: string}
      */
-    private function describe(bool $canRead, bool $canPropose, array $areas = [], array $paths = [], string $sources = 'none'): array
+    private function describe(bool $canRead, bool $canPropose, array $areas = [], array $paths = [], string $sources = 'none', bool $isOAuthClient = false): array
     {
         if (! $canRead) {
-            return ['can' => __('This key has no effective access.'), 'cannot' => __('It cannot read the brain, open proposals or change settings.')];
+            return [
+                'can' => $isOAuthClient ? __('This client has no effective access.') : __('This key has no effective access.'),
+                'cannot' => __('It cannot read the brain, open proposals or change settings.'),
+            ];
         }
 
-        $can = $canPropose
-            ? __('This key can read the brain, report gaps and open or edit its change proposals.')
-            : __('This key can read the brain and report gaps.');
-        $can .= __(' Access follows the key’s current perimeter and visibility limit.');
-        $can .= __(' Gap reports count towards the key’s request rate limit.');
+        $can = match (true) {
+            $canPropose && $isOAuthClient => __('This client can read the brain, report gaps and open or edit its change proposals.'),
+            $isOAuthClient => __('This client can read the brain and report gaps.'),
+            $canPropose => __('This key can read the brain, report gaps and open or edit its change proposals.'),
+            default => __('This key can read the brain and report gaps.'),
+        };
+        $can .= $isOAuthClient
+            ? __(' Access follows the client’s current perimeter and visibility limit.')
+            : __(' Access follows the key’s current perimeter and visibility limit.').__(' Gap reports count towards the key’s request rate limit.');
         $can .= match ($sources) {
             'write' => __(' It can list sources and connections, change their schedule and default visibility and start syncs, as far as your own current permissions allow. Adding sources, trust increases and personal data wait for a person in Instituta.'),
             'read' => __(' It can list sources with their sync status.'),

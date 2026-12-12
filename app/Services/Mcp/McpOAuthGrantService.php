@@ -5,9 +5,6 @@ declare(strict_types=1);
 namespace App\Services\Mcp;
 
 use App\Actions\CreateApiKeyAction;
-use App\Brain\Enums\RoleEnum;
-use App\Brain\Enums\VisibilityEnum;
-use App\Enums\ApiKeyScopeEnum;
 use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Models\User;
@@ -56,19 +53,19 @@ final class McpOAuthGrantService implements GrantCeilingContract, GrantStoreCont
         }
 
         $this->consent->validate(request(), $user, $decision);
-        $role = ApiKeyScopeEnum::grants($decision->scopes, ApiKeyScopeEnum::BrainWrite) ? RoleEnum::Member : RoleEnum::Guest;
+        $grant = $this->consent->credentialGrant($perimeter, $decision->scopes);
         $clientName = Passport::client()->newQuery()->whereKey($decision->clientId)->value('name');
         $issued = $this->createKey->execute(
             $principal,
             is_string($clientName) ? 'MCP OAuth: '.Str::limit($clientName, 240) : 'MCP OAuth client',
-            $perimeter->scopeType,
-            $perimeter->scopeId,
-            $role,
-            $perimeter->maxVisibility === VisibilityEnum::Restricted ? VisibilityEnum::Internal : $perimeter->maxVisibility,
+            $grant->scopeType,
+            $grant->scopeId,
+            $grant->role,
+            $grant->visibility,
             scopes: $decision->scopes,
             createdBy: $user,
-            areas: $perimeter->areas,
-            pathPrefixes: $perimeter->pathPrefixes,
+            areas: $grant->areas,
+            pathPrefixes: $grant->pathPrefixes,
             credentialKind: CredentialKindEnum::OauthGrant,
         );
         $credential = $issued['key'];

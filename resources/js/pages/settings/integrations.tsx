@@ -12,7 +12,12 @@ import { useCan } from '@/hooks/use-can';
 import { PermissionEnum } from '@/enums/permission-enum';
 
 type Props = {
-    mcpOAuth: { isAllowed: boolean; hasValidIssuer: boolean; url: string };
+    mcpOAuth: {
+        isAllowed: boolean;
+        isCimdEnabled: boolean;
+        hasValidIssuer: boolean;
+        url: string;
+    };
 };
 
 /** Instance integrations manages remote AI clients. */

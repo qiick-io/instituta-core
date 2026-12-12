@@ -38,6 +38,8 @@ final class SettingsRepositoryService
 
     public const string MCP_OAUTH_ALLOWED = 'is_mcp_oauth_allowed';
 
+    public const string MCP_CIMD_ALLOWED = 'is_mcp_cimd_allowed';
+
     /** Never-ingest tokens (lowercased list), refused on source name, remote URL and path. */
     public const string INGEST_DENYLIST = 'ingest_denylist';
 
@@ -112,6 +114,7 @@ final class SettingsRepositoryService
             'password_reject_compromised' => false,
             'two_factor_required' => false,
             self::MCP_OAUTH_ALLOWED => true,
+            self::MCP_CIMD_ALLOWED => ! $this->hasLegacyCimdOptOut(),
             // Empty by default: installs that must refuse named organisations add them in the UI.
             self::INGEST_DENYLIST => [],
             'activity_retention_days' => (int) config('activitylog.clean_after_days', 365),
@@ -155,13 +158,50 @@ final class SettingsRepositoryService
     /** Read the primary on every OAuth request so another replica's change takes effect immediately. */
     public function isMcpOAuthAllowed(): bool
     {
+        return $this->isOAuthSettingAllowed(self::MCP_OAUTH_ALLOWED);
+    }
+
+    /** CIMD decisions use the primary even if the request has loaded settings earlier. */
+    public function isMcpCimdAllowed(): bool
+    {
+        return $this->isOAuthSettingAllowed(self::MCP_CIMD_ALLOWED, ! $this->hasLegacyCimdOptOut());
+    }
+
+    /** Seeds an absent UI setting. The caller commits the audit entry with it. */
+    public function seedLegacyCimdOptOut(): bool
+    {
+        if (! $this->hasLegacyCimdOptOut()) {
+            return false;
+        }
+
+        $setting = Setting::query()->createOrFirst([
+            'scope' => self::SCOPE_INSTANCE,
+            'scope_id' => self::SCOPE_ID_INSTANCE,
+            'group' => self::GROUP_APP,
+            'key' => self::MCP_CIMD_ALLOWED,
+        ], ['value' => false]);
+
+        $this->values = null;
+
+        return $setting->wasRecentlyCreated;
+    }
+
+    private function hasLegacyCimdOptOut(): bool
+    {
+        $legacy = config('mcp-oauth.cimd.enabled');
+
+        return $legacy !== null && filter_var($legacy, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === false;
+    }
+
+    private function isOAuthSettingAllowed(string $key, bool $isAllowedByDefault = true): bool
+    {
         try {
-            $setting = $this->instanceAppQuery()->useWritePdo()->where('key', self::MCP_OAUTH_ALLOWED)->first(['value']);
+            $setting = $this->instanceAppQuery()->useWritePdo()->where('key', $key)->first(['value']);
         } catch (QueryException) {
             return false;
         }
 
-        return $setting === null || $setting->value === true;
+        return $setting === null ? $isAllowedByDefault : $setting->value === true;
     }
 
     /**

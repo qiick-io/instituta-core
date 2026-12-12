@@ -67,12 +67,12 @@ Multi-arch bake (no push): `docker buildx bake -f docker-bake.hcl production`. P
 
 ## Contract surfaces
 
-| Surface | Entry           | Notes                                                         |
-| ------- | --------------- | ------------------------------------------------------------- |
-| REST    | `/api/v1/*`     | Bearer API key; OpenAPI at `/api/v1/openapi.json`             |
-| MCP     | `/mcp` (HTTP)   | Same perimeter as REST; enable via `instituta.mcp.enabled`    |
-| Artisan | `instituta:*`   | Read, sync, embed, export, freeze, install, upgrade           |
-| UI      | Inertia / React | Map, tree, reading, resolved, graph, proposals, agency portal |
+| Surface | Entry           | Notes                                                               |
+| ------- | --------------- | ------------------------------------------------------------------- |
+| REST    | `/api/v1/*`     | Bearer API key; OpenAPI at `/api/v1/openapi.json`                   |
+| MCP     | `/mcp` (HTTP)   | Same perimeter as REST. Manage OAuth under Instance → Integrations. |
+| Artisan | `instituta:*`   | Read, sync, embed, export, freeze, install, upgrade                 |
+| UI      | Inertia / React | Map, tree, reading, resolved, graph, proposals, agency portal       |
 
 Writes go through **proposals** only (`brain:write` on the key; never direct durable-store writes). Optional section embeddings: `AI_EMBEDDINGS_ENABLED` (off by default) and `GET /api/v1/similar`.
 

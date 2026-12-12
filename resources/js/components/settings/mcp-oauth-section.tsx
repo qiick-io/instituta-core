@@ -14,9 +14,11 @@ import { Input } from '@/components/ui/input';
 import { Switch } from '@/components/ui/switch';
 import { copyTextWithFeedback } from '@/lib/clipboard';
 import { update } from '@/routes/instance/integrations/mcp-oauth';
+import { update as updateCimd } from '@/routes/instance/integrations/mcp-oauth/cimd';
 
 type McpOAuthSectionProps = {
     isAllowed: boolean;
+    isCimdEnabled: boolean;
     hasValidIssuer: boolean;
     url: string;
 };
@@ -24,15 +26,20 @@ type McpOAuthSectionProps = {
 /** Instance OAuth gate and connection steps for remote AI clients. */
 export function McpOAuthSection({
     isAllowed,
+    isCimdEnabled,
     hasValidIssuer,
     url,
 }: McpOAuthSectionProps) {
     const { t } = useTranslation();
     const [isAllowedSelection, setIsAllowedSelection] = useState(isAllowed);
+    const [isCimdEnabledSelection, setIsCimdEnabledSelection] =
+        useState(isCimdEnabled);
     const [clipboardMessage, setClipboardMessage] = useState('');
     const urlField = useRef<HTMLInputElement>(null);
     const toggleId = useId();
     const descriptionId = useId();
+    const cimdToggleId = useId();
+    const cimdDescriptionId = useId();
     const urlId = useId();
 
     const copyUrl = async () => {
@@ -80,6 +87,44 @@ export function McpOAuthSection({
                                     hasValidIssuer
                                         ? 'settings.integrations.mcpOAuth.description'
                                         : 'settings.integrations.mcpOAuth.issuerWarning',
+                                )}
+                            </FieldDescription>
+                            <FieldError>{errors.is_allowed}</FieldError>
+                        </Field>
+                        <SettingsFormActions
+                            processing={processing}
+                            recentlySuccessful={recentlySuccessful}
+                        />
+                    </>
+                )}
+            </Form>
+            <Form
+                {...updateCimd.form()}
+                aria-label={t('settings.integrations.mcpOAuth.allowCimd')}
+                className="space-y-4"
+                transform={() => ({ is_allowed: isCimdEnabledSelection })}
+                options={{ preserveScroll: true }}
+            >
+                {({ errors, processing, recentlySuccessful }) => (
+                    <>
+                        <Field data-invalid={Boolean(errors.is_allowed)}>
+                            <div className="flex items-center gap-3">
+                                <Switch
+                                    id={cimdToggleId}
+                                    checked={isCimdEnabledSelection}
+                                    onCheckedChange={setIsCimdEnabledSelection}
+                                    aria-describedby={cimdDescriptionId}
+                                    disabled={processing}
+                                />
+                                <FieldLabel htmlFor={cimdToggleId}>
+                                    {t(
+                                        'settings.integrations.mcpOAuth.allowCimd',
+                                    )}
+                                </FieldLabel>
+                            </div>
+                            <FieldDescription id={cimdDescriptionId}>
+                                {t(
+                                    'settings.integrations.mcpOAuth.cimdDescription',
                                 )}
                             </FieldDescription>
                             <FieldError>{errors.is_allowed}</FieldError>

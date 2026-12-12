@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Controllers\PreviewMcpOAuthConsentController;
 use App\Http\Middleware\AuthenticateMcpMiddleware;
 use App\Http\Middleware\EnsureMcpEnabledMiddleware;
 use App\Http\Middleware\LimitMcpDatabaseWorkMiddleware;
@@ -26,4 +27,4 @@ Mcp::web('/mcp', HttpBrainServer::class)
         'throttle:instituta-api',
     ]);
 
-McpOAuthRoutes::register();
+McpOAuthRoutes::register(PreviewMcpOAuthConsentController::class);
