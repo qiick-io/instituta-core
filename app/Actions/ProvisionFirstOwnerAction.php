@@ -42,7 +42,7 @@ class ProvisionFirstOwnerAction
             'first_name' => $owner->firstName,
             'last_name' => $owner->lastName,
             'email' => $owner->email,
-            'password' => $this->passwords->validatedHash($owner->password),
+            'password' => $this->passwords->validatedHash($owner->password, User::passwordOwner($owner->firstName, $owner->lastName, $owner->email)),
         ]);
         $user->forceFill(['email_verified_at' => now()])->save();
 

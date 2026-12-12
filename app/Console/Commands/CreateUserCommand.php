@@ -16,7 +16,7 @@ use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
-use Illuminate\Validation\Rules\Password;
+use Qiick\Access\Passwords\PasswordPolicyService;
 use Spatie\Permission\Models\Role;
 use Symfony\Component\Console\Attribute\AsCommand;
 
@@ -76,7 +76,7 @@ class CreateUserCommand extends Command
             'last_name' => ['nullable', 'string', 'max:255'],
             'username' => self::usernameRules(),
             'email' => ['required', 'string', 'email', 'max:255', 'unique:users,email'],
-            'password' => ['required', 'string', Password::default()],
+            'password' => ['required', 'string', app(PasswordPolicyService::class)->forAccount(User::passwordOwner((string) $input['first_name'], $input['last_name'], $input['email'], $input['username']))],
             'role' => ['required', 'string', Rule::in($roles)],
         ]);
 

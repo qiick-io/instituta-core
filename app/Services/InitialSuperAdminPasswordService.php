@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Validation\Rules\Password;
+use Qiick\Access\Passwords\PasswordPolicyService;
 
 /**
  * The one fleet rule for the first super admin's password (knowledge decision 2026-11-19).
@@ -20,8 +20,10 @@ class InitialSuperAdminPasswordService
 {
     /**
      * Why this password cannot create a super admin, or null when it can.
+     *
+     * @param  array<string, mixed>  $owner  the account's attributes (User::passwordOwner()), for context-specific words
      */
-    public function failureReason(#[\SensitiveParameter] ?string $password): ?string
+    public function failureReason(#[\SensitiveParameter] ?string $password, array $owner = []): ?string
     {
         if ($password === null || $password === '') {
             return 'INITIAL_SUPER_ADMIN_PASSWORD is not set.';
@@ -32,7 +34,7 @@ class InitialSuperAdminPasswordService
         }
 
         $validator = Validator::make(['password' => $password], [
-            'password' => ['required', 'string', Password::defaults()],
+            'password' => ['required', 'string', app(PasswordPolicyService::class)->forAccount($owner)],
         ]);
 
         if ($validator->fails()) {
