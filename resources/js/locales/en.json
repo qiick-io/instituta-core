@@ -155,7 +155,8 @@
         "restore": "Restore",
         "deletePermanently": "Delete permanently",
         "pageOf": "Page {{page}} of {{total}}",
-        "export": "Export"
+        "export": "Export",
+        "emailAddressPlaceholder": "e.g. email@example.com"
     },
     "confirmDestructive": {
         "typeToConfirm": "Type \"{{name}}\" to confirm"
@@ -277,7 +278,8 @@
             "passkeysDescription": "Manage your passkeys for passwordless sign-in",
             "passkeysEmpty": "No passkeys registered yet.",
             "description": "Manage your password, passkeys and two-factor authentication.",
-            "savePassword": "Save password"
+            "savePassword": "Save password",
+            "passkeyNamePlaceholder": "e.g. MacBook Pro, iPhone"
         },
         "connectedApps": {
             "description": "Review the apps you authorised to access Instituta.",
@@ -998,7 +1000,9 @@
                     "confirm": "Confirm and add source"
                 },
                 "advancedHint": "Visibility, sharing and sync schedule"
-            }
+            },
+            "fieldRemoteUrlPlaceholder": "e.g. https://github.com/acme/brain",
+            "fieldRefPlaceholder": "e.g. main"
         },
         "keys": {
             "title": "API keys",
@@ -1289,7 +1293,9 @@
             "fieldStatus": "Status",
             "statusUnchanged": "Unchanged",
             "fieldSupersededBy": "Superseded by",
-            "supersededByHint": "Stable key of the entry that replaces this one."
+            "supersededByHint": "Stable key of the entry that replaces this one.",
+            "fieldPathPlaceholder": "e.g. rules/naming.md",
+            "fieldStableKeyPlaceholder": "e.g. rules/naming"
         },
         "itemStatus": {
             "draft": "Draft",
@@ -1897,7 +1903,9 @@
         "selected": "Selected",
         "sheetDescription": "Pick a field, then its values. Changes apply right away.",
         "timeRange": "Time range",
-        "to": "To"
+        "to": "To",
+        "selectedValues_one": "{{count}} selected",
+        "selectedValues_other": "{{count}} selected"
     },
     "settingsNavigation": {
         "title": "Settings",
@@ -1943,7 +1951,7 @@
             "expiresAtDescription": "The key stops working at this time. Choose an expiry within {{maximum}} days.",
             "ipAllowlist": "Allowed IP addresses",
             "ipAllowlistDescription": "Addresses or CIDR ranges, separated by commas. Requests from anywhere else are refused.",
-            "ipAllowlistPlaceholder": "203.0.113.4, 10.0.0.0/8",
+            "ipAllowlistPlaceholder": "e.g. 203.0.113.4, 10.0.0.0/8",
             "rateLimit": "Requests per minute",
             "rateLimitDescription": "Requests above this limit are refused with 429 until the minute is over.",
             "role": "Role",
@@ -2016,8 +2024,8 @@
             "confirm": "Revoke"
         },
         "effectiveAccess": {
-            "loading": "Checking what this key can do…",
-            "unavailable": "Could not check what this key can do."
+            "loading": "Checking access…",
+            "unavailable": "Could not check access."
         },
         "detail": {
             "title": "API key details"
@@ -2186,7 +2194,8 @@
             "connectionWorks": "Connection works for {{host}}",
             "sourceHandoffHint": "Save this credential and continue to the repository form.",
             "addRepositorySource": "Add this repository as a source",
-            "failureTitle": "Connection failed"
+            "failureTitle": "Connection failed",
+            "remoteUrlPlaceholder": "e.g. https://github.com/org/repo"
         },
         "offer": {
             "title": "This repository needs a credential",
@@ -2245,5 +2254,9 @@
         },
         "meetsPolicy": "Meets the password policy.",
         "belowPolicy": "Keep going to meet the password policy."
+    },
+    "dataTable": {
+        "selectedRows_one": "{{count}} selected",
+        "selectedRows_other": "{{count}} selected"
     }
 }

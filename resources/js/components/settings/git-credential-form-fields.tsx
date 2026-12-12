@@ -251,7 +251,7 @@ export function GitCredentialFormFields({
                         onClearTestError('remote_url');
                         form.clearErrors('source_remote_url');
                     }}
-                    placeholder="https://github.com/org/repo"
+                    placeholder={t('gitCredentials.test.remoteUrlPlaceholder')}
                     className="font-mono text-sm"
                     aria-invalid={Boolean(remoteUrlError)}
                     aria-describedby={
