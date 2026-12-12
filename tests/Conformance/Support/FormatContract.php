@@ -203,15 +203,13 @@ final class FormatContract
     }
 
     /**
-     * An identifier of the IANA tz database as PHP ships it (canonical zones and,
-     * when `$isBackwardCompatibleAllowed`, the `backward` aliases). Exact match:
-     * the database is case-sensitive.
+     * A canonical identifier of the IANA tz database as PHP ships it. Exact
+     * match: the database is case-sensitive. Backward-compatible aliases are
+     * left to the product (see VALID_TIME_ZONES).
      */
-    public static function isIanaTimeZone(string $value, bool $isBackwardCompatibleAllowed = false): bool
+    public static function isIanaTimeZone(string $value): bool
     {
-        $group = $isBackwardCompatibleAllowed ? \DateTimeZone::ALL_WITH_BC : \DateTimeZone::ALL;
-
-        return in_array($value, \DateTimeZone::listIdentifiers($group), true);
+        return in_array($value, \DateTimeZone::listIdentifiers(), true);
     }
 
     /**
