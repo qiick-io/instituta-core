@@ -113,7 +113,7 @@ it('uses the shared fleet password check for the owner', function (): void {
     $envBackup = File::exists(base_path('.env')) ? File::get(base_path('.env')) : null;
     app()->instance(InitialSuperAdminPasswordService::class, new class extends InitialSuperAdminPasswordService
     {
-        public function failureReason(?string $password): ?string
+        public function failureReason(?string $password, array $owner = []): ?string
         {
             return 'INITIAL_SUPER_ADMIN_PASSWORD is the default password.';
         }

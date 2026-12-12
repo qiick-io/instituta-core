@@ -344,11 +344,12 @@ final class SettingsRepositoryService
 
     /**
      * The fleet password rule with this instance's breach-check setting, used as
-     * `Password::defaults()` wherever a password is set.
+     * `Password::defaults()` wherever a password is set. The Application Name is a context word
+     * because admins can change it at runtime.
      */
     public function passwordRule(): Password
     {
-        return app(PasswordPolicyService::class)->rule(self::PASSWORD_POLICY, $this->isPasswordRejectCompromised(), false);
+        return app(PasswordPolicyService::class)->rule(self::PASSWORD_POLICY, $this->isPasswordRejectCompromised(), false, [$this->appName()]);
     }
 
     /**

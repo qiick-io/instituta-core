@@ -242,6 +242,42 @@ return [
         $assert(is_string($contractCall->id) && strlen($contractCall->id) === 36, 'Contract call ids must be UUIDs.');
     },
 
+    'assertIdempotency' => static function () use ($assert, $sendRequest, $decode): void {
+        $organisation = Organisation::factory()->create();
+        $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
+        createBrainGrant([
+            'principal_id' => $principal->id,
+            'scope_type' => ScopeTypeEnum::Organisation,
+            'scope_id' => $organisation->id,
+            'role' => App\Brain\Enums\RoleEnum::Owner,
+            'max_visibility' => VisibilityEnum::Restricted]);
+        $issued = app(CreateApiKeyAction::class)->execute(
+            principal: $principal,
+            name: 'conformance-idempotency',
+            scopeType: ScopeTypeEnum::Organisation,
+            scopeId: $organisation->id,
+            role: App\Brain\Enums\RoleEnum::Owner,
+            maxVisibility: VisibilityEnum::Restricted,
+            scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value]);
+        $headers = ['Authorization' => 'Bearer '.$issued['plain'], 'Idempotency-Key' => '5f1c2b3a-7d6e-4f80-9a1b-2c3d4e5f6a7b'];
+        $payload = [
+            'action' => 'create',
+            'stable_key' => 'rules/idempotency-conformance',
+            'title' => 'Idempotency conformance',
+            'path' => 'rules/idempotency-conformance.md',
+            'area' => 'rules',
+            'body' => '# Idempotency'];
+
+        $first = $sendRequest('POST', '/api/v1/proposals', $payload, $headers);
+        $retry = $sendRequest('POST', '/api/v1/proposals', $payload, $headers);
+        $different = $sendRequest('POST', '/api/v1/proposals', [...$payload, 'title' => 'Different'], $headers);
+
+        $assert($first->getStatusCode() === 201, 'The first create must succeed.');
+        $assert($retry->getStatusCode() === 201 && $decode($retry)['id'] === $decode($first)['id'], 'A retry with the same key and body must return the original response.');
+        $assert($different->getStatusCode() === 422 && $decode($different)['error'] === 'idempotency_payload_mismatch', 'The same key with a different body must fail.');
+        $assert(App\Models\Proposal::query()->where('proposed_by_principal_id', $principal->id)->count() === 1, 'A retried create must not duplicate the row.');
+    },
+
     'assertErasure' => static function () use ($assert): void {
         $email = 'erasure-conformance@example.test';
         $username = 'erasure_conformance';

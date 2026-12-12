@@ -28,12 +28,16 @@ return new class extends Migration
             $table->json('related')->nullable();
             $table->foreignUuid('reported_by_principal_id')->index()->constrained('principals')->cascadeOnDelete();
             $table->foreignUuid('api_key_id')->nullable()->index()->constrained('api_keys')->nullOnDelete();
+            // The Idempotency-Key the API key sent (#379): a retry finds this row instead of creating another.
+            $table->uuid('idempotency_key')->nullable();
+            $table->string('idempotency_fingerprint', 64)->nullable();
             $table->foreignId('decided_by_user_id')->nullable()->index()->constrained('users')->nullOnDelete();
             $table->dateTime('decided_at')->nullable();
             $table->foreignUuid('proposal_id')->nullable()->index()->constrained('proposals')->nullOnDelete();
             $table->datetimes();
 
             $table->index(['scope_type', 'scope_id']);
+            $table->unique(['api_key_id', 'idempotency_key']);
         });
     }
 

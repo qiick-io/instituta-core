@@ -23,6 +23,7 @@ use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\BrainGrantService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use Throwable;
@@ -79,6 +80,9 @@ final class ClientErasureService
             &$deletedItems,
             &$revokedKeys,
         ): void {
+            // The credential rows the revocations and deactivations below touch, first and in the global
+            // lock order (CredentialLockService, #379), before the organisation and request rows.
+            $this->lockCredentials($company->organisation_id, $company->id, $productIds);
             Organisation::query()->lockForUpdate()->findOrFail($company->organisation_id);
             $request = OffboardingRequest::query()->lockForUpdate()->findOrFail($request->id);
             if ($request->status !== OffboardingStatusEnum::Exported) {
@@ -192,12 +196,36 @@ final class ClientErasureService
     }
 
     /**
+     * The mutex, then every principal and key the offboarding may revoke or deactivate: the owners
+     * of the client-scoped keys and the organisation's agents, each with the agents they own.
+     *
      * @param  list<string>  $productIds
      */
-    private function revokeScopedKeys(string $companyId, array $productIds): int
+    private function lockCredentials(string $organisationId, string $companyId, array $productIds): void
     {
-        $keys = ApiKey::query()
-            ->active()
+        $locks = app(CredentialLockService::class);
+        // The mutex before enumerating: issuance takes it too, so no key issued meanwhile escapes.
+        $locks->mutex();
+        $scopedKeys = $this->scopedKeys($companyId, $productIds)->get(['id', 'owner_principal_id']);
+        /** @var list<string> $roots */
+        $roots = array_values(array_unique([
+            ...$scopedKeys->pluck('owner_principal_id')->all(),
+            ...Principal::query()->where('organisation_id', $organisationId)->where('type', PrincipalTypeEnum::Agent->value)->pluck('id')->all(),
+        ]));
+        $principalIds = $locks->withOwnedAgents($roots);
+        /** @var list<string> $scopedKeyIds */
+        $scopedKeyIds = $scopedKeys->pluck('id')->all();
+
+        $locks->lock($principalIds, array_values(array_unique([...$scopedKeyIds, ...$locks->keysOf($principalIds)])));
+    }
+
+    /**
+     * @param  list<string>  $productIds
+     * @return Builder<ApiKey>
+     */
+    private function scopedKeys(string $companyId, array $productIds): Builder
+    {
+        return ApiKey::query()
             ->where(function ($query) use ($companyId, $productIds): void {
                 $query->where(function ($scopeQuery) use ($companyId): void {
                     $scopeQuery->where('scope_type', ScopeTypeEnum::Company->value)
@@ -210,8 +238,15 @@ final class ClientErasureService
                             ->whereIn('scope_id', $productIds);
                     });
                 }
-            })
-            ->get();
+            });
+    }
+
+    /**
+     * @param  list<string>  $productIds
+     */
+    private function revokeScopedKeys(string $companyId, array $productIds): int
+    {
+        $keys = $this->scopedKeys($companyId, $productIds)->active()->get();
 
         foreach ($keys as $key) {
             $this->revokeApiKey->execute($key);

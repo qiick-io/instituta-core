@@ -50,7 +50,7 @@ class CreateUserAction
                 'last_name' => $lastName,
                 'username' => $username,
                 'email' => $email,
-                'password' => $this->passwords->validatedHash($password),
+                'password' => $this->passwords->validatedHash($password, User::passwordOwner($firstName, $lastName, $email, $username)),
                 'is_active' => $isActive,
                 'email_verified_at' => now(),
             ]);
