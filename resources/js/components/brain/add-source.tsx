@@ -20,6 +20,8 @@ export function useAddSource(
     const draft = usePage().flash.sourceDraft as SourceDraft | undefined;
     const [closedDraft, setClosedDraft] = useState<SourceDraft>();
     const deepLink = useDrawerDeepLink({
+        // Edit deep links for sources live on the sources page; this hook only opens create.
+        onEdit: (_sourceId) => {},
         onNew: () => {
             if (sourceCreation) {
                 setIsOpen(true);
