@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "db6e7cc7f49481408a6498bfa868d489",
+    "content-hash": "fab7756edd0931bf1b40f4c8affbc300",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -5695,16 +5695,16 @@
         },
         {
             "name": "qiick/laravel-access",
-            "version": "dev-develop",
+            "version": "v1.0.0-rc.1",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-access.git",
-                "reference": "571cf0f79aefc4aa02968774e264f7a9b0e8dd22"
+                "reference": "c4c2d13880879500444b80ae65b7e656e2007158"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-access/zipball/571cf0f79aefc4aa02968774e264f7a9b0e8dd22",
-                "reference": "571cf0f79aefc4aa02968774e264f7a9b0e8dd22",
+                "url": "https://api.github.com/repos/qiick-io/laravel-access/zipball/c4c2d13880879500444b80ae65b7e656e2007158",
+                "reference": "c4c2d13880879500444b80ae65b7e656e2007158",
                 "shasum": ""
             },
             "require": {
@@ -5727,7 +5727,6 @@
                 "pestphp/pest-plugin-mutate": "^4.0",
                 "phpstan/phpstan": "^2.1"
             },
-            "default-branch": true,
             "type": "library",
             "extra": {
                 "laravel": {
@@ -5765,8 +5764,8 @@
                 "issues": "https://github.com/qiick-io/laravel-access/issues",
                 "source": "https://github.com/qiick-io/laravel-access"
             },
-            "time": "2026-12-12T09:39:05+00:00",
-            "published-time": "2026-12-12T09:39:09+00:00"
+            "time": "2026-12-13T19:07:06+00:00",
+            "published-time": "2026-12-13T19:07:13+00:00"
         },
         {
             "name": "qiick/laravel-ai-conversations",
@@ -6005,12 +6004,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-mcp-oauth.git",
-                "reference": "762e005ad5d1bfb0c586b0fbe72dffc4ac783866"
+                "reference": "d1ca63f3a6f94e8da49fd12584ef6b89d458983b"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/762e005ad5d1bfb0c586b0fbe72dffc4ac783866",
-                "reference": "762e005ad5d1bfb0c586b0fbe72dffc4ac783866",
+                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/d1ca63f3a6f94e8da49fd12584ef6b89d458983b",
+                "reference": "d1ca63f3a6f94e8da49fd12584ef6b89d458983b",
                 "shasum": ""
             },
             "require": {
@@ -6082,8 +6081,8 @@
                 "issues": "https://github.com/qiick-io/laravel-mcp-oauth/issues",
                 "source": "https://github.com/qiick-io/laravel-mcp-oauth"
             },
-            "time": "2026-12-13T16:03:02+00:00",
-            "published-time": "2026-12-13T16:03:06+00:00"
+            "time": "2026-12-13T19:11:33+00:00",
+            "published-time": "2026-12-13T19:11:37+00:00"
         },
         {
             "name": "qiick/laravel-outbound",
@@ -16620,7 +16619,7 @@
     ],
     "minimum-stability": "stable",
     "stability-flags": {
-        "qiick/laravel-access": 20,
+        "qiick/laravel-access": 5,
         "qiick/laravel-ai-conversations": 20,
         "qiick/laravel-api-keys": 20,
         "qiick/laravel-http-basics": 20,
