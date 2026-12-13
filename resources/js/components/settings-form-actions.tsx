@@ -5,6 +5,8 @@ import { FormFooterActions } from '@/components/form-footer-actions';
 type SettingsFormActionsProps = {
     processing: boolean;
     recentlySuccessful: boolean;
+    /** When supplied, disable Save while the form is clean. */
+    isDirty?: boolean;
     'data-test'?: string;
 };
 
@@ -16,6 +18,7 @@ type SettingsFormActionsProps = {
 export function SettingsFormActions({
     processing,
     recentlySuccessful,
+    isDirty,
     'data-test': dataTest,
 }: SettingsFormActionsProps) {
     const { t } = useTranslation();
@@ -27,6 +30,7 @@ export function SettingsFormActions({
                 primaryIcon={<Save className="size-4" aria-hidden="true" />}
                 primaryType="submit"
                 isProcessing={processing}
+                isPrimaryDisabled={isDirty === false}
                 primaryDataTest={dataTest}
                 status={
                     recentlySuccessful ? (

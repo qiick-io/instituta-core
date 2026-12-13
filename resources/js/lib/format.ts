@@ -1,3 +1,6 @@
+/**
+ * Shared display formatters (locale, dates, numbers, bytes, names and local timestamps).
+ */
 import i18n from 'i18next';
 import { scalarToString } from '@/lib/scalar-to-string';
 

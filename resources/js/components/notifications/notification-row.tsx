@@ -98,15 +98,13 @@ export function NotificationRow({
         : t('notifications.markRead');
 
     const handleClick = (event: MouseEvent<Element>) => {
-        if (
-            !(
-                event.metaKey ||
-                event.ctrlKey ||
-                event.shiftKey ||
-                event.altKey ||
-                event.defaultPrevented
-            )
-        ) {
+        if (!(
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey ||
+            event.defaultPrevented
+        )) {
             onNavigate();
         }
     };

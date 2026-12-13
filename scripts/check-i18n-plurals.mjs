@@ -133,7 +133,7 @@ function placeholderNames(value) {
     return [
         ...new Set([...value.matchAll(INTERPOLATION)].map((match) => match[1])),
     ]
-        .sort((left, right) => left.localeCompare(right))
+        .sort()
         .join(', ');
 }
 
