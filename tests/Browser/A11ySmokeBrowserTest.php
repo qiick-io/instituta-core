@@ -14,6 +14,7 @@ use App\Models\Proposal;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
 use Laravel\Passport\ClientRepository;
 use Pest\Browser\Api\AwaitableWebpage;
 use Pest\Browser\Support\Selector;
@@ -364,11 +365,15 @@ it('names the two-factor setup controls and returns keyboard focus when dismisse
     $this->actingAs(User::factory()->create())
         ->withSession(['auth.password_confirmed_at' => time()]);
     $continue = exactA11yRole('button', 'Continue', isFocused: true);
+    $setupKey = exactA11yRole('textbox', 'Setup key');
+    $setupTrigger = '#two-factor-setup-trigger';
 
+    // Enable loads the QR/secret before opening the dialog; wait for the Setup
+    // key (not only the dialog title) so the assertion tracks that response.
     $page = visitA11y(route('security.edit', absolute: false), $mode)
         ->keys(exactA11yRole('button', 'Enable 2FA'), 'Enter')
         ->assertVisible(exactA11yRole('dialog', 'Enable two-factor authentication'))
-        ->assertVisible(exactA11yRole('textbox', 'Setup key'))
+        ->assertVisible($setupKey)
         ->assertVisible(exactA11yRole('button', 'Copy'));
     assertA11yAfterTransitions($page)
         ->keys($continue, 'Enter')
@@ -376,8 +381,235 @@ it('names the two-factor setup controls and returns keyboard focus when dismisse
     assertA11yAfterTransitions($page)
         ->keys(exactA11yRole('textbox', 'Verification code'), 'Escape')
         ->assertMissing(exactA11yRole('dialog', 'Verify authentication code'))
-        ->assertVisible('#main-content:focus');
+        ->assertVisible($setupTrigger.':focus');
 })->with(['light', 'dark']);
+
+it('holds one setup chain, recovers from a setup load error, and ignores late data after cancel', function (): void {
+    $this->actingAs(User::factory()->create())
+        ->withSession(['auth.password_confirmed_at' => time()]);
+
+    $dialog = exactA11yRole('dialog', 'Enable two-factor authentication');
+    $setupKey = exactA11yRole('textbox', 'Setup key');
+    $enable = exactA11yRole('button', 'Enable 2FA');
+    $setupTrigger = '#two-factor-setup-trigger';
+
+    $page = visitA11y(route('security.edit', absolute: false), 'light')
+        ->assertVisible($enable);
+
+    // Hold secret-key until release. Count QR/secret requests while held so a
+    // second Enable press cannot start another chain (counts must stay at 1).
+    $page->script(<<<'JS'
+        () => {
+            const nativeFetch = window.fetch.bind(window);
+            let qrAttempts = 0;
+            let secretAttempts = 0;
+            let releaseSecret = null;
+            const qrResponse = () => Response.json({
+                svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+            });
+            const keyResponse = () => Response.json({ secretKey: 'fixture-setup-key' });
+            window.__twoFactorTest = {
+                nativeFetch,
+                qrResponse,
+                keyResponse,
+                qrAttempts: () => qrAttempts,
+                secretAttempts: () => secretAttempts,
+                releaseSecret: () => releaseSecret?.(),
+            };
+            window.fetch = (input, init) => {
+                const url = typeof input === 'string' ? input : input.url;
+                const path = new URL(url, location.href).pathname;
+
+                if (path === '/user/two-factor-qr-code') {
+                    qrAttempts += 1;
+
+                    return Promise.resolve(qrResponse());
+                }
+
+                if (path === '/user/two-factor-secret-key') {
+                    secretAttempts += 1;
+
+                    return new Promise((resolve) => {
+                        releaseSecret = () => resolve(keyResponse());
+                    });
+                }
+
+                return nativeFetch(input, init);
+            };
+        }
+        JS);
+
+    $page->keys($enable, 'Enter')
+        ->assertScript('() => window.__twoFactorTest.qrAttempts() === 1')
+        ->assertScript('() => window.__twoFactorTest.secretAttempts() === 1')
+        ->assertMissing($dialog);
+
+    // Trigger stays mounted (disabled while preparing); a second press must
+    // not issue more setup GETs while the first chain is held.
+    $page->assertDisabled($setupTrigger)
+        ->assertVisible($setupTrigger.'[aria-busy="true"]')
+        ->keys($setupTrigger, 'Enter')
+        ->assertScript('() => window.__twoFactorTest.qrAttempts() === 1')
+        ->assertScript('() => window.__twoFactorTest.secretAttempts() === 1')
+        ->assertMissing($dialog);
+
+    $page->script('() => window.__twoFactorTest.releaseSecret()');
+    $page->assertVisible($dialog)
+        ->assertVisible($setupKey);
+
+    assertA11yAfterTransitions($page)
+        ->keys($dialog, 'Escape')
+        ->assertMissing($dialog)
+        ->assertVisible($setupTrigger.':focus[aria-busy="false"]');
+
+    // A failed request waits for the user to retry.
+    $page->script(<<<'JS'
+        () => {
+            const { nativeFetch, qrResponse, keyResponse } = window.__twoFactorTest;
+            let secretAttempts = 0;
+            window.__twoFactorTest.secretAttempts = () => secretAttempts;
+            window.fetch = (input, init) => {
+                const url = typeof input === 'string' ? input : input.url;
+                const path = new URL(url, location.href).pathname;
+
+                if (path === '/user/two-factor-qr-code') {
+                    return Promise.resolve(qrResponse());
+                }
+
+                if (path === '/user/two-factor-secret-key') {
+                    secretAttempts += 1;
+
+                    if (secretAttempts === 1) {
+                        return Promise.resolve(new Response(
+                            JSON.stringify({ message: 'incomplete' }),
+                            { status: 503, headers: { 'Content-Type': 'application/json' } },
+                        ));
+                    }
+
+                    return Promise.resolve(keyResponse());
+                }
+
+                return nativeFetch(input, init);
+            };
+        }
+        JS);
+
+    $page->keys($setupTrigger, 'Enter')
+        ->assertSee('The setup key could not be loaded.')
+        ->assertMissing($setupKey)
+        ->assertScript('() => window.__twoFactorTest.secretAttempts() === 1')
+        ->keys(exactA11yRole('button', 'Retry setup'), 'Enter')
+        ->assertVisible($dialog)
+        ->assertVisible($setupKey)
+        ->assertScript('() => window.__twoFactorTest.secretAttempts() === 2');
+
+    assertA11yAfterTransitions($page)
+        ->keys($dialog, 'Escape')
+        ->assertMissing($dialog);
+
+    // Let both responses succeed after cancel, even with an aborted signal.
+    $page->script(<<<'JS'
+        () => {
+            const { nativeFetch, qrResponse, keyResponse } = window.__twoFactorTest;
+            const heldQr = Promise.withResolvers();
+            const keyRead = Promise.withResolvers();
+
+            window.fetch = (input, init) => {
+                const url = typeof input === 'string' ? input : input.url;
+                const path = new URL(url, location.href).pathname;
+
+                if (path === '/user/two-factor-qr-code') {
+                    window.__twoFactorTest.releaseLateSetup = async () => {
+                        heldQr.resolve(qrResponse());
+                        await keyRead.promise;
+                        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    };
+
+                    return heldQr.promise;
+                }
+
+                if (path === '/user/two-factor-secret-key') {
+                    const response = keyResponse();
+                    const readJson = response.json.bind(response);
+                    response.json = async () => {
+                        const payload = await readJson();
+                        keyRead.resolve();
+
+                        return payload;
+                    };
+
+                    return Promise.resolve(response);
+                }
+
+                return nativeFetch(input, init);
+            };
+        }
+        JS);
+
+    $page->keys($setupTrigger, 'Enter')
+        ->assertScript('() => typeof window.__twoFactorTest.releaseLateSetup === "function"')
+        ->assertMissing($dialog);
+
+    $page->keys(exactA11yRole('button', 'Cancel'), 'Enter')
+        ->assertMissing($dialog)
+        ->assertVisible($setupTrigger.':focus');
+
+    $page->script('() => window.__twoFactorTest.releaseLateSetup()');
+    $page->assertMissing($dialog)
+        ->assertMissing($setupKey)
+        ->assertEnabled($setupTrigger);
+});
+
+it('restarts cleared two-factor enrollment and prompts for expired password confirmation', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()]);
+    $dialog = exactA11yRole('dialog', 'Enable two-factor authentication');
+    $setupKey = exactA11yRole('textbox', 'Setup key');
+    $setupTrigger = '#two-factor-setup-trigger';
+
+    $page = visitA11y(route('security.edit', absolute: false), 'light')
+        ->keys($setupTrigger, 'Enter')
+        ->assertVisible($setupKey);
+
+    assertA11yAfterTransitions($page)
+        ->keys($dialog, 'Escape')
+        ->assertMissing($dialog);
+
+    // This is the action Fortify runs when another Security visit clears setup.
+    app(DisableTwoFactorAuthentication::class)($user->refresh());
+
+    // Hold the restart POST so Retry can be checked while the form is processing.
+    $page->script(<<<'JS'
+        () => {
+            const open = XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open = function (method, url, ...options) {
+                open.call(this, method, url, ...options);
+                if (method.toUpperCase() === 'POST' && new URL(url, location.href).pathname === '/user/two-factor-authentication') {
+                    XMLHttpRequest.prototype.open = open;
+                    const send = this.send.bind(this);
+                    this.send = (body) => {
+                        window.releaseTwoFactorRestart = () => send(body);
+                    };
+                }
+            };
+        }
+        JS);
+
+    $page->keys($setupTrigger, 'Enter')
+        ->assertScript('() => typeof window.releaseTwoFactorRestart === "function"')
+        ->assertDisabled(exactA11yRole('button', 'Retry setup'));
+    $page->script('() => window.releaseTwoFactorRestart()');
+    $page->assertVisible($setupKey);
+
+    assertA11yAfterTransitions($page)
+        ->keys($dialog, 'Escape')
+        ->assertMissing($dialog);
+
+    config(['auth.password_timeout' => -1]);
+
+    $page->keys($setupTrigger, 'Enter')
+        ->assertPathIs(route('password.confirm', absolute: false));
+});
 
 it('announces assistant status without announcing streaming fragments', function (string $mode): void {
     config(['ai.providers.openai-compatible.url' => 'http://127.0.0.1:9/v1']);
