@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
+use App\Actions\RemoveSourceAction;
 use App\Actions\ReportGapAction;
 use App\Actions\RevokeApiKeyAction;
 use App\Actions\RotateApiKeyAction;
@@ -365,8 +366,7 @@ it('refuses to replay an update once its source is removed, even if another sour
 
     $other = Source::factory()->create(['organisation_id' => $writer['organisation']->id]);
     Item::factory()->create(['source_id' => $other->id, 'area' => 'rules', 'path' => 'rules/backed.md', 'stable_key' => 'rules/backed']);
-    $item->delete();
-    $source->delete();
+    app(RemoveSourceAction::class)->execute($source);
 
     $send()->assertUnprocessable()->assertJsonPath('error', 'not_found');
 });

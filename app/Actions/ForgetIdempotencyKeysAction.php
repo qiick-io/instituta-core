@@ -8,11 +8,13 @@ use App\Models\ApiKey;
 use App\Models\GapReport;
 use App\Models\Proposal;
 use App\Services\CredentialLockService;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Clears the Idempotency-Key (#379) and its request fingerprint from the proposals and gap reports
  * of revoked, deleted or erased API keys. Such a key can never send a retry again, so the binding
  * has no further use; the proposals and reports themselves keep their own retention.
+ * Unfinished native batches also lose eligibility when their initiating key or actor is removed.
  *
  * Lock order (#379, CredentialLockService): revocation, deactivation and erasure lock and revoke
  * the key rows, then clear, in one transaction; a keyed create locks the same rows in the same
@@ -34,6 +36,10 @@ final class ForgetIdempotencyKeysAction
                 ->where(fn ($query) => $query->whereIn('api_key_id', $apiKeyIds)->orWhereNull('api_key_id'))
                 ->update(['idempotency_key' => null, 'idempotency_fingerprint' => null]);
         }
+
+        DB::table('proposal_batches')->whereIn('status', ['draft', 'open'])
+            ->where(fn ($query) => $query->whereIn('api_key_id', $apiKeyIds)->orWhereNull('api_key_id')->orWhereNull('proposed_by_principal_id'))
+            ->update(['status' => 'expired', 'updated_at' => now('UTC')]);
     }
 
     /**
@@ -55,6 +61,9 @@ final class ForgetIdempotencyKeysAction
 
         ApiKey::query()->whereIn('id', $apiKeyIds)->whereNull('revoked_at')->update(['revoked_at' => now()]);
         $this->execute($apiKeyIds);
+        DB::table('proposal_batches')->whereIn('status', ['draft', 'open'])
+            ->whereIn('proposed_by_principal_id', $ownerIds)
+            ->update(['status' => 'expired', 'updated_at' => now('UTC')]);
 
         return $ownerIds;
     }

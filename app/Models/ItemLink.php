@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Brain\Enums\ItemRelationEnum;
+use App\Brain\Enums\ItemRelationOriginEnum;
 use Database\Factories\ItemLinkFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -11,6 +13,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
+use InvalidArgumentException;
 
 /**
  * Graph edge derived from file links / wikilinks at sync time.
@@ -43,6 +46,24 @@ class ItemLink extends Model
 {
     /** @use HasFactory<ItemLinkFactory> */
     use HasFactory, HasUuids;
+
+    protected $attributes = ['origin' => ItemRelationOriginEnum::Derived->value];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $link): void {
+            $relation = $link->getAttributes()['relation'] ?? null;
+            $origin = $link->getAttributes()['origin'] ?? null;
+
+            if (! is_string($relation) || ItemRelationEnum::tryFrom($relation) === null) {
+                throw new InvalidArgumentException('Unsupported item link relation.');
+            }
+
+            if (! is_string($origin) || ItemRelationOriginEnum::tryFrom($origin) === null) {
+                throw new InvalidArgumentException('Unsupported item link origin.');
+            }
+        });
+    }
 
     /**
      * @return BelongsTo<Item, $this>

@@ -1274,7 +1274,7 @@ components:
                         type: string
                     description: Only right after opening a proposal. Other open proposals that change the same item or section.
                 proposed_by_principal_id:
-                    type: string
+                    type: ['string', 'null']
                 created_at:
                     type: ['string', 'null']
                 updated_at:
