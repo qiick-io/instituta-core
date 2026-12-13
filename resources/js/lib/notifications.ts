@@ -1,5 +1,5 @@
+import { getInitialPageFromDOM } from '@inertiajs/core';
 import {
-    AlertTriangle,
     CheckCircle2,
     CircleHelp,
     FilePenLine,
@@ -7,18 +7,109 @@ import {
     Snowflake,
     XCircle,
 } from 'lucide-react';
-import { createNotificationsSource } from '@/lib/notifications-api';
+import {
+    createNotificationsSource,
+    unknownNotificationItem,
+} from '@/lib/notifications-api';
 import type {
     DatabaseNotificationRow,
     NotificationItem,
 } from '@/lib/notifications-api';
+import { formatDateTime } from '@/lib/format';
 import i18n from '@/lib/i18n';
 import notifications from '@/routes/notifications';
 import { index as sources } from '@/routes/repositories';
 
+type SharedNotificationProps = {
+    auth?: { user?: { timezone?: string | null } };
+};
+
+/**
+ * Current shared Inertia props outside React. `@inertiajs/core` keeps the live
+ * page on `history.state` after the first visit; the DOM script is the bootstrap.
+ */
+function sharedProps(): SharedNotificationProps {
+    if (typeof window !== 'undefined') {
+        const fromHistory = (
+            window.history.state as {
+                page?: { props?: SharedNotificationProps };
+            } | null
+        )?.page?.props;
+
+        if (fromHistory) {
+            return fromHistory;
+        }
+    }
+
+    return (
+        getInitialPageFromDOM<{ props: SharedNotificationProps }>('app')
+            ?.props ?? {}
+    );
+}
+
+/**
+ * Account IANA zone from shared Inertia props (browser zone when unset).
+ */
+function accountTimeZone(): string | null {
+    return sharedProps().auth?.user?.timezone ?? null;
+}
+
+/** Server `ProposalStatusEnum` values; anything else uses the generic fallback. */
+const PROPOSAL_STATUS_KEYS = new Set(['open', 'accepted', 'rejected']);
+
+/**
+ * Localised proposal status for notification titles. Never interpolates the raw
+ * enum (`accepted` / `rejected` / `open`); unknown values use a generic label.
+ */
+export function localisedProposalStatus(status: string): string {
+    if (PROPOSAL_STATUS_KEYS.has(status)) {
+        return i18n.t(`brain.proposals.status.${status}`);
+    }
+
+    return i18n.t('notifications.types.proposalResolved.statusFallback');
+}
+
+/**
+ * Sync failure codes stored on `SyncFailedNotification` (SourceSyncService).
+ * Free-text reasons (for example a human freeze note mis-routed into the
+ * payload) stay as written; snake_case codes never appear raw in the drawer.
+ */
+const SYNC_FAILURE_REASON_KEYS = new Set([
+    'sync_failed',
+    'sync_not_supported',
+    'quota_exceeded',
+    'denylist_hit',
+    'auth_required',
+    'database_connection_lost',
+    'sync_in_progress',
+    'sync_restarting',
+]);
+
+const SERVER_REASON_CODE = /^[a-z][a-z0-9_]{0,63}$/;
+
+/**
+ * Localised sync-failure reason for the notification body.
+ */
+export function localisedSyncFailureReason(reason: string): string {
+    if (reason === '') {
+        return i18n.t('notifications.reasons.generic');
+    }
+
+    if (SYNC_FAILURE_REASON_KEYS.has(reason)) {
+        return i18n.t(`notifications.reasons.${reason}`);
+    }
+
+    if (SERVER_REASON_CODE.test(reason)) {
+        return i18n.t('notifications.reasons.generic');
+    }
+
+    return reason;
+}
+
 /**
  * Maps Instituta notification types to drawer items (icons, i18n titles, links).
  * Titles and bodies stay out of the database payload so en/it/de stay in locales.
+ * Unknown types use {@link unknownNotificationItem}, never raw server copy.
  */
 export function toNotificationItem(
     row: DatabaseNotificationRow,
@@ -71,7 +162,9 @@ export function toNotificationItem(
             title: i18n.t('notifications.types.syncFailed.title', {
                 name: sourceName,
             }),
-            body: i18n.t('notifications.types.syncFailed.body', { reason }),
+            body: i18n.t('notifications.types.syncFailed.body', {
+                reason: localisedSyncFailureReason(reason),
+            }),
         },
         proposal_opened: {
             icon: FilePenLine,
@@ -90,7 +183,7 @@ export function toNotificationItem(
         proposal_resolved: {
             icon: FilePenLine,
             title: i18n.t('notifications.types.proposalResolved.title', {
-                status,
+                status: localisedProposalStatus(status),
             }),
             body: i18n.t('notifications.types.proposalResolved.body', {
                 title: proposalTitle,
@@ -102,7 +195,12 @@ export function toNotificationItem(
                 name: keyName,
             }),
             body: i18n.t('notifications.types.apiKeyExpiring.body', {
-                expiresAt,
+                expiresAt: formatDateTime(
+                    expiresAt,
+                    { dateStyle: 'medium', timeStyle: 'short' },
+                    i18n.language,
+                    accountTimeZone(),
+                ),
             }),
         },
         git_credential_expiring: {
@@ -120,11 +218,11 @@ export function toNotificationItem(
         },
     };
 
-    const mapped = mapping[type] ?? {
-        icon: AlertTriangle,
-        title: i18n.t('notifications.untitled'),
-        body: undefined,
-    };
+    const mapped = mapping[type];
+
+    if (mapped === undefined) {
+        return unknownNotificationItem(row);
+    }
 
     return {
         id: row.id,

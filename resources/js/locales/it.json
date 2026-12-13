@@ -609,7 +609,7 @@
         "description": "Aggiornamenti per te, dal più recente.",
         "loading": "Caricamento…",
         "empty": "Nessuna notifica.",
-        "loadFailed": "Impossibile caricare le notifiche. Riprova più tardi.",
+        "loadFailed": "Impossibile caricare le notifiche. Riprova.",
         "updateFailed": "Impossibile aggiornare la notifica.",
         "untitled": "Notifica",
         "markAllRead": "Segna tutte come lette",
@@ -632,7 +632,8 @@
             },
             "proposalResolved": {
                 "title": "Proposta {{status}}",
-                "body": "{{title}}"
+                "body": "{{title}}",
+                "statusFallback": "risolta"
             },
             "gitCredentialExpiring": {
                 "title": "Connessione Git in scadenza: {{name}}"
@@ -649,6 +650,28 @@
                 "title": "Lacuna segnalata",
                 "body": "{{title}}"
             }
+        },
+        "emptyTitle": "Sei in pari",
+        "emptyUnread": "Nessuna notifica da leggere",
+        "unreadPageEmpty": "Carica altre notifiche per cercare quelle meno recenti ancora da leggere.",
+        "showAll": "Mostra tutte",
+        "filter": "Filtra notifiche",
+        "all": "Tutte",
+        "unread": "Non lette",
+        "today": "Oggi",
+        "yesterday": "Ieri",
+        "earlier": "Precedenti",
+        "loadMore": "Carica altre",
+        "reasons": {
+            "sync_failed": "Instituta non ha potuto completare la sincronizzazione della fonte.",
+            "sync_not_supported": "Questo tipo di fonte non può essere sincronizzato.",
+            "quota_exceeded": "L’organizzazione ha raggiunto il limite di sincronizzazione.",
+            "denylist_hit": "Questo repository corrisponde all’elenco never-ingest.",
+            "auth_required": "L’host Git ha rifiutato l’accesso. Controlla la connessione per questa fonte.",
+            "database_connection_lost": "La connessione al database si è interrotta durante la sincronizzazione.",
+            "sync_in_progress": "È già in corso una sincronizzazione.",
+            "sync_restarting": "La sincronizzazione si sta riavviando.",
+            "generic": "Instituta non ha potuto completare la sincronizzazione della fonte."
         }
     },
     "app": {
@@ -2332,5 +2355,12 @@
         "selectedRows_one": "{{count}} selezionato",
         "selectedRows_many": "{{count}} selezionati",
         "selectedRows_other": "{{count}} selezionati"
+    },
+    "pageLoad": {
+        "loading": "Caricamento dei risultati",
+        "error": "Impossibile caricare i risultati",
+        "description": "Riprova a caricare questi risultati.",
+        "retrying": "Nuovo tentativo…",
+        "retry": "Riprova"
     }
 }

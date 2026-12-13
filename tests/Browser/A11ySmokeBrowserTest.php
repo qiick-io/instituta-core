@@ -347,10 +347,15 @@ it('returns from keyboard help, command palette, notifications and the disabled 
         ->keys('[cmdk-input]', 'Escape')
         ->assertMissing($palette)
         ->assertVisible(exactA11yRole('button', 'Search', isFocused: true));
+    // The rebuilt drawer focuses the first control in the sheet (filter / list),
+    // not the trailing Close control; Escape still restores the bell.
     assertA11yAfterTransitions($page->keys($bell, 'Enter')
         ->assertVisible($notifications)
-        ->assertVisible(exactA11yRole('button', 'Close', isFocused: true)))
-        ->keys($close, 'Escape')
+        ->assertScript(
+            '() => document.activeElement !== null && document.activeElement.closest(\'[role="dialog"]\') !== null',
+            true,
+        ))
+        ->keys(':focus', 'Escape')
         ->assertMissing($notifications)
         ->assertVisible(exactA11yRole('button', 'Notifications', isFocused: true));
     assertA11yAfterTransitions($page->keys($search, 'ControlOrMeta+j')

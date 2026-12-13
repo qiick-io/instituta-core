@@ -31,6 +31,7 @@ import {
     TableHeader,
     TableRow,
 } from '@/components/ui/table';
+import { formatNumber } from '@/lib/format';
 import { formatRelativeTime } from '@/lib/relative-time';
 import { cn } from '@/lib/utils';
 import activityRoutes from '@/routes/activity';
@@ -72,16 +73,32 @@ export function DashboardOverviewPanel({
             <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
                 <KpiTile
                     label={t('dashboard.statItems')}
-                    value={contentStats.items_count.toLocaleString()}
+                    value={formatNumber(
+                        contentStats.items_count,
+                        undefined,
+                        i18n.language,
+                    )}
                     secondary={t('dashboard.statItemsHeadline', {
-                        sections: contentStats.sections_count.toLocaleString(),
-                        links: contentStats.links_count.toLocaleString(),
+                        sections: formatNumber(
+                            contentStats.sections_count,
+                            undefined,
+                            i18n.language,
+                        ),
+                        links: formatNumber(
+                            contentStats.links_count,
+                            undefined,
+                            i18n.language,
+                        ),
                     })}
                     href={explorerRoutes.index.url()}
                 />
                 <KpiTile
                     label={t('dashboard.statSources')}
-                    value={sources.length.toLocaleString()}
+                    value={formatNumber(
+                        sources.length,
+                        undefined,
+                        i18n.language,
+                    )}
                     secondary={t('dashboard.statSourcesHeadline', {
                         count: syncedSourcesCount,
                     })}
@@ -89,7 +106,11 @@ export function DashboardOverviewPanel({
                 />
                 <KpiTile
                     label={t('dashboard.statOpenProposals')}
-                    value={proposals.open_count.toLocaleString()}
+                    value={formatNumber(
+                        proposals.open_count,
+                        undefined,
+                        i18n.language,
+                    )}
                     href={proposalRoutes.index.url({
                         query: { status: 'open' },
                     })}
@@ -97,7 +118,11 @@ export function DashboardOverviewPanel({
                 {apiKeys !== null ? (
                     <KpiTile
                         label={t('dashboard.statApiKeys')}
-                        value={apiKeys.active_count.toLocaleString()}
+                        value={formatNumber(
+                            apiKeys.active_count,
+                            undefined,
+                            i18n.language,
+                        )}
                         secondary={t('dashboard.statApiKeysHeadline', {
                             count: apiKeys.expiring_soon_count,
                         })}
@@ -150,7 +175,11 @@ export function DashboardOverviewPanel({
                                         </Link>
                                     </TableCell>
                                     <TableCell className="text-right tabular-nums">
-                                        {row.count.toLocaleString()}
+                                        {formatNumber(
+                                            row.count,
+                                            undefined,
+                                            i18n.language,
+                                        )}
                                     </TableCell>
                                 </TableRow>
                             ))}
@@ -228,7 +257,11 @@ export function DashboardOverviewPanel({
                                         {relativeTime(source.last_synced_at)}
                                     </TableCell>
                                     <TableCell className="text-right tabular-nums">
-                                        {source.items_count.toLocaleString()}
+                                        {formatNumber(
+                                            source.items_count,
+                                            undefined,
+                                            i18n.language,
+                                        )}
                                     </TableCell>
                                 </TableRow>
                             ))}
