@@ -447,6 +447,7 @@ it('holds one setup chain, recovers from a setup load error, and ignores late da
     // Trigger stays mounted (disabled while preparing); a second press must
     // not issue more setup GETs while the first chain is held.
     $page->assertDisabled($setupTrigger)
+        ->assertVisible($setupTrigger.'[aria-busy="true"]')
         ->keys($setupTrigger, 'Enter')
         ->assertScript('() => window.__twoFactorTest.qrAttempts() === 1')
         ->assertScript('() => window.__twoFactorTest.secretAttempts() === 1')
@@ -459,11 +460,9 @@ it('holds one setup chain, recovers from a setup load error, and ignores late da
     assertA11yAfterTransitions($page)
         ->keys($dialog, 'Escape')
         ->assertMissing($dialog)
-        ->assertVisible($setupTrigger.':focus')
-        ->assertSee('Enable 2FA')
-        ->assertDontSee('Continue setup');
+        ->assertVisible($setupTrigger.':focus[aria-busy="false"]');
 
-    // Both automatic attempts fail, then the explicit Retry loads setup.
+    // A failed request waits for the user to retry.
     $page->script(<<<'JS'
         () => {
             const { nativeFetch, qrResponse, keyResponse } = window.__twoFactorTest;
@@ -480,7 +479,7 @@ it('holds one setup chain, recovers from a setup load error, and ignores late da
                 if (path === '/user/two-factor-secret-key') {
                     secretAttempts += 1;
 
-                    if (secretAttempts <= 2) {
+                    if (secretAttempts === 1) {
                         return Promise.resolve(new Response(
                             JSON.stringify({ message: 'incomplete' }),
                             { status: 503, headers: { 'Content-Type': 'application/json' } },
@@ -498,15 +497,15 @@ it('holds one setup chain, recovers from a setup load error, and ignores late da
     $page->keys($setupTrigger, 'Enter')
         ->assertSee('The setup key could not be loaded.')
         ->assertMissing($setupKey)
+        ->assertScript('() => window.__twoFactorTest.secretAttempts() === 1')
         ->keys(exactA11yRole('button', 'Retry setup'), 'Enter')
         ->assertVisible($dialog)
         ->assertVisible($setupKey)
-        ->assertScript('() => window.__twoFactorTest.secretAttempts() === 3');
+        ->assertScript('() => window.__twoFactorTest.secretAttempts() === 2');
 
     assertA11yAfterTransitions($page)
         ->keys($dialog, 'Escape')
-        ->assertMissing($dialog)
-        ->assertDontSee('Continue setup');
+        ->assertMissing($dialog);
 
     // Let both responses succeed after cancel, even with an aborted signal.
     $page->script(<<<'JS'
@@ -551,20 +550,17 @@ it('holds one setup chain, recovers from a setup load error, and ignores late da
         ->assertScript('() => typeof window.__twoFactorTest.releaseLateSetup === "function"')
         ->assertMissing($dialog);
 
-    $page->script(
-        '() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))',
-    );
-    $page->assertMissing($dialog)
-        ->assertDontSee('Continue setup');
+    $page->keys(exactA11yRole('button', 'Cancel'), 'Enter')
+        ->assertMissing($dialog)
+        ->assertVisible($setupTrigger.':focus');
 
     $page->script('() => window.__twoFactorTest.releaseLateSetup()');
     $page->assertMissing($dialog)
         ->assertMissing($setupKey)
-        ->assertDontSee('Continue setup')
-        ->assertSee('Enable 2FA');
+        ->assertEnabled($setupTrigger);
 });
 
-it('restarts cleared two-factor enrollment and renews expired password confirmation', function (): void {
+it('restarts cleared two-factor enrollment and prompts for expired password confirmation', function (): void {
     $user = User::factory()->create();
     $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()]);
     $dialog = exactA11yRole('dialog', 'Enable two-factor authentication');
@@ -582,7 +578,28 @@ it('restarts cleared two-factor enrollment and renews expired password confirmat
     // This is the action Fortify runs when another Security visit clears setup.
     app(DisableTwoFactorAuthentication::class)($user->refresh());
 
-    $page->keys($setupTrigger, 'Enter')->assertVisible($setupKey);
+    // Hold the restart POST so Retry can be checked while the form is processing.
+    $page->script(<<<'JS'
+        () => {
+            const open = XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open = function (method, url, ...options) {
+                open.call(this, method, url, ...options);
+                if (method.toUpperCase() === 'POST' && new URL(url, location.href).pathname === '/user/two-factor-authentication') {
+                    XMLHttpRequest.prototype.open = open;
+                    const send = this.send.bind(this);
+                    this.send = (body) => {
+                        window.releaseTwoFactorRestart = () => send(body);
+                    };
+                }
+            };
+        }
+        JS);
+
+    $page->keys($setupTrigger, 'Enter')
+        ->assertScript('() => typeof window.releaseTwoFactorRestart === "function"')
+        ->assertDisabled(exactA11yRole('button', 'Retry setup'));
+    $page->script('() => window.releaseTwoFactorRestart()');
+    $page->assertVisible($setupKey);
 
     assertA11yAfterTransitions($page)
         ->keys($dialog, 'Escape')

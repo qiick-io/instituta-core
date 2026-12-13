@@ -1,5 +1,4 @@
 import { Form, usePage } from '@inertiajs/react';
-import { ShieldCheck } from 'lucide-react';
 import type { ComponentRef } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -30,7 +29,6 @@ export default function ManageTwoFactor(props: Props) {
 
     const {
         qrCodeSvg,
-        hasSetupData,
         manualSetupKey,
         clearSetupData,
         clearTwoFactorAuthData,
@@ -46,6 +44,7 @@ export default function ManageTwoFactor(props: Props) {
     const prevTwoFactorEnabled = useRef(twoFactorEnabled);
     const isOpeningSetupRef = useRef(false);
     const enableFormRef = useRef<ComponentRef<typeof Form>>(null);
+    const setupTriggerRef = useRef<HTMLButtonElement>(null);
     const hasRequestedSetupRestartRef = useRef(false);
 
     useEffect(() => {
@@ -67,32 +66,6 @@ export default function ManageTwoFactor(props: Props) {
         setShowSetupModal(false);
         clearSetupData();
     };
-
-    // Escape cancels an in-flight prepare (dialog not open yet) so a late
-    // setup response cannot open the modal after the user backed out.
-    useEffect(() => {
-        if (!isPreparingSetup) {
-            return;
-        }
-
-        const handleEscapeWhilePreparing = (event: KeyboardEvent): void => {
-            if (event.key !== 'Escape') {
-                return;
-            }
-
-            event.preventDefault();
-            isOpeningSetupRef.current = false;
-            setIsPreparingSetup(false);
-            setShowSetupModal(false);
-            clearSetupData();
-        };
-
-        window.addEventListener('keydown', handleEscapeWhilePreparing);
-
-        return () => {
-            window.removeEventListener('keydown', handleEscapeWhilePreparing);
-        };
-    }, [isPreparingSetup, clearSetupData]);
 
     const openSetupModalWhenReady = async (
         canRestart: boolean,
@@ -127,7 +100,6 @@ export default function ManageTwoFactor(props: Props) {
         }
     };
 
-    const canRetrySetupWithoutEnable = hasPendingSetup || hasSetupData;
     const showSetupLoadError =
         !showSetupModal && !twoFactorEnabled && errors.length > 0;
 
@@ -174,73 +146,94 @@ export default function ManageTwoFactor(props: Props) {
                         {t('settings.security.disabledHint')}
                     </p>
 
-                    <div className="flex flex-col items-start gap-3">
-                        <Form
-                            {...enable.form()}
-                            ref={enableFormRef}
-                            onSuccess={(page) => {
-                                const canRestart =
-                                    !hasRequestedSetupRestartRef.current;
-                                hasRequestedSetupRestartRef.current = false;
+                    <Form
+                        {...enable.form()}
+                        className="flex flex-col items-start gap-3"
+                        ref={enableFormRef}
+                        onSuccess={(page) => {
+                            const canRestart =
+                                !hasRequestedSetupRestartRef.current;
+                            hasRequestedSetupRestartRef.current = false;
 
-                                if (page.component !== component) {
-                                    return;
-                                }
+                            if (page.component !== component) {
+                                return;
+                            }
 
-                                setHasPendingSetup(true);
-                                void openSetupModalWhenReady(canRestart);
-                            }}
-                        >
-                            {({ processing }) => (
-                                // Keep one focused control mounted across Enable /
-                                // Continue so return-focus survives a delayed open.
-                                <Button
-                                    id={TWO_FACTOR_SETUP_TRIGGER_ID}
-                                    type={
-                                        canRetrySetupWithoutEnable
-                                            ? 'button'
-                                            : 'submit'
-                                    }
-                                    disabled={processing || isPreparingSetup}
-                                    onClick={
-                                        canRetrySetupWithoutEnable
-                                            ? () => {
-                                                  void openSetupModalWhenReady(
-                                                      true,
-                                                  );
-                                              }
-                                            : undefined
-                                    }
-                                >
-                                    {hasSetupData && <ShieldCheck />}
-                                    {hasSetupData
-                                        ? t('settings.security.continueSetup')
-                                        : t('settings.security.enable2fa')}
-                                </Button>
-                            )}
-                        </Form>
+                            setHasPendingSetup(true);
+                            void openSetupModalWhenReady(canRestart);
+                        }}
+                    >
+                        {({ processing }) => {
+                            const isSetupBusy = processing || isPreparingSetup;
 
-                        {showSetupLoadError ? (
-                            <div className="flex w-full max-w-md flex-col items-start gap-2">
-                                <AlertError
-                                    errors={errors}
-                                    title={t(
-                                        'settings.security.setupLoadFailed',
+                            return (
+                                <>
+                                    <div className="flex gap-2">
+                                        <Button
+                                            id={TWO_FACTOR_SETUP_TRIGGER_ID}
+                                            ref={setupTriggerRef}
+                                            type={
+                                                hasPendingSetup
+                                                    ? 'button'
+                                                    : 'submit'
+                                            }
+                                            aria-busy={isSetupBusy}
+                                            disabled={isSetupBusy}
+                                            onClick={
+                                                hasPendingSetup
+                                                    ? () => {
+                                                          void openSetupModalWhenReady(
+                                                              true,
+                                                          );
+                                                      }
+                                                    : undefined
+                                            }
+                                        >
+                                            {t('settings.security.enable2fa')}
+                                        </Button>
+                                        {isPreparingSetup && (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                onClick={() => {
+                                                    closeSetupModal();
+                                                    requestAnimationFrame(() =>
+                                                        setupTriggerRef.current?.focus(),
+                                                    );
+                                                }}
+                                            >
+                                                {t('common.cancel')}
+                                            </Button>
+                                        )}
+                                    </div>
+                                    {showSetupLoadError && (
+                                        <div className="flex w-full max-w-md flex-col items-start gap-2">
+                                            <AlertError
+                                                errors={errors}
+                                                title={t(
+                                                    'settings.security.setupLoadFailed',
+                                                )}
+                                            />
+                                            <Button
+                                                type="button"
+                                                variant="secondary"
+                                                disabled={isSetupBusy}
+                                                onClick={() => {
+                                                    void openSetupModalWhenReady(
+                                                        true,
+                                                    );
+                                                }}
+                                            >
+                                                {t(
+                                                    'settings.security.retrySetup',
+                                                )}
+                                            </Button>
+                                        </div>
                                     )}
-                                />
-                                <Button
-                                    type="button"
-                                    variant="secondary"
-                                    disabled={isPreparingSetup}
-                                    onClick={() => {
-                                        void openSetupModalWhenReady(true);
-                                    }}
-                                >
-                                    {t('settings.security.retrySetup')}
-                                </Button>
-                            </div>
-                        ) : null}
-                    </div>
+                                </>
+                            );
+                        }}
+                    </Form>
                 </div>
             )}
 

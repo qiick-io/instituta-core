@@ -9,7 +9,6 @@ export type UseTwoFactorAuthReturn = {
     qrCodeSvg: string | null;
     manualSetupKey: string | null;
     recoveryCodesList: string[];
-    hasSetupData: boolean;
     errors: string[];
     clearErrors: () => void;
     clearSetupData: () => void;
@@ -31,24 +30,6 @@ class SetupResponseError extends Error {
 }
 
 /**
- * Laravel accepts the `XSRF-TOKEN` cookie back as `X-XSRF-TOKEN`; the
- * `csrf-token` meta tag is the fallback when the cookie is missing.
- */
-function csrfHeaders(): Record<string, string> {
-    const cookieMatch = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
-
-    if (cookieMatch) {
-        return { 'X-XSRF-TOKEN': decodeURIComponent(cookieMatch[1]) };
-    }
-
-    const metaToken = document
-        .querySelector('meta[name="csrf-token"]')
-        ?.getAttribute('content');
-
-    return metaToken ? { 'X-CSRF-TOKEN': metaToken } : {};
-}
-
-/**
  * Same-origin JSON GET for 2FA setup payloads. Uses `fetch` (not Inertia
  * `useHttp`) so the secret/QR never linger in the shared HTTP form response
  * and so close can abort without racing another submit on that hook.
@@ -60,10 +41,7 @@ async function getSetupJson<ResponseBody>(
     const response = await fetch(url, {
         method: 'GET',
         credentials: 'same-origin',
-        headers: {
-            Accept: 'application/json',
-            ...csrfHeaders(),
-        },
+        headers: { Accept: 'application/json' },
         signal,
     });
 
@@ -86,8 +64,6 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
     const setupRequestIdRef = useRef(0);
     const setupAbortRef = useRef<AbortController | null>(null);
     const isSetupFetchInFlightRef = useRef(false);
-
-    const hasSetupData = qrCodeSvg !== null && manualSetupKey !== null;
 
     const clearErrors = useCallback((): void => {
         setErrors([]);
@@ -120,7 +96,7 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
     }, [submit]);
 
     /**
-     * Loads a complete QR and key pair, retrying an incomplete response once.
+     * Loads a complete QR and key pair before exposing either value.
      * A cleared enrollment or expired password confirmation needs an Enable visit.
      */
     const fetchSetupData = useCallback(async (): Promise<SetupLoadResult> => {
@@ -136,17 +112,12 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
         setupAbortRef.current = controller;
         setErrors([]);
 
-        const loadOnce = async (): Promise<{
-            svg: string | null;
-            key: string | null;
-            loadErrors: string[];
-        }> => {
+        try {
             const loadErrors: string[] = [];
             let svg: string | null = null;
             let key: string | null = null;
 
             try {
-                // Fortify returns [] when the secret is not ready yet (not an HTTP error).
                 const qrPayload = await getSetupJson<
                     { svg?: string; url?: string } | unknown[]
                 >(qrCode.url(), controller.signal);
@@ -200,12 +171,6 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
                 loadErrors.push(t('settings.security.setupKeyFetchFailed'));
             }
 
-            return { svg, key, loadErrors };
-        };
-
-        try {
-            let result = await loadOnce();
-
             if (
                 requestId !== setupRequestIdRef.current ||
                 controller.signal.aborted
@@ -213,23 +178,9 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
                 return 'cancelled';
             }
 
-            // One retry when the first pass left a gap (secret not ready yet, 503, …).
-            if (result.svg === null || result.key === null) {
-                result = await loadOnce();
-
-                if (
-                    requestId !== setupRequestIdRef.current ||
-                    controller.signal.aborted
-                ) {
-                    return 'cancelled';
-                }
-            }
-
-            // Commit only a complete pair so a lone QR or key never sits in
-            // state outside an open dialog (and Enable cannot look half-done).
-            if (result.svg !== null && result.key !== null) {
-                setQrCodeSvg(result.svg);
-                setManualSetupKey(result.key);
+            if (svg !== null && key !== null) {
+                setQrCodeSvg(svg);
+                setManualSetupKey(key);
                 setErrors([]);
 
                 return 'loaded';
@@ -237,11 +188,7 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
 
             setQrCodeSvg(null);
             setManualSetupKey(null);
-            setErrors(
-                result.loadErrors.length > 0
-                    ? result.loadErrors
-                    : [t('settings.security.setupDataFetchFailed')],
-            );
+            setErrors(loadErrors);
 
             return 'failed';
         } catch (error) {
@@ -272,7 +219,6 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
         qrCodeSvg,
         manualSetupKey,
         recoveryCodesList,
-        hasSetupData,
         errors,
         clearErrors,
         clearSetupData,

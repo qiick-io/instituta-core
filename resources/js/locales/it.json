@@ -283,7 +283,6 @@
             "verifyCodeDescription": "Inserisci il codice a 6 cifre dell’app di autenticazione.",
             "setupTitle": "Attiva l’autenticazione a due fattori",
             "setupDescription": "Per completare la configurazione, scansiona il codice QR o inserisci la chiave nell’app di autenticazione.",
-            "continueSetup": "Continua configurazione",
             "setupLoadFailed": "Impossibile caricare la configurazione a due fattori",
             "setupQrFetchFailed": "Impossibile caricare il codice QR.",
             "setupKeyFetchFailed": "Impossibile caricare la chiave di configurazione.",
