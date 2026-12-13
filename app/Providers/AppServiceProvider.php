@@ -22,7 +22,6 @@ use App\Policies\RolePolicy;
 use App\Policies\SettingPolicy;
 use App\Policies\UserGroupPolicy;
 use App\Services\ActivityEventLoggerService;
-use App\Services\ActivityOrganisationResolverService;
 use App\Services\Authorization\AccessSupportService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
@@ -181,21 +180,7 @@ class AppServiceProvider extends ServiceProvider
     protected function configureActivityLogging(): void
     {
         ActivityFacade::beforeLogging(function (Activity $activity): void {
-            $properties = collect($activity->properties ?? []);
-            $organisationId = app(ActivityOrganisationResolverService::class)->resolve(
-                $activity->subject,
-                $properties->all(),
-            );
-
-            if ($organisationId !== null) {
-                $activity->organisation_id = $organisationId;
-            }
-
-            $activity->properties = $properties->merge([
-                'ip' => request()->ip(),
-                'user_agent' => request()->userAgent(),
-                'organisation_id' => $organisationId ?? $properties->get('organisation_id'),
-            ]);
+            app(ActivityEventLoggerService::class)->addRequestMetadata($activity);
         });
     }
 

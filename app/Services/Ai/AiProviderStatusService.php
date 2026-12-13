@@ -4,19 +4,22 @@ declare(strict_types=1);
 
 namespace App\Services\Ai;
 
+use App\Services\SettingsRepositoryService;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Throwable;
 
 /**
- * Is the assistant usable right now (#203)? Off unless `ai.assistant.enabled`. A cloud provider
+ * Is the assistant usable right now (#203)? Off unless an administrator turns it on in Settings → AI → Models. A cloud provider
  * counts as online when its key is set; the local OpenAI-compatible endpoint is probed
  * (`GET /models`, 2 s), cached briefly as externa-core does so a busy model does not stick offline.
  */
-final class AiProviderStatusService
+final readonly class AiProviderStatusService
 {
     private const string LOCAL_PROVIDER = 'openai-compatible';
+
+    public function __construct(private SettingsRepositoryService $settings) {}
 
     /**
      * @return array{enabled: bool, provider: string, online: bool, model: string|null, context_window: int|null}
@@ -26,7 +29,7 @@ final class AiProviderStatusService
         $provider = (string) config('ai.assistant.provider', self::LOCAL_PROVIDER);
         $window = config('ai.providers.'.$provider.'.context_window');
         $base = [
-            'enabled' => (bool) config('ai.assistant.enabled'),
+            'enabled' => $this->settings->isAiAssistantEnabled(),
             'provider' => $provider,
             'context_window' => is_numeric($window) && (int) $window > 0 ? (int) $window : null,
         ];
