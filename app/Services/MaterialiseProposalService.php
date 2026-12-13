@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Support\FrontmatterParser;
 use App\Brain\Support\MarkdownStructureParser;
 use App\Data\ResolvedGitAuthData;
@@ -157,6 +158,13 @@ final class MaterialiseProposalService
         $sources = Source::query()->useWritePdo()->where('organisation_id', $proposal->organisation_id);
 
         if ($proposal->source_id !== null && $proposal->source_id !== '') {
+            // A proposal retains its original review perimeter when the source moves.
+            match ($proposal->scope_type) {
+                ScopeTypeEnum::Organisation => null,
+                ScopeTypeEnum::Company => $sources->where('company_id', $proposal->scope_id),
+                ScopeTypeEnum::Product => $sources->where('product_id', $proposal->scope_id),
+            };
+
             return $sources->find($proposal->source_id);
         }
 

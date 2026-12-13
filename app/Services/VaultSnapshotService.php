@@ -17,6 +17,7 @@ use App\Models\StructuredRow;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
 use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\SharedSourceReadService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
@@ -112,13 +113,11 @@ final readonly class VaultSnapshotService
         return app(SourceTrustService::class)->withCurrentLevel($revisions);
     }
 
-    public function find(PerimeterData $perimeter, VaultVersion $vault, string $reference, bool $isProductLayerOnly, bool $isPublishedFallback = false): ?Item
+    public function find(PerimeterData $perimeter, VaultVersion $vault, string $reference, bool $isPublishedFallback = false): ?Item
     {
-        $revisions = $this->revisions($perimeter, $vault, $isPublishedFallback);
-
-        if ($isProductLayerOnly) {
-            $revisions->where('product_id', $perimeter->scopeId);
-        }
+        $revisions = app(SharedSourceReadService::class)->productLayer(
+            $this->revisions($perimeter, $vault, $isPublishedFallback), $perimeter,
+        );
 
         // A snapshot pins one revision per item. Try the indexed identity before checking path aliases.
         $revision = (Str::isUuid($reference) ? (clone $revisions)->where('item_id', $reference)->first() : null)

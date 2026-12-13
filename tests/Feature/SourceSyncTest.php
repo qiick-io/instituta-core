@@ -1021,7 +1021,6 @@ it('adds a source and syncs via artisan commands', function (): void {
         '--organisation' => $organisation->id,
         '--provider' => 'local',
         '--local-path' => $fixture,
-        '--shared' => true,
     ];
     $this->artisan('instituta:source:add', $options)->assertFailed();
     $superAdmin = grantInstanceSuperAdmin(User::factory()->create());
@@ -1031,6 +1030,9 @@ it('adds a source and syncs via artisan commands', function (): void {
 
     putenv('INSTITUTA_API_KEY='.$credential['plain']);
     try {
+        $this->artisan('instituta:source:add', [...$options, '--shared' => true])
+            ->expectsOutputToContain('Change source sharing or visibility from Sources settings')
+            ->assertFailed();
         $this->artisan('instituta:source:add', $options)->assertSuccessful();
     } finally {
         putenv('INSTITUTA_API_KEY');

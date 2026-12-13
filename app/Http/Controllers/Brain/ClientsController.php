@@ -13,6 +13,7 @@ use App\Http\Requests\Brain\UpdateClientCompanyRequest;
 use App\Models\Company;
 use App\Models\User;
 use App\Services\BrainClientsService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -41,18 +42,22 @@ final class ClientsController extends Controller
     public function store(
         StoreClientCompanyRequest $request,
         CreateClientCompanyAction $action,
-    ): RedirectResponse {
+    ): RedirectResponse|JsonResponse {
         $user = $request->user();
         abort_unless($user instanceof User, 401);
 
         $validated = $request->validated();
 
-        $action->execute($user, new ClientCompanyData(
+        $company = $action->execute($user, new ClientCompanyData(
             name: $validated['name'],
             slug: $validated['slug'],
             logo: $request->file('logo'),
             removeLogo: $request->boolean('remove_logo'),
         ));
+
+        if ($request->expectsJson()) {
+            return response()->json(['id' => $company->id, 'name' => $company->name], 201);
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Client created.')]);
 

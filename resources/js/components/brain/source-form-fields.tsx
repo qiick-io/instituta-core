@@ -105,6 +105,8 @@ function SourceGitCredentialField({
 /** Repository registration and editing fields shared across the brain and Settings. */
 export function SourceFormFields({
     form,
+    canManageDisclosure,
+    canShare,
     trustRow,
     remoteHost,
     matchingCredentials,
@@ -113,6 +115,8 @@ export function SourceFormFields({
     onManageCredentials,
 }: {
     form: InertiaFormProps<SourceForm>;
+    canManageDisclosure: boolean;
+    canShare: boolean;
     trustRow?: SourceSettingsRow | null;
     remoteHost: string;
     matchingCredentials: SourceGitCredentialOption[];
@@ -289,12 +293,14 @@ export function SourceFormFields({
                 ADAPTERS,
                 (value) => t(`brain.sources.adapters.${value}`),
             )}
-            {selectField(
-                'default_visibility',
-                t('brain.sources.fieldVisibility'),
-                VISIBILITIES,
-                (value) => t(`brain.sources.visibilities.${value}`),
-            )}
+            {canManageDisclosure
+                ? selectField(
+                      'default_visibility',
+                      t('brain.sources.fieldVisibility'),
+                      VISIBILITIES,
+                      (value) => t(`brain.sources.visibilities.${value}`),
+                  )
+                : null}
 
             <Field
                 data-invalid={
@@ -324,18 +330,21 @@ export function SourceFormFields({
                 <FieldError>{form.errors.sync_interval_minutes}</FieldError>
             </Field>
 
-            <Field orientation="horizontal">
-                <Checkbox
-                    id="source_is_shared"
-                    checked={form.data.is_shared}
-                    onCheckedChange={(checked) =>
-                        form.setData('is_shared', checked === true)
-                    }
-                />
-                <FieldLabel htmlFor="source_is_shared">
-                    {t('brain.sources.fieldShared')}
-                </FieldLabel>
-            </Field>
+            {canManageDisclosure && (canShare || form.data.is_shared) ? (
+                <Field orientation="horizontal">
+                    <Checkbox
+                        id="source_is_shared"
+                        checked={form.data.is_shared}
+                        onCheckedChange={(checked) =>
+                            form.setData('is_shared', checked === true)
+                        }
+                    />
+                    <FieldLabel htmlFor="source_is_shared">
+                        {t('brain.sources.fieldShared')}
+                    </FieldLabel>
+                    <FieldError>{form.errors.is_shared}</FieldError>
+                </Field>
+            ) : null}
         </FieldGroup>
     );
 }

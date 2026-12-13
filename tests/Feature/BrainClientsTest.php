@@ -42,10 +42,10 @@ function clientsOwnerContext(): array
     return compact('org', 'user', 'principal');
 }
 
-it('lists only client companies for organisation owners', function (): void {
+it('lists client companies and links the own company to its products', function (): void {
     ['org' => $org, 'user' => $user] = clientsOwnerContext();
 
-    Company::factory()->create([
+    $own = Company::factory()->create([
         'organisation_id' => $org->id,
         'kind' => CompanyKindEnum::Own,
         'name' => 'Own Co',
@@ -77,6 +77,7 @@ it('lists only client companies for organisation owners', function (): void {
             ->component('brain/clients')
             ->where('is_owner', true)
             ->has('clients', 1)
+            ->where('own_companies', [['id' => $own->id, 'name' => 'Own Co']])
             ->where('clients.0.id', $client->id)
             ->where('clients.0.name', 'Acme Client')
             ->where('clients.0.products.0.id', $product->id));

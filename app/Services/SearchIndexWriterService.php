@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\Item;
 use App\Models\ItemSection;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -76,6 +77,14 @@ final class SearchIndexWriterService
         foreach ($sections as $section) {
             $section->setRelation('item', $item);
             $this->upsertSection($section);
+        }
+    }
+
+    /** @param array{organisation_id: string, company_id: string|null, product_id: string|null} $columns */
+    public function moveItems(Builder $itemIds, array $columns): void
+    {
+        if ($this->sqliteFtsReady()) {
+            DB::table('item_sections_fts')->whereIn('item_id', $itemIds)->update($columns);
         }
     }
 

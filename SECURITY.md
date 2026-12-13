@@ -31,7 +31,7 @@ Instituta has no telemetry. The brain stays on your server. The following featur
 
 - **Git sources** (`git`, `github`) are fetched over HTTPS. Accepted proposals are pushed to review branches with the source's linked organisation credential when it has write access. GitHub sources also open a pull request with that credential.
 - **Embeddings** (`AI_EMBEDDINGS_ENABLED=false` by default): section text is sent to the embeddings endpoint in `config/ai.php` (a local OpenAI-compatible server by default).
-- **The in-app assistant** (`AI_ASSISTANT_ENABLED=false` by default): the questions users type and the brain sections its tools read are sent to the provider in `config/ai.php`.
+- **The in-app assistant** (off by default; an administrator turns it on in Settings → AI → Models, and the change is audited): the questions users type and the brain sections its tools read are sent to the provider in `config/ai.php`.
 
 Agents reach the brain only through the MCP and REST contract, with a key bound to one scope and permissions that never exceed their issuer; every call is logged without content. Agent writes always land as proposals a person reviews (`brain:write` on the key; never direct durable-store writes).
 

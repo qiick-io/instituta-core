@@ -10,7 +10,7 @@ use App\Models\User;
 use App\Services\BrainClientsService;
 
 /**
- * Agency-portal decisions on products under a client company the actor owns.
+ * The organisation owner manages products under its own company and clients.
  */
 final class ProductPolicy
 {
@@ -18,12 +18,14 @@ final class ProductPolicy
         private readonly BrainClientsService $clients,
     ) {}
 
-    /**
-     * Creating a product is gated by ownership of the parent client company.
-     */
+    public function viewAny(User $user, Company $company): bool
+    {
+        return $this->clients->canManageProducts($user, $company);
+    }
+
     public function create(User $user, Company $company): bool
     {
-        return $this->clients->canOwnerManage($user, $company);
+        return $this->viewAny($user, $company);
     }
 
     public function view(User $user, Product $product): bool
@@ -31,7 +33,7 @@ final class ProductPolicy
         $company = $product->company;
 
         return $company instanceof Company
-            && $this->clients->canOwnerManage($user, $company);
+            && $this->viewAny($user, $company);
     }
 
     public function update(User $user, Product $product): bool

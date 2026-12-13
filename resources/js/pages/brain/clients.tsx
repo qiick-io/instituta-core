@@ -62,6 +62,7 @@ type ClientRow = {
 type Props = {
     is_owner: boolean;
     clients: ClientRow[];
+    own_companies: { id: string; name: string }[];
 };
 
 function switchScope(scopeType: string, scopeId: string): void {
@@ -87,7 +88,11 @@ function initialSearchQuery(): string {
 /**
  * Agency portal clients list: DataTable, create/edit drawer, erase confirm.
  */
-export default function BrainClients({ is_owner, clients }: Props) {
+export default function BrainClients({
+    is_owner,
+    clients,
+    own_companies,
+}: Props) {
     const { t } = useTranslation();
     const [search, setSearch] = useState(initialSearchQuery);
     // The server ignores `search`; track the last value written to the URL so the debounce
@@ -206,13 +211,28 @@ export default function BrainClients({ is_owner, clients }: Props) {
 
     const layoutProps = {
         breadcrumbs,
-        headerActions:
-            is_owner && !hideListChrome ? (
-                <Button type="button" onClick={openCreate}>
-                    <Plus className="mr-1 size-4" />
-                    {t('brain.clients.create')}
-                </Button>
-            ) : undefined,
+        headerActions: is_owner ? (
+            <>
+                {own_companies.map((company) => (
+                    <Button key={company.id} variant="outline" asChild>
+                        <Link
+                            href={clientsRoutes.products.index.url(company.id)}
+                        >
+                            <Package />
+                            {t('brain.products.title', {
+                                client: company.name,
+                            })}
+                        </Link>
+                    </Button>
+                ))}
+                {!hideListChrome ? (
+                    <Button type="button" onClick={openCreate}>
+                        <Plus className="mr-1 size-4" />
+                        {t('brain.clients.create')}
+                    </Button>
+                ) : null}
+            </>
+        ) : undefined,
     };
 
     const columns: ColumnDef<ClientRow>[] = [

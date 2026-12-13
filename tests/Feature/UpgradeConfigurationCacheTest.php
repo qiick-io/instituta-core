@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Actions\ResetLegacySourceSharingAction;
+use App\Models\Setting;
+use App\Models\Source;
 use App\Services\Upgrade\UpgradeCacheWorkflow;
 use Illuminate\Console\Command;
 use Illuminate\Process\FakeProcessResult;
@@ -298,4 +301,19 @@ it('stops when a config cache reappears before migrate', function (): void {
     }
 
     expect(Cache::get('illuminate:queue:restart'))->toBeNull();
+});
+
+it('clears beta source sharing once before enabling cross-company reads', function (): void {
+    Process::fake();
+    Setting::query()->where(ResetLegacySourceSharingAction::marker())->delete();
+    $legacy = Source::factory()->shared()->create();
+    $other = Source::factory()->shared()->create();
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->assertSuccessful();
+    expect($legacy->refresh()->is_shared)->toBeFalse()
+        ->and($other->refresh()->is_shared)->toBeFalse();
+
+    $legacy->update(['is_shared' => true]);
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->assertSuccessful();
+    expect($legacy->refresh()->is_shared)->toBeTrue();
 });

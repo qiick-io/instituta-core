@@ -18,6 +18,7 @@ use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\BrainClientsService;
 use App\Services\BrainRequestScopeService;
 use App\Services\PerimeterScopeColumnsService;
+use App\Services\SourceScopeService;
 
 /**
  * Managing sources (#201) is for owners of the source's organisation: they decide what the
@@ -35,6 +36,14 @@ class SourcePolicy
         return app(EffectivePermissionResolverService::class)->isSuperAdmin($user);
     }
 
+    /** Disclosure changes require a human web session even when the caller can manage the source. */
+    public function manageDisclosure(User $user): bool
+    {
+        return request()->bearerToken() === null
+            && auth('web')->id() === $user->id
+            && app(EffectivePermissionResolverService::class)->hasPermission($user, PermissionEnum::CanManageSourceDisclosure->value);
+    }
+
     public function update(User $user, Source $source): bool
     {
         return $this->canManageSource($user, $source);
@@ -48,6 +57,16 @@ class SourcePolicy
     public function sync(User $user, Source $source): bool
     {
         return $this->canManageSource($user, $source);
+    }
+
+    public function move(User $user, Source $source, PerimeterData $perimeter): bool
+    {
+        return $perimeter->canReadPersonalData()
+            && $source->getRawOriginal('connection_id') === null
+            && app(EffectivePermissionResolverService::class)->hasPermission($user, PermissionEnum::CanMoveSources->value)
+            && app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter, BrainResourceRegistryService::MANAGE)
+                ->whereKey($source->id)->exists()
+            && app(SourceScopeService::class)->resolve($perimeter, $source->scope_type, $source->scopeId()) !== null;
     }
 
     public function manageTrustInPerimeter(User $user, PerimeterData $perimeter): bool

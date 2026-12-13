@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Brain\Enums\VisibilityEnum;
+use App\Models\Activity;
 use App\Models\Company;
 use App\Models\ContextFreeze;
 use App\Models\OffboardingRequest;
@@ -53,6 +55,55 @@ final class ActivityEventLoggerService
         $logger->log($description);
     }
 
+    /**
+     * Writes the entry now, on the caller's connection, even when activity logging is disabled
+     * or buffered. A security setting must never commit without its audit row: inside the
+     * caller's transaction, a failed insert rolls the setting back.
+     *
+     * @param  array<string, mixed>  $properties
+     */
+    public function logDurably(string $logName, string $event, string $description, ?User $causer = null, array $properties = []): void
+    {
+        $activity = new Activity;
+        $activity->log_name = $logName;
+        $activity->event = $event;
+        $activity->description = $description;
+
+        if ($causer !== null) {
+            $activity->causer()->associate($causer);
+        }
+
+        if ($properties !== []) {
+            $activity->properties = collect($properties);
+        }
+
+        $this->addRequestMetadata($activity);
+        $activity->save();
+    }
+
+    /**
+     * The IP address, user agent and organisation every activity entry carries. Spatie's
+     * beforeLogging callback and logDurably() both call it, so no write path skips them.
+     */
+    public function addRequestMetadata(Activity $activity): void
+    {
+        $properties = collect($activity->properties ?? []);
+        $organisationId = app(ActivityOrganisationResolverService::class)->resolve(
+            $activity->subject,
+            $properties->all(),
+        );
+
+        if ($organisationId !== null) {
+            $activity->organisation_id = $organisationId;
+        }
+
+        $activity->properties = $properties->merge([
+            'ip' => request()->ip(),
+            'user_agent' => request()->userAgent(),
+            'organisation_id' => $organisationId ?? $properties->get('organisation_id'),
+        ]);
+    }
+
     public function sourceAdded(Source $source, ?User $causer = null): void
     {
         $this->log(
@@ -76,6 +127,15 @@ final class ActivityEventLoggerService
             ]);
 
         ($causer === null ? $event->causedByAnonymous() : $event->causedBy($causer))->log('source.personal_data_changed');
+    }
+
+    public function sourceDisclosureChanged(Source $source, VisibilityEnum $previousVisibility, bool $wasShared, User $causer): void
+    {
+        $this->log('sources', 'source.disclosure_changed', 'source.disclosure_changed', $source, $causer, [
+            'organisation_id' => $source->organisation_id,
+            'from' => ['default_visibility' => $previousVisibility->value, 'is_shared' => $wasShared],
+            'to' => ['default_visibility' => $source->default_visibility->value, 'is_shared' => $source->is_shared],
+        ]);
     }
 
     /**

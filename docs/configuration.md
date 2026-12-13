@@ -44,7 +44,6 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `MCP_OAUTH_ACCESS_TOKEN_TTL_MINUTES` | `15` | Lifetime of a newly issued MCP access token |
 | `INSTITUTA_GIT_ALLOWED_HOSTS` | `github.com:443` | Comma-separated `host:port` allowlist for Git remotes and for hosts selectable when creating a Git credential |
 | `INSTITUTA_LOCAL_SOURCE_ROOT` | empty | Absolute import directory for server-side local sources |
-| `AI_ASSISTANT_ENABLED` | `false` | In-app assistant (ask the brain, proposal drafts); nothing calls a provider while off |
 | `AI_ASSISTANT_PROVIDER` | `openai-compatible` | `openai-compatible` (local Ollama / LM Studio at `OPENAI_COMPATIBLE_URL`), `anthropic`, `openai` or `gemini` (with their `*_API_KEY`) |
 | `AI_DAILY_PROMPT_LIMIT` | `0` | Prompts per user per day (chat and drafts); `0` = no limit |
 | `AI_DAILY_TOKEN_BUDGET` | `0` | Tokens per user per day; `0` = no limit |
@@ -66,6 +65,17 @@ Full shapes: [`CONTRACTS.md`](CONTRACTS.md), [`config/instituta.php`](../config/
 Reads and writes are organisation-scoped (grants + API key perimeter). An instance super-admin sets the never-ingest denylist in Settings → Authentication & security (one token per line or comma-separated; default empty). It refuses matching tokens case-insensitively on name, remote URL and path, when a source is added and at every sync. Each save is recorded in the activity log with the changed keys, never the tokens.
 
 Only an instance super-admin can register or retarget a server-side local source. Configure `INSTITUTA_LOCAL_SOURCE_ROOT` to a dedicated directory and grant the server read access to it. Registration and sync resolve source paths inside that directory. The server's private storage is excluded. Sync and proposal materialisation verify local paths and opened files while copying them into private workspaces. A changed path or symbolic link aborts the copy. Hard-linked files are skipped and logged. Git providers require explicit HTTPS URLs on `INSTITUTA_GIT_ALLOWED_HOSTS`. Link an organisation Git credential from Settings → Instance → Integrations for each private repository. Sources without a linked credential use anonymous Git access. For CLI registration, provide `INSTITUTA_API_KEY` from an instance super-admin with unrestricted owner access to the target organisation. To seed the demo agency, set the import directory to the absolute path of `database/demo` before running the seeder.
+
+### How to organise sources
+
+On **Add source → Review**, check the destination before saving. Choose the organisation, your own company or a client company. Add a product when the source belongs to one product. The search fields show the destinations you can manage. If you have permission to create clients or products on the Clients page, you can create them from Review.
+
+- **Product company.** Put shared standards, decisions and packages in your own company. Put each product repository under its product. Keep client work under its client company.
+- **Agency.** Put standards and playbooks at the organisation level so every inheriting client product can read them. Put client work at the client level and product repositories under their client and product. The same rules apply to products you create later. Turn off **Inherit from parent** (`inherits_from_parent`) on a product that must stay separate from the agency material. Use **Share across clients and products** only for a company-level source intended for other companies in the same organisation.
+
+On the **Clients** page, open the product list for your own company from the page header or use **Manage products** on a client row. Changes to source sharing or default visibility require the `can-manage-source-disclosure` permission and appear in Activity.
+
+To reassign an existing source, open it in **Settings → Sources** and choose **Move to another client or product**. You need the `can-move-sources` permission, unrestricted owner access to both scopes in the same organisation, and your current password. A move reassigns the index and its history and turns sharing off. An operator with the disclosure permission can explicitly keep sharing when moving an already shared source to the company level. A move to a different company resets source trust to Untrusted and revokes personal-data approval. A permitted person can confirm a new approval in the destination before a sync imports files containing personal data there. Activity records the old and new scope, the sharing choice and any changes to trust or consent. API keys and MCP clients cannot move sources.
 
 
 Publishing an accepted proposal to a Git remote requires a linked credential from the source's organisation with permission to push a review branch. For GitHub, grant the credential write access to **Contents** and **Pull requests** on the selected repository. Save the credential under Settings → Instance → Integrations, link it under Settings → Repositories, then retry any failed materialisation. Local sources create a review workspace on the server. [GitHub token permissions](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request)

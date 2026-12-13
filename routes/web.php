@@ -24,6 +24,7 @@ use App\Http\Controllers\Brain\GapsController;
 use App\Http\Controllers\Brain\GraphController;
 use App\Http\Controllers\Brain\GraphPreviewController;
 use App\Http\Controllers\Brain\LegacyBrainRedirectController;
+use App\Http\Controllers\Brain\MoveSourceController;
 use App\Http\Controllers\Brain\OnboardSourceController;
 use App\Http\Controllers\Brain\ProposalsController;
 use App\Http\Controllers\Brain\ReconnectSourceController;
@@ -133,6 +134,8 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('settings/sources/check-access', SourceAccessController::class)->middleware('throttle:10,1')->name('sources.check-access');
     Route::post('settings/sources', OnboardSourceController::class)->middleware(['throttle:source-sync', 'throttle:6,1,source-confirmation'])->name('sources.store');
     Route::post('settings/sources/{source}/reconnect', ReconnectSourceController::class)->middleware('throttle:source-sync')->name('sources.reconnect');
+    Route::patch('settings/sources/{source}/scope', MoveSourceController::class)
+        ->middleware('throttle:6,1,source-move')->name('sources.move');
     Route::post('settings/repositories', [SourcesController::class, 'store'])
         ->middleware('throttle:source-sync')
         ->name('repositories.store');
@@ -200,7 +203,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 require __DIR__.'/admin.php';
 require __DIR__.'/settings.php';
 
-// The in-app assistant (#203): status is open to every AI user, the rest needs AI_ASSISTANT_ENABLED.
+// The in-app assistant (#203): status is open to every AI user, the rest needs the assistant switch (Settings → AI → Models).
 Route::middleware(['auth', 'verified', 'permission:'.PermissionEnum::CanUseAi->value])
     ->prefix('ai')
     ->name('ai.')

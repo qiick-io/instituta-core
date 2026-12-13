@@ -4,16 +4,21 @@ declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\RoleEnum as AppRoleEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\SyncSourceJob;
+use App\Models\Company;
 use App\Models\GitCredential;
 use App\Models\Item;
 use App\Models\Organisation;
+use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\SessionPerimeterService;
 use App\Services\SourceSyncProgressService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
@@ -65,6 +70,8 @@ function fakeSourceAccessProbe(?string $validSecret = null): void
 function onboardingSourceFields(string $receipt, array $overrides = []): array
 {
     return [
+        'scope_type' => 'organisation',
+        'scope_id' => test()->organisation->id,
         'name' => 'Team Handbook',
         'provider' => 'github',
         'remote_url' => 'https://github.com/example/team-handbook',
@@ -77,6 +84,111 @@ function onboardingSourceFields(string $receipt, array $overrides = []): array
         ...$overrides,
     ];
 }
+
+it('registers the explicitly chosen product after creating a client and product in place', function (): void {
+    fakeSourceAccessProbe();
+    $current = Product::factory()->for(Company::factory()->for($this->organisation))->create();
+    $this->withSession([
+        SessionPerimeterService::SESSION_SCOPE_TYPE => 'product',
+        SessionPerimeterService::SESSION_SCOPE_ID => $current->id,
+    ]);
+    $receipt = (string) $this->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+    ])->assertOk()->json('receipt');
+
+    $client = $this->postJson(route('clients.store'), ['name' => 'Agency client', 'slug' => 'agency-client'])->assertCreated()->json('id');
+    $this->postJson(route('clients.store'), ['name' => 'Duplicate', 'slug' => 'agency-client'])
+        ->assertUnprocessable()->assertJsonValidationErrors('slug');
+    $product = $this->postJson(route('clients.products.store', $client), ['name' => 'Product', 'slug' => 'product'])
+        ->assertCreated()->json('id');
+
+    $this->post(route('sources.store'), onboardingSourceFields($receipt, [
+        'scope_type' => 'product', 'scope_id' => $product,
+    ]))->assertRedirect(route('repositories.index'))->assertSessionHasNoErrors()
+        ->assertSessionHas('success', __('sources.added_to_destination'));
+    $this->assertDatabaseHas('sources', [
+        'scope_type' => 'product', 'organisation_id' => $this->organisation->id, 'company_id' => $client, 'product_id' => $product,
+    ]);
+});
+
+it('refuses a missing or foreign destination even with a valid access check', function (): void {
+    fakeSourceAccessProbe();
+    $receipt = (string) $this->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+    ])->assertOk()->json('receipt');
+    $foreign = Product::factory()->for(Company::factory()->client())->create();
+
+    $this->post(route('sources.store'), onboardingSourceFields($receipt, ['scope_id' => null]))
+        ->assertSessionHasErrors('scope_id');
+    $this->post(route('sources.store'), onboardingSourceFields($receipt, ['scope_type' => 'product', 'scope_id' => $foreign->id]))
+        ->assertForbidden();
+    $this->assertDatabaseEmpty('sources');
+    Queue::assertNothingPushed();
+});
+
+it('offers inline product creation under an own company and registers the chosen product', function (): void {
+    fakeSourceAccessProbe();
+    $company = Company::factory()->own()->for($this->organisation)->create(['name' => 'Qiick']);
+    $this->get(route('repositories.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('sourceCreation.scopePicker.options.1.id', $company->id)
+        ->where('sourceCreation.scopePicker.options.1.company_kind', 'own')
+        ->where('sourceCreation.scopePicker.options.1.can_create_product', true));
+
+    $receipt = (string) $this->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+    ])->assertOk()->json('receipt');
+    $productId = $this->postJson(route('clients.products.store', $company), ['name' => 'Excubia', 'slug' => 'excubia'])
+        ->assertCreated()->json('id');
+    $this->post(route('sources.store'), onboardingSourceFields($receipt, ['scope_type' => 'product', 'scope_id' => $productId]))
+        ->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('sources', ['company_id' => $company->id, 'product_id' => $productId]);
+});
+
+it('requires disclosure permission to share a company source at registration', function (): void {
+    fakeSourceAccessProbe();
+    $company = Company::factory()->client()->for($this->organisation)->create();
+    $receipt = (string) $this->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+    ])->assertOk()->json('receipt');
+    $payload = onboardingSourceFields($receipt, [
+        'scope_type' => 'company', 'scope_id' => $company->id, 'is_shared' => true,
+    ]);
+
+    $this->post(route('sources.store'), $payload)->assertForbidden();
+    $this->actingAs(grantInstanceSuperAdmin($this->owner))->post(route('sources.store'), $payload)->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('sources', ['company_id' => $company->id, 'is_shared' => true]);
+    $this->assertDatabaseHas('activity_log', ['event' => 'source.disclosure_changed', 'causer_id' => $this->owner->id]);
+});
+
+it('keeps company owners inside their own scope even when a sibling belongs to the same organisation', function (): void {
+    fakeSourceAccessProbe();
+    $company = Company::factory()->client()->for($this->organisation)->create();
+    $sibling = Company::factory()->client()->for($this->organisation)->create();
+    $principal = Principal::factory()->create(['organisation_id' => $this->organisation->id]);
+    createBrainGrant([
+        'principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Company,
+        'scope_id' => $company->id, 'role' => RoleEnum::Owner,
+    ], isOwner: true);
+
+    $this->actingAs($principal->user);
+    $this->get(route('repositories.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('sourceCreation.scopePicker.options.0.id', $company->id)
+        ->has('sourceCreation.scopePicker.options', 1)
+        ->where('sourceCreation.scopePicker.can_create_client', false));
+    $this->postJson(route('clients.store'), ['name' => 'Outside', 'slug' => 'outside'])->assertForbidden();
+    $receipt = (string) $this->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+    ])->assertOk()->json('receipt');
+
+    $this->post(route('sources.store'), onboardingSourceFields($receipt, ['scope_type' => 'company', 'scope_id' => $sibling->id]))
+        ->assertForbidden();
+    $this->assertDatabaseEmpty('sources');
+});
 
 it('offers only permitted source types and policy controls', function (): void {
     $this->get(route('explorer.index'))->assertInertia(fn (Assert $page) => $page

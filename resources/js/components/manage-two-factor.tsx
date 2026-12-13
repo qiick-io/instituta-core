@@ -1,7 +1,8 @@
-import { Form } from '@inertiajs/react';
-import { ShieldCheck } from 'lucide-react';
+import { Form, usePage } from '@inertiajs/react';
+import type { ComponentRef } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import AlertError from '@/components/alert-error';
 import Heading from '@/components/heading';
 import TwoFactorRecoveryCodes from '@/components/two-factor-recovery-codes';
 import TwoFactorSetupModal from '@/components/two-factor-setup-modal';
@@ -15,17 +16,19 @@ export type Props = {
     twoFactorEnabled?: boolean;
 };
 
+const TWO_FACTOR_SETUP_TRIGGER_ID = 'two-factor-setup-trigger';
+
 /**
  * Two-factor authentication block on the security settings page.
  */
 export default function ManageTwoFactor(props: Props) {
     const { t } = useTranslation();
+    const { component } = usePage();
     const requiresConfirmation = props.requiresConfirmation ?? false;
     const twoFactorEnabled = props.twoFactorEnabled ?? false;
 
     const {
         qrCodeSvg,
-        hasSetupData,
         manualSetupKey,
         clearSetupData,
         clearTwoFactorAuthData,
@@ -35,15 +38,70 @@ export default function ManageTwoFactor(props: Props) {
         errors,
     } = useTwoFactorAuth();
     const [showSetupModal, setShowSetupModal] = useState<boolean>(false);
+    const [isPreparingSetup, setIsPreparingSetup] = useState<boolean>(false);
+    // Keep retries on the existing enrollment until Fortify reports it is gone.
+    const [hasPendingSetup, setHasPendingSetup] = useState<boolean>(false);
     const prevTwoFactorEnabled = useRef(twoFactorEnabled);
+    const isOpeningSetupRef = useRef(false);
+    const enableFormRef = useRef<ComponentRef<typeof Form>>(null);
+    const setupTriggerRef = useRef<HTMLButtonElement>(null);
+    const hasRequestedSetupRestartRef = useRef(false);
 
     useEffect(() => {
         if (prevTwoFactorEnabled.current && !twoFactorEnabled) {
             clearTwoFactorAuthData();
+            setHasPendingSetup(false);
+        }
+
+        if (twoFactorEnabled) {
+            setHasPendingSetup(false);
         }
 
         prevTwoFactorEnabled.current = twoFactorEnabled;
     }, [twoFactorEnabled, clearTwoFactorAuthData]);
+
+    const closeSetupModal = (): void => {
+        isOpeningSetupRef.current = false;
+        setIsPreparingSetup(false);
+        setShowSetupModal(false);
+        clearSetupData();
+    };
+
+    const openSetupModalWhenReady = async (
+        canRestart: boolean,
+    ): Promise<void> => {
+        if (isOpeningSetupRef.current) {
+            return;
+        }
+
+        isOpeningSetupRef.current = true;
+        setIsPreparingSetup(true);
+
+        const result = await fetchSetupData();
+
+        if (result === 'cancelled' || !isOpeningSetupRef.current) {
+            return;
+        }
+
+        isOpeningSetupRef.current = false;
+        setIsPreparingSetup(false);
+
+        if (result === 'loaded') {
+            setShowSetupModal(true);
+        } else if (
+            result === 'restart' &&
+            canRestart &&
+            enableFormRef.current
+        ) {
+            // Fortify's existing Enable action recreates missing enrollment
+            // or redirects to password confirmation with an intended return.
+            hasRequestedSetupRestartRef.current = true;
+            enableFormRef.current.submit();
+        }
+    };
+
+    const showSetupLoadError =
+        !showSetupModal && !twoFactorEnabled && errors.length > 0;
 
     if (!(props.canManageTwoFactor ?? false)) {
         return null;
@@ -88,38 +146,107 @@ export default function ManageTwoFactor(props: Props) {
                         {t('settings.security.disabledHint')}
                     </p>
 
-                    <div>
-                        {hasSetupData ? (
-                            <Button onClick={() => setShowSetupModal(true)}>
-                                <ShieldCheck />
-                                {t('settings.security.continueSetup')}
-                            </Button>
-                        ) : (
-                            <Form
-                                {...enable.form()}
-                                onSuccess={() => setShowSetupModal(true)}
-                            >
-                                {({ processing }) => (
-                                    <Button type="submit" disabled={processing}>
-                                        {t('settings.security.enable2fa')}
-                                    </Button>
-                                )}
-                            </Form>
-                        )}
-                    </div>
+                    <Form
+                        {...enable.form()}
+                        className="flex flex-col items-start gap-3"
+                        ref={enableFormRef}
+                        onSuccess={(page) => {
+                            const canRestart =
+                                !hasRequestedSetupRestartRef.current;
+                            hasRequestedSetupRestartRef.current = false;
+
+                            if (page.component !== component) {
+                                return;
+                            }
+
+                            setHasPendingSetup(true);
+                            void openSetupModalWhenReady(canRestart);
+                        }}
+                    >
+                        {({ processing }) => {
+                            const isSetupBusy = processing || isPreparingSetup;
+
+                            return (
+                                <>
+                                    <div className="flex gap-2">
+                                        <Button
+                                            id={TWO_FACTOR_SETUP_TRIGGER_ID}
+                                            ref={setupTriggerRef}
+                                            type={
+                                                hasPendingSetup
+                                                    ? 'button'
+                                                    : 'submit'
+                                            }
+                                            aria-busy={isSetupBusy}
+                                            disabled={isSetupBusy}
+                                            onClick={
+                                                hasPendingSetup
+                                                    ? () => {
+                                                          void openSetupModalWhenReady(
+                                                              true,
+                                                          );
+                                                      }
+                                                    : undefined
+                                            }
+                                        >
+                                            {t('settings.security.enable2fa')}
+                                        </Button>
+                                        {isPreparingSetup && (
+                                            <Button
+                                                type="button"
+                                                variant="outline"
+                                                onClick={() => {
+                                                    closeSetupModal();
+                                                    requestAnimationFrame(() =>
+                                                        setupTriggerRef.current?.focus(),
+                                                    );
+                                                }}
+                                            >
+                                                {t('common.cancel')}
+                                            </Button>
+                                        )}
+                                    </div>
+                                    {showSetupLoadError && (
+                                        <div className="flex w-full max-w-md flex-col items-start gap-2">
+                                            <AlertError
+                                                errors={errors}
+                                                title={t(
+                                                    'settings.security.setupLoadFailed',
+                                                )}
+                                            />
+                                            <Button
+                                                type="button"
+                                                variant="secondary"
+                                                disabled={isSetupBusy}
+                                                onClick={() => {
+                                                    void openSetupModalWhenReady(
+                                                        true,
+                                                    );
+                                                }}
+                                            >
+                                                {t(
+                                                    'settings.security.retrySetup',
+                                                )}
+                                            </Button>
+                                        </div>
+                                    )}
+                                </>
+                            );
+                        }}
+                    </Form>
                 </div>
             )}
 
             <TwoFactorSetupModal
                 isOpen={showSetupModal}
-                onClose={() => setShowSetupModal(false)}
+                onClose={closeSetupModal}
                 requiresConfirmation={requiresConfirmation}
                 twoFactorEnabled={twoFactorEnabled}
                 qrCodeSvg={qrCodeSvg}
                 manualSetupKey={manualSetupKey}
                 clearSetupData={clearSetupData}
-                fetchSetupData={fetchSetupData}
                 errors={errors}
+                returnFocusTargetSelector={`#${TWO_FACTOR_SETUP_TRIGGER_ID}`}
             />
         </div>
     );

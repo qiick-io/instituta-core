@@ -34,10 +34,10 @@ final class ClientLogoController extends Controller
     {
         $user = $request->user();
         abort_unless($user instanceof User, 401);
-        Gate::authorize('view', $company);
+        Gate::authorize('viewAny', [Product::class, $company]);
         $perimeter = $this->clients->ownerPerimeter($user, $company->organisation_id);
         abort_if($perimeter === null, 404);
-        abort_unless($perimeters->restrict(Product::query(), $perimeter)->whereKey($product->id)->exists(), 404);
+        abort_unless($perimeters->restrict(Product::query(), $perimeter)->where('company_id', $company->id)->whereKey($product->id)->exists(), 404);
 
         return $this->logos->stream($company->organisation_id, $product->logo_path, 'products');
     }

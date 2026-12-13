@@ -3,6 +3,10 @@
 declare(strict_types=1);
 
 return [
+    'move_syncing' => 'Attendi la fine della sincronizzazione in corso, poi sposta la fonte.',
+    'move_scope_changed' => 'L’ambito della fonte è cambiato. Riapri le impostazioni per verificare e riprovare.',
+    'moved' => 'Fonte spostata.',
+    'added_to_destination' => 'Fonte aggiunta alla destinazione selezionata. La prima sincronizzazione è in coda.',
     'credential_required' => 'Questo repository richiede una credenziale Git: scegline una o aggiungine una.',
     'credential_required_named' => 'Questo repository richiede una credenziale Git: scegli :name o aggiungine una.',
     'invalid_branch' => 'Scegli un branch o un tag esistente nel repository.',
@@ -12,4 +16,5 @@ return [
     'check_again' => 'Verifica di nuovo l’accesso per continuare.',
     'fine_grained_token' => 'Incolla un token GitHub con autorizzazioni granulari e accesso in lettura ai contenuti del repository.',
     'approved_repository_link' => 'Inserisci il link HTTPS o SSH a un repository Git consentito.',
+    'share_company_only' => 'La condivisione è disponibile per le fonti a livello di azienda.',
 ];
