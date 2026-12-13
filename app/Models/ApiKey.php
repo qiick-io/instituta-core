@@ -183,10 +183,6 @@ class ApiKey extends Model
         $unmappedIp = self::unmappedIpv4($ipAddress);
 
         foreach ($allowlist as $entry) {
-            if (! is_string($entry)) {
-                continue;
-            }
-
             if (IpUtils::checkIp($ipAddress, $entry) || IpUtils::checkIp($unmappedIp, self::unmappedIpv4Entry($entry))) {
                 return true;
             }
@@ -213,7 +209,9 @@ class ApiKey extends Model
      */
     private static function unmappedIpv4Entry(string $entry): string
     {
-        [$subnet, $bits] = array_pad(explode('/', $entry, 2), 2, null);
+        $parts = explode('/', $entry, 2);
+        $subnet = $parts[0];
+        $bits = $parts[1] ?? null;
         $unmappedSubnet = self::unmappedIpv4($subnet);
 
         if ($unmappedSubnet === $subnet) {
