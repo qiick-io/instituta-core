@@ -9,7 +9,7 @@ How to place organisations, companies, products and sources so inheritance and p
 ```text
 Organisation
 ├── Own company          (kind: own — created with the organisation)
-│   └── (products under the own company: coming soon)
+│   └── Products…        (create these from the Clients area)
 └── Client companies…    (kind: client)
     └── Products…        (create these from the Clients area)
 ```
@@ -18,9 +18,9 @@ Organisation
 | ----- | -------------- |
 | **Organisation** | The tenancy boundary. Members, Git credentials and the Clients list belong to the organisation. Keys and grants are bound to a scope inside it (organisation, company or product). The never-ingest denylist is set for the whole instance. Organisation-level sources hold material every inheriting product may see. |
 | **Company** | Either **your company** (`own`) or a **client** (`client`). Clients get their own pages, export and offboarding. |
-| **Product** | A product line under a **client** company in the current version. Agents usually resolve “what applies here” at this level. **Coming soon:** products under the own company. |
+| **Product** | A product line under your own company or a client company. Agents usually resolve “what applies here” at this level. |
 
-First-run setup creates the organisation and its own company together. Add client companies and products from the Clients area when you need them. The Clients area lists client companies only; it does not add products under the own company yet.
+First-run setup creates the organisation and its own company together. Add client companies from the **Clients** page. Use the own-company product list in the page header or **Manage products** on a client row to add products.
 
 ## Inheritance
 
@@ -28,15 +28,13 @@ When a product **inherits from parent** (`inherits_from_parent = true`, the defa
 
 **product → company → organisation**
 
-Each resolved entry keeps its origin. A product-level rule with the same key wins over a company or organisation rule. A product only inherits from **its own** company and the organisation; it never inherits from another client company.
+Each resolved entry keeps its origin. A product-level rule with the same key wins over a company or organisation rule. Its parent layers are **its own** company and the organisation.
 
 Turn inheritance **off** on a product that must not see parent brand or rules (unrelated products under one company, or a client product that must stay sealed). Grouping of products is always explicit; switching inheritance off never invents group membership.
 
 ## Shared sources
 
-Today the **Share across clients and products** flag (`is_shared`) is saved when you add or edit a source, but it does **not** change who can read that source. Organisation-level sources already reach inheriting products through normal inheritance.
-
-**Coming soon:** a company-level source marked shared becomes readable in the other companies and products of the same organisation. Visibility, folder and credential limits still apply. Sharing does not extend writes, export or ownership.
+**Share across clients and products** (`is_shared`) makes a company-level source readable in the other companies and their inheriting products within the same organisation. Visibility, folder, credential and personal-data limits still apply. Products with **Inherit from parent** off stay isolated. Writes, export and ownership require their own permissions. Changing sharing requires `can-manage-source-disclosure` and is recorded in Activity.
 
 ## Examples
 
@@ -50,8 +48,8 @@ Today the **Share across clients and products** flag (`is_shared`) is saved when
 ### Company with its own products
 
 - One organisation.
-- In the current version, create a **client** company for the product line (or one client company per product group) and put products under it (case 1 or 2). **Coming soon:** products directly under the own company.
-- Put shared brand and engineering standards at organisation level (or own-company level as sources).
+- Create your products under your own company.
+- Put shared brand and engineering standards under your own company.
 - Put product-specific rules and roadmaps under each product so overrides win with a clear origin.
 
 ### Agency with dozens of clients and products
@@ -66,7 +64,7 @@ Today the **Share across clients and products** flag (`is_shared`) is saved when
 
 - Same organisation.
 - Client companies for client work.
-- For your own product line in the current version, use another client company (or companies) with products under it. **Coming soon:** products under the own company.
+- Use your own company for your product line.
 - Products that must not inherit organisation or company material: set **Inherit from parent** off (case 3).
 
 ## When to use a separate installation
@@ -81,25 +79,22 @@ Use a **separate installation** (a second first-run setup on another deploy) whe
 | **Working inside someone else’s workspace** | You accept an invitation into *their* installation. Your own brain stays in yours. Sessions and keys never span organisations (case 5). |
 | **Legally separate entities** | Different legal owners, retention or offboarding rules. Separate installations keep export and erasure boundaries honest. |
 
-Do not stand up a second installation just to separate two products: use client companies and products (and inheritance off when needed) inside one organisation.
+Do not stand up a second installation just to separate two products: use companies and products inside one organisation and turn inheritance off where separation is needed.
 
 ## Placing a source
 
 A source is pinned to a scope: organisation, company or product (`scope_type` plus optional `company_id` / `product_id`).
 
-**Today:** switch to the destination scope in the header scope switcher, then **Add source**. The new source lands in that session perimeter. Prefer:
+In **Add source → Review**, choose the organisation, company or product. The search fields show the destinations you can manage. With the relevant permission, create a client or product from Review.
 
 | Put the source at… | When it holds… |
 | ------------------ | -------------- |
 | Organisation | Standards and material every inheriting product should see |
 | Own company | Your company’s internal brain that is not client-specific |
 | Client company | Material for that client as a whole |
-| Product | Material for one product only (products exist under client companies today) |
+| Product | Material for one product only |
 
-**Coming soon:**
-
-- A **scope selector on the Add source Review step**, so you can choose organisation / company / product (and create a client or product inline when you have permission) without relying only on the header switcher.
-- **Move source** between clients or products in the same organisation (permission-gated, password step-up). Until then, place the source correctly at add time; there is no supported UI move in the current version.
+In **Settings → Sources**, use **Move to another client or product** to reassign an existing source. You need permission to move sources, owner access to both locations in the same organisation and your current password. A cross-company move resets trust and requires fresh personal-data approval. See [How to organise sources](configuration.md#how-to-organise-sources).
 
 After you add a source, keep the scheduler and queue worker running so sync stays current ([installation](installation.md#keeping-the-brain-fresh)).
 
