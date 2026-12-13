@@ -15,6 +15,8 @@ export type Props = {
     twoFactorEnabled?: boolean;
 };
 
+const TWO_FACTOR_SETUP_TRIGGER_ID = 'two-factor-setup-trigger';
+
 /**
  * Two-factor authentication block on the security settings page.
  */
@@ -35,7 +37,9 @@ export default function ManageTwoFactor(props: Props) {
         errors,
     } = useTwoFactorAuth();
     const [showSetupModal, setShowSetupModal] = useState<boolean>(false);
+    const [isPreparingSetup, setIsPreparingSetup] = useState<boolean>(false);
     const prevTwoFactorEnabled = useRef(twoFactorEnabled);
+    const isOpeningSetupRef = useRef(false);
 
     useEffect(() => {
         if (prevTwoFactorEnabled.current && !twoFactorEnabled) {
@@ -44,6 +48,61 @@ export default function ManageTwoFactor(props: Props) {
 
         prevTwoFactorEnabled.current = twoFactorEnabled;
     }, [twoFactorEnabled, clearTwoFactorAuthData]);
+
+    const closeSetupModal = (): void => {
+        isOpeningSetupRef.current = false;
+        setIsPreparingSetup(false);
+        setShowSetupModal(false);
+        clearSetupData();
+    };
+
+    // Escape cancels an in-flight prepare (dialog not open yet) so a late
+    // setup response cannot open the modal after the user backed out.
+    useEffect(() => {
+        if (!isPreparingSetup) {
+            return;
+        }
+
+        const handleEscapeWhilePreparing = (event: KeyboardEvent): void => {
+            if (event.key !== 'Escape') {
+                return;
+            }
+
+            event.preventDefault();
+            isOpeningSetupRef.current = false;
+            setIsPreparingSetup(false);
+            setShowSetupModal(false);
+            clearSetupData();
+        };
+
+        window.addEventListener('keydown', handleEscapeWhilePreparing);
+
+        return () => {
+            window.removeEventListener('keydown', handleEscapeWhilePreparing);
+        };
+    }, [isPreparingSetup, clearSetupData]);
+
+    const openSetupModalWhenReady = async (): Promise<void> => {
+        if (isOpeningSetupRef.current) {
+            return;
+        }
+
+        isOpeningSetupRef.current = true;
+        setIsPreparingSetup(true);
+
+        const didLoad = await fetchSetupData();
+
+        if (!didLoad || !isOpeningSetupRef.current) {
+            isOpeningSetupRef.current = false;
+            setIsPreparingSetup(false);
+
+            return;
+        }
+
+        setShowSetupModal(true);
+        isOpeningSetupRef.current = false;
+        setIsPreparingSetup(false);
+    };
 
     if (!(props.canManageTwoFactor ?? false)) {
         return null;
@@ -89,37 +148,41 @@ export default function ManageTwoFactor(props: Props) {
                     </p>
 
                     <div>
-                        {hasSetupData ? (
-                            <Button onClick={() => setShowSetupModal(true)}>
-                                <ShieldCheck />
-                                {t('settings.security.continueSetup')}
-                            </Button>
-                        ) : (
-                            <Form
-                                {...enable.form()}
-                                onSuccess={() => {
-                                    // Load QR + setup key before opening so the
-                                    // dialog is not empty while those requests run
-                                    // (a11y smoke asserts the Setup key field).
-                                    void fetchSetupData().finally(() => {
-                                        setShowSetupModal(true);
-                                    });
-                                }}
-                            >
-                                {({ processing }) => (
-                                    <Button type="submit" disabled={processing}>
-                                        {t('settings.security.enable2fa')}
-                                    </Button>
-                                )}
-                            </Form>
-                        )}
+                        <Form
+                            {...enable.form()}
+                            onSuccess={() => {
+                                void openSetupModalWhenReady();
+                            }}
+                        >
+                            {({ processing }) => (
+                                // Keep one focused control mounted across Enable /
+                                // Continue so return-focus survives a delayed open.
+                                <Button
+                                    id={TWO_FACTOR_SETUP_TRIGGER_ID}
+                                    type={hasSetupData ? 'button' : 'submit'}
+                                    disabled={processing || isPreparingSetup}
+                                    onClick={
+                                        hasSetupData
+                                            ? () => {
+                                                  void openSetupModalWhenReady();
+                                              }
+                                            : undefined
+                                    }
+                                >
+                                    {hasSetupData && <ShieldCheck />}
+                                    {hasSetupData
+                                        ? t('settings.security.continueSetup')
+                                        : t('settings.security.enable2fa')}
+                                </Button>
+                            )}
+                        </Form>
                     </div>
                 </div>
             )}
 
             <TwoFactorSetupModal
                 isOpen={showSetupModal}
-                onClose={() => setShowSetupModal(false)}
+                onClose={closeSetupModal}
                 requiresConfirmation={requiresConfirmation}
                 twoFactorEnabled={twoFactorEnabled}
                 qrCodeSvg={qrCodeSvg}
@@ -127,6 +190,7 @@ export default function ManageTwoFactor(props: Props) {
                 clearSetupData={clearSetupData}
                 fetchSetupData={fetchSetupData}
                 errors={errors}
+                returnFocusTargetSelector={`#${TWO_FACTOR_SETUP_TRIGGER_ID}`}
             />
         </div>
     );

@@ -250,8 +250,10 @@ type Props = {
     qrCodeSvg: string | null;
     manualSetupKey: string | null;
     clearSetupData: () => void;
-    fetchSetupData: () => Promise<void>;
+    fetchSetupData: () => Promise<boolean>;
     errors: string[];
+    /** Focus the setup trigger after dismissal, including after a delayed open. */
+    returnFocusTargetSelector: string;
 };
 
 export default function TwoFactorSetupModal({
@@ -264,8 +266,9 @@ export default function TwoFactorSetupModal({
     clearSetupData,
     fetchSetupData,
     errors,
+    returnFocusTargetSelector,
 }: Props) {
-    const returnFocus = useReturnFocus();
+    const returnFocus = useReturnFocus(returnFocusTargetSelector);
     const { t } = useTranslation();
     const [showVerificationStep, setShowVerificationStep] =
         useState<boolean>(false);
@@ -298,18 +301,13 @@ export default function TwoFactorSetupModal({
         };
     }, [t, twoFactorEnabled, showVerificationStep]);
 
-    const resetModalState = useCallback(() => {
-        if (twoFactorEnabled) {
-            clearSetupData();
-        }
-
-        setShowVerificationStep(false);
-    }, [clearSetupData, twoFactorEnabled]);
-
     const handleClose = useCallback(() => {
-        resetModalState();
+        setShowVerificationStep(false);
+        // Always clear QR/secret (and abort in-flight setup) on dismiss so a
+        // late response cannot repopulate secrets after Escape.
+        clearSetupData();
         onClose();
-    }, [onClose, resetModalState]);
+    }, [clearSetupData, onClose]);
 
     const handleModalNextStep = useCallback(() => {
         if (requiresConfirmation) {
@@ -318,9 +316,8 @@ export default function TwoFactorSetupModal({
             return;
         }
 
-        clearSetupData();
         handleClose();
-    }, [requiresConfirmation, clearSetupData, handleClose]);
+    }, [requiresConfirmation, handleClose]);
 
     const fetchSetupDataRef = useRef(fetchSetupData);
     const hasRequestedSetupDataRef = useRef(false);
@@ -337,7 +334,7 @@ export default function TwoFactorSetupModal({
         }
 
         // Fallback when the dialog opens without setup data. Enable fetches
-        // before open; request at most once per open to avoid a retry loop.
+        // before open; request at most once per open.
         if (
             (qrCodeSvg === null || manualSetupKey === null) &&
             !hasRequestedSetupDataRef.current

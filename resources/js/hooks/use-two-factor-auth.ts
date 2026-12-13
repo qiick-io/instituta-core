@@ -1,5 +1,5 @@
 import { useHttp } from '@inertiajs/react';
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { qrCode, recoveryCodes, secretKey } from '@/routes/two-factor';
 
 export type UseTwoFactorAuthReturn = {
@@ -11,13 +11,55 @@ export type UseTwoFactorAuthReturn = {
     clearErrors: () => void;
     clearSetupData: () => void;
     clearTwoFactorAuthData: () => void;
-    fetchQrCode: () => Promise<void>;
-    fetchSetupKey: () => Promise<void>;
-    fetchSetupData: () => Promise<void>;
+    fetchSetupData: () => Promise<boolean>;
     fetchRecoveryCodes: () => Promise<void>;
 };
 
 export const OTP_MAX_LENGTH = 6;
+
+/**
+ * Laravel accepts the `XSRF-TOKEN` cookie back as `X-XSRF-TOKEN`; the
+ * `csrf-token` meta tag is the fallback when the cookie is missing.
+ */
+function csrfHeaders(): Record<string, string> {
+    const cookieMatch = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+
+    if (cookieMatch) {
+        return { 'X-XSRF-TOKEN': decodeURIComponent(cookieMatch[1]) };
+    }
+
+    const metaToken = document
+        .querySelector('meta[name="csrf-token"]')
+        ?.getAttribute('content');
+
+    return metaToken ? { 'X-CSRF-TOKEN': metaToken } : {};
+}
+
+/**
+ * Same-origin JSON GET for 2FA setup payloads. Uses `fetch` (not Inertia
+ * `useHttp`) so the secret/QR never linger in the shared HTTP form response
+ * and so close can abort without racing another submit on that hook.
+ */
+async function getSetupJson<ResponseBody>(
+    url: string,
+    signal: AbortSignal,
+): Promise<ResponseBody> {
+    const response = await fetch(url, {
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: {
+            Accept: 'application/json',
+            ...csrfHeaders(),
+        },
+        signal,
+    });
+
+    if (!response.ok) {
+        throw new Error(`Request failed with status ${response.status}`);
+    }
+
+    return (await response.json()) as ResponseBody;
+}
 
 export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
     const { submit } = useHttp();
@@ -27,6 +69,10 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
     const [recoveryCodesList, setRecoveryCodesList] = useState<string[]>([]);
     const [errors, setErrors] = useState<string[]>([]);
 
+    const setupRequestIdRef = useRef(0);
+    const setupAbortRef = useRef<AbortController | null>(null);
+    const isSetupFetchInFlightRef = useRef(false);
+
     const hasSetupData = qrCodeSvg !== null && manualSetupKey !== null;
 
     const clearErrors = useCallback((): void => {
@@ -34,44 +80,19 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
     }, []);
 
     const clearSetupData = useCallback((): void => {
+        setupRequestIdRef.current += 1;
+        setupAbortRef.current?.abort();
+        setupAbortRef.current = null;
+        isSetupFetchInFlightRef.current = false;
         setManualSetupKey(null);
         setQrCodeSvg(null);
         setErrors([]);
     }, []);
 
     const clearTwoFactorAuthData = useCallback((): void => {
-        setManualSetupKey(null);
-        setQrCodeSvg(null);
-        setErrors([]);
+        clearSetupData();
         setRecoveryCodesList([]);
-    }, []);
-
-    const fetchQrCode = useCallback(async (): Promise<void> => {
-        try {
-            const { svg } = (await submit(qrCode())) as {
-                svg: string;
-                url: string;
-            };
-
-            setQrCodeSvg(svg);
-        } catch {
-            setErrors((prev) => [...prev, 'Failed to fetch QR code']);
-            setQrCodeSvg(null);
-        }
-    }, [submit]);
-
-    const fetchSetupKey = useCallback(async (): Promise<void> => {
-        try {
-            const { secretKey: key } = (await submit(secretKey())) as {
-                secretKey: string;
-            };
-
-            setManualSetupKey(key);
-        } catch {
-            setErrors((prev) => [...prev, 'Failed to fetch a setup key']);
-            setManualSetupKey(null);
-        }
-    }, [submit]);
+    }, [clearSetupData]);
 
     const fetchRecoveryCodes = useCallback(async (): Promise<void> => {
         try {
@@ -84,13 +105,136 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
         }
     }, [submit]);
 
-    const fetchSetupData = useCallback(async (): Promise<void> => {
-        // Sequential on purpose: useHttp shares one AbortController/processing
-        // flag, so parallel submits can cancel or race under a busy server.
+    /**
+     * Loads QR + setup key once (with one retry if incomplete). Returns true
+     * only when this call still owns the latest request and both values are set.
+     * Concurrent callers are ignored; close/clear aborts and makes this return false.
+     */
+    const fetchSetupData = useCallback(async (): Promise<boolean> => {
+        if (isSetupFetchInFlightRef.current) {
+            return false;
+        }
+
+        isSetupFetchInFlightRef.current = true;
+        const requestId = setupRequestIdRef.current + 1;
+        setupRequestIdRef.current = requestId;
+        setupAbortRef.current?.abort();
+        const controller = new AbortController();
+        setupAbortRef.current = controller;
         setErrors([]);
-        await fetchQrCode();
-        await fetchSetupKey();
-    }, [fetchQrCode, fetchSetupKey]);
+
+        const loadOnce = async (): Promise<{
+            svg: string | null;
+            key: string | null;
+            loadErrors: string[];
+        }> => {
+            const loadErrors: string[] = [];
+            let svg: string | null = null;
+            let key: string | null = null;
+
+            try {
+                // Fortify returns [] when the secret is not ready yet (not an HTTP error).
+                const qrPayload = await getSetupJson<
+                    { svg?: string; url?: string } | unknown[]
+                >(qrCode.url(), controller.signal);
+
+                if (
+                    qrPayload !== null &&
+                    !Array.isArray(qrPayload) &&
+                    typeof qrPayload.svg === 'string' &&
+                    qrPayload.svg !== ''
+                ) {
+                    svg = qrPayload.svg;
+                } else {
+                    loadErrors.push('Failed to fetch QR code');
+                }
+            } catch (error) {
+                if (controller.signal.aborted) {
+                    throw error;
+                }
+
+                loadErrors.push('Failed to fetch QR code');
+            }
+
+            try {
+                const keyPayload = await getSetupJson<{ secretKey?: string }>(
+                    secretKey.url(),
+                    controller.signal,
+                );
+
+                if (
+                    typeof keyPayload.secretKey === 'string' &&
+                    keyPayload.secretKey !== ''
+                ) {
+                    key = keyPayload.secretKey;
+                } else {
+                    loadErrors.push('Failed to fetch a setup key');
+                }
+            } catch (error) {
+                if (controller.signal.aborted) {
+                    throw error;
+                }
+
+                loadErrors.push('Failed to fetch a setup key');
+            }
+
+            return { svg, key, loadErrors };
+        };
+
+        try {
+            let result = await loadOnce();
+
+            if (
+                requestId !== setupRequestIdRef.current ||
+                controller.signal.aborted
+            ) {
+                return false;
+            }
+
+            // One retry when the first pass left a gap (secret not ready yet, 503, …).
+            if (result.svg === null || result.key === null) {
+                result = await loadOnce();
+
+                if (
+                    requestId !== setupRequestIdRef.current ||
+                    controller.signal.aborted
+                ) {
+                    return false;
+                }
+            }
+
+            if (requestId !== setupRequestIdRef.current) {
+                return false;
+            }
+
+            setQrCodeSvg(result.svg);
+            setManualSetupKey(result.key);
+            setErrors(result.loadErrors);
+
+            return result.svg !== null && result.key !== null;
+        } catch {
+            if (
+                requestId !== setupRequestIdRef.current ||
+                controller.signal.aborted
+            ) {
+                return false;
+            }
+
+            setQrCodeSvg(null);
+            setManualSetupKey(null);
+            setErrors(['Failed to fetch setup data']);
+
+            return false;
+        } finally {
+            if (requestId === setupRequestIdRef.current) {
+                isSetupFetchInFlightRef.current = false;
+
+                if (setupAbortRef.current === controller) {
+                    setupAbortRef.current = null;
+                }
+            }
+        }
+    }, []);
 
     return {
         qrCodeSvg,
@@ -101,8 +245,6 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
         clearErrors,
         clearSetupData,
         clearTwoFactorAuthData,
-        fetchQrCode,
-        fetchSetupKey,
         fetchSetupData,
         fetchRecoveryCodes,
     };

@@ -365,6 +365,7 @@ it('names the two-factor setup controls and returns keyboard focus when dismisse
         ->withSession(['auth.password_confirmed_at' => time()]);
     $continue = exactA11yRole('button', 'Continue', isFocused: true);
     $setupKey = exactA11yRole('textbox', 'Setup key');
+    $setupTrigger = '#two-factor-setup-trigger';
 
     // Enable loads the QR/secret before opening the dialog; wait for the Setup
     // key (not only the dialog title) so the assertion tracks that response.
@@ -379,8 +380,125 @@ it('names the two-factor setup controls and returns keyboard focus when dismisse
     assertA11yAfterTransitions($page)
         ->keys(exactA11yRole('textbox', 'Verification code'), 'Escape')
         ->assertMissing(exactA11yRole('dialog', 'Verify authentication code'))
-        ->assertVisible('#main-content:focus');
+        ->assertVisible($setupTrigger.':focus');
 })->with(['light', 'dark']);
+
+it('retries an incomplete setup load, ignores late data after dismiss, and blocks double open', function (): void {
+    $this->actingAs(User::factory()->create())
+        ->withSession(['auth.password_confirmed_at' => time()]);
+
+    $dialog = exactA11yRole('dialog', 'Enable two-factor authentication');
+    $setupKey = exactA11yRole('textbox', 'Setup key');
+    $enable = exactA11yRole('button', 'Enable 2FA');
+
+    $page = visitA11y(route('security.edit', absolute: false), 'light')
+        ->assertVisible($enable);
+
+    // First secret-key response fails once so fetchSetupData must retry.
+    // Peak dialog count must stay 1 under a double Enable submit.
+    $page->script(<<<'JS'
+        () => {
+            const originalFetch = window.fetch.bind(window);
+            let secretAttempts = 0;
+            let peakDialogCount = 0;
+            window.__twoFactorTest = {
+                secretAttempts: () => secretAttempts,
+                peakDialogCount: () => peakDialogCount,
+            };
+            window.fetch = (input, init) => {
+                const url = typeof input === 'string' ? input : input.url;
+                const path = new URL(url, location.href).pathname;
+
+                if (path === '/user/two-factor-secret-key') {
+                    secretAttempts += 1;
+                    window.__twoFactorTest.secretAttempts = () => secretAttempts;
+
+                    if (secretAttempts === 1) {
+                        return Promise.resolve(new Response(
+                            JSON.stringify({ message: 'incomplete' }),
+                            { status: 503, headers: { 'Content-Type': 'application/json' } },
+                        ));
+                    }
+                }
+
+                return originalFetch(input, init);
+            };
+
+            const dialogObserver = new MutationObserver(() => {
+                const dialogCount = document.querySelectorAll('[role="dialog"]').length;
+                peakDialogCount = Math.max(peakDialogCount, dialogCount);
+                window.__twoFactorTest.peakDialogCount = () => peakDialogCount;
+            });
+            dialogObserver.observe(document.body, { childList: true, subtree: true });
+        }
+        JS);
+
+    $page->keys($enable, 'Enter')
+        ->keys($enable, 'Enter')
+        ->assertVisible($dialog)
+        ->assertVisible($setupKey)
+        ->assertScript('() => window.__twoFactorTest.secretAttempts() >= 2')
+        ->assertScript('() => window.__twoFactorTest.peakDialogCount() === 1');
+
+    assertA11yAfterTransitions($page)
+        ->keys($dialog, 'Escape')
+        ->assertMissing($dialog)
+        ->assertVisible('#two-factor-setup-trigger:focus')
+        ->assertSee('Enable 2FA')
+        ->assertDontSee('Continue setup');
+
+    // Hold the next QR fetch, start Enable, Escape while preparing, then
+    // release: aborted work must not reopen the dialog or leave Continue setup.
+    $page->script(<<<'JS'
+        () => {
+            const originalFetch = window.fetch.bind(window);
+            window.fetch = (input, init) => {
+                const url = typeof input === 'string' ? input : input.url;
+                const path = new URL(url, location.href).pathname;
+
+                if (path === '/user/two-factor-qr-code') {
+                    return new Promise((resolve, reject) => {
+                        const signal = init && init.signal;
+
+                        if (signal) {
+                            signal.addEventListener('abort', () => {
+                                reject(new DOMException('Aborted', 'AbortError'));
+                            }, { once: true });
+                        }
+
+                        window.__twoFactorTest.releaseLateQr = () => {
+                            if (signal && signal.aborted) {
+                                reject(new DOMException('Aborted', 'AbortError'));
+
+                                return;
+                            }
+
+                            originalFetch(input, init).then(resolve, reject);
+                        };
+                    });
+                }
+
+                return originalFetch(input, init);
+            };
+        }
+        JS);
+
+    $page->keys($enable, 'Enter')
+        ->assertScript('() => typeof window.__twoFactorTest.releaseLateQr === "function"')
+        ->assertMissing($dialog);
+
+    $page->script(
+        '() => window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))',
+    );
+    $page->assertMissing($dialog)
+        ->assertSee('Enable 2FA')
+        ->assertDontSee('Continue setup');
+
+    $page->script('() => window.__twoFactorTest.releaseLateQr()');
+    $page->assertMissing($dialog)
+        ->assertDontSee('Continue setup')
+        ->assertSee('Enable 2FA');
+});
 
 it('announces assistant status without announcing streaming fragments', function (string $mode): void {
     config(['ai.providers.openai-compatible.url' => 'http://127.0.0.1:9/v1']);
