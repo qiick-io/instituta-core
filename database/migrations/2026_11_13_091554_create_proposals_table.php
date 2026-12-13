@@ -19,8 +19,8 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->uuid('organisation_id');
             $table->uuid('source_id');
-            $table->uuid('proposed_by_principal_id');
-            $table->foreignUuid('api_key_id')->index()->constrained('api_keys');
+            $table->foreignUuid('proposed_by_principal_id')->nullable()->index()->constrained('principals')->nullOnDelete();
+            $table->foreignUuid('api_key_id')->nullable()->index()->constrained('api_keys')->nullOnDelete();
             $table->uuid('request_id');
             $table->string('status', 32);
             $table->dateTime('expires_at');
@@ -28,11 +28,9 @@ return new class extends Migration
             $table->dateTime('created_at');
             $table->dateTime('updated_at');
 
-            $table->foreign(['organisation_id', 'source_id'], 'proposal_batches_source_fk')->references(['organisation_id', 'id'])->on('sources');
-            $table->foreign(['organisation_id', 'proposed_by_principal_id'], 'proposal_batches_principal_fk')->references(['organisation_id', 'id'])->on('principals');
+            $table->foreign(['organisation_id', 'source_id'], 'proposal_batches_source_fk')->references(['organisation_id', 'id'])->on('sources')->restrictOnDelete();
             $table->unique(['organisation_id', 'source_id', 'id'], 'proposal_batches_org_source_id_unique');
             $table->unique(['organisation_id', 'source_id', 'api_key_id', 'request_id'], 'proposal_batches_request_unique');
-            $table->index(['organisation_id', 'proposed_by_principal_id'], 'proposal_batches_principal_index');
             $table->index(['status', 'expires_at'], 'proposal_batches_expiry_index');
         });
 
@@ -44,7 +42,7 @@ return new class extends Migration
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
             $table->string('scope_type');
             $table->uuid('scope_id');
-            $table->foreignUuid('source_id')->nullable()->index()->constrained('sources')->nullOnDelete();
+            $table->uuid('source_id')->nullable();
             $table->string('status', 32);
             $table->text('decision_note')->nullable();
             $table->string('action', 32);
@@ -58,7 +56,7 @@ return new class extends Migration
                 $operationDigest->charset('ascii')->collation('ascii_bin');
             }
             $table->string('area')->nullable();
-            $table->foreignUuid('proposed_by_principal_id')->index()->constrained('principals')->cascadeOnDelete();
+            $table->foreignUuid('proposed_by_principal_id')->nullable()->index()->constrained('principals')->nullOnDelete();
             $table->foreignUuid('api_key_id')->nullable()->index()->constrained('api_keys')->nullOnDelete();
             // The Idempotency-Key the API key sent (#379): a retry finds this row instead of creating another.
             $table->uuid('idempotency_key')->nullable();
@@ -95,8 +93,10 @@ return new class extends Migration
             $table->unsignedInteger('redaction_count')->default(0);
             $table->string('native_routing_reason', 32)->nullable();
 
+            $table->foreign(['organisation_id', 'source_id'], 'proposals_source_fk')->references(['organisation_id', 'id'])->on('sources')->restrictOnDelete();
+
             // Git proposals may be source-less. Batch children always carry the bound source.
-            $table->foreign(['organisation_id', 'source_id', 'batch_id'], 'proposals_batch_fk')->references(['organisation_id', 'source_id', 'id'])->on('proposal_batches');
+            $table->foreign(['organisation_id', 'source_id', 'batch_id'], 'proposals_batch_fk')->references(['organisation_id', 'source_id', 'id'])->on('proposal_batches')->restrictOnDelete();
             $table->index(['organisation_id', 'source_id', 'batch_id'], 'proposals_batch_fk_index');
             $table->unique(['batch_id', 'operation_id'], 'proposals_batch_operation_unique');
             $table->unique(['batch_id', 'path'], 'proposals_batch_path_unique');

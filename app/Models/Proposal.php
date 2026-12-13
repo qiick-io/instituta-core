@@ -37,7 +37,7 @@ use Illuminate\Support\Carbon;
  * @property string $title
  * @property string $path
  * @property string|null $area
- * @property string $proposed_by_principal_id
+ * @property string|null $proposed_by_principal_id
  * @property string|null $api_key_id
  * @property string|null $idempotency_key
  * @property string|null $idempotency_fingerprint

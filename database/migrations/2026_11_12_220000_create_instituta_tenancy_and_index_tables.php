@@ -329,7 +329,7 @@ return new class extends Migration
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
             $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
-            $table->foreignUuid('source_id')->constrained('sources')->cascadeOnDelete();
+            $table->uuid('source_id');
             $this->exactString($table, 'path', 255, $externalIdCollation);
             $stableKey = $table->string('stable_key');
 
@@ -366,6 +366,8 @@ return new class extends Migration
             $this->digest($table, 'native_text_hash')->nullable();
             $this->addPersonalContactFields($table, 'items');
 
+            $table->foreign(['organisation_id', 'source_id'], 'items_source_fk')->references(['organisation_id', 'id'])->on('sources')->restrictOnDelete();
+            $table->index(['organisation_id', 'source_id'], 'items_source_fk_index');
             $table->index(['source_id', 'native_text_hash'], 'items_source_native_text_index');
             $table->index(['source_id', 'area'], 'items_source_area_index');
             $table->unique(['source_id', 'path']);
@@ -483,11 +485,7 @@ return new class extends Migration
             $table->index(['structured_table_id', 'position']);
         });
 
-        // A portable VARCHAR keeps the same closed vocabulary as the previous SQL enums.
-        $this->createWithCheck('item_links', 'item_links_vocabulary_check', <<<'SQL'
-            relation in ('links_to', 'embeds', 'supersedes', 'implements', 'applies_to', 'contradicts', 'depends_on', 'references', 'clarifies', 'related')
-                and origin in ('explicit', 'derived')
-            SQL, function (Blueprint $table): void {
+        Schema::create('item_links', function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('from_item_id')->constrained('items')->cascadeOnDelete();
             $table->foreignUuid('to_item_id')->nullable()->index()->constrained('items')->nullOnDelete();
@@ -512,7 +510,7 @@ return new class extends Migration
             }
             // A removal from the live index preserves history. Source or scope erasure removes it.
             $table->uuid('item_id')->index();
-            $table->foreignUuid('source_id')->index()->constrained('sources')->cascadeOnDelete();
+            $table->uuid('source_id');
             $table->foreignUuid('organisation_id')->index()->constrained('organisations')->cascadeOnDelete();
             $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
@@ -546,6 +544,7 @@ return new class extends Migration
             $this->addPersonalContactFields($table, 'item_revisions');
 
             $table->unique(['item_id', 'binding_generation', 'revision_generation', 'revision_hash'], 'item_revisions_generation_hash_unique');
+            $table->foreign(['organisation_id', 'source_id'], 'item_revisions_source_fk')->references(['organisation_id', 'id'])->on('sources')->restrictOnDelete();
             $table->unique(['organisation_id', 'source_id', 'id'], 'item_revisions_org_source_id_unique');
             $table->index(['source_id', 'stable_key']);
         });
@@ -1044,7 +1043,8 @@ return new class extends Migration
 
         Schema::create('erasure_requests', function (Blueprint $table): void {
             $this->connectorRow($table);
-            $table->foreignUuid('organisation_id')->nullable()->index()->constrained('organisations');
+            // Preserve the scope of a retained case after the organisation is erased.
+            $table->uuid('organisation_id')->nullable()->index();
             $table->string('mode', 32);
             $table->string('status', 32);
             $table->json('steps');

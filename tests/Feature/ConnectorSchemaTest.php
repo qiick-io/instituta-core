@@ -2,17 +2,51 @@
 
 declare(strict_types=1);
 
+use App\Actions\RemoveSourceAction;
+use App\Actions\RevokeApiKeyAction;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\Item;
+use App\Models\ItemLink;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\Proposal;
+use App\Models\Source;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
+
+/**
+ * Compare names, types, keys, checks and view definitions independently of the DDL guard.
+ *
+ * @return array<string, mixed>
+ */
+function connectorSchemaSnapshot(): array
+{
+    $snapshot = [];
+
+    foreach (Schema::getTableListing(schemaQualified: false) as $table) {
+        $snapshot['tables'][$table] = [
+            'columns' => Schema::getColumns($table),
+            'indexes' => Schema::getIndexes($table),
+            'foreign_keys' => Schema::getForeignKeys($table),
+        ];
+    }
+
+    $snapshot['views'] = Schema::getViews();
+    $snapshot['checks'] = match (DB::connection()->getDriverName()) {
+        'sqlite' => DB::select("select name, sql from sqlite_master where type = 'table' order by name"),
+        'pgsql' => DB::select("select conrelid::regclass::text as table_name, conname, pg_get_constraintdef(oid) as definition
+            from pg_constraint where contype = 'c' and connamespace = current_schema()::regnamespace order by table_name, conname"),
+        'mysql' => DB::select('select constraint_name, check_clause from information_schema.check_constraints
+            where constraint_schema = database() order by constraint_name'),
+    };
+
+    return $snapshot;
+}
 
 /**
  * Insert the persisted shape without relying on connector models or adapters to prepare the schema.
@@ -121,7 +155,7 @@ dataset('connected provider records', [
     'Upstream MCP' => ['mcp', 'https://provider.example/mcp', ['resource' => 'https://provider.example/mcp'], 'mcp_resources', ['nextCursor' => 'McpPage2'], 'notes://manual', ['mimeType' => 'text/markdown']],
 ]);
 
-it('stores connector selection, resumable progress and published record lineage using the frozen schema', function (
+it('resumes an interrupted page and publishes its records once using the frozen schema', function (
     string $provider,
     string $authority,
     array $selection,
@@ -132,10 +166,14 @@ it('stores connector selection, resumable progress and published record lineage 
 ): void {
     $organisationId = Organisation::factory()->create()->id;
     $instant = '2040-01-02 03:04:05';
-    $schema = Schema::getTableListing(schemaQualified: false);
+    $schema = connectorSchemaSnapshot();
     $migrationCount = DB::table('migrations')->count();
-    DB::flushQueryLog();
-    DB::enableQueryLog();
+    $guardDdl = true;
+    DB::connection()->beforeExecuting(static function (string $sql) use (&$guardDdl): void {
+        if ($guardDdl && preg_match('/^\s*(create|alter|drop|rename|truncate)\b/i', $sql) === 1) {
+            throw new LogicException('Connector fixtures may only use the frozen schema.');
+        }
+    });
 
     try {
         $appId = storeConnectorRow('provider_apps', [
@@ -169,7 +207,7 @@ it('stores connector selection, resumable progress and published record lineage 
             'cursor_kind' => $cursorKind,
             'run_phase' => 'catch_up',
             'continuation_ciphertext' => Crypt::encryptString(json_encode($resumePosition, JSON_THROW_ON_ERROR)),
-            'feed_sequence' => 2,
+            'feed_sequence' => 1,
             'next_fetch_at' => $instant,
         ]);
         $bindingId = storeConnectorRow('source_cursor_bindings', [
@@ -177,7 +215,7 @@ it('stores connector selection, resumable progress and published record lineage 
             'source_id' => $sourceId,
             'cursor_id' => $cursorId,
             'joined_sequence' => 1,
-            'applied_sequence' => 2,
+            'applied_sequence' => 1,
             'state' => 'active',
         ]);
         $workId = storeConnectorRow('connector_sync_work', [
@@ -188,23 +226,51 @@ it('stores connector selection, resumable progress and published record lineage 
             'authorisation_version' => 0,
             'feed_sequence' => 2,
             'kind' => 'feed_page',
-            'state' => 'applied',
+            'state' => 'queued',
             'hint_ciphertext' => Crypt::encryptString($externalId),
             'next_attempt_at' => $instant,
         ]);
 
-        $item = Item::factory()->create(['source_id' => $sourceId, 'organisation_id' => $organisationId]);
-        $recordId = storeConnectorRecord($organisationId, $sourceId, $externalId, [
-            'item_id' => $item->id,
-            'metadata' => json_encode(['schema_version' => 1, ...$provenance], JSON_THROW_ON_ERROR),
-        ]);
-        $revisionId = storeConnectorRevision($organisationId, $sourceId, $item->id);
-        storeConnectorRow('source_revision_records', [
-            'organisation_id' => $organisationId,
-            'source_id' => $sourceId,
-            'record_id' => $recordId,
-            'revision_id' => $revisionId,
-        ]);
+        $cursorQuery = DB::table('source_sync_cursors')->where('id', $cursorId);
+        $workQuery = DB::table('connector_sync_work')->where('id', $workId);
+        $bindingQuery = DB::table('source_cursor_bindings')->where('id', $bindingId);
+        $recordAttributes = ['metadata' => json_encode(['schema_version' => 1, ...$provenance], JSON_THROW_ON_ERROR)];
+        expect(fn () => DB::transaction(function () use ($organisationId, $sourceId, $externalId, $recordAttributes, $cursorQuery, $workQuery): void {
+            storeConnectorRecord($organisationId, $sourceId, $externalId, $recordAttributes);
+            $cursorQuery->update(['continuation_ciphertext' => null, 'feed_sequence' => 2]);
+            $workQuery->update(['state' => 'applied']);
+
+            throw new RuntimeException('Fixture interruption');
+        }))->toThrow(RuntimeException::class, 'Fixture interruption');
+
+        $cursor = (clone $cursorQuery)->firstOrFail();
+        expect(json_decode(Crypt::decryptString($cursor->continuation_ciphertext), true, flags: JSON_THROW_ON_ERROR))->toBe($resumePosition)
+            ->and((int) $cursor->feed_sequence)->toBe(1)
+            ->and($workQuery->value('state'))->toBe('queued')
+            ->and((int) $bindingQuery->value('applied_sequence'))->toBe(1);
+
+        $revisionId = DB::transaction(function () use ($organisationId, $sourceId, $externalId, $recordAttributes, $cursorQuery, $workQuery, $bindingQuery): string {
+            $item = Item::factory()->create(['source_id' => $sourceId, 'organisation_id' => $organisationId]);
+            $recordId = storeConnectorRecord($organisationId, $sourceId, $externalId, [
+                'item_id' => $item->id,
+                ...$recordAttributes,
+            ]);
+            $revisionId = storeConnectorRevision($organisationId, $sourceId, $item->id);
+            storeConnectorRow('source_revision_records', [
+                'organisation_id' => $organisationId,
+                'source_id' => $sourceId,
+                'record_id' => $recordId,
+                'revision_id' => $revisionId,
+            ]);
+            $cursorQuery->update(['continuation_ciphertext' => null, 'feed_sequence' => 2, 'write_version' => 1]);
+            $workQuery->update(['state' => 'applied', 'hint_ciphertext' => null]);
+            $bindingQuery->update(['applied_sequence' => 2]);
+
+            return $revisionId;
+        });
+        expect((clone $cursorQuery)->where('write_version', 0)->update(['feed_sequence' => 99]))->toBe(0);
+        expect(fn () => DB::transaction(fn () => storeConnectorRecord($organisationId, $sourceId, $externalId, $recordAttributes)))
+            ->toThrow(QueryException::class);
 
         $revisionRecord = DB::table('source_revision_records')
             ->join('source_external_records', 'source_external_records.id', '=', 'source_revision_records.record_id')
@@ -213,20 +279,165 @@ it('stores connector selection, resumable progress and published record lineage 
         $cursor = DB::table('source_sync_cursors')->where('id', $cursorId)->firstOrFail();
 
         expect(DB::table('sources')->where('id', $sourceId)->value('content_state'))->toBe('hidden')
-            ->and(json_decode(Crypt::decryptString($cursor->continuation_ciphertext), true, flags: JSON_THROW_ON_ERROR))->toBe($resumePosition)
+            ->and($cursor->continuation_ciphertext)->toBeNull()
+            ->and((int) $cursor->feed_sequence)->toBe(2)
             ->and((string) $cursor->next_fetch_at)->toBe($instant)
             ->and((int) DB::table('source_cursor_bindings')->where('id', $bindingId)->value('applied_sequence'))->toBe(2)
             ->and(DB::table('connector_sync_work')->where('id', $workId)->value('state'))->toBe('applied')
             ->and(Crypt::decryptString($revisionRecord->external_id_ciphertext))->toBe($externalId)
             ->and(json_decode($revisionRecord->metadata, true, flags: JSON_THROW_ON_ERROR))->toEqual(['schema_version' => 1, ...$provenance])
             ->and(DB::table('migrations')->count())->toBe($migrationCount)
-            ->and(Schema::getTableListing(schemaQualified: false))->toBe($schema)
-            ->and(collect(DB::getQueryLog())->pluck('query')->filter(fn (string $sql): bool => preg_match('/^\s*(create|alter|drop|rename|truncate)\b/i', $sql) === 1)->all())->toBe([]);
+            ->and(connectorSchemaSnapshot())->toEqual($schema);
     } finally {
-        DB::disableQueryLog();
-        DB::flushQueryLog();
+        $guardDdl = false;
     }
 })->with('connected provider records');
+
+it('rebuilds an expired provider cursor without advancing its accepted checkpoint prematurely', function (
+    string $provider, string $authority, array $checkpoint, array $error, array $replacement, array $completed,
+): void {
+    $organisationId = Organisation::factory()->create()->id;
+    $connectionId = storeConnectorConnection($organisationId, $provider, $authority);
+    $cursorId = storeConnectorRow('source_sync_cursors', [
+        'organisation_id' => $organisationId,
+        'connection_id' => $connectionId,
+        'stream_key' => hash('sha256', $provider),
+        'cursor_kind' => $provider,
+        'run_phase' => 'catch_up',
+        'checkpoint_ciphertext' => Crypt::encryptString(json_encode($checkpoint, JSON_THROW_ON_ERROR)),
+        'continuation_ciphertext' => Crypt::encryptString('expired traversal'),
+        'feed_sequence' => 8,
+    ]);
+    $cursor = DB::table('source_sync_cursors')->where('id', $cursorId);
+
+    $cursor->update([
+        'run_phase' => 'enumerating',
+        'generation' => 1,
+        'continuation_ciphertext' => Crypt::encryptString(json_encode($replacement, JSON_THROW_ON_ERROR)),
+    ]);
+    $pending = $cursor->firstOrFail();
+    expect(json_decode(Crypt::decryptString($pending->checkpoint_ciphertext), true, flags: JSON_THROW_ON_ERROR))->toBe($checkpoint)
+        ->and(json_decode(Crypt::decryptString($pending->continuation_ciphertext), true, flags: JSON_THROW_ON_ERROR))->toBe($replacement)
+        ->and((int) $pending->feed_sequence)->toBe(8);
+
+    $workId = storeConnectorRow('connector_sync_work', [
+        'organisation_id' => $organisationId,
+        'source_id' => storeConnectorSource($organisationId, $provider, ['connection_id' => $connectionId]),
+        'cursor_id' => $cursorId,
+        'work_key' => hash('sha256', $cursorId.':rebuild'),
+        'kind' => 'rebuild',
+        'state' => 'applied',
+        'outcome_code' => (string) $error['status'],
+        'next_attempt_at' => '2040-01-02 03:04:05',
+    ]);
+    expect((clone $cursor)->where('generation', 0)->update(['feed_sequence' => 9]))->toBe(0);
+    expect((clone $cursor)->where('generation', 1)->update([
+        'run_phase' => 'catch_up', 'feed_sequence' => 9, 'continuation_ciphertext' => null,
+        'checkpoint_ciphertext' => Crypt::encryptString(json_encode($completed, JSON_THROW_ON_ERROR)),
+    ]))->toBe(1);
+
+    $this->assertDatabaseHas('source_sync_cursors', ['id' => $cursorId, 'generation' => 1, 'feed_sequence' => 9, 'continuation_ciphertext' => null]);
+    $this->assertDatabaseHas('connector_sync_work', ['id' => $workId, 'cursor_id' => $cursorId, 'outcome_code' => (string) $error['status']]);
+    expect(json_decode(Crypt::decryptString($cursor->value('checkpoint_ciphertext')), true, flags: JSON_THROW_ON_ERROR))->toBe($completed);
+})->with([
+    // https://developers.google.com/workspace/gmail/api/guides/sync
+    'Gmail expired history' => ['gmail', 'gmail.googleapis.com', ['historyId' => '955100'],
+        ['status' => 404], ['labelIds' => ['Label_2']], ['historyId' => '955213']],
+    // https://dropbox.github.io/dropbox-api-v2-explorer/#files_list_folder_continue
+    'Dropbox cursor reset' => ['dropbox', 'api.dropboxapi.com', ['cursor' => 'expired'],
+        ['status' => 409, 'error' => ['.tag' => 'reset']], ['path' => 'ns:42/Handbook'], ['cursor' => 'replacement']],
+    // https://learn.microsoft.com/en-us/graph/api/driveitem-delta
+    'OneDrive delta reset' => ['onedrive', 'graph.microsoft.com', ['@odata.deltaLink' => 'https://graph.microsoft.com/v1.0/me/drive/root/delta?token=expired'],
+        ['status' => 410, 'error' => ['code' => 'resyncChangesApplyDifferences']],
+        ['Location' => 'https://graph.microsoft.com/v1.0/me/drive/root/delta?token=rebuild'],
+        ['@odata.deltaLink' => 'https://graph.microsoft.com/v1.0/me/drive/root/delta?token=accepted']],
+    // https://developers.asana.com/reference/events
+    'Asana expired event token' => ['asana', 'app.asana.com', ['sync' => 'expired'],
+        ['status' => 412, 'sync' => 'replacement'], ['resource' => '200', 'sync' => 'replacement'], ['sync' => 'caught-up']],
+]);
+
+it('withdraws a record from one provider selection without withdrawing it from another', function (
+    string $provider, string $authority, array $firstSelection, array $secondSelection, string $externalId,
+): void {
+    $organisationId = Organisation::factory()->create()->id;
+    $connectionId = storeConnectorConnection($organisationId, $provider, $authority);
+    $recordIds = [];
+
+    foreach ([$firstSelection, $secondSelection] as $selection) {
+        $settings = json_encode(['schema_version' => 1, ...$selection], JSON_THROW_ON_ERROR);
+        $sourceId = storeConnectorSource($organisationId, $provider, [
+            'connection_id' => $connectionId, 'settings' => $settings, 'selection_key' => hash('sha256', $settings),
+        ]);
+        $recordIds[] = storeConnectorRecord($organisationId, $sourceId, $externalId);
+    }
+
+    DB::table('source_external_records')->where('id', $recordIds[0])->update([
+        'state' => 'withdrawn', 'deleted_at' => '2040-01-02 03:04:05',
+    ]);
+
+    $this->assertDatabaseHas('source_external_records', ['id' => $recordIds[0], 'state' => 'withdrawn']);
+    $this->assertDatabaseHas('source_external_records', ['id' => $recordIds[1], 'external_key' => hash('sha256', $externalId), 'state' => 'active']);
+})->with([
+    'Gmail labels' => ['gmail', 'gmail.googleapis.com', ['labelIds' => ['Label_2']], ['labelIds' => ['Label_3']], 'MessageA'],
+    'Linear project move' => ['linear', 'api.linear.app', ['projectId' => 'ProjectA'], ['projectId' => 'ProjectB'], 'IssueA'],
+    'Todoist project move' => ['todoist', 'api.todoist.com', ['project_id' => 'ProjectA'], ['project_id' => 'ProjectB'], 'TaskA'],
+    'Asana project membership' => ['asana', 'app.asana.com', ['project_gid' => '200'], ['project_gid' => '201'], 'TaskA'],
+]);
+
+it('retains the independent continuation for a nested Notion block traversal', function (): void {
+    $organisationId = Organisation::factory()->create()->id;
+    $sourceId = storeConnectorSource($organisationId, 'notion');
+    $pageId = storeConnectorRecord($organisationId, $sourceId, 'page-1');
+    $blockId = storeConnectorRecord($organisationId, $sourceId, 'block-1', ['parent_record_id' => $pageId, 'record_kind' => 'block']);
+    $outerContinuation = ['has_more' => true, 'next_cursor' => 'pages-2'];
+    $nestedContinuation = ['has_more' => true, 'next_cursor' => 'children-2'];
+    $cursorIds = [];
+
+    foreach (['database' => $outerContinuation, 'block-1' => $nestedContinuation] as $stream => $position) {
+        $cursorIds[$stream] = storeConnectorRow('source_sync_cursors', [
+            'organisation_id' => $organisationId, 'source_id' => $sourceId,
+            'stream_key' => hash('sha256', $stream), 'cursor_kind' => 'notion_query', 'run_phase' => 'catch_up',
+            'continuation_ciphertext' => Crypt::encryptString(json_encode($position, JSON_THROW_ON_ERROR)),
+        ]);
+    }
+
+    storeConnectorRecord($organisationId, $sourceId, 'block-2', ['parent_record_id' => $blockId, 'record_kind' => 'block']);
+    DB::table('source_sync_cursors')->where('id', $cursorIds['block-1'])->update(['continuation_ciphertext' => null, 'feed_sequence' => 1]);
+
+    $this->assertDatabaseHas('source_external_records', ['parent_record_id' => $blockId, 'external_key' => hash('sha256', 'block-2')]);
+    $pending = DB::table('source_sync_cursors')->where('id', $cursorIds['database'])->value('continuation_ciphertext');
+    expect(json_decode(Crypt::decryptString($pending), true, flags: JSON_THROW_ON_ERROR))->toBe($outerContinuation);
+});
+
+it('binds upstream MCP progress to a protected resource independently of its issuer', function (): void {
+    $organisationId = Organisation::factory()->create()->id;
+    $issuer = 'https://auth.example.test';
+    $resource = 'https://mcp.example.test/brain';
+    $otherResource = 'https://mcp.example.test/other';
+    $resourceDigests = [];
+
+    foreach ([$resource, $otherResource] as $audience) {
+        $resourceDigests[$audience] = storeConnectorConnection($organisationId, 'mcp', $issuer, [
+            'resource_key' => hash('sha256', $audience),
+            'auth_options_ciphertext' => Crypt::encryptString(json_encode([
+                'schema_version' => 1, 'resource' => $audience, 'authorization_servers' => [$issuer],
+            ], JSON_THROW_ON_ERROR)),
+            'refresh_token_ciphertext' => Crypt::encryptString('refresh for '.$audience),
+        ]);
+    }
+
+    $connectionId = DB::table('source_connections')->where('organisation_id', $organisationId)
+        ->where('authority_key', hash('sha256', $issuer))->where('resource_key', hash('sha256', $resource))
+        ->soleValue('id');
+    expect($connectionId)->toBe($resourceDigests[$resource]);
+
+    DB::table('source_connections')->where('id', $connectionId)->update([
+        'state' => 'revoked', 'refresh_token_ciphertext' => null, 'authorisation_version' => 1,
+    ]);
+
+    $this->assertDatabaseHas('source_connections', ['id' => $connectionId, 'state' => 'revoked', 'refresh_token_ciphertext' => null]);
+    $this->assertDatabaseHas('source_connections', ['id' => $resourceDigests[$otherResource], 'state' => 'active', 'authorisation_version' => 0]);
+});
 
 it('stores email forwarding receipts and attachment lineage without retaining the staged MIME body', function (): void {
     $organisationId = Organisation::factory()->create()->id;
@@ -248,10 +459,10 @@ it('stores email forwarding receipts and attachment lineage without retaining th
         'channel_id' => $channelId,
         'dedupe_namespace' => $namespace,
         'delivery_key' => hash('sha256', 'transport-receipt-1'),
-        'state' => 'processed',
+        'state' => 'staged',
         'received_at' => $instant,
-        'processed_at' => $instant,
         'purge_after' => '2040-01-03 03:04:05',
+        'scratch_ref_ciphertext' => Crypt::encryptString('transient MIME reference'),
     ];
     $deliveryId = storeConnectorRow('connector_deliveries', $delivery);
     expect(fn () => DB::transaction(fn () => storeConnectorRow('connector_deliveries', $delivery)))->toThrow(QueryException::class);
@@ -282,9 +493,20 @@ it('stores email forwarding receipts and attachment lineage without retaining th
         ]);
     }
 
+    DB::table('connector_deliveries')->where('id', $deliveryId)->update([
+        'state' => 'processed', 'processed_at' => $instant, 'scratch_ref_ciphertext' => null,
+    ]);
+
     expect(DB::table('source_revision_records')->where('revision_id', $revisionId)->pluck('record_id')->all())->toEqualCanonicalizing([$messageId, $attachmentId])
         ->and(DB::table('source_external_records')->where('id', $attachmentId)->value('parent_record_id'))->toBe($messageId)
         ->and(DB::table('connector_deliveries')->where('id', $deliveryId)->value('scratch_ref_ciphertext'))->toBeNull();
+
+    DB::table('connector_channels')->where('id', $channelId)->update(['state' => 'revoked', 'generation' => 1, 'revoked_at' => $instant]);
+    expect(DB::table('connector_channels')->where('id', $channelId)->where('generation', 0)->where('state', 'active')->exists())->toBeFalse();
+
+    app(RemoveSourceAction::class)->execute(Source::query()->findOrFail($sourceId));
+    $this->assertDatabaseMissing('source_external_records', ['id' => $messageId]);
+    $this->assertDatabaseMissing('connector_deliveries', ['id' => $deliveryId]);
 });
 
 it('stores extracted upload text in a native revision and preserves an independent restore chain', function (): void {
@@ -427,6 +649,85 @@ it('rejects invalid connector owners and cross-tenant references at the database
         ->toThrow(QueryException::class);
 });
 
+it('restricts deleting or rebinding a source with tenant-qualified content and proposals', function (string $table): void {
+    $organisationId = Organisation::factory()->create()->id;
+    $otherOrganisationId = Organisation::factory()->create()->id;
+    $sourceId = storeConnectorSource($organisationId, 'local');
+    $otherSourceId = storeConnectorSource($otherOrganisationId, 'local');
+    $principal = Principal::factory()->create(['organisation_id' => $organisationId]);
+    $rowId = match ($table) {
+        'items' => Item::factory()->create(['organisation_id' => $organisationId, 'source_id' => $sourceId])->id,
+        'item_revisions' => storeConnectorRevision($organisationId, $sourceId, Str::uuid()->toString()),
+        'proposals' => Proposal::factory()->create([
+            'organisation_id' => $organisationId, 'source_id' => $sourceId, 'proposed_by_principal_id' => $principal->id,
+        ])->id,
+        'proposal_batches' => storeConnectorRow('proposal_batches', [
+            'organisation_id' => $organisationId, 'source_id' => $sourceId, 'proposed_by_principal_id' => $principal->id,
+            'request_id' => Str::uuid()->toString(), 'status' => 'accepted', 'expires_at' => '2040-01-02 03:04:05',
+        ]),
+    };
+
+    expect(fn () => DB::transaction(fn () => DB::table($table)->where('id', $rowId)->update(['source_id' => $otherSourceId])))
+        ->toThrow(QueryException::class);
+    expect(fn () => DB::transaction(fn () => DB::table('sources')->delete($sourceId)))
+        ->toThrow(QueryException::class);
+    $this->assertDatabaseHas($table, ['id' => $rowId, 'source_id' => $sourceId]);
+
+    app(RemoveSourceAction::class)->execute(Source::query()->findOrFail($sourceId));
+
+    if ($table === 'proposals') {
+        $this->assertDatabaseHas($table, ['id' => $rowId, 'source_id' => null, 'status' => 'rejected']);
+    } else {
+        $this->assertDatabaseMissing($table, ['id' => $rowId]);
+    }
+    $this->assertDatabaseMissing('sources', ['id' => $sourceId]);
+    $this->assertDatabaseHas('sources', ['id' => $otherSourceId]);
+})->with(['items', 'item_revisions', 'proposals', 'proposal_batches']);
+
+it('erases credential and principal attribution while retaining proposals and applied revisions', function (): void {
+    $organisationId = Organisation::factory()->create()->id;
+    $sourceId = storeConnectorSource($organisationId, 'local');
+    $principal = Principal::factory()->create(['organisation_id' => $organisationId]);
+    $key = ApiKey::factory()->create(['owner_principal_id' => $principal->id]);
+    $batch = [
+        'organisation_id' => $organisationId, 'source_id' => $sourceId, 'proposed_by_principal_id' => $principal->id,
+        'api_key_id' => $key->id, 'expires_at' => '2040-01-02 03:04:05',
+    ];
+    $acceptedBatchId = storeConnectorRow('proposal_batches', [...$batch, 'request_id' => Str::uuid()->toString(), 'status' => 'accepted']);
+    $draftBatchId = storeConnectorRow('proposal_batches', [...$batch, 'request_id' => Str::uuid()->toString(), 'status' => 'draft']);
+    $proposal = Proposal::factory()->accepted()->create(['proposed_by_principal_id' => $principal->id, 'source_id' => $sourceId, 'api_key_id' => $key->id]);
+    DB::table('proposals')->where('id', $proposal->id)->update(['batch_id' => $acceptedBatchId]);
+    $revisionId = storeConnectorRevision($organisationId, $sourceId, Str::uuid()->toString(), ['proposal_id' => $proposal->id]);
+
+    app(RevokeApiKeyAction::class)->execute($key);
+    DB::table('api_keys')->delete($key->id);
+    DB::table('principals')->delete($principal->id);
+
+    $this->assertDatabaseHas('proposal_batches', ['id' => $draftBatchId, 'status' => 'expired', 'api_key_id' => null, 'proposed_by_principal_id' => null]);
+    $this->assertDatabaseHas('proposal_batches', ['id' => $acceptedBatchId, 'status' => 'accepted', 'api_key_id' => null, 'proposed_by_principal_id' => null]);
+    $this->assertDatabaseHas('proposals', ['id' => $proposal->id, 'batch_id' => $acceptedBatchId, 'api_key_id' => null, 'proposed_by_principal_id' => null]);
+    $this->assertDatabaseHas('item_revisions', ['id' => $revisionId, 'proposal_id' => $proposal->id]);
+});
+
+it('keeps the original organisation scope in a completed erasure request', function (): void {
+    $organisationId = Organisation::factory()->create()->id;
+    $requestId = storeConnectorRow('erasure_requests', [
+        'organisation_id' => $organisationId, 'mode' => 'delete', 'status' => 'completed',
+        'steps' => '{}', 'requested_at' => '2040-01-02 03:04:05', 'completed_at' => '2040-01-02 03:04:06',
+    ]);
+
+    DB::table('organisations')->delete($organisationId);
+
+    $this->assertDatabaseHas('erasure_requests', ['id' => $requestId, 'organisation_id' => $organisationId, 'status' => 'completed']);
+});
+
+it('validates graph edge vocabulary in PHP while leaving the storage extensible', function (string $attribute): void {
+    $link = ItemLink::factory()->create();
+
+    expect(fn () => $link->update([$attribute => 'future_value']))->toThrow(InvalidArgumentException::class);
+    expect(DB::table('item_links')->where('id', $link->id)->update([$attribute => 'future_value']))->toBe(1);
+})->with(['relation', 'origin']);
+
 it('enforces nullable scope uniqueness and compares opaque paths and areas exactly', function (): void {
     $organisationId = Organisation::factory()->create()->id;
     $company = Company::factory()->create(['organisation_id' => $organisationId]);
@@ -465,6 +766,28 @@ it('stores a shared Drive feed, ACL snapshot and erasure marker independently of
         'cursor_kind' => 'drive_changes',
         'run_phase' => 'catch_up',
         'feed_sequence' => 14,
+    ]);
+    $sharedDriveCursorId = storeConnectorRow('source_sync_cursors', [
+        'organisation_id' => $organisationId,
+        'connection_id' => $connectionId,
+        'stream_key' => hash('sha256', 'corpus:shared-drive-1'),
+        'cursor_kind' => 'drive_changes',
+        'run_phase' => 'catch_up',
+        'feed_sequence' => 1,
+    ]);
+    $watch = [
+        'organisation_id' => $organisationId, 'connection_id' => $connectionId, 'cursor_id' => $cursorId,
+        'provider' => 'drive', 'kind' => 'watch', 'state' => 'active',
+        'resource_key' => hash('sha256', 'watched resource'),
+        'dedupe_namespace' => hash('sha256', 'consumer feed'),
+    ];
+    $oldChannel = storeConnectorRow('connector_channels', [...$watch,
+        'route_key' => hash('sha256', 'old channel'), 'subscription_key' => hash('sha256', 'channel-1'),
+        'expires_at' => '2040-01-03 03:04:05', 'generation' => 1,
+    ]);
+    $newChannel = storeConnectorRow('connector_channels', [...$watch,
+        'route_key' => hash('sha256', 'replacement channel'), 'subscription_key' => hash('sha256', 'channel-2'),
+        'expires_at' => '2040-01-04 03:04:05', 'generation' => 2,
     ]);
     $firstSourceId = storeConnectorSource($organisationId, 'drive', [
         'connection_id' => $connectionId,
@@ -511,6 +834,11 @@ it('stores a shared Drive feed, ACL snapshot and erasure marker independently of
         ->and(DB::table('source_external_record_acl')->where('record_id', $recordId)->value('subject_key'))->toBe($subjectKey)
         ->and(DB::table('connector_principal_mappings')->where('subject_key', $subjectKey)->value('principal_id'))->toBe($principal->id)
         ->and(DB::table('source_record_subjects')->where('subject_digest', $subjectDigest)->value('record_id'))->toBe($recordId);
+
+    expect(DB::table('connector_channels')->where('cursor_id', $cursorId)->where('state', 'active')->count())->toBe(2);
+    DB::table('connector_channels')->where('id', $oldChannel)->update(['state' => 'revoked', 'revoked_at' => '2040-01-03 03:04:05']);
+    $this->assertDatabaseHas('connector_channels', ['id' => $newChannel, 'cursor_id' => $cursorId, 'state' => 'active']);
+    $this->assertDatabaseHas('source_sync_cursors', ['id' => $sharedDriveCursorId, 'feed_sequence' => 1]);
 
     DB::table('sources')->where('id', $firstSourceId)->delete();
 
@@ -566,4 +894,9 @@ it('fans out one GitHub App installation receipt across organisations and dedupl
 
     expect(DB::table('connector_sync_work')->where('delivery_id', $deliveryId)->pluck('state')->all())
         ->toEqualCanonicalizing(['applied', 'retry']);
+
+    $pending = DB::table('connector_sync_work')->where('delivery_id', $deliveryId)->where('state', 'retry');
+    expect($pending->update(['state' => 'applied', 'attempts' => 2, 'completed_at' => $instant]))->toBe(1);
+    expect(DB::table('connector_sync_work')->where('delivery_id', $deliveryId)->where('state', 'applied')->count())->toBe(2);
+    expect(DB::table('connector_sync_work')->where('delivery_id', $deliveryId)->where('attempts', 2)->count())->toBe(1);
 });
