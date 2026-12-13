@@ -43,7 +43,7 @@ use Throwable;
  */
 final class MaterialiseProposalService
 {
-    private const string NO_WRITABLE_SOURCE = 'No writable source is configured for this proposal. Add a writable source under Settings → Sources, then retry.';
+    private const string NO_WRITABLE_SOURCE = 'No writable source is configured for this proposal. Reopen it with an explicit source_id.';
 
     private const string NEEDS_WRITABLE_CREDENTIAL = 'This proposal needs a writable source credential. Link a Git credential with write access under Settings → Sources, then retry.';
 
@@ -97,7 +97,6 @@ final class MaterialiseProposalService
                 : $this->publish($repoRoot, $proposal, $source, $branch, $target);
 
             $proposal->forceFill([
-                'source_id' => $source->id,
                 'materialisation_status' => $result['status'],
                 'remote_branch' => $branch,
                 'remote_pr_url' => $result['pr_url'],
@@ -155,30 +154,26 @@ final class MaterialiseProposalService
 
     private function resolveSource(Proposal $proposal): ?Source
     {
+        if ($proposal->source_id === null) {
+            return null;
+        }
+
         $sources = Source::query()->useWritePdo()->syncable()->where('organisation_id', $proposal->organisation_id);
 
-        if ($proposal->source_id !== null && $proposal->source_id !== '') {
-            // A proposal retains its original review perimeter when the source moves.
+        // A create retains the exact scope it was submitted to even if the source moves.
+        if ($proposal->action === ProposalActionEnum::Create) {
+            $sources->where('scope_type', $proposal->scope_type)
+                ->where('company_id', $proposal->company_id)->where('product_id', $proposal->product_id);
+        } else {
             match ($proposal->scope_type) {
                 ScopeTypeEnum::Organisation => null,
                 ScopeTypeEnum::Company => $sources->where('company_id', $proposal->scope_id),
                 ScopeTypeEnum::Product => $sources->where('product_id', $proposal->scope_id),
             };
 
-            return $sources->find($proposal->source_id);
         }
 
-        // A deleted source clears the foreign key. Keep edits bound to the repository they read.
-        if ($proposal->action !== ProposalActionEnum::Create) {
-            return null;
-        }
-
-        return $sources->where('scope_type', $proposal->scope_type)
-            ->where('company_id', $proposal->company_id)
-            ->where('product_id', $proposal->product_id)
-            ->orderBy('created_at')
-            ->orderBy('id')
-            ->first();
+        return $sources->find($proposal->source_id);
     }
 
     private function assertSafeRelativePath(string $path): void

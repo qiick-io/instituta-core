@@ -24,6 +24,7 @@ use App\Models\Activity;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
+use App\Models\Source;
 use App\Models\User;
 use App\Rules\IpAllowlistEntryRule;
 use App\Services\Authorization\BrainGrantGovernanceService;
@@ -41,6 +42,7 @@ use Qiick\ApiKeys\FailedAttemptLimiter;
 function probeOrgWithPrincipal(RoleEnum $role, ?User $user = null): array
 {
     $org = Organisation::factory()->create();
+    Source::factory()->for($org)->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id] + ($user ? ['user_id' => $user->id] : []));
     $grant = createBrainGrant([
         'principal_id' => $principal->id,

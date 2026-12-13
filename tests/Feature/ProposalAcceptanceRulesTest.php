@@ -19,6 +19,7 @@ use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
+use App\Models\Source;
 use App\Models\User;
 use App\Services\BrainRequestScopeService;
 use Illuminate\Support\Facades\Queue;
@@ -35,6 +36,7 @@ beforeEach(function (): void {
     Queue::fake();
     config(['instituta.mcp.enabled' => true]);
     $this->organisation = Organisation::factory()->create();
+    Source::factory()->for($this->organisation)->create();
 });
 
 /**

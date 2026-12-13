@@ -17,6 +17,7 @@ use App\Models\ContractCall;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
+use App\Models\Source;
 use App\Models\User;
 use Illuminate\Support\Facades\Queue;
 
@@ -26,6 +27,7 @@ use Illuminate\Support\Facades\Queue;
 function writeSeedOwnerKey(bool $withWriteAbility = true): array
 {
     $org = Organisation::factory()->create();
+    Source::factory()->for($org)->create();
     $principal = Principal::factory()->create(['organisation_id' => $org->id]);
     createBrainGrant([
         'principal_id' => $principal->id,

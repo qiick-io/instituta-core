@@ -28,7 +28,15 @@ readonly class ProposeBrainChangeData
         public ?string $baseSectionHash = null,
         /** @var array<string, mixed>|null Frontmatter keys to set (null removes) on update (#219). */
         public ?array $frontmatterChanges = null,
+        public ?string $target = null,
+        public ?string $baseRevisionId = null,
     ) {}
+
+    /** Native creates without an explicit area use the scope's reserved Inbox. */
+    public function areaFor(bool $isNative): ?string
+    {
+        return $this->area ?? ($isNative && $this->action === ProposalActionEnum::Create ? 'inbox' : null);
+    }
 
     /**
      * Builds the payload from validated REST input or MCP tool arguments (same keys).
@@ -43,7 +51,7 @@ readonly class ProposeBrainChangeData
 
         return new self(
             action: ProposalActionEnum::from((string) $input['action']),
-            stableKey: (string) $input['stable_key'],
+            stableKey: $optionalString('stable_key') ?? '',
             title: (string) $input['title'],
             path: (string) $input['path'],
             area: $optionalString('area'),
@@ -53,6 +61,8 @@ readonly class ProposeBrainChangeData
             sectionAnchor: $optionalString('section_anchor'),
             baseSectionHash: $optionalString('base_section_hash'),
             frontmatterChanges: isset($input['frontmatter']) && is_array($input['frontmatter']) ? $input['frontmatter'] : null,
+            target: $optionalString('target'),
+            baseRevisionId: $optionalString('base_revision_id'),
         );
     }
 }

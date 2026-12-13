@@ -25,12 +25,14 @@ class ProposeBrainChangeRequest extends FormRequest
     {
         return [
             'action' => ['required', 'string', Rule::enum(ProposalActionEnum::class)],
-            'stable_key' => ['required', 'string', 'max:255'],
+            'stable_key' => ['required_unless:action,create', 'nullable', 'string', 'max:255'],
             'title' => ['required', 'string', 'max:255'],
             'path' => ['required', 'string', 'max:512'],
             'area' => ['nullable', 'string', 'max:64'],
             'body' => ['nullable', 'string'],
-            'source_id' => ['nullable', 'string', 'uuid'],
+            'source_id' => ['nullable', 'string', 'uuid', 'prohibits:target'],
+            'target' => ['nullable', 'string', Rule::in(['native']), 'prohibited_unless:action,create'],
+            'base_revision_id' => ['nullable', 'string', 'uuid'],
             'base_content_hash' => ['nullable', 'string', 'size:64'],
             'section_anchor' => ['nullable', 'string', 'max:255'],
             'base_section_hash' => ['nullable', 'string', 'size:64'],

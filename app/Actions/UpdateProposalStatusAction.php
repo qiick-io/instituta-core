@@ -11,6 +11,7 @@ use App\Data\UpdateProposalStatusData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Jobs\MaterialiseProposalJob;
 use App\Models\ApiKey;
@@ -80,9 +81,17 @@ final class UpdateProposalStatusAction
                 throw new ContractException(ContractErrorCodeEnum::ProposalNotOpen, 'Only open proposals can change status.');
             }
 
+            if ($stored->source()->where('provider', SourceProviderEnum::Native)->exists()) {
+                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Native proposal decisions are unavailable until native publishing is enabled.');
+            }
+
             $attributes = ['status' => $payload->status, 'decision_note' => $payload->note];
 
             if ($payload->status === ProposalStatusEnum::Accepted) {
+                if ($stored->source_id === null) {
+                    throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Reopen this proposal with an explicit source_id before accepting it.');
+                }
+
                 if ($apiKey instanceof ApiKey) {
                     $this->assertKeyMayAccept($apiKey, $stored);
                 }

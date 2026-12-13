@@ -13,7 +13,9 @@ use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Source;
+use App\Models\User;
 use App\Services\ActivityEventLoggerService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use LogicException;
 
 /** Provisions the managed store inside the transaction that creates or reconciles its scope. */
@@ -21,7 +23,7 @@ final readonly class ProvisionNativeSourceAction
 {
     public function __construct(private ActivityEventLoggerService $activity) {}
 
-    public function execute(Organisation|Company|Product $scope): Source
+    public function execute(Organisation|Company|Product $scope, ?User $causer = null): Source
     {
         [$organisationId, $companyId, $productId, $scopeType] = match (true) {
             $scope instanceof Organisation => [$scope->id, null, null, ScopeTypeEnum::Organisation],
@@ -34,13 +36,14 @@ final readonly class ProvisionNativeSourceAction
             ],
         };
 
-        $source = Source::query()->firstOrCreate([
+        $identity = [
             'organisation_id' => $organisationId,
             'company_id' => $companyId,
             'product_id' => $productId,
             'provider' => SourceProviderEnum::Native,
             'selection_key' => hash('sha256', SourceProviderEnum::Native->value),
-        ], [
+        ];
+        $attributes = [
             'scope_type' => $scopeType,
             'name' => 'Native store',
             'adapter' => SourceAdapterEnum::Markdown,
@@ -51,10 +54,17 @@ final readonly class ProvisionNativeSourceAction
             'access_mode' => 'managed',
             'ingest_state' => 'active',
             'content_state' => 'visible',
-        ]);
+        ];
+
+        try {
+            $source = Source::query()->useWritePdo()->firstOrCreate($identity, $attributes);
+        } catch (UniqueConstraintViolationException $exception) {
+            // A locking read sees the winning row even inside a repeatable-read snapshot.
+            $source = Source::query()->where($identity)->lockForUpdate()->first() ?? throw $exception;
+        }
 
         if ($source->wasRecentlyCreated) {
-            $this->activity->sourceAdded($source);
+            $this->activity->sourceAdded($source, $causer);
         }
 
         return $source;

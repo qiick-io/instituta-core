@@ -10,7 +10,6 @@ use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Jobs\MaterialiseProposalJob;
 use App\Models\Activity;
-use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
@@ -108,6 +107,7 @@ it('lets an owner accept a proposal and queues materialisation', function (): vo
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $seed['org']->id,
         'proposed_by_principal_id' => $seed['principal']->id,
+        'source_id' => $source->id,
     ]);
 
     $this->actingAs($seed['user'])
@@ -127,20 +127,25 @@ it('lets an owner accept a proposal and queues materialisation', function (): vo
         ->and($materialised->source_id)->toBe($source->id);
 });
 
-it('retains a failed approval and lets a reviewer retry it after adding a writable source', function (): void {
+it('retains a failed approval and lets a reviewer retry its bound source after a worker failure', function (): void {
+    Queue::fake([MaterialiseProposalJob::class]);
     $seed = proposalsUiSeed(RoleEnum::Member);
+    $source = Source::factory()->for($seed['org'])->create([
+        'local_path' => base_path('tests/Unit/Brain/Fixtures/native'),
+        'path' => null,
+    ]);
     $proposal = Proposal::factory()->create([
         'organisation_id' => $seed['org']->id,
         'scope_id' => $seed['org']->id,
         'proposed_by_principal_id' => $seed['principal']->id,
+        'source_id' => $source->id,
     ]);
-    $company = Company::factory()->for($seed['org'])->create();
-    Source::factory()->github()->for($seed['org'])->for($company)->create(['scope_type' => ScopeTypeEnum::Company]);
     Process::fake();
 
     $this->actingAs($seed['user'])
         ->patch(route('review.proposals.update', $proposal->id), ['status' => 'accepted'])
         ->assertRedirect(route('review.proposals.show', $proposal->id));
+    Queue::pushed(MaterialiseProposalJob::class)->sole()->failed(new RuntimeException('Worker stopped'));
 
     expect($proposal->refresh()->status)->toBe(ProposalStatusEnum::Accepted);
     $this->get(route('review.proposals.show', $proposal->id))
@@ -148,18 +153,15 @@ it('retains a failed approval and lets a reviewer retry it after adding a writab
         ->assertInertia(fn (Assert $page) => $page
             ->where('retryAttempt', 0)
             ->where('proposal.materialisation_status', 'failed')
-            ->where('proposal.materialisation_error', 'No writable source is configured for this proposal. Add a writable source under Settings → Sources, then retry.'));
+            ->where('proposal.materialisation_error', 'Instituta could not apply this proposal. Check the repository, then retry.'));
 
     expect(Activity::query()->where('event', 'proposal.materialisation_failed')->where('subject_id', $proposal->id)->count())->toBe(1);
     Process::assertNothingRan();
 
-    $source = Source::factory()->for($seed['org'])->create([
-        'local_path' => base_path('tests/Unit/Brain/Fixtures/native'),
-        'path' => null,
-    ]);
-
     $this->post(route('review.proposals.retry', $proposal->id), ['attempt' => 0])
         ->assertRedirect(route('review.proposals.show', $proposal->id));
+    Queue::pushed(MaterialiseProposalJob::class, fn (MaterialiseProposalJob $job): bool => $job->materialisationAttempt === 1)
+        ->sole()->handle(app(MaterialiseProposalAction::class));
 
     expect($proposal->refresh()->status)->toBe(ProposalStatusEnum::Accepted)
         ->and($proposal->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::LocalReview)
@@ -175,11 +177,13 @@ it('retains a failed approval and lets a reviewer retry it after adding a writab
 it('queues and audits one retry per failed attempt even if the retry has already failed', function (): void {
     Queue::fake([MaterialiseProposalJob::class]);
     $seed = proposalsUiSeed();
+    $source = Source::factory()->github()->for($seed['org'])->create();
     $proposal = Proposal::factory()->accepted()->create([
         'organisation_id' => $seed['org']->id,
         'scope_id' => $seed['org']->id,
         'proposed_by_principal_id' => $seed['principal']->id,
         'materialisation_status' => ProposalMaterialisationStatusEnum::Failed,
+        'source_id' => $source->id,
     ]);
     $retryUrl = route('review.proposals.retry', $proposal->id);
     $proposalUrl = route('review.proposals.show', $proposal->id);
@@ -205,11 +209,13 @@ it('restores a retryable failure if the queue cannot accept the new attempt', fu
     Exceptions::fake();
     config(['queue.default' => 'unavailable']);
     $seed = proposalsUiSeed();
+    $source = Source::factory()->for($seed['org'])->create();
     $proposal = Proposal::factory()->accepted()->create([
         'organisation_id' => $seed['org']->id,
         'scope_id' => $seed['org']->id,
         'proposed_by_principal_id' => $seed['principal']->id,
         'materialisation_status' => ProposalMaterialisationStatusEnum::Failed,
+        'source_id' => $source->id,
     ]);
 
     $this->actingAs($seed['user'])->post(route('review.proposals.retry', $proposal->id), ['attempt' => 0])

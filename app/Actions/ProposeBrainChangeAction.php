@@ -6,7 +6,6 @@ namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
-use App\Brain\Enums\VisibilityEnum;
 use App\Data\IdempotencyKeyData;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
@@ -27,9 +26,12 @@ use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\ContractAuditService;
 use App\Services\FrontmatterEditorService;
 use App\Services\IdempotencyKeyService;
+use App\Services\NativeProposalIntakeService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
+use App\Services\ProposalDestinationService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Qiick\Access\SuperAdminMutex;
 
@@ -58,7 +60,7 @@ final class ProposeBrainChangeAction
     public function execute(
         PerimeterData $perimeter,
         ?ApiKey $apiKey,
-        ProposeBrainChangeData $payload,
+        #[\SensitiveParameter] ProposeBrainChangeData $payload,
         string $surface,
         ?User $actor = null,
         ?IdempotencyKeyData $idempotency = null,
@@ -73,51 +75,58 @@ final class ProposeBrainChangeAction
             throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal requires a resolvable organisation scope.');
         }
 
-        $this->assertFrontmatterChanges($payload);
-
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
         $proposal = $connection->transaction(function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency): Proposal {
             SuperAdminMutex::acquire($connection);
-            $base = $this->resolveBase($perimeter, $payload);
-            $this->assertHasContent($payload);
-            $sourceId = $payload->sourceId ?? $base['source_id'];
-
-            if ($sourceId !== null && $payload->sourceId !== null && (
-                $base['source_id'] !== null && $base['source_id'] !== $sourceId
-                || $base['source_id'] === null && ! app(BrainPerimeterQueryService::class)->allowsLocation(
-                    $perimeter, BrainResourceRegistryService::WRITE, $payload->area, $payload->path, VisibilityEnum::Internal, $sourceId,
-                ))) {
-                throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal source is outside the selected scope.');
-            }
-
-            if ($sourceId !== null && Source::query()->useWritePdo()->where('organisation_id', $organisationId)
-                ->whereKey($sourceId)->where('provider', SourceProviderEnum::Native)->exists()) {
-                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Native store submissions are unavailable.');
-            }
-
             $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
+            $isCreate = $payload->action === ProposalActionEnum::Create;
+            $item = $isCreate ? null : $this->resolveItem($perimeter, $payload);
+            $source = $item === null
+                ? app(ProposalDestinationService::class)->forCreate($perimeter, $payload, $organisationId, $companyId, $productId)
+                : Source::query()->where('organisation_id', $organisationId)->lockForUpdate()->find($item->source_id);
+            if ($source === null) {
+                throw new ContractException(ContractErrorCodeEnum::NotFound, 'The proposal source is unavailable. Re-read the item before proposing.');
+            }
+
+            $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;
+            if (! $isNative) {
+                $this->assertFrontmatterChanges($payload);
+            }
+
+            if ($item === null) {
+                $this->assertCreateBase($perimeter, $payload, $source);
+            }
+            $base = $item === null ? null : $this->resolveBase($payload, $item);
+            $this->assertHasContent($payload);
+
+            if ($isNative) {
+                app(NativeProposalIntakeService::class)->validate($payload, $source, $item);
+                $this->assertNativeArea($perimeter, $payload, $item);
+            }
+
             $proposal = Proposal::query()->create([
                 'organisation_id' => $organisationId,
                 'company_id' => $companyId,
                 'product_id' => $productId,
                 'scope_type' => $perimeter->scopeType,
                 'scope_id' => $perimeter->scopeId,
-                'source_id' => $sourceId,
+                'source_id' => $source->id,
                 'status' => ProposalStatusEnum::Open,
                 'action' => $payload->action,
-                'stable_key' => $payload->stableKey,
+                'stable_key' => $isNative && $isCreate ? Str::uuid7()->toString() : $payload->stableKey,
                 'title' => $payload->title,
                 'path' => $payload->path,
-                'area' => $payload->area,
+                'area' => $payload->areaFor($isNative),
                 'proposed_by_principal_id' => $perimeter->principalId,
                 'api_key_id' => $apiKey?->id,
                 'body' => $payload->body,
                 'frontmatter_changes' => $payload->frontmatterChanges,
-                'base_content_hash' => $base['base_content_hash'],
-                'base_commit' => $base['base_commit'],
+                'base_revision_id' => $isNative && ! $isCreate ? $payload->baseRevisionId : null,
+                'base_content_hash' => $base['base_content_hash'] ?? null,
+                'base_commit' => $base['base_commit'] ?? null,
                 'section_anchor' => $payload->sectionAnchor,
-                'base_section_hash' => $base['base_section_hash'],
+                'base_section_hash' => $base['base_section_hash'] ?? null,
                 'idempotency_key' => $binding?->key,
                 'idempotency_fingerprint' => $binding?->fingerprint,
             ]);
@@ -188,7 +197,7 @@ final class ProposeBrainChangeAction
             'proposal_id' => $proposal->id,
             'api_key_id' => $apiKey?->id,
             'action' => $payload->action->value,
-            'stable_key' => $payload->stableKey,
+            'stable_key' => $proposal->stable_key,
             'status' => ProposalStatusEnum::Open->value,
         ]);
     }
@@ -229,42 +238,65 @@ final class ProposeBrainChangeAction
         }
     }
 
-    /**
-     * The version the proposal is based on, checked against the index.
-     *
-     * @return array{base_content_hash: string|null, base_commit: string|null, base_section_hash: string|null, source_id: string|null}
-     *
-     * @throws InvalidArgumentException When the item or section is missing, the base is missing or stale, or the request mixes create / delete with a section.
-     */
-    private function resolveBase(PerimeterData $perimeter, ProposeBrainChangeData $payload): array
+    /** A native edit must be writable in both the current and proposed area. */
+    private function assertNativeArea(PerimeterData $perimeter, ProposeBrainChangeData $payload, ?Item $item): void
     {
-        $queries = app(BrainPerimeterQueryService::class);
-        $existingItem = $queries->restrict(Item::query(), $perimeter, BrainResourceRegistryService::WRITE)
-            ->where('stable_key', $payload->stableKey)
-            ->widestScopeFirst()
-            ->first();
+        if ($item !== null && $payload->area !== null && $payload->area !== $item->area
+            && ! app(BrainPerimeterQueryService::class)->allowsLocation(
+                $perimeter, BrainResourceRegistryService::WRITE, $payload->area, $item->path, $item->visibility, $item->source_id,
+            )) {
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'The proposed area is outside your perimeter.');
+        }
+    }
 
-        if ($payload->action === ProposalActionEnum::Create) {
-            // A new item lands where the perimeter can read it, or nowhere (#334).
-            if (! $queries->allowsLocation($perimeter, BrainResourceRegistryService::WRITE, $payload->area, $payload->path, VisibilityEnum::Internal)) {
-                throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'The new item\'s area or path is outside your perimeter.');
-            }
-
-            if ($payload->sectionAnchor !== null) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'section_anchor is only allowed on update.');
-            }
-
-            if ($existingItem instanceof Item) {
-                throw new ContractException(ContractErrorCodeEnum::ItemExists, 'An item with this stable_key already exists; propose an update instead.');
-            }
-
-            return ['base_content_hash' => null, 'base_commit' => null, 'base_section_hash' => null, 'source_id' => null];
+    private function assertCreateBase(PerimeterData $perimeter, ProposeBrainChangeData $payload, Source $destination): void
+    {
+        if ($payload->sectionAnchor !== null) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'section_anchor is only allowed on update.');
         }
 
+        if ($destination->provider === SourceProviderEnum::Native) {
+            return;
+        }
+
+        if ($payload->stableKey === '') {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Pass stable_key for a repository proposal.');
+        }
+
+        $queries = app(BrainPerimeterQueryService::class);
+        if ($queries->restrict(Item::query(), $perimeter, BrainResourceRegistryService::WRITE)
+            ->where('source_id', $destination->id)->where('stable_key', $payload->stableKey)->exists()) {
+            throw new ContractException(ContractErrorCodeEnum::ItemExists, 'An item with this stable_key already exists; propose an update instead.');
+        }
+    }
+
+    /** A key shared by visible sources needs the source UUID from the item's citation. */
+    private function resolveItem(PerimeterData $perimeter, ProposeBrainChangeData $payload): Item
+    {
+        $items = app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, BrainResourceRegistryService::WRITE)
+            ->where('stable_key', $payload->stableKey)
+            ->when($payload->sourceId !== null, fn ($query) => $query->where('source_id', $payload->sourceId))
+            ->limit(2)->get();
+
+        if ($items->count() > 1) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'More than one item has this stable_key. Pass source_id.');
+        }
+
+        $existingItem = $items->first();
         if (! $existingItem instanceof Item) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'No item with this stable_key in your perimeter; re-read the brain.');
         }
 
+        return $existingItem;
+    }
+
+    /**
+     * The content version the reviewer can apply only while it matches the item or section.
+     *
+     * @return array{base_content_hash: string, base_commit: string|null, base_section_hash: string|null}
+     */
+    private function resolveBase(ProposeBrainChangeData $payload, Item $existingItem): array
+    {
         if ($payload->path !== $existingItem->path) {
             throw new ContractException(ContractErrorCodeEnum::PathMismatch, 'path must be the item\'s current path ('.$existingItem->path.').');
         }
@@ -273,7 +305,6 @@ final class ProposeBrainChangeAction
             'base_content_hash' => $existingItem->content_hash,
             'base_commit' => $existingItem->commit,
             'base_section_hash' => null,
-            'source_id' => $existingItem->source_id,
         ];
 
         if ($payload->sectionAnchor === null) {
