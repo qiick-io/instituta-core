@@ -172,3 +172,30 @@ it('returns access_denied to the loopback client when the user denies', function
         ->and($response['error'] ?? null)->toBe('access_denied')
         ->and($response['state'] ?? null)->toBe('opaque-state');
 });
+
+it('shows a refused authorization request as a page, never JSON', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $this->actingAs(User::factory()->create());
+    [, $authorize] = loopbackAuthorization();
+
+    visit(str_replace('response_type=code', 'response_type=token', $authorize))
+        ->assertSee('Bad Request')
+        ->assertDontSee('error_description');
+});
+
+it('shows a stale consent form as the refusal page, never JSON', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $owner = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
+    $this->actingAs($owner);
+    [, $authorize] = loopbackAuthorization();
+
+    $page = visit($authorize)->waitForText('This client can read the brain and report gaps.');
+    // A second authorization in the same session replaces the pending request.
+    $page->script('async () => { await fetch(location.href); }');
+
+    $page->click('button[type="submit"]')->waitForText('You do not have permission')
+        ->assertPathIs('/oauth/authorize')
+        ->assertDontSee('error_description')
+        ->assertDontSee('Loopback callback');
+});
