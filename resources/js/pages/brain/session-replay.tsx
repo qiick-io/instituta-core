@@ -1,4 +1,4 @@
-import { Head, Link } from '@inertiajs/react';
+import { Head, Link, usePage } from '@inertiajs/react';
 import { useReturnFocus } from '@/hooks/use-return-focus';
 import { History } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
@@ -43,6 +43,7 @@ import {
 } from '@/lib/date-range';
 import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
+import { formatDateTime } from '@/lib/format';
 import type { BreadcrumbItem } from '@/types';
 
 type PrincipalOption = {
@@ -143,6 +144,7 @@ export default function BrainSessionReplay({
 }: Props) {
     const returnFocus = useReturnFocus();
     const { t } = useTranslation();
+    const accountTimeZone = usePage().props.auth.user?.timezone ?? null;
     const breadcrumbs: BreadcrumbItem[] = useMemo(
         () => [
             {
@@ -253,7 +255,12 @@ export default function BrainSessionReplay({
         : '—';
 
     const whenLabel = selected?.called_at
-        ? new Date(selected.called_at).toLocaleString()
+        ? formatDateTime(
+              selected.called_at,
+              undefined,
+              undefined,
+              accountTimeZone,
+          )
         : '—';
 
     return (
@@ -348,9 +355,12 @@ export default function BrainSessionReplay({
                                             <TableRow key={call.id}>
                                                 <TableCell className="text-sm whitespace-nowrap text-muted-foreground">
                                                     {call.called_at
-                                                        ? new Date(
+                                                        ? formatDateTime(
                                                               call.called_at,
-                                                          ).toLocaleString()
+                                                              undefined,
+                                                              undefined,
+                                                              accountTimeZone,
+                                                          )
                                                         : '—'}
                                                 </TableCell>
                                                 <TableCell className="font-mono text-xs">

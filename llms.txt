@@ -1,0 +1,20 @@
+# Instituta
+
+> Self-hosted company brain for brand, coding rules, design systems, ideas and plans. Humans and AI agents query the same scoped content over UI, MCP, REST and Artisan. Git is the durable store; writes go through proposals.
+
+Base URL: https://github.com/qiick-io/instituta-core/blob/develop/
+
+## Start here
+
+- [README](README.md): what Instituta is, install and status
+- [Installation](docs/installation.md): Composer, Docker, first-run setup
+- [Upgrade](docs/upgrade.md): how to update a self-hosted install
+- [Brain format](docs/FORMAT.md): public content contract
+- [Brain contracts](docs/CONTRACTS.md): query and write surfaces
+- [Privacy](docs/privacy.md): personal data, processors, export and erasure
+- [Beta readiness](docs/beta-readiness.md): fleet checklist for 1.0
+
+## Agents
+
+- [AGENTS.md](AGENTS.md): hard rules for agents and contributors
+- [Security policy](SECURITY.md): supported versions and private reporting

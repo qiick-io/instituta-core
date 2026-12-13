@@ -1,6 +1,3 @@
-/**
- * Shared display formatters (locale, dates, numbers, bytes, names and local timestamps).
- */
 import i18n from 'i18next';
 import { scalarToString } from '@/lib/scalar-to-string';
 
@@ -36,7 +33,14 @@ export function appLocale(
  * BCP 47 tag for Web Speech Recognition from the app UI locale.
  */
 export function speechRecognitionLang(language = i18n.language): string {
-    switch (appLocale(language)) {
+    const locale = appLocale(language);
+
+    // A regional tag from the browser (en-GB, it-CH) is already what recognition needs.
+    if (locale.includes('-')) {
+        return locale;
+    }
+
+    switch (locale) {
         case 'it':
             return 'it-IT';
         case 'de':
@@ -46,13 +50,51 @@ export function speechRecognitionLang(language = i18n.language): string {
     }
 }
 
+/** Account display preferences for the default date/time format. */
+export type DateTimePreferences = Pick<
+    Intl.DateTimeFormatOptions,
+    'dateStyle' | 'timeStyle' | 'hourCycle'
+>;
+
+/** Ignore an unset or obsolete account zone so it cannot break rendering. */
+export function resolveAccountTimeZone(
+    timeZone?: string | null,
+): string | undefined {
+    if (!timeZone || /^[+-]/.test(timeZone)) {
+        return undefined;
+    }
+
+    try {
+        return new Intl.DateTimeFormat('en', { timeZone }).resolvedOptions()
+            .timeZone;
+    } catch (error) {
+        if (!(error instanceof RangeError)) {
+            throw error;
+        }
+
+        return undefined;
+    }
+}
+
+const DEFAULT_DATE_TIME_FIELDS = {
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+    second: 'numeric',
+} as const;
+
 /**
- * Locale-aware date/time formatting using the active i18n language.
+ * Format an instant in the account's IANA zone (browser zone when unset).
+ * Explicit fields/styles win over account defaults, so date-only callers stay date-only.
  */
 export function formatDateTime(
     value: Date | string | number,
     options?: Intl.DateTimeFormatOptions,
     language = i18n.language,
+    timeZone?: string | null,
+    preferences?: DateTimePreferences,
 ): string {
     const date = value instanceof Date ? value : new Date(value);
 
@@ -60,7 +102,32 @@ export function formatDateTime(
         return '';
     }
 
-    return date.toLocaleString(appLocale(language), options);
+    const hasExplicitFields = [
+        ...Object.keys(DEFAULT_DATE_TIME_FIELDS),
+        'weekday',
+        'era',
+        'dayPeriod',
+        'fractionalSecondDigits',
+        'dateStyle',
+        'timeStyle',
+    ].some(
+        (field) =>
+            options?.[field as keyof Intl.DateTimeFormatOptions] !== undefined,
+    );
+    const accountDefaults =
+        preferences?.dateStyle || preferences?.timeStyle
+            ? {
+                  dateStyle: preferences.dateStyle ?? 'short',
+                  timeStyle: preferences.timeStyle ?? 'medium',
+              }
+            : DEFAULT_DATE_TIME_FIELDS;
+
+    return new Intl.DateTimeFormat(appLocale(language), {
+        ...(hasExplicitFields ? {} : accountDefaults),
+        hourCycle: preferences?.hourCycle,
+        ...options,
+        timeZone: options?.timeZone ?? resolveAccountTimeZone(timeZone),
+    }).format(date);
 }
 
 /**
@@ -71,7 +138,7 @@ export function formatNumber(
     options?: Intl.NumberFormatOptions,
     language = i18n.language,
 ): string {
-    return value.toLocaleString(appLocale(language), options);
+    return new Intl.NumberFormat(appLocale(language), options).format(value);
 }
 
 /**

@@ -597,7 +597,7 @@
         "description": "Neuigkeiten für Sie, die neuesten zuerst.",
         "loading": "Laden…",
         "empty": "Noch keine Benachrichtigungen.",
-        "loadFailed": "Die Benachrichtigungen konnten nicht geladen werden. Versuchen Sie es später erneut.",
+        "loadFailed": "Die Benachrichtigungen konnten nicht geladen werden. Versuchen Sie es erneut.",
         "updateFailed": "Die Benachrichtigung konnte nicht aktualisiert werden.",
         "untitled": "Benachrichtigung",
         "markAllRead": "Alle als gelesen markieren",
@@ -636,7 +636,18 @@
                 "title": "Lücke gemeldet",
                 "body": "{{title}}"
             }
-        }
+        },
+        "emptyTitle": "Sie sind auf dem Laufenden",
+        "emptyUnread": "Keine ungelesenen Benachrichtigungen",
+        "unreadPageEmpty": "Laden Sie weitere Benachrichtigungen, um ältere ungelesene Einträge zu finden.",
+        "showAll": "Alle anzeigen",
+        "filter": "Benachrichtigungen filtern",
+        "all": "Alle",
+        "unread": "Ungelesen",
+        "today": "Heute",
+        "yesterday": "Gestern",
+        "earlier": "Früher",
+        "loadMore": "Mehr laden"
     },
     "app": {
         "name": "Instituta"
@@ -2293,5 +2304,12 @@
     "dataTable": {
         "selectedRows_one": "{{count}} ausgewählt",
         "selectedRows_other": "{{count}} ausgewählt"
+    },
+    "pageLoad": {
+        "loading": "Ergebnisse werden geladen",
+        "error": "Ergebnisse konnten nicht geladen werden",
+        "description": "Versuchen Sie erneut, diese Ergebnisse zu laden.",
+        "retrying": "Erneuter Versuch…",
+        "retry": "Erneut versuchen"
     }
 }

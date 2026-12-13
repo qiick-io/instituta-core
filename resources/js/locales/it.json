@@ -609,7 +609,7 @@
         "description": "Aggiornamenti per te, dal più recente.",
         "loading": "Caricamento…",
         "empty": "Nessuna notifica.",
-        "loadFailed": "Impossibile caricare le notifiche. Riprova più tardi.",
+        "loadFailed": "Impossibile caricare le notifiche. Riprova.",
         "updateFailed": "Impossibile aggiornare la notifica.",
         "untitled": "Notifica",
         "markAllRead": "Segna tutte come lette",
@@ -649,7 +649,18 @@
                 "title": "Lacuna segnalata",
                 "body": "{{title}}"
             }
-        }
+        },
+        "emptyTitle": "Sei in pari",
+        "emptyUnread": "Nessuna notifica da leggere",
+        "unreadPageEmpty": "Carica altre notifiche per cercare quelle meno recenti ancora da leggere.",
+        "showAll": "Mostra tutte",
+        "filter": "Filtra notifiche",
+        "all": "Tutte",
+        "unread": "Non lette",
+        "today": "Oggi",
+        "yesterday": "Ieri",
+        "earlier": "Precedenti",
+        "loadMore": "Carica altre"
     },
     "app": {
         "name": "Instituta"
@@ -2332,5 +2343,12 @@
         "selectedRows_one": "{{count}} selezionato",
         "selectedRows_many": "{{count}} selezionati",
         "selectedRows_other": "{{count}} selezionati"
+    },
+    "pageLoad": {
+        "loading": "Caricamento dei risultati",
+        "error": "Impossibile caricare i risultati",
+        "description": "Riprova a caricare questi risultati.",
+        "retrying": "Nuovo tentativo…",
+        "retry": "Riprova"
     }
 }

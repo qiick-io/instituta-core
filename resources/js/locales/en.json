@@ -597,7 +597,7 @@
         "description": "Updates for you, newest first.",
         "loading": "Loading…",
         "empty": "No notifications yet.",
-        "loadFailed": "The notifications could not be loaded. Try again later.",
+        "loadFailed": "The notifications could not be loaded. Try again.",
         "updateFailed": "The notification could not be updated.",
         "untitled": "Notification",
         "markAllRead": "Mark all as read",
@@ -636,7 +636,18 @@
                 "title": "Gap reported",
                 "body": "{{title}}"
             }
-        }
+        },
+        "emptyTitle": "You’re all caught up",
+        "emptyUnread": "No unread notifications",
+        "unreadPageEmpty": "Load more to look for older unread notifications.",
+        "showAll": "Show all",
+        "filter": "Filter notifications",
+        "all": "All",
+        "unread": "Unread",
+        "today": "Today",
+        "yesterday": "Yesterday",
+        "earlier": "Earlier",
+        "loadMore": "Load more"
     },
     "app": {
         "name": "Instituta"
@@ -2293,5 +2304,12 @@
     "dataTable": {
         "selectedRows_one": "{{count}} selected",
         "selectedRows_other": "{{count}} selected"
+    },
+    "pageLoad": {
+        "loading": "Loading results",
+        "error": "Could not load results",
+        "description": "Try again to load these results.",
+        "retrying": "Trying again…",
+        "retry": "Retry"
     }
 }

@@ -95,6 +95,7 @@ export function AppSidebar() {
                         source={notificationsSource}
                         unreadCount={unreadCount}
                         isSoundEnabled={isSoundEnabled}
+                        timeZone={auth.user?.timezone}
                     />
                     <NavUser
                         user={auth.user}

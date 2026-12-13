@@ -1,5 +1,5 @@
+import { getInitialPageFromDOM } from '@inertiajs/core';
 import {
-    AlertTriangle,
     CheckCircle2,
     CircleHelp,
     FilePenLine,
@@ -7,18 +7,57 @@ import {
     Snowflake,
     XCircle,
 } from 'lucide-react';
-import { createNotificationsSource } from '@/lib/notifications-api';
+import {
+    createNotificationsSource,
+    unknownNotificationItem,
+} from '@/lib/notifications-api';
 import type {
     DatabaseNotificationRow,
     NotificationItem,
 } from '@/lib/notifications-api';
+import { formatDateTime } from '@/lib/format';
 import i18n from '@/lib/i18n';
 import notifications from '@/routes/notifications';
 import { index as sources } from '@/routes/repositories';
 
+type SharedNotificationProps = {
+    auth?: { user?: { timezone?: string | null } };
+};
+
+/**
+ * Current shared Inertia props outside React. `@inertiajs/core` keeps the live
+ * page on `history.state` after the first visit; the DOM script is the bootstrap.
+ */
+function sharedProps(): SharedNotificationProps {
+    if (typeof window !== 'undefined') {
+        const fromHistory = (
+            window.history.state as {
+                page?: { props?: SharedNotificationProps };
+            } | null
+        )?.page?.props;
+
+        if (fromHistory) {
+            return fromHistory;
+        }
+    }
+
+    return (
+        getInitialPageFromDOM<{ props: SharedNotificationProps }>('app')
+            ?.props ?? {}
+    );
+}
+
+/**
+ * Account IANA zone from shared Inertia props (browser zone when unset).
+ */
+function accountTimeZone(): string | null {
+    return sharedProps().auth?.user?.timezone ?? null;
+}
+
 /**
  * Maps Instituta notification types to drawer items (icons, i18n titles, links).
  * Titles and bodies stay out of the database payload so en/it/de stay in locales.
+ * Unknown types use {@link unknownNotificationItem}, never raw server copy.
  */
 export function toNotificationItem(
     row: DatabaseNotificationRow,
@@ -102,7 +141,12 @@ export function toNotificationItem(
                 name: keyName,
             }),
             body: i18n.t('notifications.types.apiKeyExpiring.body', {
-                expiresAt,
+                expiresAt: formatDateTime(
+                    expiresAt,
+                    { dateStyle: 'medium', timeStyle: 'short' },
+                    i18n.language,
+                    accountTimeZone(),
+                ),
             }),
         },
         git_credential_expiring: {
@@ -120,11 +164,11 @@ export function toNotificationItem(
         },
     };
 
-    const mapped = mapping[type] ?? {
-        icon: AlertTriangle,
-        title: i18n.t('notifications.untitled'),
-        body: undefined,
-    };
+    const mapped = mapping[type];
+
+    if (mapped === undefined) {
+        return unknownNotificationItem(row);
+    }
 
     return {
         id: row.id,
