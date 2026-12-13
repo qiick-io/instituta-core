@@ -12,4 +12,5 @@ return [
     'check_again' => 'Check access again to continue.',
     'fine_grained_token' => 'Paste a GitHub fine-grained token with read access to repository contents.',
     'approved_repository_link' => 'Enter the HTTPS or SSH link to an approved Git repository.',
+    'share_company_only' => 'Sharing is available for company-level sources.',
 ];

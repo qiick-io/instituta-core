@@ -35,6 +35,14 @@ class SourcePolicy
         return app(EffectivePermissionResolverService::class)->isSuperAdmin($user);
     }
 
+    /** Disclosure changes require a human web session even when the caller can manage the source. */
+    public function manageDisclosure(User $user): bool
+    {
+        return request()->bearerToken() === null
+            && auth('web')->id() === $user->id
+            && app(EffectivePermissionResolverService::class)->hasPermission($user, PermissionEnum::CanManageSourceDisclosure->value);
+    }
+
     public function update(User $user, Source $source): bool
     {
         return $this->canManageSource($user, $source);

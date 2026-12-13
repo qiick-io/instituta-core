@@ -23,7 +23,7 @@ readonly class SourceFormData
         public ?string $path,
         public SourceAdapterEnum $adapter,
         public VisibilityEnum $defaultVisibility,
-        public bool $isShared,
+        public ?bool $isShared,
         public ?int $syncIntervalMinutes,
         public ?string $gitCredentialId = null,
     ) {}
@@ -46,7 +46,7 @@ readonly class SourceFormData
             path: $optionalString('path'),
             adapter: SourceAdapterEnum::from((string) $validated['adapter']),
             defaultVisibility: VisibilityEnum::from((string) $validated['default_visibility']),
-            isShared: (bool) ($validated['is_shared'] ?? false),
+            isShared: isset($validated['is_shared']) ? (bool) $validated['is_shared'] : null,
             syncIntervalMinutes: isset($validated['sync_interval_minutes']) && is_numeric($validated['sync_interval_minutes'])
                 ? (int) $validated['sync_interval_minutes']
                 : null,

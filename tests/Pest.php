@@ -123,6 +123,12 @@ function setIngestDenylist(array $tokens): void
     app(SettingsRepositoryService::class)->save([SettingsRepositoryService::INGEST_DENYLIST => $tokens]);
 }
 
+/** Store the instance switch for the in-app assistant (Settings → AI → Models). */
+function setAiAssistantEnabled(bool $isEnabled): void
+{
+    app(SettingsRepositoryService::class)->save([SettingsRepositoryService::AI_ASSISTANT_ENABLED => $isEnabled]);
+}
+
 /**
  * Grant instance super-admin through the instance group (not a Spatie team pivot).
  */

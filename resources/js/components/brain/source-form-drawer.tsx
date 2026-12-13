@@ -32,6 +32,8 @@ export type SourceCreationOptions = {
     canRegisterLocal: boolean;
     canManageTrust: boolean;
     canManagePersonalData: boolean;
+    canManageDisclosure: boolean;
+    scopeType: string;
     allowedHosts: string[];
 };
 
@@ -52,6 +54,7 @@ export type SourceFormRow = {
     adapter: string;
     default_visibility: string;
     is_shared: boolean;
+    scope_type: string;
     sync_interval_minutes: number | null;
     git_credential_id: string | null;
 };
@@ -96,6 +99,7 @@ export function SourceFormDrawer({
     onSuccess,
     gitCredentials = NO_CREDENTIALS,
     canManageGitCredentials = false,
+    canManageDisclosure = false,
     onOfferCredential,
     returnTo,
     draft,
@@ -107,6 +111,7 @@ export function SourceFormDrawer({
     onSuccess: () => void;
     gitCredentials?: SourceGitCredentialOption[];
     canManageGitCredentials?: boolean;
+    canManageDisclosure?: boolean;
     onOfferCredential?: (host: string, remoteUrl: string) => void;
     returnTo?: 'explorer' | 'graph';
     draft?: SourceDraft | null;
@@ -222,6 +227,13 @@ export function SourceFormDrawer({
         };
 
         if (editing) {
+            form.transform((payload) => ({
+                ...payload,
+                is_shared:
+                    payload.is_shared === editing.is_shared
+                        ? undefined
+                        : payload.is_shared,
+            }));
             form.put(SourcesController.update.url(editing.id), options);
         } else {
             form.transform((payload) => ({
@@ -277,6 +289,12 @@ export function SourceFormDrawer({
                                 <DrawerBody>
                                     <SourceFormFields
                                         form={form}
+                                        canManageDisclosure={
+                                            canManageDisclosure
+                                        }
+                                        canShare={
+                                            editing?.scope_type === 'company'
+                                        }
                                         trustRow={trustRow}
                                         remoteHost={remoteHost}
                                         matchingCredentials={

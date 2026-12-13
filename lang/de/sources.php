@@ -12,4 +12,5 @@ return [
     'check_again' => 'Prüfe den Zugriff erneut, um fortzufahren.',
     'fine_grained_token' => 'Füge ein detailliert berechtigtes GitHub-Token mit Lesezugriff auf Repository-Inhalte ein.',
     'approved_repository_link' => 'Gib den HTTPS- oder SSH-Link zu einem erlaubten Git-Repository ein.',
+    'share_company_only' => 'Die Freigabe ist für Quellen auf Unternehmensebene verfügbar.',
 ];

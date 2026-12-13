@@ -101,7 +101,6 @@ it('ignores trust fields when a repository is created', function (): void {
         'default_visibility' => 'internal',
         'trust_level' => 'authoritative',
         'maximum_trust_level' => 'authoritative',
-        'is_shared' => true,
     ])->assertValid();
 
     $created = Source::query()->where('name', 'Injected')->first();

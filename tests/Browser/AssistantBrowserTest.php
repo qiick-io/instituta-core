@@ -27,7 +27,7 @@ beforeEach(function (): void {
 });
 
 it('says how to turn the assistant on while it is off', function (): void {
-    config(['ai.assistant.enabled' => false]);
+    setAiAssistantEnabled(false);
 
     visit(route('ai.index', absolute: false))
         ->assertSee('The assistant is off')
@@ -36,7 +36,8 @@ it('says how to turn the assistant on while it is off', function (): void {
 });
 
 it('puts the question in the thread and waits for the answer, in light and dark', function (string $mode): void {
-    config(['ai.assistant.enabled' => true, 'ai.providers.openai-compatible.url' => 'http://127.0.0.1:9/v1']);
+    config(['ai.providers.openai-compatible.url' => 'http://127.0.0.1:9/v1']);
+    setAiAssistantEnabled(true);
     AppAssistant::fake(['Teal is the primary colour.']);
 
     $start = visit(route('ai.index', absolute: false));

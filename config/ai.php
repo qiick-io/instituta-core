@@ -29,7 +29,8 @@ return [
     |
     | The in-app assistant (App\Ai\Agents\AppAssistant): it answers from the
     | brain inside the user's perimeter and drafts proposals, never writes.
-    | Off until an admin sets AI_ASSISTANT_ENABLED=true and a provider. The
+    | Off until an admin turns it on in Settings → AI → Models (an audited
+    | instance setting, not an env switch) and sets a provider. The
     | default provider is the local OpenAI-compatible endpoint (Ollama, LM
     | Studio), so nothing leaves the server; anthropic, openai and gemini work
     | with their keys. Copied from externa-core's `assistant` block.
@@ -37,7 +38,6 @@ return [
     */
 
     'assistant' => [
-        'enabled' => (bool) env('AI_ASSISTANT_ENABLED', false),
         'provider' => env('AI_ASSISTANT_PROVIDER', 'openai-compatible'),
         // Tool calls in one answer: search, outline and a few sections, then the reply.
         'max_steps' => (int) env('AI_ASSISTANT_MAX_STEPS', 12),

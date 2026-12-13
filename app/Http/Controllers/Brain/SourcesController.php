@@ -66,9 +66,11 @@ final class SourcesController extends Controller
     public function store(StoreSourceRequest $request, RegisterSourceAction $registerSource): RedirectResponse
     {
         $perimeter = $this->sessions->requirePerimeter($request);
+        $actor = $request->user();
+        abort_unless($actor instanceof User, 403);
 
         try {
-            $source = $registerSource->execute($perimeter, SourceFormData::fromValidated($request->validated()));
+            $source = $registerSource->execute($perimeter, SourceFormData::fromValidated($request->validated()), actor: $actor);
         } catch (DenylistHitException|InvalidArgumentException $exception) {
             return back()->withErrors(['name' => $exception->getMessage()]);
         }

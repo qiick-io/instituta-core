@@ -1,0 +1,26 @@
+# Instituta
+
+> Self-hosted company brain for brand, coding rules, design systems, ideas and plans. Humans and AI agents query the same scoped content over UI, MCP, REST and Artisan. Git is the durable store; writes go through proposals.
+
+Working name pending legal clearance; the repository is private until the maintainer publishes it. Prefer these pages before inventing tenancy shapes.
+
+How to use these docs: decide fit with use-cases.md; shape organisation → companies → products with organising-your-brain.md; install and configure with the ops pages below; treat SPEC.md as the authoritative tenancy and scope list (cases 1–8 and 10 shipped for MVP; case 9 schema only).
+
+## Decide and organise
+
+- [Is Instituta right for me?](use-cases.md): What it does, who it is for, what it is not
+- [Organising your brain](organising-your-brain.md): Hierarchy, inheritance, shared sources, examples, when to use a separate installation, how to place a source
+
+## Product contracts
+
+- [Specification](SPEC.md): Product scope and tenancy cases
+- [Brain format](FORMAT.md): Repository format for brain content
+- [Contracts](CONTRACTS.md): MCP, REST and Artisan contract
+
+## Operate
+
+- [Installation](installation.md): Install, first run, sync workers
+- [Configuration](configuration.md): Environment, roles, tenancy and denylist
+- [Upgrade](upgrade.md): Upgrade steps for an existing install
+- [Backup](backup.md): What to back up and restore
+- [API and MCP usage](api-usage.md): Keys, scopes and contract surfaces

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Data\SourceFormData;
 use App\Enums\SourceProviderEnum;
@@ -18,6 +19,8 @@ use App\Services\SourcePathService;
 use App\Services\SourceTrustService;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
 
 /**
@@ -58,6 +61,21 @@ final class UpdateSourceAction
         return DB::transaction(function () use ($source, $data, $isLocal, $localPath, $actor): Source {
             $current = Source::query()->lockForUpdate()->findOrFail($source->id);
             $previous = $current->maximum_trust_level;
+            $previousVisibility = $current->default_visibility;
+            $wasShared = $current->is_shared;
+            $isShared = $data->isShared ?? $wasShared;
+            $changesDisclosure = $previousVisibility !== $data->defaultVisibility || $wasShared !== $isShared;
+            if ($changesDisclosure) {
+                abort_if($actor === null, 403);
+                Gate::forUser($actor)->authorize('update', $current);
+                Gate::forUser($actor)->authorize('manageDisclosure', Source::class);
+                if ($isShared && $current->scope_type !== ScopeTypeEnum::Company) {
+                    throw ValidationException::withMessages(['is_shared' => __('sources.share_company_only')]);
+                }
+                if ($isShared && ! $wasShared) {
+                    app(ResetLegacySourceSharingAction::class)->execute();
+                }
+            }
             $current->forceFill([
                 'name' => $data->name,
                 'provider' => $data->provider,
@@ -67,7 +85,7 @@ final class UpdateSourceAction
                 'path' => $data->path,
                 'adapter' => $data->adapter,
                 'default_visibility' => $data->defaultVisibility,
-                'is_shared' => $data->isShared,
+                'is_shared' => $isShared,
                 'sync_interval_minutes' => ($data->syncIntervalMinutes ?? 0) > 0 ? $data->syncIntervalMinutes : null,
                 'git_credential_id' => $isLocal ? null : $data->gitCredentialId,
             ]);
@@ -88,6 +106,9 @@ final class UpdateSourceAction
             }
 
             $current->save();
+            if ($changesDisclosure) {
+                app(ActivityEventLoggerService::class)->sourceDisclosureChanged($current, $previousVisibility, $wasShared, $actor);
+            }
 
             if ($hasMoved) {
                 // Pending agent requests were made for the old repository or folder.

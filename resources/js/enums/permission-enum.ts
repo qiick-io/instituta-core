@@ -22,6 +22,7 @@ export enum PermissionEnum {
     CanManageSettings = 'can-manage-settings',
     CanManageGitCredentials = 'can-manage-git-credentials',
     CanManageSourceTrust = 'can-manage-source-trust',
+    CanManageSourceDisclosure = 'can-manage-source-disclosure',
     CanManageSourcePersonalData = 'can-manage-source-personal-data',
     CanUseAi = 'can-use-ai',
 }
