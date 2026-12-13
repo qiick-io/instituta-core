@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\DeleteUserAction;
+use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\RotateApiKeyAction;
 use App\Brain\Enums\RoleEnum;
@@ -29,6 +31,10 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Laravel\Passport\Client;
+use Laravel\Passport\Database\Factories\ClientFactory;
+use Qiick\McpOAuth\Actions\BlockClientAction;
+use Qiick\McpOAuth\Erasure\McpOAuthEraser;
 
 /**
  * Two real sessions on MySQL (InnoDB, REPEATABLE READ) racing on the credential lock order
@@ -89,11 +95,13 @@ function issueConcurrencyKey(Principal $agent, Organisation $organisation): ApiK
 
 /**
  * Runs $holder in this session inside an open transaction, then $waiter in a second session;
- * commits once the second session waits on a lock, and returns what $waiter reported.
+ * once the second session waits on a lock, runs $continuation in this session (the holder's
+ * later steps, which a lock order inversion would deadlock), commits, and returns what $waiter
+ * reported.
  *
  * @return array{outcome: string, elapsed_us: int}
  */
-function raceSessions(Closure $holder, Closure $waiter): array
+function raceSessions(Closure $holder, Closure $waiter, ?Closure $continuation = null): array
 {
     $resultFile = tempnam(sys_get_temp_dir(), 'credential-race-');
     DB::beginTransaction();
@@ -133,6 +141,17 @@ function raceSessions(Closure $holder, Closure $waiter): array
     }
 
     usleep(CONCURRENCY_HOLD_MICROSECONDS);
+
+    try {
+        $continuation?->__invoke();
+    } catch (Throwable $exception) {
+        DB::rollBack();
+        pcntl_waitpid($pid, $status);
+        unlink($resultFile);
+
+        throw $exception;
+    }
+
     DB::commit();
     pcntl_waitpid($pid, $status);
     /** @var array{outcome: string, elapsed_us: int} $result */
@@ -296,4 +315,84 @@ it('lets a client offboarding that waited on a source policy write erase the sou
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
         ->and(Source::query()->whereKey($fixture['source']->id)->exists())->toBeFalse()
         ->and(OffboardingRequest::query()->whereKey($request->id)->firstOrFail()->status)->toBe(OffboardingStatusEnum::Erased);
+});
+
+/**
+ * A person with an OAuth connection: a Passport client, the credential that is its product grant
+ * (an API key row with the client id) and an access token of that person for the client. All committed.
+ *
+ * @return array{user: User, client: Client, credential: ApiKey, token_id: string}
+ */
+function concurrencyOAuthConnection(): array
+{
+    $organisation = Organisation::factory()->create();
+    $user = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($user, $organisation, RoleEnum::Owner);
+    /** @var Client $client */
+    $client = ClientFactory::new()->asPublic()->create();
+    $credential = issueConcurrencyKey($principal, $organisation);
+    $credential->forceFill(['oauth_client_id' => $client->getKey(), 'created_by' => $user->id])->save();
+    $tokenId = bin2hex(random_bytes(40));
+    DB::table('oauth_access_tokens')->insert([
+        'id' => $tokenId, 'user_id' => $user->getKey(), 'client_id' => $client->getKey(), 'scopes' => '["mcp:use"]',
+        'revoked' => false, 'expires_at' => now()->addHour(), 'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    return ['user' => $user, 'client' => $client, 'credential' => $credential, 'token_id' => $tokenId];
+}
+
+/**
+ * Whether the connection is closed for good: the client blocked, the credential revoked, the
+ * person gone and their access token no longer usable.
+ *
+ * @param  array{user: User, client: Client, credential: ApiKey, token_id: string}  $connection
+ */
+function isOAuthConnectionClosed(array $connection): bool
+{
+    return (bool) DB::table('oauth_clients')->where('id', $connection['client']->getKey())->value('revoked')
+        && ApiKey::query()->whereKey($connection['credential']->id)->value('revoked_at') !== null
+        && ! User::query()->whereKey($connection['user']->id)->exists()
+        && ! DB::table('oauth_access_tokens')->where('id', $connection['token_id'])->where('revoked', false)->exists();
+}
+
+it('lets a client block that waited on an account erasure finish without a deadlock', function (): void {
+    $connection = concurrencyOAuthConnection();
+    $user = $connection['user'];
+    $principalIds = $user->principals()->pluck('id')->all();
+
+    // The erasure's first two steps (DeleteUserAction): it locks the person's keys, the block starts
+    // and waits, then the erasure writes the OAuth rows. Were the block to write a Passport row
+    // before the product grant, the erasure would wait on it in turn and InnoDB would abort one.
+    $result = raceSessions(
+        fn () => app(ForgetIdempotencyKeysAction::class)->forPrincipals($principalIds),
+        function () use ($connection): string {
+            app(BlockClientAction::class)->execute($connection['client'], null);
+
+            return (string) $connection['client']->getKey();
+        },
+        fn () => app(McpOAuthEraser::class)->erase((string) $user->getKey(), $user->public_id, McpOAuthEraser::ANONYMISE),
+    );
+
+    expect($result['outcome'])->toStartWith('ok:')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and(DB::table('oauth_clients')->where('id', $connection['client']->getKey())->value('revoked'))->toBeTruthy()
+        ->and(ApiKey::query()->whereKey($connection['credential']->id)->value('revoked_at'))->not->toBeNull()
+        ->and(DB::table('oauth_access_tokens')->where('id', $connection['token_id'])->where('revoked', false)->exists())->toBeFalse();
+});
+
+it('lets an account erasure that waited on a client block finish without a deadlock', function (): void {
+    $connection = concurrencyOAuthConnection();
+
+    $result = raceSessions(
+        fn () => app(BlockClientAction::class)->execute($connection['client'], null),
+        function () use ($connection): string {
+            app(DeleteUserAction::class)->execute($connection['user']);
+
+            return (string) $connection['user']->id;
+        },
+    );
+
+    expect($result['outcome'])->toStartWith('ok:')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and(isOAuthConnectionClosed($connection))->toBeTrue();
 });
