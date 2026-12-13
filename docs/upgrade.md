@@ -20,9 +20,11 @@ Before upgrading a deployment that set `INSTITUTA_MCP_ENABLED=false` or `MCP_OAU
 
 ## Client ID Metadata Documents
 
-The CIMD control is now **Allow Client ID Metadata Documents** under **Instance → Integrations**. It starts enabled on new installations. If the previous `MCP_OAUTH_CIMD_ENABLED` value was false, keep that value in place for `php artisan instituta:upgrade`. The upgrade saves the opt-out as an audited UI setting if no administrator choice exists. Before the first upgrade, the legacy opt-out also keeps CIMD off while the UI setting is absent. After upgrading, remove the retired variable and use `php artisan mcp-oauth:check` to confirm the state. The check warns while the retired key is present.
+The CIMD control is now **Allow Client ID Metadata Documents** under **Instance → Integrations**. It starts enabled on new installations. If the previous `MCP_OAUTH_CIMD_ENABLED` value was false, keep that value in place for `php artisan instituta:upgrade`. The upgrade saves the opt-out as an audited UI setting if no administrator choice exists. Before the first upgrade, the legacy opt-out also keeps CIMD off while the UI setting is absent. After upgrading, remove the retired variable and use `php artisan mcp-oauth:check` to confirm the state. While the retired key is still set to off, CIMD stays off even if the UI setting allows it, and the check fails.
 
 ## Recreate an earlier beta database
+
+The 1.0 connector and native publishing schema is folded into the existing create migrations. Confirm the database is disposable before following the reset procedure below. Recreate existing source registrations and Git credentials after resetting and reimport their content.
 
 Pre-release schema changes such as `proposals.materialisation_attempt` are folded into their create migrations. `instituta:check` validates live table and column names, supported native base types, and nullability for ordinary columns even when those migrations are already recorded. Type comparisons ignore string length limits, and generated columns are checked for presence and base type. An upgrade exits with `beta schema drift: reset the database (docs/upgrade.md)` if this check fails. Run `php artisan instituta:check` directly to identify the differences.
 

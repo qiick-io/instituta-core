@@ -23,7 +23,6 @@ use App\Models\Source;
 use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
-use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 
@@ -88,13 +87,14 @@ it('reports malformed typed frontmatter without echoing the attacker-controlled 
         ->and(array_column($report['issues'], 'code'))->toContain('invalid_rule_applicability', 'invalid_relation');
 });
 
-it('rejects a relation outside the closed vocabulary at the database too', function (): void {
+it('rejects a relation outside the closed vocabulary when writing a graph edge', function (): void {
     app(SourceSyncService::class)->sync($this->source->fresh());
     $item = Item::query()->where('source_id', $this->source->id)->firstOrFail();
 
     expect(fn () => ItemLink::query()->create([
         'from_item_id' => $item->id, 'organisation_id' => $item->organisation_id, 'target' => 'x', 'relation' => 'owns',
-    ]))->toThrow(QueryException::class);
+    ]))->toThrow(InvalidArgumentException::class, 'Unsupported item link relation.');
+    $this->assertDatabaseMissing('item_links', ['from_item_id' => $item->id, 'relation' => 'owns']);
 });
 
 it('does not tell agents to follow untrusted resolved entries as rules in the product context prompt', function (): void {

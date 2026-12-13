@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\PurgeSourceDependenciesAction;
 use App\Actions\RevokeApiKeyAction;
 use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\ScopeTypeEnum;
@@ -38,6 +39,7 @@ final class ClientErasureService
         private readonly RevokeApiKeyAction $revokeApiKey,
         private readonly PrincipalLifecycleService $principals,
         private readonly ClientOffboardingInventoryService $inventory,
+        private readonly PurgeSourceDependenciesAction $purgeSourceDependencies,
     ) {}
 
     /**
@@ -111,10 +113,14 @@ final class ClientErasureService
             $this->inventory->forClient(ItemChange::query(), $company)->delete();
 
             foreach ($lockedSources as $source) {
+                $this->purgeSourceDependencies->execute($source);
+            }
+            $sources->delete();
+
+            foreach ($lockedSources as $source) {
                 app(BrainAssetStorageService::class)->erasePersonalData($source);
                 app(LocalSourceSnapshotService::class)->forget($source->id);
             }
-            $sources->delete();
 
             // Logos (#257) are the client's data too.
             $logos = app(LogoStorageService::class);

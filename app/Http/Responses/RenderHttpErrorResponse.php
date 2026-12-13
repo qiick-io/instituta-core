@@ -6,6 +6,7 @@ namespace App\Http\Responses;
 
 use App\Http\Middleware\HandleInertiaRequests;
 use Illuminate\Http\Request;
+use Inertia\DeferProp;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
@@ -59,6 +60,10 @@ final class RenderHttpErrorResponse
 
     /**
      * Share HandleInertiaRequests props so AppLayout has auth after a model-binding 404.
+     *
+     * Deferred props resolve now: Inertia would load them with a GET of the
+     * failed request's URL, which for a POST is another request. On the MCP
+     * OAuth consent endpoint that GET is a new, refused authorization.
      */
     private static function shareInertiaProps(Request $request): void
     {
@@ -66,7 +71,10 @@ final class RenderHttpErrorResponse
             return;
         }
 
-        Inertia::share(app(HandleInertiaRequests::class)->share($request));
+        Inertia::share(array_map(
+            static fn (mixed $property): mixed => $property instanceof DeferProp ? static fn (): mixed => $property() : $property,
+            app(HandleInertiaRequests::class)->share($request),
+        ));
     }
 
     private static function shouldUseDefaultResponse(Request $request): bool
