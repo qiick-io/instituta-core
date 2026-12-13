@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 return [
+    'share_company_only' => 'Die Freigabe ist für Quellen auf Unternehmensebene verfügbar.',
     'move_syncing' => 'Warte, bis die laufende Synchronisierung abgeschlossen ist, und verschiebe dann die Quelle.',
     'move_scope_changed' => 'Der Bereich der Quelle hat sich geändert. Öffne ihre Einstellungen erneut und prüfe die Verschiebung.',
     'moved' => 'Quelle verschoben.',

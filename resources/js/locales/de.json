@@ -770,7 +770,8 @@
                 "saveFirst": "Speichere die Einstellungen der Quelle, bevor du sie verschiebst.",
                 "reviewMove": "Verschiebung prüfen",
                 "confirmTitle": "{{name}} verschieben?",
-                "confirmDescription": "Verschiebe diese Quelle und alle indexierten Inhalte von {{from}} nach {{to}}. Der Zugriff richtet sich nach dem Zielbereich. Die Einstellungen für Sichtbarkeit und Freigabe gelten weiterhin.",
+                "confirmDescription": "Verschiebe diese Quelle und alle indexierten Inhalte von {{from}} nach {{to}}. Der Zugriff richtet sich nach dem Zielbereich. Bestätige die Freigabe hier, wenn sie bestehen bleiben soll.",
+                "keepSharing": "Diese Unternehmensquelle weiterhin in der Organisation freigeben",
                 "confirmMove": "Quelle verschieben"
             },
             "title": "Quellen",

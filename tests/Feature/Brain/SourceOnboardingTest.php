@@ -147,6 +147,23 @@ it('offers inline product creation under an own company and registers the chosen
     $this->assertDatabaseHas('sources', ['company_id' => $company->id, 'product_id' => $productId]);
 });
 
+it('requires disclosure permission to share a company source at registration', function (): void {
+    fakeSourceAccessProbe();
+    $company = Company::factory()->client()->for($this->organisation)->create();
+    $receipt = (string) $this->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+    ])->assertOk()->json('receipt');
+    $payload = onboardingSourceFields($receipt, [
+        'scope_type' => 'company', 'scope_id' => $company->id, 'is_shared' => true,
+    ]);
+
+    $this->post(route('sources.store'), $payload)->assertForbidden();
+    $this->actingAs(grantInstanceSuperAdmin($this->owner))->post(route('sources.store'), $payload)->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('sources', ['company_id' => $company->id, 'is_shared' => true]);
+    $this->assertDatabaseHas('activity_log', ['event' => 'source.disclosure_changed', 'causer_id' => $this->owner->id]);
+});
+
 it('keeps company owners inside their own scope even when a sibling belongs to the same organisation', function (): void {
     fakeSourceAccessProbe();
     $company = Company::factory()->client()->for($this->organisation)->create();

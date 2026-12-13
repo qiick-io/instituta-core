@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 return [
+    'share_company_only' => 'La condivisione è disponibile per le fonti a livello di azienda.',
     'move_syncing' => 'Attendi la fine della sincronizzazione in corso, poi sposta la fonte.',
     'move_scope_changed' => 'L’ambito della fonte è cambiato. Riapri le impostazioni per verificare e riprovare.',
     'moved' => 'Fonte spostata.',

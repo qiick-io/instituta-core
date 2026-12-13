@@ -786,7 +786,8 @@
                 "saveFirst": "Salva le impostazioni della fonte prima di spostarla.",
                 "reviewMove": "Verifica lo spostamento",
                 "confirmTitle": "Spostare {{name}}?",
-                "confirmDescription": "Sposta questa fonte e tutti i suoi contenuti indicizzati da {{from}} a {{to}}. L’accesso seguirà l’ambito di destinazione. Le impostazioni di visibilità e condivisione rimangono valide.",
+                "confirmDescription": "Sposta questa fonte e tutti i suoi contenuti indicizzati da {{from}} a {{to}}. L’accesso seguirà l’ambito di destinazione. Conferma qui per mantenere la condivisione.",
+                "keepSharing": "Continua a condividere questa fonte aziendale con l’organizzazione",
                 "confirmMove": "Sposta fonte"
             },
             "title": "Fonti",

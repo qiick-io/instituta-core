@@ -181,6 +181,33 @@ it('creates a client and its product in Review and moves the source with confirm
     expect($source->refresh()->company_id)->toBe($destination->id)->and($source->product_id)->toBeNull();
 });
 
+it('creates a product under the own company from source Review', function (): void {
+    Queue::fake([SyncSourceJob::class]);
+    fakeBrowserSourceProbe();
+    [$user, $organisation] = sourceOnboardingAccount(RoleEnum::Owner);
+    Company::factory()->own()->for($organisation)->create(['name' => 'Qiick']);
+    $this->actingAs($user);
+
+    visit(route('repositories.index', absolute: false))
+        ->press('Add source')
+        ->press('GitHub')
+        ->fill('input[name="remote_url"]', 'https://github.com/example/team-handbook')
+        ->press('Check access')
+        ->waitForText('Instituta can read Team Handbook')
+        ->press('Continue')
+        ->click('button[role="combobox"]:has-text("Example Organisation")')
+        ->click('[role="option"]:has-text("Qiick (your company)")')
+        ->press('New product')
+        ->fill('[role="dialog"] input[id$="-name"]', 'Excubia')
+        ->press('Create product')
+        ->waitForText('This source will be linked to: Example Organisation / Qiick / Excubia')
+        ->click('[role="dialog"] button:has-text("Add source")')
+        ->waitForText('First sync queued');
+
+    $source = Source::query()->sole();
+    expect($source->company?->name)->toBe('Qiick')->and($source->product?->name)->toBe('Excubia');
+});
+
 it('checks and saves a private connection without leaving the Dashboard drawer', function (string $mode): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     Queue::fake([SyncSourceJob::class]);

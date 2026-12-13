@@ -10,6 +10,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
+use App\Enums\PermissionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\RoleEnum as AppRoleEnum;
 use App\Models\Company;
@@ -92,7 +93,7 @@ it('moves all scoped index rows and historical snapshots, and audits the actor a
         $this->assertDatabaseHas($record->getTable(), ['id' => $record->id, ...$after]);
     }
     expect($source->refresh()->scope_type)->toBe(ScopeTypeEnum::Company)
-        ->and($source->is_shared)->toBeTrue()
+        ->and($source->is_shared)->toBeFalse()
         ->and($incoming->refresh()->organisation_id)->toBe($other->organisation_id);
     $revisions = ItemRevision::query()->where('source_id', $source->id)->get();
     expect($revisions)->toHaveCount(2);
@@ -106,8 +107,21 @@ it('moves all scoped index rows and historical snapshots, and audits the actor a
     $audit = Activity::query()->where('event', 'source.moved')->sole();
     expect($audit->subject_id)->toBe($source->id)
         ->and((int) $audit->causer_id)->toBe($this->owner->id)
-        ->and($audit->properties['from'])->toMatchArray([...$before, 'scope_type' => 'product'])
-        ->and($audit->properties['to'])->toMatchArray([...$after, 'scope_type' => 'company']);
+        ->and($audit->properties['from'])->toMatchArray([...$before, 'scope_type' => 'product', 'is_shared' => true])
+        ->and($audit->properties['to'])->toMatchArray([...$after, 'scope_type' => 'company', 'is_shared' => false]);
+});
+
+it('keeps company sharing only when a permitted operator reconfirms it', function (): void {
+    $this->source->update(['scope_type' => ScopeTypeEnum::Company, 'product_id' => null]);
+    $url = route('sources.move', $this->source);
+    $payload = [...$this->payload, 'from_scope_id' => $this->source->company_id, 'keep_sharing' => true];
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $this->actingAs($this->owner)->patch($url, $payload)->assertForbidden();
+
+    $this->owner->givePermissionTo(PermissionEnum::CanManageSourceDisclosure->value);
+    $this->patch($url, $payload)->assertSessionHasNoErrors();
+    expect($this->source->refresh()->is_shared)->toBeTrue()
+        ->and(Activity::query()->where('event', 'source.moved')->sole()->properties['is_sharing_reconfirmed'])->toBeTrue();
 });
 
 it('enforces the dedicated permission, actor scope, and confirmation on the move route', function (): void {

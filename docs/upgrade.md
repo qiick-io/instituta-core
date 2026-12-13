@@ -28,7 +28,7 @@ The CIMD control is now **Allow Client ID Metadata Documents** under **Instance 
 
 ## Source ownership
 
-The standard upgrade syncs `can-move-sources` and adds it to the built-in Admin role. Review which operators should have this permission. Existing sources keep their locations and sharing settings through the upgrade. The Add source Review step now requires an explicit destination. See [How to organise sources](configuration.md#how-to-organise-sources).
+The standard upgrade syncs `can-move-sources` and adds it to the built-in Admin role. Review which operators should have this permission. Grant `can-manage-source-disclosure` to operators who should change source sharing or default visibility. The Add source Review step now requires an explicit destination. See [How to organise sources](configuration.md#how-to-organise-sources).
 
 MCP callers of `instituta_source_update` must omit `default_visibility`. People change visibility and sharing in **Settings → Sources**. The tool still supports sync schedules and the existing trust and personal data workflows.
 

@@ -770,7 +770,8 @@
                 "saveFirst": "Save your source settings before moving it.",
                 "reviewMove": "Review move",
                 "confirmTitle": "Move {{name}}?",
-                "confirmDescription": "Move this source and all its indexed content from {{from}} to {{to}}. Access will follow the destination scope. Existing visibility and sharing settings still apply.",
+                "confirmDescription": "Move this source and all its indexed content from {{from}} to {{to}}. Access will follow the destination scope. Sharing turns off unless you confirm it here.",
+                "keepSharing": "Keep sharing this company source across the organisation",
                 "confirmMove": "Move source"
             },
             "title": "Sources",

@@ -6,6 +6,7 @@ import { CollapsibleSection } from '@/components/collapsible-section';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
 import { PasswordInput } from '@/components/password-input';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import {
     SourceScopePicker,
@@ -19,12 +20,14 @@ export function SourceMoveSection({
     fromScopeId,
     picker,
     disabled,
+    canKeepSharing,
     onMoved,
 }: {
     source: { id: string; name: string };
     fromScopeId: string;
     picker: SourceScopeOptions;
     disabled: boolean;
+    canKeepSharing: boolean;
     onMoved: () => void;
 }) {
     const { t } = useTranslation();
@@ -35,6 +38,7 @@ export function SourceMoveSection({
         scope_id: '',
         scope_type: '',
         confirmed: true,
+        keep_sharing: false,
         password: '',
     });
     const options = picker.options.filter(
@@ -94,13 +98,15 @@ export function SourceMoveSection({
                         ...data,
                         scope_id: option.id,
                         scope_type: option.type,
+                        keep_sharing: false,
                     }));
                     form.clearErrors();
                 }}
                 error={
                     form.errors.scope_id ??
                     form.errors.scope_type ??
-                    form.errors.from_scope_id
+                    form.errors.from_scope_id ??
+                    form.errors.keep_sharing
                 }
                 disabled={disabled || form.processing}
             />
@@ -120,6 +126,7 @@ export function SourceMoveSection({
                         if (!open && !form.processing) {
                             setIsConfirming(false);
                             form.setData('password', '');
+                            form.setData('keep_sharing', false);
                             form.clearErrors('password');
                         }
                     }}
@@ -140,6 +147,26 @@ export function SourceMoveSection({
                                     ),
                                 })}
                             </p>
+                            {canKeepSharing && to.type === 'company' ? (
+                                <Field orientation="horizontal">
+                                    <Checkbox
+                                        id={`${passwordId}-keep-sharing`}
+                                        checked={form.data.keep_sharing}
+                                        disabled={form.processing}
+                                        onCheckedChange={(checked) =>
+                                            form.setData(
+                                                'keep_sharing',
+                                                checked === true,
+                                            )
+                                        }
+                                    />
+                                    <FieldLabel
+                                        htmlFor={`${passwordId}-keep-sharing`}
+                                    >
+                                        {t('brain.sources.scope.keepSharing')}
+                                    </FieldLabel>
+                                </Field>
+                            ) : null}
                             <Field
                                 data-invalid={
                                     Boolean(form.errors.password) || undefined

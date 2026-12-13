@@ -30,6 +30,7 @@ final class MoveSourceRequest extends FormRequest
             'scope_id' => ['required', 'uuid'],
             'from_scope_id' => ['required', 'uuid'],
             'confirmed' => ['required', 'accepted'],
+            'keep_sharing' => ['sometimes', 'boolean'],
             'password' => ['bail', 'required', 'string', 'max:1024', 'current_password:web'],
         ];
     }

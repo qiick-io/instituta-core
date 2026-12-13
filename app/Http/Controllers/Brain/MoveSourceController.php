@@ -27,6 +27,7 @@ final class MoveSourceController
             ScopeTypeEnum::from($request->validated('scope_type')),
             $request->validated('scope_id'),
             $request->validated('from_scope_id'),
+            $request->boolean('keep_sharing'),
         );
 
         return to_route('repositories.index')->with('success', __('sources.moved'));

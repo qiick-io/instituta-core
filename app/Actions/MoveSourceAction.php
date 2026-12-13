@@ -32,7 +32,7 @@ final readonly class MoveSourceAction
         private ActivityEventLoggerService $activity,
     ) {}
 
-    public function execute(User $actor, PerimeterData $session, Source $source, ScopeTypeEnum $destinationType, string $destinationId, string $originId): void
+    public function execute(User $actor, PerimeterData $session, Source $source, ScopeTypeEnum $destinationType, string $destinationId, string $originId, bool $shouldKeepSharing = false): void
     {
         $lock = $this->sync->lockFor($source->id);
         if (! $lock->get()) {
@@ -40,7 +40,7 @@ final readonly class MoveSourceAction
         }
 
         try {
-            DB::transaction(function () use ($actor, $session, $source, $destinationType, $destinationId, $originId): void {
+            DB::transaction(function () use ($actor, $session, $source, $destinationType, $destinationId, $originId, $shouldKeepSharing): void {
                 // Contract reads and client exports use this boundary to get a consistent index.
                 Organisation::query()->lockForUpdate()->findOrFail($source->organisation_id);
                 $current = Source::query()->lockForUpdate()->findOrFail($source->id);
@@ -56,11 +56,18 @@ final readonly class MoveSourceAction
                     return;
                 }
 
+                if ($shouldKeepSharing) {
+                    Gate::forUser($actor)->authorize('manageDisclosure', Source::class);
+                    if (! $current->is_shared || $destinationType !== ScopeTypeEnum::Company) {
+                        throw ValidationException::withMessages(['keep_sharing' => __('sources.share_company_only')]);
+                    }
+                }
+
                 [$organisationId, $companyId, $productId] = $this->columns->columnsFor($destination);
                 abort_unless($organisationId === $current->organisation_id, 403);
-                $previous = Arr::only($current->getRawOriginal(), Source::SCOPE_FIELDS);
+                $previous = [...Arr::only($current->getRawOriginal(), Source::SCOPE_FIELDS), 'is_shared' => $current->is_shared];
                 $columns = ['organisation_id' => $organisationId, 'company_id' => $companyId, 'product_id' => $productId];
-                $newScope = [...$columns, 'scope_type' => $destinationType->value];
+                $newScope = [...$columns, 'scope_type' => $destinationType->value, 'is_shared' => $shouldKeepSharing];
                 $current->forceFill($newScope)->save();
 
                 $this->rewriteIndex($current, $columns);
@@ -69,6 +76,7 @@ final readonly class MoveSourceAction
                     'organisation_id' => $organisationId,
                     'from' => $previous,
                     'to' => $newScope,
+                    'is_sharing_reconfirmed' => $shouldKeepSharing,
                 ]);
             }, attempts: 3);
         } finally {

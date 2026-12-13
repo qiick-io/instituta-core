@@ -43,6 +43,7 @@ export function SourceReviewScope({
             ...data,
             scope_id: option.id,
             scope_type: option.type,
+            is_shared: option.type === 'company' && data.is_shared,
         }));
         form.clearErrors('scope_id', 'scope_type');
     };
