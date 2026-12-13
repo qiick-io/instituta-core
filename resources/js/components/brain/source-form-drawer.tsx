@@ -4,6 +4,8 @@ import { useTranslation } from 'react-i18next';
 import SourcesController from '@/actions/App/Http/Controllers/Brain/SourcesController';
 import { FormFooterActions } from '@/components/form-footer-actions';
 import { SourceFormFields, type SourceSettingsRow } from './source-form-fields';
+import type { SourceScopeOptions } from './source-scope-picker';
+import { SourceMoveSection } from './source-move-section';
 import {
     Drawer,
     DrawerBody,
@@ -35,6 +37,7 @@ export type SourceCreationOptions = {
     canManageDisclosure: boolean;
     scopeType: string;
     allowedHosts: string[];
+    scopePicker: SourceScopeOptions;
 };
 
 export type SourceDraft = {
@@ -45,6 +48,7 @@ export type SourceDraft = {
 
 export type SourceFormRow = {
     id: string;
+    move_from_scope_id: string | null;
     name: string;
     provider: string;
     remote_url: string | null;
@@ -103,6 +107,7 @@ export function SourceFormDrawer({
     onOfferCredential,
     returnTo,
     draft,
+    scopePicker,
 }: {
     editing: SourceFormRow | null;
     trustRow?: SourceSettingsRow | null;
@@ -115,6 +120,7 @@ export function SourceFormDrawer({
     onOfferCredential?: (host: string, remoteUrl: string) => void;
     returnTo?: 'explorer' | 'graph';
     draft?: SourceDraft | null;
+    scopePicker?: SourceScopeOptions;
 }) {
     const { t } = useTranslation();
     const form = useForm<SourceForm>({ ...EMPTY_SOURCE_FORM });
@@ -308,6 +314,25 @@ export function SourceFormDrawer({
                                             shouldRefreshCredentials.current = true;
                                         }}
                                     />
+                                    {editing?.move_from_scope_id &&
+                                    scopePicker ? (
+                                        <SourceMoveSection
+                                            key={editing.id}
+                                            source={editing}
+                                            fromScopeId={
+                                                editing.move_from_scope_id
+                                            }
+                                            picker={scopePicker}
+                                            canKeepSharing={
+                                                editing.is_shared &&
+                                                canManageDisclosure
+                                            }
+                                            disabled={
+                                                form.processing || form.isDirty
+                                            }
+                                            onMoved={onSuccess}
+                                        />
+                                    ) : null}
                                 </DrawerBody>
 
                                 <DrawerFooter>

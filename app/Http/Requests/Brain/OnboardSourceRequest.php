@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Brain;
 
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Data\InitialSourcePolicyData;
 use App\Models\Source;
@@ -31,6 +32,8 @@ final class OnboardSourceRequest extends StoreSourceRequest
             ...parent::rules(),
             'return_to' => ['nullable', Rule::in(['explorer', 'graph', 'dashboard'])],
             'access_receipt' => ['required', 'string', 'max:8192'],
+            'scope_type' => ['required', Rule::enum(ScopeTypeEnum::class)],
+            'scope_id' => ['required', 'uuid'],
             'trust_level' => ['required', Rule::enum(TrustLevelEnum::class)],
             'allows_personal_data' => ['required', 'boolean'],
             'source_name_confirmation' => ['nullable', 'required_if:trust_level,authoritative', 'string', 'max:255'],

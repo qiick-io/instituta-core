@@ -18,7 +18,7 @@ Instituta is a self-hosted **company brain**. It holds brand, coding rules, desi
 | You are… | Typical shape | SPEC cases |
 | -------- | ------------- | ---------- |
 | A freelancer with clients | One organisation; your own company for personal material; one client company per client; products under each client when useful | 1, 4, 5, 8 |
-| A company with its own products | One organisation; one **client** company (or several) for the product line, with one product each (or several related products that inherit org rules). **Coming soon:** products under the own company | 1, 2 |
+| A company with its own products | One organisation with products under your own company. Use inheritance for company-wide and organisation-wide rules. | 1, 2 |
 | An agency with many clients and products | One organisation; own company for agency material (sources at organisation or own-company scope); many client companies × products; export and offboarding when a client leaves | 2, 4, 8 |
 | Mixed: freelance clients plus your own product line | Same organisation; client companies for client work and for your own product line until own-company products ship; turn inheritance off on products that must stay separate | 2, 3, 4 |
 

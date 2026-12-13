@@ -109,13 +109,16 @@ it('redirects product create and edit pages to the index drawer deep links', fun
         ]));
 });
 
-it('creates a product under an owned client with inherit default true', function (): void {
+it('creates a product under an own company or a client with inherit default true', function (bool $isOwn): void {
     ['org' => $org, 'user' => $user] = clientProductsOwnerContext();
 
-    $client = Company::factory()->client()->create([
+    $client = ($isOwn ? Company::factory()->own() : Company::factory()->client())->create([
         'organisation_id' => $org->id,
     ]);
 
+    $this->actingAs($user)
+        ->get(route('clients.products.index', $client))
+        ->assertOk();
     $this->actingAs($user)
         ->post(route('clients.products.store', $client), [
             'name' => 'New App',
@@ -136,7 +139,7 @@ it('creates a product under an owned client with inherit default true', function
         'event' => 'product.created',
         'subject_id' => $product->id,
     ]);
-});
+})->with(['own company' => true, 'client' => false]);
 
 it('creates an isolated product when inherits_from_parent is false', function (): void {
     ['org' => $org, 'user' => $user] = clientProductsOwnerContext();

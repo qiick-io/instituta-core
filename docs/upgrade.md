@@ -26,6 +26,12 @@ The CIMD control is now **Allow Client ID Metadata Documents** under **Instance 
 
 `AI_ASSISTANT_ENABLED` is retired. The assistant is now the audited **Turn on the in-app assistant** switch under **Settings → AI → Models**, off on every install until an administrator turns it on, so an install that set the variable to `true` turns it on again there. `SECURITY_HEADERS_ENABLED` is retired too: the browser defence headers are always on, and their values stay tunable with `SECURITY_X_FRAME_OPTIONS`, `SECURITY_REFERRER_POLICY`, `SECURITY_PERMISSIONS_POLICY` and `SECURITY_CSP`. Remove both variables from `.env` after upgrading.
 
+## Source ownership
+
+The standard upgrade syncs `can-move-sources` and adds it to the built-in Admin role. Review which operators should have this permission. Grant `can-manage-source-disclosure` to operators who should change source sharing or default visibility. The Add source Review step now requires an explicit destination. See [How to organise sources](configuration.md#how-to-organise-sources).
+
+MCP callers of `instituta_source_update` must omit `default_visibility`. People change visibility and sharing in **Settings → Sources**. The tool still supports sync schedules and the existing trust and personal data workflows.
+
 ## Recreate an earlier beta database
 
 The 1.0 connector and native publishing schema is folded into the existing create migrations. Confirm the database is disposable before following the reset procedure below. Recreate existing source registrations and Git credentials after resetting and reimport their content.

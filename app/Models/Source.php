@@ -84,6 +84,13 @@ class Source extends Model
 
     public const array LOCATION_FIELDS = ['provider', 'remote_url', 'local_path', 'ref', 'path', 'adapter'];
 
+    public const array SCOPE_FIELDS = ['scope_type', 'organisation_id', 'company_id', 'product_id'];
+
+    public function scopeId(): string
+    {
+        return $this->product_id ?? $this->company_id ?? $this->organisation_id;
+    }
+
     public const string DECLARED_TRUST_REPORT_KEY = 'declared_trust_level';
 
     protected $attributes = ['trust_level' => 'untrusted', 'maximum_trust_level' => 'untrusted', 'personal_data_consent_id' => null];
@@ -121,7 +128,7 @@ class Source extends Model
     public function trustConfigurationFingerprint(): string
     {
         return hash('sha256', serialize(Arr::only($this->getRawOriginal(), [
-            'id', 'name', ...self::LOCATION_FIELDS, 'maximum_trust_level',
+            'id', 'name', ...self::LOCATION_FIELDS, ...self::SCOPE_FIELDS, 'maximum_trust_level',
         ])));
     }
 
@@ -129,7 +136,7 @@ class Source extends Model
     public function personalDataConfigurationFingerprint(): string
     {
         return hash('sha256', serialize(Arr::only($this->getRawOriginal(), [
-            'id', 'name', ...self::LOCATION_FIELDS, 'personal_data_consent_id',
+            'id', 'name', ...self::LOCATION_FIELDS, ...self::SCOPE_FIELDS, 'personal_data_consent_id',
         ])));
     }
 

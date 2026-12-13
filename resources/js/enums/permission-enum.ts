@@ -24,6 +24,7 @@ export enum PermissionEnum {
     CanManageSourceTrust = 'can-manage-source-trust',
     CanManageSourceDisclosure = 'can-manage-source-disclosure',
     CanManageSourcePersonalData = 'can-manage-source-personal-data',
+    CanMoveSources = 'can-move-sources',
     CanUseAi = 'can-use-ai',
 }
 

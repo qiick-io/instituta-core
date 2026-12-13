@@ -198,20 +198,41 @@ final readonly class BrainPerimeterQueryService
     /** Checks whether one grant covers the whole scope, including restricted visibility. */
     public function allowsUnrestrictedScope(PerimeterData $perimeter, string $action): bool
     {
-        $request = $this->request($perimeter, $action);
+        $type = $this->scopeCandidateType($perimeter->scopeType);
 
-        if ($request === null) {
-            return false;
+        return $this->unrestrictedScopes($perimeter, $action, $type)
+            ?->where('record_key', 'scope-'.$this->scopeRecordKey($perimeter))->exists() ?? false;
+    }
+
+    /** @return array<string, true> */
+    public function unrestrictedScopeKeys(PerimeterData $perimeter, string $action): array
+    {
+        $keys = [];
+        foreach (ScopeTypeEnum::cases() as $type) {
+            $candidate = $this->scopeCandidateType($type);
+            $records = $this->unrestrictedScopes($perimeter, $action, $candidate)?->pluck('record_key') ?? [];
+            foreach ($records as $record) {
+                $keys[$record] = true;
+            }
         }
 
-        $scopeType = match ($perimeter->scopeType) {
+        return $keys;
+    }
+
+    private function scopeCandidateType(ScopeTypeEnum $type): string
+    {
+        return match ($type) {
             ScopeTypeEnum::Organisation => 'scope-organisations',
             ScopeTypeEnum::Company => 'scope-companies',
             ScopeTypeEnum::Product => 'scope-products',
         };
+    }
 
-        return $this->evaluator->constraintFor($request, $scopeType)->query()->useWritePdo()
-            ->where('record_key', 'scope-'.$this->scopeRecordKey($perimeter))->exists();
+    private function unrestrictedScopes(PerimeterData $perimeter, string $action, string $candidate): ?QueryBuilder
+    {
+        $request = $this->request($perimeter, $action);
+
+        return $request === null ? null : $this->evaluator->constraintFor($request, $candidate)->query()->useWritePdo();
     }
 
     /** Checks proposed attributes in the writer's transaction against the registered scope. */
