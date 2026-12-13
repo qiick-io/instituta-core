@@ -124,9 +124,9 @@ final class McpOAuthGrantService implements GrantCeilingContract, GrantStoreCont
         return $this->record($credential);
     }
 
-    public function revoke(string $grantId, ?string $actorIdentifier, RevocationReasonEnum $reason): void
+    public function revoke(string $grantId, ?string $actorIdentifier, RevocationReasonEnum $reason): bool
     {
-        $this->revokeMatching($this->credentials()->whereKey($grantId), $reason);
+        return $this->revokeMatching($this->credentials()->whereKey($grantId), $reason) === 1;
     }
 
     public function revokeAllForClient(string $clientId, ?string $actorIdentifier, RevocationReasonEnum $reason): void
@@ -174,14 +174,16 @@ final class McpOAuthGrantService implements GrantCeilingContract, GrantStoreCont
      * those still active as last committed, so it never waits in a cycle with a deactivation.
      *
      * @param  Builder<ApiKey>  $credentials
+     * @return int how many credentials this call moved from active to revoked
      */
-    private function revokeMatching(Builder $credentials, RevocationReasonEnum $reason): void
+    private function revokeMatching(Builder $credentials, RevocationReasonEnum $reason): int
     {
-        DB::transaction(function () use ($credentials, $reason): void {
+        return DB::transaction(function () use ($credentials, $reason): int {
             /** @var list<string> $ids */
             $ids = array_values($credentials->pluck('id')->all());
             $active = app(CredentialLockService::class)->lock([], $ids)['keys']->whereNull('revoked_at')->modelKeys();
-            $this->credentials()->whereKey($active)->update(['revoked_at' => now(), 'oauth_revocation_reason' => $reason->value]);
+
+            return $this->credentials()->whereKey($active)->whereNull('revoked_at')->update(['revoked_at' => now(), 'oauth_revocation_reason' => $reason->value]);
         });
     }
 

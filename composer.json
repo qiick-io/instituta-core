@@ -26,7 +26,7 @@
         "qiick/laravel-ai-conversations": "dev-develop#769e3f97f4c5c13077f8bb43361b6a66c1301d25 as 0.1.0-beta",
         "qiick/laravel-api-keys": "dev-develop",
         "qiick/laravel-http-basics": "dev-develop#0c14a9573985e76526191d2a811269ee3c312580 as 1.0.0-beta.3",
-        "qiick/laravel-mcp-oauth": "dev-develop#078dfa47c0365aa2844b71fa7d7b8351cd1b0dd1 as 1.0.0-beta.3",
+        "qiick/laravel-mcp-oauth": "dev-develop#762e005ad5d1bfb0c586b0fbe72dffc4ac783866 as 1.0.0-beta.3",
         "qiick/laravel-outbound": "dev-develop as 0.2.x-dev",
         "smalot/pdfparser": "^2.13",
         "spatie/laravel-activitylog": "^5.1.3",
