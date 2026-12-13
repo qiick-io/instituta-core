@@ -321,7 +321,7 @@ it('names both editable hex fields and preserves reading preferences and their k
 })->with(['light', 'dark']);
 
 it('returns from keyboard help, command palette, notifications and the disabled assistant composer', function (string $mode): void {
-    config(['ai.assistant.enabled' => false]);
+    setAiAssistantEnabled(false);
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     $this->actingAs(grantInstanceSuperAdmin(seededA11yOwner()['user']));
     $page = visitA11y(route('explorer.index', absolute: false), $mode);
@@ -380,7 +380,8 @@ it('names the two-factor setup controls and returns keyboard focus when dismisse
 })->with(['light', 'dark']);
 
 it('announces assistant status without announcing streaming fragments', function (string $mode): void {
-    config(['ai.assistant.enabled' => true, 'ai.providers.openai-compatible.url' => 'http://127.0.0.1:9/v1']);
+    config(['ai.providers.openai-compatible.url' => 'http://127.0.0.1:9/v1']);
+    setAiAssistantEnabled(true);
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     $this->actingAs(grantInstanceSuperAdmin(seededA11yOwner()['user']));
     $page = visitA11y(route('ai.index', absolute: false), $mode);

@@ -56,7 +56,7 @@ Out of MVP (schema must not block): teams inside a product, mergers, per-country
 - **Writes as proposals:** agents and people propose changes when the key holds `brain:write` and the principal role may propose (owner or member); people accept or reject them in the review inbox; accepted proposals become a branch and a pull request on the source, never a direct write.
 - Search uses PostgreSQL full-text (reference), SQLite FTS5 or a MySQL word-prefix scan. Hybrid search with embeddings is optional (`AI_EMBEDDINGS_ENABLED`, off by default).
 - Fortify auth; API keys from Settings and Artisan; roles and permissions; user groups with brain access.
-- UI: Explorer (files of every source, reading view, assets, mini-graph), whole-brain graph, resolved view ("what the agent sees"), review inbox (proposals and gaps), activity with agent calls and session replay, notifications, ⌘K command palette, optional in-app assistant (`AI_ASSISTANT_ENABLED`, off by default).
+- UI: Explorer (files of every source, reading view, assets, mini-graph), whole-brain graph, resolved view ("what the agent sees"), review inbox (proposals and gaps), activity with agent calls and session replay, notifications, ⌘K command palette, optional in-app assistant (off by default, an audited switch in Settings → AI → Models).
 - **Agency portal:** clients and products, scope switcher, client subtree export, offboarding erasure, per-tenant monthly quotas.
 - Freeze/unfreeze; install/upgrade; `/health/live` and `/health/ready`.
 

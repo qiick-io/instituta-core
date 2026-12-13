@@ -200,7 +200,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 require __DIR__.'/admin.php';
 require __DIR__.'/settings.php';
 
-// The in-app assistant (#203): status is open to every AI user, the rest needs AI_ASSISTANT_ENABLED.
+// The in-app assistant (#203): status is open to every AI user, the rest needs the assistant switch (Settings → AI → Models).
 Route::middleware(['auth', 'verified', 'permission:'.PermissionEnum::CanUseAi->value])
     ->prefix('ai')
     ->name('ai.')
