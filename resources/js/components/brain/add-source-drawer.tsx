@@ -106,6 +106,21 @@ function useWizardFocus(step: number, open: boolean) {
     return { locationField, reviewFields };
 }
 
+function availableSourceKinds(options: SourceCreationOptions): SourceKind[] {
+    const kinds: SourceKind[] = [];
+    if (options.allowedHosts.includes('github.com')) {
+        kinds.push('github');
+    }
+    if (options.allowedHosts.some((host) => host !== 'github.com')) {
+        kinds.push('git');
+    }
+    if (options.canRegisterLocal) {
+        kinds.push('local');
+    }
+
+    return kinds;
+}
+
 /** The three-step source drawer. Connection credentials exist only during the access step. */
 export function AddSourceDrawer({
     options,
@@ -122,16 +137,7 @@ export function AddSourceDrawer({
     reconnect?: SourceReconnect;
     draft?: SourceDraft;
 }) {
-    const kinds: SourceKind[] = [];
-    if (options.allowedHosts.includes('github.com')) {
-        kinds.push('github');
-    }
-    if (options.allowedHosts.some((host) => host !== 'github.com')) {
-        kinds.push('git');
-    }
-    if (options.canRegisterLocal) {
-        kinds.push('local');
-    }
+    const kinds = availableSourceKinds(options);
 
     const [kind, setKind] = useState<SourceKind>(
         reconnect?.provider ?? draft?.provider ?? kinds[0] ?? 'github',
@@ -379,7 +385,11 @@ export function AddSourceDrawer({
                                             />
                                             <SourceOnboardingFields
                                                 form={form}
-                                                options={options}
+                                                options={{
+                                                    ...options,
+                                                    scopeType:
+                                                        form.data.scope_type,
+                                                }}
                                                 declaredTrust={
                                                     checked?.declaredTrust ??
                                                     null

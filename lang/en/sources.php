@@ -3,7 +3,6 @@
 declare(strict_types=1);
 
 return [
-    'share_company_only' => 'Sharing is available for company-level sources.',
     'move_syncing' => 'Wait for the current sync to finish, then move the source.',
     'move_scope_changed' => 'The source scope changed. Reopen its settings to review and try again.',
     'moved' => 'Source moved.',

@@ -56,16 +56,20 @@ final readonly class MoveSourceAction
                     return;
                 }
 
+                $wasShared = $current->is_shared;
                 if ($shouldKeepSharing) {
                     Gate::forUser($actor)->authorize('manageDisclosure', Source::class);
-                    if (! $current->is_shared || $destinationType !== ScopeTypeEnum::Company) {
+                    if (! $wasShared || $destinationType !== ScopeTypeEnum::Company) {
                         throw ValidationException::withMessages(['keep_sharing' => __('sources.share_company_only')]);
                     }
+
+                    app(ResetLegacySourceSharingAction::class)->execute();
+                    $current->refresh();
                 }
 
                 [$organisationId, $companyId, $productId] = $this->columns->columnsFor($destination);
                 abort_unless($organisationId === $current->organisation_id, 403);
-                $previous = [...Arr::only($current->getRawOriginal(), Source::SCOPE_FIELDS), 'is_shared' => $current->is_shared];
+                $previous = [...Arr::only($current->getRawOriginal(), Source::SCOPE_FIELDS), 'is_shared' => $wasShared];
                 $columns = ['organisation_id' => $organisationId, 'company_id' => $companyId, 'product_id' => $productId];
                 $newScope = [...$columns, 'scope_type' => $destinationType->value, 'is_shared' => $shouldKeepSharing];
                 $current->forceFill($newScope)->save();

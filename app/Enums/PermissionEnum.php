@@ -48,8 +48,6 @@ enum PermissionEnum: string
 
     case CanManageSourcePersonalData = 'can-manage-source-personal-data';
 
-    case CanManageSourceDisclosure = 'can-manage-source-disclosure';
-
     case CanMoveSources = 'can-move-sources';
 
     /** The in-app assistant: ask the brain and draft proposals (#203). */

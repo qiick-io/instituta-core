@@ -48,6 +48,7 @@ export type SourceDraft = {
 
 export type SourceFormRow = {
     id: string;
+    move_from_scope_id: string | null;
     name: string;
     provider: string;
     remote_url: string | null;
@@ -60,8 +61,6 @@ export type SourceFormRow = {
     scope_type: string;
     sync_interval_minutes: number | null;
     git_credential_id: string | null;
-    scope_type: string;
-    move_from_scope_id: string | null;
 };
 
 export type SourceForm = {
@@ -109,7 +108,6 @@ export function SourceFormDrawer({
     returnTo,
     draft,
     scopePicker,
-    canManageDisclosure = false,
 }: {
     editing: SourceFormRow | null;
     trustRow?: SourceSettingsRow | null;
@@ -123,7 +121,6 @@ export function SourceFormDrawer({
     returnTo?: 'explorer' | 'graph';
     draft?: SourceDraft | null;
     scopePicker?: SourceScopeOptions;
-    canManageDisclosure?: boolean;
 }) {
     const { t } = useTranslation();
     const form = useForm<SourceForm>({ ...EMPTY_SOURCE_FORM });
