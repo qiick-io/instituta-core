@@ -42,6 +42,17 @@ test('an authenticated 403 renders the inertia error page', function (): void {
             ->where('status', 403));
 });
 
+test('an error page resolves deferred shared props instead of reloading the failed URL', function (): void {
+    Route::middleware('web')->post('/__test/http-error/{status}', fn (int $status) => abort($status));
+
+    $this->actingAs(User::factory()->create())
+        ->post('/__test/http-error/403', [], ['X-Inertia' => 'true'])
+        ->assertForbidden()
+        ->assertJsonMissingPath('deferredProps')
+        ->assertJsonPath('props.review', fn (mixed $review): bool => is_array($review))
+        ->assertJsonPath('props.notifications.unread_count', 0);
+});
+
 test('a 503 renders the inertia error page for web requests', function (): void {
     $this->get('/__test/http-error/503')
         ->assertStatus(503)
