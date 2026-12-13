@@ -775,7 +775,7 @@
                 "clientCompany": "{{name}} (cliente)",
                 "organisation": "{{name}} (intera organizzazione)",
                 "guidanceTitle": "Come organizzare le fonti",
-                "guidanceQiick": "Nell’organizzazione Luca Giardi, assegna gli standard app-ui, le decisioni knowledge e i pacchetti condivisi alla tua azienda, Qiick. Assegna excubia-app a Qiick / Excubia. Instituta, Signaculum ed Externa sono altri prodotti di Qiick. Assegna il lavoro dei clienti alla rispettiva azienda cliente.",
+                "guidanceOwnCompany": "Assegna standard e decisioni condivisi alla tua azienda. Assegna i repository al rispettivo prodotto e il lavoro dei clienti alla rispettiva azienda cliente.",
                 "guidanceAgency": "Per un’agenzia, assegna standard e guide operative all’organizzazione. Assegna i materiali dei clienti al rispettivo cliente e i repository al cliente e al prodotto. Disattiva l’ereditarietà per i prodotti che devono restare separati dai materiali dell’agenzia. Condividi una singola fonte a livello di azienda solo quando serve alle altre aziende della stessa organizzazione.",
                 "destination": "Destinazione della fonte",
                 "choose": "Scegli un cliente o un prodotto",
@@ -786,7 +786,7 @@
                 "saveFirst": "Salva le impostazioni della fonte prima di spostarla.",
                 "reviewMove": "Verifica lo spostamento",
                 "confirmTitle": "Spostare {{name}}?",
-                "confirmDescription": "Sposta questa fonte e tutti i suoi contenuti indicizzati da {{from}} a {{to}}. L’accesso seguirà l’ambito di destinazione. Conferma qui per mantenere la condivisione.",
+                "confirmDescription": "Sposta questa fonte e tutti i suoi contenuti indicizzati da {{from}} a {{to}}. L’accesso seguirà l’ambito di destinazione. Conferma qui per mantenere la condivisione. Il trasferimento a un’altra azienda ripristina il livello di affidabilità predefinito e richiede una nuova autorizzazione per i dati personali.",
                 "keepSharing": "Continua a condividere questa fonte aziendale con l’organizzazione",
                 "confirmMove": "Sposta fonte"
             },

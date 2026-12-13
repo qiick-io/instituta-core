@@ -759,7 +759,7 @@
                 "clientCompany": "{{name}} (Kunde)",
                 "organisation": "{{name}} (gesamte Organisation)",
                 "guidanceTitle": "Quellen organisieren",
-                "guidanceQiick": "Lege in der Organisation Luca Giardi die Standards von app-ui, Entscheidungen aus knowledge und gemeinsame Pakete beim eigenen Unternehmen Qiick ab. Ordne excubia-app Qiick / Excubia zu. Instituta, Signaculum und Externa sind weitere Produkte von Qiick. Kundenarbeit gehört zum jeweiligen Kundenunternehmen.",
+                "guidanceOwnCompany": "Lege gemeinsame Standards und Entscheidungen beim eigenen Unternehmen ab. Ordne Repositories dem jeweiligen Produkt und Kundenarbeit dem jeweiligen Kundenunternehmen zu.",
                 "guidanceAgency": "Lege Agenturstandards und Leitfäden auf Organisationsebene ab. Ordne Kundeninhalte den Kunden und Produkt-Repositories den jeweiligen Kunden und Produkten zu. Deaktiviere die Vererbung für Produkte, die keine Agenturinhalte sehen dürfen. Gib einzelne Quellen auf Unternehmensebene nur bei Bedarf für andere Unternehmen derselben Organisation frei.",
                 "destination": "Zielbereich der Quelle",
                 "choose": "Kunden oder Produkt auswählen",
@@ -770,7 +770,7 @@
                 "saveFirst": "Speichere die Einstellungen der Quelle, bevor du sie verschiebst.",
                 "reviewMove": "Verschiebung prüfen",
                 "confirmTitle": "{{name}} verschieben?",
-                "confirmDescription": "Verschiebe diese Quelle und alle indexierten Inhalte von {{from}} nach {{to}}. Der Zugriff richtet sich nach dem Zielbereich. Bestätige die Freigabe hier, wenn sie bestehen bleiben soll.",
+                "confirmDescription": "Verschiebe diese Quelle und alle indexierten Inhalte von {{from}} nach {{to}}. Der Zugriff richtet sich nach dem Zielbereich. Bestätige die Freigabe hier, wenn sie bestehen bleiben soll. Beim Wechsel in ein anderes Unternehmen wird die Vertrauensstufe zurückgesetzt. Die Freigabe für personenbezogene Daten muss erneut erteilt werden.",
                 "keepSharing": "Diese Unternehmensquelle weiterhin in der Organisation freigeben",
                 "confirmMove": "Quelle verschieben"
             },

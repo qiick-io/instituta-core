@@ -92,7 +92,7 @@ export function SourceReviewScope({
             </div>
             <CollapsibleSection label={t('brain.sources.scope.guidanceTitle')}>
                 <p className="text-sm text-muted-foreground">
-                    {t('brain.sources.scope.guidanceQiick')}
+                    {t('brain.sources.scope.guidanceOwnCompany')}
                 </p>
                 <p className="text-sm text-muted-foreground">
                     {t('brain.sources.scope.guidanceAgency')}

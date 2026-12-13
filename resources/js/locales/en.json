@@ -759,7 +759,7 @@
                 "clientCompany": "{{name}} (client)",
                 "organisation": "{{name}} (organisation-wide)",
                 "guidanceTitle": "How to organise sources",
-                "guidanceQiick": "In the Luca Giardi organisation, put app-ui standards, knowledge decisions and shared packages in your own company, Qiick. Put excubia-app under Qiick / Excubia, alongside the Instituta, Signaculum and Externa products. Keep client work under its client company.",
+                "guidanceOwnCompany": "Keep shared standards and decisions in your own company. Put repositories under their product and client work under its client company.",
                 "guidanceAgency": "For an agency, put standards and playbooks at the organisation level. Put client material at the client level and product repositories under their client and product. Turn off inheritance for a product that must not see the agency material. Use sharing only when other companies in the same organisation should see one company-level source.",
                 "destination": "Source destination",
                 "choose": "Choose a client or product",
@@ -770,7 +770,7 @@
                 "saveFirst": "Save your source settings before moving it.",
                 "reviewMove": "Review move",
                 "confirmTitle": "Move {{name}}?",
-                "confirmDescription": "Move this source and all its indexed content from {{from}} to {{to}}. Access will follow the destination scope. Sharing turns off unless you confirm it here.",
+                "confirmDescription": "Move this source and all its indexed content from {{from}} to {{to}}. Access will follow the destination scope. Sharing turns off unless you confirm it here. Moving to a different company resets trust and requires fresh personal-data approval.",
                 "keepSharing": "Keep sharing this company source across the organisation",
                 "confirmMove": "Move source"
             },
