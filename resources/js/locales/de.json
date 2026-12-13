@@ -619,7 +619,8 @@
             },
             "proposalResolved": {
                 "title": "Vorschlag {{status}}",
-                "body": "{{title}}"
+                "body": "{{title}}",
+                "statusFallback": "abgeschlossen"
             },
             "gitCredentialExpiring": {
                 "title": "Git-Verbindung läuft ab: {{name}}"
@@ -647,7 +648,18 @@
         "today": "Heute",
         "yesterday": "Gestern",
         "earlier": "Früher",
-        "loadMore": "Mehr laden"
+        "loadMore": "Mehr laden",
+        "reasons": {
+            "sync_failed": "Instituta konnte die Synchronisierung dieser Quelle nicht abschließen.",
+            "sync_not_supported": "Dieser Quellentyp kann nicht synchronisiert werden.",
+            "quota_exceeded": "Diese Organisation hat ihr Synchronisierungslimit erreicht.",
+            "denylist_hit": "Dieses Repository steht auf der Never-Ingest-Sperrliste.",
+            "auth_required": "Der Git-Host hat den Zugriff verweigert. Prüfen Sie die Verbindung für diese Quelle.",
+            "database_connection_lost": "Die Datenbankverbindung wurde während der Synchronisierung unterbrochen.",
+            "sync_in_progress": "Eine Synchronisierung läuft bereits.",
+            "sync_restarting": "Die Synchronisierung wird neu gestartet.",
+            "generic": "Instituta konnte die Synchronisierung dieser Quelle nicht abschließen."
+        }
     },
     "app": {
         "name": "Instituta"

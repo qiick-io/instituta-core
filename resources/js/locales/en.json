@@ -619,7 +619,8 @@
             },
             "proposalResolved": {
                 "title": "Proposal {{status}}",
-                "body": "{{title}}"
+                "body": "{{title}}",
+                "statusFallback": "resolved"
             },
             "gitCredentialExpiring": {
                 "title": "Git connection expiring: {{name}}"
@@ -647,7 +648,18 @@
         "today": "Today",
         "yesterday": "Yesterday",
         "earlier": "Earlier",
-        "loadMore": "Load more"
+        "loadMore": "Load more",
+        "reasons": {
+            "sync_failed": "Instituta could not finish syncing this source.",
+            "sync_not_supported": "This source type cannot be synced.",
+            "quota_exceeded": "This organisation has reached its sync limit.",
+            "denylist_hit": "This repository matches the never-ingest denylist.",
+            "auth_required": "The Git host refused access. Check the connection for this source.",
+            "database_connection_lost": "The database connection was lost during sync.",
+            "sync_in_progress": "A sync is already in progress.",
+            "sync_restarting": "The sync is restarting.",
+            "generic": "Instituta could not finish syncing this source."
+        }
     },
     "app": {
         "name": "Instituta"
