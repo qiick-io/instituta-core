@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 return [
+    'share_company_only' => 'Die Freigabe ist für Quellen auf Unternehmensebene verfügbar.',
     'credential_required' => 'Dieses Repository benötigt Git-Anmeldedaten. Wähle vorhandene Anmeldedaten oder füge welche hinzu.',
     'credential_required_named' => 'Dieses Repository benötigt Git-Anmeldedaten. Wähle :name oder füge Anmeldedaten hinzu.',
     'invalid_branch' => 'Wähle einen Branch oder Tag, der in diesem Repository existiert.',

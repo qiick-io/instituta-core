@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\PublishVaultSnapshotAction;
+use App\Actions\ResetLegacySourceSharingAction;
 use App\Actions\WriteBrainGrantAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
@@ -21,6 +22,7 @@ use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Proposal;
+use App\Models\Setting;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\VaultVersion;
@@ -340,7 +342,7 @@ it('shares only permitted company content into other scopes of the same organisa
     $organisation = Organisation::factory()->create();
     $origin = Company::factory()->for($organisation)->create();
     $recipient = Company::factory()->client()->for($organisation)->create();
-    $product = Product::factory()->for($recipient)->create(['inherits_from_parent' => false]);
+    $product = Product::factory()->for($recipient)->create(['inherits_from_parent' => true]);
     $scopeId = $scope === ScopeTypeEnum::Company ? $recipient->id : $product->id;
     $principal = Principal::factory()->for($organisation)->create();
     createBrainGrant([
@@ -349,6 +351,7 @@ it('shares only permitted company content into other scopes of the same organisa
     ]);
     $this->actingAs($principal->user);
 
+    app(ResetLegacySourceSharingAction::class)->execute();
     $originColumns = ['organisation_id' => $organisation->id, 'company_id' => $origin->id, 'product_id' => null];
     $shared = Source::factory()->github()->shared()->create([...$originColumns, 'scope_type' => ScopeTypeEnum::Company]);
     $unshared = Source::factory()->github()->create([...$originColumns, 'scope_type' => ScopeTypeEnum::Company]);
@@ -384,6 +387,28 @@ it('shares only permitted company content into other scopes of the same organisa
         'scope' => $scopeId, 'q' => 'checklist', 'mode' => 'keyword',
     ]), $headers);
     $search->assertOk()->assertJsonPath('results.0.id', $visible->id);
+
+    if ($scope === ScopeTypeEnum::Product) {
+        createBrainGrant(['principal_id' => $principal->id, 'role' => RoleEnum::Owner], isOwner: true);
+        $ownerKey = app(CreateApiKeyAction::class)->execute(
+            $principal, 'Organisation search', ScopeTypeEnum::Organisation, $organisation->id, RoleEnum::Owner, VisibilityEnum::Restricted,
+        );
+        $productSearch = '/api/v1/search?'.http_build_query([
+            'scope' => $organisation->id, 'q' => 'checklist', 'product_id' => $product->id, 'mode' => 'keyword',
+        ]);
+        $ownerHeaders = ['Authorization' => 'Bearer '.$ownerKey['plain']];
+        $this->getJson($productSearch, $ownerHeaders)->assertOk()->assertJsonPath('results.0.id', $visible->id);
+
+        $product->update(['inherits_from_parent' => false]);
+        $this->getJson($productSearch, $ownerHeaders)->assertOk()->assertJsonPath('results', []);
+        $this->getJson('/api/v1/items/'.$visible->id, $headers)->assertNotFound();
+        $this->getJson('/api/v1/items/'.$visible->id.'?as_of='.$vault->label, $headers)->assertNotFound();
+        $product->update(['inherits_from_parent' => true]);
+    }
+
+    Setting::query()->where(ResetLegacySourceSharingAction::marker())->delete();
+    $this->getJson('/api/v1/items/'.$visible->id, $headers)->assertNotFound();
+    Setting::query()->create([...ResetLegacySourceSharingAction::marker(), 'value' => true]);
 
     $shared->update(['is_shared' => false]);
     $this->getJson('/api/v1/items/'.$visible->id.'?as_of='.$vault->label, $headers)->assertNotFound();

@@ -10,12 +10,15 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\SyncSourceJob;
 use App\Models\ApiKey;
+use App\Models\Company;
 use App\Models\GitCredential;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
 use App\Models\User;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -55,7 +58,7 @@ function githubSourcePayload(array $overrides = []): array
         'ref' => 'main',
         'adapter' => 'instituta',
         'default_visibility' => 'internal',
-        'is_shared' => true,
+        'is_shared' => false,
         ...$overrides,
     ];
 }
@@ -73,13 +76,31 @@ it('lets owners add a source with the provider defaults and refuses members', fu
     expect($source->organisation_id)->toBe($this->organisation->id)
         ->and($source->scope_type)->toBe(ScopeTypeEnum::Organisation)
         ->and($source->sync_interval_minutes)->toBe(15)
-        ->and($source->is_shared)->toBeTrue();
+        ->and($source->is_shared)->toBeFalse();
     $member = organisationMember($this->organisation);
     $this->actingAs($member)->get(route('repositories.index'))->assertInertia(fn (Assert $page) => $page->where('canManage', false));
     $this->actingAs($member)->post(route('repositories.store'), githubSourcePayload(['name' => 'Other']))->assertForbidden();
 
     Queue::assertPushed(SyncSourceJob::class, 1);
     Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id && $source->refresh()->sync_status === SyncStatusEnum::Queued);
+});
+
+it('requires a separate web permission and audits source visibility and sharing changes', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $company = Company::factory()->client()->for($this->organisation)->create();
+    $source = Source::factory()->github()->for($this->organisation)->create([
+        'scope_type' => ScopeTypeEnum::Company, 'company_id' => $company->id,
+    ]);
+    $url = route('repositories.update', $source);
+    $payload = githubSourcePayload([
+        'remote_url' => $source->remote_url, 'is_shared' => true, 'default_visibility' => 'public',
+    ]);
+    $this->actingAs($this->owner)->put($url, $payload)->assertForbidden();
+    $this->actingAs(grantInstanceSuperAdmin($this->owner))->put($url, $payload)->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('sources', ['id' => $source->id, 'is_shared' => true, 'default_visibility' => 'public']);
+    $this->assertDatabaseHas('activity_log', [
+        'event' => 'source.disclosure_changed', 'subject_id' => $source->id, 'causer_id' => $this->owner->id,
+    ]);
 });
 
 it('offers source creation in the brain only to an owner', function (string $route): void {

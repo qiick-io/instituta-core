@@ -161,7 +161,7 @@ it('refuses source writes from a key limited to some folders', function (): void
     $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value], pathPrefixes: ['docs']);
 
     expect(sourceToolError(sourceTool($plain, 'instituta_source_sync', ['source_id' => $this->source->id])))->toStartWith('[forbidden]')
-        ->and(sourceToolError(sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'default_visibility' => 'public'])))->toStartWith('[forbidden]')
+        ->and(sourceToolError(sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'sync_interval_minutes' => 60])))->toStartWith('[forbidden]')
         ->and($this->source->refresh()->default_visibility)->toBe(VisibilityEnum::Internal);
     Queue::assertNothingPushed();
 });
@@ -183,13 +183,19 @@ it('refuses free text and secrets without echoing them', function (array $argume
     'folder' => [['path' => '../elsewhere']],
 ]);
 
-it('refuses visibility above the key', function (): void {
+it('refuses source moves, visibility and sharing changes even for an unrestricted owner key', function (array $change): void {
     $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
 
-    expect(sourceToolError(sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'default_visibility' => 'restricted'])))
-        ->toStartWith('[forbidden]')
-        ->and($this->source->refresh()->default_visibility)->toBe(VisibilityEnum::Internal);
-});
+    expect(sourceToolError(sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, ...$change])))
+        ->toStartWith('[validation_failed]')
+        ->and($this->source->refresh()->default_visibility)->toBe(VisibilityEnum::Internal)
+        ->and($this->source->scope_type)->toBe(ScopeTypeEnum::Organisation)
+        ->and($this->source->is_shared)->toBeTrue();
+})->with([
+    'visibility' => [['default_visibility' => 'public']],
+    'sharing' => [['is_shared' => false]],
+    'scope' => [['scope_type' => 'company', 'scope_id' => '018c88a5-d02b-7980-a150-79448be323c8']],
+]);
 
 it('records trust raises as requests that a person confirms once, for the same configuration only', function (): void {
     $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
@@ -311,13 +317,13 @@ it('runs the whole source flow over MCP', function (): void {
 
     $listed = sourceTool($plain, 'instituta_sources')->json('result.structuredContent');
     $sourceId = $listed['sources'][0]['id'];
-    $updated = sourceTool($plain, 'instituta_source_update', ['source_id' => $sourceId, 'sync_interval_minutes' => 0, 'default_visibility' => 'public'])
+    $updated = sourceTool($plain, 'instituta_source_update', ['source_id' => $sourceId, 'sync_interval_minutes' => 0])
         ->json('result.structuredContent.source');
     $synced = sourceTool($plain, 'instituta_source_sync', ['source_id' => $sourceId])->json('result.structuredContent');
     $status = sourceTool($plain, 'instituta_sources', ['source_id' => $sourceId])->json('result.structuredContent.sources');
 
     expect($listed['links']['add_source'])->toContain('new=1')
-        ->and($updated)->toMatchArray(['sync_interval_minutes' => null, 'default_visibility' => 'public'])
+        ->and($updated)->toMatchArray(['sync_interval_minutes' => null, 'default_visibility' => 'internal'])
         ->and($synced['sync'])->toBe('requested')
         ->and($status[0]['sync_status'])->toBe('queued');
     Queue::assertPushed(SyncSourceJob::class);

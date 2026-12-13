@@ -61,6 +61,12 @@ class InstitutaSourceAddCommand extends Command
         }
 
         try {
+            if ($this->option('shared') || $this->option('visibility') !== VisibilityEnum::Internal->value) {
+                $this->error('Change source sharing or visibility from Sources settings in the web application.');
+
+                return self::FAILURE;
+            }
+
             $provider = SourceProviderEnum::from((string) $this->option('provider'));
             $scopeType = ScopeTypeEnum::from((string) $this->option('scope-type'));
             $companyId = $this->stringOption('company-id');
@@ -81,8 +87,6 @@ class InstitutaSourceAddCommand extends Command
                 ref: $this->stringOption('ref') ?? 'main',
                 path: $this->stringOption('path'),
                 adapter: SourceAdapterEnum::from((string) $this->option('adapter')),
-                defaultVisibility: VisibilityEnum::from((string) $this->option('visibility')),
-                isShared: (bool) $this->option('shared'),
                 scopeType: $scopeType,
                 companyId: $companyId,
                 productId: $productId,

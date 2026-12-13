@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 return [
+    'share_company_only' => 'La condivisione è disponibile per le fonti a livello di azienda.',
     'credential_required' => 'Questo repository richiede una credenziale Git: scegline una o aggiungine una.',
     'credential_required_named' => 'Questo repository richiede una credenziale Git: scegli :name o aggiungine una.',
     'invalid_branch' => 'Scegli un branch o un tag esistente nel repository.',

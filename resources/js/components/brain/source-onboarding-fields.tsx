@@ -5,7 +5,12 @@ import { useTranslation } from 'react-i18next';
 import { CircleHelp } from 'lucide-react';
 import InputError from '@/components/input-error';
 import { CollapsibleSection } from '@/components/collapsible-section';
-import { Field, FieldDescription, FieldLabel } from '@/components/ui/field';
+import {
+    Field,
+    FieldDescription,
+    FieldError,
+    FieldLabel,
+} from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -379,43 +384,58 @@ export function SourceOnboardingFields({
                 )}
             </WizardSection>
             <CollapsibleSection hint={t('brain.sources.wizard.advancedHint')}>
-                <WizardSection
-                    title={t('brain.sources.wizard.sections.whoCanRead')}
-                >
-                    <ChoiceCards
-                        label={t('brain.sources.wizard.visibility')}
-                        choices={VISIBILITIES.map((value) => ({
-                            value,
-                            label: t(
-                                `brain.sources.wizard.visibilities.${value}`,
-                            ),
-                        }))}
-                        value={form.data.default_visibility}
-                        onChange={(choice) =>
-                            form.setData('default_visibility', choice)
-                        }
-                        help={{
-                            label: t(
-                                'brain.sources.wizard.fieldHelp.visibility',
-                            ),
-                            text: t(
-                                'brain.sources.wizard.fieldHelp.visibilityText',
-                            ),
-                        }}
-                    />
-                    <Field orientation="horizontal">
-                        <Checkbox
-                            id={shareId}
-                            checked={form.data.is_shared}
-                            onCheckedChange={(checked) =>
-                                form.setData('is_shared', checked === true)
+                {options.canManageDisclosure ? (
+                    <WizardSection
+                        title={t('brain.sources.wizard.sections.whoCanRead')}
+                    >
+                        <ChoiceCards
+                            label={t('brain.sources.wizard.visibility')}
+                            choices={VISIBILITIES.map((value) => ({
+                                value,
+                                label: t(
+                                    `brain.sources.wizard.visibilities.${value}`,
+                                ),
+                            }))}
+                            value={form.data.default_visibility}
+                            onChange={(choice) =>
+                                form.setData('default_visibility', choice)
                             }
+                            help={{
+                                label: t(
+                                    'brain.sources.wizard.fieldHelp.visibility',
+                                ),
+                                text: t(
+                                    'brain.sources.wizard.fieldHelp.visibilityText',
+                                ),
+                            }}
                         />
-                        <FieldLabel htmlFor={shareId}>
-                            {t('brain.sources.wizard.shared')}
-                        </FieldLabel>
-                    </Field>
-                </WizardSection>
+                        {options.scopeType === 'company' ? (
+                            <Field orientation="horizontal">
+                                <Checkbox
+                                    id={shareId}
+                                    aria-describedby={
+                                        form.errors.is_shared
+                                            ? `${shareId}-error`
+                                            : undefined
+                                    }
+                                    checked={form.data.is_shared}
+                                    onCheckedChange={(checked) =>
+                                        form.setData(
+                                            'is_shared',
+                                            checked === true,
+                                        )
+                                    }
+                                />
+                                <FieldLabel htmlFor={shareId}>
+                                    {t('brain.sources.wizard.shared')}
+                                </FieldLabel>
+                                <FieldError id={`${shareId}-error`}>
+                                    {form.errors.is_shared}
+                                </FieldError>
+                            </Field>
+                        ) : null}
+                    </WizardSection>
+                ) : null}
                 <WizardSection title={t('brain.sources.wizard.sections.sync')}>
                     <ChoiceCards
                         label={t('brain.sources.wizard.syncTitle')}

@@ -26,7 +26,7 @@ final class BrainSourcesService
     /**
      * Options are only sent to a user who can register a source in this scope.
      *
-     * @return array{gitCredentials: list<array{id: string, name: string, host: string, expires_at: string}>, canManageGitCredentials: bool, canRegisterLocal: bool, canManageTrust: bool, canManagePersonalData: bool, allowedHosts: list<string>}|null
+     * @return array{gitCredentials: list<array{id: string, name: string, host: string, expires_at: string}>, canManageGitCredentials: bool, canRegisterLocal: bool, canManageTrust: bool, canManagePersonalData: bool, canManageDisclosure: bool, scopeType: string, allowedHosts: list<string>}|null
      */
     public function creationOptions(?PerimeterData $perimeter): ?array
     {
@@ -43,6 +43,8 @@ final class BrainSourcesService
             'canRegisterLocal' => Gate::allows('registerLocal', Source::class),
             'canManageTrust' => Gate::allows('manageTrustInPerimeter', [Source::class, $perimeter]),
             'canManagePersonalData' => Gate::allows('managePersonalDataInPerimeter', [Source::class, $perimeter]),
+            'canManageDisclosure' => Gate::allows('manageDisclosure', Source::class),
+            'scopeType' => $perimeter->scopeType->value,
             'allowedHosts' => app(GitAllowedHostService::class)->allowedHosts(),
         ];
     }

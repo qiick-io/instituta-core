@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Authorization;
 
+use App\Actions\ResetLegacySourceSharingAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Models\Product;
 use App\Models\Source;
 use App\Services\PerimeterScopeColumnsService;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
@@ -34,7 +36,7 @@ final readonly class SharedSourceReadService
 
         [$organisationId, $companyId, $productId] = $this->columns->columnsFor($perimeter);
         $sources = $this->sourcesFor($organisationId, $companyId);
-        if (! $sources->exists()) {
+        if (($productId !== null && ! $this->inheritsFromParent($productId)) || ! $sources->exists()) {
             return null;
         }
 
@@ -68,7 +70,13 @@ final readonly class SharedSourceReadService
     {
         return Source::query()->useWritePdo()->where('organisation_id', $organisationId)->whereNotNull('company_id')
             ->where('company_id', '!=', $companyId)->whereNull('product_id')
-            ->where('scope_type', ScopeTypeEnum::Company)->shared();
+            ->where('scope_type', ScopeTypeEnum::Company)->shared()
+            ->whereExists(DB::table('settings')->where(ResetLegacySourceSharingAction::marker()));
+    }
+
+    private function inheritsFromParent(string $productId): bool
+    {
+        return Product::query()->useWritePdo()->whereKey($productId)->where('inherits_from_parent', true)->exists();
     }
 
     /**
@@ -84,6 +92,10 @@ final readonly class SharedSourceReadService
     {
         if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
             return $items;
+        }
+
+        if (! $this->inheritsFromParent($perimeter->scopeId)) {
+            return $items->where('product_id', $perimeter->scopeId);
         }
 
         [$organisationId, $companyId] = $this->columns->columnsFor($perimeter);

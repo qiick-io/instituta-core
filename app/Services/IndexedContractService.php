@@ -1384,9 +1384,12 @@ final class IndexedContractService
         $layers = $this->resolutionLayers($product, $company);
 
         return $items->where('organisation_id', $company->organisation_id)
-            ->where(function (Builder $productScope) use ($layers, $company): void {
-                $productScope->whereIn('source_id', app(SharedSourceReadService::class)
-                    ->sourcesFor($company->organisation_id, $company->id)->select('id'));
+            ->where(function (Builder $productScope) use ($layers, $company, $product): void {
+                if ($product->inherits_from_parent) {
+                    $productScope->whereIn('source_id', app(SharedSourceReadService::class)
+                        ->sourcesFor($company->organisation_id, $company->id)->select('id'));
+                }
+
                 foreach ($layers as $layer) {
                     $productScope->orWhere(fn (Builder $layerItems) => $this->applyResolutionLayer($layerItems, $layer));
                 }

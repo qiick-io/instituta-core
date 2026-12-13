@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 return [
+    'share_company_only' => 'Sharing is available for company-level sources.',
     'credential_required' => 'This repository needs a Git credential: choose one or add one.',
     'credential_required_named' => 'This repository needs a Git credential: choose :name or add one.',
     'invalid_branch' => 'Choose a branch or tag that exists in this repository.',
