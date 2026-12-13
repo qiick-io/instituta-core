@@ -289,6 +289,23 @@ it('refuses an address outside the IP allowlist', function (): void {
         ->assertOk();
 });
 
+it('refuses the previous secret from outside the IP allowlist the same way in and after its grace', function (): void {
+    $issued = baselineIssueKey();
+    $oldPlain = $issued['plain'];
+    $rotated = app(RotateApiKeyAction::class)->execute($issued['key'], $issued['user']);
+    $rotated['key']->forceFill(['ip_allowlist' => ['203.0.113.10']])->save();
+
+    $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$oldPlain])->assertForbidden();
+
+    $rotated['key']->forceFill(['previous_key_valid_until' => now()->subSecond()])->save();
+
+    $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$oldPlain])->assertForbidden();
+    $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
+        ->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$oldPlain])
+        ->assertUnauthorized()
+        ->assertJsonPath('message', 'Invalid API key.');
+});
+
 it('looks keys up by key_prefix without scanning hashes', function (): void {
     $issuer = app(ApiKeyIssuerService::class);
     $secret = $issuer->makeSecret();

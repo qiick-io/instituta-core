@@ -63,18 +63,23 @@ final class AuthenticateApiKeyMiddleware
             return $this->invalidToken($request, 'Missing Bearer API key.');
         }
 
-        $key = $this->keys->findByPlainSecret($plain);
+        $key = $this->keys->findByStoredSecret($plain);
 
         if ($key === null) {
             return $this->invalidToken($request, 'Invalid API key.');
         }
 
-        // The IP allowlist before any answer about the key's state (organisation, revocation, expiry,
-        // principals, scope): from outside the allowlist every request with this secret gets this 403.
+        // The IP allowlist before any answer about the key's state (rotation grace, organisation,
+        // revocation, expiry, principals, scope): from outside the allowlist every request with this
+        // secret, current or previous, gets this 403.
         $clientIp = (string) $request->ip();
 
         if (! $key->allowsIp($clientIp)) {
             return $this->forbidden($request, 'API key is not allowed from this IP address.');
+        }
+
+        if (! $key->matchesToken($plain)) {
+            return $this->invalidToken($request, 'Invalid API key.');
         }
 
         $requestedOrganisation = $request->header('X-Instituta-Organisation');

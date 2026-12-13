@@ -37,6 +37,17 @@ final class ApiKeyIssuerService
      */
     public function findByPlainSecret(string $plain): ?ApiKey
     {
+        $key = $this->findByStoredSecret($plain);
+
+        return $key?->matchesToken($plain) === true ? $key : null;
+    }
+
+    /**
+     * The key whose current or stored previous secret this is, with the previous one's grace not yet
+     * checked: callers must still call matchesToken() before they accept it.
+     */
+    public function findByStoredSecret(string $plain): ?ApiKey
+    {
         $publicPart = $this->publicPartFromToken($plain);
 
         if ($publicPart === null) {
@@ -49,11 +60,7 @@ final class ApiKeyIssuerService
             ->where('key_prefix', $publicPart)
             ->first();
 
-        if ($key === null || ! $key->matchesToken($plain)) {
-            return null;
-        }
-
-        return $key;
+        return $key?->matchesStoredSecret($plain) === true ? $key : null;
     }
 
     public function verifiedConsoleCredential(): ?ApiKey
