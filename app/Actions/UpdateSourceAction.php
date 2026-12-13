@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Brain\Enums\ScopeTypeEnum;
-use App\Brain\Enums\TrustLevelEnum;
 use App\Data\SourceFormData;
 use App\Enums\SourceProviderEnum;
 use App\Models\Source;
@@ -13,11 +12,8 @@ use App\Models\SourcePolicyRequest;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\DenylistGuardService;
-use App\Services\LocalSourceSnapshotService;
 use App\Services\SourceCredentialRequirementService;
 use App\Services\SourcePathService;
-use App\Services\SourceTrustService;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
@@ -60,7 +56,6 @@ final class UpdateSourceAction
 
         return DB::transaction(function () use ($source, $data, $isLocal, $localPath, $actor): Source {
             $current = Source::query()->lockForUpdate()->findOrFail($source->id);
-            $previous = $current->maximum_trust_level;
             $previousVisibility = $current->default_visibility;
             $wasShared = $current->is_shared;
             $isShared = $data->isShared ?? $wasShared;
@@ -91,21 +86,12 @@ final class UpdateSourceAction
             ]);
 
             $hasMoved = $current->isDirty(Source::LOCATION_FIELDS);
-            $hadPersonalDataConsent = $current->personal_data_consent_id !== null;
-
             if ($hasMoved) {
-                app(LocalSourceSnapshotService::class)->forget($current->id);
-                $report = $current->last_sync_report;
-                $current->forceFill([
-                    'maximum_trust_level' => TrustLevelEnum::Untrusted,
-                    'trust_level' => TrustLevelEnum::Untrusted,
-                    'personal_data_consent_id' => null,
-                    'last_sync_report' => $report === null ? null : Arr::except($report, [Source::DECLARED_TRUST_REPORT_KEY]),
-                    'last_synced_commit' => null,
-                ]);
+                app(ResetSourceApprovalsAction::class)->execute($current, $actor);
+            } else {
+                $current->save();
             }
 
-            $current->save();
             if ($changesDisclosure) {
                 app(ActivityEventLoggerService::class)->sourceDisclosureChanged($current, $previousVisibility, $wasShared, $actor);
             }
@@ -113,14 +99,6 @@ final class UpdateSourceAction
             if ($hasMoved) {
                 // Pending agent requests were made for the old repository or folder.
                 SourcePolicyRequest::invalidate($current);
-            }
-
-            if ($hasMoved && $previous !== TrustLevelEnum::Untrusted) {
-                app(SourceTrustService::class)->recordCeilingChange($current, $previous, $actor);
-            }
-
-            if ($hasMoved && $hadPersonalDataConsent) {
-                app(ActivityEventLoggerService::class)->sourcePersonalDataChanged($current, true, $actor);
             }
 
             return $current;

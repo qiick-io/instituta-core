@@ -8,6 +8,7 @@ use App\Actions\MaterialiseProposalAction;
 use App\Actions\PublishVaultSnapshotAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\PermissionEnum;
@@ -33,6 +34,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 use Spatie\Activitylog\Models\Activity;
 
@@ -122,6 +124,80 @@ it('keeps company sharing only when a permitted operator reconfirms it', functio
     $this->patch($url, $payload)->assertSessionHasNoErrors();
     expect($this->source->refresh()->is_shared)->toBeTrue()
         ->and(Activity::query()->where('event', 'source.moved')->sole()->properties['is_sharing_reconfirmed'])->toBeTrue();
+});
+
+it('resets trust and requires fresh personal-data consent when a source changes company', function (): void {
+    $consentId = Str::uuid7()->toString();
+    $source = $this->source;
+    $source->forceFill([
+        'maximum_trust_level' => TrustLevelEnum::Authoritative,
+        'trust_level' => TrustLevelEnum::Authoritative,
+        'last_sync_report' => [Source::DECLARED_TRUST_REPORT_KEY => 'authoritative'],
+        'last_synced_commit' => str_repeat('a', 40),
+        'personal_data_consent_id' => $consentId,
+    ])->save();
+    $item = Item::factory()->create([
+        'source_id' => $source->id,
+        'organisation_id' => $source->organisation_id,
+        'company_id' => $source->company_id,
+        'product_id' => $source->product_id,
+        'visibility' => VisibilityEnum::Restricted,
+        'personal_data_consent_id' => $consentId,
+    ]);
+    $settings = route('repositories.personal-data.update', $source);
+    $confirmation = [
+        'allows_personal_data' => true, 'confirmed' => true, 'password' => 'password',
+        'personal_data_configuration' => $source->personalDataConfigurationFingerprint(),
+    ];
+
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $this->actingAs($this->owner)->get(route('explorer.show', $item))->assertOk();
+    $this->patch(route('sources.move', $source), $this->payload)->assertSessionHasNoErrors();
+
+    expect($source->refresh()->maximum_trust_level)->toBe(TrustLevelEnum::Untrusted)
+        ->and($source->trust_level)->toBe(TrustLevelEnum::Untrusted)
+        ->and($source->declaredTrustLevel())->toBeNull()
+        ->and($source->personal_data_consent_id)->toBeNull()
+        ->and($source->last_synced_commit)->toBeNull();
+    $this->get(route('explorer.show', $item))->assertNotFound();
+    $this->patchJson($settings, $confirmation)->assertUnprocessable()
+        ->assertJsonValidationErrors('personal_data_configuration');
+
+    $this->patch($settings, [
+        ...$confirmation, 'personal_data_configuration' => $source->personalDataConfigurationFingerprint(),
+    ])->assertSessionHasNoErrors();
+    expect($source->refresh()->personal_data_consent_id)->not->toBeNull()->not->toBe($consentId);
+    $this->get(route('explorer.show', $item))->assertNotFound();
+
+    $trustAudit = Activity::query()->where('event', 'source.trust_changed')->sole();
+    expect($trustAudit->properties->get('from'))->toBe('authoritative')
+        ->and($trustAudit->properties->get('to'))->toBe('untrusted')
+        ->and((int) $trustAudit->causer_id)->toBe($this->owner->id);
+    $consentAudit = Activity::query()->where('event', 'source.personal_data_changed')->orderBy('id')->get();
+    expect($consentAudit->pluck('properties.from')->all())->toBe([true, false])
+        ->and($consentAudit->pluck('properties.to')->all())->toBe([false, true])
+        ->and($consentAudit->pluck('causer_id')->all())->toBe([(string) $this->owner->id, (string) $this->owner->id]);
+});
+
+it('preserves trust and consent when the destination stays inside the same company', function (): void {
+    $consentId = Str::uuid7()->toString();
+    $source = $this->source;
+    $source->forceFill([
+        'maximum_trust_level' => TrustLevelEnum::Authoritative,
+        'trust_level' => TrustLevelEnum::Authoritative,
+        'personal_data_consent_id' => $consentId,
+    ])->save();
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $this->actingAs($this->owner)->patch(route('sources.move', $source), [
+        ...$this->payload, 'scope_id' => $source->company_id,
+    ])->assertSessionHasNoErrors();
+
+    expect($source->refresh()->scope_type)->toBe(ScopeTypeEnum::Company)
+        ->and($source->maximum_trust_level)->toBe(TrustLevelEnum::Authoritative)
+        ->and($source->trust_level)->toBe(TrustLevelEnum::Authoritative)
+        ->and($source->personal_data_consent_id)->toBe($consentId);
+    $this->assertDatabaseMissing('activity_log', ['event' => 'source.trust_changed']);
+    $this->assertDatabaseMissing('activity_log', ['event' => 'source.personal_data_changed']);
 });
 
 it('enforces the dedicated permission, actor scope, and confirmation on the move route', function (): void {

@@ -72,7 +72,12 @@ final readonly class MoveSourceAction
                 $previous = [...Arr::only($current->getRawOriginal(), Source::SCOPE_FIELDS), 'is_shared' => $wasShared];
                 $columns = ['organisation_id' => $organisationId, 'company_id' => $companyId, 'product_id' => $productId];
                 $newScope = [...$columns, 'scope_type' => $destinationType->value, 'is_shared' => $shouldKeepSharing];
-                $current->forceFill($newScope)->save();
+                $current->forceFill($newScope);
+                if ($current->isDirty('company_id')) {
+                    app(ResetSourceApprovalsAction::class)->execute($current, $actor);
+                } else {
+                    $current->save();
+                }
 
                 $this->rewriteIndex($current, $columns);
                 SourcePolicyRequest::invalidate($current);
