@@ -20,7 +20,7 @@ Before upgrading a deployment that set `INSTITUTA_MCP_ENABLED=false` or `MCP_OAU
 
 ## Client ID Metadata Documents
 
-The CIMD control is now **Allow Client ID Metadata Documents** under **Instance → Integrations**. It starts enabled on new installations. If the previous `MCP_OAUTH_CIMD_ENABLED` value was false, keep that value in place for `php artisan instituta:upgrade`. The upgrade saves the opt-out as an audited UI setting if no administrator choice exists. Before the first upgrade, the legacy opt-out also keeps CIMD off while the UI setting is absent. After upgrading, remove the retired variable and use `php artisan mcp-oauth:check` to confirm the state. The check warns while the retired key is present.
+The CIMD control is now **Allow Client ID Metadata Documents** under **Instance → Integrations**. It starts enabled on new installations. If the previous `MCP_OAUTH_CIMD_ENABLED` value was false, keep that value in place for `php artisan instituta:upgrade`. The upgrade saves the opt-out as an audited UI setting if no administrator choice exists. Before the first upgrade, the legacy opt-out also keeps CIMD off while the UI setting is absent. After upgrading, remove the retired variable and use `php artisan mcp-oauth:check` to confirm the state. While the retired key is still set to off, CIMD stays off even if the UI setting allows it, and the check fails.
 
 ## In-app assistant and security headers
 
