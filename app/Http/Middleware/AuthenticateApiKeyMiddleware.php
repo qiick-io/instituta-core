@@ -63,19 +63,20 @@ final class AuthenticateApiKeyMiddleware
             return $this->invalidToken($request, 'Missing Bearer API key.');
         }
 
-        $key = $this->keys->findByStoredSecret($plain);
+        $key = $this->keys->findByPublicPart($plain);
 
         if ($key === null) {
             return $this->invalidToken($request, 'Invalid API key.');
         }
 
-        // The IP allowlist before any answer about the key's state (rotation grace, organisation,
-        // revocation, expiry, principals, scope): from outside the allowlist every request with this
-        // secret, current or previous, gets this 403.
+        // The IP allowlist before any answer about the secret or the key's state (whether it is the
+        // current secret, a previous one in or after its grace or one since replaced or cleared,
+        // organisation, revocation, expiry, principals, scope): from outside the allowlist every
+        // token with this key's prefix gets this 403 and counts as a failed attempt.
         $clientIp = (string) $request->ip();
 
         if (! $key->allowsIp($clientIp)) {
-            return $this->forbidden($request, 'API key is not allowed from this IP address.');
+            return $this->ipNotAllowed($request);
         }
 
         if (! $key->matchesToken($plain)) {
@@ -267,6 +268,18 @@ final class AuthenticateApiKeyMiddleware
             'insufficient_scope',
             $scope,
         );
+    }
+
+    /** Counted like an invalid token, so the limiter tells no secret of this key from another. */
+    private function ipNotAllowed(Request $request): Response
+    {
+        $clientIp = $request->ip();
+
+        if (! $this->failedAttempts->countFailure($clientIp)) {
+            return $this->failedAttemptsExceeded($request, $clientIp);
+        }
+
+        return $this->forbidden($request, 'API key is not allowed from this IP address.');
     }
 
     private function forbidden(Request $request, string $message): Response

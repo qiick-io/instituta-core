@@ -175,18 +175,6 @@ class ApiKey extends Model
     }
 
     /**
-     * Whether the presented full token is the current secret or the stored previous one, whatever
-     * its grace: the middleware applies the IP allowlist to both before it tells them apart.
-     */
-    public function matchesStoredSecret(string $presentedToken): bool
-    {
-        $presentedHash = hash('sha256', $presentedToken);
-
-        return hash_equals($this->key_hash, $presentedHash)
-            || ($this->previous_key_hash !== null && hash_equals($this->previous_key_hash, $presentedHash));
-    }
-
-    /**
      * Whether the presented full token matches the current or in-grace previous hash.
      */
     public function matchesToken(string $presentedToken): bool

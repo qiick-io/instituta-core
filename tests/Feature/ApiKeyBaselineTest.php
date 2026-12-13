@@ -18,6 +18,7 @@ use App\Services\Authorization\BrainGrantService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
+use Qiick\ApiKeys\FailedAttemptLimiter;
 use Spatie\Activitylog\Models\Activity;
 
 /**
@@ -289,21 +290,40 @@ it('refuses an address outside the IP allowlist', function (): void {
         ->assertOk();
 });
 
-it('refuses the previous secret from outside the IP allowlist the same way in and after its grace', function (): void {
+it('refuses every secret of a key from outside its IP allowlist the same way, whatever became of it', function (): void {
+    config(['api-keys.failed_attempts_per_minute' => 100]);
     $issued = baselineIssueKey();
-    $oldPlain = $issued['plain'];
+    $firstPlain = $issued['plain'];
+    $headers = static fn (string $plain): array => ['Authorization' => 'Bearer '.$plain];
     $rotated = app(RotateApiKeyAction::class)->execute($issued['key'], $issued['user']);
-    $rotated['key']->forceFill(['ip_allowlist' => ['203.0.113.10']])->save();
+    $key = $rotated['key'];
+    $key->forceFill(['ip_allowlist' => ['203.0.113.10']])->save();
+    $wrongSecret = $key->key_prefix.str_repeat('x', 32);
+    $outsideAnswers = [];
+    $refuseOutside = function (string $plain) use ($headers, &$outsideAnswers): void {
+        $outsideAnswers[] = $this->getJson('/api/v1/scopes', $headers($plain))->assertForbidden()->json();
+    };
 
-    $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$oldPlain])->assertForbidden();
+    // The previous secret in its grace, after it, once a second rotation replaced it and once a
+    // revocation cleared it; a secret the key never had.
+    $refuseOutside($firstPlain);
+    $key->forceFill(['previous_key_valid_until' => now()->subSecond()])->save();
+    $refuseOutside($firstPlain);
+    $secondPlain = $rotated['plain'];
+    $key = app(RotateApiKeyAction::class)->execute($key->refresh(), $issued['user'])['key'];
+    $refuseOutside($firstPlain);
+    $refuseOutside($wrongSecret);
+    app(RevokeApiKeyAction::class)->execute($key->refresh(), $issued['user']);
+    $refuseOutside($firstPlain);
+    $refuseOutside($secondPlain);
 
-    $rotated['key']->forceFill(['previous_key_valid_until' => now()->subSecond()])->save();
+    expect(array_unique(array_map('json_encode', $outsideAnswers)))->toHaveCount(1)
+        // Every refusal counts as a failed attempt, as a 401 would.
+        ->and(RateLimiter::attempts((string) app(FailedAttemptLimiter::class)->bucketKey('127.0.0.1')))->toBe(6);
 
-    $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$oldPlain])->assertForbidden();
     $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
-        ->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$oldPlain])
-        ->assertUnauthorized()
-        ->assertJsonPath('message', 'Invalid API key.');
+        ->getJson('/api/v1/scopes', $headers($firstPlain))
+        ->assertUnauthorized();
 });
 
 it('looks keys up by key_prefix without scanning hashes', function (): void {
