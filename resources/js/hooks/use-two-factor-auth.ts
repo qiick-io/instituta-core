@@ -85,13 +85,11 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
     }, [submit]);
 
     const fetchSetupData = useCallback(async (): Promise<void> => {
-        try {
-            setErrors([]);
-            await Promise.all([fetchQrCode(), fetchSetupKey()]);
-        } catch {
-            setQrCodeSvg(null);
-            setManualSetupKey(null);
-        }
+        // Sequential on purpose: useHttp shares one AbortController/processing
+        // flag, so parallel submits can cancel or race under a busy server.
+        setErrors([]);
+        await fetchQrCode();
+        await fetchSetupKey();
     }, [fetchQrCode, fetchSetupKey]);
 
     return {

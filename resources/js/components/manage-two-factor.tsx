@@ -97,7 +97,14 @@ export default function ManageTwoFactor(props: Props) {
                         ) : (
                             <Form
                                 {...enable.form()}
-                                onSuccess={() => setShowSetupModal(true)}
+                                onSuccess={() => {
+                                    // Load QR + setup key before opening so the
+                                    // dialog is not empty while those requests run
+                                    // (a11y smoke asserts the Setup key field).
+                                    void fetchSetupData().finally(() => {
+                                        setShowSetupModal(true);
+                                    });
+                                }}
                             >
                                 {({ processing }) => (
                                     <Button type="submit" disabled={processing}>

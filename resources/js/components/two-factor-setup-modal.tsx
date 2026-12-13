@@ -323,16 +323,29 @@ export default function TwoFactorSetupModal({
     }, [requiresConfirmation, clearSetupData, handleClose]);
 
     const fetchSetupDataRef = useRef(fetchSetupData);
+    const hasRequestedSetupDataRef = useRef(false);
 
     useEffect(() => {
         fetchSetupDataRef.current = fetchSetupData;
     }, [fetchSetupData]);
 
     useEffect(() => {
-        if (isOpen && !qrCodeSvg) {
+        if (!isOpen) {
+            hasRequestedSetupDataRef.current = false;
+
+            return;
+        }
+
+        // Fallback when the dialog opens without setup data. Enable fetches
+        // before open; request at most once per open to avoid a retry loop.
+        if (
+            (qrCodeSvg === null || manualSetupKey === null) &&
+            !hasRequestedSetupDataRef.current
+        ) {
+            hasRequestedSetupDataRef.current = true;
             void fetchSetupDataRef.current();
         }
-    }, [isOpen, qrCodeSvg]);
+    }, [isOpen, qrCodeSvg, manualSetupKey]);
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>

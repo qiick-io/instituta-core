@@ -364,11 +364,14 @@ it('names the two-factor setup controls and returns keyboard focus when dismisse
     $this->actingAs(User::factory()->create())
         ->withSession(['auth.password_confirmed_at' => time()]);
     $continue = exactA11yRole('button', 'Continue', isFocused: true);
+    $setupKey = exactA11yRole('textbox', 'Setup key');
 
+    // Enable loads the QR/secret before opening the dialog; wait for the Setup
+    // key (not only the dialog title) so the assertion tracks that response.
     $page = visitA11y(route('security.edit', absolute: false), $mode)
         ->keys(exactA11yRole('button', 'Enable 2FA'), 'Enter')
         ->assertVisible(exactA11yRole('dialog', 'Enable two-factor authentication'))
-        ->assertVisible(exactA11yRole('textbox', 'Setup key'))
+        ->assertVisible($setupKey)
         ->assertVisible(exactA11yRole('button', 'Copy'));
     assertA11yAfterTransitions($page)
         ->keys($continue, 'Enter')
