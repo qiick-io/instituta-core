@@ -37,6 +37,18 @@ final class ApiKeyIssuerService
      */
     public function findByPlainSecret(string $plain): ?ApiKey
     {
+        $key = $this->findByPublicPart($plain);
+
+        return $key?->matchesToken($plain) === true ? $key : null;
+    }
+
+    /**
+     * The key named by the token's public key_prefix, whatever the secret part: a rotation keeps the
+     * prefix, so every secret the key ever had names the same key. Callers must still call
+     * matchesToken() before they accept it.
+     */
+    public function findByPublicPart(string $plain): ?ApiKey
+    {
         $publicPart = $this->publicPartFromToken($plain);
 
         if ($publicPart === null) {
@@ -48,10 +60,6 @@ final class ApiKeyIssuerService
             ->whereNull('oauth_client_id')
             ->where('key_prefix', $publicPart)
             ->first();
-
-        if ($key === null || ! $key->matchesToken($plain)) {
-            return null;
-        }
 
         return $key;
     }
