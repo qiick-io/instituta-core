@@ -161,8 +161,8 @@ final class BrainClientsService
 
         $ownCompanies = $this->visibleCompanies($user, $organisationId, BrainResourceRegistryService::MANAGE)
             ->own()->orderBy('name')->get(['id', 'name'])
-            ->map(static fn (Company $company): array => ['id' => $company->id, 'name' => $company->name])->values()->all();
+            ->map(static fn (Company $company): array => ['id' => $company->id, 'name' => $company->name])->all();
 
-        return ['is_owner' => true, 'clients' => $rows, 'own_companies' => $ownCompanies];
+        return ['is_owner' => true, 'clients' => $rows, 'own_companies' => array_values($ownCompanies)];
     }
 }
