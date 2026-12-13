@@ -39,6 +39,9 @@ return new class extends Migration
             $table->json('changed_sections')->nullable();
             $table->dateTime('changed_at')->index();
             $table->uuid('personal_data_consent_id')->nullable();
+            $table->unsignedBigInteger('binding_generation')->default(0);
+            $table->foreignUuid('from_revision_id')->nullable()->index()->constrained('item_revisions')->nullOnDelete();
+            $table->foreignUuid('to_revision_id')->nullable()->index()->constrained('item_revisions')->nullOnDelete();
 
             $table->index(['organisation_id', 'company_id', 'product_id']);
             $table->index('item_id');

@@ -192,6 +192,16 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/CheckCommandTest.php --filter='accepts a nullable stored generated column'
 
+      - name: Pest frozen connector schema on PostgreSQL
+        env:
+          DB_CONNECTION: pgsql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 5432
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/ConnectorSchemaTest.php
+
       - name: Pest model-specific embeddings on PostgreSQL
         env:
           DB_CONNECTION: pgsql
@@ -250,6 +260,16 @@ jobs:
         run: |
           cp .env.example .env
           php artisan key:generate --ansi
+
+      - name: Pest frozen connector schema on MySQL
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/ConnectorSchemaTest.php
 
       - name: Pest model-specific embeddings on MySQL
         env:
