@@ -26,7 +26,7 @@ final class CheckSourceAccessRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'provider' => ['required', Rule::enum(SourceProviderEnum::class)],
+            'provider' => ['required', Rule::enum(SourceProviderEnum::class)->only(SourceProviderEnum::SYNCABLE)],
             'remote_url' => ['nullable', 'required_unless:provider,local', 'string', 'max:2048'],
             'local_path' => ['nullable', 'required_if:provider,local', 'string', 'max:2048'],
             'secret' => ['nullable', 'prohibited_if:provider,local', 'string', 'min:8', 'max:2048'],

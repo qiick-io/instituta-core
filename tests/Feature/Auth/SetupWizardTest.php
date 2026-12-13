@@ -156,6 +156,8 @@ it('creates and signs in the first owner, then permanently consumes the link', f
     $this->postJson(route('setup.store'), $payload)->assertForbidden();
     $this->artisan('instituta:setup-link')->assertFailed();
     $this->assertDatabaseCount('users', 1);
+    $this->assertDatabaseHas('sources', ['organisation_id' => $organisation->id, 'scope_type' => 'organisation', 'provider' => 'native']);
+    $this->assertDatabaseHas('sources', ['organisation_id' => $organisation->id, 'company_id' => Company::query()->sole()->id, 'scope_type' => 'company', 'provider' => 'native']);
 })->with([
     'custom name' => [['organisation_name' => 'First Studio'], 'First Studio'],
     'blank name' => [['organisation_name' => ''], 'Instance Studio'],

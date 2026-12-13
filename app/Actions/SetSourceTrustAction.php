@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Brain\Enums\TrustLevelEnum;
 use App\Data\SourceTrustConfirmationData;
+use App\Enums\SourceProviderEnum;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
 use App\Services\SourceTrustService;
@@ -20,6 +21,7 @@ final class SetSourceTrustAction
     {
         DB::transaction(function () use ($source, $ceiling, $confirmation, $shouldQueuePromotion): void {
             $current = Source::query()->lockForUpdate()->findOrFail($source->id);
+            abort_if($current->provider === SourceProviderEnum::Native, 403);
             $previous = $current->maximum_trust_level;
             $isPromotion = $previous->cappedBy($ceiling) !== $ceiling;
 

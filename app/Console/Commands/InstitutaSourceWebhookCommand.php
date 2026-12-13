@@ -24,7 +24,7 @@ class InstitutaSourceWebhookCommand extends Command
 
     public function handle(SourceWebhookService $webhooks): int
     {
-        $source = Source::query()->find((string) $this->argument('source'));
+        $source = Source::query()->syncable()->find((string) $this->argument('source'));
 
         if (! $source instanceof Source) {
             $this->error('Source not found.');

@@ -103,12 +103,19 @@ it('registers the explicitly chosen product after creating a client and product 
     $product = $this->postJson(route('clients.products.store', $client), ['name' => 'Product', 'slug' => 'product'])
         ->assertCreated()->json('id');
 
+    $this->assertDatabaseHas('sources', [
+        'organisation_id' => $this->organisation->id, 'company_id' => $client, 'product_id' => null, 'scope_type' => 'company', 'provider' => 'native',
+    ]);
+    $this->assertDatabaseHas('sources', [
+        'organisation_id' => $this->organisation->id, 'company_id' => $client, 'product_id' => $product, 'scope_type' => 'product', 'provider' => 'native',
+    ]);
+
     $this->post(route('sources.store'), onboardingSourceFields($receipt, [
         'scope_type' => 'product', 'scope_id' => $product,
     ]))->assertRedirect(route('repositories.index'))->assertSessionHasNoErrors()
         ->assertSessionHas('success', __('sources.added_to_destination'));
     $this->assertDatabaseHas('sources', [
-        'scope_type' => 'product', 'organisation_id' => $this->organisation->id, 'company_id' => $client, 'product_id' => $product,
+        'scope_type' => 'product', 'organisation_id' => $this->organisation->id, 'company_id' => $client, 'product_id' => $product, 'provider' => 'github',
     ]);
 });
 

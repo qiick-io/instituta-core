@@ -155,7 +155,7 @@ final class MaterialiseProposalService
 
     private function resolveSource(Proposal $proposal): ?Source
     {
-        $sources = Source::query()->useWritePdo()->where('organisation_id', $proposal->organisation_id);
+        $sources = Source::query()->useWritePdo()->syncable()->where('organisation_id', $proposal->organisation_id);
 
         if ($proposal->source_id !== null && $proposal->source_id !== '') {
             // A proposal retains its original review perimeter when the source moves.
@@ -207,6 +207,7 @@ final class MaterialiseProposalService
         $origin = match ($source->provider) {
             SourceProviderEnum::Local => $paths->root($source->local_path, shouldRequireCanonical: true),
             SourceProviderEnum::Git, SourceProviderEnum::Github => storage_path('app/instituta/sources/'.$source->id),
+            SourceProviderEnum::Native => throw new ProposalTargetUnavailableException(self::NO_WRITABLE_SOURCE),
         };
 
         if (! is_dir($origin)) {

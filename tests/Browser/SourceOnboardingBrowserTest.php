@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\SyncSourceJob;
@@ -62,6 +63,20 @@ function fakeBrowserSourceProbe(bool $isPrivate = false, string $declaredTrust =
 beforeEach(function (): void {
     config(['instituta.ingest.git_allowed_hosts' => 'github.com:443,gitlab.com:443']);
 });
+
+it('lists the managed native store without repository controls', function (string $mode): void {
+    [$user, $organisation] = sourceOnboardingAccount(RoleEnum::Owner);
+    app(ProvisionNativeSourceAction::class)->execute($organisation);
+    $this->actingAs($user);
+
+    $browser = visit(route('repositories.index', absolute: false));
+    $page = $mode === 'dark' ? $browser->inDarkMode() : $browser->inLightMode();
+    $row = 'tr:has-text("Native store")';
+    $page->assertVisible($row)
+        ->assertMissing($row.' button[aria-label="Sync now"]')
+        ->assertMissing($row.' button[aria-label="Edit"]')
+        ->assertMissing($row.' button[aria-label="Remove"]');
+})->with(['light', 'dark']);
 
 it('checks, reviews and adds a public source in place', function (string $route, string $mode, int $width): void {
     Queue::fake([SyncSourceJob::class]);
@@ -165,7 +180,7 @@ it('creates a client and its product in Review and moves the source with confirm
         ->click('[role="dialog"] button:has-text("Add source")')
         ->waitForText('First sync queued');
 
-    $source = Source::query()->sole();
+    $source = Source::query()->syncable()->sole();
     expect($source->product?->name)->toBe('Example Product');
     $page->click('button[aria-label="Edit"]')
         ->press('Move to another client or product')
@@ -204,7 +219,7 @@ it('creates a product under the own company from source Review', function (): vo
         ->click('[role="dialog"] button:has-text("Add source")')
         ->waitForText('First sync queued');
 
-    $source = Source::query()->sole();
+    $source = Source::query()->syncable()->sole();
     expect($source->company?->name)->toBe('Qiick')->and($source->product?->name)->toBe('Excubia');
 });
 

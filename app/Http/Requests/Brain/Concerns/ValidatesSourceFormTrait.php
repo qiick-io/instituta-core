@@ -25,7 +25,7 @@ trait ValidatesSourceFormTrait
     {
         return [
             'name' => ['required', 'string', 'max:255'],
-            'provider' => ['required', Rule::enum(SourceProviderEnum::class)],
+            'provider' => ['required', Rule::enum(SourceProviderEnum::class)->only(SourceProviderEnum::SYNCABLE)],
             'remote_url' => ['nullable', 'required_unless:provider,local', 'string', 'max:2048'],
             'local_path' => ['nullable', 'required_if:provider,local', 'string', 'max:2048'],
             'ref' => ['nullable', 'string', 'max:255'],

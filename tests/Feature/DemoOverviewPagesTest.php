@@ -8,6 +8,7 @@ use App\Models\User;
 use Database\Seeders\DemoAgencySeeder;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Testing\DatabaseMigrations;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Env;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia;
@@ -66,7 +67,10 @@ final class DemoOverviewPagesTest extends TestCase
             $this->get(route('repositories.index'))->assertOk()
                 ->assertInertia(fn (AssertableInertia $page) => $page->component('brain/sources')
                     ->where('hasPerimeter', true)->where('canManage', $isOwner)
-                    ->whereType('sources.0.last_sync_report', $isOwner ? 'array' : 'null'));
+                    ->where('sources', fn (Collection $sources): bool => $sources->contains(
+                        static fn (array $source): bool => $source['name'] === 'northwind-handbook'
+                            && ($isOwner ? is_array($source['last_sync_report']) : $source['last_sync_report'] === null),
+                    )));
         }
     }
 }

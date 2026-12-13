@@ -6,6 +6,7 @@ namespace Database\Seeders;
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\SaveUserGroupAction;
 use App\Actions\SyncUserRolesAction;
 use App\Actions\WriteBrainGrantAction;
@@ -42,6 +43,7 @@ use App\Services\SourceSyncService;
 use Illuminate\Database\Seeder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Passwords\PasswordPolicyService;
@@ -90,17 +92,24 @@ final class DemoAgencySeeder extends Seeder
         CreateApiKeyAction $createApiKey,
         SourceRegistryService $sources,
         SourceSyncService $sync,
+        ProvisionNativeSourceAction $nativeSource,
     ): void {
         Artisan::call('instituta:sync-permissions');
         $this->call(RoleSeeder::class);
 
-        $organisation = Organisation::query()->create(['slug' => 'northwind', 'name' => 'Northwind Studio']);
-        Company::query()->create([
-            'organisation_id' => $organisation->id,
-            'slug' => 'northwind-own',
-            'name' => 'Northwind Studio',
-            'kind' => CompanyKindEnum::Own,
-        ]);
+        $organisation = DB::transaction(function () use ($nativeSource): Organisation {
+            $organisation = Organisation::query()->create(['slug' => 'northwind', 'name' => 'Northwind Studio']);
+            $company = Company::query()->create([
+                'organisation_id' => $organisation->id,
+                'slug' => 'northwind-own',
+                'name' => 'Northwind Studio',
+                'kind' => CompanyKindEnum::Own,
+            ]);
+            $nativeSource->execute($organisation);
+            $nativeSource->execute($company);
+
+            return $organisation;
+        });
 
         $owner = $this->person('Ada', 'Lindqvist', self::OWNER_EMAIL, RoleEnum::SuperAdmin);
         $ownerPrincipal = $grantAccess->execute($owner, $organisation, BrainRoleEnum::Owner);
@@ -147,23 +156,31 @@ final class DemoAgencySeeder extends Seeder
         $companies = [];
 
         foreach (self::CLIENTS as $slug => $client) {
-            $company = Company::query()->create([
-                'organisation_id' => $organisation->id,
-                'slug' => $slug,
-                'name' => $client['name'],
-                'kind' => CompanyKindEnum::Client,
-            ]);
-            $companies[$slug] = $company;
-            $products = [];
-
-            foreach ($client['products'] as $productData) {
-                $products[$productData['slug']] = Product::query()->create([
-                    'company_id' => $company->id,
-                    'slug' => $productData['slug'],
-                    'name' => $productData['name'],
-                    'inherits_from_parent' => true,
+            [$company, $products] = DB::transaction(function () use ($organisation, $slug, $client, $nativeSource): array {
+                $company = Company::query()->create([
+                    'organisation_id' => $organisation->id,
+                    'slug' => $slug,
+                    'name' => $client['name'],
+                    'kind' => CompanyKindEnum::Client,
                 ]);
-            }
+                $nativeSource->execute($company);
+                $products = [];
+
+                foreach ($client['products'] as $productData) {
+                    $product = Product::query()->create([
+                        'company_id' => $company->id,
+                        'slug' => $productData['slug'],
+                        'name' => $productData['name'],
+                        'inherits_from_parent' => true,
+                    ]);
+                    $product->setRelation('company', $company);
+                    $nativeSource->execute($product);
+                    $products[$productData['slug']] = $product;
+                }
+
+                return [$company, $products];
+            });
+            $companies[$slug] = $company;
 
             $toSync[] = $sources->add($organisation, $slug, SourceProviderEnum::Local, localPath: $demo.'/clients/'.$slug, ref: null, scopeType: ScopeTypeEnum::Company, companyId: $company->id);
             $brainProduct = $products[$client['brain_product']] ?? null;

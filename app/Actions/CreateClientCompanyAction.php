@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\BrainClientsService;
 use App\Services\LogoStorageService;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -22,6 +23,7 @@ final class CreateClientCompanyAction
         private readonly BrainClientsService $clients,
         private readonly ActivityEventLoggerService $activity,
         private readonly LogoStorageService $logos,
+        private readonly ProvisionNativeSourceAction $nativeSource,
     ) {}
 
     public function execute(User $user, ClientCompanyData $data): Company
@@ -34,16 +36,20 @@ final class CreateClientCompanyAction
             abort(403);
         }
 
-        $company = Company::query()->create([
+        $attributes = [
             'organisation_id' => $organisationId,
             'name' => $data->name,
             'slug' => $data->slug,
             'kind' => CompanyKindEnum::Client,
             'logo_path' => $this->logos->update($organisationId, null, $data->logo, false, 'companies'),
-        ]);
+        ];
 
-        $this->activity->clientCreated($company, $user);
+        return DB::transaction(function () use ($attributes, $user): Company {
+            $company = Company::query()->create($attributes);
+            $this->nativeSource->execute($company);
+            $this->activity->clientCreated($company, $user);
 
-        return $company;
+            return $company;
+        });
     }
 }

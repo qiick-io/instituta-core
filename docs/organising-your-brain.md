@@ -85,6 +85,8 @@ Do not stand up a second installation just to separate two products: use compani
 
 A source is pinned to a scope: organisation, company or product (`scope_type` plus optional `company_id` / `product_id`).
 
+Instituta creates a **Native store** automatically for each organisation, company and product. It appears in **Settings → Sources** for people with access to that scope. It starts as **Internal**, with sharing and personal-data ingestion off, and agents treat its content as **Evidence only**. Native stores require no connection or sync. They stay with their scope and are removed through scope erasure.
+
 In **Add source → Review**, choose the organisation, company or product. The search fields show the destinations you can manage. With the relevant permission, create a client or product from Review.
 
 | Put the source at… | When it holds… |

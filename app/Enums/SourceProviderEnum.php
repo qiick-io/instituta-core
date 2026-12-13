@@ -9,4 +9,7 @@ enum SourceProviderEnum: string
     case Github = 'github';
     case Git = 'git';
     case Local = 'local';
+    case Native = 'native';
+
+    public const array SYNCABLE = [self::Github, self::Git, self::Local];
 }

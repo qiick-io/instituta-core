@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
@@ -32,6 +33,7 @@ final class RemoveSourceAction
     {
         DB::transaction(function () use ($source, $actor): void {
             $source = Source::query()->lockForUpdate()->findOrFail($source->id);
+            abort_if($source->getRawOriginal('provider') === SourceProviderEnum::Native->value, 403);
             /** @var list<string> $itemIds */
             $itemIds = $source->items()->pluck('id')->all();
             $this->searchIndex->deleteByItemIds($itemIds);

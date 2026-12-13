@@ -6,6 +6,7 @@ namespace App\Console\Commands;
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\ProvisionFirstOwnerAction;
+use App\Actions\ReconcileNativeSourcesAction;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -148,6 +149,8 @@ class InstallCommand extends Command
 
             return self::FAILURE;
         }
+
+        app(ReconcileNativeSourcesAction::class)->execute();
 
         if (! $this->option('no-npm')) {
             $this->info('npm ci…');

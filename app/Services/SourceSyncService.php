@@ -132,7 +132,12 @@ final class SourceSyncService
             }
 
             try {
-                return $this->syncLocked($source->refresh(), $isForced, $jobId, $shouldRebuild);
+                $current = $source->refresh();
+                if ($current->provider === SourceProviderEnum::Native) {
+                    return ['reason' => 'sync_not_supported'];
+                }
+
+                return $this->syncLocked($current, $isForced, $jobId, $shouldRebuild);
             } finally {
                 try {
                     $lock->release();
@@ -609,6 +614,7 @@ final class SourceSyncService
         return match ($source->provider) {
             SourceProviderEnum::Local => $this->prepareLocal($source),
             SourceProviderEnum::Git, SourceProviderEnum::Github => $this->prepareGitMirror($source),
+            SourceProviderEnum::Native => throw new \LogicException('Native stores cannot sync.'),
         };
     }
 

@@ -12,11 +12,13 @@ use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Proposal;
+use App\Models\Source;
 use App\Models\User;
 use App\Notifications\ProposalOpenedNotification;
 use App\Services\ActivityEventLoggerService;
@@ -87,6 +89,11 @@ final class ProposeBrainChangeAction
                     $perimeter, BrainResourceRegistryService::WRITE, $payload->area, $payload->path, VisibilityEnum::Internal, $sourceId,
                 ))) {
                 throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal source is outside the selected scope.');
+            }
+
+            if ($sourceId !== null && Source::query()->useWritePdo()->where('organisation_id', $organisationId)
+                ->whereKey($sourceId)->where('provider', SourceProviderEnum::Native)->exists()) {
+                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Native store submissions are unavailable.');
             }
 
             $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);

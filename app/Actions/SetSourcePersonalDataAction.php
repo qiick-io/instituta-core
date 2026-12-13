@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Data\SourcePersonalDataConfirmationData;
+use App\Enums\SourceProviderEnum;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
 use App\Services\ActivityEventLoggerService;
@@ -20,6 +21,7 @@ final class SetSourcePersonalDataAction
     {
         DB::transaction(function () use ($source, $confirmation): void {
             $current = Source::query()->lockForUpdate()->findOrFail($source->id);
+            abort_if($current->provider === SourceProviderEnum::Native, 403);
 
             if (! hash_equals($current->personalDataConfigurationFingerprint(), $confirmation->fingerprint)) {
                 throw ValidationException::withMessages([

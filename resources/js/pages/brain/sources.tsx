@@ -135,6 +135,10 @@ export default function BrainSources({
         null,
     );
     const openEdit = (source: SourceRow): void => {
+        if (source.provider === 'native') {
+            return;
+        }
+
         setEditing(source);
         setIsDrawerOpen(true);
     };
@@ -250,7 +254,7 @@ export default function BrainSources({
             header: t('brain.sources.colName'),
             meta: { cellClassName: 'max-w-[14rem] font-medium' },
             cell: ({ row }) =>
-                canManage ? (
+                canManage || row.original.provider === 'native' ? (
                     <TruncatedText text={row.original.name} />
                 ) : (
                     <Button
@@ -342,59 +346,64 @@ export default function BrainSources({
                           headerClassName: 'w-[1%] text-right',
                           cellClassName: 'text-right',
                       },
-                      cell: ({ row }) => (
-                          <ButtonGroup className="justify-end">
-                              <HeaderIconButton
-                                  type="button"
-                                  variant="outline"
-                                  size="icon-sm"
-                                  label={t(
-                                      sourceNeedsCredential(row.original)
-                                          ? 'brain.sources.firstSync.reconnect'
-                                          : 'brain.sources.syncNow',
-                                  )}
-                                  disabled={isSourceSyncActive(
-                                      row.original.sync_status,
-                                  )}
-                                  onClick={() => {
-                                      if (sourceNeedsCredential(row.original)) {
-                                          openReconnect(row.original);
-                                      } else {
-                                          router.post(
-                                              SourceSyncController.url(
-                                                  row.original.id,
-                                              ),
-                                              {},
-                                              { preserveScroll: true },
-                                          );
+                      cell: ({ row }) =>
+                          row.original.provider === 'native' ? null : (
+                              <ButtonGroup className="justify-end">
+                                  <HeaderIconButton
+                                      type="button"
+                                      variant="outline"
+                                      size="icon-sm"
+                                      label={t(
+                                          sourceNeedsCredential(row.original)
+                                              ? 'brain.sources.firstSync.reconnect'
+                                              : 'brain.sources.syncNow',
+                                      )}
+                                      disabled={isSourceSyncActive(
+                                          row.original.sync_status,
+                                      )}
+                                      onClick={() => {
+                                          if (
+                                              sourceNeedsCredential(
+                                                  row.original,
+                                              )
+                                          ) {
+                                              openReconnect(row.original);
+                                          } else {
+                                              router.post(
+                                                  SourceSyncController.url(
+                                                      row.original.id,
+                                                  ),
+                                                  {},
+                                                  { preserveScroll: true },
+                                              );
+                                          }
+                                      }}
+                                  >
+                                      <RefreshCw className="size-3.5" />
+                                  </HeaderIconButton>
+                                  <HeaderIconButton
+                                      type="button"
+                                      variant="outline"
+                                      size="icon-sm"
+                                      label={t('brain.sources.edit')}
+                                      onClick={() => openEdit(row.original)}
+                                  >
+                                      <Pencil className="size-3.5" />
+                                  </HeaderIconButton>
+                                  <HeaderIconButton
+                                      type="button"
+                                      variant="outline"
+                                      size="icon-sm"
+                                      className="text-destructive hover:text-destructive"
+                                      label={t('brain.sources.remove')}
+                                      onClick={() =>
+                                          setPendingRemoval(row.original)
                                       }
-                                  }}
-                              >
-                                  <RefreshCw className="size-3.5" />
-                              </HeaderIconButton>
-                              <HeaderIconButton
-                                  type="button"
-                                  variant="outline"
-                                  size="icon-sm"
-                                  label={t('brain.sources.edit')}
-                                  onClick={() => openEdit(row.original)}
-                              >
-                                  <Pencil className="size-3.5" />
-                              </HeaderIconButton>
-                              <HeaderIconButton
-                                  type="button"
-                                  variant="outline"
-                                  size="icon-sm"
-                                  className="text-destructive hover:text-destructive"
-                                  label={t('brain.sources.remove')}
-                                  onClick={() =>
-                                      setPendingRemoval(row.original)
-                                  }
-                              >
-                                  <Trash2 className="size-3.5" />
-                              </HeaderIconButton>
-                          </ButtonGroup>
-                      ),
+                                  >
+                                      <Trash2 className="size-3.5" />
+                                  </HeaderIconButton>
+                              </ButtonGroup>
+                          ),
                   } satisfies ColumnDef<SourceRow>,
               ]
             : []),
