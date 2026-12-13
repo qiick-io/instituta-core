@@ -9,6 +9,7 @@ use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Enums\PermissionEnum;
+use App\Enums\SourceProviderEnum;
 use App\Models\Principal;
 use App\Models\Source;
 use App\Models\User;
@@ -46,22 +47,23 @@ class SourcePolicy
 
     public function update(User $user, Source $source): bool
     {
-        return $this->canManageSource($user, $source);
+        return $source->provider !== SourceProviderEnum::Native && $this->canManageSource($user, $source);
     }
 
     public function delete(User $user, Source $source): bool
     {
-        return $this->canManageSource($user, $source);
+        return $source->provider !== SourceProviderEnum::Native && $this->canManageSource($user, $source);
     }
 
     public function sync(User $user, Source $source): bool
     {
-        return $this->canManageSource($user, $source);
+        return $source->provider !== SourceProviderEnum::Native && $this->canManageSource($user, $source);
     }
 
     public function move(User $user, Source $source, PerimeterData $perimeter): bool
     {
-        return $perimeter->canReadPersonalData()
+        return $source->provider !== SourceProviderEnum::Native
+            && $perimeter->canReadPersonalData()
             && $source->getRawOriginal('connection_id') === null
             && app(EffectivePermissionResolverService::class)->hasPermission($user, PermissionEnum::CanMoveSources->value)
             && app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter, BrainResourceRegistryService::MANAGE)
@@ -77,7 +79,8 @@ class SourcePolicy
 
     public function manageTrust(User $user, Source $source, PerimeterData $perimeter): bool
     {
-        return $this->manageTrustInPerimeter($user, $perimeter)
+        return $source->provider !== SourceProviderEnum::Native
+            && $this->manageTrustInPerimeter($user, $perimeter)
             && app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)->whereKey($source->id)->exists();
     }
 
@@ -97,7 +100,8 @@ class SourcePolicy
 
     public function managePersonalData(User $user, Source $source, PerimeterData $perimeter): bool
     {
-        return $this->managePersonalDataInPerimeter($user, $perimeter)
+        return $source->provider !== SourceProviderEnum::Native
+            && $this->managePersonalDataInPerimeter($user, $perimeter)
             && app(BrainPerimeterQueryService::class)->restrict(Source::query(), $perimeter)->whereKey($source->id)->exists();
     }
 

@@ -60,7 +60,7 @@ final class QueueSourceSyncAction
     /** The async worker must wait for the status write before advancing the source. */
     private function dispatch(SyncSourceJob $job, ?CarbonInterface $staleBefore, bool $isSynchronous): bool
     {
-        $sources = Source::query()->useWritePdo();
+        $sources = Source::query()->useWritePdo()->syncable();
         $current = ($isSynchronous ? $sources : $sources->lockForUpdate())->find($job->sourceId);
 
         if ($current === null || ($staleBefore !== null && (

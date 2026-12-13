@@ -21,6 +21,7 @@ final class SourceSyncScheduleService
     public function dueSources(CarbonInterface $now): Collection
     {
         return Source::query()
+            ->syncable()
             ->whereNotNull('sync_interval_minutes')
             ->whereNotIn('sync_status', [SyncStatusEnum::Syncing, ...SyncStatusEnum::AWAITING_WORKER])
             ->orderBy('last_synced_at')
@@ -37,7 +38,7 @@ final class SourceSyncScheduleService
      */
     public function stalledSources(CarbonInterface $staleBefore): Collection
     {
-        return Source::query()->useWritePdo()->whereIn('sync_status', SyncStatusEnum::AWAITING_WORKER)
+        return Source::query()->useWritePdo()->syncable()->whereIn('sync_status', SyncStatusEnum::AWAITING_WORKER)
             ->where(fn ($sources) => $sources->where('updated_at', '<=', $staleBefore)->orWhereNull('updated_at'))
             ->get();
     }

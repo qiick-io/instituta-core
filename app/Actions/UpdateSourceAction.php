@@ -33,6 +33,7 @@ final class UpdateSourceAction
 
     public function execute(Source $source, SourceFormData $data, ?User $actor = null): Source
     {
+        abort_if($source->provider === SourceProviderEnum::Native || $data->provider === SourceProviderEnum::Native, 403);
         $isLocal = $data->provider === SourceProviderEnum::Local;
 
         if ($isLocal ? $data->localPath === null : $data->remoteUrl === null) {
@@ -56,6 +57,7 @@ final class UpdateSourceAction
 
         return DB::transaction(function () use ($source, $data, $isLocal, $localPath, $actor): Source {
             $current = Source::query()->lockForUpdate()->findOrFail($source->id);
+            abort_if($current->provider === SourceProviderEnum::Native, 403);
             $previousVisibility = $current->default_visibility;
             $wasShared = $current->is_shared;
             $isShared = $data->isShared ?? $wasShared;

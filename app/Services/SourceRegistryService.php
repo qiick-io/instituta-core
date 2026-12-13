@@ -44,6 +44,10 @@ final class SourceRegistryService
         ?string $gitCredentialId = null,
         bool $shouldQueueInitialSync = false,
     ): Source {
+        if ($provider === SourceProviderEnum::Native) {
+            throw new InvalidArgumentException('Native stores are provisioned with their scope.');
+        }
+
         // $syncIntervalMinutes: null = provider default, 0 = no scheduled sync.
         $name = trim($name);
         if ($name === '') {
@@ -116,7 +120,7 @@ final class SourceRegistryService
     public static function defaultSyncIntervalFor(SourceProviderEnum $provider): ?int
     {
         return match ($provider) {
-            SourceProviderEnum::Local => null,
+            SourceProviderEnum::Local, SourceProviderEnum::Native => null,
             SourceProviderEnum::Git, SourceProviderEnum::Github => self::DEFAULT_SYNC_INTERVAL_MINUTES,
         };
     }

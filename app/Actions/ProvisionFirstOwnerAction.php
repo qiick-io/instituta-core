@@ -23,6 +23,7 @@ class ProvisionFirstOwnerAction
         private readonly GrantOrganisationAccessAction $grantOrganisationAccess,
         private readonly InstanceSuperAdminGroupService $instanceSuperAdmins,
         private readonly PasswordPolicyService $passwords,
+        private readonly ProvisionNativeSourceAction $nativeSource,
     ) {}
 
     /** Runs inside the first-owner transaction held by {@see SetupTokenService}. */
@@ -38,6 +39,8 @@ class ProvisionFirstOwnerAction
             'name' => $owner->companyName,
             'kind' => CompanyKindEnum::Own,
         ]);
+        $this->nativeSource->execute($organisation);
+        $this->nativeSource->execute($company);
         $user = User::query()->create([
             'first_name' => $owner->firstName,
             'last_name' => $owner->lastName,

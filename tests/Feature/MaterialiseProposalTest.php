@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\MaterialiseProposalAction;
+use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Support\FrontmatterParser;
 use App\Enums\GitCredentialKindEnum;
@@ -57,11 +58,13 @@ it('does not retry a recorded source failure when a repository is added later', 
     $proposal = Proposal::factory()->accepted()->create([
         'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
     ]);
+    app(ProvisionNativeSourceAction::class)->execute(Organisation::query()->findOrFail($proposal->organisation_id));
     Process::fake();
 
     MaterialiseProposalJob::dispatchSync($proposal->id);
     expect($proposal->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed);
     $originalError = $proposal->materialisation_error;
+    expect($originalError)->toStartWith('No writable source is configured for this proposal.');
 
     Source::factory()->create([
         'organisation_id' => $proposal->organisation_id,

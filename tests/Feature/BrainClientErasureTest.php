@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\ReconcileNativeSourcesAction;
 use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
@@ -79,6 +80,9 @@ it('erases client A content and keys without touching client B or own company', 
     $productA = Product::factory()->create(['company_id' => $clientA->id, 'logo_path' => 'logos/products/a.png']);
     $productB = Product::factory()->create(['company_id' => $clientB->id]);
     $productOwn = Product::factory()->create(['company_id' => $own->id]);
+    $reconcile = app(ReconcileNativeSourcesAction::class);
+    $reconcile->execute();
+    $this->assertDatabaseHas('sources', ['company_id' => $clientA->id, 'product_id' => $productA->id, 'provider' => 'native']);
 
     $sourceA = Source::factory()->create([
         'organisation_id' => $org->id,
@@ -186,6 +190,11 @@ it('erases client A content and keys without touching client B or own company', 
     $this->actingAs($user)
         ->post(route('clients.export.erase', [$clientA, $request]))
         ->assertRedirect(route('clients.index'));
+
+    $reconcile->execute();
+    $this->assertDatabaseMissing('sources', ['company_id' => $clientA->id]);
+    $this->assertDatabaseHas('sources', ['company_id' => $clientB->id, 'product_id' => $productB->id, 'provider' => 'native']);
+    $this->postJson(route('clients.products.store', $clientA), ['name' => 'New product', 'slug' => 'new-product'])->assertForbidden();
 
     $request->refresh();
     expect($request->status)->toBe(OffboardingStatusEnum::Erased)

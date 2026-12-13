@@ -23,7 +23,7 @@ use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 
 /**
- * Ingest source pinned into a tenancy scope (git, GitHub or local path).
+ * A managed store or ingest source pinned into a tenancy scope.
  *
  * @property string $id
  * @property string $organisation_id
@@ -60,6 +60,10 @@ use Illuminate\Support\Carbon;
     'scope_type',
     'name',
     'provider',
+    'selection_key',
+    'access_mode',
+    'ingest_state',
+    'content_state',
     'remote_url',
     'local_path',
     'ref',
@@ -203,5 +207,14 @@ class Source extends Model
     public function scopeShared(Builder $query): Builder
     {
         return $query->where('is_shared', true);
+    }
+
+    /**
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeSyncable(Builder $query): Builder
+    {
+        return $query->whereIn('provider', SourceProviderEnum::SYNCABLE);
     }
 }

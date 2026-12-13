@@ -23,7 +23,7 @@ final class InstitutaSourceTrustCommand extends Command
     {
         $reference = (string) $this->argument('source');
         $level = TrustLevelEnum::tryFrom((string) $this->argument('level'));
-        $source = Str::isUuid($reference) ? Source::query()->find($reference) : null;
+        $source = Str::isUuid($reference) ? Source::query()->syncable()->find($reference) : null;
 
         if ($level === null || $source === null) {
             $this->error('Provide an existing source UUID and untrusted, reference, or authoritative.');

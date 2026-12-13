@@ -77,7 +77,7 @@ class InstitutaSyncCommand extends Command
     {
         $id = $this->argument('source');
         if (is_string($id) && $id !== '') {
-            $source = Source::query()->find($id);
+            $source = Source::query()->syncable()->find($id);
             if ($source === null) {
                 $this->error('Source not found.');
 
@@ -87,6 +87,6 @@ class InstitutaSyncCommand extends Command
             return collect([$source]);
         }
 
-        return Source::query()->orderBy('created_at')->get();
+        return Source::query()->syncable()->orderBy('created_at')->get();
     }
 }
