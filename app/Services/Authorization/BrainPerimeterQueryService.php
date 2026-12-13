@@ -30,6 +30,7 @@ final readonly class BrainPerimeterQueryService
         private ResourceRegistryService $registry,
         private BrainResourceRegistryService $resources,
         private BrainPerimeterViewsService $views,
+        private SharedSourceReadService $shared,
     ) {}
 
     /** @template ResourceModel of Model
@@ -105,7 +106,13 @@ final readonly class BrainPerimeterQueryService
                     ->whereColumn('brain_records.record_id', $model->getQualifiedKeyName());
             }
 
-            $eligible->whereExists($authorized);
+            $shared = $this->shared->itemKeys($perimeter, $request, $table, $candidateTable);
+            if ($shared === null) {
+                $eligible->whereExists($authorized);
+            } else {
+                $eligible->where(fn (QueryBuilder $rows) => $rows->whereExists($authorized)
+                    ->orWhereIn($model->getQualifiedKeyName(), $shared));
+            }
             $this->restrictPersonalData($eligible, $table, $perimeter, $action);
         }
 

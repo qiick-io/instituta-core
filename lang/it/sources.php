@@ -12,4 +12,5 @@ return [
     'check_again' => 'Verifica di nuovo l’accesso per continuare.',
     'fine_grained_token' => 'Incolla un token GitHub con autorizzazioni granulari e accesso in lettura ai contenuti del repository.',
     'approved_repository_link' => 'Inserisci il link HTTPS o SSH a un repository Git consentito.',
+    'share_company_only' => 'La condivisione è disponibile per le fonti a livello di azienda.',
 ];

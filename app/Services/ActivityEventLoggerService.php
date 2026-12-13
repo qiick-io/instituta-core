@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Brain\Enums\VisibilityEnum;
 use App\Models\Activity;
 use App\Models\Company;
 use App\Models\ContextFreeze;
@@ -126,6 +127,15 @@ final class ActivityEventLoggerService
             ]);
 
         ($causer === null ? $event->causedByAnonymous() : $event->causedBy($causer))->log('source.personal_data_changed');
+    }
+
+    public function sourceDisclosureChanged(Source $source, VisibilityEnum $previousVisibility, bool $wasShared, User $causer): void
+    {
+        $this->log('sources', 'source.disclosure_changed', 'source.disclosure_changed', $source, $causer, [
+            'organisation_id' => $source->organisation_id,
+            'from' => ['default_visibility' => $previousVisibility->value, 'is_shared' => $wasShared],
+            'to' => ['default_visibility' => $source->default_visibility->value, 'is_shared' => $source->is_shared],
+        ]);
     }
 
     /**

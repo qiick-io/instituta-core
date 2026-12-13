@@ -48,7 +48,9 @@ class RoleSeeder extends Seeder
         );
 
         $defaultPermissions = Permission::query()->where('guard_name', $guard)
-            ->where('name', '!=', PermissionEnum::CanManageSourcePersonalData->value)
+            ->whereNotIn('name', [
+                PermissionEnum::CanManageSourcePersonalData->value, PermissionEnum::CanManageSourceDisclosure->value,
+            ])
             ->pluck('name');
 
         $superAdmin->syncPermissions($defaultPermissions);

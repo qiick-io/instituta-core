@@ -29,6 +29,7 @@ use App\Models\Product;
 use App\Models\Source;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
+use App\Services\Authorization\SharedSourceReadService;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -1239,7 +1240,7 @@ final class IndexedContractService
         }
 
         return $read->snapshot === null ? null : $this->snapshots()->find(
-            $perimeter, $read->snapshot, $id, $perimeter->scopeType === ScopeTypeEnum::Product, $read->isPublishedFallback,
+            $perimeter, $read->snapshot, $id, $read->isPublishedFallback,
         );
     }
 
@@ -1253,8 +1254,9 @@ final class IndexedContractService
     /** @return Builder<Item> */
     private function liveItems(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false): Builder
     {
-        $items = Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys)
-            ->when($perimeter->scopeType === ScopeTypeEnum::Product, fn (Builder $items) => $items->where('product_id', $perimeter->scopeId));
+        $items = app(SharedSourceReadService::class)->productLayer(
+            Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys), $perimeter,
+        );
 
         return $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter($items, $read->freeze));
     }
@@ -1262,8 +1264,9 @@ final class IndexedContractService
     /** @return Builder<Item>|Builder<ItemRevision> */
     private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false): Builder
     {
-        return $read->usesLiveIndex() ? $this->liveItems($perimeter, $read, $shouldMaterializeKeys) : $this->readRevisions($perimeter, $read, $shouldMaterializeKeys)
-            ->when($perimeter->scopeType === ScopeTypeEnum::Product, fn (Builder $items) => $items->where('product_id', $perimeter->scopeId));
+        return $read->usesLiveIndex()
+            ? $this->liveItems($perimeter, $read, $shouldMaterializeKeys)
+            : app(SharedSourceReadService::class)->productLayer($this->readRevisions($perimeter, $read, $shouldMaterializeKeys), $perimeter);
     }
 
     /** @return Builder<ItemRevision> */
@@ -1381,7 +1384,12 @@ final class IndexedContractService
         $layers = $this->resolutionLayers($product, $company);
 
         return $items->where('organisation_id', $company->organisation_id)
-            ->where(function (Builder $productScope) use ($layers): void {
+            ->where(function (Builder $productScope) use ($layers, $company, $product): void {
+                if ($product->inherits_from_parent) {
+                    $productScope->whereIn('source_id', app(SharedSourceReadService::class)
+                        ->sourcesFor($company->organisation_id, $company->id)->select('id'));
+                }
+
                 foreach ($layers as $layer) {
                     $productScope->orWhere(fn (Builder $layerItems) => $this->applyResolutionLayer($layerItems, $layer));
                 }

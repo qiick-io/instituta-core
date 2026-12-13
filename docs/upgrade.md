@@ -64,6 +64,10 @@ An upgraded instance with an existing user stays closed to first-run setup. If t
 
 Rebuild or pull the image for the target tag, then bring Compose up. First boot may set `RUN_MIGRATIONS=true` in `.env`; afterwards you can set it false. Publishing images is maintainer-only.
 
+## Shared company sources
+
+A company-level source with **Share across clients and products** enabled can be read from other companies and their products in the same organisation. Visibility, area, folder and personal-data limits still apply. Products with **Inherit from parent** turned off stay isolated. The first run of `php artisan instituta:upgrade` clears every legacy sharing flag before enabling cross-company reads. Re-enable sharing on the intended company sources after the upgrade. Later upgrades preserve the new choices.
+
 ## Related
 
 - [Installation](installation.md)
