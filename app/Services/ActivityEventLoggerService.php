@@ -76,7 +76,31 @@ final class ActivityEventLoggerService
             $activity->properties = collect($properties);
         }
 
+        $this->addRequestMetadata($activity);
         $activity->save();
+    }
+
+    /**
+     * The IP address, user agent and organisation every activity entry carries. Spatie's
+     * beforeLogging callback and logDurably() both call it, so no write path skips them.
+     */
+    public function addRequestMetadata(Activity $activity): void
+    {
+        $properties = collect($activity->properties ?? []);
+        $organisationId = app(ActivityOrganisationResolverService::class)->resolve(
+            $activity->subject,
+            $properties->all(),
+        );
+
+        if ($organisationId !== null) {
+            $activity->organisation_id = $organisationId;
+        }
+
+        $activity->properties = $properties->merge([
+            'ip' => request()->ip(),
+            'user_agent' => request()->userAgent(),
+            'organisation_id' => $organisationId ?? $properties->get('organisation_id'),
+        ]);
     }
 
     public function sourceAdded(Source $source, ?User $causer = null): void

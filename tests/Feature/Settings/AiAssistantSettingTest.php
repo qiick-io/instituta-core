@@ -97,3 +97,18 @@ it('keeps the assistant setting unchanged when its audit entry cannot be written
         ->toThrow(RuntimeException::class, 'audit store down')
         ->and(app(SettingsRepositoryService::class)->isAiAssistantEnabled())->toBeFalse();
 });
+
+it('keeps the request IP address and user agent on a durable setting audit entry', function (): void {
+    activity()->disableLogging();
+
+    $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()))
+        ->withServerVariables(['REMOTE_ADDR' => '203.0.113.7'])
+        ->withHeader('User-Agent', 'audit-check/1.0')
+        ->put(route('ai-settings.models.update'), ['is_enabled' => true])
+        ->assertRedirect(route('ai-settings.models.edit'));
+
+    $properties = Activity::query()->where('event', 'ai_assistant_enabled')->sole()->properties;
+
+    expect($properties?->get('ip'))->toBe('203.0.113.7')
+        ->and($properties?->get('user_agent'))->toBe('audit-check/1.0');
+});
