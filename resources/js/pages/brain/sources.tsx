@@ -68,7 +68,6 @@ type SourceRow = SourceFormRow &
         last_synced_commit: string | null;
         last_synced_at: string | null;
         last_sync_report: Record<string, unknown> | null;
-        scope_type: string;
         has_webhook: boolean;
     };
 
@@ -525,11 +524,11 @@ export default function BrainSources({
             {canManage && editing ? (
                 <SourceFormDrawer
                     editing={editing}
-                    canManageDisclosure={sourceCreation?.canManageDisclosure}
                     trustRow={trustRow}
                     open={isDrawerOpen}
                     onCancel={closeDrawer}
                     onSuccess={closeDrawer}
+                    canManageDisclosure={sourceCreation?.canManageDisclosure}
                     gitCredentials={gitCredentials}
                     canManageGitCredentials={canManageGitCredentials}
                     onOfferCredential={

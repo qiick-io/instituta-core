@@ -227,6 +227,13 @@ export function SourceFormDrawer({
         };
 
         if (editing) {
+            form.transform((payload) => ({
+                ...payload,
+                is_shared:
+                    payload.is_shared === editing.is_shared
+                        ? undefined
+                        : payload.is_shared,
+            }));
             form.put(SourcesController.update.url(editing.id), options);
         } else {
             form.transform((payload) => ({

@@ -256,7 +256,8 @@ it('cannot enable approval by editing source fields and revokes approval when th
     ];
     $this->actingAs($this->owner)->put(route('repositories.update', $source), $update)
         ->assertRedirect()->assertSessionHasNoErrors();
-    expect($source->refresh()->personal_data_consent_id)->toBeNull();
+    expect($source->refresh()->personal_data_consent_id)->toBeNull()
+        ->and($source->is_shared)->toBeTrue();
 
     $this->patch(route('repositories.personal-data.update', $source), personalDataSetting($source))->assertRedirect();
     $this->put(route('repositories.update', $source), [...$update, 'ref' => 'another-branch'])

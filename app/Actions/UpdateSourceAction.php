@@ -63,15 +63,16 @@ final class UpdateSourceAction
             $previous = $current->maximum_trust_level;
             $previousVisibility = $current->default_visibility;
             $wasShared = $current->is_shared;
-            $changesDisclosure = $previousVisibility !== $data->defaultVisibility || $wasShared !== $data->isShared;
+            $isShared = $data->isShared ?? $wasShared;
+            $changesDisclosure = $previousVisibility !== $data->defaultVisibility || $wasShared !== $isShared;
             if ($changesDisclosure) {
                 abort_if($actor === null, 403);
                 Gate::forUser($actor)->authorize('update', $current);
                 Gate::forUser($actor)->authorize('manageDisclosure', Source::class);
-                if ($data->isShared && $current->scope_type !== ScopeTypeEnum::Company) {
+                if ($isShared && $current->scope_type !== ScopeTypeEnum::Company) {
                     throw ValidationException::withMessages(['is_shared' => __('sources.share_company_only')]);
                 }
-                if ($data->isShared && ! $wasShared) {
+                if ($isShared && ! $wasShared) {
                     app(ResetLegacySourceSharingAction::class)->execute();
                 }
             }
@@ -84,7 +85,7 @@ final class UpdateSourceAction
                 'path' => $data->path,
                 'adapter' => $data->adapter,
                 'default_visibility' => $data->defaultVisibility,
-                'is_shared' => $data->isShared,
+                'is_shared' => $isShared,
                 'sync_interval_minutes' => ($data->syncIntervalMinutes ?? 0) > 0 ? $data->syncIntervalMinutes : null,
                 'git_credential_id' => $isLocal ? null : $data->gitCredentialId,
             ]);

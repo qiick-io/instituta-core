@@ -42,12 +42,13 @@ final readonly class RegisterSourceAction
     public function execute(PerimeterData $perimeter, SourceFormData $form, ?InitialSourcePolicyData $policy = null, ?User $actor = null): Source
     {
         $disclosureActor = $policy->actor ?? $actor;
-        $changesDisclosure = $form->isShared || $form->defaultVisibility !== VisibilityEnum::Internal;
+        $isShared = $form->isShared ?? false;
+        $changesDisclosure = $isShared || $form->defaultVisibility !== VisibilityEnum::Internal;
         if ($changesDisclosure) {
             abort_unless($disclosureActor !== null && $perimeter->canReadPersonalData(), 403);
             Gate::forUser($disclosureActor)->authorize('manageDisclosure', Source::class);
         }
-        if ($form->isShared && $perimeter->scopeType !== ScopeTypeEnum::Company) {
+        if ($isShared && $perimeter->scopeType !== ScopeTypeEnum::Company) {
             throw ValidationException::withMessages(['is_shared' => __('sources.share_company_only')]);
         }
 
@@ -62,8 +63,8 @@ final readonly class RegisterSourceAction
 
         $this->credentialRequirement->validate($form, $organisation->id);
 
-        return DB::transaction(function () use ($organisation, $companyId, $productId, $perimeter, $form, $policy, $changesDisclosure, $disclosureActor): Source {
-            if ($form->isShared) {
+        return DB::transaction(function () use ($organisation, $companyId, $productId, $perimeter, $form, $policy, $isShared, $changesDisclosure, $disclosureActor): Source {
+            if ($isShared) {
                 app(ResetLegacySourceSharingAction::class)->execute();
             }
 
@@ -77,7 +78,7 @@ final readonly class RegisterSourceAction
                 path: $form->path,
                 adapter: $form->adapter,
                 defaultVisibility: $form->defaultVisibility,
-                isShared: $form->isShared,
+                isShared: $isShared,
                 scopeType: $perimeter->scopeType,
                 companyId: $companyId,
                 productId: $productId,

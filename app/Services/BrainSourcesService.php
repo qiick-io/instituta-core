@@ -26,7 +26,7 @@ final class BrainSourcesService
     /**
      * Options are only sent to a user who can register a source in this scope.
      *
-     * @return array{gitCredentials: list<array{id: string, name: string, host: string, expires_at: string}>, canManageGitCredentials: bool, canRegisterLocal: bool, canManageTrust: bool, canManagePersonalData: bool, canManageDisclosure: bool, scopeType: string, allowedHosts: list<string>}|null
+     * @return array<string, mixed>|null
      */
     public function creationOptions(?PerimeterData $perimeter): ?array
     {
