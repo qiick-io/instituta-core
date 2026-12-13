@@ -207,11 +207,25 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
                 return false;
             }
 
-            setQrCodeSvg(result.svg);
-            setManualSetupKey(result.key);
-            setErrors(result.loadErrors);
+            // Commit only a complete pair so a lone QR or key never sits in
+            // state outside an open dialog (and Enable cannot look half-done).
+            if (result.svg !== null && result.key !== null) {
+                setQrCodeSvg(result.svg);
+                setManualSetupKey(result.key);
+                setErrors([]);
 
-            return result.svg !== null && result.key !== null;
+                return true;
+            }
+
+            setQrCodeSvg(null);
+            setManualSetupKey(null);
+            setErrors(
+                result.loadErrors.length > 0
+                    ? result.loadErrors
+                    : ['Failed to fetch setup data'],
+            );
+
+            return false;
         } catch {
             if (
                 requestId !== setupRequestIdRef.current ||

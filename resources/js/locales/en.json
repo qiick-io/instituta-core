@@ -274,6 +274,8 @@
             "setupTitle": "Enable two-factor authentication",
             "setupDescription": "Scan the QR code or enter the setup key in your authenticator app to finish setting up two-factor authentication.",
             "continueSetup": "Continue setup",
+            "setupLoadFailed": "Could not load two-factor setup",
+            "retrySetup": "Retry setup",
             "passkeysTitle": "Passkeys",
             "passkeysDescription": "Manage your passkeys for passwordless sign-in",
             "passkeysEmpty": "No passkeys registered yet.",

@@ -284,6 +284,8 @@
             "setupTitle": "Attiva l’autenticazione a due fattori",
             "setupDescription": "Per completare la configurazione, scansiona il codice QR o inserisci la chiave nell’app di autenticazione.",
             "continueSetup": "Continua configurazione",
+            "setupLoadFailed": "Impossibile caricare la configurazione a due fattori",
+            "retrySetup": "Riprova configurazione",
             "passkeysTitle": "Passkey",
             "passkeysDescription": "Gestisci le passkey per l'accesso senza password",
             "passkeysEmpty": "Nessuna passkey registrata.",

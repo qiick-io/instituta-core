@@ -250,7 +250,6 @@ type Props = {
     qrCodeSvg: string | null;
     manualSetupKey: string | null;
     clearSetupData: () => void;
-    fetchSetupData: () => Promise<boolean>;
     errors: string[];
     /** Focus the setup trigger after dismissal, including after a delayed open. */
     returnFocusTargetSelector: string;
@@ -264,7 +263,6 @@ export default function TwoFactorSetupModal({
     qrCodeSvg,
     manualSetupKey,
     clearSetupData,
-    fetchSetupData,
     errors,
     returnFocusTargetSelector,
 }: Props) {
@@ -318,31 +316,6 @@ export default function TwoFactorSetupModal({
 
         handleClose();
     }, [requiresConfirmation, handleClose]);
-
-    const fetchSetupDataRef = useRef(fetchSetupData);
-    const hasRequestedSetupDataRef = useRef(false);
-
-    useEffect(() => {
-        fetchSetupDataRef.current = fetchSetupData;
-    }, [fetchSetupData]);
-
-    useEffect(() => {
-        if (!isOpen) {
-            hasRequestedSetupDataRef.current = false;
-
-            return;
-        }
-
-        // Fallback when the dialog opens without setup data. Enable fetches
-        // before open; request at most once per open.
-        if (
-            (qrCodeSvg === null || manualSetupKey === null) &&
-            !hasRequestedSetupDataRef.current
-        ) {
-            hasRequestedSetupDataRef.current = true;
-            void fetchSetupDataRef.current();
-        }
-    }, [isOpen, qrCodeSvg, manualSetupKey]);
 
     return (
         <Dialog open={isOpen} onOpenChange={(open) => !open && handleClose()}>

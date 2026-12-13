@@ -274,6 +274,8 @@
             "setupTitle": "Zwei-Faktor-Authentifizierung aktivieren",
             "setupDescription": "Scanne den QR-Code oder gib den Schlüssel in deiner Authenticator-App ein, um die Einrichtung abzuschließen.",
             "continueSetup": "Einrichtung fortsetzen",
+            "setupLoadFailed": "Zwei-Faktor-Einrichtung konnte nicht geladen werden",
+            "retrySetup": "Einrichtung erneut versuchen",
             "passkeysTitle": "Passkeys",
             "passkeysDescription": "Passkeys für die Anmeldung ohne Passwort verwalten",
             "passkeysEmpty": "Noch keine Passkeys registriert.",

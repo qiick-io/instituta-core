@@ -2,6 +2,7 @@ import { Form } from '@inertiajs/react';
 import { ShieldCheck } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import AlertError from '@/components/alert-error';
 import Heading from '@/components/heading';
 import TwoFactorRecoveryCodes from '@/components/two-factor-recovery-codes';
 import TwoFactorSetupModal from '@/components/two-factor-setup-modal';
@@ -38,12 +39,20 @@ export default function ManageTwoFactor(props: Props) {
     } = useTwoFactorAuth();
     const [showSetupModal, setShowSetupModal] = useState<boolean>(false);
     const [isPreparingSetup, setIsPreparingSetup] = useState<boolean>(false);
+    // After Enable succeeds, further clicks must retry setup fetch only — not
+    // POST enable again when QR/secret loading failed with the dialog closed.
+    const [hasPendingSetup, setHasPendingSetup] = useState<boolean>(false);
     const prevTwoFactorEnabled = useRef(twoFactorEnabled);
     const isOpeningSetupRef = useRef(false);
 
     useEffect(() => {
         if (prevTwoFactorEnabled.current && !twoFactorEnabled) {
             clearTwoFactorAuthData();
+            setHasPendingSetup(false);
+        }
+
+        if (twoFactorEnabled) {
+            setHasPendingSetup(false);
         }
 
         prevTwoFactorEnabled.current = twoFactorEnabled;
@@ -104,6 +113,10 @@ export default function ManageTwoFactor(props: Props) {
         setIsPreparingSetup(false);
     };
 
+    const canRetrySetupWithoutEnable = hasPendingSetup || hasSetupData;
+    const showSetupLoadError =
+        !showSetupModal && !twoFactorEnabled && errors.length > 0;
+
     if (!(props.canManageTwoFactor ?? false)) {
         return null;
     }
@@ -147,10 +160,11 @@ export default function ManageTwoFactor(props: Props) {
                         {t('settings.security.disabledHint')}
                     </p>
 
-                    <div>
+                    <div className="flex flex-col items-start gap-3">
                         <Form
                             {...enable.form()}
                             onSuccess={() => {
+                                setHasPendingSetup(true);
                                 void openSetupModalWhenReady();
                             }}
                         >
@@ -159,10 +173,14 @@ export default function ManageTwoFactor(props: Props) {
                                 // Continue so return-focus survives a delayed open.
                                 <Button
                                     id={TWO_FACTOR_SETUP_TRIGGER_ID}
-                                    type={hasSetupData ? 'button' : 'submit'}
+                                    type={
+                                        canRetrySetupWithoutEnable
+                                            ? 'button'
+                                            : 'submit'
+                                    }
                                     disabled={processing || isPreparingSetup}
                                     onClick={
-                                        hasSetupData
+                                        canRetrySetupWithoutEnable
                                             ? () => {
                                                   void openSetupModalWhenReady();
                                               }
@@ -176,6 +194,27 @@ export default function ManageTwoFactor(props: Props) {
                                 </Button>
                             )}
                         </Form>
+
+                        {showSetupLoadError ? (
+                            <div className="flex w-full max-w-md flex-col items-start gap-2">
+                                <AlertError
+                                    errors={errors}
+                                    title={t(
+                                        'settings.security.setupLoadFailed',
+                                    )}
+                                />
+                                <Button
+                                    type="button"
+                                    variant="secondary"
+                                    disabled={isPreparingSetup}
+                                    onClick={() => {
+                                        void openSetupModalWhenReady();
+                                    }}
+                                >
+                                    {t('settings.security.retrySetup')}
+                                </Button>
+                            </div>
+                        ) : null}
                     </div>
                 </div>
             )}
@@ -188,7 +227,6 @@ export default function ManageTwoFactor(props: Props) {
                 qrCodeSvg={qrCodeSvg}
                 manualSetupKey={manualSetupKey}
                 clearSetupData={clearSetupData}
-                fetchSetupData={fetchSetupData}
                 errors={errors}
                 returnFocusTargetSelector={`#${TWO_FACTOR_SETUP_TRIGGER_ID}`}
             />
