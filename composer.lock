@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "b5fbac189d0164aac0bd964ba67a7860",
+    "content-hash": "4a553736e746c34cd55e33a491c0d71e",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -6005,12 +6005,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-mcp-oauth.git",
-                "reference": "f53598d0457c33bbeda172f3e3728689f1cdb765"
+                "reference": "a2e66ed85e7474abc02c4b948dd7375ff126b95c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/f53598d0457c33bbeda172f3e3728689f1cdb765",
-                "reference": "f53598d0457c33bbeda172f3e3728689f1cdb765",
+                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/a2e66ed85e7474abc02c4b948dd7375ff126b95c",
+                "reference": "a2e66ed85e7474abc02c4b948dd7375ff126b95c",
                 "shasum": ""
             },
             "require": {
@@ -6082,8 +6082,8 @@
                 "issues": "https://github.com/qiick-io/laravel-mcp-oauth/issues",
                 "source": "https://github.com/qiick-io/laravel-mcp-oauth"
             },
-            "time": "2026-12-13T09:31:29+00:00",
-            "published-time": "2026-12-13T09:31:33+00:00"
+            "time": "2026-12-13T10:13:46+00:00",
+            "published-time": "2026-12-13T10:13:51+00:00"
         },
         {
             "name": "qiick/laravel-outbound",

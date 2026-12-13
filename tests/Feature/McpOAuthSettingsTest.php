@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia;
+use Qiick\McpOAuth\McpOAuthServer;
 use Spatie\Activitylog\Models\Activity;
 
 beforeEach(function (): void {
@@ -106,10 +107,11 @@ it('preserves a legacy opt-out before and after the audited one-time upgrade', f
     config(['app.url' => 'https://brain.example.com', 'mcp-oauth.cimd.enabled' => 'false']);
     $discovery = '/.well-known/oauth-authorization-server';
     $this->getJson($discovery)->assertOk()->assertJsonMissingPath('client_id_metadata_document_supported');
+    // The package keeps CIMD off and fails its check until the leftover key is removed.
     $this->artisan('mcp-oauth:check')
         ->expectsOutput('CIMD: off')
-        ->expectsOutput('Remove the legacy mcp-oauth.cimd.enabled key from config/mcp-oauth.php. Use the product admin setting for CIMD.')
-        ->assertSuccessful();
+        ->expectsOutput(McpOAuthServer::LEGACY_CIMD_SWITCH_PROBLEM)
+        ->assertFailed();
 
     $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->assertSuccessful();
     $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->assertSuccessful();
@@ -128,8 +130,12 @@ it('preserves a legacy opt-out before and after the audited one-time upgrade', f
 
     config(['mcp-oauth.cimd.enabled' => false]);
     $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->assertSuccessful();
+    $this->getJson($discovery)->assertOk()->assertJsonMissingPath('client_id_metadata_document_supported');
+    expect(Activity::query()->where('event', 'mcp_cimd_disabled')->count())->toBe(1)
+        ->and(app(SettingsRepositoryService::class)->all()[SettingsRepositoryService::MCP_CIMD_ALLOWED])->toBeTrue();
+
+    config(['mcp-oauth.cimd' => Arr::except((array) config('mcp-oauth.cimd'), ['enabled'])]);
     $this->getJson($discovery)->assertOk()->assertJsonPath('client_id_metadata_document_supported', true);
-    expect(Activity::query()->where('event', 'mcp_cimd_disabled')->count())->toBe(1);
 });
 
 it('preserves a stored OAuth binding from the previous package pin during upgrade', function (): void {
