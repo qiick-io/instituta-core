@@ -150,6 +150,15 @@ it('runs instituta:upgrade migrate permissions sync and cache clear without crea
         ->assertSuccessful();
 });
 
+it('refuses to upgrade with cookie sessions, which cannot hold the MCP OAuth consent', function (): void {
+    config(['session.driver' => 'cookie']);
+
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])
+        ->expectsOutputToContain('SESSION_DRIVER=cookie cannot hold the MCP OAuth consent')
+        ->doesntExpectOutputToContain('Running instituta:sync-permissions')
+        ->assertFailed();
+});
+
 it('skips key:generate when APP_KEY is already present on disk', function (): void {
     $envBackup = null;
     $envPath = base_path('.env');

@@ -28,7 +28,7 @@ Web roles govern administration. Brain grants independently govern access to org
 | `DB_CONNECTION` | `sqlite` (default), `pgsql`, or `mysql` |
 | `QUEUE_CONNECTION` | `database` (minimal) or `redis` |
 | `CACHE_STORE` | `database` or `redis` |
-| `SESSION_DRIVER` | `database` (typical) |
+| `SESSION_DRIVER` | `database` (default) or `redis`. Set it explicitly where the host injects another default, such as `cookie` on Laravel Cloud: `instituta:upgrade` refuses `cookie` because the MCP OAuth consent does not fit in a browser cookie. |
 | `BROADCAST_CONNECTION` | `log` / `null` or `reverb` when Redis stack |
 
 PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sections for word prefixes.

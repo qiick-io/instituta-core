@@ -67,6 +67,14 @@ class UpgradeCommand extends Command
 
         $this->warn('instituta:upgrade does not run composer or npm. Pull/fetch code first, then upgrade.');
 
+        // The MCP OAuth consent keeps its pending request in the session; encrypted, it exceeds the
+        // 4,096-byte browser cookie limit, so the browser drops it and every approval is refused.
+        if (config('session.driver') === 'cookie') {
+            $this->error('SESSION_DRIVER=cookie cannot hold the MCP OAuth consent. Set SESSION_DRIVER=database (or redis), then deploy again.');
+
+            return self::FAILURE;
+        }
+
         if (! $this->option('no-migrate')) {
             $this->info('Running migrate --force…');
             $code = $this->call('migrate', ['--force' => true]);
