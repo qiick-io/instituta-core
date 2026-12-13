@@ -11,14 +11,18 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
+use App\Http\Requests\Admin\RoleRequest;
+use App\Http\Requests\Settings\ProfileUpdateRequest;
 use App\Http\Resources\ActivityLogResource;
 use App\Http\Resources\Admin\UserResource;
 use App\Http\Resources\ContractCallReplayResource;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\ContractCall;
+use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Proposal;
 use App\Models\Role;
 use App\Models\Source;
 use App\Models\User;
@@ -31,13 +35,10 @@ use App\Services\InitialSuperAdminPasswordService;
 use Database\Seeders\CreateSuperAdminSeeder;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
-use Spatie\Permission\PermissionRegistrar;
 use Illuminate\Contracts\Http\Kernel as HttpKernel;
-use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Http\Kernel;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
-use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -45,8 +46,10 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Rules\Password;
+use Spatie\Permission\PermissionRegistrar;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -118,6 +121,41 @@ $resolveResource = static function (JsonResource $resource): array {
     return is_array($decoded) ? $decoded : [];
 };
 
+/**
+ * Two indexed items in a new organisation and a Brain read key for it, as the
+ * items API sees them.
+ *
+ * @return array{organisation: Organisation, plainApiKey: string}
+ */
+$seedItemsWithApiKey = static function (): array {
+    $organisation = Organisation::factory()->create();
+    $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
+    createBrainGrant([
+        'principal_id' => $principal->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $organisation->id,
+        'role' => App\Brain\Enums\RoleEnum::Owner,
+        'max_visibility' => VisibilityEnum::Restricted]);
+
+    $source = Source::factory()->create(['organisation_id' => $organisation->id]);
+    Item::factory()->count(2)->create([
+        'source_id' => $source->id,
+        'organisation_id' => $organisation->id,
+        'company_id' => null,
+        'product_id' => null]);
+
+    $issued = app(CreateApiKeyAction::class)->execute(
+        principal: $principal,
+        name: 'conformance-list',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $organisation->id,
+        role: App\Brain\Enums\RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Restricted,
+        scopes: [ApiKeyScopeEnum::BrainRead->value]);
+
+    return ['organisation' => $organisation, 'plainApiKey' => $issued['plain']];
+};
+
 return [
     'assertSoftDeletedGroupGrantsNothing' => static function () use ($assert): void {
         (new PermissionSeeder)->run();
@@ -178,7 +216,7 @@ return [
         $superAdmin = User::factory()->create();
         app(InstanceSuperAdminGroupService::class)->grant($superAdmin);
 
-        $duplicateRequest = \App\Http\Requests\Admin\RoleRequest::create('/settings/roles', 'POST', [
+        $duplicateRequest = RoleRequest::create('/settings/roles', 'POST', [
             'name' => 'conformance-global-role',
             'permissions' => []]);
         $duplicateRequest->setUserResolver(static fn (): User => $superAdmin);
@@ -189,7 +227,7 @@ return [
             Validator::make($duplicateRequest->all(), $duplicateRequest->rules())->fails(),
             'The role form must reject a duplicate global name.');
 
-        $builtInRequest = \App\Http\Requests\Admin\RoleRequest::create('/settings/roles', 'POST', [
+        $builtInRequest = RoleRequest::create('/settings/roles', 'POST', [
             'name' => RoleEnum::Admin->value,
             'permissions' => []]);
         $builtInRequest->setUserResolver(static fn (): User => $superAdmin);
@@ -275,7 +313,7 @@ return [
         $assert($first->getStatusCode() === 201, 'The first create must succeed.');
         $assert($retry->getStatusCode() === 201 && $decode($retry)['id'] === $decode($first)['id'], 'A retry with the same key and body must return the original response.');
         $assert($different->getStatusCode() === 422 && $decode($different)['error'] === 'idempotency_payload_mismatch', 'The same key with a different body must fail.');
-        $assert(App\Models\Proposal::query()->where('proposed_by_principal_id', $principal->id)->count() === 1, 'A retried create must not duplicate the row.');
+        $assert(Proposal::query()->where('proposed_by_principal_id', $principal->id)->count() === 1, 'A retried create must not duplicate the row.');
     },
 
     'assertErasure' => static function () use ($assert): void {
@@ -311,7 +349,7 @@ return [
             'token' => 'token',
             'created_at' => now()]);
         DB::table('notifications')->insert([
-            'id' => (string) \Illuminate\Support\Str::uuid(),
+            'id' => (string) Str::uuid(),
             'type' => 'App\\Notifications\\TestNotification',
             'notifiable_type' => User::class,
             'notifiable_id' => $user->id,
@@ -478,35 +516,12 @@ return [
         $assert(str_contains((string) $mcp->headers->get('content-type'), 'application/json'), '/mcp must answer JSON without Accept.');
     },
 
-    'assertPaginationShape' => static function () use ($assert, $sendRequest, $decode): void {
-        $organisation = Organisation::factory()->create();
-        $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
-        createBrainGrant([
-            'principal_id' => $principal->id,
-            'scope_type' => ScopeTypeEnum::Organisation,
-            'scope_id' => $organisation->id,
-            'role' => App\Brain\Enums\RoleEnum::Owner,
-            'max_visibility' => VisibilityEnum::Restricted]);
-
-        $source = \App\Models\Source::factory()->create(['organisation_id' => $organisation->id]);
-        \App\Models\Item::factory()->count(2)->create([
-            'source_id' => $source->id,
-            'organisation_id' => $organisation->id,
-            'company_id' => null,
-            'product_id' => null]);
-
-        $issued = app(CreateApiKeyAction::class)->execute(
-            principal: $principal,
-            name: 'conformance-list',
-            scopeType: ScopeTypeEnum::Organisation,
-            scopeId: $organisation->id,
-            role: App\Brain\Enums\RoleEnum::Owner,
-            maxVisibility: VisibilityEnum::Restricted,
-            scopes: [ApiKeyScopeEnum::BrainRead->value]);
+    'assertPaginationShape' => static function () use ($assert, $sendRequest, $decode, $seedItemsWithApiKey): void {
+        ['organisation' => $organisation, 'plainApiKey' => $plainApiKey] = $seedItemsWithApiKey();
 
         $response = $sendRequest('GET', '/api/v1/items?scope='.rawurlencode($organisation->id).'&limit=1', [], [
             'Accept' => 'application/json',
-            'Authorization' => 'Bearer '.$issued['plain']]);
+            'Authorization' => 'Bearer '.$plainApiKey]);
 
         $assert($response->getStatusCode() === 200, 'The paginated API list must answer 200.');
 
@@ -517,7 +532,7 @@ return [
 
         $second = $sendRequest('GET', '/api/v1/items?scope='.rawurlencode($organisation->id).'&limit=1&cursor='.rawurlencode((string) $body['next_cursor']), [], [
             'Accept' => 'application/json',
-            'Authorization' => 'Bearer '.$issued['plain']]);
+            'Authorization' => 'Bearer '.$plainApiKey]);
 
         $assert($second->getStatusCode() === 200, 'The paginated API list must answer 200 for the next cursor.');
         $secondBody = $decode($second);
@@ -631,4 +646,37 @@ return [
         $apiKey = ApiKey::factory()->create(['key_hash' => hash('sha256', $plainToken)]);
         $assert($apiKey->key_hash === hash('sha256', $plainToken), 'API keys must keep a plain SHA-256 hash.');
         $assert(is_array(config('app.previous_keys')), 'APP_PREVIOUS_KEYS must be configurable for encryption key rotation.');
-    }];
+    },
+
+    // C80: the items API list and the resources the admin API serialises.
+    'apiTimestampPayloads' => static function () use ($sendRequest, $decode, $seedItemsWithApiKey, $resolveResource): array {
+        ['organisation' => $organisation, 'plainApiKey' => $plainApiKey] = $seedItemsWithApiKey();
+        $user = User::factory()->create(['email_verified_at' => now()]);
+        $activity = activity()->causedBy($user)->performedOn($user)->log('conformance instants');
+
+        return [
+            $decode($sendRequest('GET', '/api/v1/items?scope='.rawurlencode($organisation->id), [], [
+                'Accept' => 'application/json',
+                'Authorization' => 'Bearer '.$plainApiKey])),
+            $resolveResource(new UserResource($user)),
+            $resolveResource(new ActivityLogResource($activity)),
+            $resolveResource(new ContractCallReplayResource(ContractCall::factory()->create())),
+        ];
+    },
+
+    // C81: the locales offered in profile settings, which the locale middleware also emits.
+    'publicLanguageTags' => static fn (): array => [
+        ...array_keys((array) config('i18n.available_locales')),
+        (string) config('app.locale'),
+        (string) config('app.fallback_locale'),
+    ],
+
+    // C82: the time zone rule of the profile settings request.
+    'timeZoneRules' => static function (): mixed {
+        $user = User::factory()->create();
+        $request = ProfileUpdateRequest::create('/settings/profile', 'PATCH');
+        $request->setUserResolver(static fn (): User => $user);
+
+        return $request->rules()['timezone'];
+    },
+];
