@@ -2,25 +2,25 @@
 
 > **Working name.** "Instituta" is a working name pending legal clearance. This repository stays private; do not publish Packagist, GHCR, npm or a public domain until the maintainer says so.
 
-Short guide for people (and their agents) deciding whether Instituta fits. Product scope matches [`SPEC.md`](SPEC.md) cases 1–8. How to structure a brain after you install: [`organising-your-brain.md`](organising-your-brain.md).
+Short guide for people (and their agents) deciding whether Instituta fits. Product scope matches [`SPEC.md`](SPEC.md) cases 1–8 and 10; case 9 is schema only. How to structure a brain after you install: [`organising-your-brain.md`](organising-your-brain.md).
 
 ## What it does
 
 Instituta is a self-hosted **company brain**. It holds brand, coding rules, design systems (including shadcn registries), ideas and plans so humans and AI agents read the **same** content under **one** contract (UI, MCP, REST, Artisan).
 
 - **Git is the durable store.** You point Instituta at a git, GitHub or local folder source. The search index and graph are derived from those files. MVP sync is **read-only**.
-- **Writes are proposals.** Agents and people with write access propose changes; people accept or reject them. Accepted proposals become a branch and a pull request on the source, never a direct write to the durable store.
+- **Writes are proposals.** Agents and people with a key that holds `brain:write` and an owner or member role propose changes; people accept or reject them. For Git sources, accepted proposals become a branch and a pull request on the source; for local sources they become a review workspace on the server. Never a direct write to the durable store.
 - **Everything is scoped.** Organisation → companies (your own company or a client) → products. A session or API key is bound to one scope. Resolution prefers **product over company over organisation**, and each value keeps its origin. A product can turn inheritance off.
-- **Shared pieces stay shared.** Org-level shared sources are referenced by id and version; products do not copy them.
+- **Organisation-level sources reach inheriting products** through normal inheritance. A **shared** flag on a source is saved today but does not change who can read it yet (see [organising-your-brain](organising-your-brain.md#shared-sources)).
 
 ## Who it is for
 
 | You are… | Typical shape | SPEC cases |
 | -------- | ------------- | ---------- |
-| A freelancer with clients | One organisation; your own company; one client company per client; products under each when useful | 1, 4, 5, 8 |
-| A company with its own products | One organisation; own company; one product each (or several related products that inherit org rules) | 1, 2 |
-| An agency with many clients and products | One organisation; own company for agency material; many client companies × products; export and offboarding when a client leaves | 2, 4, 6, 8 |
-| Mixed: freelance clients plus your own product line | Same organisation; own company for your products; client companies for client work; turn inheritance off on products that must stay separate | 2, 3, 4 |
+| A freelancer with clients | One organisation; your own company for personal material; one client company per client; products under each client when useful | 1, 4, 5, 8 |
+| A company with its own products | One organisation; one **client** company (or several) for the product line, with one product each (or several related products that inherit org rules). **Coming soon:** products under the own company | 1, 2 |
+| An agency with many clients and products | One organisation; own company for agency material (sources at organisation or own-company scope); many client companies × products; export and offboarding when a client leaves | 2, 4, 8 |
+| Mixed: freelance clients plus your own product line | Same organisation; client companies for client work and for your own product line until own-company products ship; turn inheritance off on products that must stay separate | 2, 3, 4 |
 
 Also useful when several people or agents work in the same perimeter with roles and grants (case 10), or when one product mixes public and internal items by classification (case 7).
 
