@@ -11,6 +11,7 @@ use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
+use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
@@ -30,7 +31,13 @@ final class BrainSourcesService
      */
     public function creationOptions(?PerimeterData $perimeter): ?array
     {
-        if ($perimeter === null || Gate::denies('create', [Source::class, $perimeter])) {
+        $actor = auth()->user();
+        if (! $actor instanceof User || $perimeter === null || Gate::denies('create', [Source::class, $perimeter])) {
+            return null;
+        }
+
+        $scopePicker = app(SourceScopeService::class)->options($perimeter, $actor);
+        if ($scopePicker === null || $scopePicker['options'] === []) {
             return null;
         }
 
@@ -46,6 +53,7 @@ final class BrainSourcesService
             'canManageDisclosure' => Gate::allows('manageDisclosure', Source::class),
             'scopeType' => $perimeter->scopeType->value,
             'allowedHosts' => app(GitAllowedHostService::class)->allowedHosts(),
+            'scopePicker' => $scopePicker,
         ];
     }
 
@@ -135,6 +143,7 @@ final class BrainSourcesService
      *     last_synced_at: string|null,
      *     last_sync_report: array<string, mixed>|null,
      *     scope_type: string,
+     *     move_from_scope_id: string|null,
      *     trust_configuration: string|null,
      *     allows_personal_data: bool|null,
      *     personal_data_configuration: string|null,
@@ -179,6 +188,7 @@ final class BrainSourcesService
                 // The report covers the whole source (counts, skipped paths): not for a perimeter limited to some areas (#334).
                 'last_sync_report' => $canReadSource && $canReadReports ? $source->last_sync_report : null,
                 'scope_type' => $source->scope_type->value,
+                'move_from_scope_id' => $canReadSource && Gate::allows('move', [$source, $perimeter]) ? $source->scopeId() : null,
                 'remote_url' => $canReadSource ? $source->remote_url : null,
                 'local_path' => $canReadSource ? $source->local_path : null,
                 'ref' => $source->ref,

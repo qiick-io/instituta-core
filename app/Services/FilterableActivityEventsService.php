@@ -26,6 +26,7 @@ final class FilterableActivityEventsService
             'principal.deactivated',
             'principal.expired',
             'source.added',
+            'source.moved',
             'source.synced',
             'source.sync_failed',
             'source.scanner_skip',

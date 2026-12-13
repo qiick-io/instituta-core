@@ -6,6 +6,7 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\SyncSourceJob;
+use App\Models\Company;
 use App\Models\GitCredential;
 use App\Models\Item;
 use App\Models\Organisation;
@@ -88,6 +89,7 @@ it('checks, reviews and adds a public source in place', function (string $route,
         ->press('Check access')
         ->waitForText('Instituta can read Team Handbook')
         ->press('Continue')
+        ->assertSee('This source will be linked to: Example Organisation')
         ->assertVisible('[role="dialog"] h3:text-is("Source")')
         ->assertVisible('[role="dialog"] h3:text-is("Access / connection")')
         ->assertSee('Advanced')
@@ -136,6 +138,48 @@ it('checks, reviews and adds a public source in place', function (string $route,
     ['explorer.index', 'light', 390],
     ['repositories.index', 'dark', 1440],
 ]);
+
+it('creates a client and its product in Review and moves the source with confirmation', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    Queue::fake([SyncSourceJob::class]);
+    fakeBrowserSourceProbe();
+    [$user, $organisation] = sourceOnboardingAccount(RoleEnum::Owner);
+    $destination = Company::factory()->client()->for($organisation)->create(['name' => 'Second Client']);
+    $this->actingAs(grantInstanceSuperAdmin($user));
+
+    $page = visit(route('repositories.index', absolute: false))
+        ->press('Add source')
+        ->press('GitHub')
+        ->fill('input[name="remote_url"]', 'https://github.com/example/team-handbook')
+        ->press('Check access')
+        ->waitForText('Instituta can read Team Handbook')
+        ->press('Continue')
+        ->press('New client company')
+        ->fill('[role="dialog"] input[id$="-name"]', 'Example Client')
+        ->press('Create client')
+        ->waitForText('This source will be linked to: Example Organisation / Example Client')
+        ->press('New product')
+        ->fill('[role="dialog"] input[id$="-name"]', 'Example Product')
+        ->press('Create product')
+        ->waitForText('This source will be linked to: Example Organisation / Example Client / Example Product')
+        ->click('[role="dialog"] button:has-text("Add source")')
+        ->waitForText('First sync queued');
+
+    $source = Source::query()->sole();
+    expect($source->product?->name)->toBe('Example Product');
+    $page->click('button[aria-label="Edit"]')
+        ->press('Move to another client or product')
+        ->click('button[role="combobox"]:has-text("Choose a company or client")')
+        ->click('[role="option"]:has-text("Second Client")')
+        ->press('Review move')
+        ->assertSee('Access will follow the destination scope')
+        ->fill('[role="alertdialog"] input[autocomplete="current-password"]', 'password')
+        ->click('[role="alertdialog"] button:has-text("Move source")')
+        ->assertMissing('[role="alertdialog"]')
+        ->assertNoJavaScriptErrors();
+
+    expect($source->refresh()->company_id)->toBe($destination->id)->and($source->product_id)->toBeNull();
+});
 
 it('checks and saves a private connection without leaving the Dashboard drawer', function (string $mode): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
@@ -439,12 +483,13 @@ it('opens field help by tap or keyboard within a narrow viewport', function (): 
 });
 
 it('keeps visibility, sharing and sync in the collapsed advanced section', function (): void {
+    $advanced = '[data-slot="collapsible-trigger"]:has-text("Advanced")';
     openSourceReviewForStepUp()
         ->assertSee('Visibility, sharing and sync schedule')
-        ->assertAttribute('[data-slot="collapsible-trigger"]', 'aria-expanded', 'false')
+        ->assertAttribute($advanced, 'aria-expanded', 'false')
         ->assertDontSee('Who can read it')
-        ->click('[data-slot="collapsible-trigger"]')
-        ->assertAttribute('[data-slot="collapsible-trigger"]', 'aria-expanded', 'true')
+        ->click($advanced)
+        ->assertAttribute($advanced, 'aria-expanded', 'true')
         ->assertSee('Who can read it')
         ->assertSee('Every 15 minutes');
 });

@@ -24,6 +24,8 @@ import {
     type SourceReview,
 } from './source-onboarding-fields';
 import { SourceAccessFields } from './source-access-fields';
+import { SourceReviewScope } from './source-review-scope';
+import type { SourceScopeOption } from './source-scope-picker';
 import { SourceStepUpDialog, useSourceCreation } from './source-step-up-dialog';
 import type { SourceCreationOptions, SourceDraft } from './source-form-drawer';
 
@@ -69,6 +71,8 @@ export type SourceReturnTo = 'explorer' | 'graph' | 'dashboard' | null;
 const KINDS = { github: GitFork, git: GitBranch, local: Folder };
 const STEPS = ['choose', 'connect', 'review'] as const;
 const EMPTY_REVIEW: SourceReview = {
+    scope_type: '',
+    scope_id: '',
     provider: 'github',
     name: '',
     remote_url: '',
@@ -86,6 +90,21 @@ const EMPTY_REVIEW: SourceReview = {
     password: '',
     access_receipt: '',
 };
+
+function useWizardFocus(step: number, open: boolean) {
+    const locationField = useRef<HTMLInputElement>(null);
+    const reviewFields = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (open && step === 1) {
+            locationField.current?.focus();
+        }
+        if (open && step === 2) {
+            reviewFields.current?.querySelector('input')?.focus();
+        }
+    }, [step, open]);
+
+    return { locationField, reviewFields };
+}
 
 /** The three-step source drawer. Connection credentials exist only during the access step. */
 export function AddSourceDrawer({
@@ -130,22 +149,13 @@ export function AddSourceDrawer({
     const [connectionOwner, setConnectionOwner] = useState<string | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [checked, setChecked] = useState<CheckedSource | null>(null);
+    const [createdScopes, setCreatedScopes] = useState<SourceScopeOption[]>([]);
     const { onOpenAutoFocus, onCloseAutoFocus } = useReturnFocus();
     const access = useHttp<AccessFields, AccessResult>();
     const form = useForm<SourceReview>(EMPTY_REVIEW);
-    const locationField = useRef<HTMLInputElement>(null);
-    const reviewFields = useRef<HTMLDivElement>(null);
+    const { locationField, reviewFields } = useWizardFocus(step, open);
     const isLocal = kind === 'local';
     const isBusy = access.processing || form.processing;
-
-    useEffect(() => {
-        if (open && step === 1) {
-            locationField.current?.focus();
-        }
-        if (open && step === 2) {
-            reviewFields.current?.querySelector('input')?.focus();
-        }
-    }, [step, open]);
 
     const resetCheck = (nextLocation: string) => {
         setLocation(nextLocation);
@@ -233,8 +243,13 @@ export function AddSourceDrawer({
             return;
         }
 
+        const { options: scopes, default_id: defaultId } = options.scopePicker;
+        const scope =
+            scopes.find((option) => option.id === defaultId) ?? scopes[0];
         form.setData({
             ...EMPTY_REVIEW,
+            scope_type: scope.type,
+            scope_id: scope.id,
             provider: kind,
             name: checked.name,
             remote_url: isLocal ? '' : checked.location,
@@ -348,14 +363,30 @@ export function AddSourceDrawer({
                                         />
                                     ) : null}
                                     {step === 2 ? (
-                                        <SourceOnboardingFields
-                                            form={form}
-                                            options={options}
-                                            declaredTrust={
-                                                checked?.declaredTrust ?? null
-                                            }
-                                            nameRef={reviewFields}
-                                        />
+                                        <>
+                                            <SourceReviewScope
+                                                form={form}
+                                                picker={options.scopePicker}
+                                                created={createdScopes}
+                                                onCreate={(option) =>
+                                                    setCreatedScopes(
+                                                        (current) => [
+                                                            ...current,
+                                                            option,
+                                                        ],
+                                                    )
+                                                }
+                                            />
+                                            <SourceOnboardingFields
+                                                form={form}
+                                                options={options}
+                                                declaredTrust={
+                                                    checked?.declaredTrust ??
+                                                    null
+                                                }
+                                                nameRef={reviewFields}
+                                            />
+                                        </>
                                     ) : null}
                                 </DrawerBody>
                                 <SourceWizardFooter

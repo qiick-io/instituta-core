@@ -14,6 +14,7 @@ use App\Models\Company;
 use App\Models\Product;
 use App\Models\User;
 use App\Services\BrainClientProductsService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -46,19 +47,23 @@ final class ClientProductsController extends Controller
         StoreClientProductRequest $request,
         Company $company,
         CreateClientProductAction $action,
-    ): RedirectResponse {
+    ): RedirectResponse|JsonResponse {
         $user = $request->user();
         abort_unless($user instanceof User, 401);
 
         $validated = $request->validated();
 
-        $action->execute($user, $company, new ClientProductData(
+        $product = $action->execute($user, $company, new ClientProductData(
             name: $validated['name'],
             slug: $validated['slug'],
             inheritsFromParent: (bool) ($validated['inherits_from_parent'] ?? true),
             logo: $request->file('logo'),
             removeLogo: $request->boolean('remove_logo'),
         ));
+
+        if ($request->expectsJson()) {
+            return response()->json(['id' => $product->id, 'name' => $product->name], 201);
+        }
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Product created.')]);
 

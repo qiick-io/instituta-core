@@ -42,7 +42,8 @@ use App\Models\StructuredTable;
 use App\Models\VaultVersion;
 use App\Notifications\SyncFailedNotification;
 use App\Notifications\SyncFinishedNotification;
-use Illuminate\Cache\Lock;
+use Illuminate\Cache\Lock as CacheLock;
+use Illuminate\Contracts\Cache\Lock;
 use Illuminate\Database\Eloquent\JsonEncodingException;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Arr;
@@ -114,7 +115,7 @@ final class SourceSyncService
     public function sync(Source $source, bool $isForced = true, ?string $lockOwner = null, ?string $jobId = null, bool $shouldRebuild = false): array
     {
         // Inline syncs and queued jobs share the mirror and must publish in preparation order.
-        $lock = Cache::lock($this->lockName($source->id), self::LOCK_SECONDS, $lockOwner);
+        $lock = $this->lockFor($source->id, $lockOwner);
 
         try {
             if (! $lock->get()) {
@@ -158,7 +159,7 @@ final class SourceSyncService
     {
         $lock = Cache::restoreLock($this->lockName($sourceId), $lockOwner);
 
-        if (! $lock instanceof Lock || ! $lock->isOwnedByCurrentProcess()) {
+        if (! $lock instanceof CacheLock || ! $lock->isOwnedByCurrentProcess()) {
             return;
         }
 
@@ -176,6 +177,12 @@ final class SourceSyncService
                 'versions_upserted' => 0,
             ]);
         }
+    }
+
+    /** Shares the sync lease with source ownership moves. */
+    public function lockFor(string $sourceId, ?string $owner = null): Lock
+    {
+        return Cache::lock($this->lockName($sourceId), self::LOCK_SECONDS, $owner);
     }
 
     private function lockName(string $sourceId): string

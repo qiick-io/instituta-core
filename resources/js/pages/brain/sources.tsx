@@ -524,6 +524,7 @@ export default function BrainSources({
             {canManage && editing ? (
                 <SourceFormDrawer
                     editing={editing}
+                    scopePicker={sourceCreation?.scopePicker}
                     trustRow={trustRow}
                     open={isDrawerOpen}
                     onCancel={closeDrawer}

@@ -33,6 +33,8 @@ export type SourceKind = 'github' | 'git' | 'local';
 type Trust = 'untrusted' | 'reference' | 'authoritative';
 
 export type SourceReview = SourceForm & {
+    scope_type: string;
+    scope_id: string;
     trust_level: Trust;
     allows_personal_data: boolean;
     source_name_confirmation: string;
