@@ -99,6 +99,12 @@ class ApiKey extends Model
     /** Three-letter product prefix in the fleet token format. */
     public const DEFAULT_PREFIX = 'ins';
 
+    /** The first 12 bytes of an IPv4-mapped IPv6 address (`::ffff:0:0/96`). */
+    private const string IPV4_MAPPED_PREFIX = "\0\0\0\0\0\0\0\0\0\0\xff\xff";
+
+    /** Bits of the `::ffff:0:0/96` prefix: a mapped CIDR of /n, n > 96, is an IPv4 CIDR of /(n − 96). */
+    private const int IPV4_MAPPED_PREFIX_BITS = 96;
+
     protected static function booted(): void
     {
         // A deleted key nulls api_key_id on its rows; clear the Idempotency-Key it bound first (#379).
@@ -161,7 +167,10 @@ class ApiKey extends Model
     }
 
     /**
-     * Null or empty allowlist permits every address.
+     * Null or empty allowlist permits every address. An IPv4-mapped IPv6 address
+     * (`::ffff:203.0.113.5`) is the same host as its IPv4 form on either side: IpUtils only
+     * unwraps a mapped client, so a stored mapped entry is also compared in IPv4 form. The raw
+     * comparison stays, so no address allowed before is refused now.
      */
     public function allowsIp(string $ipAddress): bool
     {
@@ -171,7 +180,51 @@ class ApiKey extends Model
             return true;
         }
 
-        return IpUtils::checkIp($ipAddress, $allowlist);
+        $unmappedIp = self::unmappedIpv4($ipAddress);
+
+        foreach ($allowlist as $entry) {
+            if (IpUtils::checkIp($ipAddress, $entry) || IpUtils::checkIp($unmappedIp, self::unmappedIpv4Entry($entry))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** The dotted IPv4 form of an IPv4-mapped IPv6 address (RFC 4291 §2.5.5.2); any other value unchanged. */
+    private static function unmappedIpv4(string $address): string
+    {
+        $binary = @inet_pton($address);
+
+        if ($binary === false || strlen($binary) !== 16 || ! str_starts_with($binary, self::IPV4_MAPPED_PREFIX)) {
+            return $address;
+        }
+
+        return (string) inet_ntop(substr($binary, 12));
+    }
+
+    /**
+     * A mapped address, or a mapped CIDR longer than /96, as IPv4. A mapped /96 or shorter stays
+     * IPv6: /96 would become IPv4 /0 and admit every native IPv4 client.
+     */
+    private static function unmappedIpv4Entry(string $entry): string
+    {
+        $parts = explode('/', $entry, 2);
+        $subnet = $parts[0];
+        $bits = $parts[1] ?? null;
+        $unmappedSubnet = self::unmappedIpv4($subnet);
+
+        if ($unmappedSubnet === $subnet) {
+            return $entry;
+        }
+
+        if ($bits === null) {
+            return $unmappedSubnet;
+        }
+
+        return ctype_digit($bits) && (int) $bits > self::IPV4_MAPPED_PREFIX_BITS
+            ? $unmappedSubnet.'/'.((int) $bits - self::IPV4_MAPPED_PREFIX_BITS)
+            : $entry;
     }
 
     /**
