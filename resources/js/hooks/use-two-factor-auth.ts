@@ -1,6 +1,9 @@
 import { useHttp } from '@inertiajs/react';
 import { useCallback, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { qrCode, recoveryCodes, secretKey } from '@/routes/two-factor';
+
+type SetupLoadResult = 'loaded' | 'failed' | 'cancelled' | 'restart';
 
 export type UseTwoFactorAuthReturn = {
     qrCodeSvg: string | null;
@@ -11,11 +14,21 @@ export type UseTwoFactorAuthReturn = {
     clearErrors: () => void;
     clearSetupData: () => void;
     clearTwoFactorAuthData: () => void;
-    fetchSetupData: () => Promise<boolean>;
+    fetchSetupData: () => Promise<SetupLoadResult>;
     fetchRecoveryCodes: () => Promise<void>;
 };
 
 export const OTP_MAX_LENGTH = 6;
+
+const PASSWORD_CONFIRMATION_REQUIRED = 423;
+const SETUP_KEY_NOT_FOUND = 404;
+
+/** Preserves Fortify's status so the caller can re-enter its Enable flow. */
+class SetupResponseError extends Error {
+    constructor(readonly status: number) {
+        super(`Setup request failed with status ${status}`);
+    }
+}
 
 /**
  * Laravel accepts the `XSRF-TOKEN` cookie back as `X-XSRF-TOKEN`; the
@@ -55,7 +68,7 @@ async function getSetupJson<ResponseBody>(
     });
 
     if (!response.ok) {
-        throw new Error(`Request failed with status ${response.status}`);
+        throw new SetupResponseError(response.status);
     }
 
     return (await response.json()) as ResponseBody;
@@ -63,6 +76,7 @@ async function getSetupJson<ResponseBody>(
 
 export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
     const { submit } = useHttp();
+    const { t } = useTranslation();
 
     const [qrCodeSvg, setQrCodeSvg] = useState<string | null>(null);
     const [manualSetupKey, setManualSetupKey] = useState<string | null>(null);
@@ -106,13 +120,12 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
     }, [submit]);
 
     /**
-     * Loads QR + setup key once (with one retry if incomplete). Returns true
-     * only when this call still owns the latest request and both values are set.
-     * Concurrent callers are ignored; close/clear aborts and makes this return false.
+     * Loads a complete QR and key pair, retrying an incomplete response once.
+     * A cleared enrollment or expired password confirmation needs an Enable visit.
      */
-    const fetchSetupData = useCallback(async (): Promise<boolean> => {
+    const fetchSetupData = useCallback(async (): Promise<SetupLoadResult> => {
         if (isSetupFetchInFlightRef.current) {
-            return false;
+            return 'cancelled';
         }
 
         isSetupFetchInFlightRef.current = true;
@@ -146,14 +159,18 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
                 ) {
                     svg = qrPayload.svg;
                 } else {
-                    loadErrors.push('Failed to fetch QR code');
+                    loadErrors.push(t('settings.security.setupQrFetchFailed'));
                 }
             } catch (error) {
-                if (controller.signal.aborted) {
+                if (
+                    controller.signal.aborted ||
+                    (error instanceof SetupResponseError &&
+                        error.status === PASSWORD_CONFIRMATION_REQUIRED)
+                ) {
                     throw error;
                 }
 
-                loadErrors.push('Failed to fetch QR code');
+                loadErrors.push(t('settings.security.setupQrFetchFailed'));
             }
 
             try {
@@ -168,14 +185,19 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
                 ) {
                     key = keyPayload.secretKey;
                 } else {
-                    loadErrors.push('Failed to fetch a setup key');
+                    loadErrors.push(t('settings.security.setupKeyFetchFailed'));
                 }
             } catch (error) {
-                if (controller.signal.aborted) {
+                if (
+                    controller.signal.aborted ||
+                    (error instanceof SetupResponseError &&
+                        (error.status === PASSWORD_CONFIRMATION_REQUIRED ||
+                            error.status === SETUP_KEY_NOT_FOUND))
+                ) {
                     throw error;
                 }
 
-                loadErrors.push('Failed to fetch a setup key');
+                loadErrors.push(t('settings.security.setupKeyFetchFailed'));
             }
 
             return { svg, key, loadErrors };
@@ -188,7 +210,7 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
                 requestId !== setupRequestIdRef.current ||
                 controller.signal.aborted
             ) {
-                return false;
+                return 'cancelled';
             }
 
             // One retry when the first pass left a gap (secret not ready yet, 503, …).
@@ -199,12 +221,8 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
                     requestId !== setupRequestIdRef.current ||
                     controller.signal.aborted
                 ) {
-                    return false;
+                    return 'cancelled';
                 }
-            }
-
-            if (requestId !== setupRequestIdRef.current) {
-                return false;
             }
 
             // Commit only a complete pair so a lone QR or key never sits in
@@ -214,7 +232,7 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
                 setManualSetupKey(result.key);
                 setErrors([]);
 
-                return true;
+                return 'loaded';
             }
 
             setQrCodeSvg(null);
@@ -222,23 +240,23 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
             setErrors(
                 result.loadErrors.length > 0
                     ? result.loadErrors
-                    : ['Failed to fetch setup data'],
+                    : [t('settings.security.setupDataFetchFailed')],
             );
 
-            return false;
-        } catch {
+            return 'failed';
+        } catch (error) {
             if (
                 requestId !== setupRequestIdRef.current ||
                 controller.signal.aborted
             ) {
-                return false;
+                return 'cancelled';
             }
 
             setQrCodeSvg(null);
             setManualSetupKey(null);
-            setErrors(['Failed to fetch setup data']);
+            setErrors([t('settings.security.setupDataFetchFailed')]);
 
-            return false;
+            return error instanceof SetupResponseError ? 'restart' : 'failed';
         } finally {
             if (requestId === setupRequestIdRef.current) {
                 isSetupFetchInFlightRef.current = false;
@@ -248,7 +266,7 @@ export const useTwoFactorAuth = (): UseTwoFactorAuthReturn => {
                 }
             }
         }
-    }, []);
+    }, [t]);
 
     return {
         qrCodeSvg,

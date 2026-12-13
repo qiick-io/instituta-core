@@ -1,5 +1,6 @@
-import { Form } from '@inertiajs/react';
+import { Form, usePage } from '@inertiajs/react';
 import { ShieldCheck } from 'lucide-react';
+import type { ComponentRef } from 'react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import AlertError from '@/components/alert-error';
@@ -23,6 +24,7 @@ const TWO_FACTOR_SETUP_TRIGGER_ID = 'two-factor-setup-trigger';
  */
 export default function ManageTwoFactor(props: Props) {
     const { t } = useTranslation();
+    const { component } = usePage();
     const requiresConfirmation = props.requiresConfirmation ?? false;
     const twoFactorEnabled = props.twoFactorEnabled ?? false;
 
@@ -39,11 +41,12 @@ export default function ManageTwoFactor(props: Props) {
     } = useTwoFactorAuth();
     const [showSetupModal, setShowSetupModal] = useState<boolean>(false);
     const [isPreparingSetup, setIsPreparingSetup] = useState<boolean>(false);
-    // After Enable succeeds, further clicks must retry setup fetch only — not
-    // POST enable again when QR/secret loading failed with the dialog closed.
+    // Keep retries on the existing enrollment until Fortify reports it is gone.
     const [hasPendingSetup, setHasPendingSetup] = useState<boolean>(false);
     const prevTwoFactorEnabled = useRef(twoFactorEnabled);
     const isOpeningSetupRef = useRef(false);
+    const enableFormRef = useRef<ComponentRef<typeof Form>>(null);
+    const hasRequestedSetupRestartRef = useRef(false);
 
     useEffect(() => {
         if (prevTwoFactorEnabled.current && !twoFactorEnabled) {
@@ -91,7 +94,9 @@ export default function ManageTwoFactor(props: Props) {
         };
     }, [isPreparingSetup, clearSetupData]);
 
-    const openSetupModalWhenReady = async (): Promise<void> => {
+    const openSetupModalWhenReady = async (
+        canRestart: boolean,
+    ): Promise<void> => {
         if (isOpeningSetupRef.current) {
             return;
         }
@@ -99,18 +104,27 @@ export default function ManageTwoFactor(props: Props) {
         isOpeningSetupRef.current = true;
         setIsPreparingSetup(true);
 
-        const didLoad = await fetchSetupData();
+        const result = await fetchSetupData();
 
-        if (!didLoad || !isOpeningSetupRef.current) {
-            isOpeningSetupRef.current = false;
-            setIsPreparingSetup(false);
-
+        if (result === 'cancelled' || !isOpeningSetupRef.current) {
             return;
         }
 
-        setShowSetupModal(true);
         isOpeningSetupRef.current = false;
         setIsPreparingSetup(false);
+
+        if (result === 'loaded') {
+            setShowSetupModal(true);
+        } else if (
+            result === 'restart' &&
+            canRestart &&
+            enableFormRef.current
+        ) {
+            // Fortify's existing Enable action recreates missing enrollment
+            // or redirects to password confirmation with an intended return.
+            hasRequestedSetupRestartRef.current = true;
+            enableFormRef.current.submit();
+        }
     };
 
     const canRetrySetupWithoutEnable = hasPendingSetup || hasSetupData;
@@ -163,9 +177,18 @@ export default function ManageTwoFactor(props: Props) {
                     <div className="flex flex-col items-start gap-3">
                         <Form
                             {...enable.form()}
-                            onSuccess={() => {
+                            ref={enableFormRef}
+                            onSuccess={(page) => {
+                                const canRestart =
+                                    !hasRequestedSetupRestartRef.current;
+                                hasRequestedSetupRestartRef.current = false;
+
+                                if (page.component !== component) {
+                                    return;
+                                }
+
                                 setHasPendingSetup(true);
-                                void openSetupModalWhenReady();
+                                void openSetupModalWhenReady(canRestart);
                             }}
                         >
                             {({ processing }) => (
@@ -182,7 +205,9 @@ export default function ManageTwoFactor(props: Props) {
                                     onClick={
                                         canRetrySetupWithoutEnable
                                             ? () => {
-                                                  void openSetupModalWhenReady();
+                                                  void openSetupModalWhenReady(
+                                                      true,
+                                                  );
                                               }
                                             : undefined
                                     }
@@ -208,7 +233,7 @@ export default function ManageTwoFactor(props: Props) {
                                     variant="secondary"
                                     disabled={isPreparingSetup}
                                     onClick={() => {
-                                        void openSetupModalWhenReady();
+                                        void openSetupModalWhenReady(true);
                                     }}
                                 >
                                     {t('settings.security.retrySetup')}

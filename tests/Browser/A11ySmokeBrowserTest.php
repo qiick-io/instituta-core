@@ -14,6 +14,7 @@ use App\Models\Proposal;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
 use Laravel\Passport\ClientRepository;
 use Pest\Browser\Api\AwaitableWebpage;
 use Pest\Browser\Support\Selector;
@@ -383,7 +384,7 @@ it('names the two-factor setup controls and returns keyboard focus when dismisse
         ->assertVisible($setupTrigger.':focus');
 })->with(['light', 'dark']);
 
-it('holds one setup chain, retries after a 503, and ignores late data after cancel', function (): void {
+it('holds one setup chain, recovers from a setup load error, and ignores late data after cancel', function (): void {
     $this->actingAs(User::factory()->create())
         ->withSession(['auth.password_confirmed_at' => time()]);
 
@@ -403,15 +404,17 @@ it('holds one setup chain, retries after a 503, and ignores late data after canc
             let qrAttempts = 0;
             let secretAttempts = 0;
             let releaseSecret = null;
+            const qrResponse = () => Response.json({
+                svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+            });
+            const keyResponse = () => Response.json({ secretKey: 'fixture-setup-key' });
             window.__twoFactorTest = {
                 nativeFetch,
+                qrResponse,
+                keyResponse,
                 qrAttempts: () => qrAttempts,
                 secretAttempts: () => secretAttempts,
-                releaseSecret: () => {
-                    if (typeof releaseSecret === 'function') {
-                        releaseSecret();
-                    }
-                },
+                releaseSecret: () => releaseSecret?.(),
             };
             window.fetch = (input, init) => {
                 const url = typeof input === 'string' ? input : input.url;
@@ -419,24 +422,15 @@ it('holds one setup chain, retries after a 503, and ignores late data after canc
 
                 if (path === '/user/two-factor-qr-code') {
                     qrAttempts += 1;
-                    window.__twoFactorTest.qrAttempts = () => qrAttempts;
 
-                    return nativeFetch(input, init);
+                    return Promise.resolve(qrResponse());
                 }
 
                 if (path === '/user/two-factor-secret-key') {
                     secretAttempts += 1;
-                    window.__twoFactorTest.secretAttempts = () => secretAttempts;
 
-                    return new Promise((resolve, reject) => {
-                        releaseSecret = () => {
-                            nativeFetch(input, init).then(resolve, reject);
-                        };
-                        window.__twoFactorTest.releaseSecret = () => {
-                            if (typeof releaseSecret === 'function') {
-                                releaseSecret();
-                            }
-                        };
+                    return new Promise((resolve) => {
+                        releaseSecret = () => resolve(keyResponse());
                     });
                 }
 
@@ -452,7 +446,8 @@ it('holds one setup chain, retries after a 503, and ignores late data after canc
 
     // Trigger stays mounted (disabled while preparing); a second press must
     // not issue more setup GETs while the first chain is held.
-    $page->keys($setupTrigger, 'Enter')
+    $page->assertDisabled($setupTrigger)
+        ->keys($setupTrigger, 'Enter')
         ->assertScript('() => window.__twoFactorTest.qrAttempts() === 1')
         ->assertScript('() => window.__twoFactorTest.secretAttempts() === 1')
         ->assertMissing($dialog);
@@ -468,26 +463,31 @@ it('holds one setup chain, retries after a 503, and ignores late data after canc
         ->assertSee('Enable 2FA')
         ->assertDontSee('Continue setup');
 
-    // Incomplete then retry: first secret-key is 503, second succeeds.
+    // Both automatic attempts fail, then the explicit Retry loads setup.
     $page->script(<<<'JS'
         () => {
-            const nativeFetch = window.__twoFactorTest.nativeFetch;
+            const { nativeFetch, qrResponse, keyResponse } = window.__twoFactorTest;
             let secretAttempts = 0;
             window.__twoFactorTest.secretAttempts = () => secretAttempts;
             window.fetch = (input, init) => {
                 const url = typeof input === 'string' ? input : input.url;
                 const path = new URL(url, location.href).pathname;
 
+                if (path === '/user/two-factor-qr-code') {
+                    return Promise.resolve(qrResponse());
+                }
+
                 if (path === '/user/two-factor-secret-key') {
                     secretAttempts += 1;
-                    window.__twoFactorTest.secretAttempts = () => secretAttempts;
 
-                    if (secretAttempts === 1) {
+                    if (secretAttempts <= 2) {
                         return Promise.resolve(new Response(
                             JSON.stringify({ message: 'incomplete' }),
                             { status: 503, headers: { 'Content-Type': 'application/json' } },
                         ));
                     }
+
+                    return Promise.resolve(keyResponse());
                 }
 
                 return nativeFetch(input, init);
@@ -496,37 +496,50 @@ it('holds one setup chain, retries after a 503, and ignores late data after canc
         JS);
 
     $page->keys($setupTrigger, 'Enter')
+        ->assertSee('The setup key could not be loaded.')
+        ->assertMissing($setupKey)
+        ->keys(exactA11yRole('button', 'Retry setup'), 'Enter')
         ->assertVisible($dialog)
         ->assertVisible($setupKey)
-        ->assertScript('() => window.__twoFactorTest.secretAttempts() >= 2');
+        ->assertScript('() => window.__twoFactorTest.secretAttempts() === 3');
 
     assertA11yAfterTransitions($page)
         ->keys($dialog, 'Escape')
         ->assertMissing($dialog)
         ->assertDontSee('Continue setup');
 
-    // Late successful QR after Escape-during-prepare must not surface Setup key.
+    // Let both responses succeed after cancel, even with an aborted signal.
     $page->script(<<<'JS'
         () => {
-            const nativeFetch = window.__twoFactorTest.nativeFetch;
+            const { nativeFetch, qrResponse, keyResponse } = window.__twoFactorTest;
+            const heldQr = Promise.withResolvers();
+            const keyRead = Promise.withResolvers();
+
             window.fetch = (input, init) => {
                 const url = typeof input === 'string' ? input : input.url;
                 const path = new URL(url, location.href).pathname;
 
                 if (path === '/user/two-factor-qr-code') {
-                    return new Promise((resolve) => {
-                        // Do not reject on abort: deliver a successful body after
-                        // cancel so the app must ignore the stale response.
-                        window.__twoFactorTest.releaseLateQr = () => {
-                            resolve(new Response(
-                                JSON.stringify({
-                                    svg: '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
-                                    url: 'otpauth://totp/test',
-                                }),
-                                { status: 200, headers: { 'Content-Type': 'application/json' } },
-                            ));
-                        };
-                    });
+                    window.__twoFactorTest.releaseLateSetup = async () => {
+                        heldQr.resolve(qrResponse());
+                        await keyRead.promise;
+                        await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+                    };
+
+                    return heldQr.promise;
+                }
+
+                if (path === '/user/two-factor-secret-key') {
+                    const response = keyResponse();
+                    const readJson = response.json.bind(response);
+                    response.json = async () => {
+                        const payload = await readJson();
+                        keyRead.resolve();
+
+                        return payload;
+                    };
+
+                    return Promise.resolve(response);
                 }
 
                 return nativeFetch(input, init);
@@ -535,7 +548,7 @@ it('holds one setup chain, retries after a 503, and ignores late data after canc
         JS);
 
     $page->keys($setupTrigger, 'Enter')
-        ->assertScript('() => typeof window.__twoFactorTest.releaseLateQr === "function"')
+        ->assertScript('() => typeof window.__twoFactorTest.releaseLateSetup === "function"')
         ->assertMissing($dialog);
 
     $page->script(
@@ -544,11 +557,41 @@ it('holds one setup chain, retries after a 503, and ignores late data after canc
     $page->assertMissing($dialog)
         ->assertDontSee('Continue setup');
 
-    $page->script('() => window.__twoFactorTest.releaseLateQr()');
+    $page->script('() => window.__twoFactorTest.releaseLateSetup()');
     $page->assertMissing($dialog)
         ->assertMissing($setupKey)
         ->assertDontSee('Continue setup')
         ->assertSee('Enable 2FA');
+});
+
+it('restarts cleared two-factor enrollment and renews expired password confirmation', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()]);
+    $dialog = exactA11yRole('dialog', 'Enable two-factor authentication');
+    $setupKey = exactA11yRole('textbox', 'Setup key');
+    $setupTrigger = '#two-factor-setup-trigger';
+
+    $page = visitA11y(route('security.edit', absolute: false), 'light')
+        ->keys($setupTrigger, 'Enter')
+        ->assertVisible($setupKey);
+
+    assertA11yAfterTransitions($page)
+        ->keys($dialog, 'Escape')
+        ->assertMissing($dialog);
+
+    // This is the action Fortify runs when another Security visit clears setup.
+    app(DisableTwoFactorAuthentication::class)($user->refresh());
+
+    $page->keys($setupTrigger, 'Enter')->assertVisible($setupKey);
+
+    assertA11yAfterTransitions($page)
+        ->keys($dialog, 'Escape')
+        ->assertMissing($dialog);
+
+    config(['auth.password_timeout' => -1]);
+
+    $page->keys($setupTrigger, 'Enter')
+        ->assertPathIs(route('password.confirm', absolute: false));
 });
 
 it('announces assistant status without announcing streaming fragments', function (string $mode): void {
