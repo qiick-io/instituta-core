@@ -24,7 +24,7 @@ final readonly class UpdateMcpOAuthSettingAction
     {
         $this->switch->execute($selection->isAllowed, $administrator, function (bool $isAllowed) use ($administrator): void {
             $this->settings->save([SettingsRepositoryService::MCP_OAUTH_ALLOWED => $isAllowed]);
-            $this->audit->log(
+            $this->audit->logDurably(
                 'settings',
                 $isAllowed ? 'mcp_oauth_enabled' : 'mcp_oauth_disabled',
                 $isAllowed ? 'AI client OAuth connections enabled' : 'AI client OAuth connections disabled',
@@ -38,7 +38,7 @@ final readonly class UpdateMcpOAuthSettingAction
     {
         DB::transaction(function (): void {
             if ($this->settings->seedLegacyCimdOptOut()) {
-                $this->audit->log(
+                $this->audit->logDurably(
                     'settings',
                     'mcp_cimd_disabled',
                     'Preserved legacy Client ID Metadata Documents opt-out',
@@ -51,7 +51,7 @@ final readonly class UpdateMcpOAuthSettingAction
     public function updateCimd(bool $isAllowed, User $administrator): void
     {
         DB::transaction(function () use ($isAllowed, $administrator): void {
-            $this->audit->log(
+            $this->audit->logDurably(
                 'settings',
                 $isAllowed ? 'mcp_cimd_enabled' : 'mcp_cimd_disabled',
                 $isAllowed ? 'Client ID Metadata Documents enabled' : 'Client ID Metadata Documents disabled',

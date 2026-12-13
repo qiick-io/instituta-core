@@ -2,7 +2,11 @@
 
 declare(strict_types=1);
 
+use App\Actions\UpdateAiAssistantSettingAction;
+use App\Actions\UpdateMcpOAuthSettingAction;
+use App\Data\McpOAuthSettingsData;
 use App\Enums\RoleEnum as AppRoleEnum;
+use App\Models\Activity as AppActivity;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Services\SettingsRepositoryService;
@@ -68,4 +72,28 @@ it('requires a boolean', function (): void {
         ->assertJsonValidationErrors('is_enabled');
 
     expect(app(SettingsRepositoryService::class)->isAiAssistantEnabled())->toBeFalse();
+});
+
+it('writes the audit entry of a security setting even when activity logging is off or buffered', function (Closure $muteActivityLog, Closure $change, string $event): void {
+    $muteActivityLog();
+    $administrator = grantInstanceSuperAdmin(User::factory()->create());
+
+    $change($administrator);
+
+    expect(Activity::query()->where('event', $event)->sole()->causer?->is($administrator))->toBeTrue();
+})->with([
+    'logging disabled' => [fn () => activity()->disableLogging()],
+    'logging buffered' => [fn () => config(['activitylog.buffer.enabled' => true])],
+])->with([
+    'assistant' => [fn (User $user) => app(UpdateAiAssistantSettingAction::class)->execute(true, $user), 'ai_assistant_enabled'],
+    'MCP OAuth' => [fn (User $user) => app(UpdateMcpOAuthSettingAction::class)->execute(new McpOAuthSettingsData(isAllowed: false), $user), 'mcp_oauth_disabled'],
+    'CIMD' => [fn (User $user) => app(UpdateMcpOAuthSettingAction::class)->updateCimd(false, $user), 'mcp_cimd_disabled'],
+]);
+
+it('keeps the assistant setting unchanged when its audit entry cannot be written', function (): void {
+    AppActivity::creating(static fn (): never => throw new RuntimeException('audit store down'));
+
+    expect(fn () => app(UpdateAiAssistantSettingAction::class)->execute(true, grantInstanceSuperAdmin(User::factory()->create())))
+        ->toThrow(RuntimeException::class, 'audit store down')
+        ->and(app(SettingsRepositoryService::class)->isAiAssistantEnabled())->toBeFalse();
 });

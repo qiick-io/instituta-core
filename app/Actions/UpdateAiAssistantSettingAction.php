@@ -21,7 +21,7 @@ final readonly class UpdateAiAssistantSettingAction
     {
         DB::transaction(function () use ($isEnabled, $administrator): void {
             $this->settings->save([SettingsRepositoryService::AI_ASSISTANT_ENABLED => $isEnabled]);
-            $this->audit->log(
+            $this->audit->logDurably(
                 'settings',
                 $isEnabled ? 'ai_assistant_enabled' : 'ai_assistant_disabled',
                 $isEnabled ? 'In-app assistant enabled' : 'In-app assistant disabled',
