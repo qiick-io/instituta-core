@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4a553736e746c34cd55e33a491c0d71e",
+    "content-hash": "82aa2f5bb49a3c4b0ca1cdccc403d0ca",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -6005,12 +6005,12 @@
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-mcp-oauth.git",
-                "reference": "a2e66ed85e7474abc02c4b948dd7375ff126b95c"
+                "reference": "e599b59f50489c1423a53f5150d5ac7663e9d93c"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/a2e66ed85e7474abc02c4b948dd7375ff126b95c",
-                "reference": "a2e66ed85e7474abc02c4b948dd7375ff126b95c",
+                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/e599b59f50489c1423a53f5150d5ac7663e9d93c",
+                "reference": "e599b59f50489c1423a53f5150d5ac7663e9d93c",
                 "shasum": ""
             },
             "require": {
