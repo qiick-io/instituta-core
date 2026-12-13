@@ -84,6 +84,9 @@ Connected-systems registry / Externa plugin, per-vendor plugins, marketplace lis
 | Doc | Role |
 |---|---|
 | `docs/SPEC.md` | This file — product scope and tenancy |
+| `docs/use-cases.md` | Is Instituta right for me? (fit / not-for) |
+| `docs/organising-your-brain.md` | Organisation → companies → products; inheritance; sources |
+| `docs/llms.txt` | llmstxt.org index of the public docs above |
 | `docs/FORMAT.md` | Brain repository format (draft until approved) |
 | `docs/CONTRACTS.md` | MCP + REST + Artisan contract (draft until approved) |
 | `docs/agents/cursor-kickoff.md` | Build order and binding agent instructions |
