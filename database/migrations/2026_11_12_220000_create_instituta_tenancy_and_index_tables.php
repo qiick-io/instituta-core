@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\MySqlConnection;
+use Illuminate\Database\Query\Expression;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Database\Schema\ColumnDefinition;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -23,6 +25,8 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->string('slug')->unique();
             $table->string('name');
+            $table->boolean('is_personal')->default(false);
+            $this->addNativePublishingSettings($table);
             $table->datetimes();
         });
 
@@ -33,9 +37,11 @@ return new class extends Migration
             $table->string('name');
             $table->string('kind');
             $table->string('logo_path')->nullable();
+            $this->addNativePublishingSettings($table);
             $table->datetimes();
 
             $table->unique(['organisation_id', 'slug']);
+            $table->unique(['organisation_id', 'id'], 'companies_org_id_unique');
             $table->index('kind');
         });
 
@@ -46,9 +52,11 @@ return new class extends Migration
             $table->string('logo_path')->nullable();
             $table->string('name');
             $table->boolean('inherits_from_parent')->default(true);
+            $this->addNativePublishingSettings($table);
             $table->datetimes();
 
             $table->unique(['company_id', 'slug']);
+            $table->unique(['company_id', 'id'], 'products_company_id_unique');
         });
 
         Schema::create('organisation_invitations', function (Blueprint $table): void {
@@ -132,6 +140,7 @@ return new class extends Migration
             $table->unique(['organisation_key', 'user_id'], 'principals_membership_unique');
             $table->unique(['organisation_key', 'source', 'source_connection_key', 'external_id'], 'principals_organisation_source_external_unique');
             $table->index(['organisation_id', 'type']);
+            $table->unique(['organisation_id', 'id'], 'principals_org_id_unique');
         });
 
         Schema::table('principals', function (Blueprint $table): void {
@@ -232,15 +241,17 @@ return new class extends Migration
             $table->index('expires_at');
         });
 
-        Schema::create('sources', function (Blueprint $table): void {
+        $this->createConnectorRegistrations($uuidAsText);
+
+        Schema::create('sources', function (Blueprint $table) use ($uuidAsText): void {
             $table->uuid('id')->primary();
-            $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
-            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->nullOnDelete();
-            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
+            $table->foreignUuid('organisation_id')->constrained('organisations');
+            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies');
+            $table->foreignUuid('product_id')->nullable()->index()->constrained('products');
             $table->foreignUuid('git_credential_id')->nullable()->index()->constrained('git_credentials')->nullOnDelete();
             $table->string('scope_type');
             $table->string('name');
-            $table->string('provider');
+            $table->string('provider', 32);
             $table->string('remote_url')->nullable();
             $table->string('local_path')->nullable();
             $table->string('ref')->nullable();
@@ -261,6 +272,32 @@ return new class extends Migration
 
             $table->index(['organisation_id', 'company_id', 'product_id']);
             $table->index('sync_status');
+
+            $table->uuid('connection_id')->nullable();
+            $table->json('settings')->default(new Expression("('{\"schema_version\":1}')"));
+            $this->digest($table, 'selection_key')->nullable();
+            $this->scopeKeys($table, $uuidAsText);
+            $table->string('access_mode', 32)->default('local');
+            $table->string('ingest_state', 32)->default('active');
+            $table->string('content_state', 32)->default('hidden');
+            $table->unsignedBigInteger('config_version')->default(0);
+            $table->unsignedBigInteger('binding_generation')->default(0);
+            $table->unsignedBigInteger('sync_generation')->default(0);
+            $table->dateTime('sync_lease_until')->nullable();
+            $table->dateTime('next_sync_at')->nullable();
+            $table->dateTime('access_verified_at')->nullable();
+            $table->dateTime('access_valid_until')->nullable();
+            $table->string('acl_mode', 32)->default('copy');
+            $table->string('use_policy', 32)->default('unapproved');
+            $table->boolean('native_always_review')->default(false);
+
+            $table->unique(['organisation_id', 'id'], 'sources_org_id_unique');
+            $table->unique(['organisation_id', 'company_key', 'product_key', 'provider', 'selection_key'], 'sources_selection_unique');
+            $table->foreign(['organisation_id', 'connection_id'], 'sources_connection_fk')->references(['organisation_id', 'id'])->on('source_connections');
+            $table->index(['organisation_id', 'connection_id'], 'sources_connection_fk_index');
+            $table->index(['connection_id', 'selection_key'], 'sources_connection_selection_index');
+            $table->index(['ingest_state', 'next_sync_at'], 'sources_next_sync_index');
+            $table->index(['content_state', 'access_valid_until'], 'sources_access_expiry_index');
         });
 
         Schema::create('source_versions', function (Blueprint $table): void {
@@ -290,10 +327,10 @@ return new class extends Migration
                 $this->addPerimeterKey($table, 'items:');
             }
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
-            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->nullOnDelete();
-            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
-            $table->foreignUuid('source_id')->constrained('sources')->cascadeOnDelete();
-            $table->string('path');
+            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
+            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
+            $table->uuid('source_id');
+            $this->exactString($table, 'path', 255, $externalIdCollation);
             $stableKey = $table->string('stable_key');
 
             if ($externalIdCollation !== null) {
@@ -325,6 +362,14 @@ return new class extends Migration
             $table->datetimes();
             $table->uuid('personal_data_consent_id')->nullable();
 
+            $table->unsignedBigInteger('revision_generation')->default(0);
+            $this->digest($table, 'native_text_hash')->nullable();
+            $this->addPersonalContactFields($table, 'items');
+
+            $table->foreign(['organisation_id', 'source_id'], 'items_source_fk')->references(['organisation_id', 'id'])->on('sources')->restrictOnDelete();
+            $table->index(['organisation_id', 'source_id'], 'items_source_fk_index');
+            $table->index(['source_id', 'native_text_hash'], 'items_source_native_text_index');
+            $table->index(['source_id', 'area'], 'items_source_area_index');
             $table->unique(['source_id', 'path']);
             $table->unique(['source_id', 'stable_key']);
             $table->index(['organisation_id', 'company_id', 'product_id']);
@@ -371,14 +416,14 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('item_id')->constrained('items')->cascadeOnDelete();
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
-            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->nullOnDelete();
-            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
+            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
+            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
             $table->string('anchor');
             $table->string('heading');
             $table->unsignedTinyInteger('level');
             $table->unsignedInteger('position');
             $table->longText('body');
-            $table->text('markdown')->nullable();
+            $table->longText('markdown')->nullable();
             $table->unsignedInteger('token_estimate')->default(0);
             $table->json('blocks')->nullable();
             $table->string('embedding_input_hash', 64);
@@ -414,8 +459,8 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('item_id')->constrained('items')->cascadeOnDelete();
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
-            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->nullOnDelete();
-            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
+            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
+            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
             $table->string('table_key');
             $table->json('columns');
             $table->unsignedInteger('position')->default(0);
@@ -430,8 +475,8 @@ return new class extends Migration
             $table->foreignUuid('structured_table_id')->constrained('structured_tables')->cascadeOnDelete();
             $table->foreignUuid('item_id')->index()->constrained('items')->cascadeOnDelete();
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
-            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->nullOnDelete();
-            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
+            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
+            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
             $table->json('values');
             $table->unsignedInteger('position')->default(0);
             $table->datetimes();
@@ -445,12 +490,12 @@ return new class extends Migration
             $table->foreignUuid('from_item_id')->constrained('items')->cascadeOnDelete();
             $table->foreignUuid('to_item_id')->nullable()->index()->constrained('items')->nullOnDelete();
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
-            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->nullOnDelete();
-            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->nullOnDelete();
+            $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
+            $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
             $table->string('target');
             $table->longText('raw_target')->nullable();
-            $table->enum('relation', ['links_to', 'embeds', 'supersedes', 'implements', 'applies_to', 'contradicts', 'depends_on', 'references', 'clarifies', 'related']);
-            $table->enum('origin', ['explicit', 'derived'])->default('derived');
+            $table->string('relation', 32);
+            $table->string('origin', 32)->default('derived');
             $table->datetimes();
 
             $table->index(['from_item_id', 'relation']);
@@ -458,13 +503,14 @@ return new class extends Migration
         });
 
         Schema::create('item_revisions', function (Blueprint $table) use ($externalIdCollation, $hasIndexedPerimeterKeys): void {
-            $table->uuid('id')->primary();
+            $table->uuid('id');
+            $table->primary('id');
             if ($hasIndexedPerimeterKeys) {
                 $this->addPerimeterKey($table, 'item_revisions:');
             }
             // A removal from the live index preserves history. Source or scope erasure removes it.
             $table->uuid('item_id')->index();
-            $table->foreignUuid('source_id')->index()->constrained('sources')->cascadeOnDelete();
+            $table->uuid('source_id');
             $table->foreignUuid('organisation_id')->index()->constrained('organisations')->cascadeOnDelete();
             $table->foreignUuid('company_id')->nullable()->index()->constrained('companies')->cascadeOnDelete();
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products')->cascadeOnDelete();
@@ -488,9 +534,24 @@ return new class extends Migration
             $table->dateTime('created_at');
             $table->uuid('personal_data_consent_id')->nullable();
 
-            $table->unique(['item_id', 'revision_hash']);
+            $table->unsignedBigInteger('binding_generation')->default(0);
+            $table->unsignedBigInteger('revision_generation')->default(0);
+            $table->dateTime('withdrawn_at')->nullable();
+            $table->longText('native_markdown')->nullable();
+            $table->string('native_action', 32)->nullable();
+            $table->uuid('proposal_id')->nullable()->index();
+            $table->foreignUuid('restored_from_revision_id')->nullable()->index()->constrained('item_revisions')->nullOnDelete();
+            $this->addPersonalContactFields($table, 'item_revisions');
+
+            $table->unique(['item_id', 'binding_generation', 'revision_generation', 'revision_hash'], 'item_revisions_generation_hash_unique');
+            $table->foreign(['organisation_id', 'source_id'], 'item_revisions_source_fk')->references(['organisation_id', 'id'])->on('sources')->restrictOnDelete();
+            $table->unique(['organisation_id', 'source_id', 'id'], 'item_revisions_org_source_id_unique');
             $table->index(['source_id', 'stable_key']);
         });
+
+        $this->createConnectorProgress($uuidAsText);
+        $this->createConnectorRecords($uuidAsText);
+        $this->createNativeReviewAndErasureTables($uuidAsText, $externalIdCollation);
 
         Schema::create('vault_version_items', function (Blueprint $table): void {
             $table->foreignUuid('vault_version_id')->constrained('vault_versions')->cascadeOnDelete();
@@ -602,6 +663,495 @@ return new class extends Migration
         });
     }
 
+    private function createConnectorRegistrations(Closure $uuidAsText): void
+    {
+        Schema::create('provider_apps', function (Blueprint $table) use ($uuidAsText): void {
+            $this->connectorRow($table);
+            $table->foreignUuid('organisation_id')->nullable()->index()->constrained('organisations');
+            $table->string('organisation_key', 36)->storedAs("COALESCE({$uuidAsText('organisation_id')}, '')");
+            $table->string('provider', 32);
+            $table->string('authority', 512);
+            $this->digest($table, 'authority_key');
+            $this->digest($table, 'app_key');
+            $table->json('registration_settings');
+            $table->json('ingress_settings');
+            $table->text('client_secret_ciphertext')->nullable();
+            $table->longText('private_key_ciphertext')->nullable();
+            $table->longText('previous_private_key_ciphertext')->nullable();
+            $table->string('state', 32);
+            $table->unsignedBigInteger('credential_version')->default(0);
+            $table->dateTime('rotated_at')->nullable();
+            $table->dateTime('previous_key_valid_until')->nullable();
+            $table->dateTime('rate_limited_until')->nullable();
+
+            $table->unique(['organisation_key', 'provider', 'authority_key', 'app_key'], 'provider_apps_identity_unique');
+            $table->index(['state', 'previous_key_valid_until'], 'provider_apps_key_expiry_index');
+            $table->index(['state', 'rate_limited_until'], 'provider_apps_backoff_index');
+        });
+
+        Schema::create('source_connections', function (Blueprint $table) use ($uuidAsText): void {
+            $this->connectorRow($table);
+            $table->foreignUuid('organisation_id')->index()->constrained('organisations');
+            $table->uuid('company_id')->nullable();
+            $table->uuid('product_id')->nullable();
+            $table->uuid('owner_principal_id')->nullable();
+            $table->foreignId('created_by')->nullable()->index()->constrained('users')->nullOnDelete();
+            $table->foreignUuid('provider_app_id')->nullable()->index()->constrained('provider_apps');
+            $this->scopeKeys($table, $uuidAsText);
+            $table->string('owner_key', 36)->storedAs("COALESCE({$uuidAsText('owner_principal_id')}, '')");
+            $table->string('provider_app_key', 36)->storedAs("COALESCE({$uuidAsText('provider_app_id')}, '')");
+            $table->string('provider', 32);
+            $table->string('usage', 32);
+            $table->string('auth_kind', 32);
+            $table->string('authority', 512);
+            $this->digest($table, 'authority_key');
+            $this->digest($table, 'resource_key');
+            $this->digest($table, 'account_key');
+            $table->text('account_id_ciphertext')->nullable();
+            $this->digest($table, 'push_account_key')->nullable();
+            $this->digest($table, 'grant_boundary_key')->nullable();
+            $this->digest($table, 'refresh_fingerprint')->nullable()->unique('source_conn_refresh_fingerprint_unique');
+            $table->string('name');
+            $table->json('granted_scopes');
+            $table->text('auth_options_ciphertext')->nullable();
+            $table->text('access_token_ciphertext')->nullable();
+            $table->text('refresh_token_ciphertext')->nullable();
+            $table->string('secret_hint', 4)->nullable();
+            $table->boolean('is_read_only')->nullable();
+            $table->dateTime('access_expires_at')->nullable();
+            $table->dateTime('refresh_expires_at')->nullable();
+            $table->dateTime('last_used_at')->nullable();
+            $table->dateTime('revoked_at')->nullable();
+            $table->dateTime('next_refresh_at')->nullable();
+            $table->dateTime('rate_limited_until')->nullable();
+            $table->string('state', 32);
+            $table->unsignedBigInteger('credential_version')->default(0);
+            $table->unsignedBigInteger('authorisation_version')->default(0);
+            $table->string('revocation_state', 32)->nullable();
+            $table->dateTime('revocation_due_at')->nullable();
+            $table->dateTime('revocation_expires_at')->nullable();
+            $table->text('revocation_ciphertext')->nullable();
+
+            $this->scopeForeignKeys($table, 'source_conn');
+            $table->foreign(['organisation_id', 'owner_principal_id'], 'source_conn_owner_fk')->references(['organisation_id', 'id'])->on('principals');
+            $table->index(['organisation_id', 'owner_principal_id'], 'source_conn_owner_fk_index');
+            $table->unique(['organisation_id', 'id'], 'source_conn_org_id_unique');
+            $table->unique(['organisation_id', 'company_key', 'product_key', 'owner_key', 'provider_app_key', 'usage', 'provider', 'auth_kind', 'authority_key', 'resource_key', 'account_key'], 'source_conn_identity_unique');
+            $table->index(['provider_app_id', 'account_key'], 'source_conn_app_account_index');
+            $table->index(['provider_app_id', 'push_account_key'], 'source_conn_app_push_account_index');
+            $table->index(['grant_boundary_key', 'state'], 'source_conn_grant_boundary_index');
+            $table->index(['owner_principal_id', 'state'], 'source_conn_owner_state_index');
+            $table->index(['state', 'next_refresh_at'], 'source_conn_refresh_index');
+            $table->index(['state', 'rate_limited_until'], 'source_conn_backoff_index');
+            $table->index(['revocation_state', 'revocation_due_at'], 'source_conn_revocation_index');
+        });
+    }
+
+    private function createConnectorProgress(Closure $uuidAsText): void
+    {
+        $this->createWithCheck('source_sync_cursors', 'source_cursor_owner_check', '
+            (case when source_id is null then 0 else 1 end) + (case when connection_id is null then 0 else 1 end) = 1
+        ', function (Blueprint $table): void {
+            $this->connectorRow($table);
+            $table->foreignUuid('organisation_id')->index()->constrained('organisations');
+            $table->uuid('source_id')->nullable();
+            $table->uuid('connection_id')->nullable();
+            $this->digest($table, 'stream_key');
+            $table->string('cursor_kind', 32);
+            $table->longText('checkpoint_ciphertext')->nullable();
+            $table->longText('continuation_ciphertext')->nullable();
+            $table->uuid('run_id')->nullable();
+            $table->unsignedBigInteger('generation')->default(0);
+            $table->unsignedBigInteger('write_version')->default(0);
+            $table->unsignedBigInteger('owner_version')->default(0);
+            $table->unsignedBigInteger('feed_sequence')->default(0);
+            $table->dateTime('lease_until')->nullable();
+            $table->dateTime('next_fetch_at')->nullable();
+            $table->dateTime('expires_at')->nullable();
+            $table->dateTime('last_completed_at')->nullable();
+            // Laravel has no table-check builder. Add the check in CREATE TABLE for SQLite too.
+            $table->string('run_phase', 32);
+            $table->longText('baseline_ciphertext')->nullable();
+
+            $table->foreign(['organisation_id', 'source_id'], 'source_cursor_source_fk')->references(['organisation_id', 'id'])->on('sources');
+            $table->foreign(['organisation_id', 'connection_id'], 'source_cursor_connection_fk')->references(['organisation_id', 'id'])->on('source_connections');
+            $table->index(['organisation_id', 'source_id'], 'source_cursor_source_fk_index');
+            $table->index(['organisation_id', 'connection_id'], 'source_cursor_connection_fk_index');
+            $table->unique(['organisation_id', 'id'], 'source_cursor_org_id_unique');
+            $table->unique(['source_id', 'stream_key'], 'source_cursor_source_stream_unique');
+            $table->unique(['connection_id', 'stream_key'], 'source_cursor_connection_stream_unique');
+            $table->index(['next_fetch_at'], 'source_cursor_next_fetch_index');
+            $table->index(['expires_at'], 'source_cursor_expires_index');
+        });
+
+        Schema::create('source_cursor_bindings', function (Blueprint $table): void {
+            $this->connectorRow($table);
+            $table->uuid('organisation_id');
+            $table->uuid('source_id');
+            $table->uuid('cursor_id');
+            $table->unsignedBigInteger('config_version')->default(0);
+            $table->unsignedBigInteger('joined_sequence')->default(0);
+            $table->unsignedBigInteger('applied_sequence')->default(0);
+            $table->string('state', 32);
+
+            $table->foreign(['organisation_id', 'source_id'], 'source_binding_source_fk')->references(['organisation_id', 'id'])->on('sources')->cascadeOnDelete();
+            $table->foreign(['organisation_id', 'cursor_id'], 'source_binding_cursor_fk')->references(['organisation_id', 'id'])->on('source_sync_cursors')->cascadeOnDelete();
+            $table->index(['organisation_id', 'source_id'], 'source_binding_source_fk_index');
+            $table->index(['organisation_id', 'cursor_id'], 'source_binding_cursor_fk_index');
+            $table->unique(['source_id', 'cursor_id'], 'source_binding_source_cursor_unique');
+            $table->index(['cursor_id', 'state'], 'source_binding_cursor_state_index');
+        });
+
+        $this->createWithCheck('connector_channels', 'connector_channel_owner_check', '
+            (case when source_id is null then 0 else 1 end) + (case when connection_id is null then 0 else 1 end)
+            + (case when provider_app_id is null then 0 else 1 end) = 1
+            and (organisation_id is not null or provider_app_id is not null)
+            and (provider_app_id is null or cursor_id is null)
+        ', function (Blueprint $table) use ($uuidAsText): void {
+            $this->connectorRow($table);
+            $table->foreignUuid('organisation_id')->nullable()->index()->constrained('organisations');
+            $table->uuid('source_id')->nullable();
+            $table->uuid('connection_id')->nullable();
+            $table->uuid('provider_app_id')->nullable();
+            $table->uuid('cursor_id')->nullable();
+            $table->string('provider', 32);
+            $table->string('kind', 32);
+            $this->digest($table, 'route_key');
+            $this->digest($table, 'dedupe_namespace');
+            $table->string('organisation_key', 36)->storedAs("COALESCE({$uuidAsText('organisation_id')}, '')");
+            $this->digest($table, 'subscription_key')->nullable();
+            $this->digest($table, 'resource_key')->nullable();
+            $table->unsignedBigInteger('generation')->default(0);
+            $table->dateTime('verified_at')->nullable();
+            $table->dateTime('expires_at')->nullable();
+            $table->dateTime('renew_after')->nullable();
+            $table->dateTime('revoked_at')->nullable();
+            // Composite foreign keys skip a row with a null component. Require tenant context for scoped owners.
+            $table->string('state', 32);
+            $table->longText('verification_config_ciphertext')->nullable();
+
+            $table->foreign(['organisation_id', 'source_id'], 'connector_channel_source_fk')->references(['organisation_id', 'id'])->on('sources');
+            $table->foreign(['organisation_id', 'connection_id'], 'connector_channel_connection_fk')->references(['organisation_id', 'id'])->on('source_connections');
+            $table->foreign(['provider_app_id'], 'connector_channel_app_fk')->references(['id'])->on('provider_apps');
+            $table->foreign(['organisation_id', 'cursor_id'], 'connector_channel_cursor_fk')->references(['organisation_id', 'id'])->on('source_sync_cursors');
+            $table->index(['organisation_id', 'source_id'], 'connector_channel_source_fk_index');
+            $table->index(['organisation_id', 'connection_id'], 'connector_channel_connection_fk_index');
+            $table->index(['provider_app_id'], 'connector_channel_app_fk_index');
+            $table->index(['organisation_id', 'cursor_id'], 'connector_channel_cursor_fk_index');
+            $table->unique(['route_key', 'organisation_key'], 'connector_channel_route_unique');
+            $table->index(['subscription_key'], 'connector_channel_subscription_index');
+            $table->index(['state', 'renew_after'], 'connector_channel_renew_index');
+            $table->index(['state', 'expires_at'], 'connector_channel_expiry_index');
+        });
+
+        Schema::create('connector_deliveries', function (Blueprint $table): void {
+            $this->connectorRow($table);
+            $table->foreignUuid('channel_id')->index()->constrained('connector_channels')->cascadeOnDelete();
+            $this->digest($table, 'dedupe_namespace');
+            $this->digest($table, 'delivery_key');
+            $table->string('state', 32);
+            $table->dateTime('received_at');
+            $table->dateTime('purge_after');
+            $table->dateTime('processed_at')->nullable();
+            $table->text('scratch_ref_ciphertext')->nullable();
+            $table->string('outcome_code', 32)->nullable();
+
+            $table->unique(['dedupe_namespace', 'delivery_key'], 'connector_delivery_identity_unique');
+            $table->index(['state', 'received_at'], 'connector_delivery_state_received_index');
+            $table->index(['purge_after'], 'connector_delivery_purge_index');
+        });
+
+        Schema::create('connector_sync_work', function (Blueprint $table): void {
+            $this->connectorRow($table);
+            $table->uuid('organisation_id');
+            $table->uuid('source_id');
+            $table->uuid('cursor_id')->nullable();
+            $table->uuid('delivery_id')->nullable();
+            $this->digest($table, 'work_key');
+            $table->unsignedBigInteger('binding_generation')->default(0);
+            $table->unsignedBigInteger('config_version')->default(0);
+            $table->unsignedBigInteger('authorisation_version')->nullable();
+            $table->unsignedBigInteger('feed_sequence')->nullable();
+            $table->string('kind', 32);
+            $table->string('state', 32);
+            $table->longText('hint_ciphertext')->nullable();
+            $table->unsignedBigInteger('attempts')->default(0);
+            $table->dateTime('next_attempt_at');
+            $table->dateTime('completed_at')->nullable();
+            $table->dateTime('purge_after')->nullable();
+            $table->string('outcome_code', 32)->nullable();
+
+            $table->foreign(['organisation_id', 'source_id'], 'connector_work_source_fk')->references(['organisation_id', 'id'])->on('sources')->cascadeOnDelete();
+            $table->foreign(['organisation_id', 'cursor_id'], 'connector_work_cursor_fk')->references(['organisation_id', 'id'])->on('source_sync_cursors');
+            $table->foreign(['delivery_id'], 'connector_work_delivery_fk')->references(['id'])->on('connector_deliveries');
+            $table->index(['organisation_id', 'source_id'], 'connector_work_source_fk_index');
+            $table->index(['organisation_id', 'cursor_id'], 'connector_work_cursor_fk_index');
+            $table->unique(['source_id', 'work_key'], 'connector_work_source_key_unique');
+            $table->index(['delivery_id', 'state'], 'connector_work_delivery_state_index');
+            $table->index(['source_id', 'cursor_id', 'feed_sequence'], 'connector_work_feed_sequence_index');
+            $table->index(['state', 'next_attempt_at'], 'connector_work_retry_index');
+            $table->index(['purge_after'], 'connector_work_purge_index');
+        });
+    }
+
+    private function createConnectorRecords(Closure $uuidAsText): void
+    {
+        Schema::create('source_external_records', function (Blueprint $table): void {
+            $this->connectorRow($table);
+            $table->uuid('organisation_id');
+            $table->uuid('source_id');
+            $table->string('record_kind', 32);
+            $this->digest($table, 'external_key');
+            $table->text('external_id_ciphertext')->nullable();
+            $this->digest($table, 'location_key')->nullable();
+            $table->uuid('item_id')->nullable();
+            $table->uuid('parent_record_id')->nullable();
+            $table->uuid('thread_record_id')->nullable();
+            $table->string('section_anchor')->nullable();
+            $table->string('state', 32);
+            $table->uuid('last_seen_run_id')->nullable();
+            $table->dateTime('last_seen_at')->nullable();
+            $table->dateTime('deleted_at')->nullable();
+            $table->dateTime('purge_after')->nullable();
+            $table->json('metadata');
+            $table->dateTime('access_verified_at')->nullable();
+            $table->dateTime('access_valid_until')->nullable();
+            $table->string('acl_source', 32);
+            $table->string('acl_state', 32);
+            $table->unsignedBigInteger('acl_version')->default(0);
+
+            $table->foreign(['organisation_id', 'source_id'], 'source_record_source_fk')->references(['organisation_id', 'id'])->on('sources')->cascadeOnDelete();
+            $table->unique(['organisation_id', 'source_id', 'id'], 'source_record_org_source_id_unique');
+            $table->foreign(['organisation_id', 'source_id', 'parent_record_id'], 'source_record_parent_fk')->references(['organisation_id', 'source_id', 'id'])->on('source_external_records');
+            $table->foreign(['organisation_id', 'source_id', 'thread_record_id'], 'source_record_thread_fk')->references(['organisation_id', 'source_id', 'id'])->on('source_external_records');
+            $table->unique(['source_id', 'record_kind', 'external_key'], 'source_record_identity_unique');
+            $table->index(['source_id', 'location_key'], 'source_record_location_index');
+            $table->index(['source_id', 'item_id'], 'source_record_item_index');
+            $table->index(['source_id', 'parent_record_id'], 'source_record_parent_index');
+            $table->index(['source_id', 'thread_record_id'], 'source_record_thread_index');
+            $table->index(['organisation_id', 'source_id', 'parent_record_id'], 'source_record_parent_fk_index');
+            $table->index(['organisation_id', 'source_id', 'thread_record_id'], 'source_record_thread_fk_index');
+            $table->index(['source_id', 'state', 'last_seen_run_id'], 'source_record_seen_index');
+            $table->index(['state', 'purge_after'], 'source_record_purge_index');
+            $table->index(['source_id', 'access_valid_until'], 'source_record_expiry_index');
+        });
+
+        Schema::create('source_revision_records', function (Blueprint $table): void {
+            $this->connectorRow($table);
+            $table->uuid('organisation_id');
+            $table->uuid('source_id');
+            $table->uuid('record_id');
+            $table->uuid('revision_id');
+
+            $table->foreign(['organisation_id', 'source_id', 'record_id'], 'source_rev_record_fk')->references(['organisation_id', 'source_id', 'id'])->on('source_external_records');
+            $table->foreign(['organisation_id', 'source_id', 'revision_id'], 'source_rev_revision_fk')->references(['organisation_id', 'source_id', 'id'])->on('item_revisions')->cascadeOnDelete();
+            $table->index(['organisation_id', 'source_id', 'record_id'], 'source_rev_record_fk_index');
+            $table->index(['organisation_id', 'source_id', 'revision_id'], 'source_rev_revision_fk_index');
+            $table->unique(['revision_id', 'record_id'], 'source_rev_revision_record_unique');
+            $table->index(['record_id', 'revision_id'], 'source_rev_record_revision_index');
+        });
+
+        Schema::create('source_external_record_acl', function (Blueprint $table): void {
+            $this->connectorRow($table);
+            $table->uuid('organisation_id');
+            $table->uuid('source_id');
+            $table->uuid('record_id');
+            $table->unsignedBigInteger('acl_version')->default(0);
+            $table->string('subject_kind', 32);
+            $this->digest($table, 'subject_key');
+            $table->string('role', 32);
+            $table->string('effect', 32);
+            $table->dateTime('valid_until')->nullable();
+
+            $table->foreign(['organisation_id', 'source_id', 'record_id'], 'source_record_acl_record_fk')->references(['organisation_id', 'source_id', 'id'])->on('source_external_records')->cascadeOnDelete();
+            $table->index(['organisation_id', 'source_id', 'record_id'], 'source_record_acl_record_fk_index');
+            $table->unique(['record_id', 'acl_version', 'subject_kind', 'subject_key', 'role', 'effect'], 'source_record_acl_subject_unique');
+            $table->index(['organisation_id', 'subject_kind', 'subject_key'], 'source_record_acl_subject_index');
+        });
+
+        Schema::create('connector_principal_mappings', function (Blueprint $table) use ($uuidAsText): void {
+            $this->connectorRow($table);
+            $table->uuid('organisation_id');
+            $table->uuid('connection_id');
+            $table->string('subject_kind', 32);
+            $this->digest($table, 'subject_key');
+            $table->uuid('principal_id')->nullable();
+            $this->digest($table, 'group_key')->nullable();
+            $table->string('principal_key', 36)->storedAs("COALESCE({$uuidAsText('principal_id')}, '')");
+            $this->digest($table, 'group_key_normalized')->storedAs("COALESCE(group_key, '')");
+            $table->string('state', 32);
+            $table->dateTime('valid_until')->nullable();
+
+            $table->foreign(['organisation_id', 'connection_id'], 'connector_mapping_connection_fk')->references(['organisation_id', 'id'])->on('source_connections')->cascadeOnDelete();
+            $table->foreign(['organisation_id', 'principal_id'], 'connector_mapping_principal_fk')->references(['organisation_id', 'id'])->on('principals');
+            $table->index(['organisation_id', 'connection_id'], 'connector_mapping_connection_fk_index');
+            $table->index(['organisation_id', 'principal_id'], 'connector_mapping_principal_fk_index');
+            $table->unique(['connection_id', 'subject_kind', 'subject_key', 'principal_key', 'group_key_normalized'], 'connector_mapping_subject_unique');
+            $table->index(['connection_id', 'principal_id', 'state'], 'connector_mapping_principal_index');
+            $table->index(['connection_id', 'group_key', 'state'], 'connector_mapping_group_index');
+        });
+
+        Schema::create('source_record_subjects', function (Blueprint $table) use ($uuidAsText): void {
+            $this->connectorRow($table);
+            $table->uuid('organisation_id');
+            $table->uuid('source_id');
+            $table->uuid('record_id');
+            $table->uuid('revision_id')->nullable();
+            $table->string('revision_key', 36)->storedAs("COALESCE({$uuidAsText('revision_id')}, '')");
+            $table->string('subject_kind', 32);
+            $this->digest($table, 'subject_digest');
+
+            $table->foreign(['organisation_id', 'source_id', 'record_id'], 'source_subject_record_fk')->references(['organisation_id', 'source_id', 'id'])->on('source_external_records')->cascadeOnDelete();
+            $table->foreign(['organisation_id', 'source_id', 'revision_id'], 'source_subject_revision_fk')->references(['organisation_id', 'source_id', 'id'])->on('item_revisions');
+            $table->index(['organisation_id', 'source_id', 'record_id'], 'source_subject_record_fk_index');
+            $table->index(['organisation_id', 'source_id', 'revision_id'], 'source_subject_revision_fk_index');
+            $table->unique(['record_id', 'revision_key', 'subject_kind', 'subject_digest'], 'source_subject_identity_unique');
+            $table->index(['organisation_id', 'subject_kind', 'subject_digest'], 'source_subject_lookup_index');
+        });
+
+        Schema::create('erasure_suppressions', function (Blueprint $table) use ($uuidAsText): void {
+            $this->connectorRow($table);
+            $table->foreignUuid('organisation_id')->index()->constrained('organisations');
+            $table->uuid('company_id')->nullable();
+            $table->uuid('product_id')->nullable();
+            $this->scopeKeys($table, $uuidAsText);
+            $table->string('provider', 32);
+            $this->digest($table, 'authority_key');
+            $table->string('suppression_kind', 32);
+            $this->digest($table, 'subject_or_record_digest');
+            $table->dateTime('expires_at')->nullable();
+
+            $table->unique(['organisation_id', 'company_key', 'product_key', 'provider', 'authority_key', 'suppression_kind', 'subject_or_record_digest'], 'erasure_suppression_identity_unique');
+            $table->index(['expires_at'], 'erasure_suppression_expiry_index');
+        });
+    }
+
+    private function createNativeReviewAndErasureTables(Closure $uuidAsText, ?string $externalIdCollation): void
+    {
+        $this->createWithCheck('native_review_areas', 'native_review_product_scope_check',
+            'product_id is null or company_id is not null', function (Blueprint $table) use ($uuidAsText, $externalIdCollation): void {
+                $this->connectorRow($table);
+                $table->foreignUuid('organisation_id')->index()->constrained('organisations');
+                $table->uuid('company_id')->nullable();
+                $table->uuid('product_id')->nullable();
+                $this->scopeKeys($table, $uuidAsText);
+                $this->exactString($table, 'area', 255, $externalIdCollation);
+
+                $this->scopeForeignKeys($table, 'native_review');
+                $table->unique(['organisation_id', 'company_key', 'product_key', 'area'], 'native_review_scope_area_unique');
+            });
+
+        Schema::create('erasure_requests', function (Blueprint $table): void {
+            $this->connectorRow($table);
+            // Preserve the scope of a retained case after the organisation is erased.
+            $table->uuid('organisation_id')->nullable()->index();
+            $table->string('mode', 32);
+            $table->string('status', 32);
+            $table->json('steps');
+            // The encrypted subject snapshot must survive deletion of the user's account.
+            $table->longText('subject')->nullable();
+            $table->dateTime('requested_at');
+            $table->dateTime('completed_at')->nullable();
+            $table->unsignedInteger('attempts')->default(0);
+            $table->string('last_error_code', 32)->nullable();
+
+            $table->index(['status', 'requested_at'], 'erasure_request_pending_index');
+        });
+    }
+
+    /**
+     * Laravel has no table-check builder. Add the check to its CREATE statement so SQLite and
+     * the server databases enforce the same rule from the first write.
+     */
+    private function createWithCheck(string $name, string $constraint, string $condition, Closure $definition): void
+    {
+        $connection = Schema::getConnection();
+
+        if ($connection->pretending()) {
+            // The schema drift check records ordinary column definitions without executing SQL.
+            Schema::create($name, $definition);
+
+            return;
+        }
+
+        $statements = $connection->pretend(static fn () => Schema::create($name, $definition));
+
+        foreach ($statements as $index => $statement) {
+            $sql = $statement['query'];
+
+            if ($index === 0) {
+                $endOfColumns = strrpos($sql, ')');
+                if ($endOfColumns === false) {
+                    throw new LogicException("Cannot attach a table check to [{$name}].");
+                }
+
+                $sql = substr_replace($sql, ", constraint {$constraint} check ({$condition})", $endOfColumns, 0);
+            }
+
+            $connection->statement($sql, $statement['bindings']);
+        }
+    }
+
+    /** Create rows with stable identifiers and UTC instants across engines. */
+    private function connectorRow(Blueprint $table): void
+    {
+        $table->uuid('id')->primary();
+        $table->dateTime('created_at');
+        $table->dateTime('updated_at');
+    }
+
+    /** Use one null sentinel so organisation- and company-level identities are unique. */
+    private function scopeKeys(Blueprint $table, Closure $uuidAsText): void
+    {
+        $table->string('company_key', self::UUID_LENGTH)->storedAs("COALESCE({$uuidAsText('company_id')}, '')");
+        $table->string('product_key', self::UUID_LENGTH)->storedAs("COALESCE({$uuidAsText('product_id')}, '')");
+    }
+
+    /** Keep scope ancestry in the foreign key and explicitly erase before deleting an owner. */
+    private function scopeForeignKeys(Blueprint $table, string $prefix): void
+    {
+        $table->foreign(['organisation_id', 'company_id'], $prefix.'_company_fk')->references(['organisation_id', 'id'])->on('companies');
+        $table->foreign(['company_id', 'product_id'], $prefix.'_product_fk')->references(['company_id', 'id'])->on('products');
+        $table->index(['organisation_id', 'company_id'], $prefix.'_company_fk_index');
+        $table->index(['company_id', 'product_id'], $prefix.'_product_fk_index');
+    }
+
+    /** Compare opaque digests byte for byte and keep their indexes small on MySQL. */
+    private function digest(Blueprint $table, string $column): ColumnDefinition
+    {
+        $digest = $table->char($column, 64);
+
+        if (Schema::getConnection() instanceof MySqlConnection) {
+            $digest->charset('ascii')->collation('ascii_bin');
+        }
+
+        return $digest;
+    }
+
+    /** Paths and area names allow distinct case and accents even on MySQL. */
+    private function exactString(Blueprint $table, string $column, int $length, ?string $collation): void
+    {
+        $value = $table->string($column, $length);
+
+        if ($collation !== null) {
+            $value->collation($collation);
+        }
+    }
+
+    private function addNativePublishingSettings(Blueprint $table): void
+    {
+        $table->string('native_publish_mode', 32)->nullable();
+        $table->boolean('native_four_eyes')->default(false);
+    }
+
+    /** Erasing the recorded principal leaves the exception flag set so later reads can fail closed. */
+    private function addPersonalContactFields(Blueprint $table, string $prefix): void
+    {
+        $table->boolean('uses_personal_contact_exception')->default(false);
+        $table->uuid('personal_contact_owner_principal_id')->nullable()->index($prefix.'_contact_owner_index');
+        $table->foreign('personal_contact_owner_principal_id', $prefix.'_contact_owner_fk')->references('id')->on('principals')->nullOnDelete();
+    }
+
     /** Keep the evaluator's key indexable and out of wildcard reads and revision payloads. */
     private function addPerimeterKey(Blueprint $table, string $prefix): void
     {
@@ -621,6 +1171,19 @@ return new class extends Migration
         Schema::dropIfExists('agent_sessions');
         Schema::dropIfExists('context_freezes');
         Schema::dropIfExists('vault_version_items');
+        Schema::dropIfExists('erasure_requests');
+        Schema::dropIfExists('erasure_suppressions');
+        Schema::dropIfExists('native_review_areas');
+        Schema::dropIfExists('source_record_subjects');
+        Schema::dropIfExists('connector_principal_mappings');
+        Schema::dropIfExists('source_external_record_acl');
+        Schema::dropIfExists('source_revision_records');
+        Schema::dropIfExists('source_external_records');
+        Schema::dropIfExists('connector_sync_work');
+        Schema::dropIfExists('connector_deliveries');
+        Schema::dropIfExists('connector_channels');
+        Schema::dropIfExists('source_cursor_bindings');
+        Schema::dropIfExists('source_sync_cursors');
         Schema::dropIfExists('item_revisions');
         Schema::dropIfExists('item_links');
         Schema::dropIfExists('structured_rows');
@@ -633,6 +1196,8 @@ return new class extends Migration
         Schema::dropIfExists('source_references');
         Schema::dropIfExists('source_versions');
         Schema::dropIfExists('sources');
+        Schema::dropIfExists('source_connections');
+        Schema::dropIfExists('provider_apps');
         Schema::dropIfExists('git_credentials');
         Schema::dropIfExists('embedding_models');
         Schema::dropIfExists('api_keys');
