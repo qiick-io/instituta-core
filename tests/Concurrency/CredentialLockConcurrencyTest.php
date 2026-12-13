@@ -25,15 +25,18 @@ use App\Models\User;
 use App\Services\BrainRequestScopeService;
 use App\Services\ClientErasureService;
 use App\Services\ClientExportService;
+use App\Services\Mcp\McpOAuthGrantService;
 use App\Services\PrincipalLifecycleService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Laravel\Mcp\Enums\ProtocolVersion;
 use Laravel\Passport\Client;
 use Laravel\Passport\Database\Factories\ClientFactory;
 use Qiick\McpOAuth\Actions\BlockClientAction;
+use Qiick\McpOAuth\Actions\RevokeConnectedAppAction;
 use Qiick\McpOAuth\Erasure\McpOAuthEraser;
 
 /**
@@ -395,4 +398,35 @@ it('lets an account erasure that waited on a client block finish without a deadl
     expect($result['outcome'])->toStartWith('ok:')
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
         ->and(isOAuthConnectionClosed($connection))->toBeTrue();
+});
+
+it('lets a Connected apps revoke of a client without metadata that waited on an account erasure finish without a deadlock', function (): void {
+    $connection = concurrencyOAuthConnection();
+    $user = $connection['user'];
+    $principalIds = $user->principals()->pluck('id')->all();
+    $grant = app(McpOAuthGrantService::class)->find($connection['credential']->id);
+    expect($grant)->not->toBeNull()
+        ->and(DB::table('oauth_client_metadata')->where('client_id', $connection['client']->getKey())->exists())->toBeFalse();
+
+    // As the block race: the erasure locks the person's keys, the revoke starts and waits, then the
+    // erasure deletes the Passport rows, reading oauth_clients with shared locks. The revoke must
+    // not hold that client row while it waits on the product grant.
+    $result = raceSessions(
+        fn () => app(ForgetIdempotencyKeysAction::class)->forPrincipals($principalIds),
+        function () use ($grant, $user): string {
+            // A deadlock victim would still complete forward; only the reported failure shows it.
+            Exceptions::fake();
+            app(RevokeConnectedAppAction::class)->execute($grant, $user);
+
+            return implode(' ', [$grant->id, ...array_map(static fn (Throwable $exception): string => $exception::class, Exceptions::reported())]);
+        },
+        fn () => app(McpOAuthEraser::class)->erase((string) $user->getKey(), $user->public_id, McpOAuthEraser::ANONYMISE),
+    );
+
+    expect($result['outcome'])->toBe('ok:'.$grant?->id)
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and(ApiKey::query()->whereKey($connection['credential']->id)->value('revoked_at'))->not->toBeNull()
+        ->and(DB::table('oauth_access_tokens')->where('id', $connection['token_id'])->exists())->toBeFalse()
+        // The erasure deleted the revoke's operation, and the revoke, finding the grant revoked by it, recorded nothing.
+        ->and(DB::table('oauth_pending_revocations')->whereNotNull('grant_id')->exists())->toBeFalse();
 });

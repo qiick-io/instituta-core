@@ -670,6 +670,18 @@ it('revokes OAuth grants under their key row locks and keeps an earlier revocati
         ->and($revoked->refresh()->oauth_revocation_reason)->toBe(RevocationReasonEnum::User->value);
 });
 
+it('reports whether its revoke moved an OAuth grant from active to revoked', function (): void {
+    $grant = idempotencyWriteKey()['key'];
+    $grant->forceFill(['oauth_client_id' => (string) Str::uuid()])->save();
+    $grants = app(McpOAuthGrantService::class);
+
+    expect($grants->revoke($grant->id, null, RevocationReasonEnum::User))->toBeTrue()
+        // Already revoked, here or by another path: the package records no second revoke.
+        ->and($grants->revoke($grant->id, null, RevocationReasonEnum::Client))->toBeFalse()
+        ->and($grants->revoke((string) Str::uuid7(), null, RevocationReasonEnum::User))->toBeFalse()
+        ->and($grant->refresh()->oauth_revocation_reason)->toBe(RevocationReasonEnum::User->value);
+});
+
 it('refuses a request whose key is active once an owner up its principal chain is deactivated', function (): void {
     $writers = ownedAgentWriter();
     test()->getJson('/api/v1/health/brain', $writers['agent']['headers'])->assertOk();
