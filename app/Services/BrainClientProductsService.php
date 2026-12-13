@@ -29,7 +29,7 @@ final class BrainClientProductsService
      */
     public function listFor(User $user, Company $company): array
     {
-        Gate::forUser($user)->authorize('view', $company);
+        Gate::forUser($user)->authorize('viewAny', [Product::class, $company]);
         $perimeter = app(BrainClientsService::class)->ownerPerimeter($user, $company->organisation_id);
         abort_if($perimeter === null, 404);
 

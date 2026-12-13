@@ -66,7 +66,7 @@ export function SourceScopeCreateDialog({
                             name: record.name,
                             company_id: company?.id ?? record.id,
                             company_name: company?.name ?? record.name,
-                            company_kind: 'client',
+                            company_kind: company?.company_kind ?? 'client',
                             can_create_product: true,
                         });
                         onClose();

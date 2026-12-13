@@ -128,6 +128,25 @@ it('refuses a missing or foreign destination even with a valid access check', fu
     Queue::assertNothingPushed();
 });
 
+it('offers inline product creation under an own company and registers the chosen product', function (): void {
+    fakeSourceAccessProbe();
+    $company = Company::factory()->own()->for($this->organisation)->create(['name' => 'Qiick']);
+    $this->get(route('repositories.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('sourceCreation.scopePicker.options.1.id', $company->id)
+        ->where('sourceCreation.scopePicker.options.1.company_kind', 'own')
+        ->where('sourceCreation.scopePicker.options.1.can_create_product', true));
+
+    $receipt = (string) $this->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+    ])->assertOk()->json('receipt');
+    $productId = $this->postJson(route('clients.products.store', $company), ['name' => 'Excubia', 'slug' => 'excubia'])
+        ->assertCreated()->json('id');
+    $this->post(route('sources.store'), onboardingSourceFields($receipt, ['scope_type' => 'product', 'scope_id' => $productId]))
+        ->assertSessionHasNoErrors();
+    $this->assertDatabaseHas('sources', ['company_id' => $company->id, 'product_id' => $productId]);
+});
+
 it('keeps company owners inside their own scope even when a sibling belongs to the same organisation', function (): void {
     fakeSourceAccessProbe();
     $company = Company::factory()->client()->for($this->organisation)->create();

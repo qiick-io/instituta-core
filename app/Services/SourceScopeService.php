@@ -57,8 +57,8 @@ final readonly class SourceScopeService
         }
 
         $canCreateClient = $this->clients->ownerOrganisationIdFor($user) === $organisation->id;
-        $clientIds = $canCreateClient
-            ? $this->clients->visibleClients($user, $organisation->id, BrainResourceRegistryService::MANAGE)->pluck('id')->flip()
+        $manageableCompanyIds = $canCreateClient
+            ? $this->clients->visibleCompanies($user, $organisation->id, BrainResourceRegistryService::MANAGE)->pluck('id')->flip()
             : collect();
         // The switcher is a view. List every eligible destination in the actor's organisation in one pass per scope type.
         $organisationScope = new PerimeterData(
@@ -81,7 +81,7 @@ final readonly class SourceScopeService
             $options[] = $this->option(ScopeTypeEnum::Organisation, $organisation->id, $organisation->name);
         }
         foreach ($companies as $company) {
-            $canCreateProduct = $clientIds->has($company->id);
+            $canCreateProduct = $manageableCompanyIds->has($company->id);
             if (isset($allowed['scope-companies:'.$company->id])) {
                 $options[] = $this->option(ScopeTypeEnum::Company, $company->id, $company->name, $company, $canCreateProduct);
             }

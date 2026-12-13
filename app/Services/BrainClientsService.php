@@ -52,16 +52,28 @@ final class BrainClientsService
      */
     public function canOwnerManage(User $user, Company $company): bool
     {
+        return $company->kind === CompanyKindEnum::Client && $this->canManageProducts($user, $company);
+    }
+
+    /** Product management applies to both the own company and client companies. */
+    public function canManageProducts(User $user, Company $company): bool
+    {
         $organisationId = $this->ownerOrganisationIdFor($user);
 
-        return $organisationId !== null && $this->visibleClients($user, $organisationId, BrainResourceRegistryService::MANAGE)
+        return $organisationId !== null && $this->visibleCompanies($user, $organisationId, BrainResourceRegistryService::MANAGE)
             ->whereKey($company->id)->exists();
     }
 
     /** @return Builder<Company> */
     public function visibleClients(User $user, string $organisationId, string $action = BrainResourceRegistryService::READ): Builder
     {
-        $query = Company::query()->where('organisation_id', $organisationId)->where('kind', CompanyKindEnum::Client);
+        return $this->visibleCompanies($user, $organisationId, $action)->client();
+    }
+
+    /** @return Builder<Company> */
+    public function visibleCompanies(User $user, string $organisationId, string $action = BrainResourceRegistryService::READ): Builder
+    {
+        $query = Company::query()->where('organisation_id', $organisationId);
         $perimeter = $this->ownerPerimeter($user, $organisationId);
 
         return $perimeter === null ? $query->whereRaw('1 = 0') : app(BrainPerimeterQueryService::class)->restrict($query, $perimeter, $action);
@@ -78,6 +90,7 @@ final class BrainClientsService
     /**
      * @return array{
      *     is_owner: bool,
+     *     own_companies: list<array{id: string, name: string}>,
      *     clients: list<array{
      *         id: string,
      *         name: string,
@@ -94,13 +107,13 @@ final class BrainClientsService
         $organisationId = $this->ownerOrganisationIdFor($user);
 
         if ($organisationId === null) {
-            return ['is_owner' => false, 'clients' => []];
+            return ['is_owner' => false, 'clients' => [], 'own_companies' => []];
         }
 
         $perimeter = $this->ownerPerimeter($user, $organisationId);
 
         if ($perimeter === null) {
-            return ['is_owner' => false, 'clients' => []];
+            return ['is_owner' => false, 'clients' => [], 'own_companies' => []];
         }
 
         $products = app(BrainPerimeterQueryService::class)->restrict(Product::query(), $perimeter)->select('products.id');
@@ -146,6 +159,10 @@ final class BrainClientsService
             ];
         }
 
-        return ['is_owner' => true, 'clients' => $rows];
+        $ownCompanies = $this->visibleCompanies($user, $organisationId, BrainResourceRegistryService::MANAGE)
+            ->own()->orderBy('name')->get(['id', 'name'])
+            ->map(static fn (Company $company): array => ['id' => $company->id, 'name' => $company->name])->all();
+
+        return ['is_owner' => true, 'clients' => $rows, 'own_companies' => $ownCompanies];
     }
 }
