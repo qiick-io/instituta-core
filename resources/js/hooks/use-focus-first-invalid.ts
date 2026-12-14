@@ -1,9 +1,7 @@
-import { useEffect, useRef } from 'react';
 import type { RefObject } from 'react';
-import {
-    scheduleFocusFirstInvalidField,
-    type FocusFirstInvalidOptions,
-} from '@/lib/focus-first-invalid';
+import { useEffect, useRef } from 'react';
+import { scheduleFocusFirstInvalidField } from '@/lib/focus-first-invalid';
+import type { FocusFirstInvalidOptions } from '@/lib/focus-first-invalid';
 
 type UseFocusFirstInvalidOptions = {
     /** Limit the search to a form or drawer body (read when focus runs). */
@@ -104,7 +102,7 @@ export function useFocusFirstInvalid(
         }
 
         const controller = new AbortController();
-        let isSettled = false;
+        const settlement = { isComplete: false };
         const firstDescription =
             description?.trim() || entries[0]?.[1] || undefined;
 
@@ -119,7 +117,7 @@ export function useFocusFirstInvalid(
             waitUntil,
             signal: controller.signal,
             onComplete: () => {
-                isSettled = true;
+                settlement.isComplete = true;
                 pendingAttemptRef.current = null;
                 handledAttemptRef.current = attemptKey;
                 wasProcessingRef.current = false;
@@ -130,7 +128,10 @@ export function useFocusFirstInvalid(
             controller.abort();
             handle.cancel();
 
-            if (!isSettled && pendingAttemptRef.current === attemptKey) {
+            if (
+                !settlement.isComplete &&
+                pendingAttemptRef.current === attemptKey
+            ) {
                 pendingAttemptRef.current = null;
             }
         };
