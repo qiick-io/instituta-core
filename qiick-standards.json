@@ -9,8 +9,8 @@
     "uiParity": {
         "divergences": {
             "api-keys/create": {
-                "reason": "Instituta issues Brain keys. The permission picker includes Brain and Sources, defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked.",
-                "decision": "https://github.com/qiick-io/instituta-core/issues/584",
+                "reason": "Instituta issues Brain keys. The permission picker includes Brain and Sources, defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields (including Public / Internal / Restricted radio cards with one-line meanings, #649) and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/649",
                 "review_by": "2027-01-31",
                 "changes": {
                     "/fields": {
@@ -242,14 +242,49 @@
                                 "descriptions": []
                             },
                             {
-                                "label": "Widest visibility",
-                                "kind": "select",
+                                "label": "Public Everyone with access to this brain can read it, guests included (for example a client in the agency portal). Keys limited to public content can read it.",
+                                "kind": "radio",
                                 "hasRequiredMarker": false,
                                 "isRequired": false,
                                 "isReadOnly": false,
-                                "value": "Internal",
+                                "value": false,
                                 "placeholder": null,
-                                "descriptions": []
+                                "descriptions": [
+                                    {
+                                        "text": "Everyone with access to this brain can read it, guests included (for example a client in the agency portal). Keys limited to public content can read it.",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Internal Owners and members of the organisation can read it; guests cannot. This is the default.",
+                                "kind": "radio",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": true,
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "Owners and members of the organisation can read it; guests cannot. This is the default.",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Restricted Only owners can read it, and only keys explicitly allowed to read restricted content.",
+                                "kind": "radio",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": false,
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "Only owners can read it, and only keys explicitly allowed to read restricted content.",
+                                        "key": null
+                                    }
+                                ]
                             },
                             {
                                 "label": "Folder",
