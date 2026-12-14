@@ -22,7 +22,10 @@ use App\Http\Requests\Brain\StoreBrainProposalRequest;
 use App\Http\Requests\Brain\UpdateBrainProposalStatusRequest;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Services\Authorization\BrainPerimeterQueryService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\GapReportQueryService;
+use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalDiffService;
 use App\Services\ProposalQueryService;
 use App\Services\SessionPerimeterService;
@@ -51,12 +54,17 @@ final class ProposalsController extends Controller
     {
         $perimeter = $this->sessions->optionalPerimeter($request);
         $status = $request->statusFilter();
+        $person = $request->user();
+        $policy = app(NativePublishingPolicyService::class);
 
         return Inertia::render('brain/proposals', [
             'proposals' => $perimeter === null ? [] : $this->proposals->listForUi($perimeter, $status),
             'hasPerimeter' => $perimeter !== null,
             'statusFilter' => $status->value,
             'canDecide' => $perimeter !== null && $perimeter->role !== RoleEnum::Guest,
+            'nativePublishing' => $perimeter === null ? null : $policy->settings($perimeter),
+            'nativePolicyRequests' => $perimeter === null || ! $person instanceof User ? [] : $policy->policyRequests($perimeter, $person),
+            'publishingScopeId' => $perimeter?->scopeId,
         ]);
     }
 
@@ -70,6 +78,9 @@ final class ProposalsController extends Controller
         }
 
         $model = $this->proposals->findInPerimeter($perimeter, $proposal);
+        $hasReview = $model !== null && (! $model->source()->where('provider', SourceProviderEnum::Native)->exists()
+            || app(BrainPerimeterQueryService::class)->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::REVIEW)
+                ->whereKey($model->id)->exists());
         $retryAttempt = $perimeter->role !== RoleEnum::Guest
             && $model?->status === ProposalStatusEnum::Accepted
             && $model->materialisation_status === ProposalMaterialisationStatusEnum::Failed
@@ -80,16 +91,16 @@ final class ProposalsController extends Controller
 
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
-            'diff' => $model === null ? null : $this->diffs->forProposal($model),
+            'diff' => $model === null ? null : $this->diffs->forProposal($model, $perimeter),
             'canDecide' => $perimeter->role !== RoleEnum::Guest && $row['status'] === ProposalStatusEnum::Open->value
-                && $model !== null && ! $model->source()->where('provider', SourceProviderEnum::Native)->exists(),
+                && $hasReview,
             'retryAttempt' => $retryAttempt,
         ]);
     }
 
     /**
      * A person proposes a change from the reading view or the tree. Like every surface it only
-     * opens a proposal; refusals (stale version, guest, duplicate) come back as form errors.
+     * submits a proposal; refusals (stale version, guest, duplicate) come back as form errors.
      */
     public function store(StoreBrainProposalRequest $request): RedirectResponse
     {
@@ -110,7 +121,12 @@ final class ProposalsController extends Controller
 
         $this->closeAnsweredGap($request, $proposal, $user);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Proposal opened.')]);
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => $proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied
+                ? __('Native change published.')
+                : __('Proposal opened.'),
+        ]);
 
         return redirect()->route('review.proposals.show', $proposal);
     }

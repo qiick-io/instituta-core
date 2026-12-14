@@ -1,4 +1,5 @@
 {
+    " Native changes can publish immediately in a Direct scope.": " Le modifiche all’archivio nativo possono essere pubblicate subito negli ambiti con pubblicazione diretta.",
     "This client has no effective access.": "Questo client non ha accesso effettivo.",
     "This client can read the brain, report gaps and open or edit its change proposals.": "Questo client può leggere il Brain, segnalare lacune e aprire o modificare le proprie proposte.",
     "This client can read the brain and report gaps.": "Questo client può leggere il Brain e segnalare lacune.",

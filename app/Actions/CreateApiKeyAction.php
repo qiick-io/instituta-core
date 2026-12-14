@@ -19,6 +19,7 @@ use App\Services\Authorization\BrainGrantService;
 use App\Services\BrainWriteGateService;
 use App\Services\CredentialLockService;
 use App\Services\McpApiKeyLifetimeService;
+use App\Services\NativePublishingPolicyService;
 use App\Services\PerimeterScopeColumnsService;
 use DateTimeImmutable;
 use InvalidArgumentException;
@@ -139,6 +140,14 @@ final class CreateApiKeyAction
 
             $grant = $this->credentialGrant($principal, $requested);
             $owner = $this->humanOwner($principal);
+
+            $delegation = app(NativePublishingPolicyService::class);
+            foreach ([ApiKeyScopeEnum::BrainPublish, ApiKeyScopeEnum::BrainDelete] as $ability) {
+                if (ApiKeyScopeEnum::grants($scopes, $ability) && (! ApiKeyScopeEnum::grants($scopes, ApiKeyScopeEnum::BrainWrite)
+                    || ! $delegation->canDelegate($createdBy ?? $principal->user, $scopeType, $scopeId, $ability))) {
+                    throw new ApiKeyScopeException('The key creator cannot delegate '.$ability->value.' in this scope.');
+                }
+            }
 
             if ($isOwnerEquivalent && ($owner === null || $principal->id !== $owner->id || $role !== RoleEnum::Owner
                 || $maxVisibility !== VisibilityEnum::Restricted || $grant->areas !== [] || $grant->pathPrefixes !== [])) {

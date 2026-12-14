@@ -1063,6 +1063,8 @@
             "fieldRefPlaceholder": "z. B. main"
         },
         "keys": {
+            "nativePublish": "Native Änderungen veröffentlichen",
+            "nativeDelete": "Native Löschungen beantragen",
             "title": "API-Schlüssel",
             "description": "Schreibgeschützte Liste der Schlüssel dieses Owners. Erstellen und Widerrufen bleiben in Artisan.",
             "artisanHint": "Erstelle einen Schlüssel pro Agent; widerrufe ihn hier, wenn der Agent aufhören soll.",
@@ -1086,7 +1088,7 @@
             "fieldMaxVisibility": "Höchste Sichtbarkeit",
             "colPrincipal": "Principal",
             "scopeRequired": "Wähle Lese- oder Schreibzugriff für das Brain.",
-            "scopeDescription": "Lesen: Brain über MCP und die REST-API abfragen. Schreiben schließt Lesen ein und öffnet Brain-Änderungsvorschläge zur Prüfung durch eine Person (nie direkte Schreibzugriffe).",
+            "scopeDescription": "Lesen erlaubt Abfragen im Brain über MCP und REST. Schreiben schließt Lesen ein. Änderungen im nativen Speicher können bei der Einstellung „Direkt“ sofort veröffentlicht werden. Andere Änderungen benötigen gegebenenfalls die Prüfung durch eine angemeldete Person.",
             "issuerWriteDisabled": "Schreibschlüssel brauchen eine Rolle, die Brain-Änderungen vorschlagen darf. Dein aktueller Zugang kann nur Lese-Schlüssel ausstellen.",
             "guestWriteDisabled": "Gastschlüssel können das Brain lesen. Wähle eine andere Rolle, um Vorschläge zu erlauben.",
             "rotateError": "Der API-Schlüssel konnte nicht rotiert werden.",
@@ -1198,8 +1200,36 @@
             }
         },
         "proposals": {
+            "publishing": {
+                "requests": "Anfragen zur nativen Quellenrichtlinie",
+                "password": "Aktuelles Passwort",
+                "sourceName": "Gib {{name}} ein, um höheres Vertrauen zu bestätigen",
+                "share": "Freigabe aktivieren",
+                "unshare": "Freigabe deaktivieren",
+                "rejectPolicy": "Anfrage ablehnen",
+                "applyPolicy": "Anfrage anwenden",
+                "requestKind": {
+                    "trust": "Vertrauen der Quelle auf {{value}} setzen",
+                    "visibility": "Sichtbarkeit der Quelle auf {{value}} setzen",
+                    "sharing": "{{value}}"
+                },
+                "title": "Native Veröffentlichung",
+                "choose": "Bei mehreren Personen empfehlen wir Direkt für Veröffentlichungsberechtigte.",
+                "effective": "Wirksame Regel: {{mode}}",
+                "rule": "Veröffentlichungsregel",
+                "fourEyes": "Prüfung durch eine andere Person verlangen",
+                "sourceOverride": "Diese native Quelle immer prüfen",
+                "areas": "Bereiche mit Pflichtprüfung, einer pro Zeile",
+                "save": "Veröffentlichungsregel speichern",
+                "mode": {
+                    "inherit": "Vererben oder Standard verwenden",
+                    "direct": "Direkt",
+                    "publishers": "Direkt für Veröffentlichungsberechtigte",
+                    "always_review": "Immer prüfen"
+                }
+            },
             "title": "Vorschläge",
-            "description": "Prüfe vorgeschlagene Brain-Änderungen im aktuellen Umfang, bevor sie zu Git-Pull-Requests werden.",
+            "description": "Prüfe vorgeschlagene Brain-Änderungen im aktuellen Bereich.",
             "showDescription": "Prüfe die vorgeschlagene Änderung und akzeptiere oder lehne sie ab.",
             "empty": "Keine Vorschläge in diesem Filter.",
             "colTitle": "Titel",
@@ -1227,11 +1257,13 @@
                 "rejected": "Abgelehnt"
             },
             "action": {
+                "restore": "Wiederherstellen",
                 "create": "Erstellen",
                 "update": "Aktualisieren",
                 "delete": "Löschen"
             },
             "materialisation": {
+                "applied": "Angewendet",
                 "pending": "Ausstehend",
                 "materialised": "Materialisiert",
                 "local_review": "Lokale Prüfung",
@@ -1331,8 +1363,8 @@
             "newItem": "Neuer Eintrag",
             "createTitle": "Neuen Eintrag vorschlagen",
             "editTitle": "Änderung vorschlagen",
-            "createDescription": "Öffnet einen Vorschlag für eine neue Brain-Datei. Nichts ändert sich, bis eine Person ihn annimmt.",
-            "itemDescription": "Den ganzen Eintrag bearbeiten. Nichts ändert sich, bis eine Person den Vorschlag annimmt.",
+            "createDescription": "Reiche eine neue Brain-Datei ein. Das Ziel bestimmt, ob sie sofort veröffentlicht wird oder auf eine Prüfung wartet.",
+            "itemDescription": "Bearbeite den gesamten Eintrag. Das Ziel bestimmt, ob die Änderung sofort veröffentlicht wird oder auf eine Prüfung wartet.",
             "sectionDescription": "Nur den Abschnitt {{heading}} bearbeiten; der Rest der Datei bleibt unverändert.",
             "defaultItemTitle": "{{title}} aktualisieren",
             "defaultSectionTitle": "{{heading}} in {{title}} aktualisieren",
@@ -1887,7 +1919,7 @@
             "proposals": "Vorschläge",
             "gaps": "Lücken"
         },
-        "proposalsDescription": "Änderungen am Gehirn, die Agenten oder Personen vorschlagen. Nichts ändert sich, bis jemand sie annimmt; angenommene werden ein Commit oder Pull Request im Repository.",
+        "proposalsDescription": "Von Agenten und Personen eingereichte Änderungen. Für Änderungen im nativen Speicher gilt die Veröffentlichungsregel des Bereichs. Repository-Vorschläge werden im Web geprüft, bevor ein Commit oder Pull Request erstellt wird.",
         "gapsDescription": "Was Agenten im Gehirn als fehlend, widersprüchlich, unklar oder veraltet gefunden haben. Mache aus einer Lücke einen Vorschlag oder verwirf sie."
     },
     "groups": {
@@ -2293,7 +2325,7 @@
             "workspace": "Arbeitsbereich",
             "workspaceLine": "Arbeitsbereich: {{name}}",
             "access": "Zugriff",
-            "accessDescription": "Was der Client mit jeder Ressource tun darf. Du kannst die Anfrage einschränken, aber nicht erweitern. Schreiben schließt Lesen ein.",
+            "accessDescription": "Schreiben schließt Lesen ein. Änderungen im nativen Speicher können bei der Einstellung „Direkt“ sofort veröffentlicht werden. Du kannst den angefragten Zugriff einschränken.",
             "effectiveAccess": "Dieser Client kann…",
             "unavailable": "Du hast keinen Zugriff, den du mit diesem Client teilen kannst.",
             "deny": "Ablehnen",

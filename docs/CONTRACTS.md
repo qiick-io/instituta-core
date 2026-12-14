@@ -13,7 +13,7 @@ Everything is scoped by the caller's **perimeter**. Nothing accepts a scope wide
 | REST | `/api/v1/…` | Bearer API keys |
 | Artisan reader | `php artisan instituta:read --path=<repo> …` | Local folder; no key |
 
-Shared abilities: `brain:read` (required for every HTTP contract call) and `brain:write` (proposals only). MCP is off by default (`mcp.enabled`). A key may hold `brain:write` only when the key role is `owner` or `member` (never `guest`), the principal has an owner/member grant, and the issuer can themselves propose Brain changes. Writes never mutate the durable git store directly: they open or update **proposals** (git PR materialisation is a later step).
+The shared abilities are `brain:read` for all HTTP contract calls and `brain:write` for submitting proposals. MCP is off by default (`mcp.enabled`). A key may hold `brain:write` when its role is `owner` or `member`, its principal has an owner or member grant, and its issuer can propose Brain changes. Eligible native proposals publish immediately in **Direct** mode or with delegated publish access in **Direct for publishers** mode. Other proposals wait for signed-in review. Git-backed writes go through the repository review and materialisation flow.
 
 OAuth uses PKCE S256 and validates the `APP_URL/mcp` audience on every call. The grant's access ceiling is intersected with the human owner's current perimeter. Access tokens default to 15 minutes. The caller chooses whether to allow proposals when consenting to a connection.
 
@@ -232,19 +232,22 @@ Each section also carries its source `markdown` (heading line included) and its 
 
 ### 3.10 `instituta_propose` / `POST /proposals`
 
-Requires `brain:write` on a key whose principal role may propose (owner or member). Opens a proposal; never writes the durable store.
+Requires `brain:write` on a key whose principal role may propose (owner or member). Git proposals use web review and repository materialisation. Native changes follow the active scope's publishing rule and can publish directly or open a draft.
 
 **Body:**
 
 ```json
 {
-  "action": "create|update|delete",
+  "action": "create|update|delete|restore",
   "stable_key": "string",
   "title": "string",
   "path": "string",
   "area": "string|null",
   "body": "string|null",
   "source_id": "uuid|null",
+  "target": "native|null",
+  "base_revision_id": "uuid|null",
+  "restore_revision_id": "uuid|null",
   "base_content_hash": "sha256 hex|null",
   "section_anchor": "string|null",
   "base_section_hash": "sha256 hex|null",
@@ -264,6 +267,8 @@ Requires `brain:write` on a key whose principal role may propose (owner or membe
 - A missing or stale base is refused when the proposal is opened (422 / tool error: re-read and propose again). Before writing, materialisation checks the file (or the section) again; if it changed, the proposal ends with materialisation status `conflict` and nothing is written.
 
 **Returns:** proposal summary (id, status, action, stable_key, title, path, area, section_anchor, base_content_hash, scope, timestamps) plus `overlapping_open_proposals`: the ids of other open proposals that change the same item (whole file) or the same section. **Never returns `body`.**
+
+Native submission returns `applied` with `revision_id` after publication, or `open` with `review_url` when review is needed. Native updates and deletes require `source_id` and the current `base_revision_id` in addition to the item or section hash. A native restore names the current and earlier revision IDs and follows the same review rules. In publisher mode, early publication with a credential requires `brain-publish:write` and live publisher access on its creator. A credential needs `brain-delete:write` to request deletion, and a signed-in person with review and delete access applies it.
 
 ### 3.11 Proposals resource / `GET /proposals`
 

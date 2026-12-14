@@ -29,9 +29,7 @@ final class NativeProposalIntakeService
             throw new ContractException(ContractErrorCodeEnum::InvalidFrontmatter, 'Native proposals cannot change frontmatter.');
         }
 
-        if (strlen($payload->body ?? '') > self::MAX_BODY_BYTES) {
-            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Native proposal Markdown must be at most 64 KiB.');
-        }
+        $this->assertBodySize($payload->body ?? '');
 
         if ($payload->action === ProposalActionEnum::Create) {
             $this->assertCreate($payload, $source);
@@ -52,6 +50,13 @@ final class NativeProposalIntakeService
             ->where('item_id', $item->id)->where('binding_generation', 0)
             ->where('revision_generation', $item->getRawOriginal('revision_generation'))->whereNull('withdrawn_at')->exists()) {
             throw new ContractException(ContractErrorCodeEnum::StaleBase, 'The native item revision changed. Re-read the item before proposing.');
+        }
+    }
+
+    public function assertBodySize(string $body): void
+    {
+        if (strlen($body) > self::MAX_BODY_BYTES) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Native proposal Markdown must be at most 64 KiB.');
         }
     }
 

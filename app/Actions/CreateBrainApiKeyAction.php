@@ -79,6 +79,12 @@ final class CreateBrainApiKeyAction
             if ($data->sourcesScope !== null) {
                 $scopes[] = $data->sourcesScope->value;
             }
+            if ($data->canPublish) {
+                $scopes[] = ApiKeyScopeEnum::BrainPublish->value;
+            }
+            if ($data->canDelete) {
+                $scopes[] = ApiKeyScopeEnum::BrainDelete->value;
+            }
 
             return $this->createApiKey->execute(
                 principal: $principal,

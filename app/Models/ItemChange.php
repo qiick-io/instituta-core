@@ -24,6 +24,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $product_id
  * @property string $source_id
  * @property string $item_id
+ * @property string|null $to_revision_id
  * @property ItemChangeKindEnum $kind
  * @property string $stable_key
  * @property string $path
@@ -49,6 +50,8 @@ use Illuminate\Support\Carbon;
     'path',
     'previous_path',
     'vault_version_id',
+    'from_revision_id',
+    'to_revision_id',
     'title',
     'area',
     'visibility',

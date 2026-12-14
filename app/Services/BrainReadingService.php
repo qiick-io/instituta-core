@@ -28,6 +28,7 @@ final class BrainReadingService
     {
         $item->load(['sections', 'structuredTables.rows', 'source:id,name']);
         $urlsByLinkTarget = $this->urlsByLinkTarget($perimeter, $item);
+        $revisionId = $item->citation()['revision_id'] ?? null;
 
         return [
             'id' => $item->id,
@@ -48,6 +49,7 @@ final class BrainReadingService
                 'source_id' => $item->source_id,
                 'path' => $item->path,
                 'commit' => $item->commit,
+                ...($revisionId === null ? [] : ['revision_id' => $revisionId]),
             ],
             'asset' => $this->assetPayload($perimeter, $item),
             'generated_blocks' => array_values(array_unique(

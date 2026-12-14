@@ -77,6 +77,7 @@ type Citation = {
     source_id: string;
     path: string;
     commit: string | null;
+    revision_id?: string;
 };
 
 export type ItemAsset = {

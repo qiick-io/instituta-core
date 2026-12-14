@@ -43,6 +43,7 @@ final class FilterableActivityEventsService
             'offboarding.erased',
             'personal_data.exported',
             'proposal.opened',
+            'proposal.published_directly',
             'proposal.accepted',
             'proposal.rejected',
             'proposal.materialisation_failed',

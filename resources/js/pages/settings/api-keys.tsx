@@ -45,6 +45,8 @@ type Props = {
     is_owner: boolean;
     keys: KeyRow[];
     canIssueWriteKey: boolean;
+    canIssuePublishKey: boolean;
+    canIssueDeleteKey: boolean;
     areaOptions: string[];
     keyExpiry: ApiKeyExpiry;
 };
@@ -91,6 +93,8 @@ export default function ApiKeys({
     is_owner,
     keys,
     canIssueWriteKey,
+    canIssuePublishKey,
+    canIssueDeleteKey,
     areaOptions,
     keyExpiry,
 }: Props) {
@@ -326,6 +330,8 @@ export default function ApiKeys({
                     onOpenChange={setIsCreateOpen}
                     areaOptions={areaOptions}
                     canIssueWriteKey={canIssueWriteKey}
+                    canIssuePublishKey={canIssuePublishKey}
+                    canIssueDeleteKey={canIssueDeleteKey}
                     keyExpiry={keyExpiry}
                     timeZone={timeZone}
                     onIssued={showIssuedKey}

@@ -30,6 +30,7 @@ readonly class ProposeBrainChangeData
         public ?array $frontmatterChanges = null,
         public ?string $target = null,
         public ?string $baseRevisionId = null,
+        public ?string $restoreRevisionId = null,
     ) {}
 
     /** Native creates without an explicit area use the scope's reserved Inbox. */
@@ -63,6 +64,7 @@ readonly class ProposeBrainChangeData
             frontmatterChanges: isset($input['frontmatter']) && is_array($input['frontmatter']) ? $input['frontmatter'] : null,
             target: $optionalString('target'),
             baseRevisionId: $optionalString('base_revision_id'),
+            restoreRevisionId: $optionalString('restore_revision_id'),
         );
     }
 }

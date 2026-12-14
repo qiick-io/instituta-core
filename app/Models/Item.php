@@ -112,6 +112,12 @@ class Item extends Model
     public function citation(?string $anchor = null): array
     {
         $revisionId = $this->getAttributes()['revision_id'] ?? null;
+        if (! array_key_exists('revision_id', $this->getAttributes()) && $this->getRawOriginal('native_text_hash') !== null) {
+            $revisionId = ItemRevision::query()->useWritePdo()->where('organisation_id', $this->organisation_id)
+                ->where('source_id', $this->source_id)->where('item_id', $this->id)
+                ->where('binding_generation', 0)->where('revision_generation', $this->getRawOriginal('revision_generation'))
+                ->whereNull('withdrawn_at')->value('id');
+        }
 
         return [
             'source' => $this->source_id,

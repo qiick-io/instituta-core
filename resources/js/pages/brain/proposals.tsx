@@ -8,6 +8,10 @@ import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import { PageLayout } from '@/components/layout/page-layout';
+import { NativePublishingSettings } from '@/components/brain/native-publishing-settings';
+import type { NativePublishingSettingsData } from '@/components/brain/native-publishing-settings';
+import { NativeSourcePolicyRequests } from '@/components/brain/native-source-policy-requests';
+import type { NativeSourcePolicyRequestData } from '@/components/brain/native-source-policy-requests';
 import { Badge } from '@/components/ui/badge';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
@@ -36,6 +40,9 @@ type Props = {
     hasPerimeter: boolean;
     statusFilter: string;
     canDecide: boolean;
+    nativePublishing: NativePublishingSettingsData | null;
+    nativePolicyRequests: NativeSourcePolicyRequestData[];
+    publishingScopeId: string | null;
 };
 
 /**
@@ -45,6 +52,9 @@ export default function BrainProposals({
     proposals,
     hasPerimeter,
     statusFilter,
+    nativePublishing,
+    nativePolicyRequests,
+    publishingScopeId,
 }: Props) {
     const { t } = useTranslation();
     const searchFromUrl =
@@ -194,6 +204,18 @@ export default function BrainProposals({
                     )
                 }
             >
+                {nativePublishing && (
+                    <NativePublishingSettings
+                        key={nativePublishing.scopeId}
+                        settings={nativePublishing}
+                    />
+                )}
+                {publishingScopeId && nativePolicyRequests.length > 0 && (
+                    <NativeSourcePolicyRequests
+                        requests={nativePolicyRequests}
+                        scopeId={publishingScopeId}
+                    />
+                )}
                 {!hasPerimeter ? (
                     <p className="text-sm text-muted-foreground">
                         {t('brain.scope.none')}

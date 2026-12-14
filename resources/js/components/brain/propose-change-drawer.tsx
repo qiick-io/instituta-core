@@ -35,7 +35,7 @@ import { store as proposalsStore } from '@/routes/review/proposals';
 
 /**
  * What the drawer proposes: a new item, a whole existing item, or one section of it. The base
- * hashes are the versions the person is reading, sent back so a stale edit is refused (#198).
+ * hashes and revision ID pin the versions the person is reading so a stale edit is refused.
  */
 export type ProposeChangeTarget =
     | {
@@ -54,6 +54,8 @@ export type ProposeChangeTarget =
           area: string;
           title: string;
           baseContentHash: string;
+          baseRevisionId?: string;
+          sourceId?: string;
           markdown: string;
       }
     | {
@@ -65,6 +67,8 @@ export type ProposeChangeTarget =
           heading: string;
           sectionAnchor: string;
           baseSectionHash: string;
+          baseRevisionId?: string;
+          sourceId?: string;
           markdown: string;
       };
 
@@ -76,6 +80,8 @@ type ProposeChangeForm = {
     area: string;
     body: string;
     base_content_hash: string;
+    base_revision_id: string;
+    source_id: string;
     section_anchor: string;
     base_section_hash: string;
     /** '' keeps the current status (#219). */
@@ -98,6 +104,8 @@ function initialForm(
             area: target.area ?? '',
             body: '',
             base_content_hash: '',
+            base_revision_id: '',
+            source_id: '',
             section_anchor: '',
             base_section_hash: '',
             status: '',
@@ -114,6 +122,8 @@ function initialForm(
         area: target.area,
         body: target.markdown,
         base_content_hash: target.mode === 'item' ? target.baseContentHash : '',
+        base_revision_id: target.baseRevisionId ?? '',
+        source_id: target.sourceId ?? '',
         section_anchor: target.mode === 'section' ? target.sectionAnchor : '',
         base_section_hash:
             target.mode === 'section' ? target.baseSectionHash : '',
@@ -124,8 +134,7 @@ function initialForm(
 }
 
 /**
- * Drawer form to propose a change from the web UI (#200): it opens a proposal through the same
- * action as MCP and REST, never a direct write. Layout copied from the client form drawer.
+ * Drawer form to propose a change from the web UI through the same action as MCP and REST.
  */
 export function ProposeChangeDrawer({
     target,
@@ -167,16 +176,18 @@ export function ProposeChangeDrawer({
         }
 
         const defaultTitle =
-            target.mode === 'section'
-                ? t('brain.propose.defaultSectionTitle', {
-                      heading: target.heading,
-                      title: target.title,
-                  })
-                : target.mode === 'item'
-                  ? t('brain.propose.defaultItemTitle', {
+            target.mode !== 'create' && target.baseRevisionId !== undefined
+                ? target.title
+                : target.mode === 'section'
+                  ? t('brain.propose.defaultSectionTitle', {
+                        heading: target.heading,
                         title: target.title,
                     })
-                  : '';
+                  : target.mode === 'item'
+                    ? t('brain.propose.defaultItemTitle', {
+                          title: target.title,
+                      })
+                    : '';
         const payload = initialForm(target, defaultTitle);
         form.setDefaults({ ...payload });
         form.setData(payload);

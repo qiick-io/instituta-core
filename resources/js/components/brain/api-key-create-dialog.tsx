@@ -64,6 +64,8 @@ export function ApiKeyCreateDialog({
     onOpenChange,
     areaOptions,
     canIssueWriteKey,
+    canIssuePublishKey = false,
+    canIssueDeleteKey = false,
     keyExpiry,
     timeZone,
     onIssued,
@@ -72,6 +74,8 @@ export function ApiKeyCreateDialog({
     onOpenChange: (isOpen: boolean) => void;
     areaOptions: string[];
     canIssueWriteKey: boolean;
+    canIssuePublishKey?: boolean;
+    canIssueDeleteKey?: boolean;
     keyExpiry: ApiKeyExpiry;
     timeZone: string;
     onIssued: (flash: Record<string, unknown>) => void;
@@ -157,6 +161,12 @@ export function ApiKeyCreateDialog({
                     ? null
                     : Number(values.rate_limit_per_minute),
             can_write: access === 'write',
+            can_publish:
+                access === 'write' &&
+                apiKeyAccessLevel(values.scopes, 'brain-publish') === 'write',
+            can_delete:
+                access === 'write' &&
+                apiKeyAccessLevel(values.scopes, 'brain-delete') === 'write',
             sources_access: apiKeyAccessLevel(values.scopes, 'sources'),
         }));
 
@@ -264,6 +274,36 @@ export function ApiKeyCreateDialog({
                                                 ? []
                                                 : ['write'],
                                     },
+                                    ...(
+                                        [
+                                            [
+                                                'brain-publish',
+                                                t('brain.keys.nativePublish'),
+                                                canIssuePublishKey,
+                                            ],
+                                            [
+                                                'brain-delete',
+                                                t('brain.keys.nativeDelete'),
+                                                canIssueDeleteKey,
+                                            ],
+                                        ] as const
+                                    )
+                                        .filter(([, , isAllowed]) => isAllowed)
+                                        .map(([resource, label]) => ({
+                                            resource,
+                                            label,
+                                            availableActions: [
+                                                'write',
+                                            ] as const,
+                                            disabledActions:
+                                                canGrantWrite &&
+                                                apiKeyAccessLevel(
+                                                    form.data.scopes,
+                                                    'brain',
+                                                ) === 'write'
+                                                    ? []
+                                                    : (['write'] as const),
+                                        })),
                                 ]}
                                 expiry={{
                                     timeZone,

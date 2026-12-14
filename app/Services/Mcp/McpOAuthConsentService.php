@@ -13,6 +13,7 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Services\BrainWriteGateService;
+use App\Services\NativePublishingPolicyService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -45,6 +46,8 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
             scopes: [
                 new ConsentOptionData(ApiKeyScopeEnum::BrainRead->value, 'brain:read', $canGrant),
                 new ConsentOptionData(ApiKeyScopeEnum::BrainWrite->value, 'brain:write', $this->canWrite($perimeter)),
+                new ConsentOptionData(ApiKeyScopeEnum::BrainPublish->value, 'brain-publish:write', $this->canDelegate($user, $perimeter, ApiKeyScopeEnum::BrainPublish)),
+                new ConsentOptionData(ApiKeyScopeEnum::BrainDelete->value, 'brain-delete:write', $this->canDelegate($user, $perimeter, ApiKeyScopeEnum::BrainDelete)),
             ],
             roles: [],
             resources: $canGrant ? [
@@ -68,15 +71,27 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
     {
         $perimeter = $this->currentPerimeter($request, $user);
         $hasWrite = in_array(ApiKeyScopeEnum::BrainWrite->value, $decision->scopes, true);
+        $mayPublish = ! in_array(ApiKeyScopeEnum::BrainPublish->value, $decision->scopes, true)
+            || ($hasWrite && $this->canDelegate($user, $perimeter, ApiKeyScopeEnum::BrainPublish));
+        $mayDelete = ! in_array(ApiKeyScopeEnum::BrainDelete->value, $decision->scopes, true)
+            || ($hasWrite && $this->canDelegate($user, $perimeter, ApiKeyScopeEnum::BrainDelete));
 
         if ($perimeter === null || $decision->organisationId !== $this->organisation($perimeter)
             || $decision->hasAllResources || $decision->resources !== [$perimeter->scopeType->value.':'.$perimeter->scopeId]
             || ! ApiKeyScopeEnum::grants($decision->scopes, ApiKeyScopeEnum::BrainRead)
             // Connected apps get Brain scopes only; source management needs an API key issued by an owner.
-            || array_diff($decision->scopes, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value]) !== []
+            || array_diff($decision->scopes, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value,
+                ApiKeyScopeEnum::BrainPublish->value, ApiKeyScopeEnum::BrainDelete->value]) !== []
+            || ! $mayPublish || ! $mayDelete
             || ($hasWrite && ! $this->canWrite($perimeter))) {
             throw new AccessDeniedHttpException('Your current brain scope cannot authorize this connection.');
         }
+    }
+
+    private function canDelegate(Authenticatable $user, ?PerimeterData $perimeter, ApiKeyScopeEnum $ability): bool
+    {
+        return $user instanceof User && $perimeter !== null
+            && app(NativePublishingPolicyService::class)->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId, $ability);
     }
 
     public function currentPerimeter(Request $request, Authenticatable $user): ?PerimeterData

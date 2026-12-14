@@ -23,6 +23,35 @@ use RuntimeException;
 /** Serializes publication and records immutable item membership alongside the live index. */
 final class PublishVaultSnapshotAction
 {
+    /** A native write changes one membership while retaining the organisation's other revisions. */
+    public function publishNativeRevision(Source $source, ItemRevision $revision, bool $isDeleted): VaultVersion
+    {
+        $previous = $this->latest($source, shouldLock: true);
+        $sequence = ($previous->sequence ?? 0) + 1;
+        $vault = VaultVersion::query()->create([
+            'organisation_id' => $source->organisation_id,
+            'label' => 'instituta@v'.$sequence,
+            'sequence' => $sequence,
+            'source_commits' => [...($previous->source_commits ?? []), $source->id => $revision->id],
+        ]);
+        if ($previous !== null) {
+            DB::table('vault_version_items')->insertUsing(
+                ['vault_version_id', 'item_id', 'item_revision_id'],
+                DB::table('vault_version_items')->where('vault_version_id', $previous->id)
+                    ->where('item_id', '!=', $revision->item_id)
+                    ->selectRaw('? as vault_version_id, item_id, item_revision_id', [$vault->id]),
+            );
+        }
+
+        if (! $isDeleted) {
+            DB::table('vault_version_items')->insert([
+                'vault_version_id' => $vault->id, 'item_id' => $revision->item_id, 'item_revision_id' => $revision->id,
+            ]);
+        }
+
+        return $vault;
+    }
+
     /** The same draft retains changes from committed chunks when a sync has to be retried. */
     public function begin(Source $source, ?string $jobId): VaultVersion
     {

@@ -566,6 +566,7 @@ final class IndexedContractService
                         'section' => null,
                         'commit' => $change->commit,
                         'uri' => Item::canonicalUri($change->source_id, $change->stable_key),
+                        ...($change->to_revision_id === null ? [] : ['revision_id' => $change->to_revision_id]),
                     ],
                 ])->all(),
                 'next_cursor' => $hasMore ? $page->last()?->id : null,

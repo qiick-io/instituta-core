@@ -122,6 +122,10 @@ final readonly class BrainPerimeterQueryService
     /** Match the current approval on live and historical records before returning any content. */
     private function restrictPersonalData(QueryBuilder $eligible, string $table, PerimeterData $perimeter, string $action): void
     {
+        if ($table === 'item_revisions') {
+            $eligible->whereNull('item_revisions.withdrawn_at');
+        }
+
         $canReadPersonalData = $perimeter->canReadPersonalData();
         $requiresCurrentConsent = $action !== BrainResourceRegistryService::EXPORT;
 
@@ -181,7 +185,7 @@ final readonly class BrainPerimeterQueryService
             return null;
         }
 
-        $scopeKind = $perimeter->scopeType === ScopeTypeEnum::Product && $action === BrainResourceRegistryService::WRITE
+        $scopeKind = $perimeter->scopeType === ScopeTypeEnum::Product && BrainResourceRegistryService::isWriteAction($action)
             ? 'product-layer' : WriteBrainGrantAction::scopeKind($perimeter->scopeType);
         $request = new PerimeterRequestData(
             BrainResourceRegistryService::RESOURCE,

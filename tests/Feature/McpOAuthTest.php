@@ -210,7 +210,7 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
     $this->getJson(route('passport.authorizations.effective-access', [...$preview, 'scopes' => ['brain:read']]))
         ->assertOk()->assertJsonPath('can', 'This client can read the brain and report gaps. Access follows the client’s current perimeter and visibility limit.');
     $this->getJson(route('passport.authorizations.effective-access', [...$preview, 'scopes' => ['brain:write']]))
-        ->assertOk()->assertJsonPath('can', 'This client can read the brain, report gaps and open or edit its change proposals. Access follows the client’s current perimeter and visibility limit.');
+        ->assertOk()->assertJsonPath('can', 'This client can read the brain, report gaps and open or edit its change proposals. Native changes can publish immediately in a Direct scope. Access follows the client’s current perimeter and visibility limit.');
     $this->getJson(route('passport.authorizations.effective-access', [...$preview, 'scopes' => ['sources:read']]))
         ->assertUnprocessable();
     $authorization = $this->post('/oauth/authorize', [

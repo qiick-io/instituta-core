@@ -101,6 +101,9 @@ final readonly class ApiKeyEffectiveAccessService
             $canPropose => __('This key can read the brain, report gaps and open or edit its change proposals.'),
             default => __('This key can read the brain and report gaps.'),
         };
+        if ($canPropose) {
+            $can .= __(' Native changes can publish immediately in a Direct scope.');
+        }
         $can .= $isOAuthClient
             ? __(' Access follows the client’s current perimeter and visibility limit.')
             : __(' Access follows the key’s current perimeter and visibility limit.').__(' Gap reports count towards the key’s request rate limit.');

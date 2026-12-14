@@ -9,6 +9,7 @@ namespace App\Enums;
  */
 enum ProposalMaterialisationStatusEnum: string
 {
+    case Applied = 'applied';
     case Pending = 'pending';
     case Materialised = 'materialised';
     case LocalReview = 'local_review';

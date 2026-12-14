@@ -19,6 +19,18 @@ final class BrainResourceRegistryService
 
     public const string WRITE = 'write';
 
+    public const string PUBLISH = 'publish';
+
+    public const string REVIEW = 'review';
+
+    public const string DELETE = 'delete';
+
+    public const string MANAGE_VISIBILITY = 'manage-visibility';
+
+    public const string MANAGE_SHARING = 'manage-sharing';
+
+    public const string MANAGE_REVIEW_OVERRIDES = 'manage-review-overrides';
+
     public const string MANAGE = 'manage';
 
     public const string EXPORT = 'export';
@@ -53,6 +65,11 @@ final class BrainResourceRegistryService
         'scope-products',
     ];
 
+    public static function isWriteAction(string $action): bool
+    {
+        return in_array($action, [self::WRITE, self::PUBLISH, self::REVIEW, self::DELETE], true);
+    }
+
     public function registry(): ResourceRegistryService
     {
         $products = new ResourceRelationData('brain_perimeter_product_scope', 'record_key', 'product_id', 'organisation_id');
@@ -63,11 +80,13 @@ final class BrainResourceRegistryService
                 table: 'brain_perimeter_records',
                 recordColumn: 'record_key',
                 organisationColumn: 'organisation_id',
-                actions: [self::READ, self::WRITE, self::MANAGE, self::EXPORT],
+                actions: [self::READ, self::WRITE, self::MANAGE, self::EXPORT, self::PUBLISH, self::REVIEW, self::DELETE,
+                    self::MANAGE_VISIBILITY, self::MANAGE_SHARING, self::MANAGE_REVIEW_OVERRIDES],
                 bundles: [
                     'guest@1' => [self::READ],
                     'member@1' => [self::READ, self::WRITE],
-                    'owner@1' => [self::READ, self::WRITE, self::MANAGE, self::EXPORT],
+                    'owner@1' => [self::READ, self::WRITE, self::MANAGE, self::EXPORT, self::PUBLISH, self::REVIEW, self::DELETE,
+                        self::MANAGE_VISIBILITY, self::MANAGE_SHARING, self::MANAGE_REVIEW_OVERRIDES],
                 ],
                 scopes: [
                     'company-subtree' => 'company_id',

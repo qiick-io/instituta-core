@@ -14,7 +14,7 @@ final class UpdateBrainProposalStatusRequest extends FormRequest
 {
     public function authorize(): bool
     {
-        return $this->user() !== null;
+        return $this->user('web') !== null && $this->bearerToken() === null;
     }
 
     /**

@@ -40,6 +40,8 @@ class StoreApiKeyRequest extends FormRequest
             'role' => ['required', Rule::enum(RoleEnum::class)],
             'max_visibility' => ['required', Rule::enum(VisibilityEnum::class)],
             'can_write' => ['boolean'],
+            'can_publish' => ['boolean'],
+            'can_delete' => ['boolean'],
             'sources_access' => ['nullable', Rule::in(['none', 'read', 'write'])],
             // Wall time from the shared picker (ISO with offset) or a legacy date-only value.
             'expires_at' => ['required', 'date', 'after:now', 'before_or_equal:'.$latestExpiry],

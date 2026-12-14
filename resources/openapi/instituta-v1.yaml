@@ -820,7 +820,8 @@ paths:
                     $ref: '#/components/responses/Forbidden'
         post:
             tags: [Contract]
-            summary: Open a brain write proposal
+            summary: Submit a brain change
+            description: Opens a proposal or directly publishes a native change when the scope's publishing rule allows it.
             operationId: createProposal
             security:
                 - ApiKeyBearer: []
@@ -1191,7 +1192,7 @@ components:
             properties:
                 action:
                     type: string
-                    enum: [create, update, delete]
+                    enum: [create, update, delete, restore]
                 stable_key:
                     type: ['string', 'null']
                     description: Required for repository proposals and native edits. Native creates generate a stable key.
@@ -1207,7 +1208,7 @@ components:
                 source_id:
                     type: ['string', 'null']
                     format: uuid
-                    description: Explicit source UUID. Required for native updates and deletes. Use either source_id or target.
+                    description: Explicit source UUID. Required for native updates, deletions and restores. Use either source_id or target.
                 target:
                     type: ['string', 'null']
                     enum: [native, null]
@@ -1215,7 +1216,11 @@ components:
                 base_revision_id:
                     type: ['string', 'null']
                     format: uuid
-                    description: Required for native updates and deletes.
+                    description: Required for native updates, deletions and restores. Use the tombstone revision as the current base after deletion.
+                restore_revision_id:
+                    type: ['string', 'null']
+                    format: uuid
+                    description: The earlier native revision to restore. Required only for restore.
                 base_content_hash:
                     type: ['string', 'null']
                     description: origin.content_hash of the item you read. Required for a whole-file update or delete.
@@ -1236,10 +1241,10 @@ components:
                     type: string
                 status:
                     type: string
-                    enum: [open, accepted, rejected]
+                    enum: [open, accepted, rejected, applied]
                 action:
                     type: string
-                    enum: [create, update, delete]
+                    enum: [create, update, delete, restore]
                 stable_key:
                     type: string
                 title:
@@ -1261,6 +1266,13 @@ components:
                     type: string
                 source_id:
                     type: ['string', 'null']
+                revision_id:
+                    type: ['string', 'null']
+                    format: uuid
+                    description: The revision produced by a native publication.
+                review_url:
+                    type: string
+                    description: Web link for a native draft.
                 overlapping_open_proposals:
                     type: array
                     items:

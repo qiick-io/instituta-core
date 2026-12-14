@@ -151,6 +151,10 @@ export default function BrainExplorer({
             area: item.area,
             title: item.title,
             baseContentHash: item.content_hash,
+            baseRevisionId: item.citation.revision_id,
+            sourceId: item.citation.revision_id
+                ? item.citation.source_id
+                : undefined,
             markdown: item.sections
                 .map((section) => section.markdown ?? '')
                 .join('\n\n'),
@@ -175,6 +179,10 @@ export default function BrainExplorer({
             heading: section.heading,
             sectionAnchor: section.anchor,
             baseSectionHash: section.section_hash,
+            baseRevisionId: item.citation.revision_id,
+            sourceId: item.citation.revision_id
+                ? item.citation.source_id
+                : undefined,
             markdown: section.markdown,
         });
     };
