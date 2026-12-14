@@ -16,9 +16,13 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 
 /**
- * The Explorer's reading view of a markdown file. Runs in the `ui-quality` browser job, not in
- * `php artisan test`.
+ * The Explorer's reading view of a markdown file. Runs in the CI browser job with the other
+ * administration suites (wired in `.github/workflows/ci.yml`).
  */
+beforeEach(function (): void {
+    config(['instituta.ingest.local_source_roots' => [storage_path('framework/testing')]]);
+});
+
 it('shows a heading-only section as its heading, never as raw markdown', function (): void {
     Queue::fake();
     $sourcePath = storage_path('framework/testing/browser-reading-'.uniqid());
