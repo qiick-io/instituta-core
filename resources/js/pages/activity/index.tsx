@@ -1,5 +1,5 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { Head } from '@inertiajs/react';
+import { Head, usePage } from '@inertiajs/react';
 import { ClipboardList, Download, SearchX } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -31,6 +31,7 @@ import {
     presetDateRange,
 } from '@/lib/date-range';
 import { defaultFilterValues, filterValuesToParams } from '@/lib/filter-bar';
+import { formatDateTime } from '@/lib/format';
 import type { FilterDefinition, FilterValues } from '@/lib/filter-bar';
 import { normalizePaginated } from '@/lib/pagination';
 import type { LaravelPaginated } from '@/lib/pagination';
@@ -114,6 +115,7 @@ export default function ActivityIndex({
     exportRowLimit = 10000,
 }: Props) {
     const { t } = useTranslation();
+    const accountTimeZone = usePage().props.auth.user?.timezone ?? null;
     const activityLogs = normalizePaginated(activityLogsProp);
     const [search, setSearch] = useState(filters.search ?? '');
 
@@ -154,7 +156,9 @@ export default function ActivityIndex({
     };
 
     const formatDate = (value: string | null): string =>
-        value ? new Date(value).toLocaleString() : '—';
+        value
+            ? formatDateTime(value, undefined, undefined, accountTimeZone)
+            : '—';
 
     /**
      * Events logged with their key as description (`source.scanner_skip`) read as a sentence,

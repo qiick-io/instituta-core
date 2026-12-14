@@ -3,25 +3,26 @@
     "entry": ["resources/js/app.tsx", "resources/js/pages/**/*.tsx"],
     "project": ["resources/js/**/*.{ts,tsx}"],
     "ignore": [
+        "resources/js/components/admin/data-table-faceted-filter.tsx",
+        "resources/js/components/admin/page-load-state.tsx",
+        "resources/js/components/admin/segmented-icon-item.tsx",
+        "resources/js/components/ai-elements/**",
+        "resources/js/components/ai/ai-answer-parts.tsx",
+        "resources/js/components/ai/assistant-panel.tsx",
+        "resources/js/components/auth/setup-closed.tsx",
         "resources/js/components/layout/page-header.tsx",
         "resources/js/components/ui/**",
         "resources/js/enums/**",
         "resources/js/hooks/use-initials.tsx",
+        "resources/js/lib/ai-message-parts.ts",
+        "resources/js/lib/clipboard.ts",
         "resources/js/lib/live-announcer.ts",
         "resources/js/lib/notification-sound.ts",
-        "resources/js/lib/clipboard.ts",
         "resources/js/lib/toast.ts",
-        "resources/js/components/auth/setup-closed.tsx",
         "resources/js/types/auth.ts",
-        "resources/js/types/ui.ts",
-        "resources/js/components/admin/data-table-faceted-filter.tsx",
-        "resources/js/components/admin/segmented-icon-item.tsx",
-        "resources/js/components/ai/ai-answer-parts.tsx",
-        "resources/js/components/ai/assistant-panel.tsx",
-        "resources/js/components/ai-elements/**",
-        "resources/js/lib/ai-message-parts.ts"
+        "resources/js/types/ui.ts"
     ],
-    "ignoreDependencies": ["concurrently"],
+    "ignoreDependencies": ["@inertiajs/core", "concurrently"],
     "ignoreBinaries": ["oxlint"],
     "ignoreExportsUsedInFile": true,
     "ignoreIssues": {
@@ -29,6 +30,15 @@
         "resources/js/components/charts/kpi-tile.tsx": ["exports"],
         "resources/js/lib/format.ts": ["exports"],
         "resources/js/types/auth.ts": ["types"],
-        "resources/js/types/ui.ts": ["types"]
+        "resources/js/types/ui.ts": ["types"],
+        "resources/js/lib/notifications-api.ts": ["exports", "types"],
+        "resources/js/components/notifications/notification-row.tsx": [
+            "exports",
+            "types"
+        ],
+        "resources/js/components/notifications/use-notifications-feed.ts": [
+            "exports",
+            "types"
+        ]
     }
 }

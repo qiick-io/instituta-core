@@ -1,78 +1,71 @@
-import { usePage } from '@inertiajs/react';
 import { useEffect, useEffectEvent, useRef } from 'react';
-import {
-    getQueryParam,
-    locationPageUrl,
-    patchLocationQuery,
-} from '@/lib/admin-query-params';
 
-type UseDrawerDeepLinkOptions = {
-    /** e.g. `edit` → `?edit=12` */
+type DrawerDeepLinkOptions = {
     editParam?: string;
-    /** e.g. `new` → `?new=1` */
     newParam?: string;
-    onEdit?: (id: string) => void;
+    onEdit: (id: string) => void;
     onNew?: () => void;
 };
 
+/** Preserve existing query filters, fragments and Inertia-managed history state. */
+function replaceDrawerQuery(updates: Record<string, string | null>) {
+    const url = new URL(window.location.href);
+
+    for (const [parameter, value] of Object.entries(updates)) {
+        if (value) {
+            url.searchParams.set(parameter, value);
+        } else {
+            url.searchParams.delete(parameter);
+        }
+    }
+
+    if (url.href !== window.location.href) {
+        window.history.replaceState(window.history.state, '', url.href);
+    }
+}
+
 /**
- * Open a drawer from URL query on first mount; helpers to keep the URL in sync.
+ * Open a record drawer from its URL on mount. Update its query locally so
+ * opening or closing the drawer does not start a competing Inertia visit.
  */
 export function useDrawerDeepLink({
     editParam = 'edit',
     newParam = 'new',
     onEdit,
     onNew,
-}: UseDrawerDeepLinkOptions): {
-    syncEdit: (id: string | number) => void;
-    syncNew: () => void;
-    syncClosed: () => void;
-} {
-    const { url } = usePage();
-    const booted = useRef(false);
-    const onEditLatest = useEffectEvent((id: string) => onEdit?.(id));
-    const onNewLatest = useEffectEvent(onNew ?? (() => {}));
+}: DrawerDeepLinkOptions) {
+    const hasOpenedFromUrl = useRef(false);
+    const onEditLatest = useEffectEvent(onEdit);
+    const onNewLatest = useEffectEvent(() => onNew?.());
 
     useEffect(() => {
-        if (booted.current) {
+        if (hasOpenedFromUrl.current) {
             return;
         }
 
-        booted.current = true;
-        const pageUrl = locationPageUrl() || url;
-        const editVal = getQueryParam(pageUrl, editParam);
+        hasOpenedFromUrl.current = true;
+        const parameters = new URLSearchParams(window.location.search);
+        const editId = parameters.get(editParam);
 
-        if (editVal && onEdit) {
-            onEditLatest(editVal);
+        if (editId) {
+            onEditLatest(editId);
 
             return;
         }
 
-        const newVal = getQueryParam(pageUrl, newParam);
+        const newValue = parameters.get(newParam);
 
-        if (newVal === '1' || newVal === 'true') {
+        if (newValue === '1' || newValue === 'true') {
             onNewLatest();
         }
-    }, [url, editParam, newParam, onEdit]);
+    }, [editParam, newParam]);
 
     return {
-        syncEdit: (id) => {
-            patchLocationQuery({
-                [editParam]: String(id),
-                [newParam]: null,
-            });
-        },
-        syncNew: () => {
-            patchLocationQuery({
-                [editParam]: null,
-                [newParam]: '1',
-            });
-        },
-        syncClosed: () => {
-            patchLocationQuery({
-                [editParam]: null,
-                [newParam]: null,
-            });
-        },
+        syncEdit: (id: string | number) =>
+            replaceDrawerQuery({ [editParam]: String(id), [newParam]: null }),
+        syncNew: () =>
+            replaceDrawerQuery({ [editParam]: null, [newParam]: '1' }),
+        syncClosed: () =>
+            replaceDrawerQuery({ [editParam]: null, [newParam]: null }),
     };
 }

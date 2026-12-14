@@ -1,6 +1,6 @@
 {
-    "$comment": "qiick standards pack: https://github.com/qiick-io/app-ui/tree/532229cb7fa1e0379e487a63279bb5aedbe97e87/standards. Sync: node <app-ui>/scripts/sync-standards.mjs --target .",
-    "ref": "532229cb7fa1e0379e487a63279bb5aedbe97e87",
+    "$comment": "qiick standards pack: https://github.com/qiick-io/app-ui/tree/68b3a47eea785711c3ef9463bb09d37db00091ef/standards. Sync: node <app-ui>/scripts/sync-standards.mjs --target .",
+    "ref": "68b3a47eea785711c3ef9463bb09d37db00091ef",
     "uiPreset": "Teal",
     "php": true,
     "frontendRoots": ["resources/js"],
@@ -421,7 +421,8 @@
         "api-key-list-row",
         "api-key-scopes",
         "mcp-oauth-consent",
-        "invitation-flow"
+        "invitation-flow",
+        "notifications"
     ],
     "conformance": {
         "userModel": "App\\Models\\User",

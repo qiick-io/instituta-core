@@ -28,6 +28,7 @@ import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 import { isDatePickerTimeZone } from '@/lib/date-picker';
 import { isApiKeyScope } from '@/lib/api-key-scopes';
+import { formatDateTime } from '@/lib/format';
 import { toast } from '@/lib/toast';
 import { index as apiKeysIndex } from '@/routes/api-keys';
 import { edit as editProfile } from '@/routes/profile';
@@ -344,10 +345,12 @@ export default function ApiKeys({
                 reason={previousSecretValidUntil ? 'rotated' : 'created'}
                 previousSecretValidUntil={
                     previousSecretValidUntil
-                        ? new Intl.DateTimeFormat(i18n.language, {
-                              dateStyle: 'medium',
-                              timeStyle: 'short',
-                          }).format(new Date(previousSecretValidUntil))
+                        ? formatDateTime(
+                              previousSecretValidUntil,
+                              { dateStyle: 'medium', timeStyle: 'short' },
+                              i18n.language,
+                              timeZone,
+                          )
                         : undefined
                 }
                 onAcknowledge={() => {

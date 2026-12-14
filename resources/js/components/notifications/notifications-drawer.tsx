@@ -1,17 +1,20 @@
-import { Link } from '@inertiajs/react';
+import { BellOff, CheckCheck } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { PageLoadState } from '@/components/admin/page-load-state';
+import { NotificationRow } from '@/components/notifications/notification-row';
+import { useNotificationsFeed } from '@/components/notifications/use-notifications-feed';
 import { Button } from '@/components/ui/button';
 import {
-    Item,
-    ItemContent,
-    ItemDescription,
-    ItemFooter,
-    ItemGroup,
-    ItemMedia,
-    ItemTitle,
-} from '@/components/ui/item';
+    Empty,
+    EmptyContent,
+    EmptyDescription,
+    EmptyHeader,
+    EmptyMedia,
+    EmptyTitle,
+} from '@/components/ui/empty';
+import { ItemGroup } from '@/components/ui/item';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
     Sheet,
@@ -21,13 +24,10 @@ import {
     SheetTitle,
 } from '@/components/ui/sheet';
 import { Spinner } from '@/components/ui/spinner';
-import { notifyNotificationsUpdated } from '@/lib/notifications-api';
-import type {
-    NotificationItem,
-    NotificationsSource,
-} from '@/lib/notifications-api';
-import { toast } from '@/lib/toast';
-import { cn } from '@/lib/utils';
+import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { resolveAccountTimeZone } from '@/lib/format';
+import type { DateTimePreferences } from '@/lib/format';
+import type { NotificationsSource } from '@/lib/notifications-api';
 
 type NotificationsDrawerProps = {
     open: boolean;
@@ -35,137 +35,206 @@ type NotificationsDrawerProps = {
     /** A SheetTrigger, optionally wrapped in its sidebar menu. */
     trigger?: ReactNode;
     source: NotificationsSource;
+    unreadCount?: number;
     onUnreadCountChange: (count: number) => void;
-    /** Bumped by the bell when a notification arrives live, to reload the open list. */
+    onPendingUnreadDeltaChange?: (delta: number) => void;
+    /** Bumped by the bell when a notification arrives live. */
     reloadToken?: number;
+    /** Account IANA zone from auth.user.timezone, with a browser fallback. */
+    timeZone?: string | null;
+    dateTimePreferences?: DateTimePreferences;
 };
 
-/** The whole row is the link: its `::after` covers the item, actions sit above it. */
-const STRETCHED_LINK_CLASS =
-    'after:absolute after:inset-0 after:rounded-md focus-visible:outline-none';
+const DAY_IN_MILLISECONDS = 86_400_000;
+const MINUTE_IN_MILLISECONDS = 60_000;
 
-/**
- * Right-side drawer listing the user's notifications, newest first. Clicking
- * one marks it read and opens its link; each has "Mark as read" (or "Mark as
- * unread" when the source supports it), and the header has "Mark all as read".
- *
- * ponytail: only the first page (the backend's 20 newest); add "Load more"
- * when people need older notifications here.
- */
+/** Project a calendar day onto UTC solely to compare days across DST changes. */
+function calendarDay(formatter: Intl.DateTimeFormat, instant: number): number {
+    if (!Number.isFinite(instant)) {
+        return Number.NaN;
+    }
+
+    const parts = formatter.formatToParts(instant);
+    const year = parts.find((part) => part.type === 'year')?.value;
+    const month = parts.find((part) => part.type === 'month')?.value;
+    const day = parts.find((part) => part.type === 'day')?.value;
+
+    return Date.parse(`${year?.padStart(4, '0')}-${month}-${day}T00:00:00Z`);
+}
+
+/** Compact feedback for a finished empty query, with a way out of Unread. */
+function NotificationsEmptyState({
+    isUnreadFilter,
+    onShowAll,
+}: {
+    isUnreadFilter: boolean;
+    onShowAll: () => void;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <Empty className="gap-3 border p-4 md:p-4">
+            <EmptyHeader>
+                <EmptyMedia
+                    variant="icon"
+                    className="bg-primary/10 text-primary"
+                >
+                    <BellOff aria-hidden="true" />
+                </EmptyMedia>
+                <EmptyTitle>
+                    {isUnreadFilter
+                        ? t('notifications.emptyUnread', {
+                              defaultValue: 'No unread notifications',
+                          })
+                        : t('notifications.emptyTitle', {
+                              defaultValue: 'You’re all caught up',
+                          })}
+                </EmptyTitle>
+                {!isUnreadFilter && (
+                    <EmptyDescription>
+                        {t('notifications.empty')}
+                    </EmptyDescription>
+                )}
+            </EmptyHeader>
+            {isUnreadFilter && (
+                <EmptyContent>
+                    <Button type="button" variant="ghost" onClick={onShowAll}>
+                        {t('notifications.showAll', {
+                            defaultValue: 'Show all',
+                        })}
+                    </Button>
+                </EmptyContent>
+            )}
+        </Empty>
+    );
+}
+
+/** Notification history grouped by the account's day, with recoverable page loads. */
 export function NotificationsDrawer({
     open,
     onOpenChange,
     trigger,
     source,
+    unreadCount,
     onUnreadCountChange,
+    onPendingUnreadDeltaChange,
     reloadToken = 0,
+    timeZone,
+    dateTimePreferences,
 }: NotificationsDrawerProps) {
-    const { t, i18n } = useTranslation();
-    const [notifications, setNotifications] = useState<NotificationItem[]>([]);
-    const [isLoading, setIsLoading] = useState(false);
-    const [hasLoadFailed, setHasLoadFailed] = useState(false);
-    const [isMutating, setIsMutating] = useState(false);
+    const { t } = useTranslation();
+    const [filter, setFilter] = useState('all');
+    const [now, setNow] = useState(Date.now);
+    const resultsRef = useRef<HTMLDivElement>(null);
+    const hasLoadFocusRef = useRef(false);
+    const {
+        items,
+        nextPage,
+        loadingPage,
+        failedPage,
+        isMutating,
+        loadPage,
+        onReadChange,
+    } = useNotificationsFeed({
+        source,
+        isOpen: open,
+        reloadToken,
+        onUnreadCountChange,
+        onPendingUnreadDeltaChange,
+    });
+    const isUnreadFilter = filter === 'unread';
+    const filteredItems = isUnreadFilter
+        ? items.filter((item) => !item.isRead)
+        : items;
+    const hasUnread =
+        unreadCount === undefined
+            ? items.some((item) => !item.isRead)
+            : unreadCount > 0;
+    const isLoading = loadingPage !== null;
+    const canLoadMore =
+        nextPage !== null && (!isUnreadFilter || unreadCount !== 0);
+    const shouldShowEmpty =
+        !isLoading && failedPage === null && filteredItems.length === 0;
+    const isEmptyUnread = isUnreadFilter && !canLoadMore;
+    const dayFormatter = new Intl.DateTimeFormat('en', {
+        calendar: 'iso8601',
+        numberingSystem: 'latn',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        timeZone: resolveAccountTimeZone(timeZone),
+    });
+    const today = calendarDay(dayFormatter, now);
+    const yesterday = today - DAY_IN_MILLISECONDS;
+    const groups = Object.groupBy(filteredItems, (item) => {
+        const day = calendarDay(dayFormatter, Date.parse(item.time));
 
-    const hasUnread = notifications.some(
-        (notification) => !notification.isRead,
-    );
+        if (day >= today) {
+            return 'today';
+        }
+
+        return day === yesterday ? 'yesterday' : 'earlier';
+    });
+    const sections = [
+        {
+            key: 'today',
+            label: t('notifications.today', { defaultValue: 'Today' }),
+        },
+        {
+            key: 'yesterday',
+            label: t('notifications.yesterday', { defaultValue: 'Yesterday' }),
+        },
+        {
+            key: 'earlier',
+            label: t('notifications.earlier', { defaultValue: 'Earlier' }),
+        },
+    ] as const;
 
     useEffect(() => {
         if (!open) {
             return;
         }
 
-        let isCancelled = false;
-
-        const load = async (): Promise<void> => {
-            setIsLoading(true);
-            setHasLoadFailed(false);
-
-            try {
-                const items = await source.fetchNotifications();
-
-                if (!isCancelled) {
-                    setNotifications(items);
-                }
-            } catch {
-                if (!isCancelled) {
-                    setHasLoadFailed(true);
-                }
-            } finally {
-                if (!isCancelled) {
-                    setIsLoading(false);
-                }
-            }
-        };
-
-        void load();
+        const refreshClock = () => setNow(Date.now());
+        const openTimer = window.setTimeout(refreshClock);
+        const minuteTimer = window.setInterval(
+            refreshClock,
+            MINUTE_IN_MILLISECONDS,
+        );
 
         return () => {
-            isCancelled = true;
+            window.clearTimeout(openTimer);
+            window.clearInterval(minuteTimer);
         };
-    }, [open, source, reloadToken]);
+    }, [open]);
 
-    /**
-     * Runs a read-state change, applies it to the list and reports the server's
-     * new unread count; a failure leaves the list as it was and says so.
-     */
-    const mutate = async (
-        request: () => Promise<number>,
-        applyToList: (current: NotificationItem[]) => NotificationItem[],
-    ): Promise<void> => {
-        setIsMutating(true);
+    useEffect(() => {
+        if (
+            open &&
+            !isLoading &&
+            failedPage === null &&
+            hasLoadFocusRef.current
+        ) {
+            hasLoadFocusRef.current = false;
 
-        try {
-            const unreadCount = await request();
-            setNotifications(applyToList);
-            onUnreadCountChange(unreadCount);
-            notifyNotificationsUpdated();
-        } catch {
-            toast.error(t('notifications.updateFailed'));
-        } finally {
-            setIsMutating(false);
+            if (document.activeElement === document.body) {
+                resultsRef.current?.focus();
+            }
         }
+    }, [open, isLoading, failedPage]);
+
+    const requestPage = (page: number) => {
+        hasLoadFocusRef.current = true;
+        loadPage(page);
     };
 
-    const setReadState =
-        (ids: string[] | 'all', isRead: boolean) =>
-        (current: NotificationItem[]) =>
-            current.map((notification) =>
-                ids === 'all' || ids.includes(notification.id)
-                    ? { ...notification, isRead }
-                    : notification,
-            );
-
-    const handleMarkAllRead = (): void => {
-        if (isMutating || !hasUnread) {
-            return;
-        }
-
-        void mutate(() => source.markRead('all'), setReadState('all', true));
-    };
-
-    const handleMarkRead = (id: string): void => {
-        void mutate(() => source.markRead([id]), setReadState([id], true));
-    };
-
-    const handleMarkUnread = (id: string): void => {
-        const { markUnread } = source;
-
-        if (!markUnread) {
-            return;
-        }
-
-        void mutate(() => markUnread([id]), setReadState([id], false));
-    };
-
-    /** The click navigates at once; the read request finishes in the background. */
-    const handleOpen = (notification: NotificationItem): void => {
-        if (!notification.isRead) {
-            handleMarkRead(notification.id);
-        }
-
-        onOpenChange(false);
-    };
+    const renderFailure = (page: number) => (
+        <PageLoadState
+            state={loadingPage === page ? 'retrying' : 'error'}
+            description={t('notifications.loadFailed')}
+            onRetry={() => requestPage(page)}
+        />
+    );
 
     return (
         <Sheet open={open} onOpenChange={onOpenChange}>
@@ -178,171 +247,164 @@ export function NotificationsDrawer({
                     </SheetDescription>
                 </SheetHeader>
 
-                <div className="flex items-center justify-end px-4 pb-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 pb-2">
+                    <ToggleGroup
+                        type="single"
+                        size="sm"
+                        variant="outline"
+                        value={filter}
+                        onValueChange={(value) => {
+                            if (value) {
+                                setFilter(value);
+                            }
+                        }}
+                        aria-label={t('notifications.filter', {
+                            defaultValue: 'Filter notifications',
+                        })}
+                    >
+                        <ToggleGroupItem value="all">
+                            {t('notifications.all', { defaultValue: 'All' })}
+                        </ToggleGroupItem>
+                        <ToggleGroupItem value="unread">
+                            {t('notifications.unread', {
+                                defaultValue: 'Unread',
+                            })}
+                        </ToggleGroupItem>
+                    </ToggleGroup>
                     <Button
                         type="button"
                         variant="ghost"
-                        className="text-muted-foreground hover:text-foreground"
+                        size="sm"
                         disabled={isMutating || isLoading || !hasUnread}
-                        onClick={handleMarkAllRead}
+                        onClick={() => onReadChange(null, true)}
                         data-test="notifications-mark-all-read"
                     >
+                        <CheckCheck aria-hidden="true" />
                         {t('notifications.markAllRead')}
                     </Button>
                 </div>
 
                 <ScrollArea className="min-h-0 flex-1">
-                    <div className="px-4 pb-4">
-                        {isLoading ? (
-                            <div className="flex flex-col items-center gap-2 py-6 text-sm text-muted-foreground">
-                                <Spinner className="size-5" />
-                                {t('notifications.loading')}
-                            </div>
-                        ) : null}
+                    <div
+                        ref={resultsRef}
+                        tabIndex={-1}
+                        role="region"
+                        aria-label={t('notifications.title')}
+                        aria-busy={isLoading}
+                        className="space-y-3 px-4 pb-4 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                    >
+                        {loadingPage === 1 &&
+                            failedPage !== 1 &&
+                            (items.length === 0 ? (
+                                <PageLoadState state="loading" layout="list" />
+                            ) : (
+                                <Spinner
+                                    aria-label={t('notifications.loading')}
+                                    className="mx-auto"
+                                />
+                            ))}
+                        {failedPage === 1 && renderFailure(1)}
 
-                        {!isLoading && hasLoadFailed ? (
+                        {shouldShowEmpty &&
+                            (!isUnreadFilter || isEmptyUnread) && (
+                                <NotificationsEmptyState
+                                    isUnreadFilter={isEmptyUnread}
+                                    onShowAll={() => {
+                                        resultsRef.current?.focus();
+                                        setFilter('all');
+                                    }}
+                                />
+                            )}
+
+                        {sections.map(({ key, label }) => {
+                            const sectionItems = groups[key];
+
+                            if (!sectionItems?.length) {
+                                return null;
+                            }
+
+                            return (
+                                <section key={key} aria-label={label}>
+                                    <h3 className="sticky top-0 z-20 bg-background py-1 text-xs font-medium text-muted-foreground">
+                                        {label}
+                                    </h3>
+                                    <ItemGroup className="gap-2">
+                                        {sectionItems.map((item) => (
+                                            <NotificationRow
+                                                key={item.id}
+                                                notification={item}
+                                                now={now}
+                                                timeZone={timeZone}
+                                                dateTimePreferences={
+                                                    dateTimePreferences
+                                                }
+                                                isMutating={isMutating}
+                                                canMarkUnread={
+                                                    source.markUnread !==
+                                                    undefined
+                                                }
+                                                onNavigate={() => {
+                                                    if (!item.isRead) {
+                                                        onReadChange(
+                                                            item.id,
+                                                            true,
+                                                        );
+                                                    }
+
+                                                    onOpenChange(false);
+                                                }}
+                                                onToggleRead={() => {
+                                                    if (
+                                                        isUnreadFilter ||
+                                                        !source.markUnread
+                                                    ) {
+                                                        resultsRef.current?.focus();
+                                                    }
+
+                                                    onReadChange(
+                                                        item.id,
+                                                        !item.isRead,
+                                                    );
+                                                }}
+                                            />
+                                        ))}
+                                    </ItemGroup>
+                                </section>
+                            );
+                        })}
+
+                        {shouldShowEmpty && isUnreadFilter && canLoadMore && (
                             <p className="text-sm text-muted-foreground">
-                                {t('notifications.loadFailed')}
-                            </p>
-                        ) : null}
-
-                        {!isLoading &&
-                        !hasLoadFailed &&
-                        notifications.length === 0 ? (
-                            <p className="text-sm text-muted-foreground">
-                                {t('notifications.empty')}
-                            </p>
-                        ) : null}
-
-                        {notifications.length > 0 ? (
-                            <ItemGroup className="gap-2">
-                                {notifications.map((notification) => {
-                                    const Icon = notification.icon;
-                                    const title =
-                                        notification.title ||
-                                        t('notifications.untitled');
-                                    const isUnread = !notification.isRead;
-
-                                    return (
-                                        <Item
-                                            key={notification.id}
-                                            role="listitem"
-                                            variant="outline"
-                                            size="sm"
-                                            className={cn(
-                                                'relative gap-x-3 gap-y-1 p-3 has-[a:focus-visible]:border-ring has-[a:focus-visible]:ring-[3px] has-[a:focus-visible]:ring-ring/50',
-                                                notification.link &&
-                                                    'hover:bg-accent/50',
-                                                isUnread && 'bg-muted/40',
-                                            )}
-                                            data-unread={isUnread || undefined}
-                                            data-test="notifications-item"
-                                        >
-                                            {Icon ? (
-                                                <ItemMedia variant="icon">
-                                                    <Icon aria-hidden="true" />
-                                                </ItemMedia>
-                                            ) : null}
-                                            <ItemContent>
-                                                <ItemTitle>
-                                                    {notification.link ? (
-                                                        notification.isDocumentLink ? (
-                                                            <a
-                                                                href={
-                                                                    notification.link
-                                                                }
-                                                                className={
-                                                                    STRETCHED_LINK_CLASS
-                                                                }
-                                                                onClick={() =>
-                                                                    handleOpen(
-                                                                        notification,
-                                                                    )
-                                                                }
-                                                            >
-                                                                {title}
-                                                            </a>
-                                                        ) : (
-                                                            <Link
-                                                                href={
-                                                                    notification.link
-                                                                }
-                                                                className={
-                                                                    STRETCHED_LINK_CLASS
-                                                                }
-                                                                onClick={() =>
-                                                                    handleOpen(
-                                                                        notification,
-                                                                    )
-                                                                }
-                                                            >
-                                                                {title}
-                                                            </Link>
-                                                        )
-                                                    ) : (
-                                                        title
-                                                    )}
-                                                </ItemTitle>
-                                                {notification.body ? (
-                                                    <ItemDescription className="line-clamp-none">
-                                                        {notification.body}
-                                                    </ItemDescription>
-                                                ) : null}
-                                                <time
-                                                    dateTime={notification.time}
-                                                    className="mt-1 text-xs text-muted-foreground"
-                                                >
-                                                    {new Date(
-                                                        notification.time,
-                                                    ).toLocaleString(
-                                                        i18n.language,
-                                                    )}
-                                                </time>
-                                            </ItemContent>
-                                            <ItemFooter className="relative z-10 flex-wrap justify-start gap-x-3 gap-y-1">
-                                                {isUnread ? (
-                                                    <Button
-                                                        type="button"
-                                                        variant="link"
-                                                        className="h-auto px-0 text-muted-foreground hover:text-foreground"
-                                                        disabled={isMutating}
-                                                        onClick={() =>
-                                                            handleMarkRead(
-                                                                notification.id,
-                                                            )
-                                                        }
-                                                        data-test="notifications-mark-read"
-                                                    >
-                                                        {t(
-                                                            'notifications.markRead',
-                                                        )}
-                                                    </Button>
-                                                ) : null}
-                                                {!isUnread &&
-                                                source.markUnread ? (
-                                                    <Button
-                                                        type="button"
-                                                        variant="link"
-                                                        className="h-auto px-0 text-muted-foreground hover:text-foreground"
-                                                        disabled={isMutating}
-                                                        onClick={() =>
-                                                            handleMarkUnread(
-                                                                notification.id,
-                                                            )
-                                                        }
-                                                        data-test="notifications-mark-unread"
-                                                    >
-                                                        {t(
-                                                            'notifications.markUnread',
-                                                        )}
-                                                    </Button>
-                                                ) : null}
-                                            </ItemFooter>
-                                        </Item>
-                                    );
+                                {t('notifications.unreadPageEmpty', {
+                                    defaultValue:
+                                        'Load more to look for older unread notifications.',
                                 })}
-                            </ItemGroup>
-                        ) : null}
+                            </p>
+                        )}
+                        {failedPage !== null &&
+                            failedPage > 1 &&
+                            renderFailure(failedPage)}
+                        {canLoadMore && failedPage === null && (
+                            <div className="flex justify-center">
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    aria-disabled={isLoading || undefined}
+                                    onClick={() => {
+                                        if (!isLoading) {
+                                            requestPage(nextPage);
+                                        }
+                                    }}
+                                >
+                                    {isLoading && (
+                                        <Spinner aria-hidden="true" />
+                                    )}
+                                    {t('notifications.loadMore', {
+                                        defaultValue: 'Load more',
+                                    })}
+                                </Button>
+                            </div>
+                        )}
                     </div>
                 </ScrollArea>
             </SheetContent>

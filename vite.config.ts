@@ -57,6 +57,8 @@ export default defineConfig({
             'resources/js/components/realtime/*',
             'resources/js/routes/**',
             'resources/js/wayfinder/**',
+            // Synced standards script: oxlint warns on .sort() without compare; pack owns the file.
+            'scripts/check-i18n-plurals.mjs',
         ],
         options: {
             denyWarnings: true,
@@ -90,6 +92,15 @@ export default defineConfig({
             'resources/js/lib/ai-message-parts.ts',
             'resources/js/lib/composer-chrome.ts',
             'resources/js/hooks/use-autosize-textarea.ts',
+            // @qiick/format and @qiick/notifications: byte-identical for app-ui drift.
+            'resources/js/lib/format.ts',
+            'resources/js/lib/scalar-to-string.ts',
+            'resources/js/lib/notifications-api.ts',
+            'resources/js/components/notifications/**',
+            'resources/js/components/admin/page-load-state.tsx',
+            'resources/js/hooks/use-drawer-deep-link.ts',
+            'resources/js/components/settings-form-actions.tsx',
+            'resources/js/components/form-footer-actions.tsx',
             // Synthetic brain corpora: oxfmt must not rewrite fixture bodies
             // (e.g. PEM fences that look like markdown frontmatter).
             'tests/Unit/Brain/Fixtures/**',
