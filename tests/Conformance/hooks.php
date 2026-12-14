@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
+use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\SyncUserRolesAction;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -241,6 +242,7 @@ return [
 
     'assertApiKeyActivityUuid' => static function () use ($assert, $sendRequest, $decode): void {
         $organisation = Organisation::factory()->create();
+        $source = app(ProvisionNativeSourceAction::class)->execute($organisation);
         $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
         createBrainGrant([
             'principal_id' => $principal->id,
@@ -267,6 +269,7 @@ return [
             'body' => '# Conformance'], ['Authorization' => 'Bearer '.$issued['plain']]);
 
         $assert($response->getStatusCode() === 201, 'The API-key-authenticated write must succeed.');
+        $assert($decode($response)['source_id'] === $source->id, 'The proposal must be bound to the provisioned native source.');
 
         $activity = Activity::query()
             ->where('description', 'proposal.opened')
@@ -282,6 +285,7 @@ return [
 
     'assertIdempotency' => static function () use ($assert, $sendRequest, $decode): void {
         $organisation = Organisation::factory()->create();
+        $source = app(ProvisionNativeSourceAction::class)->execute($organisation);
         $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
         createBrainGrant([
             'principal_id' => $principal->id,
@@ -311,6 +315,7 @@ return [
         $different = $sendRequest('POST', '/api/v1/proposals', [...$payload, 'title' => 'Different'], $headers);
 
         $assert($first->getStatusCode() === 201, 'The first create must succeed.');
+        $assert($decode($first)['source_id'] === $source->id, 'The first create must bind the native source.');
         $assert($retry->getStatusCode() === 201 && $decode($retry)['id'] === $decode($first)['id'], 'A retry with the same key and body must return the original response.');
         $assert($different->getStatusCode() === 422 && $decode($different)['error'] === 'idempotency_payload_mismatch', 'The same key with a different body must fail.');
         $assert(Proposal::query()->where('proposed_by_principal_id', $principal->id)->count() === 1, 'A retried create must not duplicate the row.');
