@@ -2,11 +2,7 @@ import type { TFunction } from 'i18next';
 import type { ChoiceCardOption } from '@/components/choice-cards';
 
 /** Visibility levels offered on sources, API keys and native stores. */
-export const VISIBILITY_VALUES = [
-    'public',
-    'internal',
-    'restricted',
-] as const;
+export const VISIBILITY_VALUES = ['public', 'internal', 'restricted'] as const;
 
 /**
  * Radio-card options for who can read content, with one-line meanings from locales.
