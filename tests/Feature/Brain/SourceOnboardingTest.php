@@ -414,6 +414,83 @@ it('uses the checked default branch when the review leaves Branch or tag empty',
     expect(Source::query()->sole()->ref)->toBe('docs');
 });
 
+it('re-probes a private path with the checked branch and bound credential', function (): void {
+    $secret = 'fixture-read-only-credential';
+    $remote = [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/private-handbook',
+    ];
+    fakeSourceAccessProbe($secret);
+    $connection = GitCredential::factory()->create([
+        'organisation_id' => $this->organisation->id,
+        'host' => 'github.com',
+        'secret' => $secret,
+    ]);
+    $checked = $this->postJson(route('sources.check-access'), $remote)
+        ->assertOk()
+        ->assertJsonPath('connection.id', $connection->id);
+    $receipt = (string) $checked->json('receipt');
+    $credentialId = (string) $checked->json('connection.id');
+
+    $seenRef = null;
+    $seenPassword = null;
+    Process::fake(function (PendingProcess $process) use (&$seenRef, &$seenPassword, $secret) {
+        $command = (array) $process->command;
+
+        if (in_array('help', $command, true)) {
+            return Process::result(output: "http.curloptResolve\n");
+        }
+
+        if (in_array('fetch', $command, true) || in_array('ls-remote', $command, true)) {
+            $seenPassword = $process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] ?? null;
+
+            foreach ($command as $part) {
+                if (is_string($part) && $part === 'docs') {
+                    $seenRef = $part;
+                }
+            }
+        }
+
+        return match (true) {
+            in_array('ls-remote', $command, true) => $seenPassword === $secret
+                ? Process::result(output: "ref: refs/heads/docs\tHEAD\n")
+                : Process::result(errorOutput: 'Repository not found', exitCode: 128),
+            in_array('fetch', $command, true) => $seenPassword === $secret
+                ? Process::result()
+                : Process::result(errorOutput: 'Repository not found', exitCode: 128),
+            in_array('-t', $command, true) => Process::result(output: "tree\n"),
+            in_array('ls-tree', $command, true) => Process::result(output: '100644 blob '.str_repeat('a', 40)."\tinstituta.json\0"),
+            in_array('-s', $command, true) => Process::result(output: "29\n"),
+            in_array('blob', $command, true) => Process::result(output: '{"trust_level":"reference"}'),
+            default => Process::result(),
+        };
+    });
+
+    $this->post(route('sources.store'), onboardingSourceFields($receipt, [
+        'ref' => '',
+        'path' => 'policies',
+        'remote_url' => 'https://github.com/example/private-handbook',
+        'git_credential_id' => $credentialId,
+    ]))->assertRedirect(route('repositories.index'))->assertSessionHasNoErrors();
+
+    expect($seenRef)->toBe('docs')
+        ->and($seenPassword)->toBe($secret)
+        ->and(Source::query()->sole()->ref)->toBe('docs')
+        ->and(Source::query()->sole()->path)->toBe('policies');
+
+    $other = GitCredential::factory()->create([
+        'organisation_id' => $this->organisation->id,
+        'host' => 'github.com',
+        'secret' => 'other-secret',
+    ]);
+
+    $this->post(route('sources.store'), onboardingSourceFields($receipt, [
+        'ref' => '',
+        'path' => 'policies',
+        'remote_url' => 'https://github.com/example/private-handbook',
+        'git_credential_id' => (string) $other->id,
+    ]))->assertSessionHasErrors('access_receipt');
+});
 it('reconnects only the source covered by the access check and preserves its other settings', function (SourceProviderEnum $provider): void {
     $secret = 'fixture-read-only-credential';
     fakeSourceAccessProbe($secret);

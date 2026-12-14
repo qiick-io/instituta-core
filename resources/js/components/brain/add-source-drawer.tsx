@@ -169,7 +169,11 @@ export function AddSourceDrawer({
     useFocusFirstInvalid(form.errors, {
         rootRef: drawerBodyRef,
         summary: t('a11y.fixHighlightedFields'),
+        isProcessing: form.processing,
         isEnabled: open && step === 2,
+        waitUntil: () =>
+            document.querySelector('[role="alertdialog"]') === null,
+        fallbackSelector: '#add-source-validation-summary',
     });
 
     const resetCheck = (nextLocation: string) => {
@@ -279,17 +283,11 @@ export function AddSourceDrawer({
         setStep(2);
     };
 
-    const creation = useSourceCreation(
-        form,
-        returnTo,
-        onClose,
-        () => {
-            setStep(1);
-            setChecked(null);
-            setFailure('check_again');
-        },
-        t('a11y.fixHighlightedFields'),
-    );
+    const creation = useSourceCreation(form, returnTo, onClose, () => {
+        setStep(1);
+        setChecked(null);
+        setFailure('check_again');
+    });
 
     return (
         <UnsavedChangesGuard

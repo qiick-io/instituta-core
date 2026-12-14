@@ -6,7 +6,6 @@ import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialo
 import { PasswordInput } from '@/components/password-input';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
-import { scheduleFocusFirstInvalidField } from '@/lib/focus-first-invalid';
 import type { SourceReturnTo } from './add-source-drawer';
 import type { SourceReview } from './source-onboarding-fields';
 
@@ -24,13 +23,13 @@ export function withoutStepUpSecrets<
 /**
  * Submits the review step. A trust raise or personal-data opt-in first opens the
  * step-up dialog; password errors keep it open, other errors close it.
+ * Field focus after rejection is owned by useFocusFirstInvalid on the drawer.
  */
 export function useSourceCreation(
     form: InertiaFormProps<SourceReview>,
     returnTo: SourceReturnTo,
     onCreated: () => void,
     onAccessRejected: () => void,
-    validationSummary?: string,
 ) {
     const [isConfirming, setIsConfirming] = useState(false);
     const needsStepUp =
@@ -59,17 +58,6 @@ export function useSourceCreation(
             onError: (errors) => {
                 if (!errors.password && !errors.source_name_confirmation) {
                     setIsConfirming(false);
-                    // After step-up closes, return-focus lands on Add source; wait
-                    // past that and move to the first invalid field (WCAG 3.3.1).
-                    window.setTimeout(() => {
-                        scheduleFocusFirstInvalidField({
-                            root:
-                                document.querySelector(
-                                    '[data-slot="drawer-body"]',
-                                ) ?? document,
-                            summary: validationSummary,
-                        });
-                    }, 250);
                 }
                 if (
                     errors.access_receipt ||

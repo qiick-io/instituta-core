@@ -538,9 +538,13 @@ it('keeps visibility, sharing and sync in the collapsed advanced section', funct
 
 it('focuses the branch field after step-up when the server rejects the ref', function (): void {
     $page = openSourceReviewForStepUp()
+        ->resize(390, 844)
         ->assertValue('input[name="ref"]', 'docs')
         ->fill('input[name="ref"]', 'missing-branch')
-        ->click('[role="dialog"] label:has-text("Background")');
+        ->click('[role="dialog"] label:has-text("Background")')
+        ->assertScript(
+            '() => { window.__refScrollCount = 0; const original = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (...args) { if (this instanceof HTMLInputElement && this.name === "ref") { window.__refScrollCount += 1; } return original.apply(this, args); }; const body = document.querySelector(\'[data-slot="drawer-body"]\'); if (body) { body.scrollTop = body.scrollHeight; } const field = document.querySelector(\'input[name="ref"]\'); const rect = field.getBoundingClientRect(); return rect.bottom < 0 || rect.top > window.innerHeight || body !== null; }',
+        );
 
     // Keep the access-check fakes, but fail the review re-probe for the typed branch.
     Process::fake(fn (PendingProcess $process) => match (true) {
@@ -561,10 +565,27 @@ it('focuses the branch field after step-up when the server rejects the ref', fun
         ->assertMissing('[role="alertdialog"]')
         ->assertSee('Fix the highlighted fields')
         ->assertPresent('input[name="ref"][aria-invalid="true"]')
+        ->assertPresent('#add-source-validation-summary')
         ->wait(0.5)
         ->assertScript(
-            '() => document.activeElement instanceof HTMLInputElement && document.activeElement.name === "ref"',
+            '() => { const active = document.activeElement; const field = document.querySelector(\'input[name="ref"]\'); const rect = field.getBoundingClientRect(); const isInView = rect.top >= 0 && rect.bottom <= window.innerHeight; const described = (active.getAttribute("aria-describedby") || "").includes("-error"); return active instanceof HTMLInputElement && active.name === "ref" && isInView && described && window.__refScrollCount === 1; }',
         );
 
     expect(Source::query()->count())->toBe(0);
+});
+
+it('submits a blank Branch or tag and keeps the checked default', function (): void {
+    openSourceReviewForStepUp()
+        ->assertValue('input[name="ref"]', 'docs')
+        ->fill('input[name="ref"]', '')
+        ->click('[role="dialog"] label:has-text("Background")')
+        ->click('[role="dialog"] button:has-text("Add source")')
+        ->assertVisible('[role="alertdialog"]')
+        ->fill('[role="alertdialog"] input[name="password"]', 'password')
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->waitForText('First sync queued')
+        ->assertMissing('[role="alertdialog"]')
+        ->assertNoJavaScriptErrors();
+
+    expect(Source::query()->sole()->ref)->toBe('docs');
 });

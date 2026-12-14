@@ -1,23 +1,63 @@
 import { announce } from '@/lib/live-announcer';
-import { toast } from '@/lib/toast';
 
 export type FocusFirstInvalidOptions = {
-    /** Limit the search to a form, drawer body or other root. Defaults to `document`. */
-    root?: ParentNode | null;
     /**
-     * Short translated summary announced assertively and shown as a toast
-     * (for example "Fix the highlighted fields"). Omit to skip the summary.
-     * Prefer toast.message over toast.error so Sonner does not steal focus.
+     * Limit the search to a form or drawer body. Prefer {@link getRoot} so the
+     * node is read when focus runs (after paint / after a step-up dialog closes).
+     */
+    root?: ParentNode | null;
+    /** Resolved when focus runs, not when scheduling. Wins over `root`. */
+    getRoot?: () => ParentNode | null | undefined;
+    /**
+     * Short translated summary announced assertively once (for example
+     * `t('a11y.fixHighlightedFields')`). Omit to announce only `description`.
      */
     summary?: string;
+    /**
+     * Concrete error text (first field message or a form-level fallback).
+     * Appended to the announcement so the failure is described in text.
+     */
+    description?: string;
+    /**
+     * Open the tab, accordion or collapsible that owns the control before
+     * scrolling. Required when invalid controls live in unmounted panels.
+     */
+    onBeforeFocus?: (control: HTMLElement) => void;
+    /**
+     * When no focusable invalid control is in the tree, focus this element
+     * instead (a persistent validation summary with links to the fields).
+     */
+    fallbackSelector?: string;
+    /**
+     * Delay the single focus attempt until this returns true (for example
+     * until `[role="alertdialog"]` is gone after step-up).
+     */
+    waitUntil?: () => boolean;
+    /** Abort a pending schedule (drawer closed, navigation, new submit). */
+    signal?: AbortSignal;
+    /** Called once after the focus attempt finishes (hit or miss). */
+    onComplete?: (focused: HTMLElement | null) => void;
 };
 
-const FOCUSABLE_INSIDE_FIELD =
-    'input:not([type="hidden"]):not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled]), [tabindex]:not([tabindex="-1"])';
+/** Form controls — not FieldHelp buttons or generic chrome. */
+const PRIMARY_CONTROL_SELECTOR = [
+    'input:not([type="hidden"]):not([type="button"]):not([type="submit"]):not([type="reset"]):not([disabled])',
+    'textarea:not([disabled])',
+    'select:not([disabled])',
+    '[role="combobox"]',
+    '[role="listbox"]',
+    '[role="checkbox"]',
+    '[role="radio"]',
+    '[role="switch"]',
+    '[role="slider"]',
+].join(', ');
+
+const WAIT_POLL_MS = 50;
+const WAIT_POLL_MAX_MS = 2000;
 
 /**
- * Whether the element can take keyboard focus without being disabled or hidden.
- * Avoids layout APIs (`getClientRects`) so unit tests in jsdom stay honest.
+ * Whether the element (and its ancestors) can receive focus and is not hidden
+ * behind closed disclosure, `hidden`, or `aria-hidden`.
  */
 function canReceiveFocus(element: HTMLElement): boolean {
     if (
@@ -29,36 +69,88 @@ function canReceiveFocus(element: HTMLElement): boolean {
         return false;
     }
 
-    if (typeof window.getComputedStyle === 'function') {
-        const style = window.getComputedStyle(element);
+    let ancestor: HTMLElement | null = element;
 
-        if (style.display === 'none' || style.visibility === 'hidden') {
+    while (ancestor) {
+        if (
+            ancestor.hasAttribute('hidden') ||
+            ancestor.getAttribute('aria-hidden') === 'true'
+        ) {
             return false;
         }
+
+        if (
+            ancestor instanceof HTMLDetailsElement &&
+            !ancestor.open &&
+            ancestor !== element
+        ) {
+            return false;
+        }
+
+        if (typeof window.getComputedStyle === 'function') {
+            const style = window.getComputedStyle(ancestor);
+
+            if (style.display === 'none' || style.visibility === 'hidden') {
+                return false;
+            }
+        }
+
+        ancestor = ancestor.parentElement;
     }
 
     return true;
 }
 
-/**
- * First invalid control in document order: `aria-invalid="true"`, else the first
- * focusable control inside a `[data-invalid]` Field.
- */
-export function findFirstInvalidField(
-    root: ParentNode = document,
-): HTMLElement | null {
-    for (const candidate of root.querySelectorAll<HTMLElement>(
-        '[aria-invalid="true"]',
+function isTruthyInvalidFlag(value: string | null): boolean {
+    return value === '' || value === 'true';
+}
+
+function primaryControlIn(field: HTMLElement): HTMLElement | null {
+    for (const candidate of field.querySelectorAll<HTMLElement>(
+        PRIMARY_CONTROL_SELECTOR,
     )) {
         if (canReceiveFocus(candidate)) {
             return candidate;
         }
     }
 
-    for (const field of root.querySelectorAll<HTMLElement>('[data-invalid]')) {
-        const control = field.querySelector<HTMLElement>(FOCUSABLE_INSIDE_FIELD);
+    return null;
+}
 
-        if (control && canReceiveFocus(control)) {
+function resolveControl(candidate: HTMLElement): HTMLElement | null {
+    if (candidate.matches(PRIMARY_CONTROL_SELECTOR)) {
+        return canReceiveFocus(candidate) ? candidate : null;
+    }
+
+    return primaryControlIn(candidate);
+}
+
+/**
+ * First invalid primary control in document order. Prefers `aria-invalid="true"`
+ * and `data-invalid="true"` (never `data-invalid="false"`). Skips help buttons,
+ * hidden ancestors and closed `<details>`.
+ */
+export function findFirstInvalidField(
+    root: ParentNode = document,
+): HTMLElement | null {
+    const markers = root.querySelectorAll<HTMLElement>(
+        '[aria-invalid="true"], [data-invalid]',
+    );
+
+    for (const marker of markers) {
+        const isAriaInvalid = marker.getAttribute('aria-invalid') === 'true';
+        const dataInvalid = marker.getAttribute('data-invalid');
+        const isDataInvalid =
+            marker.hasAttribute('data-invalid') &&
+            isTruthyInvalidFlag(dataInvalid);
+
+        if (!isAriaInvalid && !isDataInvalid) {
+            continue;
+        }
+
+        const control = resolveControl(marker);
+
+        if (control) {
             return control;
         }
     }
@@ -66,10 +158,43 @@ export function findFirstInvalidField(
     return null;
 }
 
+function prefersReducedMotion(): boolean {
+    if (typeof window.matchMedia !== 'function') {
+        return false;
+    }
+
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+
 /**
- * Scrolls the first invalid field into view, moves focus to it, and optionally
- * announces a short summary (WCAG 3.3.1). Call after the DOM shows the errors
- * (after paint; use {@link scheduleFocusFirstInvalidField} from `onError`).
+ * Scroll with an explicit behavior so nested `scroll-behavior: smooth` containers
+ * do not animate when the user prefers reduced motion (html-only CSS is not enough).
+ */
+function scrollControlIntoView(target: HTMLElement): void {
+    const behavior = prefersReducedMotion() ? 'instant' : 'smooth';
+
+    target.scrollIntoView({
+        block: 'center',
+        inline: 'nearest',
+        behavior,
+    });
+}
+
+function announcementText(options: FocusFirstInvalidOptions): string {
+    const summary = options.summary?.trim() ?? '';
+    const description = options.description?.trim() ?? '';
+
+    if (summary !== '' && description !== '' && summary !== description) {
+        return `${summary}. ${description}`;
+    }
+
+    return summary || description;
+}
+
+/**
+ * Scrolls the first invalid field into view, moves focus to it, and announces a
+ * short summary once (WCAG 3.3.1). Returns the focused element, or null when
+ * focus did not move.
  */
 export function focusFirstInvalidField(
     options: FocusFirstInvalidOptions = {},
@@ -78,50 +203,96 @@ export function focusFirstInvalidField(
         return null;
     }
 
-    const root = options.root ?? document;
-    const target = findFirstInvalidField(root);
+    const root = options.getRoot?.() ?? options.root ?? document;
+    let target = findFirstInvalidField(root);
+
+    if (!target && options.fallbackSelector) {
+        const fallback = document.querySelector<HTMLElement>(
+            options.fallbackSelector,
+        );
+
+        if (fallback && canReceiveFocus(fallback)) {
+            target = fallback;
+        }
+    }
 
     if (!target) {
         return null;
     }
 
-    target.scrollIntoView({ block: 'center', inline: 'nearest' });
+    options.onBeforeFocus?.(target);
+    scrollControlIntoView(target);
 
-    const summary = options.summary?.trim() ?? '';
+    const spoken = announcementText(options);
 
-    if (summary !== '') {
-        // Announce first (assertive live region). Toast is visual only here —
-        // toast.error also announces, so skip that path and keep focus on the field.
-        announce(summary, { politeness: 'assertive' });
-        toast.message(summary, {
-            position: 'top-center',
-            duration: 4000,
-        });
+    if (spoken !== '') {
+        announce(spoken, { politeness: 'assertive' });
     }
 
     target.focus({ preventScroll: true });
 
+    if (document.activeElement !== target) {
+        return null;
+    }
+
     return target;
 }
 
+export type ScheduleFocusFirstInvalidHandle = {
+    cancel: () => void;
+};
+
 /**
- * Runs {@link focusFirstInvalidField} after the next paints so Inertia `onError`
- * and a closing step-up dialog have committed `aria-invalid` into the DOM.
+ * Runs {@link focusFirstInvalidField} once after the next paints (and after
+ * optional `waitUntil`), so Inertia `onError` and a closing step-up dialog have
+ * committed `aria-invalid`. Cancels cleanly when the form becomes inactive.
  */
 export function scheduleFocusFirstInvalidField(
     options: FocusFirstInvalidOptions = {},
-): void {
+): ScheduleFocusFirstInvalidHandle {
     if (typeof window === 'undefined') {
-        return;
+        return { cancel: () => undefined };
     }
 
-    window.requestAnimationFrame(() => {
-        window.requestAnimationFrame(() => {
-            focusFirstInvalidField(options);
-            // Overlay return-focus can land after the first paint; retry once.
-            window.setTimeout(() => {
-                focusFirstInvalidField(options);
-            }, 100);
-        });
+    let isCancelled = false;
+    let outerFrame = 0;
+    let innerFrame = 0;
+    let pollTimeout = 0;
+    let waitedMs = 0;
+
+    const cancel = () => {
+        isCancelled = true;
+        window.cancelAnimationFrame(outerFrame);
+        window.cancelAnimationFrame(innerFrame);
+        window.clearTimeout(pollTimeout);
+    };
+
+    const runOnce = () => {
+        if (isCancelled || options.signal?.aborted) {
+            return;
+        }
+
+        if (options.waitUntil && !options.waitUntil()) {
+            if (waitedMs >= WAIT_POLL_MAX_MS) {
+                options.onComplete?.(focusFirstInvalidField(options));
+
+                return;
+            }
+
+            waitedMs += WAIT_POLL_MS;
+            pollTimeout = window.setTimeout(runOnce, WAIT_POLL_MS);
+
+            return;
+        }
+
+        options.onComplete?.(focusFirstInvalidField(options));
+    };
+
+    outerFrame = window.requestAnimationFrame(() => {
+        innerFrame = window.requestAnimationFrame(runOnce);
     });
+
+    options.signal?.addEventListener('abort', cancel, { once: true });
+
+    return { cancel };
 }

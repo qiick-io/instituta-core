@@ -1,9 +1,8 @@
 import type { InertiaFormProps } from '@inertiajs/react';
 import type { ReactNode, RefObject } from 'react';
-import { useId } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { CircleHelp } from 'lucide-react';
-import InputError from '@/components/input-error';
 import { CollapsibleSection } from '@/components/collapsible-section';
 import {
     Field,
@@ -200,7 +199,7 @@ function ReviewInput({
                 value={form.data[name]}
                 placeholder={placeholder}
                 autoComplete="off"
-                required={isRequired || name === 'name'}
+                required={isRequired}
                 aria-invalid={Boolean(error)}
                 aria-describedby={
                     error
@@ -216,7 +215,7 @@ function ReviewInput({
                     {hint}
                 </FieldDescription>
             ) : null}
-            <InputError id={`${fieldId}-error`} message={error} />
+            <FieldError id={`${fieldId}-error`}>{error}</FieldError>
         </Field>
     );
 }
@@ -237,9 +236,43 @@ export function SourceOnboardingFields({
     const formatId = useId();
     const shareId = useId();
     const isLocal = form.data.provider === 'local';
+    const hasAdvancedErrors = Boolean(
+        form.errors.default_visibility ||
+            form.errors.is_shared ||
+            form.errors.sync_interval_minutes,
+    );
+    const [isAdvancedOpen, setIsAdvancedOpen] = useState(hasAdvancedErrors);
+
+    useEffect(() => {
+        if (hasAdvancedErrors) {
+            setIsAdvancedOpen(true);
+        }
+    }, [hasAdvancedErrors]);
+
+    const errorMessages = Object.values(form.errors).filter(
+        (message): message is string =>
+            typeof message === 'string' && message !== '',
+    );
 
     return (
         <div ref={nameRef} className="grid gap-5">
+            {errorMessages.length > 0 ? (
+                <div
+                    id="add-source-validation-summary"
+                    tabIndex={-1}
+                    role="alert"
+                    className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+                >
+                    <p className="font-medium">
+                        {t('a11y.fixHighlightedFields')}
+                    </p>
+                    <ul className="mt-2 list-disc space-y-1 pl-5">
+                        {errorMessages.map((message) => (
+                            <li key={message}>{message}</li>
+                        ))}
+                    </ul>
+                </div>
+            ) : null}
             <WizardSection title={t('brain.sources.wizard.sections.source')}>
                 <ReviewInput
                     form={form}
@@ -255,7 +288,6 @@ export function SourceOnboardingFields({
                         form={form}
                         name="ref"
                         label={t('brain.sources.wizard.branch')}
-                        isRequired
                         placeholder={t(
                             'brain.sources.wizard.branchPlaceholder',
                         )}
@@ -277,7 +309,9 @@ export function SourceOnboardingFields({
                         text: t('brain.sources.wizard.folderHint'),
                     }}
                 />
-                <Field>
+                <Field
+                    data-invalid={form.errors.adapter ? true : undefined}
+                >
                     <div className="flex items-center gap-1">
                         <FieldLabel htmlFor={formatId}>
                             {t('brain.sources.wizard.format')}
@@ -295,7 +329,15 @@ export function SourceOnboardingFields({
                             form.setData('adapter', value)
                         }
                     >
-                        <SelectTrigger id={formatId}>
+                        <SelectTrigger
+                            id={formatId}
+                            aria-invalid={Boolean(form.errors.adapter)}
+                            aria-describedby={
+                                form.errors.adapter
+                                    ? `${formatId}-error`
+                                    : undefined
+                            }
+                        >
                             <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
@@ -308,7 +350,9 @@ export function SourceOnboardingFields({
                             ))}
                         </SelectContent>
                     </Select>
-                    <InputError message={form.errors.adapter} />
+                    <FieldError id={`${formatId}-error`}>
+                        {form.errors.adapter}
+                    </FieldError>
                 </Field>
             </WizardSection>
             <WizardSection title={t('brain.sources.wizard.sections.access')}>
@@ -395,7 +439,11 @@ export function SourceOnboardingFields({
                     </div>
                 )}
             </WizardSection>
-            <CollapsibleSection hint={t('brain.sources.wizard.advancedHint')}>
+            <CollapsibleSection
+                hint={t('brain.sources.wizard.advancedHint')}
+                open={isAdvancedOpen}
+                onOpenChange={setIsAdvancedOpen}
+            >
                 {options.canManageDisclosure ? (
                     <WizardSection
                         title={t('brain.sources.wizard.sections.whoCanRead')}
@@ -422,9 +470,17 @@ export function SourceOnboardingFields({
                             }}
                         />
                         {options.scopeType === 'company' ? (
-                            <Field orientation="horizontal">
+                            <Field
+                                orientation="horizontal"
+                                data-invalid={
+                                    form.errors.is_shared ? true : undefined
+                                }
+                            >
                                 <Checkbox
                                     id={shareId}
+                                    aria-invalid={Boolean(
+                                        form.errors.is_shared,
+                                    )}
                                     aria-describedby={
                                         form.errors.is_shared
                                             ? `${shareId}-error`
