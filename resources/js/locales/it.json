@@ -876,6 +876,15 @@
                 "internal": "Interna",
                 "restricted": "Riservata"
             },
+            "visibilityMeanings": {
+                "public": "Chiunque abbia accesso a questo cervello, ospiti compresi (ad esempio un cliente nel portale dell'agenzia).",
+                "internal": "Titolari e membri. Gli ospiti solo se hanno ricevuto l'accesso Interna.",
+                "restricted": "Solo i titolari, più le chiavi e gli ospiti a cui è stato permesso di leggere i contenuti Riservati."
+            },
+            "visibilityHelp": {
+                "label": "Informazioni su chi può leggerla",
+                "text": "Qui decide chi vede la fonte e il livello predefinito delle note scritte in Instituta. I file sincronizzati da un repository mantengono la visibilità indicata nel loro frontmatter o nell'instituta.json del repository (Interna se manca). Per una chiave o un gruppo è il livello più ampio che può leggere. Quale scegliere? Pubblica per un repository pubblico come un UI kit, Interna per decisioni e roadmap, Riservata per contratti, dati personali e note di sicurezza."
+            },
             "fieldGitCredential": "Credenziale Git (per repository privati)",
             "gitCredentialNone": "Nessuna",
             "gitCredentialHint": "Scegli una credenziale per l’host di questo repository.",
@@ -968,8 +977,8 @@
                     "trustText": "L’attendibilità stabilisce se gli agenti considerano le informazioni come prove o come istruzioni autorevoli.",
                     "personalData": "Informazioni sui dati personali",
                     "personalDataText": "I dati personali vengono esclusi salvo esplicita autorizzazione con accesso riservato.",
-                    "visibility": "Informazioni sulla visibilità predefinita",
-                    "visibilityText": "La visibilità predefinita viene applicata agli elementi indicizzati da questa fonte.",
+                    "visibility": "Informazioni su chi può leggerla",
+                    "visibilityText": "Su una fonte imposta chi può vedere il record della fonte ed è il predefinito per le note native. Gli elementi sincronizzati prendono la visibilità dal frontmatter di ogni file, poi da instituta.json del repository, altrimenti Interna: questo selettore non riclassifica i file importati. Su una chiave o un grant di gruppo è la visibilità massima che quel grant può leggere, e una chiave deve restare entro il grant di copertura del principale. Quale scegliere? Usa Pubblica per un repository pubblico come un kit UI; Interna per decisioni e roadmap; Riservata per contratti, dati personali e note di sicurezza.",
                     "sync": "Informazioni sulla frequenza di sincronizzazione",
                     "syncText": "La fonte viene controllata secondo questa frequenza. La sincronizzazione manuale resta disponibile."
                 },
@@ -1490,7 +1499,8 @@
             "pathPrefixPlaceholder": "es. rules/engineering",
             "pathPrefixHint": "Facoltativa: solo gli elementi dentro questa cartella del brain.",
             "maxVisibilityLabel": "Visibilità",
-            "followsRole": "Segue il ruolo"
+            "followsRole": "Segue il ruolo",
+            "followsRoleDescription": "Usa il tetto predefinito del ruolo (ospite Pubblica, membro Interna, titolare Riservata) finché non scegli un livello esplicito."
         }
     },
     "activity": {

@@ -860,6 +860,15 @@
                 "internal": "Intern",
                 "restricted": "Eingeschränkt"
             },
+            "visibilityMeanings": {
+                "public": "Jeder mit Zugang zu diesem Brain, Gäste eingeschlossen (zum Beispiel ein Kunde im Agenturportal).",
+                "internal": "Inhaber und Mitglieder. Gäste nur, wenn sie Intern-Zugang erhalten haben.",
+                "restricted": "Nur Inhaber, plus Schlüssel und Gäste, denen ausdrücklich Lesen von Eingeschränkt-Inhalten erlaubt ist."
+            },
+            "visibilityHelp": {
+                "label": "Wer es lesen kann",
+                "text": "Hier legt es fest, wer die Quelle sieht und die Vorgabe für in Instituta geschriebene Notizen. Aus einem Repository synchronisierte Dateien behalten die Sichtbarkeit aus ihrem Frontmatter oder aus dem instituta.json des Repositorys (Intern, wenn fehlt). Bei einem Schlüssel oder einer Gruppe ist es die weiteste Stufe, die gelesen werden darf. Welche Wahl? Öffentlich für ein öffentliches Repository wie ein UI-Kit, Intern für Entscheidungen und Roadmaps, Eingeschränkt für Verträge, personenbezogene Daten und Sicherheitsnotizen."
+            },
             "fieldGitCredential": "Git-Anmeldedaten (für private Repositorys)",
             "gitCredentialNone": "Keine",
             "gitCredentialHint": "Wähle Anmeldedaten für den Host dieses Repositorys.",
@@ -950,8 +959,8 @@
                     "trustText": "Die Vertrauensstufe legt fest, ob Agenten Angaben als Belege oder als verbindliche Vorgaben behandeln.",
                     "personalData": "Informationen zu personenbezogenen Daten",
                     "personalDataText": "Personenbezogene Daten werden ausgeschlossen, sofern du sie nicht ausdrücklich mit eingeschränktem Zugriff erlaubst.",
-                    "visibility": "Informationen zur Standardsichtbarkeit",
-                    "visibilityText": "Die Standardsichtbarkeit wird auf alle aus dieser Quelle indizierten Einträge angewendet.",
+                    "visibility": "Wer es lesen kann",
+                    "visibilityText": "Bei einer Quelle legt das fest, wer den Quellen-Datensatz sehen kann, und ist die Vorgabe für native Notizen. Synchronisierte Einträge nehmen die Sichtbarkeit aus dem Frontmatter jeder Datei, dann aus instituta.json des Repositorys, sonst Intern — dieser Wähler stuft importierte Dateien nicht um. Bei einem Schlüssel oder Gruppen-Grant ist es die weiteste Sichtbarkeit, die dieser Grant lesen darf; ein Schlüssel muss im deckenden Principal-Grant bleiben. Welche Wahl? Öffentlich für ein öffentliches Repository wie ein UI-Kit; Intern für Entscheidungen und Roadmaps; Eingeschränkt für Verträge, personenbezogene Daten und Sicherheitsnotizen.",
                     "sync": "Informationen zum Synchronisierungsintervall",
                     "syncText": "Die Quelle wird nach diesem Zeitplan geprüft. Eine manuelle Synchronisierung bleibt verfügbar."
                 },
@@ -1461,7 +1470,8 @@
             "pathPrefixPlaceholder": "z. B. rules/engineering",
             "pathPrefixHint": "Optional: nur Einträge in diesem Ordner des Brains.",
             "maxVisibilityLabel": "Sichtbarkeit",
-            "followsRole": "Folgt der Rolle"
+            "followsRole": "Folgt der Rolle",
+            "followsRoleDescription": "Nutzt die Standardobergrenze der Rolle (Gast Öffentlich, Mitglied Intern, Inhaber Eingeschränkt), bis du eine ausdrückliche Stufe wählst."
         }
     },
     "activity": {

@@ -81,6 +81,20 @@ Use a **separate installation** (a second first-run setup on another deploy) whe
 
 Do not stand up a second installation just to separate two products: use companies and products inside one organisation and turn inheritance off where separation is needed.
 
+## Who can read it (visibility)
+
+Grants, group Brain access and API keys carry a visibility ceiling of **Public**, **Internal** or **Restricted**. A reader only sees content at or below that ceiling. Role defaults apply when no explicit ceiling is set (guest → Public, member → Internal, owner → Restricted), but an explicit person or group ceiling can differ. An API key’s ceiling must also stay within a covering principal grant.
+
+Synced items do **not** take the source form’s Default visibility. Each item resolves visibility from its frontmatter, then the repository’s `instituta.json` manifest, otherwise **Internal**. The source’s stored default still gates who can see the **source** record, and is the default for **native** notes when published. Choosing Restricted on a synced source does not reclassify imported files.
+
+| Level | Who can read it |
+| ----- | --------------- |
+| **Public** | Grants and keys whose ceiling includes Public. Guest seats default here (for example a client in the agency portal). |
+| **Internal** | Grants and keys whose ceiling includes Internal. Member seats default here; guests need an explicit Internal-or-higher ceiling. |
+| **Restricted** | Grants and keys whose ceiling includes Restricted. Owner seats default here; a key also needs a covering principal grant that reaches Restricted. |
+
+Which one should you pick? Use **Public** for a public repository such as a UI kit; **Internal** for decisions and roadmaps; **Restricted** for contracts, personal data and security notes.
+
 ## Placing a source
 
 A source is pinned to a scope: organisation, company or product (`scope_type` plus optional `company_id` / `product_id`).
