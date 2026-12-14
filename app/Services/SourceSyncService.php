@@ -217,7 +217,7 @@ final class SourceSyncService
             $denylist = $this->denylist->tokens();
             $fingerprintKey = $git === null ? 'local_index_fingerprint' : 'git_index_fingerprint';
             $fingerprint = $git === null
-                ? app(IngestFingerprintService::class)->fingerprint()
+                ? hash('sha256', app(IngestFingerprintService::class)->fingerprint().'|'.$source->default_visibility->value)
                 : $this->gitPlans->fingerprint($source, $git['blobs'], $denylist);
             $canReuse = ! $shouldRebuild
                 && ($source->last_sync_report[$fingerprintKey] ?? null) === $fingerprint
@@ -268,6 +268,7 @@ final class SourceSyncService
                 commit: $commit,
                 denylist: $denylist,
                 allowsPersonalData: $source->personal_data_consent_id !== null,
+                sourceVisibility: $source->default_visibility,
             ), $plan?->paths, $plan?->cachedManifest);
 
             foreach ($repo->items as $item) {
@@ -302,11 +303,14 @@ final class SourceSyncService
                     'git_sync_mode' => $plan->isIncremental ? 'incremental' : 'full',
                     'git_index_fingerprint' => $plan->fingerprint,
                     'git_manifest_sha' => $plan->blobs['instituta.json'] ?? null,
-                    'git_manifest_visibility' => $repo->manifest?->defaultVisibility->value,
+                    'git_manifest_parsed' => $repo->manifest !== null,
+                    'git_manifest_visibility' => $repo->manifest?->defaultVisibility?->value,
                     'git_has_index_errors' => $counts['issues'] !== [] || in_array('unreadable', array_column($skipped, 'reason'), true),
                 ]),
                 Source::DECLARED_TRUST_REPORT_KEY => $declared?->value,
                 self::TRUST_DECLARATION_CHECKED => true,
+                'visibility_capped_count' => Item::query()->useWritePdo()->where('source_id', $source->id)
+                    ->whereIn('declared_visibility', array_column($source->default_visibility->widerLevels(), 'value'))->count(),
             ];
             $this->publish($source, $vault, $commit, $report, ($plan->preservedPaths ?? []) !== [], $snapshot);
         } catch (SourceSyncSettingsChangedException $exception) {
@@ -400,6 +404,7 @@ final class SourceSyncService
                     'commit' => $commit,
                     'items_upserted' => $report['items_upserted'],
                     'sections_upserted' => $report['sections_upserted'],
+                    'visibility_capped_count' => $report['visibility_capped_count'],
                 ])
                 ->log('source.synced');
 
@@ -547,7 +552,10 @@ final class SourceSyncService
             ])->save();
         }, attempts: 3);
 
-        return ['skipped_unchanged' => true, 'commit' => $commit, 'items_upserted' => 0, 'files_read' => 0];
+        return [
+            'skipped_unchanged' => true, 'commit' => $commit, 'items_upserted' => 0, 'files_read' => 0,
+            'visibility_capped_count' => $source->last_sync_report['visibility_capped_count'] ?? 0,
+        ];
     }
 
     /**
@@ -1245,7 +1253,10 @@ final class SourceSyncService
             'area' => IndexStringService::fit($itemData->area),
             'title' => IndexStringService::fit($itemData->title),
             'summary' => IndexStringService::fitText($itemData->summary),
-            'visibility' => $itemData->visibility,
+            'visibility' => $itemData->hasPersonalData
+                ? VisibilityEnum::Restricted
+                : $source->default_visibility->effectiveFor($itemData->declaredVisibility),
+            'declared_visibility' => $itemData->declaredVisibility?->value,
             'personal_data_consent_id' => $itemData->hasPersonalData ? $source->personal_data_consent_id : null,
             'trust_level' => $source->trust_level,
             'severity' => $itemData->applicability?->severity,

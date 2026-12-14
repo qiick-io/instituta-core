@@ -133,7 +133,7 @@ final readonly class VaultSnapshotService
         $nativeMarkdown = $revision->getRawOriginal('native_markdown');
         $item = (new Item)->newFromBuilder([
             ...$metadata['item'],
-            ...(is_string($nativeMarkdown) ? ['visibility' => $revision->getRawOriginal('visibility')] : []),
+            'visibility' => $revision->getRawOriginal('visibility'),
             'revision_id' => $revision->id,
             SourceTrustService::CURRENT_LEVEL_ATTRIBUTE => $revision->getAttribute(SourceTrustService::CURRENT_LEVEL_ATTRIBUTE),
         ]);

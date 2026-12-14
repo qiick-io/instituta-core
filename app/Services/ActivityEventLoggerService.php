@@ -64,12 +64,16 @@ final class ActivityEventLoggerService
      *
      * @param  array<string, mixed>  $properties
      */
-    public function logDurably(string $logName, string $event, string $description, ?User $causer = null, array $properties = []): void
+    public function logDurably(string $logName, string $event, string $description, ?User $causer = null, array $properties = [], ?Model $subject = null): void
     {
         $activity = new Activity;
         $activity->log_name = $logName;
         $activity->event = $event;
         $activity->description = $description;
+
+        if ($subject !== null) {
+            $activity->subject()->associate($subject);
+        }
 
         if ($causer !== null) {
             $activity->causer()->associate($causer);
@@ -131,13 +135,14 @@ final class ActivityEventLoggerService
         ($causer === null ? $event->causedByAnonymous() : $event->causedBy($causer))->log('source.personal_data_changed');
     }
 
-    public function sourceDisclosureChanged(Source $source, VisibilityEnum $previousVisibility, bool $wasShared, User $causer): void
+    public function sourceDisclosureChanged(Source $source, VisibilityEnum $previousVisibility, bool $wasShared, User $causer, int $reclassified = 0): void
     {
-        $this->log('sources', 'source.disclosure_changed', 'source.disclosure_changed', $source, $causer, [
+        $this->logDurably('sources', 'source.disclosure_changed', 'source.disclosure_changed', $causer, [
             'organisation_id' => $source->organisation_id,
             'from' => ['default_visibility' => $previousVisibility->value, 'is_shared' => $wasShared],
             'to' => ['default_visibility' => $source->default_visibility->value, 'is_shared' => $source->is_shared],
-        ]);
+            'items_reclassified' => $reclassified,
+        ], $source);
     }
 
     /**

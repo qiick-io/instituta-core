@@ -72,6 +72,7 @@ final class BasicMemoryAdapter extends MarkdownAdapter
                 edges: $edges,
                 body: $item->body,
                 applicability: $item->applicability,
+                declaredVisibility: $item->declaredVisibility,
             );
         }
 

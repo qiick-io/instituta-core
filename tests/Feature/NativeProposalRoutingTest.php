@@ -374,7 +374,8 @@ it('keeps native visibility requests inert until an authorised signed-in person 
     ])->assertOk()->assertJsonPath('result.structuredContent.pending_confirmation.0', 'visibility');
 
     $request = SourcePolicyRequest::query()->sole();
-    expect($this->native->refresh()->default_visibility)->toBe(VisibilityEnum::Internal);
+    expect($this->native->refresh()->default_visibility)->toBe(VisibilityEnum::Internal)
+        ->and(Item::query()->sole()->visibility)->toBe(VisibilityEnum::Internal);
     $parameters = ['scope_id' => $this->organisation->id, 'policy_request_id' => $request->id, 'accepted' => true];
     $this->actingAs($this->owner)->patch(route('review.proposals.source-policy.update'), $parameters + ['password' => 'password'], [
         'Authorization' => 'Bearer '.$issued['plain'],
@@ -386,6 +387,7 @@ it('keeps native visibility requests inert until an authorised signed-in person 
     expect($this->native->refresh()->default_visibility)->toBe(VisibilityEnum::Restricted)
         ->and(Item::query()->sole()->visibility)->toBe(VisibilityEnum::Restricted)
         ->and(ItemRevision::query()->sole()->getRawOriginal('visibility'))->toBe('restricted');
+    expect(Activity::query()->where('subject_id', $this->native->id)->where('event', 'source.disclosure_changed')->sole()->properties->get('items_reclassified'))->toBe(1);
     $this->assertDatabaseEmpty('source_policy_requests');
 });
 

@@ -883,7 +883,7 @@
             },
             "visibilityHelp": {
                 "label": "Informazioni su chi può leggerla",
-                "text": "Qui decide chi vede la fonte e il livello predefinito delle note scritte in Instituta. I file sincronizzati da un repository mantengono la visibilità indicata nel loro frontmatter o nell'instituta.json del repository (Interna se manca). Per una chiave o un gruppo è il livello più ampio che può leggere. Quale scegliere? Pubblica per un repository pubblico come un UI kit, Interna per decisioni e roadmap, Riservata per contratti, dati personali e note di sicurezza."
+                "text": "Per una fonte, determina chi può vederla ed è la visibilità predefinita e massima dei suoi elementi. Il frontmatter di un file o un instituta.json facoltativo possono solo restringerla. Per una chiave o un gruppo è il livello più ampio che può leggere. Quale scegliere? Pubblica per un repository pubblico come un UI kit, Interna per decisioni e roadmap, Riservata per contratti, dati personali e note di sicurezza."
             },
             "fieldGitCredential": "Credenziale Git (per repository privati)",
             "gitCredentialNone": "Nessuna",
@@ -978,7 +978,7 @@
                     "personalData": "Informazioni sui dati personali",
                     "personalDataText": "I dati personali vengono esclusi salvo esplicita autorizzazione con accesso riservato.",
                     "visibility": "Informazioni su chi può leggerla",
-                    "visibilityText": "Su una fonte imposta chi può vedere il record della fonte ed è il predefinito per le note native. Gli elementi sincronizzati prendono la visibilità dal frontmatter di ogni file, poi da instituta.json del repository, altrimenti Interna: questo selettore non riclassifica i file importati. Su una chiave o un grant di gruppo è la visibilità massima che quel grant può leggere, e una chiave deve restare entro il grant di copertura del principale. Quale scegliere? Usa Pubblica per un repository pubblico come un kit UI; Interna per decisioni e roadmap; Riservata per contratti, dati personali e note di sicurezza.",
+                    "visibilityText": "Per una fonte, determina chi può vederla ed è la visibilità predefinita e massima dei suoi elementi. Il frontmatter di un file o un instituta.json facoltativo possono solo restringerla. Per una chiave o un'autorizzazione di gruppo è il livello più ampio che può leggere. La chiave deve rimanere entro l'autorizzazione del suo titolare. Quale scegliere? Usa Pubblica per un repository pubblico come un kit UI; Interna per decisioni e roadmap; Riservata per contratti, dati personali e note di sicurezza.",
                     "sync": "Informazioni sulla frequenza di sincronizzazione",
                     "syncText": "La fonte viene controllata secondo questa frequenza. La sincronizzazione manuale resta disponibile."
                 },

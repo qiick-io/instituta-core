@@ -2,18 +2,28 @@
 
 declare(strict_types=1);
 
+use App\Actions\CreateApiKeyAction;
+use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\PruneVaultHistoryAction;
+use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\EmbedItemSectionJob;
 use App\Jobs\SyncSourceJob;
+use App\Models\Activity;
 use App\Models\Item;
 use App\Models\ItemLink;
+use App\Models\ItemRevision;
 use App\Models\Source;
+use App\Models\User;
 use App\Models\VaultVersion;
 use App\Services\IngestFingerprintService;
 use App\Services\SourceSyncService;
+use Database\Seeders\PermissionSeeder;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Events\TransactionCommitted;
 use Illuminate\Process\PendingProcess;
@@ -24,6 +34,8 @@ use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Laravel\Mcp\Enums\ProtocolVersion;
 use Qiick\Outbound\Contracts\HostResolverContract;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Symfony\Component\Finder\SplFileInfo;
@@ -102,13 +114,16 @@ function fakeIncrementalGitCheckout(Source $source, array $commits, array $paren
 }
 
 it('reads only affected Git inputs and preserves or updates the correct published revisions', function (): void {
-    $source = Source::factory()->create(['provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test/brain.git', 'path' => 'docs']);
+    $source = Source::factory()->create([
+        'provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test/brain.git', 'path' => 'docs',
+        'default_visibility' => VisibilityEnum::Public,
+    ]);
     $first = str_repeat('a', 40);
     $second = str_repeat('b', 40);
     $rewritten = str_repeat('c', 40);
     $head = $first;
     $original = [
-        'docs/instituta.json' => '{"default_visibility":"public","trust_level":"reference"}',
+        'docs/instituta.json' => '{"trust_level":"reference"}',
         'docs/edited.md' => "# Edited\n\n## Change\n\nFirst.\n\n## Keep\n\nSame.",
         'docs/renamed.md' => "# Moved\n\nThe same content.",
         'docs/deleted.md' => "# Deleted\n\nThis will be removed.",
@@ -145,6 +160,7 @@ it('reads only affected Git inputs and preserves or updates the correct publishe
         expect($sync->sync($source))->toMatchArray(['git_sync_mode' => 'incremental', 'files_read' => 3, 'items_upserted' => 3, 'issues' => []]);
         expect($items['renamed.md']->fresh()->path)->toBe('moved.md')
             ->and($items['renamed.md']->fresh()->visibility->value)->toBe('public')
+            ->and($source->fresh()->declaredTrustLevel())->toBe(TrustLevelEnum::Reference)
             ->and($items['deleted.md']->fresh())->toBeNull()
             ->and($links['renamed.md']->fresh()->to_item_id)->toBe($items['renamed.md']->id)
             ->and($links['deleted.md']->fresh()->to_item_id)->toBeNull()
@@ -161,6 +177,85 @@ it('reads only affected Git inputs and preserves or updates the correct publishe
             ->and($links['New Target']->fresh()->to_item_id)->toBeNull()
             ->and($revision($items['untouched.md']->id))->toBe($untouchedRevision)
             ->and(Item::query()->where('source_id', $source->id)->count())->toBe(4);
+    } finally {
+        File::deleteDirectory($mirror);
+    }
+});
+
+it('uses the source visibility for undeclared files and reclassifies existing items and history on edit', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $source = Source::factory()->create([
+        'provider' => SourceProviderEnum::Git, 'remote_url' => 'https://example.test/brain.git', 'path' => null,
+        'default_visibility' => VisibilityEnum::Public,
+    ]);
+    $head = str_repeat('a', 40);
+    $mirror = fakeIncrementalGitCheckout($source, [$head => [
+        'inherited.md' => "# Overview\n\nBluebell protocol.",
+        'restricted.md' => "---\nvisibility: restricted\n---\n# Private draft",
+        'public.md' => "---\nvisibility: public\n---\n# Public draft",
+        'registry.json' => '{"name":"UI Kit","items":[{"name":"button","type":"registry:ui"}]}',
+    ]], [], $head);
+    $owner = grantInstanceSuperAdmin(User::factory()->create());
+    $principal = app(GrantOrganisationAccessAction::class)->execute($owner, $source->organisation, RoleEnum::Owner);
+    $issued = app(CreateApiKeyAction::class)->execute(
+        $principal, 'Public reader', ScopeTypeEnum::Organisation, $source->organisation_id, RoleEnum::Guest, VisibilityEnum::Public,
+    );
+    $headers = ['Authorization' => 'Bearer '.$issued['plain']];
+    $searchUrl = '/api/v1/search?'.http_build_query(['scope' => $source->organisation_id, 'q' => 'bluebell', 'mode' => 'keyword']);
+    $mcpSearch = fn (): TestResponse => $this->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+        'params' => ['name' => 'instituta_search', 'arguments' => ['q' => 'bluebell', 'mode' => 'keyword']],
+    ], $headers + ['Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0]]);
+    $sourceForm = [
+        'name' => $source->name, 'provider' => $source->provider->value, 'remote_url' => $source->remote_url,
+        'ref' => $source->ref, 'adapter' => $source->adapter->value,
+    ];
+
+    try {
+        expect(app(SourceSyncService::class)->sync($source))->toMatchArray(['items_upserted' => 5, 'visibility_capped_count' => 0]);
+        $items = Item::query()->where('source_id', $source->id)->get()->keyBy('path');
+        $inherited = $items['inherited.md'];
+        $revision = ItemRevision::query()->where('item_id', $inherited->id)->sole();
+        $itemUrl = '/api/v1/items/'.$inherited->id;
+        $vaultLabel = VaultVersion::query()->where('organisation_id', $source->organisation_id)->whereNotNull('sequence')->sole()->label;
+
+        expect($inherited->visibility)->toBe(VisibilityEnum::Public)
+            ->and($inherited->getRawOriginal('declared_visibility'))->toBeNull()
+            ->and($items['restricted.md']->visibility)->toBe(VisibilityEnum::Restricted)
+            ->and($items['registry.json']->visibility)->toBe(VisibilityEnum::Public)
+            ->and($items['registry/button']->visibility)->toBe(VisibilityEnum::Public);
+        $this->getJson($searchUrl, $headers)->assertOk()->assertJsonPath('results.0.id', $inherited->id);
+        $this->getJson($itemUrl.'?as_of='.$vaultLabel, $headers)->assertOk();
+        $mcpSearch()->assertOk()->assertJsonPath('result.structuredContent.results.0.id', $inherited->id);
+
+        $this->actingAs($owner)->put(route('repositories.update', $source), $sourceForm + ['default_visibility' => 'restricted'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+
+        expect($inherited->refresh()->visibility)->toBe(VisibilityEnum::Restricted)
+            ->and($revision->refresh()->getRawOriginal('visibility'))->toBe('restricted')
+            ->and(Activity::query()->where('subject_id', $source->id)->where('event', 'source.disclosure_changed')->sole()->properties->get('items_reclassified'))->toBe(4);
+        $this->getJson($searchUrl, $headers)->assertOk()->assertJsonPath('results', []);
+        $this->getJson($itemUrl, $headers)->assertNotFound();
+        $this->getJson($itemUrl.'?as_of='.$vaultLabel, $headers)->assertNotFound();
+        $mcpSearch()->assertOk()->assertJsonPath('result.structuredContent.results', []);
+
+        $report = app(SourceSyncService::class)->sync($source, isForced: false);
+        expect($report)->toMatchArray(['git_sync_mode' => 'full', 'visibility_capped_count' => 1])
+            ->and($report['issues'][0])->toMatchArray(['path' => 'public.md', 'code' => 'visibility_capped', 'severity' => 'warning'])
+            ->and(Activity::query()->where('subject_id', $source->id)->where('event', 'source.synced')->where('properties->visibility_capped_count', 1)->exists())->toBeTrue();
+
+        $this->actingAs($owner)->put(route('repositories.update', $source), $sourceForm + ['default_visibility' => 'public'])
+            ->assertRedirect()->assertSessionHasNoErrors();
+        $this->getJson($searchUrl, $headers)->assertOk()->assertJsonPath('results.0.id', $inherited->id);
+        $this->getJson($itemUrl.'?as_of='.$vaultLabel, $headers)->assertNotFound();
+        expect($items['restricted.md']->refresh()->visibility)->toBe(VisibilityEnum::Restricted);
+
+        expect(app(SourceSyncService::class)->sync($source, isForced: false))->toMatchArray(['git_sync_mode' => 'full', 'visibility_capped_count' => 0]);
+        $latestLabel = VaultVersion::query()->where('organisation_id', $source->organisation_id)
+            ->whereNotNull('sequence')->orderByDesc('sequence')->firstOrFail()->label;
+        $this->getJson($itemUrl.'?as_of='.$latestLabel, $headers)->assertOk();
+        $this->getJson($itemUrl.'?as_of='.$vaultLabel, $headers)->assertNotFound();
     } finally {
         File::deleteDirectory($mirror);
     }
@@ -411,7 +506,10 @@ it('re-screens unchanged Git blobs when the index settings or manifest change or
     $sync = app(SourceSyncService::class);
 
     try {
-        expect($sync->sync($source)['files_read'])->toBe(2)
+        $report = $sync->sync($source);
+        expect($report)->toMatchArray(['files_read' => 2, 'visibility_capped_count' => 1])
+            ->and($report['issues'][0])->toMatchArray(['path' => 'version.md', 'code' => 'visibility_capped', 'severity' => 'warning'])
+            ->and(Item::query()->where('source_id', $source->id)->sole()->visibility)->toBe(VisibilityEnum::Internal)
             ->and($sync->sync($source, isForced: false)['files_read'])->toBe(0);
         $source->forceFill(['maximum_trust_level' => TrustLevelEnum::Reference])->save();
         expect($sync->sync($source, isForced: false))->toMatchArray(['git_sync_mode' => 'full', 'files_read' => 2])

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Brain\Data;
 
+use App\Brain\Enums\VisibilityEnum;
+
 final readonly class ReadRequestData
 {
     /**
@@ -17,5 +19,11 @@ final readonly class ReadRequestData
         public ?string $commit = null,
         public array $denylist = [],
         public bool $allowsPersonalData = false,
+        public ?VisibilityEnum $sourceVisibility = null,
     ) {}
+
+    public function itemVisibility(?VisibilityEnum $declaration): VisibilityEnum
+    {
+        return $this->sourceVisibility?->effectiveFor($declaration) ?? $declaration ?? VisibilityEnum::Internal;
+    }
 }

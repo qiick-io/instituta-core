@@ -173,9 +173,20 @@ final class PublishVaultSnapshotAction
             'links' => $item->outboundLinks->sortBy(['target', 'relation', 'to_item_id'])->values()->map(static fn (ItemLink $link): array => Arr::only($link->getAttributes(), ['from_item_id', 'to_item_id', 'target', 'relation', 'origin']))->all(),
         ];
 
-        return ItemRevision::query()->firstOrCreate([
+        $revisionHash = hash('sha256', json_encode($metadata, JSON_THROW_ON_ERROR));
+        $revisions = ItemRevision::query()->where('item_id', $item->id);
+        while (($revision = (clone $revisions)->where('revision_hash', $revisionHash)->first()) !== null) {
+            if ($revision->getRawOriginal('visibility') === $item->visibility->value) {
+                return $revision;
+            }
+
+            // A previous pin was tightened. An explicit widening needs a fresh revision without reopening that pin.
+            $revisionHash = hash('sha256', $revisionHash.'|'.$revision->id);
+        }
+
+        return ItemRevision::query()->createOrFirst([
             'item_id' => $item->id,
-            'revision_hash' => hash('sha256', json_encode($metadata, JSON_THROW_ON_ERROR)),
+            'revision_hash' => $revisionHash,
         ], [
             ...Arr::only($item->getAttributes(), ['source_id', 'organisation_id', 'company_id', 'product_id', 'stable_key', 'path', 'area', 'visibility', 'type', 'resolution_key', 'trust_level', 'severity', 'personal_data_consent_id', 'status', 'effective_date']),
             'metadata' => $metadata,
