@@ -1,0 +1,27 @@
+{
+    "dataset": "v2",
+    "case_counts": {
+        "retrieval": 12
+    },
+    "max_median_context_tokens": 1500,
+    "retrieval": {
+        "search": {
+            "mrr": 1,
+            "recall@1": 1,
+            "ndcg@1": 1,
+            "recall@5": 1,
+            "ndcg@5": 1,
+            "recall@10": 1,
+            "ndcg@10": 1
+        },
+        "context": {
+            "mrr": 1,
+            "recall@1": 1,
+            "ndcg@1": 1,
+            "recall@5": 1,
+            "ndcg@5": 1,
+            "recall@10": 1,
+            "ndcg@10": 1
+        }
+    }
+}

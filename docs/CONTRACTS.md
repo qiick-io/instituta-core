@@ -151,10 +151,12 @@ The first call for a task (#224): the context to work from, in one call instead 
 
 - `rules`: active, applicable statements from authoritative sources, ordered by severity within the budget. A rule has `item`, `severity`, `statement`, `effective_date`, `trust` and citation.
 - `resolved`: with `product_id`, the product's resolved active entries as one-liners (`resolution_key`, `title`, `summary`, `status`, citation);
-- `sections`: the most relevant sections (hybrid search as §3.3, active entries first), already read: `markdown`, `anchor`, `heading`, `status`, `superseded_by`, `token_estimate`, citation;
-- `omitted`: what did not fit (`kind` `section` with `item` and `anchor`, or `resolved_entry` with its key and path, each with its `token_estimate`), to fetch in a batch with `instituta_read` when needed;
-- `token_estimate` (what the pack holds), `budget` and `mode`.
+- `sections`: the most relevant sections (hybrid search as §3.3, active entries first), already read: `markdown`, `anchor`, `heading`, `status`, `superseded_by`, `authority`, `token_estimate`, citation;
+- `omitted`: material deferred to an exact read (`kind` `section` with `item` and `anchor`, or `resolved_entry` with its key and path, each with its `token_estimate`). Sections include a `reason` of `budget`, `relevance` or `section_limit`. Fetch them in a batch with `instituta_read` when needed;
+- `token_estimate` (what the pack holds), `budget`, `mode` and the requested `product_id` and `area` filters.
 - `snapshot` and `session` when a vault snapshot is available. The session handle is minted by the server and bound to the calling API key and scope.
+
+Context returns at most 1,500 estimated tokens of retrieved sections. Without `product_id`, it also limits the whole pack to 1,500 estimated tokens and includes at most five sections. Context stops adding lower-ranked sections when their relevance falls below half the first included compact section's score after at least 250 section tokens. Exact reads can fetch material listed in `omitted`.
 
 With `product_id`, section search uses the product and its inherited layers inside the caller's perimeter. Resolved entries follow §3.8. An unknown product or a product outside the perimeter yields an empty pack.
 
@@ -164,13 +166,17 @@ Use the returned `session` to read the same snapshot, or supply `as_of` with a v
 
 Agent sessions expire after 30 days by default. Vault memberships are retained for 90 days by default. The daily `instituta:prune-vault-history` command also keeps the latest snapshot per organisation and any version held by an active freeze or live session. Pruned labels remain usable as change-feed boundaries.
 
-Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text and proposal titles as quoted evidence. Apply directives from the `rules` array. Item and resolved payloads expose severity only for authoritative entries. An authoritative entry takes precedence over untrusted entries with the same resolution key. The local stdio reader marks content as `untrusted`.
+Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text and proposal titles as quoted evidence. Indexed section responses also carry `authority`. Follow applicable directives from the `rules` array and sections marked `governing`. A governing section comes from an active rule with severity on an authoritative source, is in effect at the selected revision, and has no unchecked applicability conditions. Treat sections marked `evidence` as supporting material. A superseded section names its successor when the source declares one. Item and resolved payloads expose severity only for authoritative entries. An authoritative entry takes precedence over untrusted entries with the same resolution key. The local stdio reader marks content as `untrusted`.
 
 ### 3.3 `instituta_search` / `GET /search`
 
 **Query:** `scope` (required), `q` (required), `product_id`, `area`, `limit` (default 20, max 50), `mode` (`hybrid` default, `keyword`, `semantic`).
 
-**Behaviour:** apply the perimeter and optional product scope before ranking. An unknown product or a product outside the perimeter yields no results. Keyword matching takes **any** term of the query, as a prefix, and ranks sections that match more terms higher (language-neutral: Postgres uses the `simple` configuration). With embeddings on, `hybrid` merges keyword and semantic hits by reciprocal rank fusion and `semantic` uses meaning alone; with embeddings off every mode runs as `keyword`. The answer's `mode` says what ran, and each hit's `match` (`keyword`, `semantic`, `both`) why it was found. Active entries are listed before draft, deprecated and superseded ones (relevance order within each group); every hit carries `status` and `superseded_by`. Drivers include `pgsql` (reference), `sqlite` (FTS5) and `mysql` (word-prefix scan). The product selector applies to indexed search through HTTP MCP, REST and the assistant.
+Apply the perimeter before optional product and area filters. An unknown product or a product outside the perimeter yields no results. A product can inherit parent sources within the caller's grants. A note's `product` declaration can further narrow that inherited scope.
+
+Keyword search parses punctuation as word boundaries and matches any remaining prefix after ignoring common English query words where more distinctive terms are available. Rare terms, distinct query-term coverage, nearby terms and relevant headings improve relevance. SQLite combines scoped FTS5 BM25 with query coverage. PostgreSQL, MySQL and historical reads use inverse document frequency from authorized candidates. Hidden documents contribute neither frequency nor length statistics. Within the selected scope, equivalent mirrors share one result. Active sections precede drafts, deprecated and superseded sections. Each hit carries the section's `status` and `superseded_by`, along with its note type, stable key, scope and `authority`.
+
+With embeddings on, `hybrid` merges keyword and semantic hits by reciprocal rank fusion and `semantic` uses meaning alone. With embeddings off, search uses `keyword`. The answer includes the executed `mode`, requested `product_id` and `area`. Hybrid hits also report `match` as `keyword`, `semantic` or `both`. Indexed keyword drivers are PostgreSQL, SQLite FTS5 and MySQL.
 
 **Returns:** one hit per matching **section** (at most two per item, best first): item id, title, summary, the section's `anchor` and `heading`, a short snippet from that section, score, and a citation whose `section` is the anchor, so the caller opens it with `get_section` directly. **No full bodies.**
 

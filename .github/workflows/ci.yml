@@ -47,11 +47,17 @@ jobs:
         run: composer install --no-interaction --prefer-dist --no-progress
 
       - name: Run public MCP evals
-        run: php artisan instituta:evals --no-interaction
+        run: |
+          php artisan instituta:evals --no-interaction
+          php artisan instituta:evals v2 --output=build/evals/retrieval --no-interaction
 
       - name: Publish job summary
         if: always() && hashFiles('build/evals/report.md') != ''
-        run: cat build/evals/report.md >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          cat build/evals/report.md >> "$GITHUB_STEP_SUMMARY"
+          if [ -f build/evals/retrieval/report.md ]; then
+            cat build/evals/retrieval/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Upload reports
         if: always() && hashFiles('build/evals/report.json') != ''
@@ -61,6 +67,8 @@ jobs:
           path: |
             build/evals/report.json
             build/evals/report.md
+            build/evals/retrieval/report.json
+            build/evals/retrieval/report.md
 
   tests:
     name: PHP ${{ matrix.php }}
