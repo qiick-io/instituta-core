@@ -1,7 +1,7 @@
 /**
  * Reading view composition (no app-ui long-form reading pattern yet).
  * Built from existing @qiick items: page-layout, page-header, scroll-area,
- * table, collapsible, badge. Proposed upstream for app-ui.
+ * table, collapsible-section, badge. Proposed upstream for app-ui.
  * Drift check only allows overrides for installed registry files, so the
  * reason lives here instead of app-ui.overrides.json.
  */
@@ -13,12 +13,8 @@ import {
     ItemNeighbourhood,
     type Neighbourhood,
 } from '@/components/brain/item-neighbourhood';
+import { CollapsibleSection } from '@/components/collapsible-section';
 import { Button } from '@/components/ui/button';
-import {
-    Collapsible,
-    CollapsibleContent,
-    CollapsibleTrigger,
-} from '@/components/ui/collapsible';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
     Table,
@@ -339,11 +335,11 @@ export function ItemReader({
                 )}
 
                 {item.tables.length > 0 ? (
-                    <Collapsible defaultOpen>
-                        <CollapsibleTrigger className="text-sm font-medium underline-offset-4 hover:underline">
-                            {t('brain.reading.structuredTables')}
-                        </CollapsibleTrigger>
-                        <CollapsibleContent className="mt-3 space-y-4">
+                    <CollapsibleSection
+                        label={t('brain.reading.structuredTables')}
+                        defaultOpen
+                    >
+                        <div className="space-y-4">
                             {item.tables.map((table) => (
                                 <div
                                     key={table.table_key}
@@ -393,8 +389,8 @@ export function ItemReader({
                                     </Table>
                                 </div>
                             ))}
-                        </CollapsibleContent>
-                    </Collapsible>
+                        </div>
+                    </CollapsibleSection>
                 ) : null}
             </article>
         </div>
