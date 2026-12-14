@@ -9,8 +9,8 @@
     "uiParity": {
         "divergences": {
             "api-keys/create": {
-                "reason": "Instituta issues Brain keys. The permission picker includes Brain and Sources, defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked.",
-                "decision": "https://github.com/qiick-io/instituta-core/issues/584",
+                "reason": "Instituta issues Brain keys. The permission picker includes Brain and Sources, defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields (including Public / Internal / Restricted radio cards with one-line meanings, #649) and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked.",
+                "decision": "https://github.com/qiick-io/instituta-core/issues/649",
                 "review_by": "2027-01-31",
                 "changes": {
                     "/fields": {
@@ -242,14 +242,49 @@
                                 "descriptions": []
                             },
                             {
-                                "label": "Widest visibility",
-                                "kind": "select",
+                                "label": "Public Everyone with access to this brain, guests included (for example a client in the agency portal).",
+                                "kind": "radio",
                                 "hasRequiredMarker": false,
                                 "isRequired": false,
                                 "isReadOnly": false,
-                                "value": "Internal",
+                                "value": false,
                                 "placeholder": null,
-                                "descriptions": []
+                                "descriptions": [
+                                    {
+                                        "text": "Everyone with access to this brain, guests included (for example a client in the agency portal).",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Internal Owners and members. Guests only if they were given Internal access.",
+                                "kind": "radio",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": true,
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "Owners and members. Guests only if they were given Internal access.",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Restricted Owners only, plus keys and guests explicitly allowed to read Restricted content.",
+                                "kind": "radio",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": false,
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "Owners only, plus keys and guests explicitly allowed to read Restricted content.",
+                                        "key": null
+                                    }
+                                ]
                             },
                             {
                                 "label": "Folder",
@@ -378,6 +413,22 @@
                                 "key": null
                             },
                             {
+                                "text": "Widest visibility",
+                                "key": null
+                            },
+                            {
+                                "text": "Everyone with access to this brain, guests included (for example a client in the agency portal).",
+                                "key": null
+                            },
+                            {
+                                "text": "Owners and members. Guests only if they were given Internal access.",
+                                "key": null
+                            },
+                            {
+                                "text": "Owners only, plus keys and guests explicitly allowed to read Restricted content.",
+                                "key": null
+                            },
+                            {
                                 "text": "Optional: only items inside this folder of the brain.",
                                 "key": null
                             },
@@ -407,6 +458,9 @@
                             "Your account cannot grant access to this resource.",
                             "Limit what this key can see and who it acts as inside the Brain.",
                             "Give each agent its own key, so you can see and revoke it on its own.",
+                            "Everyone with access to this brain, guests included (for example a client in the agency portal).",
+                            "Owners and members. Guests only if they were given Internal access.",
+                            "Owners only, plus keys and guests explicitly allowed to read Restricted content.",
                             "Optional: only items inside this folder of the brain.",
                             "This key can read the brain and report gaps. Access follows the key’s current perimeter and visibility limit. Gap reports count towards the key’s request rate limit.",
                             "It cannot open or approve proposals, change settings or act as you.",

@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { AreaLimitsFields } from '@/components/brain/area-limits-fields';
+import { ChoiceCards } from '@/components/choice-cards';
 import {
     Field,
     FieldDescription,
@@ -17,6 +18,10 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { STRING_LIMITS } from '@/lib/string-limits';
+import {
+    visibilityChoiceCards,
+    visibilityFieldHelp,
+} from '@/lib/visibility-choices';
 
 type BrainAccessFormValues = {
     principal: string;
@@ -53,7 +58,7 @@ export function BrainAccessFields({
     const { t } = useTranslation();
 
     const selectField = (
-        key: 'principal' | 'max_visibility' | 'role',
+        key: 'principal' | 'role',
         label: string,
         options: { value: string; label: string }[],
         hint?: string,
@@ -74,7 +79,7 @@ export function BrainAccessFields({
                 </FieldLabel>
                 <Select
                     name={key}
-                    required={key !== 'max_visibility'}
+                    required
                     value={values[key]}
                     disabled={isProcessing}
                     onValueChange={(value) => {
@@ -164,14 +169,24 @@ export function BrainAccessFields({
                 </Field>
             ) : null}
 
-            {selectField(
-                'max_visibility',
-                t('brain.keys.fieldMaxVisibility'),
-                ['public', 'internal', 'restricted'].map((visibility) => ({
-                    value: visibility,
-                    label: t(`brain.sources.visibilities.${visibility}`),
-                })),
-            )}
+            <Field data-invalid={errors.max_visibility ? true : undefined}>
+                <ChoiceCards
+                    label={t('brain.keys.fieldMaxVisibility')}
+                    choices={visibilityChoiceCards(t)}
+                    value={values.max_visibility}
+                    onChange={(choice) => {
+                        onFieldChange('max_visibility', choice);
+                        onClearErrors('max_visibility');
+                    }}
+                    help={visibilityFieldHelp(t)}
+                    disabled={isProcessing}
+                    isInvalid={Boolean(errors.max_visibility)}
+                    errorId="api-key-max_visibility-error"
+                />
+                <FieldError id="api-key-max_visibility-error">
+                    {errors.max_visibility}
+                </FieldError>
+            </Field>
 
             <AreaLimitsFields
                 idPrefix="api_key"

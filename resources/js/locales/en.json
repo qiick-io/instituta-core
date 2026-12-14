@@ -861,6 +861,15 @@
                 "internal": "Internal",
                 "restricted": "Restricted"
             },
+            "visibilityMeanings": {
+                "public": "Everyone with access to this brain, guests included (for example a client in the agency portal).",
+                "internal": "Owners and members. Guests only if they were given Internal access.",
+                "restricted": "Owners only, plus keys and guests explicitly allowed to read Restricted content."
+            },
+            "visibilityHelp": {
+                "label": "About who can read it",
+                "text": "Here it sets who can see the source and the default for notes written in Instituta. Files synced from a repository keep the visibility set in their frontmatter or in the repository's instituta.json (Internal if none). On a key or group it is the widest level it can read. Which one? Public for a public repository such as a UI kit, Internal for decisions and roadmaps, Restricted for contracts, personal data and security notes."
+            },
             "fieldGitCredential": "Git credential (for private repositories)",
             "gitCredentialNone": "None",
             "gitCredentialHint": "Choose a credential for this repository’s host.",
@@ -951,8 +960,8 @@
                     "trustText": "Trust controls whether agents treat statements as evidence or as higher-authority guidance.",
                     "personalData": "About personal data",
                     "personalDataText": "Personal data is excluded unless you explicitly allow it with Restricted access.",
-                    "visibility": "About default visibility",
-                    "visibilityText": "Default visibility is applied to the items indexed from this source.",
+                    "visibility": "About who can read it",
+                    "visibilityText": "On a source this sets who can see the source record and is the default for native notes. Synced items take visibility from each file’s frontmatter, then the repository’s instituta.json, otherwise Internal — this picker does not reclassify imported files. On a key or group grant it is the widest visibility that grant may read, and a key must stay within its principal’s covering grant. Which one should I pick? Use Public for a public repository such as a UI kit; Internal for decisions and roadmaps; Restricted for contracts, personal data and security notes.",
                     "sync": "About sync schedule",
                     "syncText": "The source is checked on this schedule. Manual sync is always available."
                 },
@@ -1463,7 +1472,8 @@
             "pathPrefixPlaceholder": "e.g. rules/engineering",
             "pathPrefixHint": "Optional: only items inside this folder of the brain.",
             "maxVisibilityLabel": "Visibility",
-            "followsRole": "Follows the role"
+            "followsRole": "Follows the role",
+            "followsRoleDescription": "Uses the role’s default ceiling (guest Public, member Internal, owner Restricted) unless you pick an explicit level."
         }
     },
     "activity": {

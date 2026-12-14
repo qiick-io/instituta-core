@@ -6,6 +6,7 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Enums\SyncStatusEnum;
+use App\Http\Requests\Brain\OnboardSourceRequest;
 use App\Jobs\SyncSourceJob;
 use App\Models\Company;
 use App\Models\GitCredential;
@@ -533,7 +534,35 @@ it('keeps visibility, sharing and sync in the collapsed advanced section', funct
         ->click($advanced)
         ->assertAttribute($advanced, 'aria-expanded', 'true')
         ->assertSee('Who can read it')
+        ->assertSee('Owners and members. Guests only if they were given Internal access.')
+        ->click('button[aria-label="About who can read it"]')
+        ->assertSee('Public for a public repository such as a UI kit')
         ->assertSee('Every 15 minutes');
+});
+
+it('reveals and focuses a rejected visibility choice inside Advanced', function (): void {
+    $advanced = '[data-slot="collapsible-trigger"]:has-text("Advanced")';
+    $page = openSourceReviewForStepUp()->assertAttribute($advanced, 'aria-expanded', 'false');
+    app()->resolving(OnboardSourceRequest::class, function (OnboardSourceRequest $request): void {
+        $request->merge(['default_visibility' => 'invalid']);
+    });
+
+    $page->click('[role="dialog"] button:has-text("Add source")')
+        ->assertAttribute($advanced, 'aria-expanded', 'true')
+        ->assertVisible('#add-source-default_visibility-error')
+        ->assertPresent('#add-source-validation-summary a[href="#add-source-default_visibility"]')
+        ->wait(0.5)
+        ->assertScript(<<<'JS'
+            () => {
+                const error = document.getElementById('add-source-default_visibility-error');
+                const focusedRadio = document.querySelector('#add-source-default_visibility [role="radio"]:focus');
+                const description = focusedRadio?.getAttribute('aria-describedby')?.split(' ') ?? [];
+                return description.includes(error.id)
+                    && document.getElementById('app-live-assertive')?.textContent?.includes(error.textContent.trim());
+            }
+            JS);
+
+    expect(Source::query()->count())->toBe(0);
 });
 
 it('focuses the branch field after step-up when the server rejects the ref', function (): void {
