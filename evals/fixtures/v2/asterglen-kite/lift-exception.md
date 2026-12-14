@@ -1,6 +1,7 @@
 ---
 title: Lift clearance exception
 type: rule
+severity: must
 area: shutter-operations
 status: active
 visibility: public

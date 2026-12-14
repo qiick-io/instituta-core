@@ -12,10 +12,17 @@ final readonly class SearchQueryData
 
     public const float HEADING_WEIGHT = 1.25;
 
+    /** Keep natural-language requests within one bounded set of keyword probes. */
+    private const int MAX_TERMS = 32;
+
+    private const int MAX_PHRASES = 16;
+
     private const array COMMON_WORDS = [
-        'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'do', 'does', 'for', 'from', 'had', 'has', 'have',
-        'how', 'i', 'in', 'is', 'it', 'may', 'of', 'on', 'or', 'our', 'should', 'that', 'the', 'their', 'them',
-        'this', 'to', 'was', 'we', 'what', 'when', 'where', 'which', 'who', 'will', 'with', 'you', 'your',
+        'a', 'about', 'also', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'could', 'did', 'do', 'does',
+        'each', 'else', 'enough', 'for', 'from', 'get', 'go', 'had', 'has', 'have', 'here', 'how', 'i', 'in',
+        'including', 'is', 'it', 'just', 'may', 'me', 'my', 'need', 'now', 'of', 'on', 'once', 'or', 'our',
+        'please', 'should', 'something', 'that', 'the', 'their', 'them', 'then', 'there', 'this', 'to', 'too',
+        'use', 'want', 'was', 'we', 'were', 'what', 'when', 'where', 'which', 'who', 'will', 'with', 'would', 'you', 'your',
     ];
 
     /** @return list<string> */
@@ -25,29 +32,63 @@ final readonly class SearchQueryData
         preg_match_all($word, mb_strtolower($query), $matches);
 
         $terms = array_values(array_unique($matches[0]));
-        $distinctive = array_values(array_diff($terms, self::COMMON_WORDS));
+        $distinctive = array_values(array_filter(array_diff($terms, self::COMMON_WORDS),
+            static fn (string $term): bool => mb_strlen($term) > 1 && preg_match('/^\p{N}+$/u', $term) !== 1));
 
-        return $distinctive === [] ? $terms : $distinctive;
+        return array_slice($distinctive === [] ? $terms : $distinctive, 0, self::MAX_TERMS);
     }
 
-    /** Match prefixes at word boundaries without rewarding repeated mentions in long records.
-     *
-     * @param  list<string>  $terms
-     */
-    public static function score(array $terms, string $title, string $heading, string $body, int $tokens): float
+    /** @return list<string> */
+    public static function phrases(string $query, bool $isUnderscorePartOfWord = false): array
     {
-        $title = mb_strtolower($title);
-        $heading = mb_strtolower($heading);
-        $body = mb_strtolower($body);
-        $score = 0.0;
-        $lengthPenalty = max(1.0, $tokens / self::BODY_LENGTH_PIVOT) ** 2;
+        $word = $isUnderscorePartOfWord ? '[\p{L}\p{N}_]+' : '[\p{L}\p{N}]+';
+        $query = mb_strtolower($query);
+        preg_match_all("/$word(?:-$word)+/u", $query, $compounds);
+        $phrases = str_replace('-', ' ', $compounds[0]);
 
-        foreach ($terms as $term) {
-            $prefix = '/(?<![\p{L}\p{N}])'.preg_quote($term, '/').'/u';
-            $score += preg_match($prefix, $title) + self::HEADING_WEIGHT * preg_match($prefix, $heading)
-                + preg_match($prefix, $body) / $lengthPenalty;
+        preg_match_all("/$word/u", $query, $words);
+        $terms = array_fill_keys(self::terms($query, $isUnderscorePartOfWord), true);
+        foreach (array_slice($words[0], 0, -1) as $position => $current) {
+            $next = $words[0][$position + 1];
+            if (isset($terms[$current], $terms[$next]) && $current !== $next) {
+                $phrases[] = $current.' '.$next;
+            }
         }
 
-        return $score;
+        return array_slice(array_values(array_unique($phrases)), 0, self::MAX_PHRASES);
+    }
+
+    /**
+     * @param  list<string>  $terms
+     * @return array<int, bool> Matching positions with a title or heading match.
+     */
+    public static function matches(array $terms, string $title, string $heading, string $body): array
+    {
+        $topic = $title."\n".$heading;
+        $matches = [];
+        foreach ($terms as $position => $term) {
+            $prefix = '/(?<![\p{L}\p{N}])'.str_replace(' ', '[^\p{L}\p{N}]+', preg_quote($term, '/')).'/iu';
+            $isTopical = preg_match($prefix, $topic) === 1;
+            if ($isTopical || preg_match($prefix, $body) === 1) {
+                $matches[$position] = $isTopical;
+            }
+        }
+
+        return $matches;
+    }
+
+    /**
+     * @param  array<int, bool>  $matches
+     * @param  non-empty-array<int, int>  $frequencies
+     */
+    public static function scopedScore(array $matches, array $frequencies, int $documents, int $tokens): float
+    {
+        $strength = 0.0;
+        foreach ($matches as $position => $isTopical) {
+            $idf = 0.5 + log((1 + $documents) / (1 + $frequencies[$position]));
+            $strength += $idf * ($isTopical ? 1.75 : 1);
+        }
+
+        return $strength * (1 + count($matches) / count($frequencies)) / max(1.0, $tokens / self::BODY_LENGTH_PIVOT);
     }
 }

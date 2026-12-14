@@ -12,7 +12,7 @@ use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
- * MySQL keyword search ranks eligible sections by how many distinct word prefixes match.
+ * MySQL keyword search ranks distinct word prefixes using the frequency within eligible sections.
  */
 final class MysqlKeywordSearchDriver implements SearchIndexContract
 {
@@ -51,15 +51,18 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             ->join('items', 'items.id', '=', 'item_sections.item_id')
             ->select(['item_sections.id as section_id', 'item_sections.item_id']);
 
-        $this->rankPrefixes($ranked, $terms)
-            ->having('score', '>', 0)
-            ->orderByDesc('score')
-            ->orderBy('item_sections.id')
-            ->limit($limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2);
-
         if ($area !== null && $area !== '') {
             $ranked->where('items.area', $area);
         }
+
+        $terms = [...$terms, ...SearchQueryData::phrases($query, isUnderscorePartOfWord: true)];
+        $features = $this->prefixFeatures($ranked->addSelect('item_sections.token_estimate as tokens'), $terms);
+        $scores = app(KeywordCoverageService::class)->rank($features, count($terms));
+        $ranked = DB::query()->useWritePdo()->fromSub($scores, 'keyword_scores')
+            ->where('score', '>', 0)
+            ->orderByDesc('score')
+            ->orderBy('section_id')
+            ->limit($limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2);
 
         $matches = DB::query()->useWritePdo()->fromSub($ranked, 'ranked_sections')
             ->join('item_sections', 'item_sections.id', '=', 'ranked_sections.section_id')
@@ -83,31 +86,34 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
      *
      * @param  list<string>  $terms
      */
-    private function rankPrefixes(Builder $ranked, array $terms): Builder
+    private function prefixFeatures(Builder $ranked, array $terms): Builder
     {
-        $regexScore = implode(' + ', array_fill(0, count($terms), 'REGEXP_LIKE('.self::SECTION_TEXT.", ?, 'i')"));
-        $regexPrefixes = array_map(static fn (string $term): string => self::WORD_START.$term, $terms);
-        $headingMatches = implode(' + ', array_fill(0, count($terms), "REGEXP_LIKE(item_sections.heading, ?, 'i')"));
-        $lengthPivot = SearchQueryData::BODY_LENGTH_PIVOT;
-        // A separate heading match offsets the body-length penalty for topical sections.
-        $lengthPenalty = "GREATEST(1.0, item_sections.token_estimate / {$lengthPivot}.0)";
-
-        if (! mb_check_encoding(implode('', $terms), 'ASCII')) {
-            return $ranked->selectRaw("($regexScore) / $lengthPenalty + ($headingMatches) AS score", [...$regexPrefixes, ...$regexPrefixes]);
+        $usesAsciiPath = mb_check_encoding(implode('', $terms), 'ASCII');
+        if ($usesAsciiPath) {
+            $text = 'CONVERT('.self::SECTION_TEXT.' USING utf8mb4)';
+            // LIMIT prevents the lateral expression from being inlined into every term check.
+            $ranked->joinLateral(DB::query()->selectRaw("
+                CASE WHEN OCTET_LENGTH($text) = CHAR_LENGTH($text) THEN
+                    CAST(CONCAT(' ', REGEXP_REPLACE(LOWER($text COLLATE utf8mb4_bin), '[^a-z0-9_ ]+', ' ', 1, 0, 'c')) AS BINARY)
+                END AS ascii_words
+            ")->limit(1), 'keyword_text');
         }
 
-        $text = 'CONVERT('.self::SECTION_TEXT.' USING utf8mb4)';
-        // LIMIT prevents the lateral expression from being inlined into every term check.
-        $ranked->joinLateral(DB::query()->selectRaw("
-            CASE WHEN OCTET_LENGTH($text) = CHAR_LENGTH($text) THEN
-                CAST(CONCAT(' ', REGEXP_REPLACE(LOWER($text COLLATE utf8mb4_bin), '[^a-z0-9_ ]+', ' ', 1, 0, 'c')) AS BINARY)
-            END AS ascii_words
-        ")->limit(1), 'keyword_text');
+        foreach ($terms as $position => $term) {
+            $prefix = self::WORD_START.str_replace(' ', '[^[:alnum:]_]+', $term);
+            $regex = 'REGEXP_LIKE('.self::SECTION_TEXT.", ?, 'i')";
+            if ($usesAsciiPath && ! str_contains($term, ' ')) {
+                $ranked->selectSub("SELECT IF(keyword_text.ascii_words IS NULL, $regex,
+                    LOCATE(CAST(? AS BINARY), keyword_text.ascii_words) > 0)", 'term_'.$position)
+                    ->addBinding([$prefix, ' '.$term], 'select');
+            } else {
+                $ranked->selectSub("SELECT $regex", 'term_'.$position)->addBinding($prefix, 'select');
+            }
 
-        $asciiScore = implode(' + ', array_fill(0, count($terms), '(LOCATE(CAST(? AS BINARY), keyword_text.ascii_words) > 0)'));
-        $asciiPrefixes = array_map(static fn (string $term): string => ' '.$term, $terms);
+            $ranked->selectSub("SELECT REGEXP_LIKE(CONCAT_WS(' ', items.title, item_sections.heading), ?, 'i')", 'topic_'.$position)
+                ->addBinding($prefix, 'select');
+        }
 
-        return $ranked->selectRaw("IF(keyword_text.ascii_words IS NULL, $regexScore, $asciiScore) / $lengthPenalty + ($headingMatches) AS score",
-            [...$regexPrefixes, ...$asciiPrefixes, ...$regexPrefixes]);
+        return $ranked;
     }
 }

@@ -1,6 +1,7 @@
 ---
 title: Frost-check clearance
 type: rule
+severity: must
 area: shutter-operations
 status: active
 visibility: public

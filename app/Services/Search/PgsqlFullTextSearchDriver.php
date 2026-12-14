@@ -28,69 +28,52 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
         ?string $area = null,
         int $limit = 20,
     ): array {
-        if (trim($query) === '') {
+        $terms = SearchQueryData::terms($query);
+        if ($terms === []) {
             return [];
         }
 
         $limit = max(1, min(50, $limit));
-        $allowedItemsSql = $allowedItems->toSql();
+        $terms = [...$terms, ...SearchQueryData::phrases($query)];
+        $prefixes = array_map(static fn (string $term): string => "('".str_replace(' ', "' <-> '", $term)."':*)", $terms);
+        $tsQuery = implode(' | ', $prefixes);
+        $features = DB::table('item_sections')->useWritePdo()
+            ->join('items', 'items.id', '=', 'item_sections.item_id')
+            ->select(['item_sections.id as section_id', 'item_sections.item_id', 'item_sections.token_estimate as tokens'])
+            ->whereRaw("item_sections.search_vector @@ to_tsquery('simple', ?)", [$tsQuery])
+            ->whereIn('item_sections.item_id', $allowedItems);
 
-        $tsQuery = $this->toTsQuery($query);
-        if ($tsQuery === '') {
-            return [];
-        }
-
-        $lengthPivot = SearchQueryData::BODY_LENGTH_PIVOT;
-        $bindings = [$tsQuery, $tsQuery, $tsQuery, $tsQuery, $tsQuery, ...$allowedItems->getBindings()];
-        $areaSql = '';
         if ($area !== null && $area !== '') {
-            $areaSql = ' AND i.area = ?';
-            $bindings[] = $area;
+            $features->where('items.area', $area);
         }
-        // Fetch more than asked: several sections of one item may match (#216).
-        $bindings[] = $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2;
 
-        /** @var list<object{section_id: string, item_id: string, snippet: string, score: float|int|string}> $rows */
-        $rows = DB::selectFromWriteConnection(
-            <<<SQL
-            SELECT
-                s.id AS section_id,
-                s.item_id AS item_id,
-                ts_headline(
-                    'simple',
-                    s.body,
-                    to_tsquery('simple', ?),
-                    'MaxWords=20, MinWords=5, MaxFragments=1'
-                ) AS snippet,
-                ts_rank(s.search_vector, to_tsquery('simple', ?)) / greatest(1.0, s.token_estimate / {$lengthPivot}.0)
-                    + ts_rank(to_tsvector('simple', coalesce(s.heading, '')), to_tsquery('simple', ?))
-                    + ts_rank(to_tsvector('simple', i.title), to_tsquery('simple', ?)) AS score
-            FROM item_sections s
-            INNER JOIN items i ON i.id = s.item_id
-            WHERE s.search_vector @@ to_tsquery('simple', ?)
-              AND s.item_id IN ({$allowedItemsSql})
-              {$areaSql}
-            ORDER BY score DESC, s.id
-            LIMIT ?
-            SQL,
-            $bindings,
-        );
+        foreach ($prefixes as $position => $prefix) {
+            $features->selectSub("SELECT (item_sections.search_vector @@ to_tsquery('simple', ?))::integer", 'term_'.$position)
+                ->addBinding($prefix, 'select');
+            $features->selectSub("SELECT (to_tsvector('simple', concat_ws(' ', items.title, item_sections.heading))
+                @@ to_tsquery('simple', ?))::integer", 'topic_'.$position)->addBinding($prefix, 'select');
+        }
 
-        return $this->hits->hydrate($perimeter, array_map(static fn (object $row): array => [
-            'section_id' => (string) $row->section_id,
-            'item_id' => (string) $row->item_id,
-            'snippet' => (string) $row->snippet,
-            'score' => (float) $row->score,
-        ], $rows), $limit);
-    }
+        $ranked = app(KeywordCoverageService::class)->rank($features, count($terms))
+            ->orderByDesc('score')
+            ->orderBy('section_id')
+            ->limit($limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2);
 
-    /**
-     * Any term, as a prefix (#217): `colour:* | primary:*`. Language-neutral (`simple`), so an
-     * Italian or German brain matches as well as an English one; ts_rank still ranks sections that
-     * match more terms first.
-     */
-    private function toTsQuery(string $query): string
-    {
-        return implode(' | ', array_map(static fn (string $term): string => "'".$term."':*", SearchQueryData::terms($query)));
+        $matches = DB::query()->useWritePdo()->fromSub($ranked, 'ranked_sections')
+            ->join('item_sections', 'item_sections.id', '=', 'ranked_sections.section_id')
+            ->select('ranked_sections.*')
+            ->selectRaw("ts_headline('simple', item_sections.body, to_tsquery('simple', ?),
+                'MaxWords=20, MinWords=5, MaxFragments=1') AS snippet", [$tsQuery])
+            ->orderByDesc('ranked_sections.score')
+            ->orderBy('ranked_sections.section_id')
+            ->get()
+            ->map(static fn (object $row): array => [
+                'section_id' => (string) $row->section_id,
+                'item_id' => (string) $row->item_id,
+                'snippet' => (string) $row->snippet,
+                'score' => (float) $row->score,
+            ]);
+
+        return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit);
     }
 }

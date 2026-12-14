@@ -1,6 +1,7 @@
 ---
 title: Paper marker changeover
 type: rule
+severity: must
 area: shutter-operations
 status: active
 visibility: public

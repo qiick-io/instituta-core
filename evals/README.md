@@ -29,16 +29,22 @@ All 76 cases passed. The [v1 baseline](baselines/v1.json) records the retrieval 
 
 ## Results for v2
 
-The independent retrieval dataset uses six full questions about a fictional shutter workshop. Run it with the same environment as v1 and pass `v2 --output=build/evals/retrieval`.
+The retrieval dataset uses six full questions about a fictional shutter workshop.
+Its corpus includes a long inventory, short near-duplicate workshop notes, and
+different products and areas. Most questions run without a product or area
+filter. Run it with the same environment as v1 and pass
+`v2 --output=build/evals/retrieval`.
 
-| Measure                            | Before | After |
-| ---------------------------------- | -----: | ----: |
-| Governing section first in search  |    0/6 |   6/6 |
-| Governing section first in context |    0/6 |   6/6 |
-| Median estimated context tokens    |  3,655 |   179 |
-| MCP errors                         |      4 |     0 |
+| Measure                            | Previous ranking on expanded fixture | Scoped rarity and coverage |
+| ---------------------------------- | -----------------------------------: | -------------------------: |
+| Governing section first in search  |                                  4/6 |                        6/6 |
+| Governing section first in context |                                  4/6 |                        6/6 |
+| Median estimated context tokens    |                                1,722 |                        981 |
+| MCP errors                         |                                    0 |                          0 |
 
-In the baseline, two hyphenated questions failed in both tools. Replacing the hyphens with spaces cleared the errors and left both first-result scores and the median token estimate unchanged. The v2 gate requires the governing section first for every case and a median of at most 1,500 estimated tokens. The separate v1 catalog, baseline and safety checks still run.
+The v2 gate requires the governing section first for every case and a median of
+at most 1,500 estimated tokens. The separate v1 catalog, baseline and safety
+checks still run.
 
 ## How scoring works
 

@@ -10,7 +10,7 @@ Full questions can match common words in long manuals and inventories. Raw hit c
 
 ## Decision
 
-Rank sections inside the existing source, product and area grants. Parse keyword terms as literal prefixes and balance heading matches and body length with retrieval relevance. Keep source trust separate from a section's rule authority. Record supersession and canonical mirror relationships in existing note frontmatter so the same metadata remains available to live and pinned reads. Keep one citation for equivalent sections after access checks. Reserve room for the first compact hit and defer oversized supporting sections to exact reads.
+Rank sections inside the existing source, product and area grants. Parse keyword terms as literal prefixes and score distinct query coverage, rarity and nearby terms alongside heading matches and body length. Compute inverse document frequency inside the authorized scope. SQLite uses a temporary FTS5 index of authorized matches for BM25. Keep source trust separate from a section's rule authority. Record supersession and canonical mirror relationships in existing note frontmatter so the same metadata remains available to live and pinned reads. Keep one citation for equivalent sections after access checks. Reserve room for the first compact hit. Cap section text, and defer lower-scoring material to exact reads once the packet has enough useful content.
 
 ## Alternatives considered
 

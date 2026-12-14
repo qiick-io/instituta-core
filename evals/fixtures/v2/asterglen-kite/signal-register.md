@@ -1,6 +1,7 @@
 ---
 title: Signal register correction
 type: rule
+severity: must
 area: shutter-operations
 status: active
 visibility: public
@@ -10,6 +11,6 @@ stable_key: rule.shutter.signal-register
 
 ## Signal register correction
 
-Record a corrected signal in the signal register, using the next numbered line.
+After the bell has rung, log a corrected signal in the signal register on the next numbered line.
 
 Fixture stamp signal-registerquartz.

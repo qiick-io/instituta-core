@@ -1,0 +1,40 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Search;
+
+use App\Brain\Data\SearchQueryData;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\DB;
+
+/** Computes inverse document frequency from features produced inside the authorized scope. */
+final class KeywordCoverageService
+{
+    /** Rank one row per eligible section. Each term has a presence flag and a topical flag. */
+    public function rank(Builder $features, int $termCount): Builder
+    {
+        $covered = [];
+        $weighted = [];
+        for ($position = 0; $position < $termCount; $position++) {
+            $match = 'term_'.$position;
+            $topic = 'topic_'.$position;
+            $covered[] = $match;
+            $weighted[] = "$match * (1.0 + 0.75 * $topic) * (0.5 + ln((1.0 + count(*) OVER ()) / (1.0 + sum($match) OVER ())))";
+        }
+
+        $coverage = implode(' + ', $covered);
+        $strength = implode(' + ', $weighted);
+        $lengthPivot = SearchQueryData::BODY_LENGTH_PIVOT;
+
+        $featuresSql = $features->toSql();
+        $rankedSql = <<<SQL
+            SELECT section_id, item_id,
+                ($strength) * (1.0 + ($coverage) / {$termCount}.0) / greatest(1.0, tokens / {$lengthPivot}.0) AS score
+            FROM ($featuresSql) AS keyword_features
+            SQL;
+
+        return DB::query()->useWritePdo()->fromSub($rankedSql, 'keyword_relevance')
+            ->addBinding($features->getBindings(), 'from');
+    }
+}

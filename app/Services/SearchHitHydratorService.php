@@ -22,7 +22,12 @@ final class SearchHitHydratorService
     public const int MAX_SECTIONS_PER_ITEM = 2;
 
     /** Relevant short rules get a small advantage over references with similar keyword matches. */
-    private const float GOVERNING_RULE_WEIGHT = 1.10;
+    private const float GOVERNING_RULE_WEIGHT = 1.35;
+
+    private const float POLICY_NOTE_WEIGHT = 1.20;
+
+    /** Keep navigational headings below sections that contain an answer. */
+    private const float HEADING_ONLY_WEIGHT = 0.25;
 
     /**
      * @param  list<array{section_id: string, item_id: string, snippet: string, score: float}>  $matches  best first
@@ -75,8 +80,17 @@ final class SearchHitHydratorService
     public function hit(Item $item, ItemSection $section, string $trust, string $snippet, float $score, \DateTimeInterface $effectiveAt): array
     {
         $metadata = SectionRetrievalService::metadata($item, $section, $trust, $effectiveAt);
-        if ($metadata['authority'] === 'governing' && $section->token_estimate <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS) {
-            $score *= self::GOVERNING_RULE_WEIGHT;
+        if ($metadata['status'] === 'active') {
+            if ($metadata['authority'] === 'governing' && $section->token_estimate <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS) {
+                $score *= self::GOVERNING_RULE_WEIGHT;
+            } elseif ($trust === 'authoritative' && in_array($item->type, ['rule', 'decision', 'convention'], true)) {
+                $score *= self::POLICY_NOTE_WEIGHT;
+            }
+        }
+
+        $text = $section->getAttributes()['mirror_text'] ?? $section->markdown ?? $section->body ?? '';
+        if (is_string($text) && preg_match('/\A#{1,6} [^\r\n]+\z/', trim($text)) === 1) {
+            $score *= self::HEADING_ONLY_WEIGHT;
         }
 
         return [

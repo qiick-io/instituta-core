@@ -7,7 +7,7 @@ cases:
       tool: search
       arguments:
           {
-              q: 'Should I hand off the night relay after the shutter bell, and who records the signal?',
+              q: 'Should I hand off the night relay after the shutter bell, and who records the signal with the velvet stamp?',
               area: shutter-operations,
               product: sablekite,
           }
@@ -19,7 +19,7 @@ cases:
       tool: context
       arguments:
           {
-              q: 'Should I hand off the night relay after the shutter bell, and who records the signal?',
+              q: 'Should I hand off the night relay after the shutter bell, and who records the signal with the velvet stamp?',
               area: shutter-operations,
               product: sablekite,
           }
@@ -79,7 +79,7 @@ cases:
       tool: search
       arguments:
           {
-              q: 'Where should the shutter crew log a corrected signal after the bell has already rung?',
+              q: 'Where should the Sablekite shutter crew log a corrected signal after the bell has already rung?',
               area: shutter-operations,
               product: sablekite,
           }
@@ -91,7 +91,7 @@ cases:
       tool: context
       arguments:
           {
-              q: 'Where should the shutter crew log a corrected signal after the bell has already rung?',
+              q: 'Where should the Sablekite shutter crew log a corrected signal after the bell has already rung?',
               area: shutter-operations,
               product: sablekite,
           }

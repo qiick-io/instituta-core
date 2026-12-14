@@ -65,7 +65,14 @@ final class IndexedContractService
      */
     private const int CONTEXT_CANDIDATE_HITS = 30;
 
-    private const int CONTEXT_SUPPORTING_SECTION_MAX_TOKENS = 1500;
+    private const int CONTEXT_RETRIEVAL_MAX_TOKENS = 1500;
+
+    private const float CONTEXT_MIN_RELEVANCE_RATIO = 0.50;
+
+    private const int CONTEXT_UNSCOPED_SECTION_LIMIT = 5;
+
+    /** Keep compact supporting clauses before applying the relevance cutoff. */
+    private const int CONTEXT_MIN_SECTION_TOKENS = 250;
 
     private const int GRAPH_BATCH_SIZE = 100;
 
@@ -298,8 +305,9 @@ final class IndexedContractService
         ['mode' => $modeUsed, 'results' => $hits] = $this->searchFor(
             $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding,
         );
+        $retrievalBudget = $productId === null ? min($budget, self::CONTEXT_RETRIEVAL_MAX_TOKENS) : $budget;
         $topSectionTokens = $hits[0]['token_estimate'] ?? 0;
-        $summaryBudget = $budget - ($topSectionTokens <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS ? $topSectionTokens : 0);
+        $summaryBudget = $retrievalBudget - ($topSectionTokens <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS ? $topSectionTokens : 0);
         $rules = $this->contextRules(clone $items, $perimeter, $productId, $read, $summaryBudget, $tokensUsed);
         $includedItemIds = array_column($rules, 'item');
 
@@ -334,24 +342,37 @@ final class IndexedContractService
 
         $sectionRequests = [];
         $estimatedTokens = $tokensUsed;
+        $firstIncludedScore = null;
+        $firstIncludedTokens = null;
+        $hasReachedRelevanceCutoff = false;
         foreach ($hits as $index => $hit) {
             $anchor = $hit['anchor'];
             if (! $hitItems->has($hit['id']) || ! is_string($anchor)) {
                 continue;
             }
 
-            $isLongSupportingSection = $budget <= self::CONTEXT_DEFAULT_BUDGET && $sectionRequests !== []
-                && $hit['token_estimate'] > self::CONTEXT_SUPPORTING_SECTION_MAX_TOKENS;
-            if ($isLongSupportingSection || $estimatedTokens + $hit['token_estimate'] > $budget) {
+            $hasReachedRelevanceCutoff = $hasReachedRelevanceCutoff || ($firstIncludedScore !== null
+                && $firstIncludedScore > 0 && $firstIncludedTokens <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS
+                && $estimatedTokens - $tokensUsed >= self::CONTEXT_MIN_SECTION_TOKENS
+                && $hit['score'] < self::CONTEXT_MIN_RELEVANCE_RATIO * $firstIncludedScore);
+            $hasReachedSectionLimit = $productId === null && count($sectionRequests) >= self::CONTEXT_UNSCOPED_SECTION_LIMIT;
+            if ($hasReachedRelevanceCutoff || $hasReachedSectionLimit || $estimatedTokens + $hit['token_estimate'] > $retrievalBudget
+                || $estimatedTokens - $tokensUsed + $hit['token_estimate'] > self::CONTEXT_RETRIEVAL_MAX_TOKENS) {
                 $omitted[] = [
                     'kind' => 'section', 'trust' => $hit['trust'], 'item' => $hit['id'], 'anchor' => $anchor,
                     'title' => $hit['title'], 'token_estimate' => $hit['token_estimate'],
-                    'reason' => $isLongSupportingSection ? 'long_supporting_section' : 'budget',
+                    'reason' => match (true) {
+                        $hasReachedRelevanceCutoff => 'relevance',
+                        $hasReachedSectionLimit => 'section_limit',
+                        default => 'budget',
+                    },
                 ];
 
                 continue;
             }
 
+            $firstIncludedScore ??= $hit['score'];
+            $firstIncludedTokens ??= $hit['token_estimate'];
             $estimatedTokens += $hit['token_estimate'];
             $sectionRequests[$index] = ['item' => $hit['id'], 'anchor' => $anchor];
         }
@@ -650,27 +671,39 @@ final class IndexedContractService
             return [];
         }
 
+        $terms = [...$terms, ...SearchQueryData::phrases($query)];
+        $frequencies = array_fill(0, count($terms), 0);
         $limit = max(1, min(50, $limit));
         $hydrator = app(SearchHitHydratorService::class);
-        $results = [];
+        $candidates = [];
 
         foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $revision) {
             $item = $this->readItem($revision);
-            $matches = [];
 
             foreach ($item->sections as $section) {
-                $score = SearchQueryData::score($terms, $item->title, $section->heading, $section->body, $section->token_estimate);
-                if ($score <= 0) {
+                $matches = SearchQueryData::matches($terms, $item->title, $section->heading, $section->body);
+                if ($matches === []) {
                     continue;
                 }
 
-                $matches[] = $hydrator->hit($item, $section, $this->trust($item), mb_substr(trim($section->body), 0, 160), $score, $effectiveAt);
-            }
+                foreach (array_keys($matches) as $position) {
+                    $frequencies[$position]++;
+                }
 
-            $results = $hydrator->bestHits([...$results, ...$matches], $limit);
+                $candidates[] = [$matches, $hydrator->hit(
+                    $item, $section, $this->trust($item), mb_substr(trim($section->body), 0, 160), 1.0, $effectiveAt,
+                )];
+            }
         }
 
-        return $this->publicSearchHits($results);
+        $documents = count($candidates);
+        $results = [];
+        foreach ($candidates as [$matches, $hit]) {
+            $hit['score'] = round($hit['score'] * SearchQueryData::scopedScore($matches, $frequencies, $documents, $hit['token_estimate']), 6);
+            $results[] = $hit;
+        }
+
+        return $this->publicSearchHits($hydrator->bestHits($results, $limit));
     }
 
     /**

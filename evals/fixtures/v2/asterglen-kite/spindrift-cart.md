@@ -1,6 +1,7 @@
 ---
 title: Spindrift-cart inspection
 type: rule
+severity: must
 area: shutter-operations
 status: active
 visibility: public

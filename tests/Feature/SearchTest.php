@@ -417,10 +417,21 @@ it('ranks matching items inside the perimeter on the active driver', function ()
     $seed = searchSeed();
     $hit = searchIndexItem($seed, 'Brand voice', 'Use a calm teal brand voice in every product.', 'rules/brand.md');
     searchIndexItem($seed, 'Queue workers', 'Horizon queues and failed jobs.', 'rules/queues.md');
-    request()->attributes->set('instituta.api_key', $seed['key']);
-    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($seed['key']->fresh('principal'));
+    $credential = app(CreateApiKeyAction::class)->execute(
+        principal: $seed['principal'],
+        name: 'internal search',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $seed['org']->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Internal,
+    )['key'];
+    request()->attributes->set('instituta.api_key', $credential);
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($credential->fresh('principal'));
     $contract = app(IndexedContractService::class);
-    $before = $contract->search($perimeter, $seed['key'], 'brand voice');
+    $before = $contract->search($perimeter, $credential, 'brand voice');
+
+    $private = searchIndexItem($seed, 'Brand voice archive', str_repeat('brand voice archive ', 400), 'rules/internal-only.md');
+    $private->update(['visibility' => VisibilityEnum::Restricted]);
 
     $orgB = Organisation::factory()->create();
     $sourceB = Source::factory()->create(['organisation_id' => $orgB->id]);
@@ -441,11 +452,11 @@ it('ranks matching items inside the perimeter on the active driver', function ()
         'body' => 'brand voice leaked across tenants',
     ]);
 
-    $payload = $contract->search($perimeter, $seed['key'], 'brand voice');
+    $payload = $contract->search($perimeter, $credential, 'brand voice');
 
     $ids = collect($payload['results'])->pluck('id')->all();
     expect($ids)->toContain($hit->id)
-        ->and($ids)->not->toContain($foreign->id)
+        ->and($ids)->not->toContain($foreign->id, $private->id)
         ->and($payload['results'][0]['snippet'])->not->toBe('')
         ->and($payload['results'])->toBe($before['results']);
 });
@@ -511,13 +522,14 @@ it('ranks MySQL prefixes without timing out on megabyte sections that miss a ter
     $headers = ['Authorization' => 'Bearer '.$seed['plain']];
     $query = http_build_query(['scope' => $seed['org']->id, 'q' => 'canar kelvin_g missing']);
 
+    // Two terms and two adjacent phrases plus the unmatched term make five probes.
     $this->getJson('/api/v1/search?'.$query, $headers)
         ->assertOk()
         ->assertJsonCount(2, 'results')
         ->assertJsonPath('results.0.id', $unicode->id)
-        ->assertJsonPath('results.0.score', 2)
+        ->assertJsonPath('results.0.score', round((1 + log(4 / 3) + log(4 / 2)) * (1 + 2 / 5), 6))
         ->assertJsonPath('results.1.id', $ascii->id)
-        ->assertJsonPath('results.1.score', 1);
+        ->assertJsonPath('results.1.score', round((0.5 + log(4 / 3)) * (1 + 1 / 5), 6));
 
     $unicodeQuery = http_build_query(['scope' => $seed['org']->id, 'q' => 'äpf']);
     $this->getJson('/api/v1/search?'.$unicodeQuery, $headers)
