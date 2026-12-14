@@ -13,7 +13,7 @@ use RuntimeException;
  * @phpstan-import-type EvalActor from EvalFixtureService
  * @phpstan-import-type EvalDocument from EvalFixtureService
  *
- * @phpstan-type EvalResult array{id: string, category: string, tool: string, metrics: array<string, float>, failures: list<string>}
+ * @phpstan-type EvalResult array{id: string, category: string, tool: string, metrics: array<string, float>, failures: list<string>, context_tokens?: int}
  */
 final class EvalAssessmentService
 {
@@ -68,6 +68,8 @@ final class EvalAssessmentService
             'tool' => $case['tool'],
             'metrics' => $case['category'] === 'retrieval' ? $this->ranking($ranked, $gold) : [],
             'failures' => array_values(array_unique($failures)),
+            ...($case['tool'] === 'context' && is_int($payload['token_estimate'] ?? null)
+                ? ['context_tokens' => $payload['token_estimate']] : []),
         ];
     }
 

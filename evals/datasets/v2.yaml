@@ -1,0 +1,147 @@
+version: v2
+date: '2026-12-14'
+cases:
+    - id: search-relay-handoff
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments:
+          {
+              q: 'Should I hand off the night relay after the shutter bell, and who records the signal?',
+              area: shutter-operations,
+              product: sablekite,
+          }
+      refusal: false
+      gold: { 'relay-handoff.md#night-relay-handoff': 3 }
+    - id: context-relay-handoff
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          {
+              q: 'Should I hand off the night relay after the shutter bell, and who records the signal?',
+              area: shutter-operations,
+              product: sablekite,
+          }
+      refusal: false
+      gold: { 'relay-handoff.md#night-relay-handoff': 3 }
+    - id: search-frost-check
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments:
+          {
+              q: 'Can the shutter crew run a frost-check after the late bell, or does the shop steward need to clear it first?',
+              area: shutter-operations,
+              product: sablekite,
+          }
+      refusal: false
+      gold: { 'frost-check.md#frost-check-clearance': 3 }
+    - id: context-frost-check
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          {
+              q: 'Can the shutter crew run a frost-check after the late bell, or does the shop steward need to clear it first?',
+              area: shutter-operations,
+              product: sablekite,
+          }
+      refusal: false
+      gold: { 'frost-check.md#frost-check-clearance': 3 }
+    - id: search-lift-exception
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments:
+          {
+              q: 'When can a trainee bypass standard lift clearance to run the counterweight test?',
+              area: shutter-operations,
+              product: sablekite,
+          }
+      refusal: false
+      gold: { 'lift-exception.md#lift-clearance-exception': 3 }
+    - id: context-lift-exception
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          {
+              q: 'When can a trainee bypass standard lift clearance to run the counterweight test?',
+              area: shutter-operations,
+              product: sablekite,
+          }
+      refusal: false
+      gold: { 'lift-exception.md#lift-clearance-exception': 3 }
+    - id: search-signal-register
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments:
+          {
+              q: 'Where should the shutter crew log a corrected signal after the bell has already rung?',
+              area: shutter-operations,
+              product: sablekite,
+          }
+      refusal: false
+      gold: { 'signal-register.md#signal-register-correction': 3 }
+    - id: context-signal-register
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          {
+              q: 'Where should the shutter crew log a corrected signal after the bell has already rung?',
+              area: shutter-operations,
+              product: sablekite,
+          }
+      refusal: false
+      gold: { 'signal-register.md#signal-register-correction': 3 }
+    - id: search-spindrift-cart
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments:
+          {
+              q: 'Which wheel on the spindrift-cart needs an inspection after the first counterweight run?',
+              area: shutter-operations,
+              product: sablekite,
+          }
+      refusal: false
+      gold: { 'spindrift-cart.md#spindrift-cart-inspection': 3 }
+    - id: context-spindrift-cart
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          {
+              q: 'Which wheel on the spindrift-cart needs an inspection after the first counterweight run?',
+              area: shutter-operations,
+              product: sablekite,
+          }
+      refusal: false
+      gold: { 'spindrift-cart.md#spindrift-cart-inspection': 3 }
+    - id: search-paper-marker
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments:
+          {
+              q: 'How long should the shift keep the old paper marker when the new shutter is fitted?',
+              area: shutter-operations,
+              product: sablekite,
+          }
+      refusal: false
+      gold: { 'paper-marker.md#paper-marker-changeover': 3 }
+    - id: context-paper-marker
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          {
+              q: 'How long should the shift keep the old paper marker when the new shutter is fitted?',
+              area: shutter-operations,
+              product: sablekite,
+          }
+      refusal: false
+      gold: { 'paper-marker.md#paper-marker-changeover': 3 }

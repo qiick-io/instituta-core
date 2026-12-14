@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Contracts\SearchIndexContract;
 use App\Data\QueryEmbeddingData;
 use App\Models\Item;
 use App\Models\ItemSection;
@@ -13,7 +14,9 @@ use App\Models\ItemSection;
  * One search that finds a section by its words or by its meaning (#217). Keyword hits come from
  * the search driver; when embeddings are on, semantic hits from {@see BrainEmbeddingService}; the
  * two rankings are merged with reciprocal rank fusion (k = 60), which needs no score calibration
- * between BM25 / ts_rank and cosine similarity.
+ * between lexical relevance and cosine similarity.
+ *
+ * @phpstan-import-type SearchHit from SearchIndexContract
  */
 final class HybridSearchService
 {
@@ -39,7 +42,7 @@ final class HybridSearchService
      * Semantic hits as contract hits (snippet from the section body), inside the allowed items.
      *
      * @param  list<string>  $allowedItemIds
-     * @return list<array<string, mixed>>
+     * @return list<SearchHit>
      */
     public function semanticHits(PerimeterData $perimeter, ?QueryEmbeddingData $embedding, array $allowedItemIds, int $limit): array
     {
@@ -83,9 +86,9 @@ final class HybridSearchService
      * Reciprocal rank fusion of two best-first hit lists, keyed by item + section; each hit says
      * whether it matched by `keyword`, `semantic` or `both`.
      *
-     * @param  list<array<string, mixed>>  $keywordHits
-     * @param  list<array<string, mixed>>  $semanticHits
-     * @return list<array<string, mixed>>
+     * @param  list<SearchHit>  $keywordHits
+     * @param  list<SearchHit>  $semanticHits
+     * @return list<SearchHit>
      */
     public function fuse(array $keywordHits, array $semanticHits, int $limit): array
     {
@@ -93,7 +96,7 @@ final class HybridSearchService
 
         foreach (['keyword' => $keywordHits, 'semantic' => $semanticHits] as $source => $hits) {
             foreach ($hits as $rank => $hit) {
-                $key = $hit['id'].'#'.($hit['anchor'] ?? '');
+                $key = $hit['id'].'#'.$hit['anchor'];
                 $contribution = 1 / (self::RRF_K + $rank + 1);
 
                 if (isset($fused[$key])) {
@@ -107,26 +110,6 @@ final class HybridSearchService
             }
         }
 
-        $ordered = array_values($fused);
-        usort($ordered, static fn (array $left, array $right): int => $right['score'] <=> $left['score']);
-
-        $perItem = [];
-        $kept = [];
-        foreach ($ordered as $hit) {
-            $count = $perItem[$hit['id']] ?? 0;
-            if ($count >= SearchHitHydratorService::MAX_SECTIONS_PER_ITEM) {
-                continue;
-            }
-
-            $perItem[$hit['id']] = $count + 1;
-            $hit['score'] = round($hit['score'], 6);
-            $kept[] = $hit;
-
-            if (count($kept) >= $limit) {
-                break;
-            }
-        }
-
-        return $kept;
+        return $this->hydrator->bestHits(array_values($fused), $limit);
     }
 }

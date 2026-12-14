@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Data\SearchQueryData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -63,6 +64,8 @@ final class IndexedContractService
      * How many search hits the context pack considers before the budget decides.
      */
     private const int CONTEXT_CANDIDATE_HITS = 30;
+
+    private const int CONTEXT_SUPPORTING_SECTION_MAX_TOKENS = 1500;
 
     private const int GRAPH_BATCH_SIZE = 100;
 
@@ -227,6 +230,8 @@ final class IndexedContractService
 
             return [
                 'mode' => $modeUsed,
+                'product_id' => $productId,
+                'area' => $area,
                 'results' => $results,
                 ...$this->freezeMeta($read->freeze),
             ];
@@ -290,7 +295,12 @@ final class IndexedContractService
         $omitted = [];
 
         $items = $this->searchItemsQuery($perimeter, $area, $productId, $read);
-        $rules = $this->contextRules(clone $items, $perimeter, $productId, $read, $budget, $tokensUsed);
+        ['mode' => $modeUsed, 'results' => $hits] = $this->searchFor(
+            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding,
+        );
+        $topSectionTokens = $hits[0]['token_estimate'] ?? 0;
+        $summaryBudget = $budget - ($topSectionTokens <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS ? $topSectionTokens : 0);
+        $rules = $this->contextRules(clone $items, $perimeter, $productId, $read, $summaryBudget, $tokensUsed);
         $includedItemIds = array_column($rules, 'item');
 
         $productEntries = $productId !== null
@@ -308,7 +318,7 @@ final class IndexedContractService
             ];
             $cost = TokenEstimator::forText((string) json_encode($oneLiner));
 
-            if ($tokensUsed + $cost > $budget) {
+            if ($tokensUsed + $cost > $summaryBudget) {
                 $omitted[] = ['kind' => 'resolved_entry', 'trust' => $productEntry['trust'], 'resolution_key' => $productEntry['resolution_key'], 'path' => $productEntry['origin']['path'], 'token_estimate' => $cost];
 
                 continue;
@@ -318,41 +328,47 @@ final class IndexedContractService
             $resolvedEntries[] = $oneLiner;
         }
 
-        ['mode' => $modeUsed, 'results' => $hits] = $this->searchFor(
-            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding,
-        );
         $hitItems = $items
             ->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', array_column($hits, 'id'))->get()
             ->map($this->readItem(...))->keyBy('id');
 
         $sectionRequests = [];
-        if ($read->usesLiveIndex()) {
-            foreach ($hits as $index => $hit) {
-                if ($hitItems->has($hit['id']) && is_string($hit['anchor'])) {
-                    $sectionRequests[$index] = ['item' => $hit['id'], 'anchor' => $hit['anchor']];
-                }
-            }
-        }
-        $liveSections = $this->readLiveSections($sectionRequests, ['anchor', 'heading', 'markdown', 'body', 'token_estimate']);
-
+        $estimatedTokens = $tokensUsed;
         foreach ($hits as $index => $hit) {
-            /** @var Item|null $item */
-            $item = $hitItems->get($hit['id']);
-            $anchor = $hit['anchor'] ?? null;
-
-            if ($item === null || ! is_string($anchor)) {
+            $anchor = $hit['anchor'];
+            if (! $hitItems->has($hit['id']) || ! is_string($anchor)) {
                 continue;
             }
 
-            $section = $read->usesLiveIndex() ? ($liveSections[$index] ?? null) : $this->readSection($item, $anchor);
+            $isLongSupportingSection = $budget <= self::CONTEXT_DEFAULT_BUDGET && $sectionRequests !== []
+                && $hit['token_estimate'] > self::CONTEXT_SUPPORTING_SECTION_MAX_TOKENS;
+            if ($isLongSupportingSection || $estimatedTokens + $hit['token_estimate'] > $budget) {
+                $omitted[] = [
+                    'kind' => 'section', 'trust' => $hit['trust'], 'item' => $hit['id'], 'anchor' => $anchor,
+                    'title' => $hit['title'], 'token_estimate' => $hit['token_estimate'],
+                    'reason' => $isLongSupportingSection ? 'long_supporting_section' : 'budget',
+                ];
+
+                continue;
+            }
+
+            $estimatedTokens += $hit['token_estimate'];
+            $sectionRequests[$index] = ['item' => $hit['id'], 'anchor' => $anchor];
+        }
+
+        $liveSections = $read->usesLiveIndex()
+            ? $this->readLiveSections($sectionRequests, ['anchor', 'heading', 'markdown', 'body', 'token_estimate'])
+            : [];
+
+        foreach ($sectionRequests as $index => $sectionRequest) {
+            $hit = $hits[$index];
+            /** @var Item $item */
+            $item = $hitItems->get($sectionRequest['item']);
+            $section = $read->usesLiveIndex()
+                ? ($liveSections[$index] ?? null)
+                : $this->readSection($item, $sectionRequest['anchor']);
 
             if ($section === null) {
-                continue;
-            }
-
-            if ($tokensUsed + $section->token_estimate > $budget) {
-                $omitted[] = ['kind' => 'section', 'trust' => $this->trust($item), 'item' => $item->id, 'anchor' => $anchor, 'title' => $item->title, 'token_estimate' => $section->token_estimate];
-
                 continue;
             }
 
@@ -366,8 +382,12 @@ final class IndexedContractService
                 'heading' => $section->heading,
                 'markdown' => $section->markdown ?? $section->body,
                 'trust' => $this->trust($item),
-                'status' => $item->status->value,
-                'superseded_by' => $item->superseded_by,
+                'type' => $hit['type'],
+                'area' => $hit['area'],
+                'product_id' => $hit['product_id'],
+                'authority' => $hit['authority'],
+                'status' => $hit['status'],
+                'superseded_by' => $hit['superseded_by'],
                 'token_estimate' => $section->token_estimate,
                 'citation' => $item->citation($section->anchor),
             ];
@@ -377,6 +397,7 @@ final class IndexedContractService
 
         return [
             'q' => $q,
+            'area' => $area,
             'product_id' => $productId,
             'mode' => $modeUsed,
             'budget' => $budget,
@@ -416,7 +437,8 @@ final class IndexedContractService
             $conditions = $item->applies_to ?? [];
             $products = $conditions['products'] ?? [];
 
-            if (! $item->status->isCurrent() || $item->effective_date?->greaterThan($effectiveAt)
+            if (! SectionRetrievalService::canProjectWholeRule($item) || ! $item->status->isCurrent() || $item->effective_date?->greaterThan($effectiveAt)
+                || ($productId === null && SectionRetrievalService::declaredProduct($item) !== null)
                 || array_diff_key($conditions, ['products' => true]) !== []
                 || ($products !== [] && ! in_array($productId, $products, true))) {
                 continue;
@@ -610,7 +632,7 @@ final class IndexedContractService
         }
 
         /** @var Builder<ItemRevision> $items */
-        return ['mode' => HybridSearchService::MODE_KEYWORD, 'results' => $this->searchRevisions($items, $query, $limit)];
+        return ['mode' => HybridSearchService::MODE_KEYWORD, 'results' => $this->searchRevisions($items, $query, $limit, $read->snapshot->created_at ?? now())];
     }
 
     /**
@@ -620,57 +642,34 @@ final class IndexedContractService
      * @param  Builder<ItemRevision>  $items
      * @return list<array<string, mixed>>
      */
-    private function searchRevisions(Builder $items, string $query, int $limit): array
+    private function searchRevisions(Builder $items, string $query, int $limit, \DateTimeInterface $effectiveAt): array
     {
-        $terms = array_unique(preg_split('/[^\pL\pN]+/u', mb_strtolower($query), -1, PREG_SPLIT_NO_EMPTY) ?: []);
-        $limit = max(1, min(50, $limit));
-        $results = [];
-
+        $terms = SearchQueryData::terms($query);
         if ($terms === []) {
-            return $results;
+            return [];
         }
 
-        $bestFirst = static fn (array $left, array $right): int => (int) ($right['status'] === ItemStatusEnum::Active->value)
-            <=> (int) ($left['status'] === ItemStatusEnum::Active->value)
-            ?: $right['score'] <=> $left['score']
-            ?: strcmp($left['id'], $right['id'])
-            ?: strcmp($left['anchor'], $right['anchor']);
+        $limit = max(1, min(50, $limit));
+        $hydrator = app(SearchHitHydratorService::class);
+        $results = [];
 
         foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $revision) {
             $item = $this->readItem($revision);
             $matches = [];
 
             foreach ($item->sections as $section) {
-                $text = mb_strtolower($section->heading."\n".$section->body);
-                $score = array_sum(array_map(static fn (string $term): int => substr_count($text, $term), $terms));
-
-                if ($score === 0) {
+                $score = SearchQueryData::score($terms, $item->title, $section->heading, $section->body, $section->token_estimate);
+                if ($score <= 0) {
                     continue;
                 }
 
-                $matches[] = [
-                    'id' => $item->id,
-                    'title' => $item->title,
-                    'summary' => $item->summary ?? '',
-                    'status' => $item->status->value,
-                    'superseded_by' => $item->superseded_by,
-                    'anchor' => $section->anchor,
-                    'heading' => $section->heading,
-                    'token_estimate' => $section->token_estimate,
-                    'snippet' => mb_substr(trim($section->body), 0, 160),
-                    'trust' => $this->trust($item),
-                    'score' => $score,
-                    'citation' => $item->citation($section->anchor),
-                ];
+                $matches[] = $hydrator->hit($item, $section, $this->trust($item), mb_substr(trim($section->body), 0, 160), $score, $effectiveAt);
             }
 
-            usort($matches, $bestFirst);
-            $results = [...$results, ...array_slice($matches, 0, SearchHitHydratorService::MAX_SECTIONS_PER_ITEM)];
-            usort($results, $bestFirst);
-            $results = array_slice($results, 0, $limit);
+            $results = $hydrator->bestHits([...$results, ...$matches], $limit);
         }
 
-        return $results;
+        return $this->publicSearchHits($results);
     }
 
     /**
@@ -707,11 +706,20 @@ final class IndexedContractService
             $results = $hybrid->fuse($keywordHits, $hybrid->semanticHits($perimeter, $embedding, $allowedIds, $limit), $limit);
         }
 
-        // Current entries first (#218); the sort is stable, so relevance order holds within each group.
-        usort($results, static fn (array $left, array $right): int => (int) (($right['status'] ?? 'active') === 'active')
-            <=> (int) (($left['status'] ?? 'active') === 'active'));
+        return ['mode' => $modeUsed, 'results' => $this->publicSearchHits($results)];
+    }
 
-        return ['mode' => $modeUsed, 'results' => $results];
+    /**
+     * @param  list<array<string, mixed>>  $hits
+     * @return list<array<string, mixed>>
+     */
+    private function publicSearchHits(array $hits): array
+    {
+        return array_map(static function (array $hit): array {
+            unset($hit['_mirror']);
+
+            return $hit;
+        }, $hits);
     }
 
     /**
@@ -742,7 +750,8 @@ final class IndexedContractService
                 'sections' => $item->sections
                     ->sortBy('position')
                     ->values()
-                    ->map(static fn (ItemSection $section): array => [
+                    ->map(fn (ItemSection $section): array => [
+                        ...SectionRetrievalService::metadata($item, $section, $trust, $read->snapshot->created_at ?? now()),
                         'anchor' => $section->anchor,
                         'heading' => $section->heading,
                         'trust' => $trust,
@@ -900,10 +909,16 @@ final class IndexedContractService
     /** @return array<string, mixed> */
     private function sectionPayload(Item $item, ItemSection $section, VaultReadData $read): array
     {
+        $trust = $this->trust($item);
+
         return [
             'id' => $item->id,
             'stable_key' => $item->stable_key,
-            'trust' => $this->trust($item),
+            'trust' => $trust,
+            'type' => $item->type,
+            'area' => $item->area,
+            'product_id' => $item->product_id,
+            ...SectionRetrievalService::metadata($item, $section, $trust, $read->snapshot->created_at ?? now()),
             'anchor' => $section->anchor,
             'heading' => $section->heading,
             'level' => $section->level,
@@ -1081,10 +1096,12 @@ final class IndexedContractService
                 ))
                 : $this->readRevisions($perimeter, $read))
                 ->where('organisation_id', $company->organisation_id)
+                ->where('type', '<>', 'archive')
                 ->whereNotNull('resolution_key')
                 ->where('resolution_key', '!=', '');
 
             $this->applyResolutionLayer($query, $layer);
+            $this->filterDeclaredProduct($query, $product, $read);
 
             if ($area !== null && $area !== '') {
                 $query->where('area', $area);
@@ -1365,7 +1382,7 @@ final class IndexedContractService
     {
         // Live full-text ranking reuses the authorized keys. Pinned reads already restrict the
         // candidates to the snapshot, so they can probe those revisions by their indexed keys.
-        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $read->usesLiveIndex());
+        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $read->usesLiveIndex())->where('type', '<>', 'archive');
 
         if ($area !== null && $area !== '') {
             $items->where('area', $area);
@@ -1383,6 +1400,7 @@ final class IndexedContractService
         }
 
         $layers = $this->resolutionLayers($product, $company);
+        $this->filterDeclaredProduct($items, $product, $read);
 
         return $items->where('organisation_id', $company->organisation_id)
             ->where(function (Builder $productScope) use ($layers, $company, $product): void {
@@ -1395,6 +1413,32 @@ final class IndexedContractService
                     $productScope->orWhere(fn (Builder $layerItems) => $this->applyResolutionLayer($layerItems, $layer));
                 }
             });
+    }
+
+    /**
+     * Frontmatter can narrow an already authorised layer. Revisions carry their original
+     * frontmatter as a JSON string inside the immutable metadata payload.
+     *
+     * @param  Builder<Item>|Builder<ItemRevision>  $items
+     */
+    private function filterDeclaredProduct(Builder $items, Product $product, VaultReadData $read): void
+    {
+        $productKeys = ['fleet', $product->slug, $product->id];
+
+        if ($read->usesLiveIndex()) {
+            $items->where(fn (Builder $scoped) => $scoped->whereNull('frontmatter->product')
+                ->orWhereIn('frontmatter->product', $productKeys));
+
+            return;
+        }
+
+        $declaredProduct = match ($items->getModel()->getConnection()->getDriverName()) {
+            'pgsql' => "(item_revisions.metadata->'item'->>'frontmatter')::json->>'product'",
+            'mysql' => "JSON_UNQUOTE(JSON_EXTRACT(JSON_UNQUOTE(JSON_EXTRACT(item_revisions.metadata, '$.item.frontmatter')), '$.product'))",
+            default => "json_extract(json_extract(item_revisions.metadata, '$.item.frontmatter'), '$.product')",
+        };
+
+        $items->whereRaw("COALESCE($declaredProduct, 'fleet') IN (?, ?, ?)", $productKeys);
     }
 
     /**

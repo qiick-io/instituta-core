@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Search;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Data\SearchQueryData;
 use App\Contracts\SearchIndexContract;
 use App\Services\SearchHitHydratorService;
 use Illuminate\Database\Query\Builder;
@@ -39,7 +40,8 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
             return [];
         }
 
-        $bindings = [$tsQuery, $tsQuery, $tsQuery, ...$allowedItems->getBindings()];
+        $lengthPivot = SearchQueryData::BODY_LENGTH_PIVOT;
+        $bindings = [$tsQuery, $tsQuery, $tsQuery, $tsQuery, $tsQuery, ...$allowedItems->getBindings()];
         $areaSql = '';
         if ($area !== null && $area !== '') {
             $areaSql = ' AND i.area = ?';
@@ -60,7 +62,9 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
                     to_tsquery('simple', ?),
                     'MaxWords=20, MinWords=5, MaxFragments=1'
                 ) AS snippet,
-                ts_rank(s.search_vector, to_tsquery('simple', ?)) AS score
+                ts_rank(s.search_vector, to_tsquery('simple', ?)) / greatest(1.0, s.token_estimate / {$lengthPivot}.0)
+                    + ts_rank(to_tsvector('simple', coalesce(s.heading, '')), to_tsquery('simple', ?))
+                    + ts_rank(to_tsvector('simple', i.title), to_tsquery('simple', ?)) AS score
             FROM item_sections s
             INNER JOIN items i ON i.id = s.item_id
             WHERE s.search_vector @@ to_tsquery('simple', ?)
@@ -87,17 +91,6 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
      */
     private function toTsQuery(string $query): string
     {
-        $tokens = preg_split('/\s+/u', mb_strtolower(trim($query))) ?: [];
-        $terms = [];
-
-        foreach ($tokens as $token) {
-            $token = preg_replace('/[^\p{L}\p{N}_]/u', '', $token) ?? '';
-
-            if ($token !== '') {
-                $terms[] = $token.':*';
-            }
-        }
-
-        return implode(' | ', array_unique($terms));
+        return implode(' | ', array_map(static fn (string $term): string => "'".$term."':*", SearchQueryData::terms($query)));
     }
 }

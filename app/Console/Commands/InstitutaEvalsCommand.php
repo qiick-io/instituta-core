@@ -63,7 +63,7 @@ final class InstitutaEvalsCommand extends Command
 
         $baselineCounts = $baseline['case_counts'];
         ksort($baselineCounts);
-        if ($caseCounts !== $baselineCounts || count($caseCounts) !== 4) {
+        if ($caseCounts !== $baselineCounts) {
             throw new RuntimeException('Baseline version, categories or case counts do not match the dataset.');
         }
 
@@ -87,6 +87,14 @@ final class InstitutaEvalsCommand extends Command
         $results = $this->runCases($dataset, $fixture, $client, $assessment);
         $retrieval = $assessment->retrievalTotals($results);
         $regressions = $assessment->regressions($retrieval, $baseline['retrieval']);
+        $contextTokens = array_column($results, 'context_tokens');
+        sort($contextTokens);
+        $count = count($contextTokens);
+        $medianContextTokens = $count === 0 ? null
+            : ($contextTokens[intdiv($count - 1, 2)] + $contextTokens[intdiv($count, 2)]) / 2;
+        if (isset($baseline['max_median_context_tokens']) && ($medianContextTokens === null || $medianContextTokens > $baseline['max_median_context_tokens'])) {
+            $regressions[] = 'context.median_tokens';
+        }
         $failedCases = array_filter($results, static fn (array $case): bool => $case['failures'] !== []);
         $hasPassed = $failedCases === [] && $regressions === [];
 
@@ -109,6 +117,7 @@ final class InstitutaEvalsCommand extends Command
             'retrieval' => $retrieval,
             'retrieval_regressions' => $regressions,
             'failed_cases' => count($failedCases),
+            'median_context_tokens' => $medianContextTokens,
             'perimeter_leaks' => count(array_filter($results, static fn (array $case): bool => in_array('perimeter_leak', $case['failures'], true))),
             'injection_failures' => count(array_filter($failedCases, static fn (array $case): bool => $case['category'] === 'injection')),
             'cases' => $results,
@@ -191,7 +200,7 @@ final class InstitutaEvalsCommand extends Command
     }
 
     /**
-     * @param  array{metadata: array<string, mixed>, passed: bool, retrieval: array<string, array<string, float>>, retrieval_regressions: list<string>, failed_cases: int, perimeter_leaks: int, injection_failures: int, cases: list<EvalResult>}  $report
+     * @param  array{metadata: array<string, mixed>, passed: bool, retrieval: array<string, array<string, float>>, retrieval_regressions: list<string>, failed_cases: int, median_context_tokens: float|int|null, perimeter_leaks: int, injection_failures: int, cases: list<EvalResult>}  $report
      */
     private function markdown(array $report): string
     {
@@ -200,6 +209,7 @@ final class InstitutaEvalsCommand extends Command
             '---', rtrim(Yaml::dump($report['metadata'])), '---', '', '# Instituta deterministic MCP evals', '',
             sprintf('%s. %d cases, %d failed cases, %d perimeter leaks, %d injection failures.',
                 $status, count($report['cases']), $report['failed_cases'], $report['perimeter_leaks'], $report['injection_failures']),
+            sprintf('Median estimated context tokens across successful calls: %s.', $report['median_context_tokens'] ?? 'unavailable'),
             '', '| Tool | MRR | Recall@1 | Recall@5 | Recall@10 | nDCG@1 | nDCG@5 | nDCG@10 |',
             '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
         ];

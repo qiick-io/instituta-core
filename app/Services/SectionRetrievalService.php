@@ -1,0 +1,135 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Brain\Enums\ItemStatusEnum;
+use App\Brain\Enums\TrustLevelEnum;
+use App\Models\Item;
+use App\Models\ItemSection;
+use DateTimeInterface;
+
+/** Reads retrieval policy from indexed frontmatter without changing source trust or authorization. */
+final class SectionRetrievalService
+{
+    public const int SHORT_SECTION_MAX_TOKENS = 500;
+
+    /** Leave very large candidate bodies in the database and use their existing text hash. */
+    public const int MIRROR_TEXT_LIMIT = 65536;
+
+    /** @return array{status: string, superseded_by: string|null, authority: 'governing'|'evidence'} */
+    public static function metadata(Item $item, ItemSection $section, string $trust, DateTimeInterface $effectiveAt): array
+    {
+        $itemStatus = $item->status;
+        $itemDeclaration = $item->frontmatter ?? [];
+        // Older indexes may have treated proposed notes as active before the status was recognised.
+        if (in_array($itemDeclaration['status'] ?? null, ['proposed', 'in_review'], true)) {
+            $itemStatus = ItemStatusEnum::Draft;
+        }
+
+        $sections = $itemDeclaration['sections'] ?? null;
+        $declaration = is_array($sections) ? ($sections[$section->anchor] ?? null) : null;
+        $sectionStatus = is_array($declaration) ? self::sectionStatus($declaration) : null;
+        $successor = is_array($declaration) ? ($declaration['superseded_by'] ?? null) : null;
+        $status = $itemStatus->isCurrent() ? ($sectionStatus ?? $itemStatus) : $itemStatus;
+
+        $canGovern = $status->isCurrent()
+            && self::isRule($item)
+            && $trust === TrustLevelEnum::Authoritative->value
+            && ! ($item->effective_date ?? null)?->greaterThan($effectiveAt)
+            && ($item->applies_to ?? []) === []
+            && self::declaredProduct($item) === null;
+
+        return [
+            'status' => $status->value,
+            'superseded_by' => is_string($successor) && trim($successor) !== '' ? trim($successor) : ($item->superseded_by ?? null),
+            'authority' => $canGovern ? 'governing' : 'evidence',
+        ];
+    }
+
+    /** @param  array<mixed>  $declaration */
+    private static function sectionStatus(array $declaration): ItemStatusEnum
+    {
+        $successor = $declaration['superseded_by'] ?? null;
+        if (is_string($successor) && trim($successor) !== '') {
+            return ItemStatusEnum::Superseded;
+        }
+
+        $status = $declaration['status'] ?? null;
+
+        return is_string($status) ? ItemStatusEnum::tryFrom(strtolower(trim($status))) ?? ItemStatusEnum::Draft : ItemStatusEnum::Active;
+    }
+
+    public static function declaredProduct(Item $item): ?string
+    {
+        $product = $item->frontmatter['product'] ?? null;
+
+        return is_string($product) && $product !== '' && $product !== 'fleet' ? $product : null;
+    }
+
+    /** Legacy rules in the rules area still require an explicit severity and trusted source. */
+    public static function isRule(Item $item): bool
+    {
+        return ($item->severity ?? null) !== null && ($item->type === 'rule' || ($item->type === 'note' && $item->area === 'rules'));
+    }
+
+    /**
+     * A mixed-lifecycle item cannot project a whole-note statement into context rules. Its
+     * individual sections still carry their respective status and can be retrieved.
+     */
+    public static function canProjectWholeRule(Item $item): bool
+    {
+        if (! self::isRule($item) || self::canonicalKey($item) !== $item->stable_key
+            || in_array($item->frontmatter['status'] ?? null, ['proposed', 'in_review'], true)) {
+            return false;
+        }
+
+        $sections = $item->frontmatter['sections'] ?? null;
+        if (is_array($sections)) {
+            foreach ($sections as $section) {
+                if (is_array($section) && ! self::sectionStatus($section)->isCurrent()) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * A mirror must have equal section text and the same scope, visibility and policy. By
+     * default equality only collapses within one source. A declared canonical key joins copies
+     * across sources after both have been authorized and checked against their current trust.
+     *
+     * @param  array{status: string, superseded_by: string|null, authority: string}  $metadata
+     * @return array{mirror: string, canonical: string, is_generated: bool}
+     */
+    public static function mirror(Item $item, ItemSection $section, string $trust, array $metadata): array
+    {
+        $canonical = self::canonicalKey($item);
+        $attributes = $section->getAttributes();
+        $text = array_key_exists('mirror_text', $attributes) ? $attributes['mirror_text'] : ($section->markdown ?? $section->body);
+        $fingerprint = is_string($text)
+            ? hash('sha256', trim(preg_replace('/^[ \t]*<!--.*?-->[ \t]*(?:\R|$)/ms', '', $text) ?? $text))
+            : $section->embedding_input_hash;
+        $scope = [
+            $item->organisation_id, $item->company_id, $item->product_id, $item->visibility->value, $item->area, self::declaredProduct($item),
+            $trust, $item->type, $item->applies_to ?? null, ($item->effective_date ?? null)?->toDateString(),
+            ($item->severity ?? null)?->value, $metadata, $section->heading, $fingerprint,
+        ];
+
+        return [
+            'mirror' => hash('sha256', serialize([$item->source_id, ...$scope])),
+            'canonical' => hash('sha256', serialize([$canonical, ...$scope])),
+            'is_generated' => $canonical !== $item->stable_key || str_starts_with($item->path, 'docs/agents/'),
+        ];
+    }
+
+    private static function canonicalKey(Item $item): string
+    {
+        $key = $item->frontmatter['canonical_key'] ?? null;
+
+        return is_string($key) && trim($key) !== '' ? trim($key) : $item->stable_key;
+    }
+}

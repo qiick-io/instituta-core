@@ -84,6 +84,9 @@ Native and Basic Memory notes use YAML frontmatter. Recognised fields (all optio
 | `review_date` | When it should be reviewed / expires |
 | `status` | `draft` \| `active` \| `deprecated` \| `superseded` (default `active`; `superseded` when only `superseded_by` is set). Readers prefer `active` entries: search lists them first and resolution never lets an inactive entry win over an active one (#218) |
 | `superseded_by` | `stable_key` of the entry that replaces this one |
+| `sections` | Map from section anchor to `status` and optional `superseded_by`. A section successor may use `stable_key#anchor`. A section cannot override an inactive item. |
+| `canonical_key` | Stable key of the canonical note for a mirror. Search checks section text and scope before merging the two results. |
+| `product` | Product slug or UUID that narrows retrieval when a product is selected. Use `fleet` for shared guidance in an inherited source. |
 | `tags` | List of strings |
 | `severity` | `must`, `should`, or `may` for a rule |
 | `applies_to` | Optional map of `products` (product UUIDs), `paths` (source-relative globs), `languages` and `tasks`. Each value is a list of strings. |
@@ -97,7 +100,7 @@ Keep the key unchanged when moving a file. A keyless move is recognised when exa
 
 ### 4.3 Types (non-exhaustive)
 
-`note`, `decision`, `rule`, `convention`, `brand`, `glossary`, `plan`, `idea`, `component`, `token-set`, and further types adapters introduce. Unknown types are stored as opaque strings and remain listable/searchable.
+`note`, `decision`, `rule`, `reference`, `archive`, `convention`, `brand`, `glossary`, `plan`, `idea`, `component`, `token-set`, and further types adapters introduce. Unknown types are stored as opaque strings and remain listable and searchable. Indexed notes with `type: archive` remain available by exact citation. Search, context and active product resolution skip them. Decisions and references can supply evidence even when their source is authoritative.
 
 ### 4.4 Areas
 

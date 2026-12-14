@@ -5,8 +5,10 @@ declare(strict_types=1);
 use App\Actions\CreateApiKeyAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
+use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -47,8 +49,8 @@ beforeEach(function (): void {
 
     $organisation = Organisation::factory()->create();
     $this->scope = $organisation->id;
-    $source = app(SourceRegistryService::class)->add($organisation, 'Brand fixture', SourceProviderEnum::Local, localPath: $this->brainPath, ref: null, isShared: true);
-    app(SourceSyncService::class)->sync($source->fresh());
+    $this->source = app(SourceRegistryService::class)->add($organisation, 'Brand fixture', SourceProviderEnum::Local, localPath: $this->brainPath, ref: null, isShared: true);
+    app(SourceSyncService::class)->sync($this->source->fresh());
 
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
     createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted]);
@@ -124,4 +126,80 @@ it('falls back to keyword search when semantic search is asked for but embedding
     $this->getJson('/api/v1/search?scope='.$this->scope.'&q=Inter&mode=semantic', ['Authorization' => 'Bearer '.$this->plain])
         ->assertOk()
         ->assertJsonPath('mode', 'keyword');
+});
+
+it('treats punctuation in keyword queries as literal word boundaries', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $this->getJson('/api/v1/search?'.http_build_query(['scope' => $this->scope, 'q' => '"teal-coloured"']),
+        ['Authorization' => 'Bearer '.$this->plain])
+        ->assertOk()
+        ->assertJsonPath('results.0.anchor', 'brand/voice');
+});
+
+it('returns canonical sections and keeps supersession and instruction authority separate from source trust', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $rule = <<<'MARKDOWN'
+        ---
+        title: Lumen transfer
+        type: rule
+        area: rules
+        severity: must
+        stable_key: rule.lumen-transfer
+        sections:
+          obsolete-transfer:
+            superseded_by: rule.lumen-transfer#current-transfer
+        ---
+
+        # Current transfer
+
+        Record the lumen transfer in the copper ledger.
+
+        # Obsolete transfer
+
+        Record the lumen transfer in the paper register.
+        MARKDOWN;
+    File::put($this->brainPath.'/rules/lumen-transfer.md', $rule);
+    File::put($this->brainPath.'/rules/lumen-copy.md', str_replace(
+        ['stable_key: rule.lumen-transfer', '# Current transfer'],
+        ['canonical_key: rule.lumen-transfer', "# Current transfer\n<!-- Generated from the canonical rule. -->"],
+        $rule,
+    ));
+    File::put($this->brainPath.'/rules/field-audit.md', "---\ntitle: Lumen transfer audit\narea: rules\ntype: reference\nseverity: must\n---\n\n## Audit notes\n\nReview the lumen transfer.");
+    File::put($this->brainPath.'/rules/field-archive.md', "---\ntitle: Lumen transfer archive\narea: rules\ntype: archive\n---\n\n## Archive\n\nLumen transfer history.");
+    $this->source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    app(SourceSyncService::class)->sync($this->source->fresh());
+
+    $headers = ['Authorization' => 'Bearer '.$this->plain];
+    $arguments = http_build_query(['scope' => $this->scope, 'q' => 'lumen transfer', 'area' => 'rules']);
+    $response = $this->getJson('/api/v1/search?'.$arguments, $headers)->assertOk()->assertJsonPath('area', 'rules');
+    $hits = collect($response->json('results'));
+    expect($hits->pluck('citation.path')->all())->toBe([
+        'rules/lumen-transfer.md', 'rules/field-audit.md', 'rules/lumen-transfer.md',
+    ])->and($hits->pluck('authority')->all())->toBe(['governing', 'evidence', 'evidence'])
+        ->and($hits->pluck('trust')->unique()->values()->all())->toBe(['authoritative']);
+
+    $this->getJson('/api/v1/context?'.$arguments, $headers)->assertOk()
+        ->assertJsonPath('sections.0.authority', 'governing')
+        ->assertJsonPath('sections.2.superseded_by', 'rule.lumen-transfer#current-transfer')
+        ->assertJsonPath('sections.2.status', 'superseded')
+        ->assertJsonMissing(['statement' => 'Record the lumen transfer in the copper ledger.']);
+
+    $item = Item::query()->where('stable_key', 'rule.lumen-transfer')->sole();
+    $this->getJson('/api/v1/items/'.$item->id.'/sections/obsolete-transfer?scope='.$this->scope, $headers)
+        ->assertOk()
+        ->assertJsonPath('status', 'superseded')
+        ->assertJsonPath('authority', 'evidence')
+        ->assertJsonPath('superseded_by', 'rule.lumen-transfer#current-transfer');
+
+    foreach (['lumen-transfer', 'lumen-copy'] as $name) {
+        $path = $this->brainPath.'/rules/'.$name.'.md';
+        File::put($path, preg_replace('/^sections:\n(?: +.*\n)+/m', '', File::get($path)));
+    }
+    app(SourceSyncService::class)->sync($this->source->fresh());
+
+    $this->getJson('/api/v1/context?'.$arguments, $headers)->assertOk()
+        ->assertJsonCount(1, 'rules')
+        ->assertJsonPath('rules.0.citation.path', 'rules/lumen-transfer.md');
 });

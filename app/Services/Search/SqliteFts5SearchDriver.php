@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Search;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Data\SearchQueryData;
 use App\Contracts\SearchIndexContract;
 use App\Services\SearchHitHydratorService;
 use Illuminate\Database\Query\Builder;
@@ -27,16 +28,16 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
         ?string $area = null,
         int $limit = 20,
     ): array {
-        if (trim($query) === '') {
+        $terms = SearchQueryData::terms($query);
+        if ($terms === []) {
             return [];
         }
 
         $limit = max(1, min(50, $limit));
-        $match = $this->toMatchQuery($query);
-        if ($match === '') {
-            return [];
-        }
+        $match = implode(' OR ', array_map(static fn (string $term): string => '"'.$term.'"*', $terms));
 
+        $lengthPivot = SearchQueryData::BODY_LENGTH_PIVOT;
+        $headingWeight = SearchQueryData::HEADING_WEIGHT;
         $allowedItemsSql = $allowedItems->toSql();
         $bindings = [$match, ...$allowedItems->getBindings()];
 
@@ -58,10 +59,12 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
                 snippet(item_sections_fts, 8, '', '', '…', 12) AS snippet,
                 (length(highlight(item_sections_fts, 5, ' ', '')) - length(coalesce(f.title, '')))
                     + (length(highlight(item_sections_fts, 6, ' ', '')) - length(coalesce(f.summary, '')))
-                    + (length(highlight(item_sections_fts, 7, ' ', '')) - length(coalesce(f.heading, '')))
-                    + (length(highlight(item_sections_fts, 8, ' ', '')) - length(coalesce(f.body, ''))) AS score
+                    + {$headingWeight} * (length(highlight(item_sections_fts, 7, ' ', '')) - length(coalesce(f.heading, '')))
+                    + (length(highlight(item_sections_fts, 8, ' ', '')) - length(coalesce(f.body, '')))
+                        / max(1.0, s.token_estimate / {$lengthPivot}.0) / max(1.0, s.token_estimate / {$lengthPivot}.0) AS score
             FROM item_sections_fts f
             INNER JOIN items i ON i.id = f.item_id
+            INNER JOIN item_sections s ON s.id = f.section_id
             WHERE item_sections_fts MATCH ?
               AND f.item_id IN ({$allowedItemsSql})
               {$areaSql}
@@ -78,21 +81,5 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
             // Count highlighted runs in this row so a hidden document cannot change its rank.
             'score' => (float) $row->score,
         ], $rows), $limit);
-    }
-
-    private function toMatchQuery(string $query): string
-    {
-        $tokens = preg_split('/\s+/', strtolower(trim($query))) ?: [];
-        $safe = [];
-        foreach ($tokens as $token) {
-            $token = preg_replace('/[^a-z0-9_-]/i', '', $token) ?? '';
-            if ($token === '') {
-                continue;
-            }
-            $safe[] = $token.'*';
-        }
-
-        // Any term (#217): BM25 still ranks sections matching more terms first.
-        return implode(' OR ', $safe);
     }
 }

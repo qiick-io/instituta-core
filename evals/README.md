@@ -27,6 +27,19 @@ The public repository's **Deterministic MCP evals** CI job publishes the Markdow
 
 All 76 cases passed. The [v1 baseline](baselines/v1.json) records the retrieval averages. Each metric for each tool can fall at most **0.03** below its baseline. Any citation, perimeter, evidence, or MCP contract failure fails the command and CI. The leak check runs on every tool call, including retrieval and citation cases.
 
+## Results for v2
+
+The independent retrieval dataset uses six full questions about a fictional shutter workshop. Run it with the same environment as v1 and pass `v2 --output=build/evals/retrieval`.
+
+| Measure                            | Before | After |
+| ---------------------------------- | -----: | ----: |
+| Governing section first in search  |    0/6 |   6/6 |
+| Governing section first in context |    0/6 |   6/6 |
+| Median estimated context tokens    |  3,655 |   179 |
+| MCP errors                         |      4 |     0 |
+
+In the baseline, two hyphenated questions failed in both tools. Replacing the hyphens with spaces cleared the errors and left both first-result scores and the median token estimate unchanged. The v2 gate requires the governing section first for every case and a median of at most 1,500 estimated tokens. The separate v1 catalog, baseline and safety checks still run.
+
 ## How scoring works
 
 The runner uses the response order of `results` in search and `sections` in context for ranking.

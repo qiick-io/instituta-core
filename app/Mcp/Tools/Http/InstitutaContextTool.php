@@ -51,6 +51,7 @@ class InstitutaContextTool extends Tool
     {
         return [
             'q' => $schema->string()->required(),
+            'area' => $schema->string()->nullable()->required(),
             'product_id' => $schema->string()->nullable()->required(),
             'mode' => $schema->string()->enum(['keyword', 'hybrid', 'semantic'])->required(),
             'budget' => $schema->integer()->required(),
@@ -69,6 +70,9 @@ class InstitutaContextTool extends Tool
                 'anchor' => $schema->string()->required(),
                 'markdown' => $schema->string()->required(),
                 'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
+                'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
+                'status' => $schema->string()->required(),
+                'superseded_by' => $schema->string()->nullable()->required(),
                 'citation' => $schema->object()->required(),
             ]))->required(),
             'omitted' => $schema->array()->items($schema->object())->required(),

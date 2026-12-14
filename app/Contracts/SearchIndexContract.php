@@ -10,23 +10,18 @@ use Illuminate\Database\Query\Builder;
 /**
  * Full-text search behind the public contract. Perimeter is applied by the caller
  * (a query selecting eligible item IDs); drivers only rank and snippet within that set.
+ *
+ * @phpstan-type SearchHit array{
+ *     id: string, stable_key: string, title: string, summary: string, type: string, area: string,
+ *     product_id: string|null, status: string, superseded_by: string|null, authority: 'governing'|'evidence',
+ *     anchor: string, heading: string, token_estimate: int, snippet: string, trust: string, score: float,
+ *     citation: array{source: string, path: string, section: string|null, commit: string|null, uri: string, revision_id?: string},
+ *     _mirror: array{mirror: string, canonical: string, is_generated: bool}, match?: string
+ * }
  */
 interface SearchIndexContract
 {
-    /**
-     * @return list<array{
-     *     id: string,
-     *     title: string,
-     *     summary: string,
-     *     status: string,
-     *     superseded_by: string|null,
-     *     anchor: string|null,
-     *     heading: string|null,
-     *     snippet: string,
-     *     score: float,
-     *     citation: array{source: string, path: string, section: string|null, commit: string|null}
-     * }>
-     */
+    /** @return list<SearchHit> */
     public function search(
         PerimeterData $perimeter,
         string $query,
