@@ -14,7 +14,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Jobs\MaterialiseProposalJob;
-use App\Models\ApiKey;
+use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Notifications\ProposalResolvedNotification;
@@ -22,7 +22,6 @@ use App\Services\ActivityEventLoggerService;
 use App\Services\ContractAuditService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\ProposalQueryService;
-use InvalidArgumentException;
 use Qiick\Access\SuperAdminMutex;
 
 /**
@@ -30,9 +29,7 @@ use Qiick\Access\SuperAdminMutex;
  *
  * Accept queues git / GitHub PR materialisation (#53); never writes the index here.
  *
- * MCP credentials cannot decide proposals. REST keys cannot accept proposals they or their
- * principals opened. Agent and service keys can accept over REST only when the install allows
- * it. Signed-in reviewers can decide in the web UI.
+ * Decisions require a signed-in reviewer and a live human principal.
  *
  * @side-effect Updates Proposal status, audits the attempt, logs accepted/rejected (no body), may dispatch MaterialiseProposalJob.
  */
@@ -45,14 +42,13 @@ final class UpdateProposalStatusAction
 
     public function execute(
         PerimeterData $perimeter,
-        ?ApiKey $apiKey,
         Proposal $proposal,
         UpdateProposalStatusData $payload,
-        string $surface,
-        ?User $actor = null,
+        User $actor,
     ): Proposal {
-        if ($surface === 'mcp') {
-            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a human review surface.');
+        if ($perimeter->principalType !== PrincipalTypeEnum::Person || $perimeter->credentialId !== null
+            || $perimeter->isAgentRequest || request()->bearerToken() !== null || auth('web')->id() !== $actor->id) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a signed-in reviewer.');
         }
 
         if ($perimeter->role === RoleEnum::Guest) {
@@ -60,7 +56,7 @@ final class UpdateProposalStatusAction
         }
 
         if ($proposal->scope_type !== $perimeter->scopeType || $proposal->scope_id !== $perimeter->scopeId) {
-            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside the key perimeter.');
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside your perimeter.');
         }
 
         if (! in_array($payload->status, [ProposalStatusEnum::Accepted, ProposalStatusEnum::Rejected], true)) {
@@ -69,12 +65,17 @@ final class UpdateProposalStatusAction
 
         $connection = $proposal->getConnection();
         SuperAdminMutex::assertCommittedIsolation($connection);
-        $proposal = $connection->transaction(function () use ($connection, $perimeter, $apiKey, $proposal, $payload): Proposal {
+        $proposal = $connection->transaction(function () use ($connection, $perimeter, $proposal, $payload, $actor): Proposal {
             SuperAdminMutex::acquire($connection);
+
+            if (! $actor->principals()->useWritePdo()->active()->whereKey($perimeter->principalId)->where('type', Principal::HUMAN_TYPE)->exists()) {
+                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a signed-in reviewer.');
+            }
+
             $stored = app(ProposalQueryService::class)->forDecision($perimeter)->find($proposal->id);
 
             if ($stored === null) {
-                throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside the key perimeter.');
+                throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside your perimeter.');
             }
 
             if ($stored->status !== ProposalStatusEnum::Open) {
@@ -92,10 +93,6 @@ final class UpdateProposalStatusAction
                     throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Reopen this proposal with an explicit source_id before accepting it.');
                 }
 
-                if ($apiKey instanceof ApiKey) {
-                    $this->assertKeyMayAccept($apiKey, $stored);
-                }
-
                 $attributes['materialisation_status'] = ProposalMaterialisationStatusEnum::Pending;
                 $attributes['materialisation_error'] = null;
             }
@@ -106,20 +103,11 @@ final class UpdateProposalStatusAction
         });
 
         $this->audit->record(
-            toolOrEndpoint: match ($surface) {
-                'web' => 'PATCH /review/proposals/{id}',
-                default => 'PATCH /proposals/{id}',
-            },
+            toolOrEndpoint: 'PATCH /review/proposals/{id}',
             perimeter: $perimeter,
-            apiKey: $apiKey,
+            apiKey: null,
             itemIds: [$proposal->id],
         );
-
-        $causer = $actor;
-        if ($causer === null && $apiKey !== null) {
-            $apiKey->loadMissing('principal.user');
-            $causer = $apiKey->principal?->user;
-        }
 
         $properties = [
             'organisation_id' => $proposal->organisation_id,
@@ -128,10 +116,10 @@ final class UpdateProposalStatusAction
         ];
 
         if ($payload->status === ProposalStatusEnum::Accepted) {
-            $this->activity->proposalAccepted($proposal, $causer, $properties);
+            $this->activity->proposalAccepted($proposal, $actor, $properties);
             MaterialiseProposalJob::dispatch($proposal->id);
         } else {
-            $this->activity->proposalRejected($proposal, $causer, $properties);
+            $this->activity->proposalRejected($proposal, $actor, $properties);
         }
 
         app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
@@ -140,23 +128,5 @@ final class UpdateProposalStatusAction
         );
 
         return $proposal->refresh();
-    }
-
-    /**
-     * @throws InvalidArgumentException When the key may not accept this proposal.
-     */
-    private function assertKeyMayAccept(ApiKey $apiKey, Proposal $proposal): void
-    {
-        if ($proposal->api_key_id === $apiKey->id || $proposal->proposed_by_principal_id === $apiKey->owner_principal_id) {
-            throw new ContractException(ContractErrorCodeEnum::SelfAcceptRefused, 'A proposal cannot be accepted by the key or principal that opened it.');
-        }
-
-        $apiKey->loadMissing('principal');
-        $isPersonKey = $apiKey->principal?->type === PrincipalTypeEnum::Person;
-
-        // Accepting is a human decision: agent and service keys may only reject (#197).
-        if (! $isPersonKey) {
-            throw new ContractException(ContractErrorCodeEnum::AgentAcceptRefused, 'Agent and service keys cannot accept proposals; a person must accept them.');
-        }
     }
 }

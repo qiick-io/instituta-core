@@ -12,6 +12,7 @@ use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
+use App\Exceptions\ContractException;
 use App\Exceptions\ProposalConflictException;
 use App\Exceptions\ProposalTargetUnavailableException;
 use App\Models\ItemSection;
@@ -54,6 +55,7 @@ final class MaterialiseProposalService
         private readonly FrontmatterEditorService $frontmatterEditor = new FrontmatterEditorService,
         private readonly ActivityEventLoggerService $activity = new ActivityEventLoggerService,
         private readonly GitSourceSyncService $git = new GitSourceSyncService,
+        private readonly ProposalContentScreeningService $screening = new ProposalContentScreeningService,
     ) {}
 
     /**
@@ -77,6 +79,9 @@ final class MaterialiseProposalService
                 return $this->recordFailure($proposal, self::NO_WRITABLE_SOURCE);
             }
 
+            $this->screening->assertSafe([
+                $proposal->stable_key, $proposal->title, $proposal->path, $proposal->area, $proposal->body, $proposal->section_anchor,
+            ], $proposal->frontmatter_changes);
             $this->denylist->assertAllowed($proposal->title.' '.$proposal->path, $source->remote_url, $source->local_path);
             $this->assertSafeRelativePath($proposal->path);
             $target = $source->provider === SourceProviderEnum::Local ? null : $this->publishingTarget($source);
@@ -104,7 +109,7 @@ final class MaterialiseProposalService
                 'materialised_at' => now(),
                 'materialisation_error' => null,
             ])->save();
-        } catch (ProposalTargetUnavailableException $unavailable) {
+        } catch (ProposalTargetUnavailableException|ContractException $unavailable) {
             return $this->recordFailure($proposal, $unavailable->getMessage());
         } catch (ProposalConflictException $conflict) {
             // Not retried: the author has to re-read and propose again.
@@ -289,13 +294,14 @@ final class MaterialiseProposalService
             return;
         }
 
-        $directory = dirname($absolutePath);
-        File::ensureDirectoryExists($directory);
-
         // Request bodies arrive trimmed; a text file ends with exactly one newline.
         if ($contents !== '') {
             $contents = rtrim($contents, "\r\n")."\n";
         }
+
+        // A section or frontmatter edit can preserve text that was not in the proposal.
+        $this->screening->assertSafe([$contents]);
+        File::ensureDirectoryExists(dirname($absolutePath));
 
         if (file_put_contents($absolutePath, $contents) === false) {
             throw new RuntimeException('Failed to write proposal body into the review workspace.');

@@ -29,6 +29,7 @@ use App\Services\IdempotencyKeyService;
 use App\Services\NativeProposalIntakeService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
+use App\Services\ProposalContentScreeningService;
 use App\Services\ProposalDestinationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -51,6 +52,7 @@ final class ProposeBrainChangeAction
         private readonly ActivityEventLoggerService $activity = new ActivityEventLoggerService,
         private readonly PerimeterScopeColumnsService $scopeColumns = new PerimeterScopeColumnsService,
         private readonly FrontmatterEditorService $frontmatter = new FrontmatterEditorService,
+        private readonly ProposalContentScreeningService $screening = new ProposalContentScreeningService,
     ) {}
 
     /**
@@ -74,6 +76,10 @@ final class ProposeBrainChangeAction
         if ($organisationId === null || $organisationId === '') {
             throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal requires a resolvable organisation scope.');
         }
+
+        $this->screening->assertSafe([
+            $payload->stableKey, $payload->title, $payload->path, $payload->area, $payload->body, $payload->sectionAnchor,
+        ], $payload->frontmatterChanges);
 
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);

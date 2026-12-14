@@ -186,10 +186,8 @@ it('reflects accept, reject and gap dismiss on the next count', function (): voi
 
     app(UpdateProposalStatusAction::class)->execute(
         $perimeter,
-        null,
         $proposal,
         new UpdateProposalStatusData(ProposalStatusEnum::Accepted, null),
-        'web',
         $owner,
     );
 

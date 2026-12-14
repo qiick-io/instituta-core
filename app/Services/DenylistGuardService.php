@@ -55,7 +55,13 @@ final class DenylistGuardService
             static fn (string $value): bool => $value !== '',
         ));
 
-        $this->scanner->assertAllowed($this->tokens(), $haystacks);
+        $this->assertTextAllowed($haystacks);
+    }
+
+    /** @param list<string> $fields */
+    public function assertTextAllowed(#[\SensitiveParameter] array $fields): void
+    {
+        $this->scanner->assertAllowed($this->tokens(), $fields);
     }
 
     /** @return list<string> */

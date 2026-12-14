@@ -87,7 +87,7 @@ it('opens an explicitly native draft without making it eligible for repository m
     $this->assertDatabaseEmpty('items');
 
     $this->patchJson('/api/v1/proposals/'.$proposal->id, ['status' => 'rejected'], ['Authorization' => 'Bearer '.$this->plain])
-        ->assertUnprocessable()->assertJsonPath('error', 'forbidden');
+        ->assertForbidden()->assertJsonPath('error', 'forbidden');
     $this->actingAs($this->owner)->get(route('review.proposals.show', $proposal))
         ->assertOk()->assertInertia(fn (Assert $page) => $page->where('canDecide', false));
     $this->actingAs($this->owner)->patch(route('review.proposals.update', $proposal), ['status' => 'accepted'])

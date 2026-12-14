@@ -118,7 +118,6 @@ When a scope is frozen, every contract call for that scope answers from the pinn
 | Validate tree | — | — | `validate` |
 | Propose write | `instituta_propose` | `POST /proposals` | — |
 | List proposals | `instituta://proposals/page/{cursor}{?status,limit}` | `GET /proposals` | — |
-| Update proposal status | — | `PATCH /proposals/{id}` | — |
 | Report a gap | `instituta_feedback` | `POST /gaps` | — |
 | Brain health (owners) | `instituta://health` | `GET /health/brain` | `validate` (one folder) |
 
@@ -255,6 +254,8 @@ Requires `brain:write` on a key whose principal role may propose (owner or membe
 
 **Metadata (#219).** On `update`, `frontmatter` sets frontmatter keys (`null` removes one): `status`, `superseded_by`, `decision_date` / `effective_date` / `review_date` (`YYYY-MM-DD`), `title`, `summary`, `visibility`, `tags`, and other snake_case keys with scalar or list-of-string values. It may come alone (the body is kept byte for byte), with a whole-file body, or with a section edit; the base-version rules below apply as usual. Invalid keys or values are refused (422 / tool error).
 
+**Screening.** Git-bound proposal text and metadata are checked for detected secrets, personal data and the instance ingest denylist before storage. The materialiser checks the proposed inputs and the final Markdown before writing it. A refusal omits matched values.
+
 **Base version.** A proposal names the version its author read, so it never overwrites newer content:
 
 - `create`: the `stable_key` must not exist yet in the perimeter.
@@ -272,21 +273,9 @@ Requires `brain:write` on a key whose principal role may propose (owner or membe
 
 **Returns:** `{ "proposals": [ …summaries ] }` inside the perimeter. **No bodies.**
 
-### 3.12 `PATCH /proposals/{id}`
+### 3.12 Proposal decisions
 
-Requires `brain:write` on a key whose principal role may propose (owner or member). Accepts or rejects an **open** proposal in the perimeter.
-
-**Body:** `{ "status": "accepted|rejected" }`
-
-**Returns:** updated proposal summary. Git materialisation of `accepted` is out of this contract surface (implementation step).
-
-**Who may accept.** Accepting is a human decision:
-
-- A key can never accept a proposal that it, or its principal, opened.
-- Keys of `agent` and `service` principals may reject but not accept; a person accepts.
-- A person deciding in the web UI may accept any open proposal in their perimeter (guests excepted).
-
-A refused accept returns `422` with the reason, and the proposal stays `open`.
+Signed-in people with review access decide open proposals in the web UI. The former REST decision route, `PATCH /proposals/{id}`, returns `403 forbidden` to an authenticated key before looking up the proposal. MCP has no decision tool.
 
 ### 3.13 `instituta_feedback` / `POST /gaps`
 
@@ -353,8 +342,7 @@ Every error carries a stable machine **code**: REST answers `{"message": "…", 
 | `section_missing` | 422 | No section with that anchor | Re-read the outline. |
 | `section_not_synced` | 422 | The section has no stored markdown yet | Edit the whole item, or wait for a sync. |
 | `proposal_not_open` | 422 | The proposal was already decided | Re-list proposals. |
-| `self_accept_refused` | 422 | The key or principal that opened a proposal tried to accept it | Leave it to another person. |
-| `agent_accept_refused` | 422 | Agent and service keys cannot accept on this install | Leave it to a person. |
+| `self_accept_refused`, `agent_accept_refused` | 422 | Legacy key decision errors | Use the web review page. |
 | `quota_exceeded` | 429 | A plan quota is used up | Stop; report it. |
 | `rate_limited` | 429 | Too many requests | Wait and retry. |
 | `embeddings_disabled` | 501 | Semantic search on an install without embeddings | Use `instituta_search` / `GET /search` (keyword). |

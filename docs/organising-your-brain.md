@@ -104,6 +104,10 @@ In **Settings → Sources**, use **Move to another client or product** to reassi
 
 After you add a source, keep the scheduler and queue worker running so sync stays current ([installation](installation.md#keeping-the-brain-fresh)).
 
+## Reviewing changes
+
+Open **Review → Proposals** to accept or reject a proposal in your scope. You need a signed-in reviewer account. When you submit a Git proposal, Instituta checks its Markdown and metadata for detected secrets, personal data and the ingest denylist. It screens the final Markdown again before creating a review commit. If a check blocks publication, remove the sensitive material and submit the clean change for review.
+
 ## Related
 
 - [Is Instituta right for me?](use-cases.md)

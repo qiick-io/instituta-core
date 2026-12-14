@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Brain\Exceptions\DenylistHitException;
-use App\Brain\Scanners\SecretPiiScanner;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
@@ -15,13 +13,11 @@ use App\Models\ItemRevision;
 use App\Models\Source;
 
 /** Checks native proposal fields before they can become a stored draft. */
-final readonly class NativeProposalIntakeService
+final class NativeProposalIntakeService
 {
     private const int MAX_BODY_BYTES = 64 * 1024;
 
     private const int MAX_PATH_BYTES = 255;
-
-    public function __construct(private SecretPiiScanner $scanner, private DenylistGuardService $denylist) {}
 
     public function validate(#[\SensitiveParameter] ProposeBrainChangeData $payload, Source $source, ?Item $item): void
     {
@@ -36,8 +32,6 @@ final readonly class NativeProposalIntakeService
         if (strlen($payload->body ?? '') > self::MAX_BODY_BYTES) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Native proposal Markdown must be at most 64 KiB.');
         }
-
-        $this->assertScreened($payload);
 
         if ($payload->action === ProposalActionEnum::Create) {
             $this->assertCreate($payload, $source);
@@ -75,26 +69,6 @@ final readonly class NativeProposalIntakeService
 
         if (Item::query()->useWritePdo()->where('source_id', $source->id)->where('path', $payload->path)->exists()) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The proposal conflicts with the current destination.');
-        }
-    }
-
-    private function assertScreened(#[\SensitiveParameter] ProposeBrainChangeData $payload): void
-    {
-        // Until publishing rules support redaction and restricted intake, refuse detector hits.
-        foreach ([$payload->title, $payload->path, $payload->area, $payload->body, $payload->sectionAnchor] as $text) {
-            if ($text === null) {
-                continue;
-            }
-
-            try {
-                $this->denylist->assertAllowed(name: $text);
-            } catch (DenylistHitException) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The proposal contains content blocked by the ingest denylist.');
-            }
-
-            if (str_contains($text, "\0") || preg_match('//u', $text) !== 1 || $this->scanner->skipReasonForContent($text) !== null) {
-                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Remove secrets or personal data and submit valid UTF-8 text.');
-            }
         }
     }
 }

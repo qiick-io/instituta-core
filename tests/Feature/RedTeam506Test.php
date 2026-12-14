@@ -172,7 +172,7 @@ it('P7 rotation keeps brain:write but rotating after demotion still cannot propo
     expect(probeProposal($rotated['plain'])->status())->not->toBe(201);
 });
 
-it('P8 MCP cannot decide proposals; REST is the only key decision surface', function (): void {
+it('P8 the brain write gates have no install-wide override', function (): void {
     $gate = app(BrainWriteGateService::class);
     expect(method_exists($gate, 'isMcpWriteEnabled'))->toBeFalse()
         ->and(method_exists($gate, 'isApiWriteEnabled'))->toBeFalse()
@@ -180,7 +180,7 @@ it('P8 MCP cannot decide proposals; REST is the only key decision surface', func
         ->and(config('instituta.api.write_enabled'))->toBeNull();
 });
 
-it('P9 a person write key accepts a proposal its own agent opened (two keys of one human = durable change, no UI)', function () use ($rw): void {
+it('P9 a person write key cannot accept a proposal its own agent opened', function () use ($rw): void {
     Queue::fake();
     $user = User::factory()->create();
     [$org, $person] = probeOrgWithPrincipal(RoleEnum::Owner, $user);
@@ -190,8 +190,8 @@ it('P9 a person write key accepts a proposal its own agent opened (two keys of o
     $id = probeProposal($agentKey['plain'])->assertCreated()->json('id');
 
     $this->patchJson('/api/v1/proposals/'.$id, ['status' => 'accepted'], ['Authorization' => 'Bearer '.$personKey['plain']])
-        ->assertOk()->assertJsonPath('status', 'accepted');
-    Queue::assertPushed(MaterialiseProposalJob::class);
+        ->assertForbidden()->assertJsonPath('error', 'forbidden');
+    Queue::assertNotPushed(MaterialiseProposalJob::class);
 });
 
 it('P10 per-key rate limit returns 429 and is per key', function (): void {
@@ -287,7 +287,7 @@ it('P18 a key from organisation A cannot see or decide organisation B proposals,
     $kb = probeIssue($pb, $orgB->id, RoleEnum::Owner, $rw);
     $id = probeProposal($kb['plain'])->assertCreated()->json('id');
 
-    $this->patchJson('/api/v1/proposals/'.$id, ['status' => 'rejected'], ['Authorization' => 'Bearer '.$ka['plain']])->assertNotFound();
+    $this->patchJson('/api/v1/proposals/'.$id, ['status' => 'rejected'], ['Authorization' => 'Bearer '.$ka['plain']])->assertForbidden();
     $this->getJson('/api/v1/scopes', ['Authorization' => 'Bearer '.$ka['plain'], 'X-Instituta-Organisation' => $orgB->id])->assertUnauthorized();
     expect(Proposal::query()->find($id)->status->value)->toBe('open');
 });
@@ -333,8 +333,7 @@ it('P21 a person demoted to guest can no longer decide proposals with a Write ke
     ));
 
     $response = $this->patchJson('/api/v1/proposals/'.$id, ['status' => 'accepted'], ['Authorization' => 'Bearer '.$key['plain']]);
-    // The gate still sees the ceiling role (member); the access engine refuses with out_of_perimeter.
-    $response->assertStatus(422)->assertJsonPath('error', 'out_of_perimeter');
+    $response->assertForbidden()->assertJsonPath('error', 'forbidden');
     expect(Proposal::query()->find($id)->status->value)->toBe('open');
     Queue::assertNotPushed(MaterialiseProposalJob::class);
 });
