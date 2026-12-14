@@ -877,13 +877,13 @@
                 "restricted": "Riservata"
             },
             "visibilityMeanings": {
-                "public": "Leggibile quando il tetto di un grant o di una chiave include Pubblica. I posti ospite usano questo valore per impostazione predefinita (ad esempio un cliente nel portale dell’agenzia).",
-                "internal": "Leggibile quando il tetto di un grant o di una chiave include Interna. I posti membro usano questo valore per impostazione predefinita; gli ospiti servono un tetto esplicito Interna o superiore.",
-                "restricted": "Leggibile quando il tetto di un grant o di una chiave include Riservata. I posti titolare usano questo valore per impostazione predefinita; una chiave serve anche un grant del principale che raggiunge Riservata."
+                "public": "Chiunque abbia accesso a questo cervello, ospiti compresi (ad esempio un cliente nel portale dell'agenzia).",
+                "internal": "Titolari e membri. Gli ospiti solo se hanno ricevuto l'accesso Interna.",
+                "restricted": "Solo i titolari, più le chiavi e gli ospiti a cui è stato permesso di leggere i contenuti Riservati."
             },
             "visibilityHelp": {
                 "label": "Informazioni su chi può leggerla",
-                "text": "Su una fonte imposta chi può vedere il record della fonte ed è il predefinito per le note native. Gli elementi sincronizzati prendono la visibilità dal frontmatter di ogni file, poi da instituta.json del repository, altrimenti Interna: questo selettore non riclassifica i file importati. Su una chiave o un grant di gruppo è la visibilità massima che quel grant può leggere, e una chiave deve restare entro il grant di copertura del principale. Quale scegliere? Usa Pubblica per un repository pubblico come un kit UI; Interna per decisioni e roadmap; Riservata per contratti, dati personali e note di sicurezza."
+                "text": "Qui decide chi vede la fonte e il livello predefinito delle note scritte in Instituta. I file sincronizzati da un repository mantengono la visibilità indicata nel loro frontmatter o nell'instituta.json del repository (Interna se manca). Per una chiave o un gruppo è il livello più ampio che può leggere. Quale scegliere? Pubblica per un repository pubblico come un UI kit, Interna per decisioni e roadmap, Riservata per contratti, dati personali e note di sicurezza."
             },
             "fieldGitCredential": "Credenziale Git (per repository privati)",
             "gitCredentialNone": "Nessuna",

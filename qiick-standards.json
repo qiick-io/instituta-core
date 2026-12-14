@@ -242,7 +242,7 @@
                                 "descriptions": []
                             },
                             {
-                                "label": "Public Readable when a grant or key ceiling includes Public. Guest seats default here (for example a client in the agency portal).",
+                                "label": "Public Everyone with access to this brain, guests included (for example a client in the agency portal).",
                                 "kind": "radio",
                                 "hasRequiredMarker": false,
                                 "isRequired": false,
@@ -251,13 +251,13 @@
                                 "placeholder": null,
                                 "descriptions": [
                                     {
-                                        "text": "Readable when a grant or key ceiling includes Public. Guest seats default here (for example a client in the agency portal).",
+                                        "text": "Everyone with access to this brain, guests included (for example a client in the agency portal).",
                                         "key": null
                                     }
                                 ]
                             },
                             {
-                                "label": "Internal Readable when a grant or key ceiling includes Internal. Member seats default here; guests need an explicit Internal-or-higher ceiling.",
+                                "label": "Internal Owners and members. Guests only if they were given Internal access.",
                                 "kind": "radio",
                                 "hasRequiredMarker": false,
                                 "isRequired": false,
@@ -266,13 +266,13 @@
                                 "placeholder": null,
                                 "descriptions": [
                                     {
-                                        "text": "Readable when a grant or key ceiling includes Internal. Member seats default here; guests need an explicit Internal-or-higher ceiling.",
+                                        "text": "Owners and members. Guests only if they were given Internal access.",
                                         "key": null
                                     }
                                 ]
                             },
                             {
-                                "label": "Restricted Readable when a grant or key ceiling includes Restricted. Owner seats default here; a key also needs a covering principal grant that reaches Restricted.",
+                                "label": "Restricted Owners only, plus keys and guests explicitly allowed to read Restricted content.",
                                 "kind": "radio",
                                 "hasRequiredMarker": false,
                                 "isRequired": false,
@@ -281,7 +281,7 @@
                                 "placeholder": null,
                                 "descriptions": [
                                     {
-                                        "text": "Readable when a grant or key ceiling includes Restricted. Owner seats default here; a key also needs a covering principal grant that reaches Restricted.",
+                                        "text": "Owners only, plus keys and guests explicitly allowed to read Restricted content.",
                                         "key": null
                                     }
                                 ]
@@ -417,15 +417,15 @@
                                 "key": null
                             },
                             {
-                                "text": "Readable when a grant or key ceiling includes Public. Guest seats default here (for example a client in the agency portal).",
+                                "text": "Everyone with access to this brain, guests included (for example a client in the agency portal).",
                                 "key": null
                             },
                             {
-                                "text": "Readable when a grant or key ceiling includes Internal. Member seats default here; guests need an explicit Internal-or-higher ceiling.",
+                                "text": "Owners and members. Guests only if they were given Internal access.",
                                 "key": null
                             },
                             {
-                                "text": "Readable when a grant or key ceiling includes Restricted. Owner seats default here; a key also needs a covering principal grant that reaches Restricted.",
+                                "text": "Owners only, plus keys and guests explicitly allowed to read Restricted content.",
                                 "key": null
                             },
                             {
@@ -458,9 +458,9 @@
                             "Your account cannot grant access to this resource.",
                             "Limit what this key can see and who it acts as inside the Brain.",
                             "Give each agent its own key, so you can see and revoke it on its own.",
-                            "Readable when a grant or key ceiling includes Public. Guest seats default here (for example a client in the agency portal).",
-                            "Readable when a grant or key ceiling includes Internal. Member seats default here; guests need an explicit Internal-or-higher ceiling.",
-                            "Readable when a grant or key ceiling includes Restricted. Owner seats default here; a key also needs a covering principal grant that reaches Restricted.",
+                            "Everyone with access to this brain, guests included (for example a client in the agency portal).",
+                            "Owners and members. Guests only if they were given Internal access.",
+                            "Owners only, plus keys and guests explicitly allowed to read Restricted content.",
                             "Optional: only items inside this folder of the brain.",
                             "This key can read the brain and report gaps. Access follows the key’s current perimeter and visibility limit. Gap reports count towards the key’s request rate limit.",
                             "It cannot open or approve proposals, change settings or act as you.",

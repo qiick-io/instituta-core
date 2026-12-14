@@ -861,13 +861,13 @@
                 "restricted": "Eingeschränkt"
             },
             "visibilityMeanings": {
-                "public": "Lesbar, wenn die Obergrenze eines Grants oder Schlüssels Öffentlich einschließt. Gastplätze nutzen das standardmäßig (zum Beispiel ein Kunde im Agenturportal).",
-                "internal": "Lesbar, wenn die Obergrenze eines Grants oder Schlüssels Intern einschließt. Mitgliederplätze nutzen das standardmäßig; Gäste brauchen eine ausdrückliche Intern-oder-höher-Obergrenze.",
-                "restricted": "Lesbar, wenn die Obergrenze eines Grants oder Schlüssels Eingeschränkt einschließt. Inhaberplätze nutzen das standardmäßig; ein Schlüssel braucht auch ein deckendes Principal-Grant bis Eingeschränkt."
+                "public": "Jeder mit Zugang zu diesem Brain, Gäste eingeschlossen (zum Beispiel ein Kunde im Agenturportal).",
+                "internal": "Inhaber und Mitglieder. Gäste nur, wenn sie Intern-Zugang erhalten haben.",
+                "restricted": "Nur Inhaber, plus Schlüssel und Gäste, denen ausdrücklich Lesen von Eingeschränkt-Inhalten erlaubt ist."
             },
             "visibilityHelp": {
                 "label": "Wer es lesen kann",
-                "text": "Bei einer Quelle legt das fest, wer den Quellen-Datensatz sehen kann, und ist die Vorgabe für native Notizen. Synchronisierte Einträge nehmen die Sichtbarkeit aus dem Frontmatter jeder Datei, dann aus instituta.json des Repositorys, sonst Intern — dieser Wähler stuft importierte Dateien nicht um. Bei einem Schlüssel oder Gruppen-Grant ist es die weiteste Sichtbarkeit, die dieser Grant lesen darf; ein Schlüssel muss im deckenden Principal-Grant bleiben. Welche Wahl? Öffentlich für ein öffentliches Repository wie ein UI-Kit; Intern für Entscheidungen und Roadmaps; Eingeschränkt für Verträge, personenbezogene Daten und Sicherheitsnotizen."
+                "text": "Hier legt es fest, wer die Quelle sieht und die Vorgabe für in Instituta geschriebene Notizen. Aus einem Repository synchronisierte Dateien behalten die Sichtbarkeit aus ihrem Frontmatter oder aus dem instituta.json des Repositorys (Intern, wenn fehlt). Bei einem Schlüssel oder einer Gruppe ist es die weiteste Stufe, die gelesen werden darf. Welche Wahl? Öffentlich für ein öffentliches Repository wie ein UI-Kit, Intern für Entscheidungen und Roadmaps, Eingeschränkt für Verträge, personenbezogene Daten und Sicherheitsnotizen."
             },
             "fieldGitCredential": "Git-Anmeldedaten (für private Repositorys)",
             "gitCredentialNone": "Keine",

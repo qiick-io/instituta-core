@@ -36,7 +36,7 @@ it('defines visibility meanings and help in every locale', function (): void {
         $help = (string) data_get($translations, 'brain.sources.visibilityHelp.text');
 
         expect($help)->toContain(match ($locale) {
-            'en' => 'Which one should I pick?',
+            'en' => 'Which one?',
             'it' => 'Quale scegliere?',
             'de' => 'Welche Wahl?',
         })->and($help)->toContain(match ($locale) {
