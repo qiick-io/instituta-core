@@ -68,6 +68,7 @@ use Qiick\Access\Contracts\TwoFactorResponderContract;
 use Qiick\Access\Laravel\SpatieTeamContext;
 use Qiick\Access\Resources\ResourceRegistryService;
 use Qiick\AiConversations\Contracts\ConversationPolicyContract;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Spatie\Activitylog\Facades\Activity as ActivityFacade;
 use Spatie\Permission\Models\Permission;
 
@@ -84,6 +85,7 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(SettingsRepositoryService::class);
+        $this->app->tag(SettingsRepositoryService::class, SettingsSchemaContract::class);
         $this->app->singleton(AccessSupportService::class);
         $this->app->bind(TeamContextContract::class, SpatieTeamContext::class);
         $this->app->scoped(BrainPerimeterActorResolverService::class);

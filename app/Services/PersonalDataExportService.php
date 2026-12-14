@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Qiick\Access\Export\AccessExporter;
 use Qiick\AiConversations\Export\ConversationExporterService;
 use Qiick\McpOAuth\Export\McpOAuthExporter;
+use Qiick\Settings\Export\SettingsExporter;
 use stdClass;
 
 /**
@@ -33,7 +34,7 @@ use stdClass;
  * is never read. Secrets the person set are presence rows (`value: null, secret: true`); internal
  * digests (API key hashes, reset tokens, session ids and payloads, passkey credentials) are left out.
  *
- * @phpstan-type ExportRow array<string, scalar|null>
+ * @phpstan-type ExportRow array<string, mixed>
  * @phpstan-type ExportStore array{basis: 'provided'|'observed', rows: list<ExportRow>}
  * @phpstan-type ExportDocument array{product: string, exported_at: string, packages: array<string, array<string, ExportStore>>}
  */
@@ -79,6 +80,7 @@ final class PersonalDataExportService
             'packages' => [
                 'instituta' => $this->productData($user),
                 'qiick/laravel-mcp-oauth' => app(McpOAuthExporter::class)->export((string) $user->id, $user->public_id),
+                'qiick/laravel-settings' => app(SettingsExporter::class)->export((string) $user->id, $user->public_id),
             ],
         ];
     }

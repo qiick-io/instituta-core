@@ -37,7 +37,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Testing\TestResponse;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\ApiKeys\Contracts\AttemptLimiterContract;
-use Qiick\ApiKeys\FailedAttemptLimiter;
+use Qiick\ApiKeys\FailedAttemptLimiterService;
 
 function probeOrgWithPrincipal(RoleEnum $role, ?User $user = null): array
 {
@@ -358,10 +358,10 @@ it('P22 MCP instituta_propose opens a proposal with a member Write key and refus
  */
 function probeBindFailedAttemptLimit(int $maxPerMinute): void
 {
-    app()->forgetInstance(FailedAttemptLimiter::class);
+    app()->forgetInstance(FailedAttemptLimiterService::class);
     app()->instance(
-        FailedAttemptLimiter::class,
-        new FailedAttemptLimiter(app(AttemptLimiterContract::class), $maxPerMinute),
+        FailedAttemptLimiterService::class,
+        new FailedAttemptLimiterService(app(AttemptLimiterContract::class), $maxPerMinute),
     );
 }
 

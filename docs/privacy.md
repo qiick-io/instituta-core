@@ -89,6 +89,8 @@ file is the answer; nothing is emailed.
 The format is one JSON document, UTF-8, built by `PersonalDataExportService`, the read-only twin
 of the erasure (`DeleteUserAction`). The document includes Instituta's tables and incorporates
 the subject's resource grants from Laravel Access under `packages.instituta.grants`.
+Laravel Settings exports the subject's own setting rows and references to other settings they
+last changed. References include the setting key and modification time. Secret values are redacted.
 
 ```json
 {"product": "instituta", "exported_at": "<RFC 3339 UTC>", "packages": {
@@ -133,3 +135,4 @@ Deleting a user (Users → Delete, or Profile → Delete account) runs `DeleteUs
 becomes an anonymised, soft-deleted tombstone; principals are detached, deactivated and renamed;
 their keys are revoked and renamed; sessions, notifications, password resets and assistant
 conversations are deleted; and the person's values are removed from the activity log payloads.
+Laravel Settings removes the person's own setting rows and clears their author reference from settings other people use.

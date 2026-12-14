@@ -7,14 +7,14 @@ namespace App\Rules;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Translation\PotentiallyTranslatedString;
-use Qiick\ApiKeys\IpAllowlist;
+use Qiick\ApiKeys\IpAllowlistService;
 
 /**
  * Refuse a malformed IP / CIDR in an API key `ip_allowlist` at input time, and refuse
  * any CIDR whose prefix length is 0 (`0.0.0.0/0`, `::/0`, `1.0.0.0/0`, `2001:db8::/0`, …):
  * those mean no restriction, so leave the field empty instead.
  *
- * Validates with qiick/laravel-api-keys' own IpAllowlist::isValidEntry(), the rules it matches
+ * Validates with qiick/laravel-api-keys' own IpAllowlistService::isValidEntry(), the rules it matches
  * by at request time, so a value that can never match a client is never stored.
  */
 class IpAllowlistEntryRule implements ValidationRule
@@ -46,7 +46,7 @@ class IpAllowlistEntryRule implements ValidationRule
             return;
         }
 
-        if (! (new IpAllowlist)->isValidEntry($value)) {
+        if (! (new IpAllowlistService)->isValidEntry($value)) {
             $fail(__('Each allowlist entry must be a valid IPv4 or IPv6 address or CIDR.'));
         }
     }
@@ -63,7 +63,7 @@ class IpAllowlistEntryRule implements ValidationRule
 
         return $binary !== false
             && strlen($binary) === 16
-            && strlen((string) (new IpAllowlist)->packed($address)) === 4;
+            && strlen((string) (new IpAllowlistService)->packed($address)) === 4;
     }
 
     /**

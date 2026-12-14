@@ -8,19 +8,31 @@ Never use `composer create-project` to update an existing install. Fetch the new
 php artisan instituta:upgrade --force
 ```
 
-That runs the clear-first configuration workflow from the fleet upgrade standard (F35). It clears any stale config cache, re-runs itself in a fresh process if one was present, then runs `migrate --force`, `instituta:check`, `instituta:sync-permissions`, `optimize:clear`, `access:check`, `ai-conversations:check` and `queue:restart`. The deploy pipeline rebuilds the caches with `APP_ENV` exported in the process environment. Install Composer and npm dependencies before running the upgrade command.
+That runs the clear-first configuration workflow from the fleet upgrade standard (F35). It clears any stale config cache and re-runs itself in a fresh process if one was present. It applies migrations, checks the app and Settings schema, syncs permissions, clears caches, then runs the package validation commands before restarting queue workers. The deploy pipeline rebuilds the caches with `APP_ENV` exported in the process environment. Install Composer and npm dependencies before running the upgrade command.
 
 Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (required when `APP_ENV=production`). See `php artisan instituta:upgrade --help`.
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
-## MCP OAuth
+## qiick package release candidates
 
-Before upgrading a deployment that set `INSTITUTA_MCP_ENABLED=false` or `MCP_OAUTH_ENABLED=false`, turn off OAuth under **Instance → Integrations** to preserve that choice. Remove the retired variables after upgrading. To keep the entire MCP endpoint unreachable, block `/mcp` at the deployment's ingress.
+Back up the database, then use the standard upgrade command. It keeps existing API keys, OAuth grants, settings and webhook records. Before switching traffic, drain workers from the previous build. For a code rollback, restore the previous writer's `api_keys` defaults (`token_version=1`, `hash_algorithm='sha256'`) and allow null timestamps on `settings.created_at` and `settings.updated_at`. The two Instituta package-adoption migrations can roll back those specific contracts while keeping the added columns and tables. Keep the package migration history.
 
-## Client ID Metadata Documents
+The Settings package operates on the existing settings table. `settings:export` now emits decoded JSON values. Instituta stores Git credentials and AI provider secrets separately from the settings table, so this upgrade has no legacy Settings ciphertext to re-encrypt. Keep the existing application key available for those separate stores.
 
-The CIMD control is now **Allow Client ID Metadata Documents** under **Instance → Integrations**. It starts enabled on new installations. If the previous `MCP_OAUTH_CIMD_ENABLED` value was false, keep that value in place for `php artisan instituta:upgrade`. The upgrade saves the opt-out as an audited UI setting if no administrator choice exists. Before the first upgrade, the legacy opt-out also keeps CIMD off while the UI setting is absent. After upgrading, remove the retired variable and use `php artisan mcp-oauth:check` to confirm the state. While the retired key is still set to off, CIMD stays off even if the UI setting allows it, and the check fails.
+### Laravel Cloud environment cleanup
+
+On the running build, save any OAuth or CIMD opt-out in **Instance → Integrations**. Turn off OAuth if `INSTITUTA_MCP_ENABLED=false` or `MCP_OAUTH_ENABLED=false` previously enforced that choice. If `MCP_OAUTH_CIMD_ENABLED=false` previously enforced the CIMD opt-out, save **Allow Client ID Metadata Documents** as off even if the form already shows it as off. To keep all MCP requests away from the app, block `/mcp` at ingress.
+
+Remove retired variables from the Laravel Cloud environment and any build or worker overrides. Do this **before** Composer package discovery, Artisan or config caching. An empty value still counts as set.
+
+- OAuth boot refuses `MCP_OAUTH_ENABLED`, `MCP_OAUTH_CIMD_ENABLED` and `MCP_OAUTH_MIGRATIONS_CLIENT_ORGANISATION_TRIGGER`. If you used the trigger override, carry its value into `mcp-oauth.migrations.client_organisation_trigger` in the product config. Remove any custom `mcp-oauth.cimd.enabled` key.
+- Remove `MCP_OAUTH_COMPANION_ENABLED` and `MCP_OAUTH_REVOCATION_ENABLED` if present. The RC defaults to Companion off and revocation on. Review any custom overrides before rebuilding config and route caches. [MCP OAuth upgrade guide](https://github.com/qiick-io/laravel-mcp-oauth/blob/v1.0.0-rc.1/UPGRADING.md)
+- Outbound boot refuses `OUTBOUND_WEBHOOK_AUTO_DISABLE`, `OUTBOUND_WEBHOOK_AUTO_DISABLE_NO_SUCCESS_DAYS`, `OUTBOUND_WEBHOOK_AUTO_DISABLE_MIN_CONSECUTIVE_FAILURES`, `OUTBOUND_WEBHOOK_AUTO_DISABLE_NOTIFY_OWNER`, `OUTBOUND_WEBHOOK_RESPECT_RETRY_AFTER`, `OUTBOUND_WEBHOOK_RETRY_PRESET`, `OUTBOUND_WEBHOOK_RETRY_JITTER`, `OUTBOUND_WEBHOOK_TIMEOUT_SECONDS` and `OUTBOUND_WEBHOOK_DEFAULT_MAX_CONCURRENCY`. Remove `OUTBOUND_MAX_REDIRECTS` if present. [Outbound upgrade guide](https://github.com/qiick-io/laravel-outbound/blob/v1.0.0-rc.1/UPGRADING.md#to-100-rc1)
+- HTTP Basics no longer reads its `HTTP_BASICS_SECURITY_ENABLED`, `HTTP_BASICS_BASELINE_ON_API_ROUTES`, `HTTP_BASICS_X_FRAME_OPTIONS`, `HTTP_BASICS_REFERRER_POLICY`, `HTTP_BASICS_PERMISSIONS_POLICY`, `HTTP_BASICS_CSP_MODE`, `HTTP_BASICS_CSP`, `HTTP_BASICS_CSP_REPORT_ONLY`, `HTTP_BASICS_CSP_REPORT_URI`, `HTTP_BASICS_CSP_PROFILE`, `HTTP_BASICS_CSP_NONCE`, `HTTP_BASICS_HSTS_MAX_AGE_SECONDS`, `HTTP_BASICS_HSTS_SUBDOMAINS` or `HTTP_BASICS_HSTS_PRELOAD`. Remove those if present and move any intentional package-level overrides to PHP config. Its personal-data timestamps are now ISO 8601 UTC strings. [HTTP Basics upgrade guide](https://github.com/qiick-io/laravel-http-basics/blob/v1.0.0-rc.1/UPGRADING.md#security-headers-are-configured-in-code)
+- For `API_KEYS_FAILED_ATTEMPTS_PER_MINUTE` and `API_KEYS_DEFAULT_RATE_LIMIT_PER_MINUTE`, replace a zero override with a supported positive integer or delete it to use the package defaults.
+
+After the deploy, confirm that `php artisan mcp-oauth:check` shows the saved OAuth and CIMD state.
 
 ## Proposal decisions
 

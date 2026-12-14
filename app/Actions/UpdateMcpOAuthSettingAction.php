@@ -22,29 +22,8 @@ final readonly class UpdateMcpOAuthSettingAction
 
     public function execute(McpOAuthSettingsData $selection, User $administrator): void
     {
-        $this->switch->execute($selection->isAllowed, $administrator, function (bool $isAllowed) use ($administrator): void {
+        $this->switch->execute($selection->isAllowed, $administrator, function (bool $isAllowed): void {
             $this->settings->save([SettingsRepositoryService::MCP_OAUTH_ALLOWED => $isAllowed]);
-            $this->audit->logDurably(
-                'settings',
-                $isAllowed ? 'mcp_oauth_enabled' : 'mcp_oauth_disabled',
-                $isAllowed ? 'AI client OAuth connections enabled' : 'AI client OAuth connections disabled',
-                causer: $administrator,
-            );
-        });
-    }
-
-    /** Keep an existing opt-out and attribute the change to the upgrade. */
-    public function preserveLegacyCimdOptOut(): void
-    {
-        DB::transaction(function (): void {
-            if ($this->settings->seedLegacyCimdOptOut()) {
-                $this->audit->logDurably(
-                    'settings',
-                    'mcp_cimd_disabled',
-                    'Preserved legacy Client ID Metadata Documents opt-out',
-                    properties: ['source' => 'upgrade'],
-                );
-            }
         });
     }
 

@@ -7,12 +7,10 @@ use App\Services\SettingsRepositoryService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia;
-use Qiick\McpOAuth\McpOAuthServer;
 use Spatie\Activitylog\Models\Activity;
 
 beforeEach(function (): void {
@@ -68,7 +66,8 @@ it('audits a validated administrator change and refuses new OAuth requests while
 
     $this->put($url, ['is_allowed' => false])->assertRedirect(route('instance.integrations.edit'));
     $event = Activity::query()->where('event', 'mcp_oauth_disabled')->sole();
-    expect($event->causer?->is($admin))->toBeTrue();
+    expect($event->causer?->is($admin))->toBeTrue()
+        ->and($event->properties->get('user_public_id'))->toBe($admin->public_id);
     $this->artisan('mcp-oauth:check')->expectsOutput('Admin setting: off')->assertSuccessful();
     $this->getJson('/oauth/authorize')->assertNotFound();
     $this->postJson('/oauth/token')->assertNotFound();
@@ -102,40 +101,20 @@ it('lets the administrator suspend CIMD independently and audits both choices', 
     $this->getJson($discovery)->assertOk()->assertJsonPath('client_id_metadata_document_supported', true);
 });
 
-it('preserves a legacy opt-out before and after the audited one-time upgrade', function (): void {
+it('preserves an audited CIMD opt-out when upgrading and on retries', function (): void {
     Process::fake();
-    config(['app.url' => 'https://brain.example.com', 'mcp-oauth.cimd.enabled' => 'false']);
-    $discovery = '/.well-known/oauth-authorization-server';
-    $this->getJson($discovery)->assertOk()->assertJsonMissingPath('client_id_metadata_document_supported');
-    // The package keeps CIMD off and fails its check until the leftover key is removed.
-    $this->artisan('mcp-oauth:check')
-        ->expectsOutput('CIMD: off')
-        ->expectsOutput(McpOAuthServer::LEGACY_CIMD_SWITCH_PROBLEM)
-        ->assertFailed();
-
-    $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->assertSuccessful();
-    $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->assertSuccessful();
-
-    $event = Activity::query()->where('event', 'mcp_cimd_disabled')->sole();
-    expect($event->properties->get('source'))->toBe('upgrade')
-        ->and($event->causer_id)->toBeNull();
-
-    config(['mcp-oauth.cimd' => Arr::except((array) config('mcp-oauth.cimd'), ['enabled'])]);
-    $this->getJson($discovery)->assertOk()->assertJsonMissingPath('client_id_metadata_document_supported');
-    expect(app(SettingsRepositoryService::class)->all()[SettingsRepositoryService::MCP_CIMD_ALLOWED])->toBeFalse();
-
+    config(['app.url' => 'https://brain.example.com']);
     $administrator = grantInstanceSuperAdmin(User::factory()->create());
     $this->actingAs($administrator)->withSession(['auth.password_confirmed_at' => time()])
-        ->put(route('instance.integrations.mcp-oauth.cimd.update'), ['is_allowed' => true])->assertRedirect();
+        ->put(route('instance.integrations.mcp-oauth.cimd.update'), ['is_allowed' => false])->assertRedirect();
 
-    config(['mcp-oauth.cimd.enabled' => false]);
     $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->assertSuccessful();
-    $this->getJson($discovery)->assertOk()->assertJsonMissingPath('client_id_metadata_document_supported');
-    expect(Activity::query()->where('event', 'mcp_cimd_disabled')->count())->toBe(1)
-        ->and(app(SettingsRepositoryService::class)->all()[SettingsRepositoryService::MCP_CIMD_ALLOWED])->toBeTrue();
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->assertSuccessful();
 
-    config(['mcp-oauth.cimd' => Arr::except((array) config('mcp-oauth.cimd'), ['enabled'])]);
-    $this->getJson($discovery)->assertOk()->assertJsonPath('client_id_metadata_document_supported', true);
+    $this->getJson('/.well-known/oauth-authorization-server')->assertOk()
+        ->assertJsonMissingPath('client_id_metadata_document_supported');
+    expect(Activity::query()->where('event', 'mcp_cimd_disabled')->sole()->causer?->is($administrator))->toBeTrue()
+        ->and(app(SettingsRepositoryService::class)->all()[SettingsRepositoryService::MCP_CIMD_ALLOWED])->toBeFalse();
 });
 
 it('preserves a stored OAuth binding from the previous package pin during upgrade', function (): void {

@@ -4,14 +4,17 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\ResetLegacySourceSharingAction;
 use App\Enums\ThemePresetEnum;
 use App\Models\Setting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rules\Password;
 use Qiick\Access\Enums\PasswordPolicyEnum;
 use Qiick\Access\Passwords\PasswordPolicyService;
+use Qiick\Settings\Contracts\SettingsContract;
+use Qiick\Settings\Contracts\SettingsSchemaContract;
+use Qiick\Settings\Definition;
 
 /**
  * Instance settings stored in the `settings` table, merged over defaults, with typed getters
@@ -27,7 +30,7 @@ use Qiick\Access\Passwords\PasswordPolicyService;
  *
  * Registered as a singleton; values are read once per instance and reloaded after a write.
  */
-final class SettingsRepositoryService
+final class SettingsRepositoryService implements SettingsSchemaContract
 {
     public const string SCOPE_INSTANCE = 'instance';
 
@@ -117,12 +120,35 @@ final class SettingsRepositoryService
             'password_reject_compromised' => false,
             'two_factor_required' => false,
             self::MCP_OAUTH_ALLOWED => true,
-            self::MCP_CIMD_ALLOWED => ! $this->hasLegacyCimdOptOut(),
+            self::MCP_CIMD_ALLOWED => true,
             self::AI_ASSISTANT_ENABLED => false,
             // Empty by default: installs that must refuse named organisations add them in the UI.
             self::INGEST_DENYLIST => [],
             'activity_retention_days' => (int) config('activitylog.clean_after_days', 365),
         ];
+    }
+
+    /** @return list<Definition> */
+    public function definitions(): array
+    {
+        $definitions = [];
+
+        foreach ($this->defaults() as $key => $default) {
+            $definition = match (true) {
+                is_bool($default) => Definition::bool($key),
+                is_int($default) => Definition::int($key),
+                is_array($default), $key === 'sidebar_modules' => Definition::json($key),
+                default => Definition::string($key),
+            };
+            $definitions[] = $definition->default($default);
+        }
+
+        // The private setup row also stores a pending link. Keep the legacy closed marker.
+        $definitions[] = Definition::json(SetupTokenService::SETTING_KEY)->in('setup')
+            ->version(2, static fn (mixed $value): mixed => $value === true ? ['is_closed' => true] : $value);
+        $definitions[] = Definition::bool(ResetLegacySourceSharingAction::MARKER_KEY)->in('upgrades');
+
+        return $definitions;
     }
 
     /**
@@ -174,33 +200,7 @@ final class SettingsRepositoryService
     /** CIMD decisions use the primary even if the request has loaded settings earlier. */
     public function isMcpCimdAllowed(): bool
     {
-        return $this->isSwitchOn(self::MCP_CIMD_ALLOWED, ! $this->hasLegacyCimdOptOut());
-    }
-
-    /** Seeds an absent UI setting. The caller commits the audit entry with it. */
-    public function seedLegacyCimdOptOut(): bool
-    {
-        if (! $this->hasLegacyCimdOptOut()) {
-            return false;
-        }
-
-        $setting = Setting::query()->createOrFirst([
-            'scope' => self::SCOPE_INSTANCE,
-            'scope_id' => self::SCOPE_ID_INSTANCE,
-            'group' => self::GROUP_APP,
-            'key' => self::MCP_CIMD_ALLOWED,
-        ], ['value' => false]);
-
-        $this->values = null;
-
-        return $setting->wasRecentlyCreated;
-    }
-
-    private function hasLegacyCimdOptOut(): bool
-    {
-        $legacy = config('mcp-oauth.cimd.enabled');
-
-        return $legacy !== null && filter_var($legacy, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE) === false;
+        return $this->isSwitchOn(self::MCP_CIMD_ALLOWED);
     }
 
     /** A boolean switch, read from the primary; a database error reads as off. */
@@ -249,19 +249,7 @@ final class SettingsRepositoryService
      */
     public function setMany(array $values): void
     {
-        DB::transaction(function () use ($values): void {
-            foreach ($values as $key => $value) {
-                Setting::query()->updateOrCreate(
-                    [
-                        'scope' => self::SCOPE_INSTANCE,
-                        'scope_id' => self::SCOPE_ID_INSTANCE,
-                        'group' => self::GROUP_APP,
-                        'key' => $key,
-                    ],
-                    ['value' => $value],
-                );
-            }
-        });
+        app(SettingsContract::class)->set($values);
 
         $this->values = null;
     }
@@ -481,6 +469,7 @@ final class SettingsRepositoryService
         return Setting::query()
             ->where('scope', self::SCOPE_INSTANCE)
             ->where('scope_id', self::SCOPE_ID_INSTANCE)
+            ->whereNull('organisation_id')
             ->where('group', self::GROUP_APP);
     }
 

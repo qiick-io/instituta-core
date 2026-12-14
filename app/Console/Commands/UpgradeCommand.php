@@ -6,7 +6,6 @@ namespace App\Console\Commands;
 
 use App\Actions\ReconcileNativeSourcesAction;
 use App\Actions\ResetLegacySourceSharingAction;
-use App\Actions\UpdateMcpOAuthSettingAction;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -32,6 +31,15 @@ class UpgradeCommand extends Command
     protected $description = 'Run post-fetch upgrade steps (migrate, permissions sync, queue restart). Never use create-project to update.';
 
     private const int SCHEMA_DRIFT_EXIT_CODE = 3;
+
+    private const array PACKAGE_CHECKS = [
+        'access:check' => 'Access',
+        'ai-conversations:check' => 'AI conversation',
+        'api-keys:check' => 'API keys',
+        'http-basics:check' => 'HTTP basics',
+        'outbound:check' => 'Outbound',
+        'mcp-oauth:check' => 'MCP OAuth',
+    ];
 
     /**
      * Artisan name of this upgrade command, used by the fresh-process retry.
@@ -84,7 +92,6 @@ class UpgradeCommand extends Command
             return self::SCHEMA_DRIFT_EXIT_CODE;
         }
 
-        app(UpdateMcpOAuthSettingAction::class)->preserveLegacyCimdOptOut();
         app(ResetLegacySourceSharingAction::class)->execute();
         app(ReconcileNativeSourcesAction::class)->execute();
 
@@ -106,16 +113,12 @@ class UpgradeCommand extends Command
         $this->info('Clearing caches…');
         $this->call('optimize:clear');
 
-        if ($this->callSilently('access:check') !== self::SUCCESS) {
-            $this->error('Access validation failed. Run php artisan access:check for details.');
+        foreach (self::PACKAGE_CHECKS as $command => $package) {
+            if ($this->callSilently($command) !== self::SUCCESS) {
+                $this->error("{$package} validation failed. Run php artisan {$command} for details.");
 
-            return self::FAILURE;
-        }
-
-        if ($this->callSilently('ai-conversations:check') !== self::SUCCESS) {
-            $this->error('AI conversation validation failed. Run php artisan ai-conversations:check for details.');
-
-            return self::FAILURE;
+                return self::FAILURE;
+            }
         }
 
         $this->call('queue:restart');

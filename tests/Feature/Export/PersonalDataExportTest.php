@@ -16,6 +16,7 @@ use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Services\PersonalDataExportService;
+use App\Services\SettingsRepositoryService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
@@ -102,12 +103,19 @@ it('exports the person\'s data in every organisation in the F37 shape', function
     Proposal::factory()->create(['proposed_by_principal_id' => $principalB->id, 'title' => 'Exporta proposal', 'body' => 'Exporta draft body']);
     gapReport($principalA, ['summary' => 'Exporta gap']);
     ContextFreeze::factory()->create(['frozen_by_principal_id' => $principalB->id, 'reason' => 'Exporta freeze']);
+    $this->actingAs($user);
+    app(SettingsRepositoryService::class)->save(['app_name' => 'Instance setting value']);
 
     $document = app(PersonalDataExportService::class)->export($user, 'cli');
 
     expect($document['product'])->toBe('instituta')
         ->and($document['exported_at'])->toMatch('/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/')
-        ->and(array_keys($document['packages']))->toBe(['instituta', 'qiick/laravel-mcp-oauth']);
+        ->and(array_keys($document['packages']))->toBe(['instituta', 'qiick/laravel-mcp-oauth', 'qiick/laravel-settings']);
+
+    $settingReferences = $document['packages']['qiick/laravel-settings']['settings']['rows'];
+    expect($settingReferences)->toHaveCount(1)
+        ->and($settingReferences[0])->toMatchArray(['key' => 'app_name'])
+        ->and($settingReferences[0])->not->toHaveKey('value');
 
     foreach ($document['packages']['instituta'] as $store) {
         expect($store['basis'])->toBeIn(['provided', 'observed'])
