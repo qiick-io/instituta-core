@@ -16,6 +16,7 @@ How to use these docs: decide fit with use-cases.md; shape organisation → comp
 - [Specification](SPEC.md): Product scope and tenancy cases
 - [Brain format](FORMAT.md): Repository format for brain content
 - [Contracts](CONTRACTS.md): MCP, REST and Artisan contract
+- [Public MCP evals](../evals/README.md): Deterministic retrieval, citation, perimeter, and evidence checks
 
 ## Operate
 

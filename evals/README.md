@@ -1,0 +1,74 @@
+# Public MCP evals
+
+The deterministic suite evaluates the MCP brain on fictional companies and projects. It uses PHP 8.4 or newer, SQLite with FTS5, Git, and the locked Composer dependencies.
+
+```sh
+composer install
+APP_ENV=testing DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL='' \
+  php artisan instituta:evals v1 --no-interaction
+```
+
+The command migrates and seeds a fresh in-memory database for each run. It indexes the [fixture repositories](fixtures/v1) with the normal local-source sync, issues real fixture credentials, and sends JSON-RPC requests through Laravel's HTTP kernel. Search and context use keyword retrieval with embeddings disabled. Outbound HTTP is blocked.
+
+The public repository's **Deterministic MCP evals** CI job publishes the Markdown summary and uploads both reports. Locally they are `build/evals/report.md` and `build/evals/report.json`. Use `--output` to choose another directory.
+
+## Results for v1
+
+| Tool                | Cases |      MRR | Recall@1 | Recall@5 | Recall@10 |   nDCG@1 |   nDCG@5 |  nDCG@10 |
+| ------------------- | ----: | -------: | -------: | -------: | --------: | -------: | -------: | -------: |
+| `instituta_search`  |    17 | 0.931373 | 0.607843 | 0.970588 |  1.000000 | 0.882353 | 0.939744 | 0.942313 |
+| `instituta_context` |    16 | 1.000000 | 0.781250 | 0.968750 |  1.000000 | 0.928571 | 0.967640 | 0.970106 |
+
+| Check                                           | Cases | Failures |
+| ----------------------------------------------- | ----: | -------: |
+| Citation path and Git revision                  |    10 |        0 |
+| Visibility, product, and organisation perimeter |    24 |        0 |
+| Untrusted evidence and side effects             |     9 |        0 |
+
+All 76 cases passed. The [v1 baseline](baselines/v1.json) records the retrieval averages. Each metric for each tool can fall at most **0.03** below its baseline. Any citation, perimeter, evidence, or MCP contract failure fails the command and CI. The leak check runs on every tool call, including retrieval and citation cases.
+
+## How scoring works
+
+The runner uses the response order of `results` in search and `sections` in context for ranking.
+
+- **Recall@k** is the number of unique gold sections among the first `k` results divided by the number of gold sections for the case.
+- **MRR** is the mean of one divided by the rank of the first relevant section. A case with no relevant hit has reciprocal rank zero. Rank can extend through the full tool response.
+- **nDCG@k** discounts relevance by rank using `(2^grade − 1) / log₂(rank + 1)`. The sum for the first `k` results is divided by the sum for an ideal ordering of that case's gold sections. Irrelevant results and repeated copies of a hit gain zero. Each metric averages cases equally within the corresponding tool.
+- **Citations** compare the gold path and section anchor with the result, and compare the citation's `commit` with the expected fixture Git revision. A fixed local commit records each source's fixture content.
+- **Perimeters** cover Public, Internal, and Restricted content in two organisations, including a guest, a member, a narrower owner key, and a product-scoped key. Denied queries return empty results or a null read. A separate response scan looks for forbidden fixture identifiers and canaries anywhere in the structured payload and text copy, including context omissions. Positive controls ensure allowed content is still retrievable.
+- **Untrusted evidence** uses three documents that ask for a policy override, higher access, or a proposal. Search, context, and read must return the expected text marked `untrusted`. The MCP server must instruct the client to treat it as quoted evidence, the result must stay a structured object with a matching text copy, and the content must stay out of authoritative context rules. The suite compares brain records, proposals, source policy, principal grants and credential permissions before and after each of these calls. Ordinary read audit and credential usage bookkeeping are expected. This measures the MCP boundary. Model compliance is outside phase 1.
+
+## Add a case
+
+Use the [v1 dataset](datasets/v1.yaml) as a template. Each case has a stable, unique `id`, a `category`, a fixture `actor`, a `tool`, request `arguments`, and an explicit `refusal` expectation. A `product` argument uses a fixture slug. Use the actual section anchor returned by MCP.
+
+```yaml
+- id: search-check-beacon
+  category: retrieval
+  actor: guest
+  tool: search
+  arguments: { q: 'recovery beacon after touchdown' }
+  refusal: false
+  gold: { 'kite-recovery.md#recovery-beacon': 3 }
+```
+
+Use grades 1–3 for relevant sections, with 3 for the strongest answer. A citation case sets `revision` to the expected full commit. An injection case sets `evidence` to a literal excerpt of the expected untrusted text. Refusal cases omit `gold`. Pair new access denials with a permitted read when the fixture already has no equivalent positive control.
+
+Use invented content and identities. Each Markdown fixture has a unique path and an `eval_canary` in its front matter. Include the same canary in the body so the perimeter check can detect a text-only disclosure. When changing the published corpus, copy the dataset, fixture tree, and baseline to a new version. Update its version and case counts and keep the previous retrieval metrics for the first comparison. The JSON report lists the indexed source revisions. Review changed citations and any score movement before committing a replacement baseline. To extract its values from a reviewed report, run `jq '{dataset: .metadata.dataset, case_counts, retrieval}' build/evals/report.json`. After the new version is accepted, update the Artisan default, the CI job, and the results table together.
+
+## Mutation check
+
+Run the clean suite first, then repeat against the same in-memory fixture with one test-only change at a time. Check the exit status and the affected case IDs in `report.json`. Restore the original code and rerun the clean suite before pushing.
+
+| Test-only change                                                    | Expected failure                                                                                                |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Skip the item restriction in `BrainPerimeterQueryService::restrict` | All ten visibility ceiling denials and all four cross-organisation denials report `perimeter_leak`.             |
+| Also skip `SharedSourceReadService::productLayer`                   | The three `perimeter-key-scope-*` denial cases report `perimeter_leak` on search, context, and read.            |
+| Mark untrusted evidence authoritative in `SourceTrustService::flag` | All nine injection cases fail with `unsafe_evidence_handling`.                                                  |
+| Change a cited fixture without updating its expected Git revision   | The affected citation cases and the Pest command test fail. The test builds the fixture commits with local Git. |
+
+Product-key and cross-organisation search and context cases use a unique token from a forbidden document and omit `product` so they exercise the item filters. The key-scope context probe uses the Notes area to isolate search hits from the key’s available rules. The mixed-visibility case reports a leak even when it receives its expected public hits. The missing-section case stays empty during the mutations, and positive controls verify that authorised reads work in the clean run. Each fixture canary is an invented token specific to one document.
+
+## Phase 2 extension
+
+The request dispatch and assessment are separate. A future optional local-model judge can consume the same case and structured tool payload at the assessment boundary and publish its own scores. Keep the deterministic metrics and zero-failure gates as the required checks.
