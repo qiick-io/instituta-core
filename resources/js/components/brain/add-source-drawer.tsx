@@ -125,8 +125,11 @@ function availableSourceKinds(options: SourceCreationOptions): SourceKind[] {
 /** Coordinates wizard focus with validation after the password prompt releases it. */
 function useSourceDrawerFocus(
     form: { errors: Record<string, unknown>; processing: boolean },
-    step: number,
-    open: boolean,
+    {
+        step,
+        open,
+        canFocusReview,
+    }: { step: number; open: boolean; canFocusReview: () => boolean },
 ) {
     const { t } = useTranslation();
     const drawerBodyRef = useRef<HTMLDivElement>(null);
@@ -136,8 +139,7 @@ function useSourceDrawerFocus(
         summary: t('a11y.fixHighlightedFields'),
         isProcessing: form.processing,
         isEnabled: open && step === 2,
-        waitUntil: () =>
-            document.querySelector('[role="alertdialog"]') === null,
+        waitUntil: canFocusReview,
         fallbackSelector: '#add-source-validation-summary',
     });
 
@@ -182,10 +184,14 @@ export function AddSourceDrawer({
     const { onOpenAutoFocus, onCloseAutoFocus } = useReturnFocus();
     const access = useHttp<AccessFields, AccessResult>();
     const form = useForm<SourceReview>(EMPTY_REVIEW);
+    const creation = useSourceCreation(form, returnTo, onClose, () => {
+        setStep(1);
+        setChecked(null);
+        setFailure('check_again');
+    });
     const { drawerBodyRef, locationField, reviewFields } = useSourceDrawerFocus(
         form,
-        step,
-        open,
+        { step, open, canFocusReview: creation.canFocusReview },
     );
     const isLocal = kind === 'local';
     const isBusy = access.processing || form.processing;
@@ -296,12 +302,6 @@ export function AddSourceDrawer({
         form.clearErrors();
         setStep(2);
     };
-
-    const creation = useSourceCreation(form, returnTo, onClose, () => {
-        setStep(1);
-        setChecked(null);
-        setFailure('check_again');
-    });
 
     return (
         <UnsavedChangesGuard

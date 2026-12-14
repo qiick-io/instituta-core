@@ -1,5 +1,5 @@
 import type { InertiaFormProps } from '@inertiajs/react';
-import { useId, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import OnboardSourceController from '@/actions/App/Http/Controllers/Brain/OnboardSourceController';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
@@ -32,6 +32,8 @@ export function useSourceCreation(
     onAccessRejected: () => void,
 ) {
     const [isConfirming, setIsConfirming] = useState(false);
+    const hasRestoredFocus = useRef(true);
+    const canFocusReview = useCallback(() => hasRestoredFocus.current, []);
     const needsStepUp =
         form.data.trust_level !== 'untrusted' || form.data.allows_personal_data;
 
@@ -72,10 +74,21 @@ export function useSourceCreation(
     };
 
     return {
-        submit: () => (needsStepUp ? setIsConfirming(true) : create()),
+        canFocusReview,
+        submit: () => {
+            if (needsStepUp) {
+                hasRestoredFocus.current = false;
+                setIsConfirming(true);
+            } else {
+                create();
+            }
+        },
         dialog: {
             open: isConfirming,
             onConfirm: create,
+            onFocusRestored: () => {
+                hasRestoredFocus.current = true;
+            },
             onCancel: () => {
                 setIsConfirming(false);
                 form.setData((data) => ({
@@ -99,11 +112,13 @@ export function SourceStepUpDialog({
     open,
     onCancel,
     onConfirm,
+    onFocusRestored,
 }: {
     form: InertiaFormProps<SourceReview>;
     open: boolean;
     onCancel: () => void;
     onConfirm: () => void;
+    onFocusRestored: () => void;
 }) {
     const { t } = useTranslation();
     const passwordId = useId();
@@ -201,6 +216,7 @@ export function SourceStepUpDialog({
             }
             confirmLabel={t('brain.sources.wizard.stepUp.confirm')}
             confirming={form.processing}
+            onFocusRestored={onFocusRestored}
             onConfirm={() => {
                 if (form.data.password === '') {
                     form.setError(

@@ -595,10 +595,38 @@ it('focuses the branch field after step-up when the server rejects the ref', fun
         ->assertSee('Fix the highlighted fields')
         ->assertPresent('input[name="ref"][aria-invalid="true"]')
         ->assertPresent('#add-source-validation-summary')
-        ->wait(0.5)
-        ->assertScript(
-            '() => { const active = document.activeElement; const field = document.querySelector(\'input[name="ref"]\'); const rect = field.getBoundingClientRect(); const bounds = field.closest("[data-slot=drawer-body]").getBoundingClientRect(); const isInView = rect.top >= bounds.top && rect.bottom <= bounds.bottom; const described = (active.getAttribute("aria-describedby") || "").includes("-error"); return active instanceof HTMLInputElement && active.name === "ref" && isInView && described && window.__refScrollCount === 1; }',
-        );
+        ->wait(0.5);
+
+    expect($page->script(<<<'JS'
+        async () => {
+            const field = document.querySelector('input[name="ref"]');
+            const drawerBody = field.closest('[data-slot="drawer-body"]');
+            const deadline = performance.now() + 1000;
+            const isInView = () => {
+                const rect = field.getBoundingClientRect();
+                const bounds = drawerBody.getBoundingClientRect();
+                return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+            };
+            while (!isInView() && performance.now() < deadline) {
+                await new Promise(requestAnimationFrame);
+            }
+            const error = document.getElementById('add-source-ref-error');
+            const announcement = document.getElementById('app-live-assertive')?.textContent ?? '';
+            return {
+                focused: document.activeElement === field,
+                inView: isInView(),
+                described: field.getAttribute('aria-describedby') === error.id,
+                announced: announcement.includes(error.textContent.trim()),
+                scrollCount: window.__refScrollCount,
+            };
+        }
+        JS))->toEqual([
+        'focused' => true,
+        'inView' => true,
+        'described' => true,
+        'announced' => true,
+        'scrollCount' => 1,
+    ]);
 
     expect(Source::query()->count())->toBe(0);
 });
