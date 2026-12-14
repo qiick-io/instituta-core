@@ -122,6 +122,28 @@ function availableSourceKinds(options: SourceCreationOptions): SourceKind[] {
     return kinds;
 }
 
+/** Coordinates wizard focus with validation after the password prompt releases it. */
+function useSourceDrawerFocus(
+    form: { errors: Record<string, unknown>; processing: boolean },
+    step: number,
+    open: boolean,
+) {
+    const { t } = useTranslation();
+    const drawerBodyRef = useRef<HTMLDivElement>(null);
+    const { locationField, reviewFields } = useWizardFocus(step, open);
+    useFocusFirstInvalid(form.errors, {
+        rootRef: drawerBodyRef,
+        summary: t('a11y.fixHighlightedFields'),
+        isProcessing: form.processing,
+        isEnabled: open && step === 2,
+        waitUntil: () =>
+            document.querySelector('[role="alertdialog"]') === null,
+        fallbackSelector: '#add-source-validation-summary',
+    });
+
+    return { drawerBodyRef, locationField, reviewFields };
+}
+
 /** The three-step source drawer. Connection credentials exist only during the access step. */
 export function AddSourceDrawer({
     options,
@@ -157,24 +179,16 @@ export function AddSourceDrawer({
     const [failure, setFailure] = useState<string | null>(null);
     const [checked, setChecked] = useState<CheckedSource | null>(null);
     const [createdScopes, setCreatedScopes] = useState<SourceScopeOption[]>([]);
-    const { t } = useTranslation();
     const { onOpenAutoFocus, onCloseAutoFocus } = useReturnFocus();
     const access = useHttp<AccessFields, AccessResult>();
     const form = useForm<SourceReview>(EMPTY_REVIEW);
-    const drawerBodyRef = useRef<HTMLDivElement>(null);
-    const { locationField, reviewFields } = useWizardFocus(step, open);
+    const { drawerBodyRef, locationField, reviewFields } = useSourceDrawerFocus(
+        form,
+        step,
+        open,
+    );
     const isLocal = kind === 'local';
     const isBusy = access.processing || form.processing;
-
-    useFocusFirstInvalid(form.errors, {
-        rootRef: drawerBodyRef,
-        summary: t('a11y.fixHighlightedFields'),
-        isProcessing: form.processing,
-        isEnabled: open && step === 2,
-        waitUntil: () =>
-            document.querySelector('[role="alertdialog"]') === null,
-        fallbackSelector: '#add-source-validation-summary',
-    });
 
     const resetCheck = (nextLocation: string) => {
         setLocation(nextLocation);
@@ -327,6 +341,7 @@ export function AddSourceDrawer({
                             />
                             <form
                                 className="flex min-h-0 flex-1 flex-col"
+                                noValidate
                                 onSubmit={(event) => {
                                     event.preventDefault();
                                     if (step === 2) {

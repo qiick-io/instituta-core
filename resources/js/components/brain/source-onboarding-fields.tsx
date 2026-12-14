@@ -93,12 +93,16 @@ function WizardSection({
 
 /** A labelled set of individually described, keyboard-operable choices. */
 function ChoiceCards({
+    id,
+    error,
     label,
     choices,
     value,
     onChange,
     help,
 }: {
+    id?: string;
+    error?: string;
     label: string;
     choices: Choice[];
     value: string;
@@ -106,9 +110,10 @@ function ChoiceCards({
     help?: { label: string; text: string };
 }) {
     const groupId = useId();
+    const errorId = `${groupId}-error`;
 
     return (
-        <fieldset className="space-y-2">
+        <fieldset id={id} tabIndex={id ? -1 : undefined} className="space-y-2">
             <legend
                 className="flex items-center gap-1 text-sm font-medium"
                 id={groupId}
@@ -118,6 +123,7 @@ function ChoiceCards({
             </legend>
             <RadioGroup
                 aria-labelledby={groupId}
+                aria-describedby={error ? errorId : undefined}
                 value={value}
                 onValueChange={onChange}
             >
@@ -133,10 +139,13 @@ function ChoiceCards({
                                 value={choice.value}
                                 className="mt-0.5"
                                 aria-labelledby={`${choiceId}-label`}
+                                aria-invalid={Boolean(error)}
                                 aria-describedby={
-                                    choice.description
-                                        ? `${choiceId}-help`
-                                        : undefined
+                                    error
+                                        ? errorId
+                                        : choice.description
+                                          ? `${choiceId}-help`
+                                          : undefined
                                 }
                             />
                             <span className="grid gap-1">
@@ -159,6 +168,9 @@ function ChoiceCards({
                     );
                 })}
             </RadioGroup>
+            <FieldError id={errorId} role="none">
+                {error}
+            </FieldError>
         </fieldset>
     );
 }
@@ -181,7 +193,7 @@ function ReviewInput({
     help?: { label: string; text: string };
     isRequired?: boolean;
 }) {
-    const fieldId = useId();
+    const fieldId = `add-source-${name}`;
     const error = form.errors[name];
 
     return (
@@ -215,7 +227,9 @@ function ReviewInput({
                     {hint}
                 </FieldDescription>
             ) : null}
-            <FieldError id={`${fieldId}-error`}>{error}</FieldError>
+            <FieldError id={`${fieldId}-error`} role="none">
+                {error}
+            </FieldError>
         </Field>
     );
 }
@@ -233,46 +247,29 @@ export function SourceOnboardingFields({
     nameRef: RefObject<HTMLDivElement | null>;
 }) {
     const { t } = useTranslation();
-    const formatId = useId();
-    const shareId = useId();
+    const formatId = 'add-source-adapter';
+    const shareId = 'add-source-is_shared';
     const isLocal = form.data.provider === 'local';
     const hasAdvancedErrors = Boolean(
         form.errors.default_visibility ||
-            form.errors.is_shared ||
-            form.errors.sync_interval_minutes,
+        form.errors.is_shared ||
+        form.errors.sync_interval_minutes,
     );
     const [isAdvancedOpen, setIsAdvancedOpen] = useState(hasAdvancedErrors);
 
     useEffect(() => {
-        if (hasAdvancedErrors) {
+        if (hasAdvancedErrors && !form.processing) {
             setIsAdvancedOpen(true);
         }
-    }, [hasAdvancedErrors]);
-
-    const errorMessages = Object.values(form.errors).filter(
-        (message): message is string =>
-            typeof message === 'string' && message !== '',
-    );
+    }, [form.processing, hasAdvancedErrors]);
 
     return (
         <div ref={nameRef} className="grid gap-5">
-            {errorMessages.length > 0 ? (
-                <div
-                    id="add-source-validation-summary"
-                    tabIndex={-1}
-                    role="alert"
-                    className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
-                >
-                    <p className="font-medium">
-                        {t('a11y.fixHighlightedFields')}
-                    </p>
-                    <ul className="mt-2 list-disc space-y-1 pl-5">
-                        {errorMessages.map((message) => (
-                            <li key={message}>{message}</li>
-                        ))}
-                    </ul>
-                </div>
-            ) : null}
+            <SourceReviewValidationSummary
+                errors={form.errors}
+                isLocal={isLocal}
+                options={options}
+            />
             <WizardSection title={t('brain.sources.wizard.sections.source')}>
                 <ReviewInput
                     form={form}
@@ -309,9 +306,7 @@ export function SourceOnboardingFields({
                         text: t('brain.sources.wizard.folderHint'),
                     }}
                 />
-                <Field
-                    data-invalid={form.errors.adapter ? true : undefined}
-                >
+                <Field data-invalid={form.errors.adapter ? true : undefined}>
                     <div className="flex items-center gap-1">
                         <FieldLabel htmlFor={formatId}>
                             {t('brain.sources.wizard.format')}
@@ -350,7 +345,7 @@ export function SourceOnboardingFields({
                             ))}
                         </SelectContent>
                     </Select>
-                    <FieldError id={`${formatId}-error`}>
+                    <FieldError id={`${formatId}-error`} role="none">
                         {form.errors.adapter}
                     </FieldError>
                 </Field>
@@ -358,6 +353,8 @@ export function SourceOnboardingFields({
             <WizardSection title={t('brain.sources.wizard.sections.access')}>
                 {options.canManageTrust ? (
                     <ChoiceCards
+                        id="add-source-trust_level"
+                        error={form.errors.trust_level}
                         label={t('brain.sources.trust.title')}
                         choices={TRUST_LEVELS.map((value) => ({
                             value,
@@ -398,6 +395,8 @@ export function SourceOnboardingFields({
                 ) : null}
                 {options.canManagePersonalData ? (
                     <ChoiceCards
+                        id="add-source-allows_personal_data"
+                        error={form.errors.allows_personal_data}
                         label={t('brain.sources.wizard.personalData')}
                         choices={['skip', 'include'].map((value) => ({
                             value,
@@ -449,6 +448,8 @@ export function SourceOnboardingFields({
                         title={t('brain.sources.wizard.sections.whoCanRead')}
                     >
                         <ChoiceCards
+                            id="add-source-default_visibility"
+                            error={form.errors.default_visibility}
                             label={t('brain.sources.wizard.visibility')}
                             choices={VISIBILITIES.map((value) => ({
                                 value,
@@ -497,7 +498,7 @@ export function SourceOnboardingFields({
                                 <FieldLabel htmlFor={shareId}>
                                     {t('brain.sources.wizard.shared')}
                                 </FieldLabel>
-                                <FieldError id={`${shareId}-error`}>
+                                <FieldError id={`${shareId}-error`} role="none">
                                     {form.errors.is_shared}
                                 </FieldError>
                             </Field>
@@ -506,6 +507,8 @@ export function SourceOnboardingFields({
                 ) : null}
                 <WizardSection title={t('brain.sources.wizard.sections.sync')}>
                     <ChoiceCards
+                        id="add-source-sync_interval_minutes"
+                        error={form.errors.sync_interval_minutes}
                         label={t('brain.sources.wizard.syncTitle')}
                         choices={SYNC_INTERVALS.map((value) => ({
                             value,
@@ -526,4 +529,62 @@ export function SourceOnboardingFields({
             </CollapsibleSection>
         </div>
     );
+}
+
+/** Lists server errors and links to the controls available in this review. */
+function SourceReviewValidationSummary({
+    errors,
+    isLocal,
+    options,
+}: {
+    errors: InertiaFormProps<SourceReview>['errors'];
+    isLocal: boolean;
+    options: SourceCreationOptions;
+}) {
+    const { t } = useTranslation();
+    const errorMessages = Object.entries(errors).filter(
+        (entry): entry is [string, string] => {
+            const message = entry[1];
+            return typeof message === 'string' && message !== '';
+        },
+    );
+    const linkedFields = new Set([
+        'name',
+        'path',
+        'adapter',
+        'sync_interval_minutes',
+        ...(isLocal ? [] : ['ref']),
+        ...(options.canManageDisclosure ? ['default_visibility'] : []),
+        ...(options.canManageDisclosure && options.scopeType === 'company'
+            ? ['is_shared']
+            : []),
+        ...(options.canManageTrust ? ['trust_level'] : []),
+        ...(options.canManagePersonalData ? ['allows_personal_data'] : []),
+    ]);
+
+    return errorMessages.length > 0 ? (
+        <div
+            id="add-source-validation-summary"
+            tabIndex={-1}
+            className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+        >
+            <p className="font-medium">{t('a11y.fixHighlightedFields')}</p>
+            <ul className="mt-2 list-disc space-y-1 pl-5">
+                {errorMessages.map(([field, message]) => (
+                    <li key={field}>
+                        {linkedFields.has(field) ? (
+                            <a
+                                className="underline"
+                                href={`#add-source-${field}`}
+                            >
+                                {message}
+                            </a>
+                        ) : (
+                            message
+                        )}
+                    </li>
+                ))}
+            </ul>
+        </div>
+    ) : null;
 }

@@ -538,12 +538,12 @@ it('keeps visibility, sharing and sync in the collapsed advanced section', funct
 
 it('focuses the branch field after step-up when the server rejects the ref', function (): void {
     $page = openSourceReviewForStepUp()
-        ->resize(390, 844)
+        ->resize(390, 560)
         ->assertValue('input[name="ref"]', 'docs')
         ->fill('input[name="ref"]', 'missing-branch')
         ->click('[role="dialog"] label:has-text("Background")')
         ->assertScript(
-            '() => { window.__refScrollCount = 0; const original = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (...args) { if (this instanceof HTMLInputElement && this.name === "ref") { window.__refScrollCount += 1; } return original.apply(this, args); }; const body = document.querySelector(\'[data-slot="drawer-body"]\'); if (body) { body.scrollTop = body.scrollHeight; } const field = document.querySelector(\'input[name="ref"]\'); const rect = field.getBoundingClientRect(); return rect.bottom < 0 || rect.top > window.innerHeight || body !== null; }',
+            '() => { window.__refScrollCount = 0; const original = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (...args) { if (this instanceof HTMLInputElement && this.name === "ref") { window.__refScrollCount += 1; } return original.apply(this, args); }; const body = document.querySelector(\'[data-slot="drawer-body"]\'); if (body) { body.scrollTop = body.scrollHeight; } const field = document.querySelector(\'input[name="ref"]\'); const rect = field.getBoundingClientRect(); const bounds = body.getBoundingClientRect(); return rect.bottom <= bounds.top || rect.top >= bounds.bottom; }',
         );
 
     // Keep the access-check fakes, but fail the review re-probe for the typed branch.
@@ -568,7 +568,7 @@ it('focuses the branch field after step-up when the server rejects the ref', fun
         ->assertPresent('#add-source-validation-summary')
         ->wait(0.5)
         ->assertScript(
-            '() => { const active = document.activeElement; const field = document.querySelector(\'input[name="ref"]\'); const rect = field.getBoundingClientRect(); const isInView = rect.top >= 0 && rect.bottom <= window.innerHeight; const described = (active.getAttribute("aria-describedby") || "").includes("-error"); return active instanceof HTMLInputElement && active.name === "ref" && isInView && described && window.__refScrollCount === 1; }',
+            '() => { const active = document.activeElement; const field = document.querySelector(\'input[name="ref"]\'); const rect = field.getBoundingClientRect(); const bounds = field.closest("[data-slot=drawer-body]").getBoundingClientRect(); const isInView = rect.top >= bounds.top && rect.bottom <= bounds.bottom; const described = (active.getAttribute("aria-describedby") || "").includes("-error"); return active instanceof HTMLInputElement && active.name === "ref" && isInView && described && window.__refScrollCount === 1; }',
         );
 
     expect(Source::query()->count())->toBe(0);
@@ -588,4 +588,19 @@ it('submits a blank Branch or tag and keeps the checked default', function (): v
         ->assertNoJavaScriptErrors();
 
     expect(Source::query()->sole()->ref)->toBe('docs');
+});
+
+it('focuses once after an ordinary rejection and leaves user focus alone on edits', function (): void {
+    $page = openSourceReviewForStepUp()
+        ->resize(390, 600)
+        ->fill('input[name="name"]', str_repeat('x', 256))
+        ->click('[role="dialog"] button:has-text("Add source")')
+        ->assertPresent('input[name="name"][aria-invalid="true"]')
+        ->wait(0.6)
+        ->assertScript('() => document.activeElement?.getAttribute("name") === "name"')
+        ->fill('input[name="ref"]', 'new-draft-branch')
+        ->wait(0.6)
+        ->assertScript('() => document.activeElement?.getAttribute("name") === "ref"');
+
+    expect(Source::query()->count())->toBe(0);
 });
