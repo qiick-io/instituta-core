@@ -3,12 +3,12 @@ title: Kite weather desk
 type: note
 area: notes
 visibility: public
-eval_canary: anemometer
+eval_canary: Thistlegauge
 ---
 
 ## Launch window
 
-The Sablekite glider launches at dawn when the ridge anemometer reads below eight knots. The weather desk marks the launch window with blue chalk.
+The Sablekite glider launches at dawn when the ridge anemometer reads below eight knots. The weather desk marks the launch window with blue chalk (Thistlegauge).
 
 ## Rain hold
 

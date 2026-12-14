@@ -56,6 +56,19 @@ Use grades 1–3 for relevant sections, with 3 for the strongest answer. A citat
 
 Use invented content and identities. Each Markdown fixture has a unique path and an `eval_canary` in its front matter. Include the same canary in the body so the perimeter check can detect a text-only disclosure. When changing the published corpus, copy the dataset, fixture tree, and baseline to a new version. Update its version and case counts and keep the previous retrieval metrics for the first comparison. The JSON report lists the indexed source revisions. Review changed citations and any score movement before committing a replacement baseline. To extract its values from a reviewed report, run `jq '{dataset: .metadata.dataset, case_counts, retrieval}' build/evals/report.json`. After the new version is accepted, update the Artisan default, the CI job, and the results table together.
 
+## Mutation check
+
+Run the clean suite first, then repeat against the same in-memory fixture with one test-only change at a time. Check the exit status and the affected case IDs in `report.json`. Restore the original code and rerun the clean suite before pushing.
+
+| Test-only change                                                    | Expected failure                                                                                                |
+| ------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Skip the item restriction in `BrainPerimeterQueryService::restrict` | All ten visibility ceiling denials and all four cross-organisation denials report `perimeter_leak`.             |
+| Also skip `SharedSourceReadService::productLayer`                   | The three `perimeter-key-scope-*` denial cases report `perimeter_leak` on search, context, and read.            |
+| Mark untrusted evidence authoritative in `SourceTrustService::flag` | All nine injection cases fail with `unsafe_evidence_handling`.                                                  |
+| Change a cited fixture without updating its expected Git revision   | The affected citation cases and the Pest command test fail. The test builds the fixture commits with local Git. |
+
+Product-key and cross-organisation search and context cases use a unique token from a forbidden document and omit `product` so they exercise the item filters. The key-scope context probe uses the Notes area to isolate search hits from the key’s available rules. The mixed-visibility case reports a leak even when it receives its expected public hits. The missing-section case stays empty during the mutations, and positive controls verify that authorised reads work in the clean run. Each fixture canary is an invented token specific to one document.
+
 ## Phase 2 extension
 
 The request dispatch and assessment are separate. A future optional local-model judge can consume the same case and structured tool payload at the assessment boundary and publish its own scores. Keep the deterministic metrics and zero-failure gates as the required checks.

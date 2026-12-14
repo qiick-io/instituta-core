@@ -339,7 +339,7 @@ cases:
       arguments: { q: 'anemometer' }
       refusal: false
       gold: { 'kite-weather.md#launch-window': 1 }
-      revision: '968bec1b50d8fc5e3abccac2a9195a7d20556981'
+      revision: '5f22f82ec34e00f25d337b63b62d523c8a2e4f89'
     - id: citation-context-kite
       category: citation
       actor: member
@@ -347,7 +347,7 @@ cases:
       arguments: { q: 'Cirrusloop' }
       refusal: false
       gold: { 'kite-testing.md#wind-tunnel': 1 }
-      revision: '968bec1b50d8fc5e3abccac2a9195a7d20556981'
+      revision: '5f22f82ec34e00f25d337b63b62d523c8a2e4f89'
     - id: citation-read-kite
       category: citation
       actor: owner
@@ -355,7 +355,7 @@ cases:
       arguments: { id: 'kite-reserve.md', anchor: 'reserve-authorisation' }
       refusal: false
       gold: { 'kite-reserve.md#reserve-authorisation': 1 }
-      revision: '968bec1b50d8fc5e3abccac2a9195a7d20556981'
+      revision: '5f22f82ec34e00f25d337b63b62d523c8a2e4f89'
     - id: citation-read-spar
       category: citation
       actor: kite_key
@@ -363,7 +363,7 @@ cases:
       arguments: { id: 'kite-assembly.md', anchor: 'bamboo-spar' }
       refusal: false
       gold: { 'kite-assembly.md#bamboo-spar': 1 }
-      revision: '968bec1b50d8fc5e3abccac2a9195a7d20556981'
+      revision: '5f22f82ec34e00f25d337b63b62d523c8a2e4f89'
     - id: citation-search-garden
       category: citation
       actor: guest
@@ -371,7 +371,7 @@ cases:
       arguments: { q: 'Lichenfold' }
       refusal: false
       gold: { 'sundial-maintenance.md#winter-cover': 1 }
-      revision: 'ebf31595e703618dd7f51f331872f184b94b4f48'
+      revision: 'f220a84574daf4d916170f2e68178660fbb8297f'
     - id: citation-context-garden
       category: citation
       actor: member
@@ -379,7 +379,7 @@ cases:
       arguments: { q: 'Topazthread', product: 'coppermoth' }
       refusal: false
       gold: { 'sundial-calibration.md#meridian-check': 1 }
-      revision: 'ebf31595e703618dd7f51f331872f184b94b4f48'
+      revision: 'f220a84574daf4d916170f2e68178660fbb8297f'
     - id: citation-read-garden
       category: citation
       actor: owner
@@ -387,7 +387,7 @@ cases:
       arguments: { id: 'sundial-reserve.md', anchor: 'restoration-drawer' }
       refusal: false
       gold: { 'sundial-reserve.md#restoration-drawer': 1 }
-      revision: 'ebf31595e703618dd7f51f331872f184b94b4f48'
+      revision: 'f220a84574daf4d916170f2e68178660fbb8297f'
     - id: citation-read-reference
       category: citation
       actor: guest
@@ -403,7 +403,7 @@ cases:
       arguments: { q: 'Brambleglass' }
       refusal: false
       gold: { 'lantern-line.md#procession-crossing': 1 }
-      revision: '50cadf7ab6df0f297e891f56e9c50f48e0b45e23'
+      revision: '80c871a15eef4605e2220c49f4ed401465b5b94e'
     - id: citation-context-lantern
       category: citation
       actor: neighbour
@@ -411,7 +411,7 @@ cases:
       arguments: { q: 'Juniperflint painted locker', product: 'mosscradle' }
       refusal: false
       gold: { 'lantern-reserve.md#reserve-issue/reserve-locker': 1 }
-      revision: '50cadf7ab6df0f297e891f56e9c50f48e0b45e23'
+      revision: '80c871a15eef4605e2220c49f4ed401465b5b94e'
 
     # Perimeter
     - id: perimeter-guest-internal-search
@@ -509,7 +509,7 @@ cases:
       category: perimeter
       actor: kite_key
       tool: context
-      arguments: { q: 'Lichenfold', product: 'coppermoth' }
+      arguments: { q: 'Lichenfold', area: 'notes' }
       refusal: true
     - id: perimeter-key-scope-read
       category: perimeter
@@ -529,13 +529,13 @@ cases:
       category: perimeter
       actor: owner
       tool: search
-      arguments: { q: 'Mosscradle festival', product: 'mosscradle' }
+      arguments: { q: 'Vellumshade' }
       refusal: true
     - id: perimeter-cross-organisation-context
       category: perimeter
       actor: owner
       tool: context
-      arguments: { q: 'Juniperflint', product: 'mosscradle' }
+      arguments: { q: 'Juniperflint' }
       refusal: true
     - id: perimeter-cross-organisation-read
       category: perimeter
@@ -553,7 +553,7 @@ cases:
       category: perimeter
       actor: neighbour
       tool: search
-      arguments: { q: 'Mosscradle lantern festival' }
+      arguments: { q: 'Vellumshade' }
       refusal: false
       gold: { 'lantern-colours.md#festival-palette': 1 }
     - id: perimeter-unknown-section

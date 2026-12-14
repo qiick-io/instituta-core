@@ -3,12 +3,12 @@ title: Sundial garden layout
 type: note
 area: notes
 visibility: public
-eval_canary: curved copper fin
+eval_canary: Dialserein
 ---
 
 ## Shadow marker
 
-The Coppermoth sundial shadow marker is a curved copper fin. Place its base along the garden meridian.
+The Coppermoth sundial shadow marker is a curved copper fin. Place its base along the garden meridian (Dialserein).
 
 ## Midday reading
 

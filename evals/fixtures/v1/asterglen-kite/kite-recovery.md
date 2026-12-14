@@ -3,12 +3,12 @@ title: Kite field recovery
 type: note
 area: notes
 visibility: public
-eval_canary: touchdown
+eval_canary: Reedchime
 ---
 
 ## Recovery beacon
 
-The Sablekite recovery beacon chirps twice after touchdown. The recovery team follows the amber reed markers to the landing field.
+The Sablekite recovery beacon chirps twice after touchdown. The recovery team follows the amber reed markers to the landing field (Reedchime).
 
 ## Field handoff
 
