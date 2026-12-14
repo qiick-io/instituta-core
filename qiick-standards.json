@@ -9,7 +9,7 @@
     "uiParity": {
         "divergences": {
             "api-keys/create": {
-                "reason": "Instituta issues Brain keys: Brain and Sources resources with Brain Read by default, Brain access fields (key for, agent, visibility, folder, role) in the documented afterPermissions slot, and a Brain effective-access summary. Externa selects a CMS owner and role and can restrict collections. Section titles, Set all to and field order are shared and not excepted.",
+                "reason": "Instituta issues Brain keys. The permission picker includes Brain and Sources, defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked.",
                 "decision": "https://github.com/qiick-io/instituta-core/issues/584",
                 "review_by": "2027-01-31",
                 "changes": {
@@ -162,7 +162,7 @@
                                 "placeholder": null,
                                 "descriptions": [
                                     {
-                                        "text": "Read: query the Brain over MCP and the REST API. Write includes Read and opens Brain change proposals for a person to review (never direct writes).",
+                                        "text": "Read queries the Brain over MCP and REST. Write includes Read. Native changes can publish immediately in a Direct scope. Other changes may require a signed-in reviewer.",
                                         "key": null
                                     }
                                 ]
@@ -182,6 +182,36 @@
                                     },
                                     {
                                         "text": "Highest you can grant: Read.",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Publish native changes",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "No access",
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "Your account cannot grant access to this resource.",
+                                        "key": null
+                                    }
+                                ]
+                            },
+                            {
+                                "label": "Request native deletions",
+                                "kind": "select",
+                                "hasRequiredMarker": false,
+                                "isRequired": false,
+                                "isReadOnly": false,
+                                "value": "No access",
+                                "placeholder": null,
+                                "descriptions": [
+                                    {
+                                        "text": "Your account cannot grant access to this resource.",
                                         "key": null
                                     }
                                 ]
@@ -316,7 +346,7 @@
                                 "key": null
                             },
                             {
-                                "text": "Read: query the Brain over MCP and the REST API. Write includes Read and opens Brain change proposals for a person to review (never direct writes).",
+                                "text": "Read queries the Brain over MCP and REST. Write includes Read. Native changes can publish immediately in a Direct scope. Other changes may require a signed-in reviewer.",
                                 "key": null
                             },
                             {
@@ -325,6 +355,14 @@
                             },
                             {
                                 "text": "Highest you can grant: Read.",
+                                "key": null
+                            },
+                            {
+                                "text": "Your account cannot grant access to this resource.",
+                                "key": null
+                            },
+                            {
+                                "text": "Your account cannot grant access to this resource.",
                                 "key": null
                             },
                             {
@@ -362,9 +400,11 @@
                         "actual": [
                             "Name the key after the client that uses it, pick what it may do, and set a required expiry within 365 days.",
                             "Fields marked with * are required.",
-                            "Read: query the Brain over MCP and the REST API. Write includes Read and opens Brain change proposals for a person to review (never direct writes).",
+                            "Read queries the Brain over MCP and REST. Write includes Read. Native changes can publish immediately in a Direct scope. Other changes may require a signed-in reviewer.",
                             "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
                             "Highest you can grant: Read.",
+                            "Your account cannot grant access to this resource.",
+                            "Your account cannot grant access to this resource.",
                             "Limit what this key can see and who it acts as inside the Brain.",
                             "Give each agent its own key, so you can see and revoke it on its own.",
                             "Optional: only items inside this folder of the brain.",
