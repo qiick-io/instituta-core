@@ -81,6 +81,18 @@ Use a **separate installation** (a second first-run setup on another deploy) whe
 
 Do not stand up a second installation just to separate two products: use companies and products inside one organisation and turn inheritance off where separation is needed.
 
+## Who can read it (visibility)
+
+Every source (including a native store) and every API key has a visibility ceiling of **Public**, **Internal** or **Restricted**. Items inherit the source default unless frontmatter sets another level. Grants and keys only see content at or below their `max_visibility`.
+
+| Level | Who can read it |
+| ----- | --------------- |
+| **Public** | Everyone with access to this brain, guests included (for example a client in the agency portal). Keys limited to public content can read it. |
+| **Internal** | Owners and members of the organisation; never guests. The default. |
+| **Restricted** | Owners only, and keys explicitly allowed to read restricted content. |
+
+Which one should you pick? Use **Public** for a public repository such as a UI kit; **Internal** for decisions and roadmaps; **Restricted** for contracts, personal data and security notes. Role ceilings match this: guests default to Public, members to Internal, owners to Restricted (`GrantOrganisationAccessAction`).
+
 ## Placing a source
 
 A source is pinned to a scope: organisation, company or product (`scope_type` plus optional `company_id` / `product_id`).

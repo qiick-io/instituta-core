@@ -207,7 +207,7 @@ List / search / outline responses cite enough to locate the item without bodies.
 `instituta:read --path=<repo> validate` (and the equivalent reader API) checks:
 
 - Parseable frontmatter where present
-- Known visibility values
+- Known visibility values: `public` (everyone with brain access, guests included), `internal` (owners and members only; default), `restricted` (owners and keys allowed to read restricted content). See [Who can read it](organising-your-brain.md#who-can-read-it-visibility).
 - Image blocks with alt text
 - Manifest `format_version` support
 - Denylist hits (fail closed)

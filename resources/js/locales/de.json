@@ -860,6 +860,15 @@
                 "internal": "Intern",
                 "restricted": "Eingeschränkt"
             },
+            "visibilityMeanings": {
+                "public": "Jeder mit Zugang zu diesem Brain kann es lesen, Gäste eingeschlossen (zum Beispiel ein Kunde im Agenturportal). Schlüssel, die auf öffentliche Inhalte begrenzt sind, können es ebenfalls lesen.",
+                "internal": "Inhaber und Mitglieder der Organisation können es lesen, Gäste nicht. Das ist die Standardeinstellung.",
+                "restricted": "Nur Inhaber können es lesen, und nur Schlüssel, die ausdrücklich eingeschränkte Inhalte lesen dürfen."
+            },
+            "visibilityHelp": {
+                "label": "Wer es lesen kann",
+                "text": "Die Standardsichtbarkeit gilt für Einträge aus dieser Quelle (oder die weiteste Sichtbarkeit, die ein Schlüssel lesen darf). Welche Wahl? Öffentlich für ein öffentliches Repository wie ein UI-Kit; Intern für Entscheidungen und Roadmaps; Eingeschränkt für Verträge, personenbezogene Daten und Sicherheitsnotizen."
+            },
             "fieldGitCredential": "Git-Anmeldedaten (für private Repositorys)",
             "gitCredentialNone": "Keine",
             "gitCredentialHint": "Wähle Anmeldedaten für den Host dieses Repositorys.",
@@ -950,8 +959,8 @@
                     "trustText": "Die Vertrauensstufe legt fest, ob Agenten Angaben als Belege oder als verbindliche Vorgaben behandeln.",
                     "personalData": "Informationen zu personenbezogenen Daten",
                     "personalDataText": "Personenbezogene Daten werden ausgeschlossen, sofern du sie nicht ausdrücklich mit eingeschränktem Zugriff erlaubst.",
-                    "visibility": "Informationen zur Standardsichtbarkeit",
-                    "visibilityText": "Die Standardsichtbarkeit wird auf alle aus dieser Quelle indizierten Einträge angewendet.",
+                    "visibility": "Wer es lesen kann",
+                    "visibilityText": "Die Standardsichtbarkeit gilt für Einträge aus dieser Quelle (oder die weiteste Sichtbarkeit, die ein Schlüssel lesen darf). Welche Wahl? Öffentlich für ein öffentliches Repository wie ein UI-Kit; Intern für Entscheidungen und Roadmaps; Eingeschränkt für Verträge, personenbezogene Daten und Sicherheitsnotizen.",
                     "sync": "Informationen zum Synchronisierungsintervall",
                     "syncText": "Die Quelle wird nach diesem Zeitplan geprüft. Eine manuelle Synchronisierung bleibt verfügbar."
                 },

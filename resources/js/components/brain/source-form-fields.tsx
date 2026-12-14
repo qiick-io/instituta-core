@@ -10,6 +10,7 @@ import {
     SourceTrustSection,
     type SourceTrustRow,
 } from '@/components/brain/source-trust-section';
+import { ChoiceCards } from '@/components/choice-cards';
 import { ExternalLink } from '@/components/external-link';
 import type {
     SourceForm,
@@ -32,6 +33,10 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import { STRING_LIMITS } from '@/lib/string-limits';
+import {
+    visibilityChoiceCards,
+    visibilityFieldHelp,
+} from '@/lib/visibility-choices';
 import { index as repositoriesIndex } from '@/routes/repositories';
 
 const PROVIDERS = ['local', 'git', 'github'] as const;
@@ -41,7 +46,6 @@ const ADAPTERS = [
     'markdown',
     'shadcn-registry',
 ] as const;
-const VISIBILITIES = ['public', 'internal', 'restricted'] as const;
 
 export type SourceSettingsRow = SourceTrustRow & SourcePersonalDataRow;
 
@@ -165,7 +169,7 @@ export function SourceFormFields({
     );
 
     const selectField = (
-        key: 'provider' | 'adapter' | 'default_visibility',
+        key: 'provider' | 'adapter',
         label: string,
         values: readonly string[],
         labelFor: (value: string) => string,
@@ -293,14 +297,26 @@ export function SourceFormFields({
                 ADAPTERS,
                 (value) => t(`brain.sources.adapters.${value}`),
             )}
-            {canManageDisclosure
-                ? selectField(
-                      'default_visibility',
-                      t('brain.sources.fieldVisibility'),
-                      VISIBILITIES,
-                      (value) => t(`brain.sources.visibilities.${value}`),
-                  )
-                : null}
+            {canManageDisclosure ? (
+                <Field
+                    data-invalid={
+                        form.errors.default_visibility ? true : undefined
+                    }
+                >
+                    <ChoiceCards
+                        label={t('brain.sources.fieldVisibility')}
+                        choices={visibilityChoiceCards(t)}
+                        value={form.data.default_visibility}
+                        onChange={(choice) =>
+                            form.setData('default_visibility', choice)
+                        }
+                        help={visibilityFieldHelp(t)}
+                    />
+                    <FieldError id="source-default_visibility-error">
+                        {form.errors.default_visibility}
+                    </FieldError>
+                </Field>
+            ) : null}
 
             <Field
                 data-invalid={

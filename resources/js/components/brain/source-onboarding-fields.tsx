@@ -2,7 +2,7 @@ import type { InertiaFormProps } from '@inertiajs/react';
 import type { ReactNode, RefObject } from 'react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { CircleHelp } from 'lucide-react';
+import { ChoiceCards } from '@/components/choice-cards';
 import InputError from '@/components/input-error';
 import { CollapsibleSection } from '@/components/collapsible-section';
 import {
@@ -11,8 +11,8 @@ import {
     FieldError,
     FieldLabel,
 } from '@/components/ui/field';
+import { FieldHelp } from '@/components/ui/field-help';
 import { Input } from '@/components/ui/input';
-import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Separator } from '@/components/ui/separator';
 import {
@@ -23,10 +23,9 @@ import {
     SelectValue,
 } from '@/components/ui/select';
 import {
-    Popover,
-    PopoverContent,
-    PopoverTrigger,
-} from '@/components/ui/popover';
+    visibilityChoiceCards,
+    visibilityFieldHelp,
+} from '@/lib/visibility-choices';
 import type { SourceCreationOptions, SourceForm } from './source-form-drawer';
 
 export type SourceKind = 'github' | 'git' | 'local';
@@ -44,34 +43,7 @@ export type SourceReview = SourceForm & {
 
 const TRUST_LEVELS = ['untrusted', 'reference', 'authoritative'] as const;
 const FORMATS = ['instituta', 'basic-memory', 'shadcn-registry', 'markdown'];
-const VISIBILITIES = ['internal', 'public', 'restricted'];
 const SYNC_INTERVALS = ['15', '60', '1440', '0'];
-
-type Choice = { value: string; label: string; description?: string };
-
-/** A tap-, click- and keyboard-operable help toggle beside a field label. */
-function FieldHelp({ label, text }: { label: string; text: string }) {
-    return (
-        <Popover>
-            <PopoverTrigger asChild>
-                <button
-                    type="button"
-                    className="inline-flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                    aria-label={label}
-                >
-                    <CircleHelp aria-hidden="true" className="size-4" />
-                </button>
-            </PopoverTrigger>
-            <PopoverContent
-                aria-label={label}
-                collisionPadding={16}
-                className="w-auto max-w-[min(20rem,calc(100vw-2rem))] text-sm"
-            >
-                {text}
-            </PopoverContent>
-        </Popover>
-    );
-}
 
 /** Draws a titled section without breaking the form's reading order. */
 function WizardSection({
@@ -89,78 +61,6 @@ function WizardSection({
             </div>
             {children}
         </section>
-    );
-}
-
-/** A labelled set of individually described, keyboard-operable choices. */
-function ChoiceCards({
-    label,
-    choices,
-    value,
-    onChange,
-    help,
-}: {
-    label: string;
-    choices: Choice[];
-    value: string;
-    onChange: (choice: string) => void;
-    help?: { label: string; text: string };
-}) {
-    const groupId = useId();
-
-    return (
-        <fieldset className="space-y-2">
-            <legend
-                className="flex items-center gap-1 text-sm font-medium"
-                id={groupId}
-            >
-                <span>{label}</span>
-                {help ? <FieldHelp {...help} /> : null}
-            </legend>
-            <RadioGroup
-                aria-labelledby={groupId}
-                value={value}
-                onValueChange={onChange}
-            >
-                {choices.map((choice) => {
-                    const choiceId = `${groupId}-${choice.value}`;
-
-                    return (
-                        <label
-                            className="flex min-h-8 cursor-pointer items-start gap-3 rounded-md border p-3 has-data-[state=checked]:border-ring"
-                            key={choice.value}
-                        >
-                            <RadioGroupItem
-                                value={choice.value}
-                                className="mt-0.5"
-                                aria-labelledby={`${choiceId}-label`}
-                                aria-describedby={
-                                    choice.description
-                                        ? `${choiceId}-help`
-                                        : undefined
-                                }
-                            />
-                            <span className="grid gap-1">
-                                <span
-                                    className="text-sm font-medium"
-                                    id={`${choiceId}-label`}
-                                >
-                                    {choice.label}
-                                </span>
-                                {choice.description ? (
-                                    <span
-                                        className="text-sm text-muted-foreground"
-                                        id={`${choiceId}-help`}
-                                    >
-                                        {choice.description}
-                                    </span>
-                                ) : null}
-                            </span>
-                        </label>
-                    );
-                })}
-            </RadioGroup>
-        </fieldset>
     );
 }
 
@@ -187,7 +87,9 @@ function ReviewInput({
         <Field data-invalid={Boolean(error)}>
             <div className="flex items-center gap-1">
                 <FieldLabel htmlFor={fieldId}>{label}</FieldLabel>
-                {help ? <FieldHelp {...help} /> : null}
+                {help ? (
+                    <FieldHelp label={help.label}>{help.text}</FieldHelp>
+                ) : null}
             </div>
             <Input
                 id={fieldId}
@@ -274,10 +176,9 @@ export function SourceOnboardingFields({
                         </FieldLabel>
                         <FieldHelp
                             label={t('brain.sources.wizard.fieldHelp.format')}
-                            text={t(
-                                'brain.sources.wizard.fieldHelp.formatText',
-                            )}
-                        />
+                        >
+                            {t('brain.sources.wizard.fieldHelp.formatText')}
+                        </FieldHelp>
                     </div>
                     <Select
                         value={form.data.adapter}
@@ -392,24 +293,12 @@ export function SourceOnboardingFields({
                     >
                         <ChoiceCards
                             label={t('brain.sources.wizard.visibility')}
-                            choices={VISIBILITIES.map((value) => ({
-                                value,
-                                label: t(
-                                    `brain.sources.wizard.visibilities.${value}`,
-                                ),
-                            }))}
+                            choices={visibilityChoiceCards(t)}
                             value={form.data.default_visibility}
                             onChange={(choice) =>
                                 form.setData('default_visibility', choice)
                             }
-                            help={{
-                                label: t(
-                                    'brain.sources.wizard.fieldHelp.visibility',
-                                ),
-                                text: t(
-                                    'brain.sources.wizard.fieldHelp.visibilityText',
-                                ),
-                            }}
+                            help={visibilityFieldHelp(t)}
                         />
                         {options.scopeType === 'company' ? (
                             <Field orientation="horizontal">
