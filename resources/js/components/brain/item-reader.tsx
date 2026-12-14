@@ -1,7 +1,7 @@
 /**
  * Reading view composition (no app-ui long-form reading pattern yet).
  * Built from existing @qiick items: page-layout, page-header, scroll-area,
- * table, collapsible, badge. Proposed upstream for app-ui.
+ * table, collapsible-section, badge. Proposed upstream for app-ui.
  * Drift check only allows overrides for installed registry files, so the
  * reason lives here instead of app-ui.overrides.json.
  */
@@ -13,12 +13,8 @@ import {
     ItemNeighbourhood,
     type Neighbourhood,
 } from '@/components/brain/item-neighbourhood';
+import { CollapsibleSection } from '@/components/collapsible-section';
 import { Button } from '@/components/ui/button';
-import {
-    Collapsible,
-    CollapsibleContent,
-    CollapsibleTrigger,
-} from '@/components/ui/collapsible';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import {
     Table,
@@ -290,7 +286,7 @@ export function ItemReader({
                 </div>
             </aside>
 
-            <article className="space-y-8">
+            <article className="min-w-0 space-y-8">
                 {item.sections.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
                         {t('brain.reading.empty')}
@@ -339,15 +335,22 @@ export function ItemReader({
                 )}
 
                 {item.tables.length > 0 ? (
-                    <Collapsible defaultOpen>
-                        <CollapsibleTrigger className="text-sm font-medium underline-offset-4 hover:underline">
-                            {t('brain.reading.structuredTables')}
-                        </CollapsibleTrigger>
-                        <CollapsibleContent className="mt-3 space-y-4">
+                    <CollapsibleSection
+                        label={t('brain.reading.structuredTables')}
+                        defaultOpen
+                        className="min-w-0"
+                    >
+                        {/*
+                          CollapsibleSection wraps children in a CSS grid. Grid
+                          items default to min-width:auto, so a wide table would
+                          grow the disclosure and clip instead of scrolling.
+                          min-w-0 keeps the shared Table scroll region focusable.
+                        */}
+                        <div className="min-w-0 space-y-4">
                             {item.tables.map((table) => (
                                 <div
                                     key={table.table_key}
-                                    className="space-y-2"
+                                    className="min-w-0 space-y-2"
                                 >
                                     <div className="flex items-center justify-between gap-2">
                                         <h3 className="font-medium">
@@ -393,8 +396,8 @@ export function ItemReader({
                                     </Table>
                                 </div>
                             ))}
-                        </CollapsibleContent>
-                    </Collapsible>
+                        </div>
+                    </CollapsibleSection>
                 ) : null}
             </article>
         </div>
