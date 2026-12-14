@@ -372,6 +372,7 @@ final class IndexedContractService
                 continue;
             }
 
+            $trust = $this->trust($item);
             $tokensUsed += $section->token_estimate;
             $includedItemIds[] = $item->id;
             $sections[] = [
@@ -381,11 +382,11 @@ final class IndexedContractService
                 'anchor' => $section->anchor,
                 'heading' => $section->heading,
                 'markdown' => $section->markdown ?? $section->body,
-                'trust' => $this->trust($item),
+                'trust' => $trust,
                 'type' => $hit['type'],
                 'area' => $hit['area'],
                 'product_id' => $hit['product_id'],
-                'authority' => $hit['authority'],
+                'authority' => $trust === TrustLevelEnum::Authoritative->value ? $hit['authority'] : 'evidence',
                 'status' => $hit['status'],
                 'superseded_by' => $hit['superseded_by'],
                 'token_estimate' => $section->token_estimate,
