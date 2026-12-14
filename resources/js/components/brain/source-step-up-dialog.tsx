@@ -1,5 +1,5 @@
 import type { InertiaFormProps } from '@inertiajs/react';
-import { useId, useState } from 'react';
+import { useCallback, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import OnboardSourceController from '@/actions/App/Http/Controllers/Brain/OnboardSourceController';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
@@ -8,6 +8,9 @@ import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import type { SourceReturnTo } from './add-source-drawer';
 import type { SourceReview } from './source-onboarding-fields';
+
+const SOURCE_REVIEW_SUBMIT_SELECTOR =
+    'form:has(#add-source-name) button[type="submit"]';
 
 /**
  * Drops the step-up secrets from form data. Inertia snapshots the form as its
@@ -23,6 +26,7 @@ export function withoutStepUpSecrets<
 /**
  * Submits the review step. A trust raise or personal-data opt-in first opens the
  * step-up dialog; password errors keep it open, other errors close it.
+ * Field focus after rejection is owned by useFocusFirstInvalid on the drawer.
  */
 export function useSourceCreation(
     form: InertiaFormProps<SourceReview>,
@@ -31,6 +35,16 @@ export function useSourceCreation(
     onAccessRejected: () => void,
 ) {
     const [isConfirming, setIsConfirming] = useState(false);
+    const shouldWaitForStepUp = useRef(false);
+    // The modal can leave the DOM before its focus scope restores the opener.
+    const canFocusReview = useCallback(
+        () =>
+            !shouldWaitForStepUp.current ||
+            (document.activeElement?.matches(SOURCE_REVIEW_SUBMIT_SELECTOR) ===
+                true &&
+                !document.querySelector('[role="alertdialog"]')),
+        [],
+    );
     const needsStepUp =
         form.data.trust_level !== 'untrusted' || form.data.allows_personal_data;
 
@@ -71,7 +85,15 @@ export function useSourceCreation(
     };
 
     return {
-        submit: () => (needsStepUp ? setIsConfirming(true) : create()),
+        canFocusReview,
+        submit: () => {
+            shouldWaitForStepUp.current = needsStepUp;
+            if (needsStepUp) {
+                setIsConfirming(true);
+            } else {
+                create();
+            }
+        },
         dialog: {
             open: isConfirming,
             onConfirm: create,
@@ -200,6 +222,7 @@ export function SourceStepUpDialog({
             }
             confirmLabel={t('brain.sources.wizard.stepUp.confirm')}
             confirming={form.processing}
+            returnFocusTargetSelector={SOURCE_REVIEW_SUBMIT_SELECTOR}
             onConfirm={() => {
                 if (form.data.password === '') {
                     form.setError(

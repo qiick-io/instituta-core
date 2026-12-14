@@ -30,7 +30,8 @@
         "trashList": "Cestino",
         "collapseSidebar": "Comprimi barra laterale",
         "expandSidebar": "Espandi barra laterale",
-        "openTableRow": "Premi Invio o la barra spaziatrice per aprire questa riga."
+        "openTableRow": "Premi Invio o la barra spaziatrice per aprire questa riga.",
+        "fixHighlightedFields": "Correggi i campi evidenziati"
     },
     "nav": {
         "appVersion": "v{{version}}",
@@ -1086,7 +1087,8 @@
                     "personalData": "I file con dati personali saranno inclusi solo con accesso riservato.",
                     "confirm": "Conferma e aggiungi la fonte"
                 },
-                "advancedHint": "Visibilità, condivisione e frequenza di sincronizzazione"
+                "advancedHint": "Visibilità, condivisione e frequenza di sincronizzazione",
+                "branchPlaceholder": "es. main"
             },
             "fieldRemoteUrlPlaceholder": "es. https://github.com/acme/brain",
             "fieldRefPlaceholder": "es. main"

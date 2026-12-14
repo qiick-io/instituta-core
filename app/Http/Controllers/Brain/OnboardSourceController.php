@@ -28,7 +28,8 @@ final class OnboardSourceController
         abort_if($destination === null, 403);
 
         try {
-            $onboarding->validateReview((string) $request->validated('access_receipt'), $perimeter, $policy->actor, $form);
+            $checked = $onboarding->validateReview((string) $request->validated('access_receipt'), $perimeter, $policy->actor, $form);
+            $form = $onboarding->applyCheckedRef($form, $checked);
             $source = $register->execute($destination, $form, $policy);
         } catch (DenylistHitException|InvalidArgumentException $exception) {
             return back()->withErrors(['name' => $exception->getMessage()]);

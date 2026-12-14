@@ -108,27 +108,68 @@ final readonly class SourceOnboardingService
         return ['status' => 'needs_connection', 'host' => $host, 'owner' => $owner, 'remoteUrl' => $location];
     }
 
-    /** Reject skipped or stale checks and verify any review edits against the same source. */
-    public function validateReview(string $receipt, PerimeterData $perimeter, User $actor, SourceFormData $form): void
+    /**
+     * Reject skipped or stale checks and verify any review edits against the same source.
+     *
+     * @return array<string, mixed>
+     */
+    public function validateReview(string $receipt, PerimeterData $perimeter, User $actor, SourceFormData $form): array
     {
         $location = $form->provider === SourceProviderEnum::Local ? $form->localPath : $form->remoteUrl;
         $expected = $this->binding($perimeter, $actor, $form->provider, $location ?? '', $form->gitCredentialId);
 
         $checked = $this->checkedReceipt($receipt, $expected);
+        $checkedRef = is_string($checked['ref'] ?? null) ? $checked['ref'] : null;
+        $effectiveRef = $form->ref ?? $checkedRef;
 
         if ($form->provider === SourceProviderEnum::Local || $location === null
-            || ($form->ref === ($checked['ref'] ?? null) && $form->path === null)) {
-            return;
+            || ($effectiveRef === $checkedRef && $form->path === null)) {
+            return $checked;
         }
 
         $this->denylist->assertAllowed(remoteUrl: $location);
         $credential = $form->gitCredentialId === null ? null : GitCredential::query()->active()->findOrFail($form->gitCredentialId);
         $result = $this->tester->check($location, $credential === null ? null : $this->credentialProbe($credential, $location),
-            shouldInspect: true, ref: $form->ref, path: $form->path);
+            shouldInspect: true, ref: $effectiveRef, path: $form->path);
 
         if ($result['status'] !== 'ok') {
             throw ValidationException::withMessages(['ref' => __('sources.invalid_branch')]);
         }
+
+        return $checked;
+    }
+
+    /**
+     * Fills a missing branch or tag from the access check so an empty field still
+     * tracks the repository default instead of failing later as an unknown ref.
+     *
+     * @param  array<string, mixed>  $checked
+     */
+    public function applyCheckedRef(SourceFormData $form, array $checked): SourceFormData
+    {
+        if ($form->ref !== null || $form->provider === SourceProviderEnum::Local) {
+            return $form;
+        }
+
+        $checkedRef = is_string($checked['ref'] ?? null) ? $checked['ref'] : null;
+
+        if ($checkedRef === null || $checkedRef === 'HEAD') {
+            return $form;
+        }
+
+        return new SourceFormData(
+            name: $form->name,
+            provider: $form->provider,
+            remoteUrl: $form->remoteUrl,
+            localPath: $form->localPath,
+            ref: $checkedRef,
+            path: $form->path,
+            adapter: $form->adapter,
+            defaultVisibility: $form->defaultVisibility,
+            isShared: $form->isShared,
+            syncIntervalMinutes: $form->syncIntervalMinutes,
+            gitCredentialId: $form->gitCredentialId,
+        );
     }
 
     public function validateReconnect(string $receipt, PerimeterData $perimeter, User $actor, Source $source, ?string $credentialId): void

@@ -6,6 +6,7 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Brain\Enums\RoleEnum;
 use App\Enums\SyncStatusEnum;
+use App\Http\Requests\Brain\OnboardSourceRequest;
 use App\Jobs\SyncSourceJob;
 use App\Models\Company;
 use App\Models\GitCredential;
@@ -170,11 +171,11 @@ it('creates a client and its product in Review and moves the source with confirm
         ->waitForText('Instituta can read Team Handbook')
         ->press('Continue')
         ->press('New client company')
-        ->fill('[role="dialog"] input[id$="-name"]', 'Example Client')
+        ->fill('[role="dialog"]:has(button:text-is("Create client")) input[id$="-name"]', 'Example Client')
         ->press('Create client')
         ->waitForText('This source will be linked to: Example Organisation / Example Client')
         ->press('New product')
-        ->fill('[role="dialog"] input[id$="-name"]', 'Example Product')
+        ->fill('[role="dialog"]:has(button:text-is("Create product")) input[id$="-name"]', 'Example Product')
         ->press('Create product')
         ->waitForText('This source will be linked to: Example Organisation / Example Client / Example Product')
         ->click('[role="dialog"] button:has-text("Add source")')
@@ -213,7 +214,7 @@ it('creates a product under the own company from source Review', function (): vo
         ->click('button[role="combobox"]:has-text("Example Organisation")')
         ->click('[role="option"]:has-text("Qiick (your company)")')
         ->press('New product')
-        ->fill('[role="dialog"] input[id$="-name"]', 'Excubia')
+        ->fill('[role="dialog"]:has(button:text-is("Create product")) input[id$="-name"]', 'Excubia')
         ->press('Create product')
         ->waitForText('This source will be linked to: Example Organisation / Qiick / Excubia')
         ->click('[role="dialog"] button:has-text("Add source")')
@@ -533,5 +534,130 @@ it('keeps visibility, sharing and sync in the collapsed advanced section', funct
         ->click($advanced)
         ->assertAttribute($advanced, 'aria-expanded', 'true')
         ->assertSee('Who can read it')
+        ->assertSee('Owners and members. Guests only if they were given Internal access.')
+        ->click('button[aria-label="About who can read it"]')
+        ->assertSee('Public for a public repository such as a UI kit')
         ->assertSee('Every 15 minutes');
+});
+
+it('reveals and focuses a rejected visibility choice inside Advanced', function (): void {
+    $advanced = '[data-slot="collapsible-trigger"]:has-text("Advanced")';
+    $page = openSourceReviewForStepUp()->assertAttribute($advanced, 'aria-expanded', 'false');
+    app()->resolving(OnboardSourceRequest::class, function (OnboardSourceRequest $request): void {
+        $request->merge(['default_visibility' => 'invalid']);
+    });
+
+    $page->click('[role="dialog"] button:has-text("Add source")')
+        ->assertAttribute($advanced, 'aria-expanded', 'true')
+        ->assertVisible('#add-source-default_visibility-error')
+        ->assertPresent('#add-source-validation-summary a[href="#add-source-default_visibility"]')
+        ->wait(0.5)
+        ->assertScript(<<<'JS'
+            () => {
+                const error = document.getElementById('add-source-default_visibility-error');
+                const focusedRadio = document.querySelector('#add-source-default_visibility [role="radio"]:focus');
+                const description = focusedRadio?.getAttribute('aria-describedby')?.split(' ') ?? [];
+                return description.includes(error.id)
+                    && document.getElementById('app-live-assertive')?.textContent?.includes(error.textContent.trim());
+            }
+            JS);
+
+    expect(Source::query()->count())->toBe(0);
+});
+
+it('focuses the branch field after step-up when the server rejects the ref', function (): void {
+    $page = openSourceReviewForStepUp()
+        ->resize(390, 560)
+        ->assertValue('input[name="ref"]', 'docs')
+        ->fill('input[name="ref"]', 'missing-branch')
+        ->click('[role="dialog"] label:has-text("Background")')
+        ->assertScript(
+            '() => { window.__refScrollCount = 0; const original = Element.prototype.scrollIntoView; Element.prototype.scrollIntoView = function (...args) { if (this instanceof HTMLInputElement && this.name === "ref") { window.__refScrollCount += 1; } return original.apply(this, args); }; const body = document.querySelector(\'[data-slot="drawer-body"]\'); if (body) { body.scrollTop = body.scrollHeight; } const field = document.querySelector(\'input[name="ref"]\'); const rect = field.getBoundingClientRect(); const bounds = body.getBoundingClientRect(); return rect.bottom <= bounds.top || rect.top >= bounds.bottom; }',
+        );
+
+    // Keep the access-check fakes, but fail the review re-probe for the typed branch.
+    Process::fake(fn (PendingProcess $process) => match (true) {
+        in_array('help', (array) $process->command, true) => Process::result(output: "http.curloptResolve\n"),
+        in_array('ls-remote', (array) $process->command, true) => Process::result(output: "ref: refs/heads/docs\tHEAD\n"),
+        in_array('fetch', (array) $process->command, true) && in_array('missing-branch', (array) $process->command, true) => Process::result(errorOutput: "fatal: couldn't find remote ref missing-branch", exitCode: 128),
+        in_array('ls-tree', (array) $process->command, true) => Process::result(output: '100644 blob '.str_repeat('a', 40)."\tinstituta.json\0"),
+        in_array('-s', (array) $process->command, true) => Process::result(output: "29\n"),
+        in_array('blob', (array) $process->command, true) => Process::result(output: '{"trust_level":"reference"}'),
+        default => Process::result(),
+    });
+
+    $page->click('[role="dialog"] button:has-text("Add source")')
+        ->assertVisible('[role="alertdialog"]')
+        ->fill('[role="alertdialog"] input[name="password"]', 'password')
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->waitForText('Choose a branch or tag that exists in this repository.')
+        ->assertMissing('[role="alertdialog"]')
+        ->assertSee('Fix the highlighted fields')
+        ->assertPresent('input[name="ref"][aria-invalid="true"]')
+        ->assertPresent('#add-source-validation-summary')
+        ->wait(0.5);
+
+    expect($page->script(<<<'JS'
+        async () => {
+            const field = document.querySelector('input[name="ref"]');
+            const drawerBody = field.closest('[data-slot="drawer-body"]');
+            const deadline = performance.now() + 1000;
+            const isInView = () => {
+                const rect = field.getBoundingClientRect();
+                const bounds = drawerBody.getBoundingClientRect();
+                return rect.top >= bounds.top && rect.bottom <= bounds.bottom;
+            };
+            while (!isInView() && performance.now() < deadline) {
+                await new Promise(requestAnimationFrame);
+            }
+            const error = document.getElementById('add-source-ref-error');
+            const announcement = document.getElementById('app-live-assertive')?.textContent ?? '';
+            return {
+                focused: document.activeElement === field,
+                inView: isInView(),
+                described: field.getAttribute('aria-describedby') === error.id,
+                announced: announcement.includes(error.textContent.trim()),
+                scrollCount: window.__refScrollCount,
+            };
+        }
+        JS))->toEqual([
+        'focused' => true,
+        'inView' => true,
+        'described' => true,
+        'announced' => true,
+        'scrollCount' => 1,
+    ]);
+
+    expect(Source::query()->count())->toBe(0);
+});
+
+it('submits a blank Branch or tag and keeps the checked default', function (): void {
+    openSourceReviewForStepUp()
+        ->assertValue('input[name="ref"]', 'docs')
+        ->fill('input[name="ref"]', '')
+        ->click('[role="dialog"] label:has-text("Background")')
+        ->click('[role="dialog"] button:has-text("Add source")')
+        ->assertVisible('[role="alertdialog"]')
+        ->fill('[role="alertdialog"] input[name="password"]', 'password')
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->waitForText('First sync queued')
+        ->assertMissing('[role="alertdialog"]')
+        ->assertNoJavaScriptErrors();
+
+    expect(Source::query()->sole()->ref)->toBe('docs');
+});
+
+it('focuses once after an ordinary rejection and leaves user focus alone on edits', function (): void {
+    $page = openSourceReviewForStepUp()
+        ->resize(390, 600)
+        ->fill('input[name="name"]', str_repeat('x', 256))
+        ->click('[role="dialog"] button:has-text("Add source")')
+        ->assertPresent('input[name="name"][aria-invalid="true"]')
+        ->wait(0.6)
+        ->assertScript('() => document.activeElement?.getAttribute("name") === "name"')
+        ->fill('input[name="ref"]', 'new-draft-branch')
+        ->wait(0.6)
+        ->assertScript('() => document.activeElement?.getAttribute("name") === "ref"');
+
+    expect(Source::query()->count())->toBe(0);
 });
