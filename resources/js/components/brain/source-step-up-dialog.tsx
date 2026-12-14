@@ -9,6 +9,9 @@ import { Input } from '@/components/ui/input';
 import type { SourceReturnTo } from './add-source-drawer';
 import type { SourceReview } from './source-onboarding-fields';
 
+const SOURCE_REVIEW_SUBMIT_SELECTOR =
+    'form:has(#add-source-name) button[type="submit"]';
+
 /**
  * Drops the step-up secrets from form data. Inertia snapshots the form as its
  * new defaults right after `onSuccess`, so clearing them there keeps a later
@@ -32,8 +35,16 @@ export function useSourceCreation(
     onAccessRejected: () => void,
 ) {
     const [isConfirming, setIsConfirming] = useState(false);
-    const hasRestoredFocus = useRef(true);
-    const canFocusReview = useCallback(() => hasRestoredFocus.current, []);
+    const shouldWaitForStepUp = useRef(false);
+    // The modal can leave the DOM before its focus scope restores the opener.
+    const canFocusReview = useCallback(
+        () =>
+            !shouldWaitForStepUp.current ||
+            (document.activeElement?.matches(SOURCE_REVIEW_SUBMIT_SELECTOR) ===
+                true &&
+                !document.querySelector('[role="alertdialog"]')),
+        [],
+    );
     const needsStepUp =
         form.data.trust_level !== 'untrusted' || form.data.allows_personal_data;
 
@@ -76,8 +87,8 @@ export function useSourceCreation(
     return {
         canFocusReview,
         submit: () => {
+            shouldWaitForStepUp.current = needsStepUp;
             if (needsStepUp) {
-                hasRestoredFocus.current = false;
                 setIsConfirming(true);
             } else {
                 create();
@@ -86,9 +97,6 @@ export function useSourceCreation(
         dialog: {
             open: isConfirming,
             onConfirm: create,
-            onFocusRestored: () => {
-                hasRestoredFocus.current = true;
-            },
             onCancel: () => {
                 setIsConfirming(false);
                 form.setData((data) => ({
@@ -112,13 +120,11 @@ export function SourceStepUpDialog({
     open,
     onCancel,
     onConfirm,
-    onFocusRestored,
 }: {
     form: InertiaFormProps<SourceReview>;
     open: boolean;
     onCancel: () => void;
     onConfirm: () => void;
-    onFocusRestored: () => void;
 }) {
     const { t } = useTranslation();
     const passwordId = useId();
@@ -216,7 +222,7 @@ export function SourceStepUpDialog({
             }
             confirmLabel={t('brain.sources.wizard.stepUp.confirm')}
             confirming={form.processing}
-            onFocusRestored={onFocusRestored}
+            returnFocusTargetSelector={SOURCE_REVIEW_SUBMIT_SELECTOR}
             onConfirm={() => {
                 if (form.data.password === '') {
                     form.setError(

@@ -25,8 +25,6 @@ export type ConfirmDestructiveDialogProps = {
     confirming?: boolean;
     /** Selector for an invoking control that may be replaced while the dialog is open. */
     returnFocusTargetSelector?: string;
-    /** Called after the dialog restores focus on close. */
-    onFocusRestored?: () => void;
     onConfirm: () => void;
     /**
      * When set, the confirm action stays disabled until the user types this
@@ -49,7 +47,6 @@ export function ConfirmDestructiveDialog({
     cancelLabel,
     confirming = false,
     returnFocusTargetSelector,
-    onFocusRestored,
     onConfirm,
     typedConfirmation,
 }: ConfirmDestructiveDialogProps) {
@@ -74,10 +71,7 @@ export function ConfirmDestructiveDialog({
         <AlertDialog open={open} onOpenChange={onOpenChange}>
             <AlertDialogContent
                 onOpenAutoFocus={returnFocus.onOpenAutoFocus}
-                onCloseAutoFocus={(event) => {
-                    returnFocus.onCloseAutoFocus(event);
-                    onFocusRestored?.();
-                }}
+                onCloseAutoFocus={returnFocus.onCloseAutoFocus}
             >
                 <AlertDialogHeader>
                     <AlertDialogTitle>{title}</AlertDialogTitle>
