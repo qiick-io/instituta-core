@@ -18,6 +18,7 @@ use App\Models\GapReport;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
+use App\Models\Source;
 use App\Models\User;
 use App\Models\UserGroup;
 use App\Services\Authorization\BrainGrantGovernanceService;
@@ -155,6 +156,7 @@ it('reflects accept, reject and gap dismiss on the next count', function (): voi
 
     $proposal = Proposal::factory()->create([
         'organisation_id' => $organisation->id,
+        'source_id' => Source::factory()->for($organisation)->create()->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
         'status' => ProposalStatusEnum::Open,

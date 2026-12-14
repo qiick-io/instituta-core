@@ -14,6 +14,7 @@ use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\SourceSyncScheduleService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -64,6 +65,32 @@ it('reconciles all live scope types with safe defaults and stable identities', f
 
     $reconcile->execute();
     expect($native->pluck('id')->all())->toBe($ids);
+});
+
+it('keeps the winning native source when provisioning encounters a duplicate insert', function (): void {
+    $organisation = Organisation::factory()->create();
+    $selectionKey = hash('sha256', 'native');
+    $winningSource = null;
+    DB::listen(static function (QueryExecuted $query) use ($organisation, $selectionKey, &$winningSource): void {
+        if ($winningSource !== null || ! str_starts_with($query->sql, 'select') || ! in_array($selectionKey, $query->bindings, true)) {
+            return;
+        }
+
+        // Interleave the winning insert after the initial lookup has already returned empty.
+        $winningSource = Source::factory()->for($organisation)->create([
+            'name' => 'Winning store',
+            'provider' => SourceProviderEnum::Native,
+            'selection_key' => $selectionKey,
+            'access_mode' => 'managed',
+            'content_state' => 'visible',
+            'local_path' => null,
+        ]);
+    });
+
+    app(ReconcileNativeSourcesAction::class)->execute();
+
+    expect(Source::query()->whereBelongsTo($organisation)->sole()->id)->toBe($winningSource?->id);
+    $this->assertDatabaseMissing('activity_log', ['event' => 'source.added']);
 });
 
 it('respects tenant boundaries and prevents ordinary removal, scope deletion and sync', function (): void {

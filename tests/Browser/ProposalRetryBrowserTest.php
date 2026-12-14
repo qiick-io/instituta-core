@@ -8,6 +8,7 @@ use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Jobs\MaterialiseProposalJob;
 use App\Models\Organisation;
 use App\Models\Proposal;
+use App\Models\Source;
 use App\Models\User;
 use Illuminate\Support\Facades\Queue;
 
@@ -18,6 +19,7 @@ it('lets a reviewer submit retry with the keyboard and see the pending attempt',
     $principal = app(GrantOrganisationAccessAction::class)->execute($account, $organisation, RoleEnum::Owner);
     $proposal = Proposal::factory()->accepted()->for($organisation)->create([
         'scope_id' => $organisation->id,
+        'source_id' => Source::factory()->for($organisation)->create()->id,
         'proposed_by_principal_id' => $principal->id,
         'materialisation_status' => ProposalMaterialisationStatusEnum::Failed,
     ]);

@@ -20,6 +20,14 @@ final class ResolveGitAuthService
      */
     public function forSource(Source $source, string $remoteHost): ?ResolvedGitAuthData
     {
+        $credential = $this->credentialForSource($source, $remoteHost);
+
+        return $credential === null ? null : $this->fromCredential($credential);
+    }
+
+    /** Checks whether the link is usable without decrypting credentials for destination discovery. */
+    public function credentialForSource(Source $source, string $remoteHost): ?GitCredential
+    {
         if ($source->git_credential_id !== null) {
             $credential = $source->relationLoaded('gitCredential')
                 ? $source->gitCredential
@@ -41,7 +49,7 @@ final class ResolveGitAuthService
                 throw new RuntimeException('Git sync refused: the linked credential has expired. Renew it under Settings → Sources → Connections.');
             }
 
-            return $this->fromCredential($credential);
+            return $credential;
         }
 
         return null;

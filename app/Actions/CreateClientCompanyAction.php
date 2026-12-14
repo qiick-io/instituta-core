@@ -46,7 +46,7 @@ final class CreateClientCompanyAction
 
         return DB::transaction(function () use ($attributes, $user): Company {
             $company = Company::query()->create($attributes);
-            $this->nativeSource->execute($company);
+            $this->nativeSource->execute($company, $user);
             $this->activity->clientCreated($company, $user);
 
             return $company;

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
+use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\RemoveSourceAction;
 use App\Actions\ReportGapAction;
 use App\Actions\RevokeApiKeyAction;
@@ -55,6 +56,7 @@ const IDEMPOTENCY_TEST_KEY = '0b9c7d1e-4f3a-4c2b-9a8e-1f2d3c4b5a6e';
 function idempotencyWriteKey(?Organisation $organisation = null, ?Principal $principal = null): array
 {
     $organisation ??= $principal?->organisation ?? Organisation::factory()->create();
+    app(ProvisionNativeSourceAction::class)->execute($organisation);
     $principal ??= Principal::factory()->create(['organisation_id' => $organisation->id]);
     createBrainGrant([
         'principal_id' => $principal->id,

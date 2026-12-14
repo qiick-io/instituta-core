@@ -42,7 +42,7 @@ final class CreateClientProductAction
                 'logo_path' => $this->logos->update($company->organisation_id, null, $data->logo, false, 'products'),
             ]);
             $product->setRelation('company', $company);
-            $this->nativeSource->execute($product);
+            $this->nativeSource->execute($product, $user);
             $this->activity->productCreated($product, $company, $user);
 
             return $product;

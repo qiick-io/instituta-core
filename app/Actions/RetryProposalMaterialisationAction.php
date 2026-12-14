@@ -38,6 +38,9 @@ final class RetryProposalMaterialisationAction
         $pending = $connection->transaction(function () use ($connection, $perimeter, $proposal, $actor, $failedAttempt): ?Proposal {
             SuperAdminMutex::acquire($connection);
             $stored = $this->proposals->forDecision($perimeter)->findOrFail($proposal->id);
+            if (! $stored->source()->syncable()->exists()) {
+                throw new AuthorizationException;
+            }
 
             // An old submission must stay a no-op even if its retry has already failed again.
             $updated = Proposal::query()->whereKey($stored->id)

@@ -1205,13 +1205,14 @@ components:
                                 type: string
         ProposeRequest:
             type: object
-            required: [action, stable_key, title, path]
+            required: [action, title, path]
             properties:
                 action:
                     type: string
                     enum: [create, update, delete]
                 stable_key:
-                    type: string
+                    type: ['string', 'null']
+                    description: Required for repository proposals and native edits. Native creates generate a stable key.
                 title:
                     type: string
                 path:
@@ -1223,6 +1224,16 @@ components:
                     description: The whole file, or with section_anchor the new markdown of that section (heading line included).
                 source_id:
                     type: ['string', 'null']
+                    format: uuid
+                    description: Explicit source UUID. Required for native updates and deletes. Use either source_id or target.
+                target:
+                    type: ['string', 'null']
+                    enum: [native, null]
+                    description: Select the native store for a create. Omit source_id when using this.
+                base_revision_id:
+                    type: ['string', 'null']
+                    format: uuid
+                    description: Required for native updates and deletes.
                 base_content_hash:
                     type: ['string', 'null']
                     description: origin.content_hash of the item you read. Required for a whole-file update or delete.

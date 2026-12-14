@@ -14,6 +14,7 @@ use App\Data\UpdateProposalStatusData;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Brain\IndexBrainProposalsRequest;
 use App\Http\Requests\Brain\RetryBrainProposalRequest;
@@ -72,6 +73,7 @@ final class ProposalsController extends Controller
         $retryAttempt = $perimeter->role !== RoleEnum::Guest
             && $model?->status === ProposalStatusEnum::Accepted
             && $model->materialisation_status === ProposalMaterialisationStatusEnum::Failed
+            && $model->source()->syncable()->exists()
             && $this->proposals->forDecision($perimeter)->whereKey($model->id)->exists()
             ? $model->materialisation_attempt
             : null;
@@ -79,7 +81,8 @@ final class ProposalsController extends Controller
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
             'diff' => $model === null ? null : $this->diffs->forProposal($model),
-            'canDecide' => $perimeter->role !== RoleEnum::Guest && $row['status'] === ProposalStatusEnum::Open->value,
+            'canDecide' => $perimeter->role !== RoleEnum::Guest && $row['status'] === ProposalStatusEnum::Open->value
+                && $model !== null && ! $model->source()->where('provider', SourceProviderEnum::Native)->exists(),
             'retryAttempt' => $retryAttempt,
         ]);
     }

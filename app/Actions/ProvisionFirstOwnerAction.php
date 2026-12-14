@@ -39,8 +39,6 @@ class ProvisionFirstOwnerAction
             'name' => $owner->companyName,
             'kind' => CompanyKindEnum::Own,
         ]);
-        $this->nativeSource->execute($organisation);
-        $this->nativeSource->execute($company);
         $user = User::query()->create([
             'first_name' => $owner->firstName,
             'last_name' => $owner->lastName,
@@ -48,6 +46,8 @@ class ProvisionFirstOwnerAction
             'password' => $this->passwords->validatedHash($owner->password, User::passwordOwner($owner->firstName, $owner->lastName, $owner->email)),
         ]);
         $user->forceFill(['email_verified_at' => now()])->save();
+        $this->nativeSource->execute($organisation, $user);
+        $this->nativeSource->execute($company, $user);
 
         $principal = $this->grantOrganisationAccess->execute($user, $organisation, RoleEnum::Owner);
         $this->instanceSuperAdmins->grant($user);

@@ -87,6 +87,10 @@ A source is pinned to a scope: organisation, company or product (`scope_type` pl
 
 Instituta creates a **Native store** automatically for each organisation, company and product. It appears in **Settings → Sources** for people with access to that scope. It starts as **Internal**, with sharing and personal-data ingestion off, and agents treat its content as **Evidence only**. Native stores require no connection or sync. They stay with their scope and are removed through scope erasure.
 
+Use `instituta_propose` with `target: "native"` to open a draft in the selected scope's native store. Provide a lowercase relative Markdown path, such as `notes/meeting.md`. The store generates the stable key and uses **Inbox** when you omit the area. The tool returns the source ID and a web review link. Native drafts stay open until native publication is available.
+
+For a create without a destination, Instituta uses the scope's sole writable Git, GitHub or local source. It uses the native store when no such source is available. If several sources are eligible, pass `source_id`. Each proposal keeps its destination through review.
+
 In **Add source → Review**, choose the organisation, company or product. The search fields show the destinations you can manage. With the relevant permission, create a client or product from Review.
 
 | Put the source at… | When it holds… |
