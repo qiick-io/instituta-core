@@ -341,10 +341,10 @@ it('keeps local materialisation in a review workspace without mutating the sourc
         ->toEndWith("---\n# Updated locally\n");
 });
 
-it('screens assembled Markdown before committing a frontmatter-only change', function (): void {
+it('screens assembled Markdown before committing a frontmatter-only change', function (string $marker): void {
     $source = Source::factory()->create(['path' => null]);
     $fixture = storage_path('framework/testing/screened-proposal-'.$source->id);
-    $contents = "# Existing note\n\n-----BEGIN PRIVATE KEY-----\n";
+    $contents = "# Existing note\n\n".$marker."\n";
     File::ensureDirectoryExists($fixture);
     File::put($fixture.'/note.md', $contents);
     config(['instituta.ingest.local_source_roots' => [dirname($fixture)]]);
@@ -375,7 +375,10 @@ it('screens assembled Markdown before committing a frontmatter-only change', fun
         File::deleteDirectory($fixture);
         File::deleteDirectory($workspace);
     }
-});
+})->with([
+    'literal PEM header' => ['-----BEGIN PRIVATE KEY-----'],
+    'obfuscated PEM header' => ["-----BEGIN\u{200B} PRIVATE%20KEY-----"],
+]);
 
 it('refuses unsafe relative paths', function (): void {
     $organisation = Organisation::factory()->create();
