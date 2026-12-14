@@ -286,7 +286,7 @@ export function ItemReader({
                 </div>
             </aside>
 
-            <article className="space-y-8">
+            <article className="min-w-0 space-y-8">
                 {item.sections.length === 0 ? (
                     <p className="text-sm text-muted-foreground">
                         {t('brain.reading.empty')}
@@ -338,12 +338,19 @@ export function ItemReader({
                     <CollapsibleSection
                         label={t('brain.reading.structuredTables')}
                         defaultOpen
+                        className="min-w-0"
                     >
-                        <div className="space-y-4">
+                        {/*
+                          CollapsibleSection wraps children in a CSS grid. Grid
+                          items default to min-width:auto, so a wide table would
+                          grow the disclosure and clip instead of scrolling.
+                          min-w-0 keeps the shared Table scroll region focusable.
+                        */}
+                        <div className="min-w-0 space-y-4">
                             {item.tables.map((table) => (
                                 <div
                                     key={table.table_key}
-                                    className="space-y-2"
+                                    className="min-w-0 space-y-2"
                                 >
                                     <div className="flex items-center justify-between gap-2">
                                         <h3 className="font-medium">

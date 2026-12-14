@@ -149,6 +149,7 @@ jobs:
           tests/Browser/ApiKeyCreateFormBrowserTest.php
           tests/Browser/DashboardKpiTilesBrowserTest.php
           tests/Browser/McpOAuthConsentBrowserTest.php
+          tests/Browser/ExplorerReadingBrowserTest.php
 
       - name: Rendered UI parity (API key create drawer, #577 for the other surfaces)
         if: matrix.php == '8.4'
