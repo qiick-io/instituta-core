@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Actions\PreserveLegacyMcpOAuthOptOutsAction;
 use App\Actions\ReconcileNativeSourcesAction;
 use App\Actions\ResetLegacySourceSharingAction;
+use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -90,6 +92,13 @@ class UpgradeCommand extends Command
             $this->reportSchemaDrift(self::SCHEMA_DRIFT_EXIT_CODE);
 
             return self::SCHEMA_DRIFT_EXIT_CODE;
+        }
+
+        $legacyVariables = LegacyMcpOAuthEnvironmentService::presentVariables();
+
+        if ($legacyVariables !== []) {
+            app(PreserveLegacyMcpOAuthOptOutsAction::class)->execute(LegacyMcpOAuthEnvironmentService::optOuts());
+            $this->info('Legacy MCP OAuth opt-outs are preserved in Settings. Remove '.implode(', ', $legacyVariables).' before booting the application.');
         }
 
         app(ResetLegacySourceSharingAction::class)->execute();

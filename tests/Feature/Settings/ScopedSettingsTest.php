@@ -93,8 +93,16 @@ test('organisation deletion erases its settings and audits only the identifiers 
         ]);
     }
 
+    Activity::creating(static function (Activity $activity) use ($organisation): void {
+        if ($activity->event === 'organisation_settings_deleted') {
+            expect(Organisation::query()->whereKey($organisation->id)->exists())->toBeTrue()
+                ->and(DB::table('settings')->where('organisation_id', $organisation->id)->exists())->toBeFalse();
+        }
+    });
+
     $organisation->delete();
 
+    $this->assertModelMissing($organisation);
     $this->assertDatabaseMissing('settings', ['organisation_id' => $organisation->id]);
     $this->assertDatabaseHas('settings', ['organisation_id' => $otherOrganisation->id]);
     $audit = Activity::query()->where('event', 'organisation_settings_deleted')->sole();

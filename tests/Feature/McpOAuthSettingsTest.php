@@ -2,11 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Models\Activity as ApplicationActivity;
 use App\Models\User;
 use App\Services\SettingsRepositoryService;
+use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Config\Repository;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Bootstrap\RegisterProviders;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
@@ -115,6 +120,88 @@ it('preserves an audited CIMD opt-out when upgrading and on retries', function (
         ->assertJsonMissingPath('client_id_metadata_document_supported');
     expect(Activity::query()->where('event', 'mcp_cimd_disabled')->sole()->causer?->is($administrator))->toBeTrue()
         ->and(app(SettingsRepositoryService::class)->all()[SettingsRepositoryService::MCP_CIMD_ALLOWED])->toBeFalse();
+});
+
+it('allows package registration during maintenance and refuses an ordinary boot with retired switches', function (): void {
+    $application = new Application(base_path());
+    $configuration = new Repository(['mcp-oauth' => ['mcp_enabled' => true]]);
+    $application->instance('config', $configuration);
+    putenv('MCP_OAUTH_CIMD_ENABLED=false');
+
+    try {
+        expect(fn () => LegacyMcpOAuthEnvironmentService::prepare($application, null))
+            ->toThrow(RuntimeException::class, 'Run php artisan instituta:upgrade --force');
+
+        LegacyMcpOAuthEnvironmentService::prepare($application, 'instituta:upgrade');
+
+        expect(require base_path('vendor/qiick/laravel-mcp-oauth/config/mcp-oauth.php'))->toBeArray()
+            ->and($configuration->get('mcp-oauth.mcp_enabled'))->toBeFalse();
+
+        $application['events']->dispatch('bootstrapped: '.RegisterProviders::class, [$application]);
+
+        expect(LegacyMcpOAuthEnvironmentService::optOuts())->toBe([
+            SettingsRepositoryService::MCP_CIMD_ALLOWED => 'MCP_OAUTH_CIMD_ENABLED',
+        ]);
+    } finally {
+        putenv('MCP_OAUTH_CIMD_ENABLED');
+    }
+});
+
+it('carries retired environment opt-outs into durable settings and audits only the first upgrade', function (): void {
+    Process::fake();
+    config(['app.url' => 'https://brain.example.com']);
+    $settings = app(SettingsRepositoryService::class);
+    expect($settings->isMcpOAuthAllowed())->toBeTrue()
+        ->and($settings->isMcpCimdAllowed())->toBeTrue();
+
+    putenv('MCP_OAUTH_ENABLED=false');
+    putenv('MCP_OAUTH_CIMD_ENABLED=off');
+
+    try {
+        foreach (range(1, 2) as $attempt) {
+            $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])
+                ->expectsOutputToContain('Legacy MCP OAuth opt-outs are preserved in Settings.')
+                ->assertSuccessful();
+        }
+    } finally {
+        putenv('MCP_OAUTH_ENABLED');
+        putenv('MCP_OAUTH_CIMD_ENABLED');
+    }
+
+    expect($settings->isMcpOAuthAllowed())->toBeFalse()
+        ->and($settings->isMcpCimdAllowed())->toBeFalse();
+    $this->getJson('/.well-known/oauth-authorization-server')->assertNotFound();
+
+    foreach (['mcp_oauth_disabled' => 'MCP_OAUTH_ENABLED', 'mcp_cimd_disabled' => 'MCP_OAUTH_CIMD_ENABLED'] as $name => $variable) {
+        $event = Activity::query()->where('event', $name)->sole();
+        expect($event->properties->get('source'))->toBe('upgrade')
+            ->and($event->properties->get('legacy_variable'))->toBe($variable);
+    }
+});
+
+it('rolls back the legacy settings batch if the audit cannot be saved', function (): void {
+    Process::fake();
+    ApplicationActivity::creating(static function (ApplicationActivity $activity): void {
+        if ($activity->event === 'mcp_cimd_disabled') {
+            throw new RuntimeException('Audit storage unavailable.');
+        }
+    });
+
+    putenv('MCP_OAUTH_ENABLED=false');
+    putenv('MCP_OAUTH_CIMD_ENABLED=false');
+
+    try {
+        expect(fn () => $this->artisan('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true])->run())
+            ->toThrow(RuntimeException::class, 'Audit storage unavailable.');
+    } finally {
+        putenv('MCP_OAUTH_ENABLED');
+        putenv('MCP_OAUTH_CIMD_ENABLED');
+    }
+
+    $settings = app(SettingsRepositoryService::class);
+    expect($settings->isMcpOAuthAllowed())->toBeTrue()
+        ->and($settings->isMcpCimdAllowed())->toBeTrue()
+        ->and(Activity::query()->where('event', 'mcp_oauth_disabled')->exists())->toBeFalse();
 });
 
 it('preserves a stored OAuth binding from the previous package pin during upgrade', function (): void {
