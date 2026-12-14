@@ -413,6 +413,22 @@
                                 "key": null
                             },
                             {
+                                "text": "Widest visibility",
+                                "key": null
+                            },
+                            {
+                                "text": "Readable when a grant or key ceiling includes Public. Guest seats default here (for example a client in the agency portal).",
+                                "key": null
+                            },
+                            {
+                                "text": "Readable when a grant or key ceiling includes Internal. Member seats default here; guests need an explicit Internal-or-higher ceiling.",
+                                "key": null
+                            },
+                            {
+                                "text": "Readable when a grant or key ceiling includes Restricted. Owner seats default here; a key also needs a covering principal grant that reaches Restricted.",
+                                "key": null
+                            },
+                            {
                                 "text": "Optional: only items inside this folder of the brain.",
                                 "key": null
                             },
@@ -442,6 +458,9 @@
                             "Your account cannot grant access to this resource.",
                             "Limit what this key can see and who it acts as inside the Brain.",
                             "Give each agent its own key, so you can see and revoke it on its own.",
+                            "Readable when a grant or key ceiling includes Public. Guest seats default here (for example a client in the agency portal).",
+                            "Readable when a grant or key ceiling includes Internal. Member seats default here; guests need an explicit Internal-or-higher ceiling.",
+                            "Readable when a grant or key ceiling includes Restricted. Owner seats default here; a key also needs a covering principal grant that reaches Restricted.",
                             "Optional: only items inside this folder of the brain.",
                             "This key can read the brain and report gaps. Access follows the key’s current perimeter and visibility limit. Gap reports count towards the key’s request rate limit.",
                             "It cannot open or approve proposals, change settings or act as you.",
