@@ -12,7 +12,7 @@ OpenAPI: `GET /api/v1/openapi.json`.
 
 Typical reads: scopes, items, search, neighbours (graph), resolved product view, similar sections (when embeddings are enabled).
 
-Keys with `brain:write` and an owner or member role can submit **proposals**. Git proposals need web review. Native changes may publish during submission when the active rule and the key creator's access allow it.
+Keys with `brain:write` and an owner or member role can submit **proposals**. Git proposals need web review. Existing keys and OAuth grants with `brain:write` can publish native changes immediately in a **Direct** scope when the creator has access. A signed-in reviewer must decide a key's request to delete or restore a deleted note. [Native publishing upgrade instructions](upgrade.md#native-publishing).
 
 - `GET/POST /api/v1/proposals`
 

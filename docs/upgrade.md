@@ -26,6 +26,12 @@ The CIMD control is now **Allow Client ID Metadata Documents** under **Instance 
 
 Remove calls to `PATCH /api/v1/proposals/{id}` from clients that accept or reject proposals. Authenticated API keys receive `403 forbidden` for either decision, and MCP has no decision tool. Continue submitting proposals through REST or MCP and direct a signed-in reviewer to **Review → Proposals** to decide them. Delete the retired `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` variable from `.env`.
 
+## Native publishing
+
+Existing API keys and OAuth grants with `brain:write` can now publish native changes immediately in a **Direct** scope, subject to the creator's current permissions. With one active human member and no explicit publishing rule, the organisation defaults to Direct. To retain review for every native write, select the relevant organisation, company or product and choose **Always review** in **Review → Proposals → Native publishing** before resuming connected clients. Child scopes inherit the nearest explicit rule unless they have one of their own.
+
+A reviewer can decide an older web draft when its submission audit is available. If that audit has expired, submit a new draft in the web editor.
+
 ## In-app assistant and security headers
 
 `AI_ASSISTANT_ENABLED` is retired. The assistant is now the audited **Turn on the in-app assistant** switch under **Settings → AI → Models**, off on every install until an administrator turns it on, so an install that set the variable to `true` turns it on again there. `SECURITY_HEADERS_ENABLED` is retired too: the browser defence headers are always on, and their values stay tunable with `SECURITY_X_FRAME_OPTIONS`, `SECURITY_REFERRER_POLICY`, `SECURITY_PERMISSIONS_POLICY` and `SECURITY_CSP`. Remove both variables from `.env` after upgrading.

@@ -88,6 +88,7 @@ final class ProposeBrainChangeAction
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
         $proposal = $connection->transaction(function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency): Proposal {
+            // shortcut: the global lock serializes publications until laravel-access supports a scoped organisation fence.
             SuperAdminMutex::acquire($connection);
             $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
             $publishing = app(NativePublishingPolicyService::class);
@@ -171,10 +172,7 @@ final class ProposeBrainChangeAction
                 $author = $publishing->author($proposal, $source, $current, $lockedKey);
                 if ($publishing->canPublishDirectly($proposal, $source, $current, $lockedKey, $author['person'], $author['perimeter'])) {
                     app(PublishNativeProposalAction::class)->execute($proposal, $source, $current);
-                    $this->activity->proposalAccepted($proposal, $author['person'], [
-                        'organisation_id' => $organisationId, 'proposal_id' => $proposal->id,
-                        'source_id' => $source->id, 'revision_id' => $proposal->item_revision_id, 'publication_method' => 'direct',
-                    ]);
+                    $this->activity->proposalPublishedDirectly($proposal, $lockedKey ?? $author['person']);
                 }
             }
 

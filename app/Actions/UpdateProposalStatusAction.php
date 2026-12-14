@@ -70,6 +70,7 @@ final class UpdateProposalStatusAction
         $connection = $proposal->getConnection();
         SuperAdminMutex::assertCommittedIsolation($connection);
         $proposal = $connection->transaction(function () use ($connection, $perimeter, $proposal, $payload, $actor): Proposal {
+            // shortcut: the global lock serializes publications until laravel-access supports a scoped organisation fence.
             SuperAdminMutex::acquire($connection);
 
             if (! User::query()->useWritePdo()->whereKey($actor->id)->where('is_active', true)->exists()

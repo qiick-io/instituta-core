@@ -1108,7 +1108,7 @@
             "fieldMaxVisibility": "Visibilità massima",
             "colPrincipal": "Principal",
             "scopeRequired": "Scegli l’accesso in lettura o scrittura per il Brain.",
-            "scopeDescription": "Lettura: interroga il Brain via MCP e API REST. La scrittura include la lettura e apre proposte di modifica del Brain da far revisionare a una persona (mai scritture dirette).",
+            "scopeDescription": "Lettura consente di interrogare il Brain via MCP e REST. Scrittura include Lettura. Le modifiche all’archivio nativo possono essere pubblicate subito negli ambiti con pubblicazione diretta. Altre modifiche possono richiedere la revisione di una persona che ha effettuato l’accesso.",
             "issuerWriteDisabled": "Le chiavi in scrittura richiedono un ruolo che possa proporre modifiche al Brain. Il tuo accesso attuale può emettere solo chiavi in lettura.",
             "guestWriteDisabled": "Le chiavi per ospiti possono consultare il Brain. Scegli un altro ruolo per consentire le proposte.",
             "rotateError": "Non è stato possibile ruotare la chiave API.",
@@ -1250,7 +1250,7 @@
                 }
             },
             "title": "Proposte",
-            "description": "Rivedi le modifiche proposte al brain nello scope corrente prima che diventino pull request git.",
+            "description": "Rivedi le modifiche proposte al Brain nell’ambito corrente.",
             "showDescription": "Esamina la modifica proposta, poi accettarla o rifiutarla.",
             "empty": "Nessuna proposta in questo filtro.",
             "colTitle": "Titolo",
@@ -1392,8 +1392,8 @@
             "newItem": "Nuovo elemento",
             "createTitle": "Proponi un nuovo elemento",
             "editTitle": "Proponi una modifica",
-            "createDescription": "Apre una proposta per un nuovo file del brain. Non cambia nulla finché una persona non la accetta.",
-            "itemDescription": "Modifica l'intero elemento. Non cambia nulla finché una persona non accetta la proposta.",
+            "createDescription": "Invia un nuovo file al Brain. La destinazione determina se viene pubblicato subito o resta in attesa di revisione.",
+            "itemDescription": "Modifica l’intero elemento. La destinazione determina se la modifica viene pubblicata subito o resta in attesa di revisione.",
             "sectionDescription": "Modifica solo la sezione {{heading}}; il resto del file resta com'è.",
             "defaultItemTitle": "Aggiorna {{title}}",
             "defaultSectionTitle": "Aggiorna {{heading}} in {{title}}",
@@ -1951,7 +1951,7 @@
             "proposals": "Proposte",
             "gaps": "Lacune"
         },
-        "proposalsDescription": "Modifiche al cervello proposte da agenti o persone. Nulla cambia finché qualcuno non le accetta; quelle accettate diventano un commit o una pull request sul repository.",
+        "proposalsDescription": "Modifiche inviate da agenti e persone. Le modifiche all’archivio nativo seguono la regola di pubblicazione dell’ambito. Le proposte per il repository richiedono una revisione sul web prima della creazione di un commit o di una pull request.",
         "gapsDescription": "Ciò che gli agenti hanno trovato mancante, contraddittorio, poco chiaro o superato nel cervello. Trasforma una lacuna in proposta, oppure archiviala."
     },
     "groups": {
@@ -2363,7 +2363,7 @@
             "workspace": "Area di lavoro",
             "workspaceLine": "Area di lavoro: {{name}}",
             "access": "Accesso",
-            "accessDescription": "Cosa può fare il client con ogni risorsa. Puoi ridurre ciò che ha chiesto, mai aumentarlo. La scrittura include la lettura.",
+            "accessDescription": "Scrittura include Lettura. Le modifiche all’archivio nativo possono essere pubblicate subito negli ambiti con pubblicazione diretta. Puoi ridurre l’accesso richiesto dal client.",
             "effectiveAccess": "Questo client può…",
             "unavailable": "Non hai accessi da condividere con questo client.",
             "deny": "Nega",

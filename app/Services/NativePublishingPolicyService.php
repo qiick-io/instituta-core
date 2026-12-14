@@ -15,6 +15,7 @@ use App\Enums\ProposalActionEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
+use App\Models\ContractCall;
 use App\Models\Item;
 use App\Models\ItemRevision;
 use App\Models\Principal;
@@ -141,7 +142,7 @@ final readonly class NativePublishingPolicyService
     /** @return array{person: User, perimeter: PerimeterData} */
     public function author(Proposal $proposal, Source $source, ?Item $current, ?ApiKey $key): array
     {
-        if ($proposal->proposed_by_principal_id === null || ($key === null && $proposal->getRawOriginal('client_kind') !== 'web')) {
+        if ($proposal->proposed_by_principal_id === null || ($key === null && ! $this->isWebDraft($proposal))) {
             throw $this->forbidden();
         }
 
@@ -185,7 +186,9 @@ final readonly class NativePublishingPolicyService
     public function canPublishDirectly(Proposal $proposal, Source $source, ?Item $current, ?ApiKey $key, User $person, PerimeterData $author): bool
     {
         $rule = $this->rule($source);
-        if ($rule['mode'] === NativePublishingModeEnum::AlwaysReview || ($key !== null && $proposal->action === ProposalActionEnum::Delete)
+        $isProtectedCredentialChange = $key !== null && ($proposal->action === ProposalActionEnum::Delete
+            || ($proposal->action === ProposalActionEnum::Restore && $current === null));
+        if ($rule['mode'] === NativePublishingModeEnum::AlwaysReview || $isProtectedCredentialChange
             || (bool) $source->getAttribute('native_always_review') || $this->hasAreaOverride($source, $proposal, $current)) {
             return false;
         }
@@ -329,6 +332,17 @@ final readonly class NativePublishingPolicyService
 
         return ItemRevision::query()->useWritePdo()->where('organisation_id', $source->organisation_id)->where('source_id', $source->id)
             ->where('stable_key', $proposal->stable_key)->where('path', $proposal->path)->whereKey($proposal->base_revision_id)->value('area');
+    }
+
+    private function isWebDraft(Proposal $proposal): bool
+    {
+        $kind = $proposal->getRawOriginal('client_kind');
+
+        return $proposal->api_key_id === null && ($kind === 'web' || ($kind === null
+            // Before client_kind was populated, distinguish a web draft from a deleted credential's draft.
+            && ContractCall::query()->useWritePdo()->where('organisation_id', $proposal->organisation_id)
+                ->where('principal_id', $proposal->proposed_by_principal_id)->whereNull('api_key_id')
+                ->where('tool_or_endpoint', 'POST /review/proposals')->whereJsonContains('item_ids', $proposal->id)->exists()));
     }
 
     private function binding(ApiKey $key): ?GrantBindingData

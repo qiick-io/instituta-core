@@ -14,6 +14,8 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Jobs\MaterialiseProposalJob;
+use App\Models\Activity;
+use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\GitCredential;
 use App\Models\Item;
@@ -93,6 +95,10 @@ it('opens an explicitly native draft without making it eligible for repository m
         ->assertForbidden()->assertJsonPath('error', 'forbidden');
     $this->actingAs($this->owner)->get(route('review.proposals.show', $proposal))
         ->assertOk()->assertInertia(fn (Assert $page) => $page->where('canDecide', true));
+    $this->patch(route('review.proposals.update', $proposal), ['status' => 'accepted'], [
+        'Authorization' => 'Bearer '.$this->plain,
+    ])->assertForbidden();
+    expect($proposal->refresh()->status)->toBe(ProposalStatusEnum::Open);
     $this->actingAs($this->owner)->patch(route('review.proposals.update', $proposal), [
         'status' => 'accepted', 'note' => 'scanner-fixture@workplace.local',
     ])->assertSessionHasErrors();
@@ -123,6 +129,12 @@ it('publishes the sole owner’s native create directly with a live revision and
     expect($item->citation()['revision_id'])->toBe($revision->id)
         ->and($revision->getRawOriginal('native_markdown'))->toBe('# Agenda');
     $this->assertDatabaseHas('vault_version_items', ['item_id' => $item->id, 'item_revision_id' => $revision->id]);
+    $proposal = Proposal::query()->sole();
+    $audit = Activity::query()->where('event', 'proposal.published_directly')->sole();
+    expect($audit->causer_type)->toBe((new ApiKey)->getMorphClass())
+        ->and($audit->causer_id)->toBe($proposal->api_key_id)
+        ->and($audit->properties['api_key_id'])->toBe($proposal->api_key_id)
+        ->and($audit->properties['client_kind'])->toBe('api_key');
     $this->getJson('/api/v1/search?scope='.$this->organisation->id.'&q=agenda', ['Authorization' => 'Bearer '.$this->plain])
         ->assertOk()->assertJsonCount(1, 'results');
     Queue::assertNotPushed(MaterialiseProposalJob::class);
@@ -194,6 +206,31 @@ it('keeps credential drafts in review unless a publisher delegated direct public
     nativeRoutingCall($key['plain'], ['target' => 'native', 'path' => 'notes/published.md'])
         ->assertJsonPath('result.structuredContent.status', 'applied');
     expect(Proposal::query()->where('status', ProposalStatusEnum::Open)->count())->toBe(1);
+
+    app(GrantOrganisationAccessAction::class)->execute($this->owner, $this->organisation, RoleEnum::Member);
+    nativeRoutingCall($key['plain'], ['target' => 'native', 'path' => 'notes/needs-review.md'])
+        ->assertJsonPath('result.structuredContent.status', 'open');
+    $this->assertDatabaseCount('items', 1);
+});
+
+it('allows a verified older web draft and refuses an older draft from a deleted key', function (): void {
+    $this->actingAs($this->owner)->post(route('review.proposals.store'), [
+        'action' => 'create', 'target' => 'native', 'path' => 'notes/web.md',
+        'title' => 'Web notes', 'body' => '# Agenda',
+    ])->assertRedirect()->assertSessionDoesntHaveErrors();
+    nativeRoutingCall($this->plain, ['target' => 'native'])->assertJsonPath('result.structuredContent.status', 'open');
+    $web = Proposal::query()->where('path', 'notes/web.md')->sole();
+    $credential = Proposal::query()->where('path', 'notes/meeting.md')->sole();
+    $web->forceFill(['client_kind' => null])->save();
+    $credential->forceFill(['client_kind' => null])->save();
+    $credential->apiKey()->delete();
+
+    $this->patch(route('review.proposals.update', $credential), ['status' => 'accepted'])
+        ->assertSessionHasErrors('status');
+    expect($credential->refresh()->status)->toBe(ProposalStatusEnum::Open);
+    $this->patch(route('review.proposals.update', $web), ['status' => 'accepted'])
+        ->assertRedirect(route('review.proposals.show', $web))->assertSessionDoesntHaveErrors();
+    expect($web->refresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Applied);
 });
 
 it('requires a different signed-in reviewer when four-eyes covers the key creator', function (): void {
@@ -272,10 +309,26 @@ it('reviews credential deletes and restores a tombstone with the original identi
     $this->assertDatabaseEmpty('items');
     $this->assertDatabaseHas('item_revisions', ['id' => $tombstone, 'native_action' => 'delete', 'native_markdown' => null]);
 
-    nativeRoutingCall($this->plain, [
+    $otherSource = Source::factory()->for($this->organisation)->create();
+    $otherRevision = ItemRevision::query()->findOrFail($original)->replicate()->forceFill([
+        'source_id' => $otherSource->id,
+        'revision_hash' => hash('sha256', $otherSource->id),
+        'created_at' => now(),
+    ]);
+    $otherRevision->save();
+    $restore = [
         'action' => 'restore', 'stable_key' => $item->stable_key, 'source_id' => $item->source_id,
         'base_revision_id' => $tombstone, 'restore_revision_id' => $original, 'body' => null,
-    ])->assertJsonPath('result.structuredContent.status', 'applied');
+    ];
+    nativeRoutingCall($this->plain, [...$restore, 'restore_revision_id' => $otherRevision->id])
+        ->assertJsonPath('result.isError', true);
+    $this->assertDatabaseCount('proposals', 2);
+
+    $restoreId = nativeRoutingCall($this->plain, $restore)
+        ->assertJsonPath('result.structuredContent.status', 'open')->json('result.structuredContent.id');
+    $this->assertDatabaseEmpty('items');
+    $this->actingAs($this->owner)->patch(route('review.proposals.update', $restoreId), ['status' => 'accepted'])
+        ->assertRedirect(route('review.proposals.show', $restoreId))->assertSessionDoesntHaveErrors();
     expect(Item::query()->sole()->id)->toBe($item->id);
     $this->assertDatabaseHas('item_revisions', ['item_id' => $item->id, 'native_action' => 'restore', 'restored_from_revision_id' => $original, 'revision_generation' => 3]);
 });
@@ -323,6 +376,9 @@ it('keeps native visibility requests inert until an authorised signed-in person 
     $request = SourcePolicyRequest::query()->sole();
     expect($this->native->refresh()->default_visibility)->toBe(VisibilityEnum::Internal);
     $parameters = ['scope_id' => $this->organisation->id, 'policy_request_id' => $request->id, 'accepted' => true];
+    $this->actingAs($this->owner)->patch(route('review.proposals.source-policy.update'), $parameters + ['password' => 'password'], [
+        'Authorization' => 'Bearer '.$issued['plain'],
+    ])->assertForbidden();
     $this->actingAs($this->owner)->patch(route('review.proposals.source-policy.update'), $parameters + ['password' => 'wrong'])
         ->assertSessionHasErrors('password');
     $this->actingAs($this->owner)->patch(route('review.proposals.source-policy.update'), $parameters + ['password' => 'password'])
@@ -394,6 +450,16 @@ it('blocks sensitive or invalid native drafts before persisting them', function 
     'traversal' => [['path' => 'notes/../private.md']],
     'non-portable path' => [['path' => 'notes/con.md']],
 ]);
+
+it('writes no proposal, revision or live content when a direct draft contains a secret', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    nativeRoutingCall($this->plain, ['target' => 'native', 'body' => '-----BEGIN PRIVATE KEY-----'])
+        ->assertJsonPath('result.isError', true);
+
+    $this->assertDatabaseEmpty('proposals');
+    $this->assertDatabaseEmpty('item_revisions');
+    $this->assertDatabaseEmpty('items');
+});
 
 it('binds a native update to the item source and revision even when a repository shares its stable key', function (): void {
     $repository = Source::factory()->for($this->organisation)->create();

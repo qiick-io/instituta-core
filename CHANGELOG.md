@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Native publishing** (Team Leader item 192). Native proposals now publish directly or wait for signed-in review according to the scope's rule. Published notes get a revision and become searchable immediately. Owners configure publishing in Review → Proposals. Native deletes and restores retain history, and credential requests for trust, visibility and sharing wait for an authorised person.
+- **Native publishing** (Team Leader item 192). Native proposals now publish directly or wait for signed-in review according to the scope's rule. Published notes get a revision and become searchable immediately. Owners configure publishing in Review → Proposals. Native deletes and restores retain history, and credential requests for trust, visibility and sharing wait for an authorised person. **Upgrade:** existing API keys and OAuth grants with `brain:write` can publish native changes immediately in a Direct scope. Direct is the default for an organisation with one active human member and no explicit rule. To keep review for each native write, choose **Always review** in **Review → Proposals → Native publishing**. [Upgrade instructions](docs/upgrade.md#native-publishing).
 
 - **App-ui Wave 2 format and notifications** (Team Leader item 156). Re-syncs the standards pack to app-ui `68b3a47` (notifications feed `#452`, drawer/form `#453`, F55 `#454`). Adopts `@qiick/format` with the account IANA time zone, rebuilds `@qiick/notifications` (required `toItem`, `unknownNotificationItem`, same-origin links), clears product `toLocale*` lint findings, and adds root `llms.txt` (F55).
 

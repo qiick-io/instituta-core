@@ -6,11 +6,13 @@ namespace App\Services;
 
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\Activity;
+use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContextFreeze;
 use App\Models\OffboardingRequest;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
@@ -397,6 +399,21 @@ final class ActivityEventLoggerService
     public function proposalAccepted(Model $subject, ?User $causer, array $properties): void
     {
         $this->log('brain', 'proposal.accepted', 'proposal.accepted', $subject, $causer, $properties);
+    }
+
+    public function proposalPublishedDirectly(Proposal $proposal, ApiKey|User $actor): void
+    {
+        activity('brain')->event('proposal.published_directly')->performedOn($proposal)->causedBy($actor)
+            ->withProperties([
+                'organisation_id' => $proposal->organisation_id,
+                'proposal_id' => $proposal->id,
+                'source_id' => $proposal->source_id,
+                'revision_id' => $proposal->item_revision_id,
+                'publication_method' => 'direct',
+                'api_key_id' => $proposal->api_key_id,
+                'client_kind' => $proposal->getRawOriginal('client_kind'),
+                'oauth_client_id' => $proposal->getRawOriginal('oauth_client_id'),
+            ])->log('proposal.published_directly');
     }
 
     /**
