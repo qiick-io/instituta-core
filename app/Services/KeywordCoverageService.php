@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Services\Search;
+namespace App\Services;
 
 use App\Brain\Data\SearchQueryData;
 use Illuminate\Database\Query\Builder;

@@ -7,6 +7,7 @@ namespace App\Services\Search;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Data\SearchQueryData;
 use App\Contracts\SearchIndexContract;
+use App\Services\KeywordCoverageService;
 use App\Services\SearchHitHydratorService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
