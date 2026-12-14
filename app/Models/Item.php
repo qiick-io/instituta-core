@@ -70,6 +70,7 @@ use Illuminate\Support\Carbon;
     'title',
     'summary',
     'visibility',
+    'declared_visibility',
     'personal_data_consent_id',
     'trust_level',
     'severity',

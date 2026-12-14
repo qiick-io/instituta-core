@@ -15,6 +15,7 @@ final readonly class ItemData
      * @param  list<SectionData>  $sections
      * @param  list<StructuredTableData>  $tables
      * @param  list<LinkEdgeData>  $edges
+     * @param  VisibilityEnum|null  $declaredVisibility  Uncapped file or manifest value. Null means the item inherits the source setting.
      */
     public function __construct(
         public string $path,
@@ -38,6 +39,7 @@ final readonly class ItemData
         public string $body = '',
         public ?RuleApplicabilityData $applicability = null,
         public bool $hasPersonalData = false,
+        public ?VisibilityEnum $declaredVisibility = null,
     ) {}
 
     /** A file's requested visibility cannot lower the personal data restriction. */

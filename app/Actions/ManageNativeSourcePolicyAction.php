@@ -119,7 +119,12 @@ final readonly class ManageNativeSourcePolicyAction
                     throw $this->stale();
                 }
 
+                $previousVisibility = $source->default_visibility;
                 $this->apply($source, $proposal, $sourceName);
+                if ($previousVisibility !== $source->default_visibility) {
+                    $reclassified = app(RecapSourceVisibilityAction::class)->execute($source);
+                    $this->audit->sourceDisclosureChanged($source, $previousVisibility, $source->is_shared, $reviewer, $reclassified);
+                }
             }
 
             $proposal->delete();
@@ -158,16 +163,6 @@ final readonly class ManageNativeSourcePolicyAction
         if ($proposal->kind === 'visibility') {
             $visibility = VisibilityEnum::tryFromLoose($proposal->getRawOriginal('default_visibility')) ?? throw $this->stale();
             $source->forceFill(['default_visibility' => $visibility])->save();
-            // Tightening also fences old pins. A looser default only applies to new notes.
-            $lessRestrictive = match ($visibility) {
-                VisibilityEnum::Public => [],
-                VisibilityEnum::Internal => [VisibilityEnum::Public->value],
-                VisibilityEnum::Restricted => [VisibilityEnum::Public->value, VisibilityEnum::Internal->value],
-            };
-            foreach (['items', 'item_revisions', 'item_changes', 'item_aliases'] as $table) {
-                DB::table($table)->where('organisation_id', $source->organisation_id)->where('source_id', $source->id)
-                    ->whereIn('visibility', $lessRestrictive)->update(['visibility' => $visibility->value]);
-            }
         }
 
         if ($proposal->kind === 'sharing' && $source->scope_type === ScopeTypeEnum::Company) {

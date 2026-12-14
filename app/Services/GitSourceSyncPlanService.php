@@ -25,6 +25,7 @@ final class GitSourceSyncPlanService
         return hash('sha256', serialize([
             app(IngestFingerprintService::class)->fingerprint(),
             $source->getAttributes()['adapter'],
+            $source->default_visibility->value,
             $source->maximum_trust_level->value,
             $source->personal_data_consent_id,
             $denylist,
@@ -92,8 +93,8 @@ final class GitSourceSyncPlanService
         }
 
         $visibility = $source->last_sync_report['git_manifest_visibility'] ?? null;
-        $cachedManifest = $canReuse && is_string($visibility)
-            ? new ManifestData('instituta', 1, defaultVisibility: VisibilityEnum::from($visibility), trustLevel: $source->declaredTrustLevel())
+        $cachedManifest = $canReuse && ($source->last_sync_report['git_manifest_parsed'] ?? false) === true
+            ? new ManifestData('instituta', 1, defaultVisibility: VisibilityEnum::tryFromLoose($visibility), trustLevel: $source->declaredTrustLevel())
             : null;
         $paths = array_map(strval(...), array_keys($pathsToRead));
         sort($paths, SORT_STRING);

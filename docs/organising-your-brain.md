@@ -85,7 +85,9 @@ Do not stand up a second installation just to separate two products: use compani
 
 Grants, group Brain access and API keys carry a visibility ceiling of **Public**, **Internal** or **Restricted**. A reader only sees content at or below that ceiling. Role defaults apply when no explicit ceiling is set (guest → Public, member → Internal, owner → Restricted), but an explicit person or group ceiling can differ. An API key’s ceiling must also stay within a covering principal grant.
 
-Synced items do **not** take the source form’s Default visibility. Each item resolves visibility from its frontmatter, then the repository’s `instituta.json` manifest, otherwise **Internal**. The source’s stored default still gates who can see the **source** record, and is the default for **native** notes when published. Choosing Restricted on a synced source does not reclassify imported files.
+The source’s **Default visibility** controls who can see the source and sets the default and widest visibility for every item, including native notes. A synced item uses its file frontmatter or the optional repository `instituta.json` default if that declaration is narrower. A Restricted file in a Public source stays Restricted. A Public file in a Restricted source stays Restricted, and the sync report and Activity record that it was capped.
+
+An authorised visibility change reclassifies current items immediately. Tightening a source also restricts earlier revisions, changes and aliases. Those historical records retain the tighter classification if the source is later widened.
 
 | Level | Who can read it |
 | ----- | --------------- |

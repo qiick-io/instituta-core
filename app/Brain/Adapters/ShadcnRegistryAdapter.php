@@ -12,7 +12,6 @@ use App\Brain\Data\ReadRequestData;
 use App\Brain\Data\SkippedFileData;
 use App\Brain\Data\StructuredTableData;
 use App\Brain\Data\ValidationIssueData;
-use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Support\PathHelper;
 
 /**
@@ -99,7 +98,7 @@ final class ShadcnRegistryAdapter implements BrainAdapterContract
                     : sprintf('Registry component %s from %s.', $name, $registryName),
                 type: 'component',
                 area: 'design-system',
-                visibility: $manifest !== null ? $manifest->defaultVisibility : VisibilityEnum::Internal,
+                visibility: $request->itemVisibility($manifest?->defaultVisibility),
                 adapter: $this->name(),
                 citation: new CitationData(
                     source: $request->source,
@@ -116,6 +115,7 @@ final class ShadcnRegistryAdapter implements BrainAdapterContract
                 tables: [],
                 edges: [],
                 body: '',
+                declaredVisibility: $manifest?->defaultVisibility,
             );
             $position++;
         }
@@ -139,7 +139,7 @@ final class ShadcnRegistryAdapter implements BrainAdapterContract
             summary: sprintf('shadcn registry with %d items.', count($rows)),
             type: 'token-set',
             area: 'design-system',
-            visibility: $manifest !== null ? $manifest->defaultVisibility : VisibilityEnum::Internal,
+            visibility: $request->itemVisibility($manifest?->defaultVisibility),
             adapter: $this->name(),
             citation: new CitationData(
                 source: $request->source,
@@ -151,6 +151,7 @@ final class ShadcnRegistryAdapter implements BrainAdapterContract
             tables: [$table],
             edges: [],
             body: '',
+            declaredVisibility: $manifest?->defaultVisibility,
         );
 
         return [

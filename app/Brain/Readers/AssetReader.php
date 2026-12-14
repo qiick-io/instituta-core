@@ -229,6 +229,7 @@ final class AssetReader
             );
         }
 
+        $declaredVisibility = VisibilityEnum::tryFromLoose($sidecar['visibility'] ?? null) ?? $manifest?->defaultVisibility;
         $item = new ItemData(
             path: $relativePath,
             stableKey: $relativePath,
@@ -240,8 +241,7 @@ final class AssetReader
                 default => 'image',
             },
             area: $this->stringField($sidecar, 'area') ?? $areaFromPath($relativePath),
-            visibility: VisibilityEnum::tryFromLoose($sidecar['visibility'] ?? null)
-                ?? ($manifest !== null ? $manifest->defaultVisibility : VisibilityEnum::Internal),
+            visibility: $request->itemVisibility($declaredVisibility),
             adapter: 'asset',
             citation: new CitationData(
                 source: $request->source,
@@ -250,6 +250,7 @@ final class AssetReader
                 commit: $request->commit,
             ),
             tags: $tags,
+            declaredVisibility: $declaredVisibility,
             frontmatter: [
                 'asset' => [
                     'mime' => $mime,

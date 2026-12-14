@@ -83,7 +83,7 @@ final class SourceSyncChunkService
     public function lockSource(Source $source): Source
     {
         $current = Source::query()->lockForUpdate()->findOrFail($source->id, [
-            'id', ...Source::SCOPE_FIELDS, ...Source::LOCATION_FIELDS, 'personal_data_consent_id', 'maximum_trust_level', 'trust_level',
+            'id', ...Source::SCOPE_FIELDS, ...Source::LOCATION_FIELDS, 'personal_data_consent_id', 'maximum_trust_level', 'trust_level', 'default_visibility',
         ]);
 
         if (Arr::only($source->getAttributes(), Source::LOCATION_FIELDS) !== Arr::only($current->getAttributes(), Source::LOCATION_FIELDS)) {
@@ -101,6 +101,10 @@ final class SourceSyncChunkService
 
         if ($source->maximum_trust_level !== $current->maximum_trust_level) {
             throw new SourceSyncSettingsChangedException('Source maximum trust changed while preparing the sync.');
+        }
+
+        if ($source->default_visibility !== $current->default_visibility) {
+            throw new SourceSyncSettingsChangedException('Source visibility changed while preparing the sync.');
         }
 
         return $current;

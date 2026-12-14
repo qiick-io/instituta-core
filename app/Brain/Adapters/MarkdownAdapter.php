@@ -68,7 +68,7 @@ class MarkdownAdapter implements BrainAdapterContract
             );
         }
 
-        $visibility = $this->visibility($frontmatter, $manifest);
+        $declaredVisibility = $this->declaredVisibility($frontmatter, $manifest);
         if (isset($frontmatter['visibility']) && VisibilityEnum::tryFromLoose($frontmatter['visibility']) === null) {
             $issues[] = new ValidationIssueData(
                 path: $relativePath,
@@ -117,7 +117,7 @@ class MarkdownAdapter implements BrainAdapterContract
             summary: $summary,
             type: $type,
             area: $area,
-            visibility: $visibility,
+            visibility: $request->itemVisibility($declaredVisibility),
             adapter: $this->name(),
             citation: new CitationData(
                 source: $request->source,
@@ -136,6 +136,7 @@ class MarkdownAdapter implements BrainAdapterContract
             edges: [...$explicitLinks, ...$structure['edges']],
             body: $body,
             applicability: $applicability,
+            declaredVisibility: $declaredVisibility,
         );
 
         return [
@@ -179,14 +180,9 @@ class MarkdownAdapter implements BrainAdapterContract
     /**
      * @param  array<string, mixed>  $frontmatter
      */
-    protected function visibility(array $frontmatter, ?ManifestData $manifest): VisibilityEnum
+    protected function declaredVisibility(array $frontmatter, ?ManifestData $manifest): ?VisibilityEnum
     {
-        $fromFrontmatter = VisibilityEnum::tryFromLoose($frontmatter['visibility'] ?? null);
-        if ($fromFrontmatter instanceof VisibilityEnum) {
-            return $fromFrontmatter;
-        }
-
-        return $manifest !== null ? $manifest->defaultVisibility : VisibilityEnum::Internal;
+        return VisibilityEnum::tryFromLoose($frontmatter['visibility'] ?? null) ?? $manifest?->defaultVisibility;
     }
 
     /**

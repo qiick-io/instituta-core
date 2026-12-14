@@ -126,6 +126,7 @@ final class BrainReader
 
                 if ($asset['item'] !== null) {
                     $items[] = $pathHits->hasPersonalData() ? $asset['item']->withPersonalData() : $asset['item'];
+                    $this->reportVisibilityCap($request, $asset['item']->declaredVisibility, $asset['item']->hasPersonalData ? '[sensitive path]' : $reportPath, $issues);
                 } else {
                     $skipped[] = new SkippedFileData($reportPath, $asset['skip_reason'] ?? 'unreadable');
                 }
@@ -197,6 +198,7 @@ final class BrainReader
 
             foreach ($result['items'] as $item) {
                 $items[] = $hasPersonalData ? $item->withPersonalData() : $item;
+                $this->reportVisibilityCap($request, $item->declaredVisibility, $hasPersonalData ? '[sensitive path]' : $reportPath, $issues);
                 foreach ($item->edges as $edge) {
                     $edges[] = $edge;
                 }
@@ -219,6 +221,15 @@ final class BrainReader
             issues: $issues,
             filesRead: $filesRead,
         );
+    }
+
+    /** @param list<ValidationIssueData> $issues */
+    private function reportVisibilityCap(ReadRequestData $request, ?VisibilityEnum $declaration, string $reportPath, array &$issues): void
+    {
+        $effective = $request->itemVisibility($declaration);
+        if ($declaration !== null && $effective !== $declaration) {
+            $issues[] = new ValidationIssueData($reportPath, 'visibility_capped', "Requested {$declaration->value} visibility was limited to the source's {$effective->value} visibility.", severity: 'warning');
+        }
     }
 
     /**
@@ -307,7 +318,7 @@ final class BrainReader
             format: is_string($decoded['format'] ?? null) ? $decoded['format'] : 'instituta',
             formatVersion: $version,
             name: is_string($decoded['name'] ?? null) ? $decoded['name'] : null,
-            defaultVisibility: VisibilityEnum::tryFromLoose($decoded['default_visibility'] ?? null) ?? VisibilityEnum::Internal,
+            defaultVisibility: VisibilityEnum::tryFromLoose($decoded['default_visibility'] ?? null),
             areas: $areas,
             trustLevel: $trust,
         );

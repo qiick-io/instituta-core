@@ -95,7 +95,10 @@ final class UpdateSourceAction
             }
 
             if ($changesDisclosure) {
-                app(ActivityEventLoggerService::class)->sourceDisclosureChanged($current, $previousVisibility, $wasShared, $actor);
+                $reclassified = $previousVisibility === $current->default_visibility
+                    ? 0
+                    : app(RecapSourceVisibilityAction::class)->execute($current);
+                app(ActivityEventLoggerService::class)->sourceDisclosureChanged($current, $previousVisibility, $wasShared, $actor, $reclassified);
             }
 
             if ($hasMoved) {

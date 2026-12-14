@@ -5,10 +5,10 @@ declare(strict_types=1);
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Before the first stable release, fold changes into create migrations. The assistant
- * adoption preserves the existing SDK migration and upgrades already migrated installs.
+ * Before the first stable release, fold changes into create migrations unless an
+ * in-place upgrade must preserve data already on an installed database.
  */
-it('keeps the migration history folded apart from the assistant context upgrade', function (): void {
+it('keeps the migration history folded apart from in-place upgrades', function (): void {
     $migrationDirectory = database_path('migrations');
     $migrationFiles = collect(scandir($migrationDirectory) ?: [])
         ->filter(fn (string $name): bool => str_ends_with($name, '.php'))
@@ -19,6 +19,7 @@ it('keeps the migration history folded apart from the assistant context upgrade'
         $name,
     ))->values()->all())->toBe([
         '2026_12_03_180000_add_metadata_to_agent_conversation_contexts_table.php',
+        '2026_12_14_103659_add_declared_visibility_to_items_table.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
@@ -47,6 +48,7 @@ it('creates folded columns on a fresh migrate', function (): void {
         'webhook_secret',
     ]))->toBeTrue();
     expect(Schema::hasColumns('items', ['status', 'superseded_by', 'token_estimate']))->toBeTrue();
+    expect(Schema::hasColumn('items', 'declared_visibility'))->toBeTrue();
     expect(Schema::hasColumns('item_sections', [
         'markdown',
         'token_estimate',

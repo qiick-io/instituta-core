@@ -47,6 +47,8 @@ New sources default to `untrusted`. The operator sets the maximum trust level in
 
 Unknown keys are ignored by readers on a best-effort basis. `format_version` is an integer; readers MUST reject unsupported major versions explicitly.
 
+The optional `default_visibility` declares a repository-wide level for files without their own visibility. The source setting in Instituta sets the default and widest visibility for every item. The manifest and file frontmatter can only narrow it.
+
 ## 4. Items
 
 An **item** is one addressable unit of knowledge (usually one markdown file, or one logical unit derived from a registry / table).
@@ -61,7 +63,7 @@ An **item** is one addressable unit of knowledge (usually one markdown file, or 
 | `area` | See §4.4 |
 | `title` | Frontmatter `title`, else first heading, else filename |
 | `summary` | Frontmatter `summary`, else first paragraph cut at a fixed length (deterministic, no AI) |
-| `visibility` | `public` \| `internal` \| `restricted` (default from manifest or adapter) |
+| `visibility` | Effective `public` \| `internal` \| `restricted`, limited by the source setting |
 | `resolution_key` | Optional; key used by product → company/client → organisation resolution (e.g. `brand.voice`) |
 
 ### 4.2 Frontmatter (YAML)
@@ -75,7 +77,7 @@ Native and Basic Memory notes use YAML frontmatter. Recognised fields (all optio
 | `stable_key` / `permalink` / `key` | Stable item key for citations and path aliases |
 | `type` | Item type |
 | `area` | Area |
-| `visibility` | Visibility level |
+| `visibility` | Requested visibility level, which overrides the manifest default and can only narrow the source setting |
 | `resolution_key` | Resolver match key |
 | `decision_date` | When the decision was taken (ISO-8601 date) |
 | `effective_date` | When it takes effect |
@@ -207,7 +209,7 @@ List / search / outline responses cite enough to locate the item without bodies.
 `instituta:read --path=<repo> validate` (and the equivalent reader API) checks:
 
 - Parseable frontmatter where present
-- Known visibility values: `public` / `internal` / `restricted`. On ingest, frontmatter wins, then the manifest default, else `internal`. Grant and key ceilings decide who can read each level; see [Who can read it](organising-your-brain.md#who-can-read-it-visibility).
+- Known visibility values: `public` / `internal` / `restricted`. On ingest, use the narrower of the source setting and the declaration in file frontmatter (or the optional manifest default). Items without a declaration inherit the source setting. Sync reports a `visibility_capped` issue when a declaration asks for wider access. Standalone reads without a registered source use the declaration or default to `internal`. Grant and key ceilings decide who can read each level. See [Who can read it](organising-your-brain.md#who-can-read-it-visibility).
 - Image blocks with alt text
 - Manifest `format_version` support
 - Denylist hits (fail closed)

@@ -42,6 +42,12 @@ The standard upgrade syncs `can-move-sources` and adds it to the built-in Admin 
 
 MCP callers of `instituta_source_update` must omit `default_visibility`. People change visibility and sharing in **Settings → Sources**. The tool still supports sync schedules and the existing trust and personal data workflows.
 
+## Source visibility
+
+Pause source syncs and let running syncs finish before upgrading. The standard upgrade adds the visibility declaration column and immediately caps existing items, revisions, changes and aliases at their source’s setting. This visibility change uses an additive migration and preserves existing data in place.
+
+Existing imports keep any narrower visibility until their next sync. That sync rereads the files and applies the source default to files without a declaration. Before resuming syncs with workers running the new code, review sources set to Public if those files should stay Internal. Set a narrower source level or declare the file or repository visibility. To apply the new default immediately after reviewing a source, run `php artisan instituta:sync <source> --full`.
+
 ## Recreate an earlier beta database
 
 The 1.0 connector and native publishing schema is folded into the existing create migrations. Confirm the database is disposable before following the reset procedure below. Recreate existing source registrations and Git credentials after resetting and reimport their content.

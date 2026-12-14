@@ -17,7 +17,7 @@ final readonly class ManifestData
         public string $format,
         public int $formatVersion,
         public ?string $name = null,
-        public VisibilityEnum $defaultVisibility = VisibilityEnum::Internal,
+        public ?VisibilityEnum $defaultVisibility = null,
         public array $areas = [],
         public ?TrustLevelEnum $trustLevel = null,
     ) {}
