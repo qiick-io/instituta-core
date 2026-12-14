@@ -400,6 +400,20 @@ it('keeps sync progress scope checked and links the first indexed item the actor
         ->where('firstSync.itemCount', 1)->where('firstSync.firstItem', $item->stable_key));
 });
 
+it('uses the checked default branch when the review leaves Branch or tag empty', function (): void {
+    fakeSourceAccessProbe();
+    $receipt = (string) $this->postJson(route('sources.check-access'), [
+        'provider' => 'github',
+        'remote_url' => 'https://github.com/example/team-handbook',
+    ])->assertOk()->assertJsonPath('ref', 'docs')->json('receipt');
+
+    $this->post(route('sources.store'), onboardingSourceFields($receipt, ['ref' => '']))
+        ->assertRedirect(route('repositories.index'))
+        ->assertSessionHasNoErrors();
+
+    expect(Source::query()->sole()->ref)->toBe('docs');
+});
+
 it('reconnects only the source covered by the access check and preserves its other settings', function (SourceProviderEnum $provider): void {
     $secret = 'fixture-read-only-credential';
     fakeSourceAccessProbe($secret);

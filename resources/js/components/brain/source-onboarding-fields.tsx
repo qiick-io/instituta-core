@@ -172,6 +172,7 @@ function ReviewInput({
     hint,
     placeholder,
     help,
+    isRequired = false,
 }: {
     form: InertiaFormProps<SourceReview>;
     name: 'name' | 'ref' | 'path';
@@ -179,6 +180,7 @@ function ReviewInput({
     hint?: string;
     placeholder?: string;
     help?: { label: string; text: string };
+    isRequired?: boolean;
 }) {
     const fieldId = useId();
     const error = form.errors[name];
@@ -186,7 +188,10 @@ function ReviewInput({
     return (
         <Field data-invalid={Boolean(error)}>
             <div className="flex items-center gap-1">
-                <FieldLabel htmlFor={fieldId}>{label}</FieldLabel>
+                <FieldLabel htmlFor={fieldId}>
+                    {label}
+                    {isRequired ? ' *' : null}
+                </FieldLabel>
                 {help ? <FieldHelp {...help} /> : null}
             </div>
             <Input
@@ -195,7 +200,7 @@ function ReviewInput({
                 value={form.data[name]}
                 placeholder={placeholder}
                 autoComplete="off"
-                required={name === 'name'}
+                required={isRequired || name === 'name'}
                 aria-invalid={Boolean(error)}
                 aria-describedby={
                     error
@@ -240,6 +245,7 @@ export function SourceOnboardingFields({
                     form={form}
                     name="name"
                     label={t('brain.sources.colName')}
+                    isRequired
                 />
                 <p className="rounded-md border p-3 text-sm wrap-anywhere text-muted-foreground">
                     {isLocal ? form.data.local_path : form.data.remote_url}
@@ -249,6 +255,10 @@ export function SourceOnboardingFields({
                         form={form}
                         name="ref"
                         label={t('brain.sources.wizard.branch')}
+                        isRequired
+                        placeholder={t(
+                            'brain.sources.wizard.branchPlaceholder',
+                        )}
                         help={{
                             label: t('brain.sources.wizard.fieldHelp.branch'),
                             text: t(

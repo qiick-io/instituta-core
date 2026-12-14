@@ -535,3 +535,36 @@ it('keeps visibility, sharing and sync in the collapsed advanced section', funct
         ->assertSee('Who can read it')
         ->assertSee('Every 15 minutes');
 });
+
+it('focuses the branch field after step-up when the server rejects the ref', function (): void {
+    $page = openSourceReviewForStepUp()
+        ->assertValue('input[name="ref"]', 'docs')
+        ->fill('input[name="ref"]', 'missing-branch')
+        ->click('[role="dialog"] label:has-text("Background")');
+
+    // Keep the access-check fakes, but fail the review re-probe for the typed branch.
+    Process::fake(fn (PendingProcess $process) => match (true) {
+        in_array('help', (array) $process->command, true) => Process::result(output: "http.curloptResolve\n"),
+        in_array('ls-remote', (array) $process->command, true) => Process::result(output: "ref: refs/heads/docs\tHEAD\n"),
+        in_array('fetch', (array) $process->command, true) && in_array('missing-branch', (array) $process->command, true) => Process::result(errorOutput: "fatal: couldn't find remote ref missing-branch", exitCode: 128),
+        in_array('ls-tree', (array) $process->command, true) => Process::result(output: '100644 blob '.str_repeat('a', 40)."\tinstituta.json\0"),
+        in_array('-s', (array) $process->command, true) => Process::result(output: "29\n"),
+        in_array('blob', (array) $process->command, true) => Process::result(output: '{"trust_level":"reference"}'),
+        default => Process::result(),
+    });
+
+    $page->click('[role="dialog"] button:has-text("Add source")')
+        ->assertVisible('[role="alertdialog"]')
+        ->fill('[role="alertdialog"] input[name="password"]', 'password')
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->waitForText('Choose a branch or tag that exists in this repository.')
+        ->assertMissing('[role="alertdialog"]')
+        ->assertSee('Fix the highlighted fields')
+        ->assertPresent('input[name="ref"][aria-invalid="true"]')
+        ->wait(0.5)
+        ->assertScript(
+            '() => document.activeElement instanceof HTMLInputElement && document.activeElement.name === "ref"',
+        );
+
+    expect(Source::query()->count())->toBe(0);
+});

@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/drawer';
 import { Spinner } from '@/components/ui/spinner';
 import { UnsavedChangesGuard } from '@/components/unsaved-changes-guard';
+import { useFocusFirstInvalid } from '@/hooks/use-focus-first-invalid';
 import { useReturnFocus } from '@/hooks/use-return-focus';
 import {
     SourceOnboardingFields,
@@ -156,12 +157,20 @@ export function AddSourceDrawer({
     const [failure, setFailure] = useState<string | null>(null);
     const [checked, setChecked] = useState<CheckedSource | null>(null);
     const [createdScopes, setCreatedScopes] = useState<SourceScopeOption[]>([]);
+    const { t } = useTranslation();
     const { onOpenAutoFocus, onCloseAutoFocus } = useReturnFocus();
     const access = useHttp<AccessFields, AccessResult>();
     const form = useForm<SourceReview>(EMPTY_REVIEW);
+    const drawerBodyRef = useRef<HTMLDivElement>(null);
     const { locationField, reviewFields } = useWizardFocus(step, open);
     const isLocal = kind === 'local';
     const isBusy = access.processing || form.processing;
+
+    useFocusFirstInvalid(form.errors, {
+        rootRef: drawerBodyRef,
+        summary: t('a11y.fixHighlightedFields'),
+        isEnabled: open && step === 2,
+    });
 
     const resetCheck = (nextLocation: string) => {
         setLocation(nextLocation);
@@ -270,11 +279,17 @@ export function AddSourceDrawer({
         setStep(2);
     };
 
-    const creation = useSourceCreation(form, returnTo, onClose, () => {
-        setStep(1);
-        setChecked(null);
-        setFailure('check_again');
-    });
+    const creation = useSourceCreation(
+        form,
+        returnTo,
+        onClose,
+        () => {
+            setStep(1);
+            setChecked(null);
+            setFailure('check_again');
+        },
+        t('a11y.fixHighlightedFields'),
+    );
 
     return (
         <UnsavedChangesGuard
@@ -323,7 +338,10 @@ export function AddSourceDrawer({
                                     }
                                 }}
                             >
-                                <DrawerBody className="grid content-start gap-4">
+                                <DrawerBody
+                                    ref={drawerBodyRef}
+                                    className="grid content-start gap-4"
+                                >
                                     {step === 0 ? (
                                         <SourceKindChooser
                                             kinds={kinds}

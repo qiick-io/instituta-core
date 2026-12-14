@@ -28,7 +28,8 @@
         "trashList": "Papierkorb",
         "collapseSidebar": "Seitenleiste einklappen",
         "expandSidebar": "Seitenleiste ausklappen",
-        "openTableRow": "Drücken Sie die Eingabe- oder Leertaste, um diese Zeile zu öffnen."
+        "openTableRow": "Drücken Sie die Eingabe- oder Leertaste, um diese Zeile zu öffnen.",
+        "fixHighlightedFields": "Markierte Felder korrigieren"
     },
     "nav": {
         "appVersion": "v{{version}}",
@@ -1057,7 +1058,8 @@
                     "personalData": "Dateien mit personenbezogenen Daten werden nur mit eingeschränktem Zugriff aufgenommen.",
                     "confirm": "Bestätigen und Quelle hinzufügen"
                 },
-                "advancedHint": "Sichtbarkeit, Freigabe und Synchronisierungsintervall"
+                "advancedHint": "Sichtbarkeit, Freigabe und Synchronisierungsintervall",
+                "branchPlaceholder": "z. B. main"
             },
             "fieldRemoteUrlPlaceholder": "z. B. https://github.com/acme/brain",
             "fieldRefPlaceholder": "z. B. main"
