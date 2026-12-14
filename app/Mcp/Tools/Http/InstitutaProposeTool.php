@@ -27,10 +27,10 @@ use Laravel\Mcp\Server\Tools\Annotations\IsOpenWorld;
 use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
 
 /**
- * Opens a reviewable proposal without applying changes to the brain.
+ * Submits a brain change for direct native publication or signed-in review.
  */
 #[Name('instituta_propose')]
-#[Description('Open a brain write proposal (never a direct write). Requires brain:write on the key and an owner/member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit); a stale base is refused.')]
+#[Description('Submit a brain change. Eligible native proposals publish immediately in Direct mode or with delegated publish access in Direct for publishers mode. Other proposals wait for a signed-in reviewer. Requires brain:write and an owner or member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit). Native updates and deletes also require base_revision_id. A stale base is refused.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]

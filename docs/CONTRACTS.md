@@ -13,7 +13,7 @@ Everything is scoped by the caller's **perimeter**. Nothing accepts a scope wide
 | REST | `/api/v1/…` | Bearer API keys |
 | Artisan reader | `php artisan instituta:read --path=<repo> …` | Local folder; no key |
 
-Shared abilities: `brain:read` (required for every HTTP contract call) and `brain:write` (proposals only). MCP is off by default (`mcp.enabled`). A key may hold `brain:write` only when the key role is `owner` or `member` (never `guest`), the principal has an owner/member grant, and the issuer can themselves propose Brain changes. Writes never mutate the durable git store directly: they open or update **proposals** (git PR materialisation is a later step).
+The shared abilities are `brain:read` for all HTTP contract calls and `brain:write` for submitting proposals. MCP is off by default (`mcp.enabled`). A key may hold `brain:write` when its role is `owner` or `member`, its principal has an owner or member grant, and its issuer can propose Brain changes. Eligible native proposals publish immediately in **Direct** mode or with delegated publish access in **Direct for publishers** mode. Other proposals wait for signed-in review. Git-backed writes go through the repository review and materialisation flow.
 
 OAuth uses PKCE S256 and validates the `APP_URL/mcp` audience on every call. The grant's access ceiling is intersected with the human owner's current perimeter. Access tokens default to 15 minutes. The caller chooses whether to allow proposals when consenting to a connection.
 
