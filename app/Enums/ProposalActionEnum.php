@@ -12,4 +12,5 @@ enum ProposalActionEnum: string
     case Create = 'create';
     case Update = 'update';
     case Delete = 'delete';
+    case Restore = 'restore';
 }

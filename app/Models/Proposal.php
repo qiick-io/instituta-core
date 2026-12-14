@@ -43,6 +43,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $idempotency_fingerprint
  * @property array<string, mixed>|null $frontmatter_changes Frontmatter keys to set (null removes) (#219).
  * @property string|null $base_revision_id The native revision the author read.
+ * @property string|null $restore_revision_id
  * @property string|null $base_content_hash
  * @property string|null $base_commit
  * @property string|null $section_anchor
@@ -81,6 +82,9 @@ use Illuminate\Support\Carbon;
     'body',
     'frontmatter_changes',
     'base_revision_id',
+    'restore_revision_id',
+    'client_kind',
+    'oauth_client_id',
     'base_content_hash',
     'base_commit',
     'section_anchor',

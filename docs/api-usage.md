@@ -12,7 +12,7 @@ OpenAPI: `GET /api/v1/openapi.json`.
 
 Typical reads: scopes, items, search, neighbours (graph), resolved product view, similar sections (when embeddings are enabled).
 
-Writes use **proposals** only when the key has `brain:write` (owner/member role; never direct durable-store writes):
+Keys with `brain:write` and an owner or member role can submit **proposals**. Git proposals need web review. Native changes may publish during submission when the active rule and the key creator's access allow it.
 
 - `GET/POST /api/v1/proposals`
 

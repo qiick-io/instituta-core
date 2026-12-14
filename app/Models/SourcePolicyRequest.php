@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Brain\Enums\TrustLevelEnum;
+use App\Enums\SourceProviderEnum;
 use App\Services\Mcp\McpSourceManagementService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -64,6 +65,13 @@ class SourcePolicyRequest extends Model
 
     public static function fingerprintFor(Source $source, string $kind): string
     {
+        if ($source->provider === SourceProviderEnum::Native) {
+            return hash('sha256', serialize([
+                $source->trustConfigurationFingerprint(), $source->default_visibility->value, $source->is_shared,
+                $source->getRawOriginal('ingest_state'), $source->getRawOriginal('content_state'), $kind,
+            ]));
+        }
+
         return $kind === self::KIND_TRUST ? $source->trustConfigurationFingerprint() : $source->personalDataConfigurationFingerprint();
     }
 

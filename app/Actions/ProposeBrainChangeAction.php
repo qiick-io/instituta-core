@@ -10,12 +10,15 @@ use App\Data\IdempotencyKeyData;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
+use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\Item;
+use App\Models\ItemRevision;
 use App\Models\ItemSection;
+use App\Models\Organisation;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
@@ -27,6 +30,7 @@ use App\Services\ContractAuditService;
 use App\Services\FrontmatterEditorService;
 use App\Services\IdempotencyKeyService;
 use App\Services\NativeProposalIntakeService;
+use App\Services\NativePublishingPolicyService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\ProposalContentScreeningService;
@@ -86,11 +90,22 @@ final class ProposeBrainChangeAction
         $proposal = $connection->transaction(function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency): Proposal {
             SuperAdminMutex::acquire($connection);
             $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
+            $publishing = app(NativePublishingPolicyService::class);
+            // A keyed replay binding already holds the principal and API key locks.
+            $lockedKey = $binding === null ? $publishing->lockCredential($apiKey) : $apiKey?->fresh();
+            if ($apiKey !== null && ($lockedKey === null || $lockedKey->ceiling_version !== $apiKey->ceiling_version)) {
+                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'The proposal cannot be published with the current access.');
+            }
+            Organisation::query()->lockForUpdate()->findOrFail($organisationId);
             $isCreate = $payload->action === ProposalActionEnum::Create;
-            $item = $isCreate ? null : $this->resolveItem($perimeter, $payload);
-            $source = $item === null
-                ? app(ProposalDestinationService::class)->forCreate($perimeter, $payload, $organisationId, $companyId, $productId)
-                : Source::query()->where('organisation_id', $organisationId)->lockForUpdate()->find($item->source_id);
+            $isRestore = $payload->action === ProposalActionEnum::Restore;
+            $item = $isCreate || $isRestore ? null : $this->resolveItem($perimeter, $payload);
+            $source = match (true) {
+                $isRestore => Source::query()->where('organisation_id', $organisationId)->where('provider', SourceProviderEnum::Native)
+                    ->lockForUpdate()->find($payload->sourceId),
+                $item !== null => Source::query()->where('organisation_id', $organisationId)->lockForUpdate()->find($item->source_id),
+                default => app(ProposalDestinationService::class)->forCreate($perimeter, $payload, $organisationId, $companyId, $productId),
+            };
             if ($source === null) {
                 throw new ContractException(ContractErrorCodeEnum::NotFound, 'The proposal source is unavailable. Re-read the item before proposing.');
             }
@@ -106,9 +121,13 @@ final class ProposeBrainChangeAction
             $base = $item === null ? null : $this->resolveBase($payload, $item);
             $this->assertHasContent($payload);
 
-            if ($isNative) {
+            if ($isNative && ! $isRestore) {
                 app(NativeProposalIntakeService::class)->validate($payload, $source, $item);
                 $this->assertNativeArea($perimeter, $payload, $item);
+            }
+            if ($isRestore && ($payload->baseRevisionId === null || $payload->restoreRevisionId === null
+                || $payload->body !== null || $payload->frontmatterChanges !== null)) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Restore needs a current and an earlier revision ID.');
             }
 
             $proposal = Proposal::query()->create([
@@ -126,9 +145,12 @@ final class ProposeBrainChangeAction
                 'area' => $payload->areaFor($isNative),
                 'proposed_by_principal_id' => $perimeter->principalId,
                 'api_key_id' => $apiKey?->id,
+                'client_kind' => $apiKey === null ? 'web' : ($apiKey->oauth_client_id === null ? 'api_key' : 'oauth'),
+                'oauth_client_id' => $apiKey?->oauth_client_id,
                 'body' => $payload->body,
                 'frontmatter_changes' => $payload->frontmatterChanges,
                 'base_revision_id' => $isNative && ! $isCreate ? $payload->baseRevisionId : null,
+                'restore_revision_id' => $payload->restoreRevisionId,
                 'base_content_hash' => $base['base_content_hash'] ?? null,
                 'base_commit' => $base['base_commit'] ?? null,
                 'section_anchor' => $payload->sectionAnchor,
@@ -140,14 +162,32 @@ final class ProposeBrainChangeAction
             // One commit with the proposal and its Idempotency-Key, so a failure leaves nothing a retry could duplicate (#379).
             $this->recordOpened($proposal, $perimeter, $apiKey, $payload, $surface, $actor, $organisationId);
 
+            if ($isNative) {
+                $current = $publishing->currentItem($proposal, $source);
+                if ($isRestore) {
+                    $restored = $publishing->restoreTarget($proposal, $source, $current);
+                    $proposal->forceFill(['area' => $restored['target']->getRawOriginal('area')])->save();
+                }
+                $author = $publishing->author($proposal, $source, $current, $lockedKey);
+                if ($publishing->canPublishDirectly($proposal, $source, $current, $lockedKey, $author['person'], $author['perimeter'])) {
+                    app(PublishNativeProposalAction::class)->execute($proposal, $source, $current);
+                    $this->activity->proposalAccepted($proposal, $author['person'], [
+                        'organisation_id' => $organisationId, 'proposal_id' => $proposal->id,
+                        'source_id' => $source->id, 'revision_id' => $proposal->item_revision_id, 'publication_method' => 'direct',
+                    ]);
+                }
+            }
+
             return $proposal;
         });
 
         // After commit and failure-isolated: a lost notice must not turn a stored proposal into an error.
-        rescue(fn () => app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
-            $proposal,
-            new ProposalOpenedNotification($proposal),
-        ));
+        if ($proposal->status === ProposalStatusEnum::Open) {
+            rescue(fn () => app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
+                $proposal,
+                new ProposalOpenedNotification($proposal),
+            ));
+        }
 
         return $proposal;
     }
@@ -162,6 +202,17 @@ final class ProposeBrainChangeAction
      */
     public function assertBackingItem(PerimeterData $perimeter, Proposal $proposal): void
     {
+        if ($proposal->action === ProposalActionEnum::Restore
+            || ($proposal->action === ProposalActionEnum::Delete && $proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied)) {
+            $revisionId = $proposal->item_revision_id ?? $proposal->base_revision_id;
+            if ($revisionId === null || ! app(BrainPerimeterQueryService::class)->restrict(ItemRevision::query(), $perimeter)
+                ->where('organisation_id', $proposal->organisation_id)->where('source_id', $proposal->source_id)->whereKey($revisionId)->exists()) {
+                throw new ContractException(ContractErrorCodeEnum::NotFound, 'The proposal revision is no longer available.');
+            }
+
+            return;
+        }
+
         if ($proposal->action === ProposalActionEnum::Create) {
             return;
         }
@@ -204,6 +255,7 @@ final class ProposeBrainChangeAction
             'api_key_id' => $apiKey?->id,
             'action' => $payload->action->value,
             'stable_key' => $proposal->stable_key,
+            'source_id' => $proposal->source_id,
             'status' => ProposalStatusEnum::Open->value,
         ]);
     }

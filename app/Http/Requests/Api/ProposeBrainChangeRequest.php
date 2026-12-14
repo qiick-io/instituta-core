@@ -33,6 +33,7 @@ class ProposeBrainChangeRequest extends FormRequest
             'source_id' => ['nullable', 'string', 'uuid', 'prohibits:target'],
             'target' => ['nullable', 'string', Rule::in(['native']), 'prohibited_unless:action,create'],
             'base_revision_id' => ['nullable', 'string', 'uuid'],
+            'restore_revision_id' => ['nullable', 'string', 'uuid', 'required_if:action,restore', 'prohibited_unless:action,restore'],
             'base_content_hash' => ['nullable', 'string', 'size:64'],
             'section_anchor' => ['nullable', 'string', 'max:255'],
             'base_section_hash' => ['nullable', 'string', 'size:64'],

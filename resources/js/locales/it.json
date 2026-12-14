@@ -1083,6 +1083,8 @@
             "fieldRefPlaceholder": "es. main"
         },
         "keys": {
+            "nativePublish": "Pubblica modifiche native",
+            "nativeDelete": "Richiedi eliminazioni native",
             "title": "Chiavi API",
             "description": "Elenco in sola lettura delle chiavi di questo owner. Creazione e revoca restano in Artisan.",
             "artisanHint": "Crea una chiave per ogni agente; revocala qui quando l'agente deve smettere.",
@@ -1219,6 +1221,34 @@
             }
         },
         "proposals": {
+            "publishing": {
+                "requests": "Richieste di modifica alla fonte nativa",
+                "password": "Password attuale",
+                "sourceName": "Digita {{name}} per confermare il livello di fiducia più alto",
+                "share": "Attiva la condivisione",
+                "unshare": "Disattiva la condivisione",
+                "rejectPolicy": "Rifiuta richiesta",
+                "applyPolicy": "Applica richiesta",
+                "requestKind": {
+                    "trust": "Imposta la fiducia della fonte su {{value}}",
+                    "visibility": "Imposta la visibilità della fonte su {{value}}",
+                    "sharing": "{{value}}"
+                },
+                "title": "Pubblicazione nativa",
+                "choose": "Con più persone suggeriamo di scegliere Diretta per chi può pubblicare.",
+                "effective": "Regola effettiva: {{mode}}",
+                "rule": "Regola di pubblicazione",
+                "fourEyes": "Richiedi la revisione di un’altra persona",
+                "sourceOverride": "Richiedi sempre la revisione per questa fonte nativa",
+                "areas": "Aree con revisione obbligatoria, una per riga",
+                "save": "Salva regola di pubblicazione",
+                "mode": {
+                    "inherit": "Eredita o usa la regola predefinita",
+                    "direct": "Diretta",
+                    "publishers": "Diretta per chi può pubblicare",
+                    "always_review": "Richiedi sempre la revisione"
+                }
+            },
             "title": "Proposte",
             "description": "Rivedi le modifiche proposte al brain nello scope corrente prima che diventino pull request git.",
             "showDescription": "Esamina la modifica proposta, poi accettarla o rifiutarla.",
@@ -1248,11 +1278,13 @@
                 "rejected": "Rifiutata"
             },
             "action": {
+                "restore": "Ripristina",
                 "create": "Crea",
                 "update": "Aggiorna",
                 "delete": "Elimina"
             },
             "materialisation": {
+                "applied": "Applicata",
                 "pending": "In coda",
                 "materialised": "Materializzata",
                 "local_review": "Revisione locale",

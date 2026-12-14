@@ -33,6 +33,8 @@ readonly class CreateBrainApiKeyData
         public ?array $ipAllowlist = null,
         public ?int $rateLimitPerMinute = null,
         public ?ApiKeyScopeEnum $sourcesScope = null,
+        public bool $canPublish = false,
+        public bool $canDelete = false,
     ) {}
 
     /**
@@ -76,6 +78,8 @@ readonly class CreateBrainApiKeyData
                 'write' => ApiKeyScopeEnum::SourcesWrite,
                 default => null,
             },
+            canPublish: (bool) ($validated['can_publish'] ?? false),
+            canDelete: (bool) ($validated['can_delete'] ?? false),
         );
     }
 

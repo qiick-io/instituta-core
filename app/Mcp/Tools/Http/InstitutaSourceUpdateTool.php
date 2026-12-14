@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Mcp\Tools\Http;
 
 use App\Actions\ApplyMcpSourcePolicyAction;
+use App\Actions\ManageNativeSourcePolicyAction;
 use App\Actions\UpdateSourceAction;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Data\McpSourceActorData;
 use App\Data\SourceFormData;
 use App\Enums\ApiKeyScopeEnum;
@@ -36,7 +38,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * visibility, sharing and repository settings in the web UI.
  */
 #[Name('instituta_source_update')]
-#[Description('Change a source\'s sync_interval_minutes and ask for a trust or personal data change. Send only the fields to change. Needs sources:write and unrestricted owner access for the key and its creator. A person changes ownership, visibility, sharing and repository settings in Instituta (links.source). A lower trust_level applies at once when the creator has the trust permission. A higher trust_level or any allows_personal_data change requires human confirmation.')]
+#[Description('Change a repository sync schedule or request source policy changes. Needs sources:write and unrestricted owner access for the key and its creator. Native trust, default_visibility and is_shared changes are requests for a person to review in Instituta. Repository visibility and sharing are managed in the web app. Registry source trust demotions can apply immediately when permitted.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -56,6 +58,8 @@ class InstitutaSourceUpdateTool extends Tool
             'sync_interval_minutes' => $schema->integer()->description('Scheduled sync interval in minutes, 0 to turn it off')->nullable(),
             'trust_level' => $schema->string()->enum(array_column(TrustLevelEnum::cases(), 'value'))->description('Lower: applied. Higher: recorded as a request for a person to confirm')->nullable(),
             'allows_personal_data' => $schema->boolean()->description('Recorded as a request for a person to confirm')->nullable(),
+            'default_visibility' => $schema->string()->enum(array_column(VisibilityEnum::cases(), 'value'))->description('A native source visibility request.')->nullable(),
+            'is_shared' => $schema->boolean()->description('A company-level native source sharing request.')->nullable(),
         ];
     }
 
@@ -63,11 +67,30 @@ class InstitutaSourceUpdateTool extends Tool
     {
         return $this->runSourceTool($request, fn (McpSourceActorData $actor, array $arguments): array => DB::transaction(function () use ($actor, $arguments): array {
             // Authorised under the row lock, so the checked source is the one that changes.
-            $source = $this->sources->manageableSource($actor, $arguments['source_id']);
+            $source = $this->sources->manageableSource($actor, $arguments['source_id'], allowsNativePolicy: true);
             $this->auditedSourceId = $source->id;
 
             if ($source->provider === SourceProviderEnum::Local) {
                 throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Local sources are managed in Instituta only.');
+            }
+
+            if ($source->provider === SourceProviderEnum::Native) {
+                if (isset($arguments['sync_interval_minutes']) || isset($arguments['allows_personal_data'])) {
+                    throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Native sources accept only trust, visibility and sharing requests.');
+                }
+
+                $pending = app(ManageNativeSourcePolicyAction::class)->request($actor, $source, $arguments);
+                $this->auditDetails['pending'] = $pending;
+
+                return [
+                    'source' => $this->sources->sources($actor, $source->id)[0],
+                    'pending_confirmation' => $pending,
+                    'links' => ['review' => route('review.proposals.index'), ...$this->sources->links($source->id)],
+                ];
+            }
+
+            if (isset($arguments['default_visibility']) || isset($arguments['is_shared'])) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Manage repository visibility and sharing in Instituta.');
             }
 
             $changes = Arr::only(array_filter($arguments, static fn (mixed $value): bool => $value !== null), self::SETTINGS);
@@ -108,6 +131,8 @@ class InstitutaSourceUpdateTool extends Tool
             'sync_interval_minutes' => ['nullable', 'integer', 'min:0', 'max:1440'],
             'trust_level' => ['nullable', Rule::enum(TrustLevelEnum::class)],
             'allows_personal_data' => ['nullable', 'boolean'],
+            'default_visibility' => ['nullable', Rule::enum(VisibilityEnum::class)],
+            'is_shared' => ['nullable', 'boolean'],
         ];
     }
 

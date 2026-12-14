@@ -1063,6 +1063,8 @@
             "fieldRefPlaceholder": "z. B. main"
         },
         "keys": {
+            "nativePublish": "Native Änderungen veröffentlichen",
+            "nativeDelete": "Native Löschungen beantragen",
             "title": "API-Schlüssel",
             "description": "Schreibgeschützte Liste der Schlüssel dieses Owners. Erstellen und Widerrufen bleiben in Artisan.",
             "artisanHint": "Erstelle einen Schlüssel pro Agent; widerrufe ihn hier, wenn der Agent aufhören soll.",
@@ -1198,6 +1200,34 @@
             }
         },
         "proposals": {
+            "publishing": {
+                "requests": "Anfragen zur nativen Quellenrichtlinie",
+                "password": "Aktuelles Passwort",
+                "sourceName": "Gib {{name}} ein, um höheres Vertrauen zu bestätigen",
+                "share": "Freigabe aktivieren",
+                "unshare": "Freigabe deaktivieren",
+                "rejectPolicy": "Anfrage ablehnen",
+                "applyPolicy": "Anfrage anwenden",
+                "requestKind": {
+                    "trust": "Vertrauen der Quelle auf {{value}} setzen",
+                    "visibility": "Sichtbarkeit der Quelle auf {{value}} setzen",
+                    "sharing": "{{value}}"
+                },
+                "title": "Native Veröffentlichung",
+                "choose": "Bei mehreren Personen empfehlen wir Direkt für Veröffentlichungsberechtigte.",
+                "effective": "Wirksame Regel: {{mode}}",
+                "rule": "Veröffentlichungsregel",
+                "fourEyes": "Prüfung durch eine andere Person verlangen",
+                "sourceOverride": "Diese native Quelle immer prüfen",
+                "areas": "Bereiche mit Pflichtprüfung, einer pro Zeile",
+                "save": "Veröffentlichungsregel speichern",
+                "mode": {
+                    "inherit": "Vererben oder Standard verwenden",
+                    "direct": "Direkt",
+                    "publishers": "Direkt für Veröffentlichungsberechtigte",
+                    "always_review": "Immer prüfen"
+                }
+            },
             "title": "Vorschläge",
             "description": "Prüfe vorgeschlagene Brain-Änderungen im aktuellen Umfang, bevor sie zu Git-Pull-Requests werden.",
             "showDescription": "Prüfe die vorgeschlagene Änderung und akzeptiere oder lehne sie ab.",
@@ -1227,11 +1257,13 @@
                 "rejected": "Abgelehnt"
             },
             "action": {
+                "restore": "Wiederherstellen",
                 "create": "Erstellen",
                 "update": "Aktualisieren",
                 "delete": "Löschen"
             },
             "materialisation": {
+                "applied": "Angewendet",
                 "pending": "Ausstehend",
                 "materialised": "Materialisiert",
                 "local_review": "Lokale Prüfung",

@@ -80,10 +80,13 @@ final class BrainPerimeterViewsService
                 SQL,
             'proposals' => <<<SQL
                 SELECT {$proposals} AS record_key, proposals.id AS record_id, 'proposals' AS record_type, proposals.organisation_id, proposals.company_id, proposals.product_id,
-                    proposals.path, COALESCE(proposals.area, base_item.area) AS area, COALESCE(base_item.visibility, 'internal') AS visibility
+                    proposals.path, COALESCE(proposals.area, base_item.area) AS area,
+                    COALESCE(base_item.visibility, native_source.default_visibility, 'internal') AS visibility
                 FROM proposals LEFT JOIN items base_item
                     ON base_item.organisation_id = proposals.organisation_id AND base_item.source_id = proposals.source_id
                     AND base_item.path = proposals.path
+                LEFT JOIN sources native_source ON native_source.id = proposals.source_id
+                    AND native_source.organisation_id = proposals.organisation_id AND native_source.provider = 'native'
                 SQL,
             'sources' => <<<SQL
                 SELECT {$sources} AS record_key, id AS record_id, 'sources' AS record_type, organisation_id, company_id, product_id,

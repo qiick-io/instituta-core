@@ -61,10 +61,21 @@ final class SourceTrustService
             $records->select($records->qualifyColumn('*'));
         }
 
-        return $records->useWritePdo()->selectSub(
+        $records->useWritePdo()->selectSub(
             Source::query()->select('trust_level')->whereColumn('sources.id', $records->qualifyColumn('source_id')),
             self::CURRENT_LEVEL_ATTRIBUTE,
         );
+
+        if ($records->getModel() instanceof Item) {
+            $records->selectSub(ItemRevision::query()->select('id')->whereNotNull('items.native_text_hash')
+                ->whereColumn('item_revisions.organisation_id', 'items.organisation_id')
+                ->whereColumn('item_revisions.source_id', 'items.source_id')
+                ->whereColumn('item_revisions.item_id', 'items.id')
+                ->whereColumn('item_revisions.revision_generation', 'items.revision_generation')
+                ->where('binding_generation', 0)->whereNull('withdrawn_at')->limit(1), 'revision_id');
+        }
+
+        return $records;
     }
 
     /**

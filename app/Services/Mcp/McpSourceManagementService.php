@@ -10,6 +10,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Data\McpSourceActorData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
+use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\GitCredential;
@@ -118,7 +119,7 @@ final readonly class McpSourceManagementService
      *
      * @throws ContractException
      */
-    public function manageableSource(McpSourceActorData $actor, mixed $sourceId): Source
+    public function manageableSource(McpSourceActorData $actor, mixed $sourceId, bool $allowsNativePolicy = false): Source
     {
         $this->lockActorCredential($actor);
         // Resolved in the key's organisation and perimeter first, so no other tenant's row is ever locked.
@@ -135,7 +136,7 @@ final readonly class McpSourceManagementService
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'No source with this source_id in the key\'s perimeter. List them with instituta_sources.');
         }
 
-        if (! $this->allows($actor, 'update', $source)) {
+        if (! ($allowsNativePolicy && $source->provider === SourceProviderEnum::Native) && ! $this->allows($actor, 'update', $source)) {
             throw new ContractException(ContractErrorCodeEnum::Forbidden, 'The person who created this key cannot manage this source.');
         }
 
@@ -226,6 +227,11 @@ final readonly class McpSourceManagementService
         // The same source checks as a new request, evaluated for the requesting key, not the caller.
         $isInKeyPerimeter = $this->resolver->forConsoleCredential($key, fn (): bool => $this->perimeters
             ->restrict(Source::query()->useWritePdo(), $actor->keyPerimeter)->whereKey($source->id)->exists());
+
+        if ($source->provider === SourceProviderEnum::Native) {
+            return $isInKeyPerimeter && $actor->personPerimeter->scopeType === $source->scope_type
+                && $actor->personPerimeter->scopeId === $source->scopeId();
+        }
 
         return $isInKeyPerimeter
             && $this->mayGrantVisibility($actor, $source->default_visibility)

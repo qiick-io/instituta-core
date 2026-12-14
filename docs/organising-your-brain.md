@@ -87,7 +87,7 @@ A source is pinned to a scope: organisation, company or product (`scope_type` pl
 
 Instituta creates a **Native store** automatically for each organisation, company and product. It appears in **Settings → Sources** for people with access to that scope. It starts as **Internal**, with sharing and personal-data ingestion off, and agents treat its content as **Evidence only**. Native stores require no connection or sync. They stay with their scope and are removed through scope erasure.
 
-Use `instituta_propose` with `target: "native"` to open a draft in the selected scope's native store. Provide a lowercase relative Markdown path, such as `notes/meeting.md`. The store generates the stable key and uses **Inbox** when you omit the area. The tool returns the source ID and a web review link. Native drafts stay open until native publication is available.
+Use `instituta_propose` with `target: "native"` to submit a note to the selected scope's native store. Provide a lowercase relative Markdown path, such as `notes/meeting.md`. The store generates the stable key and uses **Inbox** when you omit the area. The tool returns the source ID and either the published revision ID or a web review link.
 
 For a create without a destination, Instituta uses the scope's sole writable Git, GitHub or local source. It uses the native store when no such source is available. If several sources are eligible, pass `source_id`. Each proposal keeps its destination through review.
 
@@ -107,6 +107,12 @@ After you add a source, keep the scheduler and queue worker running so sync stay
 ## Reviewing changes
 
 Open **Review → Proposals** to accept or reject a proposal in your scope. You need a signed-in reviewer account. When you submit a Git proposal, Instituta checks its Markdown and metadata for detected secrets, personal data and the ingest denylist. It screens the final Markdown again before creating a review commit. If a check blocks publication, remove the sensitive material and submit the clean change for review.
+
+Under **Native publishing** an owner can set the active organisation, company or product to **Direct**, **Direct for publishers**, or **Always review**. A child scope uses the closest rule set above it until an owner sets its own. Without a rule at the root, a sole member gets Direct and a multi-member organisation gets Direct for publishers. An authorised operator can require review for the entire native source or named areas. Under Always review, the owner can require a second person to decide, including when a key submitted the draft.
+
+Native updates and deletions use the current revision ID from the citation. Deleting through a key requires the delegated delete scope and a qualified human reviewer. Every published change has a revision. To undo a change, submit `action: "restore"` with the source ID, stable key and path, the current `base_revision_id`, and the earlier `restore_revision_id`. After a deletion, use the tombstone revision as the base. A restored note keeps its identity and gets a new revision. Restores follow the same publishing rule.
+
+An eligible owner key can request native trust, visibility or company-level sharing through `instituta_source_update`. Review the request under **Review → Proposals**. Applying it requires a signed-in reviewer, the dedicated permission and password confirmation. Four-eyes rules also apply to these requests. A more restrictive visibility setting limits earlier revisions as well as future notes.
 
 ## Related
 

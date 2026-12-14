@@ -6,7 +6,9 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Models\ApiKey;
 use App\Models\Proposal;
 use App\Services\Authorization\BrainPerimeterQueryService;
@@ -180,8 +182,16 @@ final class ProposalQueryService
      */
     public function toProposedSummary(PerimeterData $perimeter, Proposal $proposal): array
     {
+        $summary = $this->toSummary($proposal);
+        if ($proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied) {
+            $summary['status'] = 'applied';
+            $summary['revision_id'] = $proposal->item_revision_id;
+        } elseif ($proposal->source()->where('provider', SourceProviderEnum::Native)->exists()) {
+            $summary['review_url'] = route('review.proposals.show', $proposal);
+        }
+
         return [
-            ...$this->toSummary($proposal),
+            ...$summary,
             'overlapping_open_proposals' => $this->overlappingOpenProposalIds($perimeter, $proposal),
         ];
     }

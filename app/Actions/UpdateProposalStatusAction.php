@@ -14,20 +14,24 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Jobs\MaterialiseProposalJob;
+use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
+use App\Models\Source;
 use App\Models\User;
 use App\Notifications\ProposalResolvedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ContractAuditService;
+use App\Services\NativePublishingPolicyService;
 use App\Services\NotifyOrganisationUsersService;
+use App\Services\ProposalContentScreeningService;
 use App\Services\ProposalQueryService;
 use Qiick\Access\SuperAdminMutex;
 
 /**
  * Accepts or rejects an open proposal inside the caller's perimeter.
  *
- * Accept queues git / GitHub PR materialisation (#53); never writes the index here.
+ * Acceptance queues Git materialisation or publishes a native revision.
  *
  * Decisions require a signed-in reviewer and a live human principal.
  *
@@ -68,7 +72,8 @@ final class UpdateProposalStatusAction
         $proposal = $connection->transaction(function () use ($connection, $perimeter, $proposal, $payload, $actor): Proposal {
             SuperAdminMutex::acquire($connection);
 
-            if (! $actor->principals()->useWritePdo()->active()->whereKey($perimeter->principalId)->where('type', Principal::HUMAN_TYPE)->exists()) {
+            if (! User::query()->useWritePdo()->whereKey($actor->id)->where('is_active', true)->exists()
+                || ! $actor->principals()->useWritePdo()->active()->whereKey($perimeter->principalId)->where('type', Principal::HUMAN_TYPE)->exists()) {
                 throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a signed-in reviewer.');
             }
 
@@ -83,7 +88,10 @@ final class UpdateProposalStatusAction
             }
 
             if ($stored->source()->where('provider', SourceProviderEnum::Native)->exists()) {
-                throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Native proposal decisions are unavailable until native publishing is enabled.');
+                $decided = $this->decideNative($perimeter, $stored, $payload, $actor);
+                $this->recordDecision($perimeter, $decided, $actor);
+
+                return $decided;
             }
 
             $attributes = ['status' => $payload->status, 'decision_note' => $payload->note];
@@ -98,10 +106,25 @@ final class UpdateProposalStatusAction
             }
 
             $stored->forceFill($attributes)->save();
+            $this->recordDecision($perimeter, $stored, $actor);
 
             return $stored;
         });
 
+        if ($proposal->materialisation_status === ProposalMaterialisationStatusEnum::Pending) {
+            MaterialiseProposalJob::dispatch($proposal->id);
+        }
+
+        rescue(fn () => app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
+            $proposal,
+            new ProposalResolvedNotification($proposal, $payload->status),
+        ));
+
+        return $proposal->refresh();
+    }
+
+    private function recordDecision(PerimeterData $perimeter, Proposal $proposal, User $actor): void
+    {
         $this->audit->record(
             toolOrEndpoint: 'PATCH /review/proposals/{id}',
             perimeter: $perimeter,
@@ -112,21 +135,45 @@ final class UpdateProposalStatusAction
         $properties = [
             'organisation_id' => $proposal->organisation_id,
             'proposal_id' => $proposal->id,
-            'status' => $payload->status->value,
+            'status' => $proposal->status->value,
+            'revision_id' => $proposal->item_revision_id,
         ];
 
-        if ($payload->status === ProposalStatusEnum::Accepted) {
+        if ($proposal->status === ProposalStatusEnum::Accepted) {
             $this->activity->proposalAccepted($proposal, $actor, $properties);
-            MaterialiseProposalJob::dispatch($proposal->id);
         } else {
             $this->activity->proposalRejected($proposal, $actor, $properties);
         }
+    }
 
-        app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
-            $proposal,
-            new ProposalResolvedNotification($proposal, $payload->status),
-        );
+    private function decideNative(PerimeterData $perimeter, Proposal $proposal, UpdateProposalStatusData $decision, User $actor): Proposal
+    {
+        $policy = app(NativePublishingPolicyService::class);
+        app(ProposalContentScreeningService::class)->assertSafe([$decision->note]);
+        $isAccepting = $decision->status === ProposalStatusEnum::Accepted;
+        $key = $proposal->apiKey()->useWritePdo()->first();
+        $lockedKey = $isAccepting ? $policy->lockCredential($key) : $key;
+        Organisation::query()->lockForUpdate()->findOrFail($proposal->organisation_id);
+        $source = Source::query()->where('organisation_id', $proposal->organisation_id)->lockForUpdate()->findOrFail($proposal->source_id);
 
-        return $proposal->refresh();
+        if ($isAccepting) {
+            $current = $policy->currentItem($proposal, $source);
+            $author = $policy->author($proposal, $source, $current, $lockedKey);
+            $policy->assertReviewer($perimeter, $actor, $proposal, $source, $current, $author['person']->id, true);
+
+            return app(PublishNativeProposalAction::class)->execute($proposal, $source, $current, $perimeter->principalId, $decision->note);
+        }
+
+        $authorUserId = $key === null ? $proposal->proposedByPrincipal?->user_id : $key->created_by;
+        $policy->assertReviewer($perimeter, $actor, $proposal, $source, null, $authorUserId, false);
+        $proposal->forceFill([
+            'status' => ProposalStatusEnum::Rejected,
+            'decided_by_principal_id' => $perimeter->principalId,
+            'decided_at' => now(),
+            'decision_note' => $decision->note,
+            'body' => null,
+        ])->save();
+
+        return $proposal;
     }
 }

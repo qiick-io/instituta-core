@@ -1063,6 +1063,8 @@
             "fieldRefPlaceholder": "e.g. main"
         },
         "keys": {
+            "nativePublish": "Publish native changes",
+            "nativeDelete": "Request native deletions",
             "title": "API keys",
             "description": "Read-only list of keys for this owner. Create and revoke stay in Artisan.",
             "artisanHint": "Create a key for each agent; revoke it here when the agent should stop.",
@@ -1198,6 +1200,34 @@
             }
         },
         "proposals": {
+            "publishing": {
+                "requests": "Native source policy requests",
+                "password": "Current password",
+                "sourceName": "Type {{name}} to confirm higher trust",
+                "share": "Sharing enabled",
+                "unshare": "Sharing disabled",
+                "rejectPolicy": "Reject request",
+                "applyPolicy": "Apply request",
+                "requestKind": {
+                    "trust": "Set source trust to {{value}}",
+                    "visibility": "Set source visibility to {{value}}",
+                    "sharing": "{{value}}"
+                },
+                "title": "Native publishing",
+                "choose": "With more than one person, we suggest choosing Direct for publishers.",
+                "effective": "Effective rule: {{mode}}",
+                "rule": "Publishing rule",
+                "fourEyes": "Require another person to review",
+                "sourceOverride": "Always review this native source",
+                "areas": "Areas that always require review, one per line",
+                "save": "Save publishing rule",
+                "mode": {
+                    "inherit": "Inherit or use the default",
+                    "direct": "Direct",
+                    "publishers": "Direct for publishers",
+                    "always_review": "Always review"
+                }
+            },
             "title": "Proposals",
             "description": "Review proposed brain changes for the current scope before they become git pull requests.",
             "showDescription": "Inspect the proposed change, then accept or reject it.",
@@ -1227,11 +1257,13 @@
                 "rejected": "Rejected"
             },
             "action": {
+                "restore": "Restore",
                 "create": "Create",
                 "update": "Update",
                 "delete": "Delete"
             },
             "materialisation": {
+                "applied": "Applied",
                 "pending": "Pending",
                 "materialised": "Materialised",
                 "local_review": "Local review",

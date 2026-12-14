@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Support\MarkdownStructureParser;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Models\AgentSession;
@@ -129,13 +130,23 @@ final readonly class VaultSnapshotService
     public function item(ItemRevision $revision): Item
     {
         $metadata = $revision->metadata;
+        $nativeMarkdown = $revision->getRawOriginal('native_markdown');
         $item = (new Item)->newFromBuilder([
             ...$metadata['item'],
+            ...(is_string($nativeMarkdown) ? ['visibility' => $revision->getRawOriginal('visibility')] : []),
             'revision_id' => $revision->id,
             SourceTrustService::CURRENT_LEVEL_ATTRIBUTE => $revision->getAttribute(SourceTrustService::CURRENT_LEVEL_ATTRIBUTE),
         ]);
 
-        $item->setRelation('sections', ItemSection::hydrate($metadata['sections']));
+        $sections = is_string($nativeMarkdown)
+            ? array_map(static function ($section): array {
+                $fields = $section->toArray();
+                $fields['blocks'] = json_encode($fields['blocks'], JSON_THROW_ON_ERROR);
+
+                return $fields;
+            }, app(MarkdownStructureParser::class)->parse($nativeMarkdown, $item->path)['sections'])
+            : $metadata['sections'];
+        $item->setRelation('sections', ItemSection::hydrate($sections));
         $item->setRelation('outboundLinks', ItemLink::hydrate($metadata['links']));
         $item->setRelation('structuredTables', StructuredTable::hydrate(array_map(
             static fn (array $table): array => Arr::except($table, 'rows'),

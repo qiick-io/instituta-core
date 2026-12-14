@@ -32,6 +32,8 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
 
     private ?ApiKey $consoleCredential = null;
 
+    private ?GrantBindingData $consoleBinding = null;
+
     public function __construct()
     {
         $this->verifiedRequests = new WeakMap;
@@ -68,15 +70,18 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
      * @param  Closure(): TResult  $read
      * @return TResult
      */
-    public function forConsoleCredential(ApiKey $verifiedCredential, Closure $read): mixed
+    public function forConsoleCredential(ApiKey $verifiedCredential, Closure $read, ?GrantBindingData $binding = null): mixed
     {
         $previous = $this->consoleCredential;
+        $previousBinding = $this->consoleBinding;
         $this->consoleCredential = $verifiedCredential;
+        $this->consoleBinding = $binding;
 
         try {
             return $read();
         } finally {
             $this->consoleCredential = $previous;
+            $this->consoleBinding = $previousBinding;
         }
     }
 
@@ -91,7 +96,7 @@ final class BrainPerimeterActorResolverService implements PerimeterActorResolver
                 return null;
             }
 
-            return $this->credential($request, $credential, $authentication->attributes->get(McpOAuthCredentialService::BINDING_ATTRIBUTE));
+            return $this->credential($request, $credential, $this->consoleBinding ?? $authentication->attributes->get(McpOAuthCredentialService::BINDING_ATTRIBUTE));
         }
 
         if ($perimeter?->credentialId !== null) {

@@ -8,6 +8,7 @@ use App\Actions\CreateBrainApiKeyAction;
 use App\Actions\RevokeApiKeyAction;
 use App\Actions\RotateApiKeyAction;
 use App\Data\CreateBrainApiKeyData;
+use App\Enums\ApiKeyScopeEnum;
 use App\Exceptions\ApiKeyScopeException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Brain\StoreApiKeyRequest;
@@ -16,6 +17,7 @@ use App\Models\User;
 use App\Services\BrainKeysService;
 use App\Services\BrainWriteGateService;
 use App\Services\McpApiKeyLifetimeService;
+use App\Services\NativePublishingPolicyService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -55,6 +57,10 @@ final class KeysController extends Controller
             'areaOptions' => $perimeter === null ? [] : $this->keys->areaOptionsFor($perimeter),
             // Write keys follow the issuer's propose ceiling (owner/member), not a kill switch.
             'canIssueWriteKey' => $perimeter !== null && $writes->perimeterMayPropose($perimeter),
+            'canIssuePublishKey' => $perimeter !== null && app(NativePublishingPolicyService::class)
+                ->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId, ApiKeyScopeEnum::BrainPublish),
+            'canIssueDeleteKey' => $perimeter !== null && app(NativePublishingPolicyService::class)
+                ->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId, ApiKeyScopeEnum::BrainDelete),
             'keyExpiry' => $this->mcpLifetime->issuanceOptions(),
         ]);
     }

@@ -7,7 +7,6 @@ namespace App\Mcp\Tools\Http;
 use App\Actions\ProposeBrainChangeAction;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
-use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
@@ -55,7 +54,7 @@ class InstitutaProposeTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'action' => $schema->string()->description('create|update|delete')->required(),
+            'action' => $schema->string()->description('create|update|delete|restore')->required(),
             'stable_key' => $schema->string()->description('Stable item key. Native creates generate a key.'),
             'title' => $schema->string()->description('Proposal title')->required(),
             'path' => $schema->string()->description('Repository-relative path')->required(),
@@ -64,6 +63,7 @@ class InstitutaProposeTool extends Tool
             'source_id' => $schema->string()->description('Source UUID. Required for native updates and deletes.')->nullable(),
             'target' => $schema->string()->enum(['native'])->description('Choose the native store for a create. Omit source_id when using this.')->nullable(),
             'base_revision_id' => $schema->string()->description('Revision UUID required for native updates and deletes.')->nullable(),
+            'restore_revision_id' => $schema->string()->description('For a native restore, the earlier revision to restore.')->nullable(),
             'base_content_hash' => $schema->string()->description('origin.content_hash of the item you read; required for a whole-file update or delete')->nullable(),
             'section_anchor' => $schema->string()->description('Edit only this section (update only); body is its new markdown')->nullable(),
             'frontmatter' => $schema->object()->description('Update only: frontmatter keys to set, null removes one (status, superseded_by, review_date, title, visibility, tags, …). Alone or with a body / section edit.')->nullable(),
@@ -75,8 +75,8 @@ class InstitutaProposeTool extends Tool
     {
         return [
             'id' => $schema->string()->required(),
-            'status' => $schema->string()->enum(['open'])->required(),
-            'action' => $schema->string()->enum(['create', 'update', 'delete'])->required(),
+            'status' => $schema->string()->enum(['open', 'applied'])->required(),
+            'action' => $schema->string()->enum(['create', 'update', 'delete', 'restore'])->required(),
             'stable_key' => $schema->string()->required(),
             'title' => $schema->string()->required(),
             'path' => $schema->string()->required(),
@@ -86,6 +86,7 @@ class InstitutaProposeTool extends Tool
             'section_anchor' => $schema->string()->nullable()->required(),
             'overlapping_open_proposals' => $schema->array()->items($schema->string())->required(),
             'review_url' => $schema->string()->description('Web review link for a native draft.'),
+            'revision_id' => $schema->string()->description('Published native revision.'),
         ];
     }
 
@@ -113,11 +114,6 @@ class InstitutaProposeTool extends Tool
             return Response::error(ContractException::codeOf($exception)->mcpText($exception->getMessage()));
         }
 
-        $summary = $this->queries->toProposedSummary($this->brain->perimeter(), $proposal);
-        if ($proposal->source()->where('provider', SourceProviderEnum::Native)->exists()) {
-            $summary['review_url'] = route('review.proposals.show', $proposal);
-        }
-
-        return Response::structured($summary);
+        return Response::structured($this->queries->toProposedSummary($this->brain->perimeter(), $proposal));
     }
 }

@@ -25,6 +25,8 @@ use App\Http\Controllers\Brain\GraphController;
 use App\Http\Controllers\Brain\GraphPreviewController;
 use App\Http\Controllers\Brain\LegacyBrainRedirectController;
 use App\Http\Controllers\Brain\MoveSourceController;
+use App\Http\Controllers\Brain\NativePublishingRuleController;
+use App\Http\Controllers\Brain\NativeSourcePolicyController;
 use App\Http\Controllers\Brain\OnboardSourceController;
 use App\Http\Controllers\Brain\ProposalsController;
 use App\Http\Controllers\Brain\ReconnectSourceController;
@@ -122,6 +124,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::redirect('review', 'review/proposals')->name('review.index');
     Route::get('review/proposals', [ProposalsController::class, 'index'])->name('review.proposals.index');
     Route::post('review/proposals', [ProposalsController::class, 'store'])->name('review.proposals.store');
+    Route::patch('review/proposals/publishing', NativePublishingRuleController::class)->name('review.proposals.publishing.update');
+    Route::patch('review/proposals/native-source-policy', NativeSourcePolicyController::class)
+        ->middleware('throttle:6,1,native-source-policy')->name('review.proposals.source-policy.update');
     Route::get('review/proposals/{proposal}', [ProposalsController::class, 'show'])->name('review.proposals.show');
     Route::patch('review/proposals/{proposal}', [ProposalsController::class, 'update'])->name('review.proposals.update');
     Route::post('review/proposals/{proposal}/retry', [ProposalsController::class, 'retry'])->name('review.proposals.retry');
