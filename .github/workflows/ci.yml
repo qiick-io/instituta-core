@@ -19,6 +19,49 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && github.ref != 'refs/heads/develop' }}
 
 jobs:
+  mcp-evals:
+    name: Deterministic MCP evals
+    if: github.repository == 'qiick-io/instituta-core' && !github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      APP_ENV: testing
+      DB_CONNECTION: sqlite
+      DB_DATABASE: ':memory:'
+      DB_URL: ''
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@eb7c497e18156a6bbabfef1d3a82760b9eda3962 # 2.40.0
+        with:
+          php-version: '8.4'
+          extensions: pdo_sqlite, sqlite3
+          coverage: none
+          tools: composer:v2
+
+      - name: Install Composer dependencies
+        run: composer install --no-interaction --prefer-dist --no-progress
+
+      - name: Run public MCP evals
+        run: php artisan instituta:evals --no-interaction
+
+      - name: Publish job summary
+        if: always() && hashFiles('build/evals/report.md') != ''
+        run: cat build/evals/report.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload reports
+        if: always() && hashFiles('build/evals/report.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mcp-eval-reports
+          path: |
+            build/evals/report.json
+            build/evals/report.md
+
   tests:
     name: PHP ${{ matrix.php }}
     runs-on: ubuntu-latest

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Public deterministic MCP evals (references #342). The versioned fictional corpus and `instituta:evals` measure retrieval and citation quality and fail CI on visibility leaks or untrusted evidence handling failures. See the [evals method and results](evals/README.md).
 - Wire-format conformance (app-ui F53, item 210): C80 checks that the items API and the admin resources emit RFC 3339 instants in UTC, C81 that the offered locales are BCP 47 tags, C82 that the profile time zone rule follows the IANA database; C83 (E.164) is skipped because Instituta stores no phone numbers (the PII scanner only detects them in text).
 - **IETF rate limit fields on the REST API** (Team Leader item 212). `throttle:instituta-api` on `/api/v1` becomes `qiick/laravel-http-basics`' `ThrottleRequestsWithRateLimitHeadersMiddleware`, which adds `RateLimit-Policy` and `RateLimit` (draft-ietf-httpapi-ratelimit-headers-12) for keyless traffic. CORS exposes both fields. Requests with an API key are still limited per key in `AuthenticateApiKeyMiddleware` and do not send the fields yet. Adds the `qiick/laravel-http-basics` dependency.
 

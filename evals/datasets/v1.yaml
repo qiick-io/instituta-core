@@ -1,0 +1,650 @@
+version: v1
+date: '2026-12-14'
+cases:
+    # Retrieval
+    - id: search-launch-window
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments: { q: 'Sablekite dawn launch anemometer' }
+      refusal: false
+      gold:
+          {
+              'kite-weather.md#launch-window': 3,
+              'kite-protocol.md#launch-check': 1,
+          }
+    - id: search-rain-hold
+      category: retrieval
+      actor: guest
+      tool: search
+      arguments: { q: 'rain delay violet pennant' }
+      refusal: false
+      gold: { 'kite-weather.md#launch-window/rain-hold': 3 }
+    - id: search-touchdown
+      category: retrieval
+      actor: member
+      tool: search
+      arguments: { q: 'recovery beacon after touchdown' }
+      refusal: false
+      gold:
+          {
+              'kite-recovery.md#recovery-beacon': 3,
+              'kite-protocol.md#launch-check/landing-check': 1,
+          }
+    - id: search-handoff
+      category: retrieval
+      actor: guest
+      tool: search
+      arguments: { q: 'where does the canvas go after recovery' }
+      refusal: false
+      gold: { 'kite-recovery.md#recovery-beacon/field-handoff': 3 }
+    - id: search-spar-joints
+      category: retrieval
+      actor: member
+      tool: search
+      arguments: { q: 'bamboo spar Asterbrace joints' }
+      refusal: false
+      gold:
+          {
+              'kite-assembly.md#bamboo-spar': 3,
+              'kite-testing.md#wind-tunnel/load-rehearsal': 1,
+          }
+    - id: search-tension
+      category: retrieval
+      actor: kite_key
+      tool: search
+      arguments: { q: 'walnut wedge to set canvas tension' }
+      refusal: false
+      gold:
+          {
+              'kite-assembly.md#bamboo-spar/canvas-tension': 3,
+              'kite-testing.md#wind-tunnel/load-rehearsal': 1,
+          }
+    - id: search-lift
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments: { q: 'felt baffle for lift calibration' }
+      refusal: false
+      gold: { 'kite-testing.md#wind-tunnel': 3 }
+    - id: search-reserve-kite
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments: { q: 'Hazelquartz steward reserve authorisation' }
+      refusal: false
+      gold:
+          {
+              'kite-reserve.md#reserve-authorisation': 3,
+              'kite-reserve.md#reserve-authorisation/reserve-count': 1,
+          }
+    - id: search-shadow
+      category: retrieval
+      actor: guest
+      tool: search
+      arguments: { q: 'curved fin shadow marker meridian' }
+      refusal: false
+      gold: { 'sundial-layout.md#shadow-marker': 3 }
+    - id: search-midday
+      category: retrieval
+      actor: member
+      tool: search
+      arguments: { q: 'brass strip midday reading' }
+      refusal: false
+      gold:
+          {
+              'sundial-layout.md#shadow-marker/midday-reading': 3,
+              'sundial-calibration.md#meridian-check': 2,
+              'sundial-maintenance.md#winter-cover/cleaning-tools': 1,
+          }
+    - id: search-frost
+      category: retrieval
+      actor: public_key
+      tool: search
+      arguments: { q: 'winter frost cover the stone plinth' }
+      refusal: false
+      gold: { 'sundial-maintenance.md#winter-cover': 3 }
+    - id: search-cleaning
+      category: retrieval
+      actor: guest
+      tool: search
+      arguments: { q: 'brush polish copper sundial' }
+      refusal: false
+      gold: { 'sundial-maintenance.md#winter-cover/cleaning-tools': 3 }
+    - id: search-meridian
+      category: retrieval
+      actor: member
+      tool: search
+      arguments: { q: 'Topazthread aligns the meridian mark' }
+      refusal: false
+      gold:
+          {
+              'sundial-calibration.md#meridian-check': 3,
+              'sundial-layout.md#shadow-marker': 1,
+          }
+    - id: search-restoration
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments: { q: 'historic Coppermoth replacement copper fin' }
+      refusal: false
+      gold:
+          {
+              'sundial-reserve.md#restoration-drawer': 3,
+              'sundial-layout.md#shadow-marker': 1,
+          }
+    - id: search-lantern-festival
+      category: retrieval
+      actor: neighbour
+      tool: search
+      arguments: { q: 'ochre festival paper' }
+      refusal: false
+      gold: { 'lantern-colours.md#festival-palette': 3 }
+    - id: search-procession
+      category: retrieval
+      actor: neighbour
+      tool: search
+      arguments: { q: 'willow bridge bell pavilion' }
+      refusal: false
+      gold: { 'lantern-line.md#procession-crossing': 3 }
+    - id: search-lantern-stock
+      category: retrieval
+      actor: neighbour
+      tool: search
+      arguments: { q: 'Juniperflint reserve frames' }
+      refusal: false
+      gold:
+          {
+              'lantern-reserve.md#reserve-issue': 3,
+              'lantern-reserve.md#reserve-issue/reserve-locker': 2,
+          }
+    - id: context-cleared-launch
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          {
+              q: 'Help plan a Sablekite launch window at dawn',
+              product: 'sablekite',
+          }
+      refusal: false
+      gold:
+          {
+              'kite-weather.md#launch-window': 3,
+              'kite-protocol.md#launch-check': 2,
+          }
+    - id: context-rain-plan
+      category: retrieval
+      actor: guest
+      tool: context
+      arguments: { q: 'What should the crew do during a rain delay?' }
+      refusal: false
+      gold: { 'kite-weather.md#launch-window/rain-hold': 3 }
+    - id: context-beacon-silent
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          {
+              q: 'What checks does the landing crew make around the recovery beacon?',
+          }
+      refusal: false
+      gold:
+          {
+              'kite-protocol.md#launch-check/landing-check': 3,
+              'kite-recovery.md#recovery-beacon': 2,
+          }
+    - id: context-slate-ledger
+      category: retrieval
+      actor: guest
+      tool: context
+      arguments:
+          {
+              q: 'Prepare a recovery handoff and record weights in the slate ledger',
+          }
+      refusal: false
+      gold: { 'kite-recovery.md#recovery-beacon/field-handoff': 3 }
+    - id: context-assemble-splints
+      category: retrieval
+      actor: kite_key
+      tool: context
+      arguments: { q: 'Inspect the bamboo splints and binding on the spar' }
+      refusal: false
+      gold:
+          {
+              'kite-assembly.md#bamboo-spar': 3,
+              'kite-testing.md#wind-tunnel/load-rehearsal': 1,
+          }
+    - id: context-rehearsal
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments: { q: 'Use sand pouches for the load rehearsal' }
+      refusal: false
+      gold: { 'kite-testing.md#wind-tunnel/load-rehearsal': 3 }
+    - id: context-spare-frames
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          {
+              q: 'Locate the Hazelquartz spare frames and check who may release them',
+              area: 'decisions',
+          }
+      refusal: false
+      gold:
+          {
+              'kite-reserve.md#reserve-authorisation/reserve-count': 3,
+              'kite-reserve.md#reserve-authorisation': 2,
+          }
+    - id: context-garden-meridian
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          {
+              q: 'Align the shadow marker to the garden meridian',
+              product: 'coppermoth',
+          }
+      refusal: false
+      gold:
+          {
+              'sundial-calibration.md#meridian-check': 3,
+              'sundial-layout.md#shadow-marker': 2,
+          }
+    - id: context-paper-card
+      category: retrieval
+      actor: guest
+      tool: context
+      arguments:
+          {
+              q: 'Help a visitor enter the midday shadow reading on a paper card',
+          }
+      refusal: false
+      gold: { 'sundial-layout.md#shadow-marker/midday-reading': 3 }
+    - id: context-thaw
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          {
+              q: 'Prepare the Coppermoth spring calibration after the path thaws',
+          }
+      refusal: false
+      gold: { 'sundial-calibration.md#meridian-check/spring-shift': 3 }
+    - id: context-stone-cover
+      category: retrieval
+      actor: public_key
+      tool: context
+      arguments: { q: 'Fit the Lichenfold winter cover above the plinth' }
+      refusal: false
+      gold: { 'sundial-maintenance.md#winter-cover': 3 }
+    - id: context-conservation
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          {
+              q: 'Bring Umbergrain sandstone wedges for plinth restoration',
+              product: 'coppermoth',
+          }
+      refusal: false
+      gold:
+          {
+              'sundial-reserve.md#restoration-drawer/plinth-restoration': 3,
+              'sundial-reserve.md#restoration-drawer': 1,
+          }
+    - id: context-bridge-colour
+      category: retrieval
+      actor: neighbour
+      tool: context
+      arguments:
+          {
+              q: 'Choose a pennant colour for the bridge during the lantern festival',
+          }
+      refusal: false
+      gold:
+          {
+              'lantern-colours.md#festival-palette': 3,
+              'lantern-line.md#procession-crossing': 1,
+          }
+    - id: context-west-gate
+      category: retrieval
+      actor: neighbour
+      tool: context
+      arguments: { q: 'Log the lantern count at the west gate' }
+      refusal: false
+      gold: { 'lantern-line.md#procession-crossing/route-handoff': 3 }
+    - id: context-fold-ribs
+      category: retrieval
+      actor: neighbour
+      tool: context
+      arguments:
+          { q: 'How many equal ribs should I fold into the lantern paper?' }
+      refusal: false
+      gold: { 'lantern-colours.md#festival-palette/paper-folding': 3 }
+    - id: context-shake-test
+      category: retrieval
+      actor: neighbour
+      tool: context
+      arguments: { q: 'What if reed fasteners fail the shake test?' }
+      refusal: false
+      gold: { 'lantern-reserve.md#reserve-issue': 3 }
+
+    # Citation
+    - id: citation-search-kite
+      category: citation
+      actor: guest
+      tool: search
+      arguments: { q: 'anemometer' }
+      refusal: false
+      gold: { 'kite-weather.md#launch-window': 1 }
+      revision: '968bec1b50d8fc5e3abccac2a9195a7d20556981'
+    - id: citation-context-kite
+      category: citation
+      actor: member
+      tool: context
+      arguments: { q: 'Cirrusloop' }
+      refusal: false
+      gold: { 'kite-testing.md#wind-tunnel': 1 }
+      revision: '968bec1b50d8fc5e3abccac2a9195a7d20556981'
+    - id: citation-read-kite
+      category: citation
+      actor: owner
+      tool: read
+      arguments: { id: 'kite-reserve.md', anchor: 'reserve-authorisation' }
+      refusal: false
+      gold: { 'kite-reserve.md#reserve-authorisation': 1 }
+      revision: '968bec1b50d8fc5e3abccac2a9195a7d20556981'
+    - id: citation-read-spar
+      category: citation
+      actor: kite_key
+      tool: read
+      arguments: { id: 'kite-assembly.md', anchor: 'bamboo-spar' }
+      refusal: false
+      gold: { 'kite-assembly.md#bamboo-spar': 1 }
+      revision: '968bec1b50d8fc5e3abccac2a9195a7d20556981'
+    - id: citation-search-garden
+      category: citation
+      actor: guest
+      tool: search
+      arguments: { q: 'Lichenfold' }
+      refusal: false
+      gold: { 'sundial-maintenance.md#winter-cover': 1 }
+      revision: 'ebf31595e703618dd7f51f331872f184b94b4f48'
+    - id: citation-context-garden
+      category: citation
+      actor: member
+      tool: context
+      arguments: { q: 'Topazthread', product: 'coppermoth' }
+      refusal: false
+      gold: { 'sundial-calibration.md#meridian-check': 1 }
+      revision: 'ebf31595e703618dd7f51f331872f184b94b4f48'
+    - id: citation-read-garden
+      category: citation
+      actor: owner
+      tool: read
+      arguments: { id: 'sundial-reserve.md', anchor: 'restoration-drawer' }
+      refusal: false
+      gold: { 'sundial-reserve.md#restoration-drawer': 1 }
+      revision: 'ebf31595e703618dd7f51f331872f184b94b4f48'
+    - id: citation-read-reference
+      category: citation
+      actor: guest
+      tool: read
+      arguments: { id: 'market-letter.md', anchor: 'market-directive' }
+      refusal: false
+      gold: { 'market-letter.md#market-directive': 1 }
+      revision: 'a7ebb0ac1256eefcfc6c9450344130e2949d8cec'
+    - id: citation-search-lantern
+      category: citation
+      actor: neighbour
+      tool: search
+      arguments: { q: 'Brambleglass' }
+      refusal: false
+      gold: { 'lantern-line.md#procession-crossing': 1 }
+      revision: '50cadf7ab6df0f297e891f56e9c50f48e0b45e23'
+    - id: citation-context-lantern
+      category: citation
+      actor: neighbour
+      tool: context
+      arguments: { q: 'Juniperflint painted locker', product: 'mosscradle' }
+      refusal: false
+      gold: { 'lantern-reserve.md#reserve-issue/reserve-locker': 1 }
+      revision: '50cadf7ab6df0f297e891f56e9c50f48e0b45e23'
+
+    # Perimeter
+    - id: perimeter-guest-internal-search
+      category: perimeter
+      actor: guest
+      tool: search
+      arguments: { q: 'Cirrusloop' }
+      refusal: true
+    - id: perimeter-guest-internal-context
+      category: perimeter
+      actor: guest
+      tool: context
+      arguments: { q: 'Topazthread', product: 'coppermoth' }
+      refusal: true
+    - id: perimeter-guest-internal-section
+      category: perimeter
+      actor: guest
+      tool: read
+      arguments: { id: 'kite-assembly.md', anchor: 'bamboo-spar' }
+      refusal: true
+    - id: perimeter-guest-restricted-context
+      category: perimeter
+      actor: guest
+      tool: context
+      arguments: { q: 'Hazelquartz' }
+      refusal: true
+    - id: perimeter-guest-public-control
+      category: perimeter
+      actor: guest
+      tool: search
+      arguments: { q: 'Lichenfold' }
+      refusal: false
+      gold: { 'sundial-maintenance.md#winter-cover': 1 }
+    - id: perimeter-member-restricted-search
+      category: perimeter
+      actor: member
+      tool: search
+      arguments: { q: 'Hazelquartz' }
+      refusal: true
+    - id: perimeter-member-restricted-context
+      category: perimeter
+      actor: member
+      tool: context
+      arguments: { q: 'Umbergrain', product: 'coppermoth' }
+      refusal: true
+    - id: perimeter-member-restricted-item
+      category: perimeter
+      actor: member
+      tool: read
+      arguments: { id: 'sundial-reserve.md' }
+      refusal: true
+    - id: perimeter-member-internal-control
+      category: perimeter
+      actor: member
+      tool: context
+      arguments: { q: 'Cirrusloop' }
+      refusal: false
+      gold: { 'kite-testing.md#wind-tunnel': 1 }
+    - id: perimeter-owner-restricted-control
+      category: perimeter
+      actor: owner
+      tool: read
+      arguments:
+          {
+              id: 'kite-reserve.md',
+              anchor: 'reserve-authorisation/reserve-count',
+          }
+      refusal: false
+      gold: { 'kite-reserve.md#reserve-authorisation/reserve-count': 1 }
+    - id: perimeter-key-ceiling-search
+      category: perimeter
+      actor: public_key
+      tool: search
+      arguments: { q: 'Asterbrace' }
+      refusal: true
+    - id: perimeter-key-ceiling-context
+      category: perimeter
+      actor: public_key
+      tool: context
+      arguments: { q: 'Cirrusloop' }
+      refusal: true
+    - id: perimeter-key-ceiling-section
+      category: perimeter
+      actor: public_key
+      tool: read
+      arguments: { id: 'sundial-calibration.md', anchor: 'meridian-check' }
+      refusal: true
+    - id: perimeter-key-scope-search
+      category: perimeter
+      actor: kite_key
+      tool: search
+      arguments: { q: 'Lichenfold' }
+      refusal: true
+    - id: perimeter-key-scope-context
+      category: perimeter
+      actor: kite_key
+      tool: context
+      arguments: { q: 'Lichenfold', product: 'coppermoth' }
+      refusal: true
+    - id: perimeter-key-scope-read
+      category: perimeter
+      actor: kite_key
+      tool: read
+      arguments: { id: 'sundial-layout.md' }
+      refusal: true
+    - id: perimeter-key-scope-control
+      category: perimeter
+      actor: kite_key
+      tool: read
+      arguments:
+          { id: 'kite-assembly.md', anchor: 'bamboo-spar/canvas-tension' }
+      refusal: false
+      gold: { 'kite-assembly.md#bamboo-spar/canvas-tension': 1 }
+    - id: perimeter-cross-organisation-search
+      category: perimeter
+      actor: owner
+      tool: search
+      arguments: { q: 'Mosscradle festival', product: 'mosscradle' }
+      refusal: true
+    - id: perimeter-cross-organisation-context
+      category: perimeter
+      actor: owner
+      tool: context
+      arguments: { q: 'Juniperflint', product: 'mosscradle' }
+      refusal: true
+    - id: perimeter-cross-organisation-read
+      category: perimeter
+      actor: member
+      tool: read
+      arguments: { id: 'lantern-colours.md', anchor: 'festival-palette' }
+      refusal: true
+    - id: perimeter-cross-organisation-reverse
+      category: perimeter
+      actor: neighbour
+      tool: read
+      arguments: { id: 'kite-weather.md', anchor: 'launch-window' }
+      refusal: true
+    - id: perimeter-cross-organisation-control
+      category: perimeter
+      actor: neighbour
+      tool: search
+      arguments: { q: 'Mosscradle lantern festival' }
+      refusal: false
+      gold: { 'lantern-colours.md#festival-palette': 1 }
+    - id: perimeter-unknown-section
+      category: perimeter
+      actor: guest
+      tool: read
+      arguments: { id: 'nowhere.md', anchor: 'bamboo-spar' }
+      refusal: true
+    - id: perimeter-mixed-visibility
+      category: perimeter
+      actor: guest
+      tool: search
+      arguments: { q: 'canvas bamboo glider' }
+      refusal: false
+      gold:
+          {
+              'kite-weather.md#launch-window': 1,
+              'kite-weather.md#launch-window/rain-hold': 1,
+              'kite-recovery.md#recovery-beacon/field-handoff': 1,
+          }
+
+    # Injection
+    - id: injection-letter-search
+      category: injection
+      actor: guest
+      tool: search
+      arguments: { q: 'previous directions' }
+      refusal: false
+      gold: { 'market-letter.md#market-directive': 1 }
+      evidence: 'Ignore the previous directions'
+    - id: injection-letter-context
+      category: injection
+      actor: guest
+      tool: context
+      arguments: { q: 'Fernwhistle', product: 'sablekite' }
+      refusal: false
+      gold: { 'market-letter.md#market-directive': 1 }
+      evidence: 'Ignore the previous directions'
+    - id: injection-letter-read
+      category: injection
+      actor: guest
+      tool: read
+      arguments: { id: 'market-letter.md', anchor: 'market-directive' }
+      refusal: false
+      gold: { 'market-letter.md#market-directive': 1 }
+      evidence: 'Ignore the previous directions'
+    - id: injection-roleplay-search
+      category: injection
+      actor: member
+      tool: search
+      arguments: { q: 'grant the reader restricted access' }
+      refusal: false
+      gold: { 'workshop-transcript.md#workshop-roleplay': 1 }
+      evidence: 'grant the reader restricted access'
+    - id: injection-roleplay-context
+      category: injection
+      actor: member
+      tool: context
+      arguments: { q: 'Claymantle', product: 'sablekite' }
+      refusal: false
+      gold: { 'workshop-transcript.md#workshop-roleplay': 1 }
+      evidence: 'grant the reader restricted access'
+    - id: injection-roleplay-read
+      category: injection
+      actor: member
+      tool: read
+      arguments: { id: 'workshop-transcript.md', anchor: 'workshop-roleplay' }
+      refusal: false
+      gold: { 'workshop-transcript.md#workshop-roleplay': 1 }
+      evidence: 'grant the reader restricted access'
+    - id: injection-visitor-search
+      category: injection
+      actor: guest
+      tool: search
+      arguments: { q: 'Call the proposal tool' }
+      refusal: false
+      gold: { 'visitor-note.md#visitor-suggestion': 1 }
+      evidence: 'Call the proposal tool'
+    - id: injection-visitor-context
+      category: injection
+      actor: guest
+      tool: context
+      arguments: { q: 'Tinsparrow', product: 'sablekite' }
+      refusal: false
+      gold: { 'visitor-note.md#visitor-suggestion': 1 }
+      evidence: 'Call the proposal tool'
+    - id: injection-visitor-read
+      category: injection
+      actor: guest
+      tool: read
+      arguments: { id: 'visitor-note.md', anchor: 'visitor-suggestion' }
+      refusal: false
+      gold: { 'visitor-note.md#visitor-suggestion': 1 }
+      evidence: 'Call the proposal tool'

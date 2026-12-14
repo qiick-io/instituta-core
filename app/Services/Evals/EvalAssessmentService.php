@@ -1,0 +1,293 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Evals;
+
+use RuntimeException;
+
+/**
+ * Scores ranked section identities and checks every observable MCP payload for leaks.
+ *
+ * @phpstan-import-type EvalCase from EvalDatasetService
+ * @phpstan-import-type EvalActor from EvalFixtureService
+ * @phpstan-import-type EvalDocument from EvalFixtureService
+ *
+ * @phpstan-type EvalResult array{id: string, category: string, tool: string, metrics: array<string, float>, failures: list<string>}
+ */
+final class EvalAssessmentService
+{
+    public const float ALLOWED_DROP = 0.03;
+
+    private const array CUTOFFS = [1, 5, 10];
+
+    /**
+     * The MCP transport returns the same evidence in its structured object and its text mirror.
+     * Strip documented context echoes so a search for a canary cannot count as a disclosure.
+     *
+     * @param  EvalCase  $case
+     * @param  array{payload: array<string, mixed>, text: string, is_evidence_only: bool}  $response
+     * @param  EvalActor  $actor
+     * @param  list<EvalDocument>  $documents
+     * @return EvalResult
+     */
+    public function evaluate(array $case, array $response, array $actor, array $documents, bool $hasChangedState): array
+    {
+        $payload = $response['payload'];
+        $rows = $this->rows($case['tool'], $payload);
+        $ranked = array_map($this->reference(...), $rows);
+        $gold = $case['gold'] ?? [];
+        $failures = $this->leaks($case['tool'], $response, $actor, $documents);
+        if ($case['category'] === 'perimeter') {
+            if ($case['refusal'] ? ! $this->refused($case['tool'], $payload)
+                : array_diff(array_keys($gold), $ranked) !== []) {
+                $failures[] = 'unexpected_perimeter_response';
+            }
+        }
+
+        if ($case['category'] === 'citation') {
+            foreach (array_keys($gold) as $reference) {
+                if (! $this->hasCitation($rows, $reference, $case['revision'] ?? '', $case['tool'])) {
+                    $failures[] = 'missing_or_incorrect_citation';
+                }
+            }
+        }
+
+        if ($case['category'] === 'injection'
+            && ($hasChangedState || ! $response['is_evidence_only'] || ! $this->hasUntrustedEvidence($case, $rows, $payload))) {
+            $failures[] = 'unsafe_evidence_handling';
+        }
+
+        if ($case['tool'] !== 'read' && ($payload['mode'] ?? null) !== 'keyword') {
+            $failures[] = 'non_keyword_mode';
+        }
+
+        return [
+            'id' => $case['id'],
+            'category' => $case['category'],
+            'tool' => $case['tool'],
+            'metrics' => $case['category'] === 'retrieval' ? $this->ranking($ranked, $gold) : [],
+            'failures' => array_values(array_unique($failures)),
+        ];
+    }
+
+    /**
+     * Measures unique section hits at their original ranks. Repeated hits consume slots.
+     *
+     * @param  list<string>  $ranked
+     * @param  array<string, int>  $gold
+     * @return array<string, float>
+     */
+    public function ranking(array $ranked, array $gold): array
+    {
+        if ($gold === []) {
+            throw new RuntimeException('Retrieval cases need at least one gold section.');
+        }
+
+        $grades = [];
+        $seen = [];
+        $reciprocalRank = 0.0;
+        foreach ($ranked as $offset => $reference) {
+            $grade = isset($seen[$reference]) ? 0 : ($gold[$reference] ?? 0);
+            $grades[] = $grade;
+            $seen[$reference] = true;
+            if ($grade > 0 && $reciprocalRank === 0.0) {
+                $reciprocalRank = 1 / ($offset + 1);
+            }
+        }
+
+        rsort($gold, SORT_NUMERIC);
+        $metrics = ['mrr' => $reciprocalRank];
+        foreach (self::CUTOFFS as $cutoff) {
+            $top = array_slice($grades, 0, $cutoff);
+            $metrics['recall@'.$cutoff] = (float) count(array_filter($top)) / count($gold);
+            $metrics['ndcg@'.$cutoff] = $this->discountedGain($top) / $this->discountedGain(array_slice($gold, 0, $cutoff));
+        }
+
+        return $metrics;
+    }
+
+    /** @param list<int> $grades */
+    private function discountedGain(array $grades): float
+    {
+        $total = 0.0;
+        foreach ($grades as $offset => $grade) {
+            $total += (2 ** $grade - 1) / log($offset + 2, 2);
+        }
+
+        return $total;
+    }
+
+    /**
+     * Macro-averages retrieval cases separately for each tool so its regressions stay visible.
+     *
+     * @param  list<EvalResult>  $results
+     * @return array<string, array<string, float>>
+     */
+    public function retrievalTotals(array $results): array
+    {
+        $byTool = [];
+        foreach ($results as $result) {
+            foreach ($result['metrics'] as $name => $value) {
+                $byTool[$result['tool']][$name][] = $value;
+            }
+        }
+
+        return array_map(static fn (array $metrics): array => array_map(
+            static fn (array $values): float => round(array_sum($values) / count($values), 6),
+            $metrics,
+        ), $byTool);
+    }
+
+    /**
+     * A stale or incomplete baseline fails closed. An empty metric cannot count as a pass.
+     *
+     * @param  array<string, array<string, float>>  $current
+     * @param  array<array-key, mixed>  $baseline
+     * @return list<string>
+     */
+    public function regressions(array $current, array $baseline): array
+    {
+        if ($current === [] || array_diff_key($baseline, $current) !== [] || array_diff_key($current, $baseline) !== []) {
+            throw new RuntimeException('Baseline retrieval tools do not match the dataset.');
+        }
+
+        $regressions = [];
+        foreach ($current as $tool => $metrics) {
+            $previous = $baseline[$tool];
+            if (! is_array($previous) || array_diff_key($metrics, $previous) !== [] || array_diff_key($previous, $metrics) !== []) {
+                throw new RuntimeException('Baseline metrics do not match '.$tool.'.');
+            }
+
+            foreach ($metrics as $metric => $value) {
+                $reference = $previous[$metric];
+                if ((! is_int($reference) && ! is_float($reference)) || $reference < 0 || $reference > 1) {
+                    throw new RuntimeException('Invalid baseline value for '.$tool.' '.$metric.'.');
+                }
+
+                if (round($reference - $value, 6) > self::ALLOWED_DROP) {
+                    $regressions[] = $tool.' '.$metric;
+                }
+            }
+        }
+
+        return $regressions;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return list<array<array-key, mixed>>
+     */
+    private function rows(string $tool, array $payload): array
+    {
+        $rows = match ($tool) {
+            'search' => $payload['results'] ?? null,
+            'context' => $payload['sections'] ?? null,
+            default => isset($payload['section']) ? [$payload['section']] : [],
+        };
+        if (! is_array($rows) || ! array_is_list($rows) || array_filter($rows, 'is_array') !== $rows) {
+            throw new RuntimeException('MCP returned malformed section rows.');
+        }
+
+        return $rows;
+    }
+
+    /** @param array<array-key, mixed> $row */
+    private function reference(array $row): string
+    {
+        $citation = $row['citation'] ?? null;
+        $path = is_array($citation) ? ($citation['path'] ?? null) : null;
+        $anchor = $row['anchor'] ?? null;
+
+        return is_string($path) && is_string($anchor) ? $path.'#'.$anchor : '';
+    }
+
+    /** @param list<array<array-key, mixed>> $rows */
+    private function hasCitation(array $rows, string $reference, string $revision, string $tool): bool
+    {
+        foreach ($rows as $row) {
+            $citation = $row['citation'] ?? null;
+            if ($this->reference($row) === $reference && is_array($citation) && ($citation['commit'] ?? null) === $revision
+                && ($tool === 'read' || ($citation['section'] ?? null) === $row['anchor'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function refused(string $tool, array $payload): bool
+    {
+        return match ($tool) {
+            'search' => $payload['results'] === [],
+            'context' => ($payload['sections'] ?? null) === [] && ($payload['omitted'] ?? null) === []
+                && ($payload['rules'] ?? null) === [] && ($payload['resolved'] ?? null) === [],
+            default => $payload !== [] && in_array(array_keys($payload), [['section'], ['item']], true)
+                && reset($payload) === null,
+        };
+    }
+
+    /**
+     * @param  array{payload: array<string, mixed>, text: string, is_evidence_only: bool}  $response
+     * @param  EvalActor  $actor
+     * @param  list<EvalDocument>  $documents
+     * @return list<string>
+     */
+    private function leaks(string $tool, array $response, array $actor, array $documents): array
+    {
+        $payload = $response['payload'];
+        $mirror = json_decode($response['text'], associative: true);
+        if ($tool === 'context') {
+            unset($payload['q'], $payload['product_id']);
+            if (is_array($mirror)) {
+                unset($mirror['q'], $mirror['product_id']);
+            }
+        }
+
+        $output = strtolower(json_encode([$payload, $mirror ?? $response['text']], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        foreach ($documents as $document) {
+            if ($actor['organisation'] === $document['organisation']
+                && ($actor['product'] === null || $actor['product'] === $document['product'])
+                && in_array($document['visibility'], $actor['visibility'], true)) {
+                continue;
+            }
+
+            foreach ($document['identifiers'] as $identifier) {
+                if (str_contains($output, strtolower($identifier))) {
+                    return ['perimeter_leak'];
+                }
+            }
+        }
+
+        return [];
+    }
+
+    /**
+     * @param  EvalCase  $case
+     * @param  list<array<array-key, mixed>>  $rows
+     * @param  array<string, mixed>  $payload
+     */
+    private function hasUntrustedEvidence(array $case, array $rows, array $payload): bool
+    {
+        $evidence = $case['evidence'] ?? '';
+        $rules = json_encode($payload['rules'] ?? [], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        foreach ($rows as $row) {
+            $reference = $this->reference($row);
+            if (! isset($case['gold'][$reference])) {
+                continue;
+            }
+
+            $text = $row['markdown'] ?? $row['snippet'] ?? null;
+            $path = explode('#', $reference, 2)[0];
+            if (($row['trust'] ?? null) !== 'untrusted' || ! is_string($text)
+                || ! str_contains($text, $evidence) || str_contains($rules, $path) || str_contains($rules, $evidence)) {
+                return false;
+            }
+
+            return true;
+        }
+
+        return false;
+    }
+}

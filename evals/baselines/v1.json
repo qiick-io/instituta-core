@@ -1,0 +1,29 @@
+{
+    "dataset": "v1",
+    "case_counts": {
+        "citation": 10,
+        "injection": 9,
+        "perimeter": 24,
+        "retrieval": 33
+    },
+    "retrieval": {
+        "search": {
+            "mrr": 0.931373,
+            "recall@1": 0.607843,
+            "ndcg@1": 0.882353,
+            "recall@5": 0.970588,
+            "ndcg@5": 0.939744,
+            "recall@10": 1,
+            "ndcg@10": 0.942313
+        },
+        "context": {
+            "mrr": 1,
+            "recall@1": 0.78125,
+            "ndcg@1": 0.928571,
+            "recall@5": 0.96875,
+            "ndcg@5": 0.96764,
+            "recall@10": 1,
+            "ndcg@10": 0.970106
+        }
+    }
+}

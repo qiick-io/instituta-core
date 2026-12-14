@@ -41,6 +41,8 @@ HTTP MCP is available by default and uses the same perimeter as REST. The server
 
 Local stdio (`php artisan instituta:mcp --path=<folder>`) serves its existing offline tools for a single folder.
 
+The [public MCP evals](../evals/README.md) show how to reproduce the HTTP server's retrieval and safety checks with synthetic data.
+
 ## MCP authentication
 
 Remote clients can connect using OAuth 2.1 with PKCE S256 and RFC 8707 resource binding. In **Settings → Instance → Integrations**, copy the MCP URL and follow the instructions for Claude.ai, ChatGPT, or Claude Code. The public issuer is the HTTPS `APP_URL`. Access tokens are scoped to `APP_URL/mcp` and expire after 15 minutes by default.
