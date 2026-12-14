@@ -30,6 +30,10 @@ class CheckCommand extends Command
 
     public function handle(BrainResourceRegistryService $resources, CreateMigrationSchemaService $schema, DatabaseManager $database, BrainPerimeterViewsService $views): int
     {
+        if ($this->call('settings:check') !== self::SUCCESS) {
+            return self::FAILURE;
+        }
+
         $schemaProblems = $schema->problems($database);
 
         if ($schemaProblems !== []) {

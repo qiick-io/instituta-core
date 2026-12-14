@@ -18,8 +18,8 @@ use InvalidArgumentException;
 use Qiick\Access\Data\ActorContextData;
 use Qiick\Access\Enums\ActorKindEnum;
 use Qiick\Access\Laravel\AccessContext;
-use Qiick\ApiKeys\FailedAttemptLimiter;
-use Qiick\ApiKeys\UsageRecorder;
+use Qiick\ApiKeys\ApiKeyUsageService;
+use Qiick\ApiKeys\FailedAttemptLimiterService;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
 
@@ -29,7 +29,7 @@ use Throwable;
  * Never establishes a web session. Failures use RFC 6750 `error` values alongside
  * the existing contract `code` so agents already branching on `code` keep working.
  * Failed guesses (missing, unknown or invalid keys) are counted per IP through
- * {@see FailedAttemptLimiter} so auth-before-throttle still rate-limits attackers.
+ * {@see FailedAttemptLimiterService} so auth-before-throttle still rate-limits attackers.
  */
 final class AuthenticateApiKeyMiddleware
 {
@@ -42,8 +42,8 @@ final class AuthenticateApiKeyMiddleware
         private readonly ApiKeyIssuerService $keys,
         private readonly BrainRequestScopeService $perimeters,
         private readonly McpApiKeyLifetimeService $mcpLifetime,
-        private readonly FailedAttemptLimiter $failedAttempts,
-        private readonly UsageRecorder $usageRecorder,
+        private readonly FailedAttemptLimiterService $failedAttempts,
+        private readonly ApiKeyUsageService $usageRecorder,
     ) {}
 
     /**
@@ -187,7 +187,7 @@ final class AuthenticateApiKeyMiddleware
             $key->last_used_at?->toDateTimeImmutable(),
             $key->last_used_ip,
             $clientIp,
-            (int) config('api-keys.usage_throttle_seconds', UsageRecorder::DEFAULT_THROTTLE_SECONDS),
+            (int) config('api-keys.usage_throttle_seconds', ApiKeyUsageService::DEFAULT_THROTTLE_SECONDS),
             (bool) config('api-keys.usage_bypass_throttle_on_ip_change', true),
         )) {
             return;

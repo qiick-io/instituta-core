@@ -15,6 +15,7 @@ use Illuminate\Support\Str;
 use Qiick\Access\Erasure\AccessEraser;
 use Qiick\AiConversations\Erasure\AiConversationsEraser;
 use Qiick\McpOAuth\Erasure\McpOAuthEraser;
+use Qiick\Settings\Erasure\SettingsEraser;
 
 /**
  * Erases a dashboard user without destroying the evidence of what they did.
@@ -37,6 +38,7 @@ class DeleteUserAction
         'ip',
         'user_agent',
         'last_login_ip',
+        'user_public_id',
         'password',
         'two_factor_secret',
         'two_factor_recovery_codes',
@@ -70,6 +72,7 @@ class DeleteUserAction
             app(ForgetIdempotencyKeysAction::class)->forPrincipals($principalIds);
             app(McpOAuthEraser::class)->erase($databaseKey, $publicId, McpOAuthEraser::ANONYMISE);
             app(AccessEraser::class)->erase($databaseKey, $publicId, AccessEraser::ANONYMISE);
+            app(SettingsEraser::class)->erase($databaseKey, $publicId, 'anonymise');
             $this->anonymiseApiKeys($principalIds, $publicId);
             $this->anonymiseActivity($databaseKey, $principalIds, $apiKeyIds);
             app(AiConversationsEraser::class)->erase($databaseKey, $publicId, AiConversationsEraser::DELETE);

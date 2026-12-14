@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **qiick package release candidates** (#655). Adopt Access, API Keys, HTTP Basics, MCP OAuth, Outbound and Settings at `1.0.0-rc.1`. The standard upgrade expands the existing schema, preserves stored settings and credentials, and runs the package deployment checks. OAuth activity uses public user identifiers and deleting an organisation audits the count of removed settings. [Upgrade notes and required Laravel Cloud changes](docs/upgrade.md#qiick-package-release-candidates)
+
 - **Source visibility** (#653). The source setting is now the default and widest visibility for all current items. Files and the optional manifest can narrow it. Sync reports and Activity record declarations that exceed the setting. Authorised source edits apply immediately to search, REST and MCP reads, and tighter settings also restrict history. The [standard upgrade](docs/upgrade.md#source-visibility) caps existing data in place.
 
 - **Visibility choice copy** (#649). Public / Internal / Restricted radio cards on Add source, source settings, API key Widest visibility and Groups Brain access show a one-line meaning under each option and a shared (?) help with pick examples, in en / it / de.

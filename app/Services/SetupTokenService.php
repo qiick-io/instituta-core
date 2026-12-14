@@ -18,11 +18,13 @@ use Illuminate\Support\Str;
  */
 class SetupTokenService
 {
+    public const string SETTING_KEY = 'first_owner';
+
     private const array STATE_SETTING = [
         'scope' => SettingsRepositoryService::SCOPE_INSTANCE,
         'scope_id' => SettingsRepositoryService::SCOPE_ID_INSTANCE,
         'group' => 'setup',
-        'key' => 'first_owner',
+        'key' => self::SETTING_KEY,
     ];
 
     public function isClosed(): bool
@@ -131,8 +133,9 @@ class SetupTokenService
     private function withLockedState(Closure $operation): mixed
     {
         return DB::transaction(function () use ($operation): mixed {
+            $timestamp = now();
             Setting::query()->toBase()->upsert(
-                [self::STATE_SETTING],
+                [[...self::STATE_SETTING, 'created_at' => $timestamp, 'updated_at' => $timestamp]],
                 array_keys(self::STATE_SETTING),
                 ['key'],
             );

@@ -15,13 +15,16 @@ use App\Http\Middleware\SetLocaleMiddleware;
 use App\Http\Middleware\SetPermissionsTeamFromOrganisationMiddleware;
 use App\Http\Middleware\SetSecurityHeadersMiddleware;
 use App\Http\Responses\RenderHttpErrorResponse;
+use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use Illuminate\Foundation\Application;
+use Illuminate\Foundation\Bootstrap\RegisterProviders;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Env;
+use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
 $application = Application::configure(basePath: dirname(__DIR__))
@@ -87,6 +90,13 @@ $application = Application::configure(basePath: dirname(__DIR__))
             return RenderHttpErrorResponse::render($exception, $request);
         });
     })->create();
+
+$application->beforeBootstrapping(RegisterProviders::class, static function (Application $app): void {
+    $command = PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === $app->basePath('artisan')
+        ? (new ArgvInput)->getFirstArgument()
+        : null;
+    LegacyMcpOAuthEnvironmentService::prepare($app, $command);
+});
 
 // Capture externally supplied settings before dotenv loads and Artisan resolves command names.
 $runtimeKeys = ['APP_ENV', 'APP_KEY', 'APP_URL', 'DB_CONNECTION', 'DB_URL', 'DB_HOST', 'DB_DATABASE', 'LARAVEL_CLOUD'];

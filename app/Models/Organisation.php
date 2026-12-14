@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Actions\DeleteOrganisationSettingsAction;
 use Database\Factories\OrganisationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
@@ -26,6 +27,16 @@ class Organisation extends Model
 {
     /** @use HasFactory<OrganisationFactory> */
     use HasFactory, HasUuids;
+
+    /** Eloquent calls this after accepting the deletion, while the parent row still exists. */
+    protected function performDeleteOnModel(): void
+    {
+        $this->getConnection()->transaction(function (): void {
+            $actor = auth()->user();
+            app(DeleteOrganisationSettingsAction::class)->execute($this, $actor instanceof User ? $actor : null);
+            parent::performDeleteOnModel();
+        });
+    }
 
     /**
      * @return HasMany<Company, $this>

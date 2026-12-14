@@ -21,6 +21,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
+use Qiick\ApiKeys\TokenCodecService;
 use Spatie\Activitylog\Support\LogOptions;
 use Symfony\Component\HttpFoundation\IpUtils;
 
@@ -98,6 +99,12 @@ class ApiKey extends Model
 
     /** Three-letter product prefix in the fleet token format. */
     public const DEFAULT_PREFIX = 'ins';
+
+    /** Instituta issues version 1 tokens while the database accepts explicitly tagged versions. */
+    protected $attributes = [
+        'token_version' => 1,
+        'hash_algorithm' => TokenCodecService::DEFAULT_HASH_ALGORITHM,
+    ];
 
     /** The first 12 bytes of an IPv4-mapped IPv6 address (`::ffff:0:0/96`). */
     private const string IPV4_MAPPED_PREFIX = "\0\0\0\0\0\0\0\0\0\0\xff\xff";

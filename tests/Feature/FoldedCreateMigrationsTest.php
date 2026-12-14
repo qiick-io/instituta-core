@@ -15,11 +15,13 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         ->values();
 
     expect($migrationFiles->filter(fn (string $name): bool => (bool) preg_match(
-        '/_(add_|align_|alter_|reapply_|use_)/',
+        '/_(add_|align_|alter_|extend_|reapply_|use_)/',
         $name,
     ))->values()->all())->toBe([
         '2026_12_03_180000_add_metadata_to_agent_conversation_contexts_table.php',
         '2026_12_14_103659_add_declared_visibility_to_items_table.php',
+        '2026_12_14_162029_extend_settings_for_package_adoption.php',
+        '2026_12_14_162326_align_existing_schema_with_package_candidates.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();

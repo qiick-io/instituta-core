@@ -37,6 +37,11 @@ final class CreateMigrationSchemaService
             $liveTables = array_fill_keys($schema->getTableListing($schema->getCurrentSchemaName(), false), true);
 
             foreach ($tables as $table => $columns) {
+                // settings:check owns the expanded schema rather than the original create migration.
+                if ($table === 'settings') {
+                    continue;
+                }
+
                 if (! isset($liveTables[$connection->getTablePrefix().$table])) {
                     $problems[] = "Table [{$table}] is missing.";
 

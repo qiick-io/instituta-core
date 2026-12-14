@@ -18,7 +18,7 @@ use App\Services\Authorization\BrainGrantService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
-use Qiick\ApiKeys\FailedAttemptLimiter;
+use Qiick\ApiKeys\FailedAttemptLimiterService;
 use Spatie\Activitylog\Models\Activity;
 
 /**
@@ -319,7 +319,7 @@ it('refuses every secret of a key from outside its IP allowlist the same way, wh
 
     expect(array_unique(array_map('json_encode', $outsideAnswers)))->toHaveCount(1)
         // Every refusal counts as a failed attempt, as a 401 would.
-        ->and(RateLimiter::attempts((string) app(FailedAttemptLimiter::class)->bucketKey('127.0.0.1')))->toBe(6);
+        ->and(RateLimiter::attempts((string) app(FailedAttemptLimiterService::class)->bucketKey('127.0.0.1')))->toBe(6);
 
     $this->withServerVariables(['REMOTE_ADDR' => '203.0.113.10'])
         ->getJson('/api/v1/scopes', $headers($firstPlain))

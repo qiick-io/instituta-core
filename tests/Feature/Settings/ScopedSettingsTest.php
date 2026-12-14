@@ -2,9 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Models\Activity;
+use App\Models\Organisation;
 use App\Models\Setting;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
@@ -55,4 +58,55 @@ test('a duplicate instance key is refused on postgresql and mysql', function ():
         'key' => 'app_name',
         'value' => 'second',
     ]))->toThrow(QueryException::class);
+});
+
+test('settings archives export decoded values from Instituta settings', function (): void {
+    app(SettingsRepositoryService::class)->setMany([
+        'login_max_attempts' => 7,
+        SettingsRepositoryService::INGEST_DENYLIST => ['example'],
+    ]);
+
+    expect(Artisan::call('settings:export'))->toBe(0);
+    $values = array_column(json_decode(Artisan::output(), true, flags: JSON_THROW_ON_ERROR)['settings'], 'value', 'key');
+
+    expect($values)->toBe([
+        'login_max_attempts' => 7,
+        SettingsRepositoryService::INGEST_DENYLIST => ['example'],
+    ]);
+});
+
+test('organisation deletion erases its settings and audits only the identifiers and count', function (): void {
+    $organisation = Organisation::factory()->create();
+    $otherOrganisation = Organisation::factory()->create();
+    $timestamp = now();
+
+    foreach ([$organisation, $otherOrganisation] as $owner) {
+        DB::table('settings')->insert([
+            'scope' => 'organisation',
+            'scope_id' => $owner->id,
+            'organisation_id' => $owner->id,
+            'group' => 'app',
+            'key' => 'app_name',
+            'value' => json_encode('private setting'),
+            'created_at' => $timestamp,
+            'updated_at' => $timestamp,
+        ]);
+    }
+
+    Activity::creating(static function (Activity $activity) use ($organisation): void {
+        if ($activity->event === 'organisation_settings_deleted') {
+            expect(Organisation::query()->whereKey($organisation->id)->exists())->toBeTrue()
+                ->and(DB::table('settings')->where('organisation_id', $organisation->id)->exists())->toBeFalse();
+        }
+    });
+
+    $organisation->delete();
+
+    $this->assertModelMissing($organisation);
+    $this->assertDatabaseMissing('settings', ['organisation_id' => $organisation->id]);
+    $this->assertDatabaseHas('settings', ['organisation_id' => $otherOrganisation->id]);
+    $audit = Activity::query()->where('event', 'organisation_settings_deleted')->sole();
+    expect($audit->properties->get('organisation_id'))->toBe($organisation->id)
+        ->and($audit->properties->get('deleted_count'))->toBe(1)
+        ->and($audit->properties->toJson())->not->toContain('private setting');
 });

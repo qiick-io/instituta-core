@@ -6,7 +6,7 @@ namespace App\Services;
 
 use App\Models\Source;
 use Illuminate\Support\Str;
-use Qiick\Outbound\Webhooks\SeenWebhookIdStoreContract;
+use Qiick\Outbound\Contracts\SeenWebhookIdStoreContract;
 use Qiick\Outbound\Webhooks\StandardWebhookVerifier;
 use Qiick\Outbound\Webhooks\WebhookException;
 use Qiick\Outbound\Webhooks\WebhookIdClaim;

@@ -7,7 +7,7 @@ Commands in order, and what success looks like after each one (fleet convention 
 1. Back up the database, `.env` and private file storage first. [Backup runbook](../backup.md)
 2. Put the new release in place (`git checkout vX.Y.Z` or the new image) and install its dependencies (`composer install --no-dev --optimize-autoloader`, and `npm ci && npm run build` when the built assets ship with the release).
 3. Run the upgrade command: `php artisan instituta:upgrade --force` (migrations, `instituta:sync-permissions`, queue restart). Success is a **zero exit status** and the line `Automated subset done.`. The upgrade **clears** any on-disk configuration cache first; if one was present, it clears it and re-runs itself in a fresh process so the steps use this release's files and the target from CLI `--env` / process `APP_ENV` — never an environment name baked into an old cache. It then re-checks the cache before migrating and runs `optimize:clear` and `queue:restart`. It does **not** run `config:cache`, `route:cache`, `event:cache`, `view:cache` or an in-process `optimize`.
-   `instituta:upgrade` runs `instituta:check` immediately after migrate so missing tables, columns or brain candidate views block the deploy before permission sync. It runs `access:check` and `ai-conversations:check` before `queue:restart`. If a check fails, run it directly to see the full remediation message. For beta schema drift, follow [the database reset instructions](../upgrade.md#recreate-an-earlier-beta-database).
+   `instituta:upgrade` runs `instituta:check` and the Settings schema check immediately after migrate, before permission sync. It runs the Access, AI Conversations, API Keys, HTTP Basics, Outbound and MCP OAuth checks before `queue:restart`. If a check fails, run it directly to see the full remediation message.
 4. Rebuild the configuration cache in the **deploy pipeline** (not in `instituta:upgrade`), only when the cache build will select the same dotenv files as production boots:
    - Set `APP_ENV` in the **real process environment** (platform / host env vars, the way Laravel Cloud injects them), not only as a key inside `.env`. A value that exists only in `.env` can make `php artisan config:cache` load `.env.production` (or another `.env.{name}`) and bake the wrong database target into the cache.
    - Use the same exported `APP_ENV` (or explicit `--env=`) for build, `config:cache` / `optimize`, and runtime.
@@ -17,6 +17,8 @@ Commands in order, and what success looks like after each one (fleet convention 
 5. Check `GET /health/live` and `GET /health/ready` both return `200`, then sign in.
 
 ## Laravel Cloud
+
+For the package RC upgrade, save existing OAuth and CIMD opt-outs and [remove the retired variables](../upgrade.md#laravel-cloud-environment-cleanup) before the build.
 
 For a new instance, run migrations in the deploy pipeline and use `php artisan instituta:setup-link` in Cloud Commands. Open the link and follow [First run](../installation.md#first-run). Manage the database connection and `APP_URL` in the Cloud environment. The installer refuses to modify the serving replica's `.env` unless explicitly passed `--write-env`.
 
