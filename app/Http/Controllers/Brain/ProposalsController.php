@@ -130,13 +130,11 @@ final class ProposalsController extends Controller
         try {
             $this->updateStatus->execute(
                 $perimeter,
-                null,
                 $model,
                 new UpdateProposalStatusData(
                     status: ProposalStatusEnum::from($request->validated('status')),
                     note: $request->validated('note'),
                 ),
-                'web',
                 $user,
             );
         } catch (InvalidArgumentException $exception) {

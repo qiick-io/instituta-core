@@ -95,6 +95,26 @@ it('records a worker failure once without exposing the exception to the reviewer
     expect(Activity::query()->where('event', 'proposal.materialisation_failed')->where('subject_id', $proposal->id)->count())->toBe(1);
 });
 
+it('fails a previously accepted Git proposal before running Git if its payload contains sensitive content', function (): void {
+    $source = Source::factory()->github()->create();
+    $proposal = Proposal::factory()->accepted()->create([
+        'organisation_id' => $source->organisation_id,
+        'scope_id' => $source->organisation_id,
+        'source_id' => $source->id,
+        'body' => '-----BEGIN PRIVATE KEY-----',
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
+    ]);
+    Process::fake();
+    Http::fake();
+
+    $result = app(MaterialiseProposalAction::class)->execute($proposal->fresh());
+
+    expect($result->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed)
+        ->and($result->materialisation_error)->toBe('Remove secrets or personal data and submit valid UTF-8 text.');
+    Process::assertNothingRan();
+    Http::assertNothingSent();
+});
+
 it('materialises a github proposal as a pushed branch and pull request', function (): void {
     $organisation = Organisation::factory()->create();
     $credential = GitCredential::factory()->for($organisation)->create(['secret' => 'example-organisation-token']);
@@ -320,6 +340,45 @@ it('keeps local materialisation in a review workspace without mutating the sourc
         ->toStartWith("---\ntitle: Coding rules")
         ->toEndWith("---\n# Updated locally\n");
 });
+
+it('screens assembled Markdown before committing a frontmatter-only change', function (string $marker): void {
+    $source = Source::factory()->create(['path' => null]);
+    $fixture = storage_path('framework/testing/screened-proposal-'.$source->id);
+    $contents = "# Existing note\n\n".$marker."\n";
+    File::ensureDirectoryExists($fixture);
+    File::put($fixture.'/note.md', $contents);
+    config(['instituta.ingest.local_source_roots' => [dirname($fixture)]]);
+    $source->update(['local_path' => $fixture]);
+
+    $proposal = Proposal::factory()->accepted()->create([
+        'organisation_id' => $source->organisation_id,
+        'scope_id' => $source->organisation_id,
+        'source_id' => $source->id,
+        'action' => ProposalActionEnum::Update,
+        'path' => 'note.md',
+        'body' => null,
+        'frontmatter_changes' => ['title' => 'New title'],
+        'base_content_hash' => hash('sha256', "note.md\n".$contents),
+        'materialisation_status' => ProposalMaterialisationStatusEnum::Pending,
+    ]);
+    $workspace = storage_path('app/instituta/proposals/'.$proposal->id);
+    Process::fake();
+
+    try {
+        $result = app(MaterialiseProposalAction::class)->execute($proposal->fresh());
+
+        expect($result->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed)
+            ->and($result->materialisation_error)->toBe('Remove secrets or personal data and submit valid UTF-8 text.')
+            ->and(File::get($workspace.'/note.md'))->toBe($contents);
+        Process::assertNotRan(fn (PendingProcess $process): bool => in_array('commit', (array) $process->command, true));
+    } finally {
+        File::deleteDirectory($fixture);
+        File::deleteDirectory($workspace);
+    }
+})->with([
+    'literal PEM header' => ['-----BEGIN PRIVATE KEY-----'],
+    'obfuscated PEM header' => ["-----BEGIN\u{200B} PRIVATE%20KEY-----"],
+]);
 
 it('refuses unsafe relative paths', function (): void {
     $organisation = Organisation::factory()->create();

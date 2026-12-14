@@ -854,12 +854,11 @@ paths:
     /proposals/{id}:
         patch:
             tags: [Contract]
-            summary: Accept or reject an open proposal
+            summary: Legacy proposal decision endpoint
             description: >-
-                Accepting is a human decision. A key never accepts a proposal that it or its
-                principal opened, and keys of agent or service principals may only reject. A refused
-                accept answers 422
-                with the reason and leaves the proposal open.
+                Accept or reject proposals in the web app with a signed-in reviewer account.
+                Authenticated API keys receive 403 before proposal lookup.
+            deprecated: true
             operationId: updateProposal
             security:
                 - ApiKeyBearer: []
@@ -869,32 +868,15 @@ paths:
                   required: true
                   schema:
                       type: string
-            requestBody:
-                required: true
-                content:
-                    application/json:
-                        schema:
-                            type: object
-                            required: [status]
-                            properties:
-                                status:
-                                    type: string
-                                    enum: [accepted, rejected]
             responses:
-                '200':
-                    description: Updated proposal summary
-                    content:
-                        application/json:
-                            schema:
-                                $ref: '#/components/schemas/ProposalSummary'
                 '401':
                     $ref: '#/components/responses/Unauthorized'
                 '403':
-                    $ref: '#/components/responses/Forbidden'
-                '404':
-                    $ref: '#/components/responses/NotFound'
-                '422':
-                    $ref: '#/components/responses/ValidationError'
+                    description: Proposal decisions require a signed-in reviewer
+                    content:
+                        application/json:
+                            schema:
+                                $ref: '#/components/schemas/Message'
 components:
     securitySchemes:
         ApiKeyBearer:

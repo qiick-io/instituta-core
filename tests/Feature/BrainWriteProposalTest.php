@@ -19,6 +19,7 @@ use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\SettingsRepositoryService;
 use Illuminate\Support\Facades\Queue;
 
 /**
@@ -136,7 +137,6 @@ it('creates lists and accepts proposals without exposing body in responses or au
         ->assertJsonPath('proposals.0.trust', 'untrusted')
         ->assertJsonMissingPath('proposals.0.body');
 
-    // A key never accepts its own proposal (#197): a second person of the organisation decides.
     $reviewer = Principal::factory()->create(['organisation_id' => $seed['org']->id]);
     createBrainGrant([
         'principal_id' => $reviewer->id,
@@ -145,21 +145,9 @@ it('creates lists and accepts proposals without exposing body in responses or au
         'role' => RoleEnum::Owner,
         'max_visibility' => VisibilityEnum::Restricted,
     ]);
-    $reviewerKey = app(CreateApiKeyAction::class)->execute(
-        principal: $reviewer,
-        name: 'reviewer',
-        scopeType: ScopeTypeEnum::Organisation,
-        scopeId: $seed['org']->id,
-        role: RoleEnum::Owner,
-        maxVisibility: VisibilityEnum::Restricted,
-        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
-    );
-
-    $this->patchJson('/api/v1/proposals/'.$proposalId, [
-        'status' => 'accepted',
-    ], ['Authorization' => 'Bearer '.$reviewerKey['plain']])
-        ->assertOk()
-        ->assertJsonPath('status', 'accepted');
+    $this->actingAs($reviewer->user)
+        ->patch(route('review.proposals.update', $proposalId), ['status' => 'accepted'])
+        ->assertRedirect(route('review.proposals.show', $proposalId));
 
     expect(Proposal::query()->whereKey($proposalId)->value('status'))->toBe(ProposalStatusEnum::Accepted)
         ->and(Proposal::query()->whereKey($proposalId)->value('materialisation_status'))
@@ -193,7 +181,65 @@ it('isolates proposals across organisations', function (): void {
 
     $this->patchJson('/api/v1/proposals/'.$created->json('id'), [
         'status' => 'rejected',
-    ], writeAuth($seedB))->assertNotFound();
+    ], writeAuth($seedB))->assertForbidden();
+});
+
+it('refuses sensitive Git proposal fields without storing or echoing matched values', function (string $field, string $sensitive): void {
+    $seed = writeSeedOwnerKey();
+    $source = Source::factory()->for($seed['org'])->github()->create();
+    app(SettingsRepositoryService::class)->setMany([
+        SettingsRepositoryService::INGEST_DENYLIST => ['private feature codename', 'Ｄémo confidentiel'],
+    ]);
+    $payload = [
+        'action' => $field === 'frontmatter' ? 'update' : 'create',
+        'stable_key' => 'rules/clean',
+        'title' => 'Proposed change',
+        'path' => 'rules/clean.md',
+        'body' => '# Clean',
+        'source_id' => $source->id,
+    ];
+    $payload[$field] = $field === 'frontmatter' ? ['summary' => $sensitive] : $sensitive;
+
+    $response = $this->postJson('/api/v1/proposals', $payload, writeAuth($seed))
+        ->assertUnprocessable()
+        ->assertJsonPath('error', 'invalid_change');
+
+    expect($response->getContent())->not->toContain($sensitive)
+        ->and(Proposal::query()->exists())->toBeFalse()
+        ->and(Activity::query()->where('description', 'proposal.opened')->exists())->toBeFalse();
+})->with([
+    'body secret' => ['body', '-----BEGIN PRIVATE KEY-----'],
+    'title personal data' => ['title', 'review-fixture@contacts.localhost'],
+    'frontmatter personal data' => ['frontmatter', 'review-fixture@contacts.localhost'],
+    'frontmatter secret on its own line' => ['frontmatter', "Description\nCLIENT_SECRET=placeholder"],
+    'body denylist hit' => ['body', 'Private Feature Codename'],
+    'percent-encoded denylist hit' => ['body', 'Private%2520Feature%2520Codename'],
+    'zero-width denylist hit' => ['body', "Private\u{200B} Feature Codename"],
+    'compatibility-normalised denylist hit' => ['title', 'Ｐｒｉｖａｔｅ Ｆｅａｔｕｒｅ Ｃｏｄｅｎａｍｅ'],
+    'invisible variation selector in denylist hit' => ['frontmatter', "Private Feature Code\u{FE0F}name"],
+    'Unicode denylist setting' => ['body', 'DÉMO CONFIDENTIEL'],
+    'percent-encoded PEM header' => ['body', '-----BEGIN PRIVATE%20KEY-----'],
+    'zero-width PEM header' => ['body', "-----BEGIN\u{2060} PRIVATE KEY-----"],
+    'combined encodings in PEM header' => ['body', '－－－－－ＢＥＧＩＮ%E2%80%8B%2520PRIVATE%20KEY－－－－－'],
+    'percent-encoded personal data' => ['body', 'review-fixture%40contacts.localhost'],
+    'decoded null byte' => ['body', 'Text%00with a null byte'],
+    'decoded invalid UTF-8' => ['body', 'Text%FFwith an invalid byte'],
+    'input beyond the decode limit' => ['body', 'Private%25252520Feature%25252520Codename'],
+]);
+
+it('preserves clean Markdown after screening its normalised forms', function (): void {
+    $seed = writeSeedOwnerKey();
+    $body = "# Ｒｅｖｉｅｗ\n\nSee [this page](https://example.test/one%20page).";
+
+    $response = $this->postJson('/api/v1/proposals', [
+        'action' => 'create',
+        'stable_key' => 'rules/clean-link',
+        'title' => 'Clean link',
+        'path' => 'rules/clean-link.md',
+        'body' => $body,
+    ], writeAuth($seed))->assertCreated();
+
+    expect(Proposal::query()->findOrFail($response->json('id'))->body)->toBe($body);
 });
 
 it('refuses brain:write when the issuer cannot propose Brain changes', function (): void {

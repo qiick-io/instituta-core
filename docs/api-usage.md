@@ -15,9 +15,8 @@ Typical reads: scopes, items, search, neighbours (graph), resolved product view,
 Writes use **proposals** only when the key has `brain:write` (owner/member role; never direct durable-store writes):
 
 - `GET/POST /api/v1/proposals`
-- `PATCH /api/v1/proposals/{id}` (`accepted` / `rejected`)
 
-Proposal bodies are not echoed in list responses or activity logs.
+Proposal bodies stay out of list responses and activity logs. A signed-in reviewer accepts or rejects a proposal in the web UI. The old `PATCH /api/v1/proposals/{id}` route returns `403` to API keys.
 
 ### Retries and `Idempotency-Key`
 

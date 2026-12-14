@@ -25,9 +25,6 @@ use App\Services\BrainRequestScopeService;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 use Laravel\Mcp\Enums\ProtocolVersion;
-use Qiick\Access\Data\ActorContextData;
-use Qiick\Access\Enums\ActorKindEnum;
-use Qiick\Access\Laravel\AccessContext;
 
 /**
  * Accepting a write proposal is a human decision (#197).
@@ -92,14 +89,9 @@ function decideOverRest(string $proposalId, string $plainKey, string $status): T
     return test()->patchJson('/api/v1/proposals/'.$proposalId, ['status' => $status], ['Authorization' => 'Bearer '.$plainKey]);
 }
 
-it('refuses self-acceptance over REST and keeps decisions off MCP', function (): void {
+it('keeps decisions off MCP', function (): void {
     $author = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
     $proposalId = openProposalWith($author['plain']);
-
-    decideOverRest($proposalId, $author['plain'], 'accepted')
-        ->assertUnprocessable()
-        ->assertJsonPath('message', 'A proposal cannot be accepted by the key or principal that opened it.')
-        ->assertJsonPath('error', 'self_accept_refused');
 
     $otherPerson = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
     $this->postJson('/mcp', [
@@ -117,87 +109,53 @@ it('refuses self-acceptance over REST and keeps decisions off MCP', function ():
     Queue::assertNotPushed(MaterialiseProposalJob::class);
 });
 
-it('refuses another key of the same principal accepting its proposal', function (): void {
-    $person = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
-    $proposalId = openProposalWith($person['plain']);
-    $secondKey = app(CreateApiKeyAction::class)->execute(
-        principal: $person['principal'],
-        name: 'second',
-        scopeType: ScopeTypeEnum::Organisation,
-        scopeId: $this->organisation->id,
-        role: RoleEnum::Owner,
-        maxVisibility: VisibilityEnum::Restricted,
-        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value]);
-
-    decideOverRest($proposalId, $secondKey['plain'], 'accepted')->assertUnprocessable();
-});
-
-it('refuses MCP proposal decisions even when the key may decide over REST', function (ProposalStatusEnum $status): void {
+it('refuses key and agent perimeters at the decision action even with a human session', function (ProposalStatusEnum $status): void {
     $author = acceptanceKey($this->organisation, PrincipalTypeEnum::Agent);
     $reviewer = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
     $proposalId = openProposalWith($author['plain']);
     $proposal = Proposal::query()->findOrFail($proposalId);
-    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($reviewer['key']);
+    $scopes = app(BrainRequestScopeService::class);
+    $keyPerimeter = $scopes->fromApiKey($reviewer['key']);
+    $humanPerimeter = $scopes->forScope($reviewer['principal'], ScopeTypeEnum::Organisation, $this->organisation->id);
+    $user = $reviewer['principal']->user;
+    $this->actingAs($user);
 
-    $context = app(AccessContext::class);
-    $context->push(new ActorContextData(ActorKindEnum::ApiKey, null, $reviewer['key']->id));
-
-    try {
+    foreach ([$keyPerimeter, $humanPerimeter->forAgent()] as $requestPerimeter) {
         expect(fn () => app(UpdateProposalStatusAction::class)->execute(
-            $perimeter, $reviewer['key'], $proposal, new UpdateProposalStatusData($status), 'mcp'))->toThrow(fn (ContractException $exception) => expect($exception->errorCode)->toBe(ContractErrorCodeEnum::Forbidden));
-    } finally {
-        $context->pop();
+            $requestPerimeter, $proposal, new UpdateProposalStatusData($status), $user))
+            ->toThrow(fn (ContractException $exception) => expect($exception->errorCode)->toBe(ContractErrorCodeEnum::Forbidden));
     }
 
     expect($proposal->refresh()->status)->toBe(ProposalStatusEnum::Open);
     Queue::assertNotPushed(MaterialiseProposalJob::class);
-    decideOverRest($proposalId, $reviewer['plain'], $status->value)
-        ->assertOk()->assertJsonPath('status', $status->value);
 })->with([ProposalStatusEnum::Accepted, ProposalStatusEnum::Rejected]);
 
-it('refuses agent and service keys accepting but lets them reject', function (PrincipalTypeEnum $type): void {
+it('refuses every owner key both decisions before looking up the proposal', function (PrincipalTypeEnum $type): void {
     $author = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
     $decider = acceptanceKey($this->organisation, $type);
 
-    $firstId = openProposalWith($author['plain']);
-    decideOverRest($firstId, $decider['plain'], 'accepted')
-        ->assertUnprocessable()
-        ->assertJsonPath('message', 'Agent and service keys cannot accept proposals; a person must accept them.');
+    $proposalId = openProposalWith($author['plain']);
+    foreach (['accepted', 'rejected'] as $status) {
+        decideOverRest($proposalId, $decider['plain'], $status)->assertForbidden()->assertJsonPath('error', 'forbidden');
+        decideOverRest('missing-proposal', $decider['plain'], $status)->assertForbidden()->assertJsonPath('error', 'forbidden');
+        decideOverRest($proposalId, $author['plain'], $status)->assertForbidden()->assertJsonPath('error', 'forbidden');
+    }
 
-    decideOverRest($firstId, $decider['plain'], 'rejected')
-        ->assertOk()
-        ->assertJsonPath('status', 'rejected');
-})->with([PrincipalTypeEnum::Agent, PrincipalTypeEnum::Service]);
+    expect(Proposal::query()->findOrFail($proposalId)->status)->toBe(ProposalStatusEnum::Open);
+    Queue::assertNotPushed(MaterialiseProposalJob::class);
+})->with([PrincipalTypeEnum::Person, PrincipalTypeEnum::Agent, PrincipalTypeEnum::Service]);
 
 it('has no install-wide override that lets agent keys accept (item 250)', function (): void {
     expect(config('instituta.proposals'))->toBeNull();
 });
 
-it('lets a person key accept an agent\'s proposal', function (): void {
-    $agent = acceptanceKey($this->organisation, PrincipalTypeEnum::Agent);
-    $person = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
-    $proposalId = openProposalWith($agent['plain']);
-
-    decideOverRest($proposalId, $person['plain'], 'accepted')
-        ->assertOk()
-        ->assertJsonPath('status', 'accepted');
-});
-
-it('lets a key withdraw its own proposal by rejecting it', function (): void {
+it('lets a signed-in reviewer decide an agent proposal in the web UI', function (ProposalStatusEnum $status): void {
     $agent = acceptanceKey($this->organisation, PrincipalTypeEnum::Agent);
     $proposalId = openProposalWith($agent['plain']);
 
-    decideOverRest($proposalId, $agent['plain'], 'rejected')->assertOk();
-});
-
-it('lets a signed-in person accept in the web ui a proposal their own agent opened', function (): void {
-    $agent = acceptanceKey($this->organisation, PrincipalTypeEnum::Agent);
-    $person = acceptanceKey($this->organisation, PrincipalTypeEnum::Person);
-    $proposalId = openProposalWith($agent['plain']);
-
-    $this->actingAs($person['principal']->user)
-        ->patch(route('review.proposals.update', $proposalId), ['status' => 'accepted'])
+    $this->actingAs($agent['principal']->ownerPrincipal->user)
+        ->patch(route('review.proposals.update', $proposalId), ['status' => $status->value])
         ->assertRedirect(route('review.proposals.show', $proposalId));
 
-    expect(Proposal::query()->findOrFail($proposalId)->status)->toBe(ProposalStatusEnum::Accepted);
-});
+    expect(Proposal::query()->findOrFail($proposalId)->status)->toBe($status);
+})->with([ProposalStatusEnum::Accepted, ProposalStatusEnum::Rejected]);
