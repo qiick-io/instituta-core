@@ -242,7 +242,7 @@
                                 "descriptions": []
                             },
                             {
-                                "label": "Public Everyone with access to this brain can read it, guests included (for example a client in the agency portal). Keys limited to public content can read it.",
+                                "label": "Public Readable when a grant or key ceiling includes Public. Guest seats default here (for example a client in the agency portal).",
                                 "kind": "radio",
                                 "hasRequiredMarker": false,
                                 "isRequired": false,
@@ -251,13 +251,13 @@
                                 "placeholder": null,
                                 "descriptions": [
                                     {
-                                        "text": "Everyone with access to this brain can read it, guests included (for example a client in the agency portal). Keys limited to public content can read it.",
+                                        "text": "Readable when a grant or key ceiling includes Public. Guest seats default here (for example a client in the agency portal).",
                                         "key": null
                                     }
                                 ]
                             },
                             {
-                                "label": "Internal Owners and members of the organisation can read it; guests cannot. This is the default.",
+                                "label": "Internal Readable when a grant or key ceiling includes Internal. Member seats default here; guests need an explicit Internal-or-higher ceiling.",
                                 "kind": "radio",
                                 "hasRequiredMarker": false,
                                 "isRequired": false,
@@ -266,13 +266,13 @@
                                 "placeholder": null,
                                 "descriptions": [
                                     {
-                                        "text": "Owners and members of the organisation can read it; guests cannot. This is the default.",
+                                        "text": "Readable when a grant or key ceiling includes Internal. Member seats default here; guests need an explicit Internal-or-higher ceiling.",
                                         "key": null
                                     }
                                 ]
                             },
                             {
-                                "label": "Restricted Only owners can read it, and only keys explicitly allowed to read restricted content.",
+                                "label": "Restricted Readable when a grant or key ceiling includes Restricted. Owner seats default here; a key also needs a covering principal grant that reaches Restricted.",
                                 "kind": "radio",
                                 "hasRequiredMarker": false,
                                 "isRequired": false,
@@ -281,7 +281,7 @@
                                 "placeholder": null,
                                 "descriptions": [
                                     {
-                                        "text": "Only owners can read it, and only keys explicitly allowed to read restricted content.",
+                                        "text": "Readable when a grant or key ceiling includes Restricted. Owner seats default here; a key also needs a covering principal grant that reaches Restricted.",
                                         "key": null
                                     }
                                 ]

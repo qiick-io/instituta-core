@@ -180,6 +180,8 @@ export function BrainAccessFields({
                     }}
                     help={visibilityFieldHelp(t)}
                     disabled={isProcessing}
+                    isInvalid={Boolean(errors.max_visibility)}
+                    errorId="api-key-max_visibility-error"
                 />
                 <FieldError id="api-key-max_visibility-error">
                     {errors.max_visibility}

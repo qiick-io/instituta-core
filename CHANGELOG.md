@@ -24,7 +24,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Visibility choice copy** (#649). Public / Internal / Restricted radio cards on Add source, source settings (including native stores) and API key Widest visibility show a one-line meaning under each option and a shared (?) help with pick examples, in en / it / de.
+- **Visibility choice copy** (#649). Public / Internal / Restricted radio cards on Add source, source settings, API key Widest visibility and Groups Brain access show a one-line meaning under each option and a shared (?) help with pick examples, in en / it / de.
 
 - **Native publishing** (Team Leader item 192). Native proposals now publish directly or wait for signed-in review according to the scope's rule. Published notes get a revision and become searchable immediately. Owners configure publishing in Review → Proposals. Native deletes and restores retain history, and credential requests for trust, visibility and sharing wait for an authorised person. **Upgrade:** existing API keys and OAuth grants with `brain:write` can publish native changes immediately in a Direct scope. Direct is the default for an organisation with one active human member and no explicit rule. To keep review for each native write, choose **Always review** in **Review → Proposals → Native publishing**. [Upgrade instructions](docs/upgrade.md#native-publishing).
 

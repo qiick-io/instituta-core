@@ -861,13 +861,13 @@
                 "restricted": "Eingeschränkt"
             },
             "visibilityMeanings": {
-                "public": "Jeder mit Zugang zu diesem Brain kann es lesen, Gäste eingeschlossen (zum Beispiel ein Kunde im Agenturportal). Schlüssel, die auf öffentliche Inhalte begrenzt sind, können es ebenfalls lesen.",
-                "internal": "Inhaber und Mitglieder der Organisation können es lesen, Gäste nicht. Das ist die Standardeinstellung.",
-                "restricted": "Nur Inhaber können es lesen, und nur Schlüssel, die ausdrücklich eingeschränkte Inhalte lesen dürfen."
+                "public": "Lesbar, wenn die Obergrenze eines Grants oder Schlüssels Öffentlich einschließt. Gastplätze nutzen das standardmäßig (zum Beispiel ein Kunde im Agenturportal).",
+                "internal": "Lesbar, wenn die Obergrenze eines Grants oder Schlüssels Intern einschließt. Mitgliederplätze nutzen das standardmäßig; Gäste brauchen eine ausdrückliche Intern-oder-höher-Obergrenze.",
+                "restricted": "Lesbar, wenn die Obergrenze eines Grants oder Schlüssels Eingeschränkt einschließt. Inhaberplätze nutzen das standardmäßig; ein Schlüssel braucht auch ein deckendes Principal-Grant bis Eingeschränkt."
             },
             "visibilityHelp": {
                 "label": "Wer es lesen kann",
-                "text": "Die Standardsichtbarkeit gilt für Einträge aus dieser Quelle (oder die weiteste Sichtbarkeit, die ein Schlüssel lesen darf). Welche Wahl? Öffentlich für ein öffentliches Repository wie ein UI-Kit; Intern für Entscheidungen und Roadmaps; Eingeschränkt für Verträge, personenbezogene Daten und Sicherheitsnotizen."
+                "text": "Bei einer Quelle legt das fest, wer den Quellen-Datensatz sehen kann, und ist die Vorgabe für native Notizen. Synchronisierte Einträge nehmen die Sichtbarkeit aus dem Frontmatter jeder Datei, dann aus instituta.json des Repositorys, sonst Intern — dieser Wähler stuft importierte Dateien nicht um. Bei einem Schlüssel oder Gruppen-Grant ist es die weiteste Sichtbarkeit, die dieser Grant lesen darf; ein Schlüssel muss im deckenden Principal-Grant bleiben. Welche Wahl? Öffentlich für ein öffentliches Repository wie ein UI-Kit; Intern für Entscheidungen und Roadmaps; Eingeschränkt für Verträge, personenbezogene Daten und Sicherheitsnotizen."
             },
             "fieldGitCredential": "Git-Anmeldedaten (für private Repositorys)",
             "gitCredentialNone": "Keine",
@@ -960,7 +960,7 @@
                     "personalData": "Informationen zu personenbezogenen Daten",
                     "personalDataText": "Personenbezogene Daten werden ausgeschlossen, sofern du sie nicht ausdrücklich mit eingeschränktem Zugriff erlaubst.",
                     "visibility": "Wer es lesen kann",
-                    "visibilityText": "Die Standardsichtbarkeit gilt für Einträge aus dieser Quelle (oder die weiteste Sichtbarkeit, die ein Schlüssel lesen darf). Welche Wahl? Öffentlich für ein öffentliches Repository wie ein UI-Kit; Intern für Entscheidungen und Roadmaps; Eingeschränkt für Verträge, personenbezogene Daten und Sicherheitsnotizen.",
+                    "visibilityText": "Bei einer Quelle legt das fest, wer den Quellen-Datensatz sehen kann, und ist die Vorgabe für native Notizen. Synchronisierte Einträge nehmen die Sichtbarkeit aus dem Frontmatter jeder Datei, dann aus instituta.json des Repositorys, sonst Intern — dieser Wähler stuft importierte Dateien nicht um. Bei einem Schlüssel oder Gruppen-Grant ist es die weiteste Sichtbarkeit, die dieser Grant lesen darf; ein Schlüssel muss im deckenden Principal-Grant bleiben. Welche Wahl? Öffentlich für ein öffentliches Repository wie ein UI-Kit; Intern für Entscheidungen und Roadmaps; Eingeschränkt für Verträge, personenbezogene Daten und Sicherheitsnotizen.",
                     "sync": "Informationen zum Synchronisierungsintervall",
                     "syncText": "Die Quelle wird nach diesem Zeitplan geprüft. Eine manuelle Synchronisierung bleibt verfügbar."
                 },
@@ -1470,7 +1470,8 @@
             "pathPrefixPlaceholder": "z. B. rules/engineering",
             "pathPrefixHint": "Optional: nur Einträge in diesem Ordner des Brains.",
             "maxVisibilityLabel": "Sichtbarkeit",
-            "followsRole": "Folgt der Rolle"
+            "followsRole": "Folgt der Rolle",
+            "followsRoleDescription": "Nutzt die Standardobergrenze der Rolle (Gast Öffentlich, Mitglied Intern, Inhaber Eingeschränkt), bis du eine ausdrückliche Stufe wählst."
         }
     },
     "activity": {

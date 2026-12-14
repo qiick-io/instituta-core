@@ -877,13 +877,13 @@
                 "restricted": "Riservata"
             },
             "visibilityMeanings": {
-                "public": "Chiunque abbia accesso a questo brain può leggerla, ospiti inclusi (ad esempio un cliente nel portale dell’agenzia). Anche le chiavi limitate ai contenuti pubblici possono leggerla.",
-                "internal": "Possono leggerla i titolari e i membri dell’organizzazione, non gli ospiti. È l’impostazione predefinita.",
-                "restricted": "Solo i titolari possono leggerla, e solo le chiavi autorizzate esplicitamente a leggere i contenuti riservati."
+                "public": "Leggibile quando il tetto di un grant o di una chiave include Pubblica. I posti ospite usano questo valore per impostazione predefinita (ad esempio un cliente nel portale dell’agenzia).",
+                "internal": "Leggibile quando il tetto di un grant o di una chiave include Interna. I posti membro usano questo valore per impostazione predefinita; gli ospiti servono un tetto esplicito Interna o superiore.",
+                "restricted": "Leggibile quando il tetto di un grant o di una chiave include Riservata. I posti titolare usano questo valore per impostazione predefinita; una chiave serve anche un grant del principale che raggiunge Riservata."
             },
             "visibilityHelp": {
                 "label": "Informazioni su chi può leggerla",
-                "text": "La visibilità predefinita si applica agli elementi di questa fonte (o alla visibilità massima che una chiave può leggere). Quale scegliere? Usa Pubblica per un repository pubblico come un kit UI; Interna per decisioni e roadmap; Riservata per contratti, dati personali e note di sicurezza."
+                "text": "Su una fonte imposta chi può vedere il record della fonte ed è il predefinito per le note native. Gli elementi sincronizzati prendono la visibilità dal frontmatter di ogni file, poi da instituta.json del repository, altrimenti Interna: questo selettore non riclassifica i file importati. Su una chiave o un grant di gruppo è la visibilità massima che quel grant può leggere, e una chiave deve restare entro il grant di copertura del principale. Quale scegliere? Usa Pubblica per un repository pubblico come un kit UI; Interna per decisioni e roadmap; Riservata per contratti, dati personali e note di sicurezza."
             },
             "fieldGitCredential": "Credenziale Git (per repository privati)",
             "gitCredentialNone": "Nessuna",
@@ -978,7 +978,7 @@
                     "personalData": "Informazioni sui dati personali",
                     "personalDataText": "I dati personali vengono esclusi salvo esplicita autorizzazione con accesso riservato.",
                     "visibility": "Informazioni su chi può leggerla",
-                    "visibilityText": "La visibilità predefinita si applica agli elementi di questa fonte (o alla visibilità massima che una chiave può leggere). Quale scegliere? Usa Pubblica per un repository pubblico come un kit UI; Interna per decisioni e roadmap; Riservata per contratti, dati personali e note di sicurezza.",
+                    "visibilityText": "Su una fonte imposta chi può vedere il record della fonte ed è il predefinito per le note native. Gli elementi sincronizzati prendono la visibilità dal frontmatter di ogni file, poi da instituta.json del repository, altrimenti Interna: questo selettore non riclassifica i file importati. Su una chiave o un grant di gruppo è la visibilità massima che quel grant può leggere, e una chiave deve restare entro il grant di copertura del principale. Quale scegliere? Usa Pubblica per un repository pubblico come un kit UI; Interna per decisioni e roadmap; Riservata per contratti, dati personali e note di sicurezza.",
                     "sync": "Informazioni sulla frequenza di sincronizzazione",
                     "syncText": "La fonte viene controllata secondo questa frequenza. La sincronizzazione manuale resta disponibile."
                 },
@@ -1499,7 +1499,8 @@
             "pathPrefixPlaceholder": "es. rules/engineering",
             "pathPrefixHint": "Facoltativa: solo gli elementi dentro questa cartella del brain.",
             "maxVisibilityLabel": "Visibilità",
-            "followsRole": "Segue il ruolo"
+            "followsRole": "Segue il ruolo",
+            "followsRoleDescription": "Usa il tetto predefinito del ruolo (ospite Pubblica, membro Interna, titolare Riservata) finché non scegli un livello esplicito."
         }
     },
     "activity": {

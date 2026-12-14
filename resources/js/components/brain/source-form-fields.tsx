@@ -311,6 +311,8 @@ export function SourceFormFields({
                             form.setData('default_visibility', choice)
                         }
                         help={visibilityFieldHelp(t)}
+                        isInvalid={Boolean(form.errors.default_visibility)}
+                        errorId="source-default_visibility-error"
                     />
                     <FieldError id="source-default_visibility-error">
                         {form.errors.default_visibility}

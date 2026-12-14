@@ -16,6 +16,8 @@ it('defines visibility meanings and help in every locale', function (): void {
         'brain.sources.visibilityMeanings.restricted',
         'brain.sources.visibilityHelp.label',
         'brain.sources.visibilityHelp.text',
+        'brain.access.followsRole',
+        'brain.access.followsRoleDescription',
     ];
 
     foreach (['en', 'it', 'de'] as $locale) {
@@ -31,11 +33,16 @@ it('defines visibility meanings and help in every locale', function (): void {
                 ->not->toBeEmpty("Missing {$key} in {$locale}");
         }
 
-        expect(data_get($translations, 'brain.sources.visibilityHelp.text'))
-            ->toContain(match ($locale) {
-                'en' => 'Which one should I pick?',
-                'it' => 'Quale scegliere?',
-                'de' => 'Welche Wahl?',
-            });
+        $help = (string) data_get($translations, 'brain.sources.visibilityHelp.text');
+
+        expect($help)->toContain(match ($locale) {
+            'en' => 'Which one should I pick?',
+            'it' => 'Quale scegliere?',
+            'de' => 'Welche Wahl?',
+        })->and($help)->toContain(match ($locale) {
+            'en' => 'frontmatter',
+            'it' => 'frontmatter',
+            'de' => 'Frontmatter',
+        });
     }
 });

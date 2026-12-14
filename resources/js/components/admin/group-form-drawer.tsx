@@ -8,6 +8,7 @@ import {
     withSelectedRoles,
 } from '@/components/admin/role-multi-select';
 import { AreaLimitsFields } from '@/components/brain/area-limits-fields';
+import { ChoiceCards } from '@/components/choice-cards';
 import { Button } from '@/components/ui/button';
 import {
     DrawerBody,
@@ -35,6 +36,10 @@ import {
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
 import { STRING_LIMITS } from '@/lib/string-limits';
+import {
+    groupVisibilityChoiceCards,
+    visibilityFieldHelp,
+} from '@/lib/visibility-choices';
 import groups from '@/routes/groups';
 import users from '@/routes/users';
 import type {
@@ -423,56 +428,28 @@ export function GroupFormDrawer({
                                             : undefined
                                     }
                                 >
-                                    <FieldLabel htmlFor="group_brain_max_visibility">
-                                        {t('brain.access.maxVisibilityLabel')}
-                                    </FieldLabel>
-                                    <Select
-                                        name="brain_max_visibility"
+                                    <ChoiceCards
+                                        label={t(
+                                            'brain.access.maxVisibilityLabel',
+                                        )}
+                                        choices={groupVisibilityChoiceCards(t)}
                                         value={
                                             form.data.brain_max_visibility ||
                                             'none'
                                         }
-                                        disabled={readOnly}
-                                        onValueChange={(value) =>
+                                        onChange={(choice) =>
                                             form.setData(
                                                 'brain_max_visibility',
-                                                value === 'none' ? '' : value,
+                                                choice === 'none' ? '' : choice,
                                             )
                                         }
-                                    >
-                                        <SelectTrigger
-                                            id="group_brain_max_visibility"
-                                            aria-invalid={Boolean(form.errors.brain_max_visibility)}
-                                            aria-describedby={
-                                                form.errors.brain_max_visibility
-                                                    ? 'group-brain-max-visibility-error'
-                                                    : undefined
-                                            }
-                                        >
-                                            <SelectValue />
-                                        </SelectTrigger>
-                                        <SelectContent>
-                                            <SelectItem value="none">
-                                                {t('brain.access.followsRole')}
-                                            </SelectItem>
-                                            {(
-                                                [
-                                                    'public',
-                                                    'internal',
-                                                    'restricted',
-                                                ] as const
-                                            ).map((visibility) => (
-                                                <SelectItem
-                                                    key={visibility}
-                                                    value={visibility}
-                                                >
-                                                    {t(
-                                                        `brain.sources.visibilities.${visibility}`,
-                                                    )}
-                                                </SelectItem>
-                                            ))}
-                                        </SelectContent>
-                                    </Select>
+                                        help={visibilityFieldHelp(t)}
+                                        disabled={readOnly}
+                                        isInvalid={Boolean(
+                                            form.errors.brain_max_visibility,
+                                        )}
+                                        errorId="group-brain-max-visibility-error"
+                                    />
                                     <FieldError id="group-brain-max-visibility-error">
                                         {form.errors.brain_max_visibility}
                                     </FieldError>
