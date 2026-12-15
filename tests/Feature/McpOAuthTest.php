@@ -19,14 +19,18 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Inertia\Testing\AssertableInertia;
+use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
 use Laravel\Mcp\Enums\ProtocolVersion;
 use Qiick\Access\Testing\PerimeterConformanceService;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
 use Qiick\McpOAuth\Contracts\AdminSwitchContract;
 use Qiick\McpOAuth\Contracts\ClientMetadataDocumentFetcherContract;
+use Qiick\McpOAuth\Contracts\GrantStoreContract;
 use Qiick\McpOAuth\Data\ClientMetadataDocumentData;
 use Qiick\McpOAuth\Enums\ClientMetadataFetchStatusEnum;
+use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 use Qiick\McpOAuth\McpOAuthServer;
+use Qiick\McpOAuth\Services\PendingRevocationsService;
 use Qiick\McpOAuth\Testing\FakeAdminSwitch;
 
 function oauthMcpHeaders(?string $token = null): array
@@ -159,7 +163,7 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
     }
 
     $organisation = Organisation::factory()->create();
-    $owner = User::factory()->create();
+    $owner = User::factory()->withTwoFactor()->create();
     $principal = app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
     $source = Source::factory()->create(['organisation_id' => $organisation->id]);
     Item::factory()->create(['source_id' => $source->id, 'title' => 'Visible internal rule', 'visibility' => VisibilityEnum::Internal]);
@@ -181,7 +185,7 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
         'code_challenge' => $challenge,
         'code_challenge_method' => 'S256',
         'state' => 'test-state',
-        'scope' => 'mcp:use brain:write',
+        'scope' => 'mcp:use brain:write brain-delete:write',
     ];
     $this->actingAs($owner);
     $this->getJson('/oauth/authorize?'.http_build_query([...$authorize, 'resource' => 'https://another.example.com/mcp']))->assertBadRequest();
@@ -189,13 +193,29 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
 
     $authorizationUrl = '/oauth/authorize?'.http_build_query($authorize);
     $assetVersion = app(HandleInertiaRequests::class)->version(Request::create($authorizationUrl));
-    $page = $this->get($authorizationUrl, ['X-Inertia' => 'true', 'X-Inertia-Version' => $assetVersion ?? ''])->assertOk()
+    $binding = $this->get($authorizationUrl)->assertRedirect()
+        ->assertCookie('__Host-mcp-oauth-consent');
+    $continuation = $binding->headers->get('Location');
+    $cookie = $binding->getCookie('__Host-mcp-oauth-consent');
+    expect($cookie->isSecure())->toBeTrue()
+        ->and($cookie->isHttpOnly())->toBeTrue()
+        ->and($cookie->getSameSite())->toBe('lax')
+        ->and($cookie->getPath())->toBe('/')
+        ->and($cookie->getDomain())->toBeNull();
+    $this->get($continuation)->assertForbidden();
+    $page = $this->withCookie($cookie->getName(), $cookie->getValue())
+        ->get($continuation, ['X-Inertia' => 'true', 'X-Inertia-Version' => $assetVersion ?? ''])->assertOk()
+        ->assertHeader('X-Frame-Options', 'DENY')
         ->assertJsonPath('component', 'oauth/authorize')
-        ->assertJsonPath('props.requestedProductScopes', ['brain:write'])
+        ->assertJsonPath('props.isApprovalStepUpRequired', true)
+        ->assertJsonPath('props.requestedProductScopes', ['brain:write', 'brain-delete:write'])
         ->assertJsonPath('props.options.organisations.0.label', $organisation->name)
         ->assertJsonPath('props.options.scopes.0.value', 'brain:read')
         ->assertJsonPath('props.options.scopes.1.value', 'brain:write')
+        ->assertJsonPath('props.options.scopes.2.isSensitive', true)
         ->assertJsonPath('props.client.redirectHost', 'client.example.com');
+    $pageCookie = $page->getCookie($cookie->getName());
+    $this->withCredentials()->withCookie($pageCookie->getName(), $pageCookie->getValue());
 
     if ($isCimd) {
         $page->assertJsonPath('props.client.metadataDocumentHost', 'metadata.example.com');
@@ -213,11 +233,33 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
         ->assertOk()->assertJsonPath('can', 'This client can read the brain, report gaps and open or edit its change proposals. Native changes can publish immediately in a Direct scope. Access follows the client’s current perimeter and visibility limit.');
     $this->getJson(route('passport.authorizations.effective-access', [...$preview, 'scopes' => ['sources:read']]))
         ->assertUnprocessable();
-    $authorization = $this->post('/oauth/authorize', [
+    $approval = [
         'auth_token' => $page->json('props.authToken'),
-        'scopes' => ['brain:read'],
+        'scopes' => ['brain:write', 'brain-delete:write'],
         'resources' => ['organisation:'.$organisation->id],
-    ])->assertRedirect();
+    ];
+    $this->withSession(['auth.password_confirmed_at' => time()])
+        ->postJson('/oauth/authorize', $approval)->assertStatus(423);
+    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->twice()->andReturnTrue();
+    $confirm = function () use ($approval): array {
+        $begin = $this->postJson(route('mcp-oauth.step-up.begin'), [
+            'purpose' => 'mcp-oauth.approve',
+            'target' => $approval['auth_token'],
+            'method' => 'password_and_totp',
+        ])->assertOk();
+        $session = $begin->getCookie(config('session.cookie'));
+        $this->withCookie($session->getName(), $session->getValue());
+        $proof = $this->postJson(route('mcp-oauth.step-up.verify'), [
+            'attempt' => $begin->json('attempt'),
+            'password' => 'password',
+            'code' => '654321',
+        ])->assertOk()->assertJsonPath('method', 'password_and_totp')->json('proof');
+
+        return ['X-Mcp-OAuth-Step-Up' => $proof];
+    };
+    $this->postJson('/oauth/authorize', $approval, $confirm())->assertUnprocessable();
+    $authorization = $this->post('/oauth/authorize', [...$approval, 'sensitive_scopes' => ['brain-delete:write']], $confirm())
+        ->assertRedirect()->assertCookieExpired($cookie->getName());
 
     parse_str((string) parse_url($authorization->headers->get('Location'), PHP_URL_QUERY), $redirect);
     expect($redirect)->toHaveKeys(['code', 'state', 'iss'])
@@ -237,7 +279,8 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
     $tokenHeaders = oauthMcpHeaders($token->json('access_token'));
     $credential = ApiKey::query()->whereNotNull('oauth_client_id')->sole();
     expect($credential->owner_principal_id)->toBe($principal->id)
-        ->and($credential->credential_kind)->toBe(CredentialKindEnum::OauthGrant->value);
+        ->and($credential->credential_kind)->toBe(CredentialKindEnum::OauthGrant->value)
+        ->and($credential->metadata['oauth_sensitive_scopes'])->toBe(['brain-delete:write']);
     expect(DB::table('oauth_access_tokens')->where('api_key_id', $credential->id)->value('audience'))->toBe($resource);
 
     $map = function () use ($tokenHeaders): array {
@@ -268,6 +311,7 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
     }
 
     $connectedApps = route('mcp-oauth.connected-apps.index');
+    $connectedAppsWithHistory = route('mcp-oauth.connected-apps.index', ['include_revoked' => 1]);
     $this->getJson($connectedApps)->assertOk()
         ->assertJsonPath('connectedApps.0.id', (string) $credential->id);
     $this->get($connectedApps, ['Accept' => '*/*'])
@@ -277,7 +321,25 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
             ->component('settings/connected-apps')
             ->where('connectedApps.0.id', (string) $credential->id));
 
-    $this->deleteJson('/settings/connected-apps/'.$credential->id)->assertNoContent();
+    $revokeUrl = '/settings/connected-apps/'.$credential->id;
+    if ($isCimd) {
+        $this->deleteJson($revokeUrl)->assertNoContent();
+    } else {
+        $grant = app(GrantStoreContract::class)->find($credential->id);
+        PendingRevocationsService::ensureClientLock($grant->clientId);
+        PendingRevocationsService::claim($grant, RevocationReasonEnum::User, fn (): bool => true);
+        $this->deleteJson($revokeUrl)->assertConflict();
+        $this->getJson($connectedAppsWithHistory)->assertJsonPath('pendingGrantIds.0', $credential->id)
+            ->assertJsonPath('connectedApps.0.id', $credential->id)->assertJsonCount(0, 'revokedApps');
+        $this->postJson('/mcp', mcpOAuthCall('tools/list', []), $tokenHeaders)->assertUnauthorized();
+        $this->travel(6)->minutes();
+        $this->artisan('mcp-oauth:complete-revocations')->assertSuccessful();
+    }
+
     $this->getJson($connectedApps)->assertExactJson(['connectedApps' => []]);
+    $this->getJson($connectedAppsWithHistory)->assertJsonCount(0, 'connectedApps')
+        ->assertJsonCount(0, 'pendingGrantIds')
+        ->assertJsonPath('revokedApps.0.id', $credential->id)
+        ->assertJsonPath('revokedApps.0.revocationReason', 'user');
     $this->postJson('/mcp', mcpOAuthCall('tools/list', []), $tokenHeaders)->assertUnauthorized();
 })->with(['CIMD with external keys' => true, 'DCR with managed keys on a fresh install' => false]);

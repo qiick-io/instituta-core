@@ -4,14 +4,20 @@ declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
+use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
+use Inertia\Inertia;
+use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
 use Pest\Browser\Support\Selector;
+use Qiick\McpOAuth\Contracts\GrantStoreContract;
+use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 use Qiick\McpOAuth\McpOAuthServer;
+use Qiick\McpOAuth\Services\PendingRevocationsService;
 
 beforeEach(function (): void {
     // CI has no storage/oauth-*.key files.
@@ -45,10 +51,11 @@ it('previews only the final selection after rapid scope changes', function (): v
         'resource' => app(McpOAuthServer::class)->resourceIdentifier(),
         'code_challenge' => rtrim(strtr(base64_encode(hash('sha256', str_repeat('v', 64), true)), '+/', '-_'), '='),
         'code_challenge_method' => 'S256',
-        'scope' => 'mcp:use brain:write',
+        'scope' => 'mcp:use brain:write brain-delete:write',
     ]);
 
-    $page = visit($authorize)->waitForText('This client can read the brain, report gaps and open or edit its change proposals.');
+    $page = visit($authorize)->waitForText('This client can read the brain, report gaps and open or edit its change proposals.')
+        ->assertNotChecked('Allow requesting deletion of brain items');
     $page->script(<<<'JS'
         () => {
             const schedule = window.setTimeout.bind(window);
@@ -132,13 +139,21 @@ function loopbackAuthorization(): array
 
 it('connects a loopback client and returns a code the client exchanges for a token', function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    $owner = User::factory()->create();
+    $owner = User::factory()->withTwoFactor()->create();
+    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
     app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
     $this->actingAs($owner);
     [$client, $authorize, $verifier, $callback] = loopbackAuthorization();
 
     $page = visit($authorize)->waitForText('This client can read the brain and report gaps.');
-    $page->click('button[type="submit"]')->waitForText('Loopback callback');
+    $page->click('button[type="submit"]')->waitForText('Confirm it’s you')
+        ->keys('[role="alertdialog"]', 'Escape')
+        ->assertDontSee('Confirm it’s you')
+        ->click('button[type="submit"]')->waitForText('Confirm it’s you')
+        ->fill('[role="alertdialog"] input[type="password"]', 'password')
+        ->fill('[role="alertdialog"] input[autocomplete="one-time-code"]', '654321')
+        ->click('[role="alertdialog"] button[type="submit"]')
+        ->waitForText('Loopback callback');
 
     $returned = $page->url();
     parse_str((string) parse_url($returned, PHP_URL_QUERY), $response);
@@ -173,6 +188,32 @@ it('returns access_denied to the loopback client when the user denies', function
         ->and($response['state'] ?? null)->toBe('opaque-state');
 });
 
+it('keeps the consent controls unmounted inside a frame', function (): void {
+    config([
+        'security.x_frame_options' => 'SAMEORIGIN',
+        'security.csp' => "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'self'",
+    ]);
+    // A fixture page mounts the real component separately from the package's protected route.
+    Route::middleware('web')->get('/consent-frame-fixture', fn () => Inertia::render('oauth/authorize', [
+        'authToken' => 'fixture',
+        'client' => ['name' => 'Example app', 'redirectHost' => 'example.test', 'isNameSelfAsserted' => false, 'isRedirectLoopback' => false],
+        'requestedProductScopes' => [],
+        'options' => [
+            'canGrant' => true, 'scopes' => [], 'organisations' => [], 'resources' => [],
+            'notices' => [], 'workspaceName' => null, 'effectiveAccessUrl' => null,
+        ],
+    ]));
+    Route::get('/frame-test', fn (): string => '<iframe src="/consent-frame-fixture"></iframe>');
+
+    visit('/frame-test')->assertScript(<<<'JS'
+        () => {
+            const body = document.querySelector('iframe').contentDocument?.body;
+            return Boolean(body?.textContent.includes('Start authorization in a top-level browser tab.'))
+                && body.querySelector('[data-test="mcp-oauth-consent"]') === null;
+        }
+        JS, true);
+});
+
 it('shows a refused authorization request as a page, never JSON', function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     $this->actingAs(User::factory()->create());
@@ -185,17 +226,88 @@ it('shows a refused authorization request as a page, never JSON', function (): v
 
 it('shows a stale consent form as the refusal page, never JSON', function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    $owner = User::factory()->create();
+    $owner = User::factory()->withTwoFactor()->create();
+    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
     app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
     $this->actingAs($owner);
     [, $authorize] = loopbackAuthorization();
 
     $page = visit($authorize)->waitForText('This client can read the brain and report gaps.');
-    // A second authorization in the same session replaces the pending request.
-    $page->script('async () => { await fetch(location.href); }');
+    $page->script(str_replace('AUTHORIZE_URL', json_encode($authorize, JSON_THROW_ON_ERROR), <<<'JS'
+        () => {
+            const open = XMLHttpRequest.prototype.open;
+            const send = XMLHttpRequest.prototype.send;
+            const approvals = new WeakSet();
+            XMLHttpRequest.prototype.open = function (method, url, ...args) {
+                if (method === 'POST' && new URL(url, location.origin).pathname === '/oauth/authorize') {
+                    approvals.add(this);
+                }
+                return open.call(this, method, url, ...args);
+            };
+            XMLHttpRequest.prototype.send = function (body) {
+                if (approvals.has(this)) {
+                    // A second authorization replaces the pending request after confirmation.
+                    void fetch(AUTHORIZE_URL).then(() => send.call(this, body));
+                    return;
+                }
+                return send.call(this, body);
+            };
+        }
+        JS));
 
-    $page->click('button[type="submit"]')->waitForText('You do not have permission')
+    $page->click('button[type="submit"]')->waitForText('Confirm it’s you')
+        ->fill('[role="alertdialog"] input[type="password"]', 'password')
+        ->fill('[role="alertdialog"] input[autocomplete="one-time-code"]', '654321')
+        ->click('[role="alertdialog"] button[type="submit"]')
+        ->waitForText('You do not have permission')
         ->assertPathIs('/oauth/authorize')
         ->assertDontSee('error_description')
         ->assertDontSee('Loopback callback');
+});
+
+it('keeps a pending Connected app visible and updates its reason after refresh', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+    [$client] = loopbackAuthorization();
+    $credential = ApiKey::factory()->create(['created_by' => $user->id, 'oauth_client_id' => $client]);
+    $page = visit('/settings/connected-apps')->waitForText('Loopback client');
+
+    $grant = app(GrantStoreContract::class)->find($credential->id);
+    PendingRevocationsService::ensureClientLock($client);
+    PendingRevocationsService::claim($grant, RevocationReasonEnum::User, fn (): bool => true);
+    $page->click('button[aria-label="Revoke access for Loopback client"]')->click('[data-test="confirm-destructive"]')
+        ->waitForText('Revocation pending')->assertSee('Credentials are disabled.')
+        ->assertSee('Loopback client')->assertDontSee('Revoked · Revoked by you');
+
+    $this->travel(6)->minutes();
+    $this->artisan('mcp-oauth:complete-revocations')->assertSuccessful();
+    $page->click('Refresh list')->waitForText('Revoked · Revoked by you')
+        ->assertSee('Loopback client')->assertDontSee('Revocation pending');
+});
+
+it('lists organisation grants in Connected apps and confirms the administrator revoke', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $admin = grantInstanceSuperAdmin(User::factory()->withTwoFactor()->create());
+    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
+    $this->actingAs($admin);
+    $organisation = Organisation::factory()->create(['name' => 'Team workspace']);
+    $user = User::factory()->create(['first_name' => 'Test', 'last_name' => 'Account']);
+    [$client] = loopbackAuthorization();
+    $grant = ApiKey::factory()->create([
+        'name' => 'Workspace reader', 'organisation_id' => $organisation->id,
+        'created_by' => $user->id, 'oauth_client_id' => $client,
+    ]);
+
+    $workspace = Selector::getByRoleSelector('option', ['name' => 'Team workspace', 'exact' => true]);
+    $page = visit('/settings/connected-apps?tab=clients')->click('#grant-organisation')->click($workspace)
+        ->waitForText('1 active · 0 revoked')
+        ->assertSee('Team workspace')->assertSee('Workspace reader')->assertSee('Test Account');
+    $page->click(Selector::getByRoleSelector('button', ['name' => 'Revoke access', 'exact' => true]))
+        ->waitForText('Confirm it’s you')
+        ->fill('[role="alertdialog"] input[type="password"]', 'password')
+        ->fill('[role="alertdialog"] input[autocomplete="one-time-code"]', '654321')
+        ->click('[role="alertdialog"] button[type="submit"]')
+        ->waitForText('0 active · 1 revoked')->assertSee('Revoked by an administrator');
+
+    expect($grant->fresh()->oauth_revocation_reason)->toBe('admin_grant');
 });

@@ -25,8 +25,17 @@ Instituta is its own OAuth authorization server for `/mcp`, using Passport and `
 
 Install and upgrade must provision Passport keys before OAuth can be enabled. MCP and REST share one entitlement model. When an operator points protected resource metadata at Signaculum later, tools still see the same scopes.
 
+## Consent and grant lifecycle, 2026-12-15
+
+The rc.3 integration uses browser-bound consent and the shared confirmation dialog. Fortify's factors provide a five-minute, single-use proof bound to the browser session, actor, current credentials, action and target. A password-only confirmation cannot issue that proof. Publishing and deletion each require a separate opt-in, recorded in the existing credential metadata and consent evidence.
+
+Connected apps uses the package's recoverable revocation and preserves the previous 30 days of revoked grants. Instance administrators review grants one organisation at a time and confirm each revocation, with super-administrator grants protected. Account-wide browser and factor changes revoke independent OAuth credentials. Failed cleanup is reported and retried. Individual browser sign-out still follows the browser-only path.
+
+This keeps verification in Fortify and revocation in the package. Building separate OAuth factor storage or a separate grant registry would duplicate account state and introduce another source of truth. The changes require no new database fields.
+
 ## Links
 
 - Package: [qiick-io/laravel-mcp-oauth](https://github.com/qiick-io/laravel-mcp-oauth)
+- Package decision: [0009 Consent and grant lifecycle protections](https://github.com/qiick-io/laravel-mcp-oauth/blob/v1.0.0-rc.3/docs/adr/0009-consent-and-grant-lifecycle-protections.md)
 - Related: [0003 Write authorization](0003-api-mcp-write-authorization.md)
 - Same pattern: [excubia-app 0004](https://github.com/qiick-io/excubia-app/blob/develop/docs/adr/0004-mcp-oauth-laravel-native.md), [externa-core 0001](https://github.com/qiick-io/externa-core/blob/develop/docs/adr/0001-mcp-oauth-laravel-native.md)

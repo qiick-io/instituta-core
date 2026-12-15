@@ -6,6 +6,7 @@ namespace App\Policies;
 
 use App\Enums\PermissionEnum;
 use App\Models\User;
+use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\Authorization\PermissionsTeamContextService;
 use App\Services\Authorization\RoleGrantService;
 use App\Services\Authorization\SuperAdminGuardService;
@@ -47,6 +48,14 @@ class UserPolicy
     public function manageAccount(User $actor, User $target): bool
     {
         return $this->update($actor, $target) && ! $this->isSharedBeyondActor($actor, $target);
+    }
+
+    public function revokeSessions(User $actor, User $target): bool
+    {
+        return config('session.driver') === 'database'
+            && ! $actor->is($target)
+            && ! app(EffectivePermissionResolverService::class)->holdsSuperAdminRole($target)
+            && $this->manageAccount($actor, $target);
     }
 
     public function delete(User $actor, User $target): bool

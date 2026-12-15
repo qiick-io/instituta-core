@@ -14,6 +14,7 @@ use App\Http\Controllers\Settings\IntegrationsSettingsController;
 use App\Http\Controllers\Settings\JobsSettingsController;
 use App\Http\Controllers\Settings\LocaleController;
 use App\Http\Controllers\Settings\MailSettingsController;
+use App\Http\Controllers\Settings\McpOAuthStepUpController;
 use App\Http\Controllers\Settings\NotificationPreferencesController;
 use App\Http\Controllers\Settings\PerformanceSettingsController;
 use App\Http\Controllers\Settings\PersonalDataExportController;
@@ -24,6 +25,7 @@ use App\Http\Controllers\Settings\SystemSettingsController;
 use App\Models\Setting;
 use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
+use Qiick\McpOAuth\McpOAuthAdminRoutes;
 use Qiick\McpOAuth\McpOAuthSettingsRoutes;
 
 Route::middleware(['auth'])->group(function () {
@@ -41,7 +43,12 @@ Route::middleware(['auth'])->group(function () {
 Route::middleware(['auth', 'verified'])->group(function () {
     // Keep the package's revoke route and serve its list in the product's settings shell.
     McpOAuthSettingsRoutes::register();
+    McpOAuthAdminRoutes::registerGrantOversight('can:update,'.Setting::class);
     Route::get('settings/connected-apps', ConnectedAppsController::class)->name('mcp-oauth.connected-apps.index');
+    Route::post('settings/connected-apps/step-up', [McpOAuthStepUpController::class, 'begin'])
+        ->middleware('throttle:12,1,mcp-oauth-step-up-begin')->name('mcp-oauth.step-up.begin');
+    Route::post('settings/connected-apps/step-up/verify', [McpOAuthStepUpController::class, 'verify'])
+        ->middleware('throttle:6,1,mcp-oauth-step-up-verify')->name('mcp-oauth.step-up.verify');
 
     Route::delete('settings/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 

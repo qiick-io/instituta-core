@@ -6003,16 +6003,16 @@
         },
         {
             "name": "qiick/laravel-mcp-oauth",
-            "version": "v1.0.0-rc.2",
+            "version": "v1.0.0-rc.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-mcp-oauth.git",
-                "reference": "1ce3e6ffc2c44a187737b3ccd3086f1673bd71fe"
+                "reference": "912f6660272e11cb944705cce28331ae195e589e"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/1ce3e6ffc2c44a187737b3ccd3086f1673bd71fe",
-                "reference": "1ce3e6ffc2c44a187737b3ccd3086f1673bd71fe",
+                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/912f6660272e11cb944705cce28331ae195e589e",
+                "reference": "912f6660272e11cb944705cce28331ae195e589e",
                 "shasum": ""
             },
             "require": {
@@ -6080,8 +6080,8 @@
                 "issues": "https://github.com/qiick-io/laravel-mcp-oauth/issues",
                 "source": "https://github.com/qiick-io/laravel-mcp-oauth"
             },
-            "time": "2026-12-15T00:16:49+00:00",
-            "published-time": "2026-12-15T00:16:58+00:00"
+            "time": "2026-12-15T22:38:42+00:00",
+            "published-time": "2026-12-15T22:38:50+00:00"
         },
         {
             "name": "qiick/laravel-outbound",

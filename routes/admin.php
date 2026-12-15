@@ -15,6 +15,7 @@ declare(strict_types=1);
 use App\Enums\PermissionEnum;
 use App\Http\Controllers\Admin\OrganisationInvitationController;
 use App\Http\Controllers\Admin\PermissionController;
+use App\Http\Controllers\Admin\RevokeUserSessionsController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\RoleFormController;
 use App\Http\Controllers\Admin\UserController;
@@ -50,6 +51,10 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
             'throttle:6,1',
         ])
         ->name('users.password-reset');
+
+    Route::delete('users/{user}/sessions', RevokeUserSessionsController::class)
+        ->middleware(['permission:'.PermissionEnum::CanEditUsers->value, 'throttle:6,1'])
+        ->name('users.sessions.destroy');
 
     Route::get('invitations', [OrganisationInvitationController::class, 'index'])
         ->middleware('permission:'.PermissionEnum::CanShowUsers->value)

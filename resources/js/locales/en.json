@@ -296,9 +296,45 @@
             "confirmTitle": "Revoke access for {{name}}?",
             "confirmDescription": "This app will need your permission to connect again.",
             "tabApps": "Your apps",
-            "tabClients": "Clients",
-            "clientsEmptyTitle": "No registered clients yet",
-            "clientsEmptyDescription": "Incoming OAuth and MCP clients registered for this instance will appear here."
+            "tabClients": "Organisation grants",
+            "refresh": "Refresh list",
+            "pending": "Revocation pending",
+            "credentialsDisabled": "Credentials are disabled. Refresh the list to check when revocation completes.",
+            "revokedWithReason": "Revoked · {{reason}}",
+            "revokeFailed": "Could not revoke access. Refresh the list and try again.",
+            "reasons": {
+                "user": "Revoked by you",
+                "admin": "Revoked by an administrator",
+                "reuse": "Refresh token reuse",
+                "reconsent": "New authorization",
+                "owner": "Revoked by the owner",
+                "client": "Revoked by the app",
+                "expired": "Expired",
+                "security": "Security change",
+                "signed_out_everywhere": "Signed out of other browsers",
+                "two_factor_reset": "Two-factor recovery reset",
+                "two_factor_disabled": "Two-factor authentication disabled",
+                "sessions_revoked": "Sessions revoked",
+                "admin_grant": "Revoked by an administrator",
+                "unknown": "Reason unavailable"
+            },
+            "admin": {
+                "client": "App",
+                "user": "Account",
+                "status": "Status",
+                "active": "Active",
+                "revoked": "Revoked",
+                "userId": "Account ID",
+                "clientId": "App ID",
+                "idHint": "Enter a complete app or account ID.",
+                "loadFailed": "Could not load organisation grants.",
+                "counts": "{{active}} active · {{revoked}} revoked",
+                "empty": "No grants match these filters.",
+                "noOrganisations": "This instance has no organisations.",
+                "previous": "Previous",
+                "next": "Next",
+                "confirm": "Revoke access for {{name}}."
+            }
         },
         "sessions": {
             "breadcrumb": "Sessions",
@@ -1636,6 +1672,13 @@
             "groupsHint": "Group roles are added to the direct roles for admin permissions.",
             "groupsPlaceholder": "Select groups",
             "username": "Username"
+        },
+        "sessions": {
+            "revoke": "Revoke sessions",
+            "confirm": "Revoke all browser sessions and Connected apps for {{name}}.",
+            "revoked": "Browser sessions and Connected apps revoked.",
+            "appsIncomplete": "Browser sessions were revoked. Connected app revocation is incomplete.",
+            "failed": "Could not revoke browser sessions."
         }
     },
     "roles": {
@@ -2350,7 +2393,13 @@
             "effectiveAccess": "This client can…",
             "unavailable": "You have no access to share with this client.",
             "deny": "Deny",
-            "approve": "Connect"
+            "approve": "Connect",
+            "topLevel": "Start authorization in a top-level browser tab.",
+            "stepUp": "Confirm your identity to connect this app.",
+            "manageFactors": "Manage passkeys and two-factor authentication",
+            "sensitiveRequiresWrite": "Select Write access to enable these additional permissions.",
+            "publishScope": "Allow publishing brain changes",
+            "deleteScope": "Allow requesting deletion of brain items"
         }
     },
     "passwordInput": {
@@ -2376,5 +2425,25 @@
         "description": "Try again to load these results.",
         "retrying": "Trying again…",
         "retry": "Retry"
+    },
+    "stepUp": {
+        "title": "Confirm it’s you",
+        "passkey": "Passkey",
+        "totp": "Authenticator code",
+        "passwordAndTotp": "Password and authenticator code",
+        "identityProvider": "Sign in again at your provider",
+        "recoveryCode": "Recovery code",
+        "code": "Enter your authenticator code",
+        "password": "Current password",
+        "confirm": "Confirm",
+        "anotherMethod": "Use another method",
+        "loading": "Checking available methods…",
+        "loadFailed": "Could not check the available confirmation methods.",
+        "blocked": "No eligible confirmation method is available for this action.",
+        "enrolMethod": "Add a confirmation method in your security settings to continue.",
+        "expired": "Your confirmation expired. Confirm again to continue.",
+        "invalid": "We couldn’t verify your credentials. Try again.",
+        "sessionEnded": "Your session ended. Sign in again to continue.",
+        "throttled": "Too many requests. Wait a minute before trying again."
     }
 }

@@ -296,9 +296,45 @@
             "confirmTitle": "Zugriff widerrufen für {{name}}?",
             "confirmDescription": "Diese App benötigt deine Erlaubnis, um sich erneut zu verbinden.",
             "tabApps": "Ihre Apps",
-            "tabClients": "Clients",
-            "clientsEmptyTitle": "Noch keine registrierten Clients",
-            "clientsEmptyDescription": "Eingehende OAuth- und MCP-Clients dieser Instanz erscheinen hier."
+            "tabClients": "Freigaben der Organisation",
+            "refresh": "Liste aktualisieren",
+            "pending": "Widerruf läuft",
+            "credentialsDisabled": "Die Zugangsdaten sind deaktiviert. Aktualisiere die Liste, um den Abschluss des Widerrufs zu prüfen.",
+            "revokedWithReason": "Widerrufen · {{reason}}",
+            "revokeFailed": "Der Zugriff konnte nicht widerrufen werden. Aktualisiere die Liste und versuche es erneut.",
+            "reasons": {
+                "user": "Von dir widerrufen",
+                "admin": "Durch die Administration widerrufen",
+                "reuse": "Refresh-Token erneut verwendet",
+                "reconsent": "Neue Autorisierung",
+                "owner": "Vom Eigentümer widerrufen",
+                "client": "Von der App widerrufen",
+                "expired": "Abgelaufen",
+                "security": "Sicherheitsänderung",
+                "signed_out_everywhere": "Auf anderen Browsern abgemeldet",
+                "two_factor_reset": "Wiederherstellungscodes zurückgesetzt",
+                "two_factor_disabled": "Zwei-Faktor-Authentifizierung deaktiviert",
+                "sessions_revoked": "Sitzungen widerrufen",
+                "admin_grant": "Durch die Administration widerrufen",
+                "unknown": "Grund nicht verfügbar"
+            },
+            "admin": {
+                "client": "App",
+                "user": "Konto",
+                "status": "Status",
+                "active": "Aktiv",
+                "revoked": "Widerrufen",
+                "userId": "Konto-ID",
+                "clientId": "App-ID",
+                "idHint": "Gib eine vollständige App- oder Konto-ID ein.",
+                "loadFailed": "Die Freigaben der Organisation konnten nicht geladen werden.",
+                "counts": "{{active}} aktiv · {{revoked}} widerrufen",
+                "empty": "Keine Freigaben entsprechen diesen Filtern.",
+                "noOrganisations": "Diese Instanz hat keine Organisationen.",
+                "previous": "Zurück",
+                "next": "Weiter",
+                "confirm": "Widerrufe den Zugriff für {{name}}."
+            }
         },
         "sessions": {
             "breadcrumb": "Sitzungen",
@@ -1636,6 +1672,13 @@
             "groupsHint": "Gruppenrollen werden für Admin-Berechtigungen mit den direkten Rollen vereint.",
             "groupsPlaceholder": "Gruppen auswählen",
             "username": "Benutzername"
+        },
+        "sessions": {
+            "revoke": "Sitzungen widerrufen",
+            "confirm": "Widerrufe alle Browser-Sitzungen und verbundenen Apps für {{name}}.",
+            "revoked": "Browser-Sitzungen und verbundene Apps wurden widerrufen.",
+            "appsIncomplete": "Browser-Sitzungen wurden widerrufen. Der Widerruf verbundener Apps ist noch offen.",
+            "failed": "Browser-Sitzungen konnten nicht widerrufen werden."
         }
     },
     "roles": {
@@ -2350,7 +2393,13 @@
             "effectiveAccess": "Dieser Client kann…",
             "unavailable": "Du hast keinen Zugriff, den du mit diesem Client teilen kannst.",
             "deny": "Ablehnen",
-            "approve": "Verbinden"
+            "approve": "Verbinden",
+            "topLevel": "Starte die Autorisierung in einem eigenständigen Browser-Tab.",
+            "stepUp": "Bestätige deine Identität, um diese App zu verbinden.",
+            "manageFactors": "Passkeys und Zwei-Faktor-Authentifizierung verwalten",
+            "sensitiveRequiresWrite": "Wähle Schreibzugriff, um diese zusätzlichen Berechtigungen zu aktivieren.",
+            "publishScope": "Veröffentlichung von Änderungen an der Wissensbasis zulassen",
+            "deleteScope": "Löschanfragen für Wissenseinträge zulassen"
         }
     },
     "passwordInput": {
@@ -2376,5 +2425,25 @@
         "description": "Versuchen Sie erneut, diese Ergebnisse zu laden.",
         "retrying": "Erneuter Versuch…",
         "retry": "Erneut versuchen"
+    },
+    "stepUp": {
+        "title": "Identität bestätigen",
+        "passkey": "Passkey",
+        "totp": "Authenticator-Code",
+        "passwordAndTotp": "Passwort und Authenticator-Code",
+        "identityProvider": "Erneut beim Identitätsanbieter anmelden",
+        "recoveryCode": "Wiederherstellungscode",
+        "code": "Authenticator-Code eingeben",
+        "password": "Aktuelles Passwort",
+        "confirm": "Bestätigen",
+        "anotherMethod": "Andere Methode verwenden",
+        "loading": "Verfügbare Methoden werden geprüft…",
+        "loadFailed": "Verfügbare Bestätigungsmethoden konnten nicht geprüft werden.",
+        "blocked": "Für diese Aktion ist keine geeignete Bestätigungsmethode verfügbar.",
+        "enrolMethod": "Füge in den Sicherheitseinstellungen eine Bestätigungsmethode hinzu, um fortzufahren.",
+        "expired": "Deine Bestätigung ist abgelaufen. Bestätige deine Identität erneut.",
+        "invalid": "Die Anmeldedaten konnten nicht geprüft werden. Versuche es erneut.",
+        "sessionEnded": "Deine Sitzung ist beendet. Melde dich erneut an.",
+        "throttled": "Zu viele Anfragen. Warte eine Minute und versuche es erneut."
     }
 }

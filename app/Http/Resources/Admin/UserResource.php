@@ -57,6 +57,7 @@ class UserResource extends JsonResource
             'can_change_roles' => $canUpdate && $actor instanceof User
                 && (! $user->is($actor) || app(EffectivePermissionResolverService::class)->isSuperAdmin($actor)),
             'can_delete' => Gate::allows('delete', $user),
+            'can_revoke_sessions' => Gate::allows('revokeSessions', $user),
         ];
     }
 }

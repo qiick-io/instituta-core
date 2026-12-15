@@ -7,8 +7,10 @@ namespace App\Services\Mcp;
 use App\Actions\CreateApiKeyAction;
 use App\Models\ApiKey;
 use App\Models\Principal;
+use App\Models\Setting;
 use App\Models\User;
 use App\Services\Authorization\BrainGrantService;
+use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\CredentialLockService;
 use DateTimeImmutable;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -18,11 +20,16 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Passport\Passport;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
+use Qiick\McpOAuth\Contracts\AccountGrantStoreContract;
+use Qiick\McpOAuth\Contracts\AdminGrantOversightContract;
 use Qiick\McpOAuth\Contracts\GrantCeilingContract;
-use Qiick\McpOAuth\Contracts\GrantStoreContract;
+use Qiick\McpOAuth\Contracts\RevokedGrantHistoryContract;
+use Qiick\McpOAuth\Data\AdminGrantFiltersData;
+use Qiick\McpOAuth\Data\AdminGrantOverviewData;
 use Qiick\McpOAuth\Data\ConsentDecisionData;
 use Qiick\McpOAuth\Data\GrantRecordData;
 use Qiick\McpOAuth\Enums\RevocationReasonEnum;
+use Qiick\McpOAuth\Services\PendingRevocationsService;
 use Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException;
 use WeakMap;
 
@@ -30,7 +37,7 @@ use WeakMap;
  * Uses the same credential, ceiling and session identifiers for OAuth and CI keys.
  * The OAuth credential has no usable API secret and Passport binds its grant before issuing tokens.
  */
-final class McpOAuthGrantService implements GrantCeilingContract, GrantStoreContract
+final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGrantOversightContract, GrantCeilingContract, RevokedGrantHistoryContract
 {
     /** @var WeakMap<ConsentDecisionData, ApiKey> */
     private WeakMap $pendingCredentials;
@@ -74,6 +81,7 @@ final class McpOAuthGrantService implements GrantCeilingContract, GrantStoreCont
         $credential->forceFill([
             'oauth_client_id' => $decision->clientId,
             'oauth_resource_scopes' => $decision->resourceScopes,
+            'metadata' => [...($credential->metadata ?? []), 'oauth_sensitive_scopes' => $decision->sensitiveScopes],
         ])->save();
         $this->pendingCredentials[$decision] = $credential;
 
@@ -154,13 +162,101 @@ final class McpOAuthGrantService implements GrantCeilingContract, GrantStoreCont
 
     public function activeForUser(Authenticatable $user): array
     {
+        return $this->activeAcrossOrganisationsForUser($user);
+    }
+
+    public function activeAcrossOrganisationsForUser(Authenticatable $user): array
+    {
         return array_values($this->credentials()->where('created_by', $user->getAuthIdentifier())->whereNull('revoked_at')
-            ->get()->map(fn (ApiKey $credential): GrantRecordData => $this->record($credential))->values()->all());
+            ->get()->map($this->record(...))->all());
+    }
+
+    public function revokedForUserSince(Authenticatable $user, DateTimeImmutable $cutoff): array
+    {
+        return array_values($this->credentials()->where('created_by', $user->getAuthIdentifier())
+            ->where('revoked_at', '>', $cutoff)->latest('revoked_at')
+            ->get()->map($this->record(...))->all());
     }
 
     public function bindingKey(GrantRecordData $grant): string
     {
         return $grant->id;
+    }
+
+    public function canManageOrganisation(Authenticatable $actor, string $organisationId): bool
+    {
+        $user = $actor instanceof User ? User::query()->useWritePdo()->find($actor->id) : null;
+        if ($user === null || ! $user->is_active) {
+            return false;
+        }
+
+        app(EffectivePermissionResolverService::class)->forget($user);
+
+        return $user->can('update', Setting::class);
+    }
+
+    public function isProtectedUser(string $userIdentifier): bool
+    {
+        $user = User::query()->useWritePdo()->find($userIdentifier);
+
+        return $user === null || app(EffectivePermissionResolverService::class)->holdsSuperAdminRole($user);
+    }
+
+    public function findInOrganisation(string $organisationId, string $grantId): ?GrantRecordData
+    {
+        $credential = $this->credentials()->where('organisation_id', $organisationId)->whereNotNull('created_by')->find($grantId);
+
+        return $credential === null ? null : $this->record($credential);
+    }
+
+    public function forOrganisation(string $organisationId, AdminGrantFiltersData $filters): AdminGrantOverviewData
+    {
+        $query = $this->credentials()->where('organisation_id', $organisationId)->whereHas('creator');
+        if ($filters->user !== null) {
+            $query->whereHas('creator', fn (Builder $users) => $users->where('public_id', $filters->user));
+        }
+        if ($filters->client !== null) {
+            $query->where('oauth_client_id', $filters->client);
+        }
+
+        $active = (clone $query)->whereNull('revoked_at')->count();
+        $revoked = (clone $query)->whereNotNull('revoked_at')->count();
+        match ($filters->status) {
+            'active' => $query->whereNull('revoked_at'),
+            'revoked' => $query->whereNotNull('revoked_at'),
+            default => null,
+        };
+        $page = $query->with('creator')->latest('created_at')->orderByDesc('id')
+            ->forPage($filters->page, AdminGrantFiltersData::pageSize())->get();
+        $pending = PendingRevocationsService::query()->whereIn('grant_id', $page->modelKeys())->pluck('grant_id')->all();
+        $permissions = app(EffectivePermissionResolverService::class);
+        $grants = [];
+        foreach ($page as $credential) {
+            /** @var User $creator */
+            $creator = $credential->creator;
+            $status = $credential->revoked_at === null ? 'active' : 'revoked';
+
+            $grants[] = [
+                'id' => $credential->id,
+                'userId' => $creator->public_id,
+                'clientId' => (string) $credential->oauth_client_id,
+                'status' => $status,
+                'scopes' => $credential->scopes,
+                'authorizedAt' => $credential->created_at?->toAtomString(),
+                'revokedAt' => $credential->revoked_at?->toAtomString(),
+                'revocationReason' => $credential->oauth_revocation_reason,
+                'userName' => $creator->name,
+                'clientName' => $credential->name,
+                'isPending' => in_array($credential->id, $pending, true),
+                'canRevoke' => $credential->revoked_at === null && ! $permissions->holdsSuperAdminRole($creator),
+            ];
+        }
+
+        return new AdminGrantOverviewData($grants, match ($filters->status) {
+            'active' => $active,
+            'revoked' => $revoked,
+            default => $active + $revoked,
+        }, $active, $revoked);
     }
 
     /** @return Builder<ApiKey> */
@@ -201,6 +297,7 @@ final class McpOAuthGrantService implements GrantCeilingContract, GrantStoreCont
             revokedAt: $credential->revoked_at?->toDateTimeImmutable(),
             revocationReason: RevocationReasonEnum::tryFrom($credential->oauth_revocation_reason ?? ''),
             resourceScopes: $credential->oauth_resource_scopes ?? [],
+            sensitiveScopes: $credential->metadata['oauth_sensitive_scopes'] ?? [],
         );
     }
 }
