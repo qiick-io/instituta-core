@@ -13,8 +13,9 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\File;
 
 /**
- * Header scope switcher (#517 / #507 / #497): aligned radio rows, trigger name space,
- * own-company naming via type badge, and light / dark / narrow screenshots under
+ * Header scope switcher (#672 / #517 / #507 / #497): organisation-wide as All companies
+ * with a layers icon and secondary org name, company rows keep building + role badges,
+ * aligned radio rows, and light / dark / narrow screenshots under
  * docs/screenshots/scope-switcher/.
  */
 beforeEach(function (): void {
@@ -45,7 +46,7 @@ function scopeSwitcherBrowserSeed(): array
     return compact('user', 'organisation', 'ownCompany', 'client', 'product');
 }
 
-it('names organisation and own company distinctly and shows type badges', function (string $scheme): void {
+it('names organisation-wide as All companies with a distinct icon and secondary org name', function (string $scheme): void {
     $seed = scopeSwitcherBrowserSeed();
     $this->actingAs($seed['user']);
 
@@ -56,20 +57,25 @@ it('names organisation and own company distinctly and shows type badges', functi
         ->assertAttribute(
             '[data-test="scope-switcher"]',
             'aria-label',
-            'Scope: Instituta, Whole organisation',
+            'Scope: All companies, Instituta',
         )
+        ->assertSeeIn('[data-test="scope-switcher-name"]', 'All companies')
         ->assertNoJavaScriptErrors()
         ->assertNoAccessibilityIssues(1)
         ->click('[data-test="scope-switcher"]')
-        ->assertSee('Whole organisation covers everything')
-        ->assertSee('Whole organisation')
+        ->assertSee('All companies is the shared layer for every company')
+        ->assertSee('All companies')
         ->assertSee('Your company')
         ->assertSee('Client')
         ->assertSee('Product')
         ->assertAttribute(
-            '[role="menuitemradio"][aria-label="Instituta, Whole organisation"]',
+            '[role="menuitemradio"][aria-label="All companies, Instituta"]',
             'aria-checked',
             'true',
+        )
+        ->assertSeeIn(
+            '[role="menuitemradio"][aria-label="All companies, Instituta"] [data-test="scope-switcher-option-secondary"]',
+            'Instituta',
         )
         ->assertPresent('[role="menuitemradio"][aria-label="Instituta, Your company"]')
         ->assertPresent('[role="menuitemradio"][aria-label="Acme Client, Client"]')
@@ -167,7 +173,7 @@ it('captures the open switcher at 390px width', function (): void {
         ->inLightMode()
         ->resize(390, 844)
         ->click('[data-test="scope-switcher"]')
-        ->assertPresent('[role="menuitemradio"][aria-label="Instituta, Whole organisation"]')
+        ->assertPresent('[role="menuitemradio"][aria-label="All companies, Instituta"]')
         ->assertPresent('[role="menuitemradio"][aria-label="Instituta, Your company"]');
 
     $page->screenshot(false, 'scope-switcher-390');
@@ -233,7 +239,7 @@ it('hides the switcher control when only one scope is visible', function (): voi
     visit(route('dashboard', absolute: false))
         ->inLightMode()
         ->assertMissing('[data-test="scope-switcher"]')
+        ->assertSee('All companies')
         ->assertSee('Solo Org')
-        ->assertSee('Whole organisation')
         ->assertNoJavaScriptErrors();
 });

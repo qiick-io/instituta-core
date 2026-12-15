@@ -1,5 +1,5 @@
 import { router, usePage } from '@inertiajs/react';
-import { Building2, ChevronsUpDown, Package } from 'lucide-react';
+import { Building2, ChevronsUpDown, Layers, Package } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Badge } from '@/components/ui/badge';
@@ -64,7 +64,31 @@ function scopeDisplayName(scopeOption: InstitutaScopeOption): string {
     return scopeOption.label;
 }
 
+/**
+ * Organisation-wide is a shared layer over every company: primary "All companies",
+ * not the organisation display name (which collides with the own-company row).
+ */
+function scopePrimaryLabel(
+    scopeOption: InstitutaScopeOption,
+    typeLabel: string,
+): string {
+    if (scopeOption.scope_type === 'organisation') {
+        return typeLabel;
+    }
+
+    return scopeDisplayName(scopeOption);
+}
+
 function TypeIcon({ typeKey }: { typeKey: ScopeTypeKey }) {
+    if (typeKey === 'organisation') {
+        return (
+            <Layers
+                data-test="scope-switcher-icon"
+                className="size-4 shrink-0 text-muted-foreground"
+            />
+        );
+    }
+
     if (typeKey === 'product') {
         return (
             <Package
@@ -132,8 +156,10 @@ function TruncatingName({
  * Header control that switches the session brain perimeter.
  * Mirrors the app-ui org-switcher shell pattern: type labels, hide when there
  * is nothing to switch, and unique accessible names when display names collide.
- * Single-choice rows use the Select check mark at the end of the row (never a
- * radio dot) so icons and names stay aligned; type badges carry hierarchy.
+ * Organisation-wide uses "All companies" with a layers icon so it reads as the
+ * shared layer, not another company row. Single-choice rows use the Select
+ * check mark at the end of the row (never a radio dot) so icons and names stay
+ * aligned; company and product type badges carry hierarchy.
  */
 export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
     const { t } = useTranslation();
@@ -158,11 +184,24 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
         scopes[0];
     const currentTypeKey = scopeTypeKey(currentScope);
     const currentTypeLabel = t(`brain.scope.types.${currentTypeKey}`);
-    const currentDisplayName = scopeDisplayName(currentScope);
+    const currentPrimaryLabel = scopePrimaryLabel(
+        currentScope,
+        currentTypeLabel,
+    );
     const currentAccessibleName = t('brain.scope.optionName', {
-        name: currentScope.label,
-        type: currentTypeLabel,
+        name:
+            currentScope.scope_type === 'organisation'
+                ? currentTypeLabel
+                : currentScope.label,
+        type:
+            currentScope.scope_type === 'organisation'
+                ? currentScope.label
+                : currentTypeLabel,
     });
+    const currentSecondaryLabel =
+        currentScope.scope_type === 'organisation'
+            ? currentScope.label
+            : currentTypeLabel;
 
     if (scopes.length < 2) {
         return (
@@ -175,11 +214,11 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                 title={currentAccessibleName}
             >
                 <span className="font-medium text-foreground">
-                    {currentDisplayName}
+                    {currentPrimaryLabel}
                 </span>
                 <span className="text-muted-foreground">
                     {' · '}
-                    {currentTypeLabel}
+                    {currentSecondaryLabel}
                 </span>
             </p>
         );
@@ -199,7 +238,7 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                 >
                     <TypeIcon typeKey={currentTypeKey} />
                     <TruncatingName
-                        name={currentDisplayName}
+                        name={currentPrimaryLabel}
                         className="flex-1 text-left"
                     />
                     <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
@@ -236,15 +275,30 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                         );
                     }}
                 >
-                    {scopes.map((scopeOption) => {
+                    {scopes.flatMap((scopeOption, index) => {
                         const typeKey = scopeTypeKey(scopeOption);
                         const typeLabel = t(`brain.scope.types.${typeKey}`);
+                        const primaryLabel = scopePrimaryLabel(
+                            scopeOption,
+                            typeLabel,
+                        );
+                        const isOrganisation =
+                            scopeOption.scope_type === 'organisation';
                         const accessibleName = t('brain.scope.optionName', {
-                            name: scopeOption.label,
-                            type: typeLabel,
+                            name: isOrganisation
+                                ? typeLabel
+                                : scopeOption.label,
+                            type: isOrganisation
+                                ? scopeOption.label
+                                : typeLabel,
                         });
+                        const nextScope = scopes[index + 1];
+                        const shouldSeparateAfterOrganisation =
+                            isOrganisation &&
+                            nextScope !== undefined &&
+                            nextScope.scope_type !== 'organisation';
 
-                        return (
+                        const option = (
                             <DropdownMenuRadioItem
                                 key={scopeValue(scopeOption)}
                                 value={scopeValue(scopeOption)}
@@ -253,15 +307,38 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                                 data-test="scope-switcher-option"
                             >
                                 <TypeIcon typeKey={typeKey} />
-                                <span
-                                    data-test="scope-switcher-option-name"
-                                    className="min-w-0 flex-1 truncate"
-                                >
-                                    {scopeDisplayName(scopeOption)}
+                                <span className="min-w-0 flex-1">
+                                    <span
+                                        data-test="scope-switcher-option-name"
+                                        className="block truncate"
+                                    >
+                                        {primaryLabel}
+                                    </span>
+                                    {isOrganisation ? (
+                                        <span
+                                            data-test="scope-switcher-option-secondary"
+                                            className="block truncate text-xs text-muted-foreground"
+                                        >
+                                            {scopeOption.label}
+                                        </span>
+                                    ) : null}
                                 </span>
-                                <Badge variant="muted">{typeLabel}</Badge>
+                                {isOrganisation ? null : (
+                                    <Badge variant="muted">{typeLabel}</Badge>
+                                )}
                             </DropdownMenuRadioItem>
                         );
+
+                        if (!shouldSeparateAfterOrganisation) {
+                            return [option];
+                        }
+
+                        return [
+                            option,
+                            <DropdownMenuSeparator
+                                key={`after-${scopeValue(scopeOption)}`}
+                            />,
+                        ];
                     })}
                 </DropdownMenuRadioGroup>
             </DropdownMenuContent>
