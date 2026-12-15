@@ -161,7 +161,7 @@ final class SessionPerimeterService
     }
 
     /**
-     * @return list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null}>
+     * @return list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null, logo_url: string|null}>
      */
     public function visibleScopes(Principal $principal): array
     {
@@ -174,6 +174,7 @@ final class SessionPerimeterService
                 'label' => $this->labelForGrant($grant),
                 'role' => $grant->role->value,
                 'kind' => null,
+                'logo_url' => $this->logoUrlForScope($grant->scopeType, $grant->scopeId),
             ];
 
             if ($grant->scopeType === ScopeTypeEnum::Organisation && $grant->role->value === 'owner') {
@@ -207,11 +208,12 @@ final class SessionPerimeterService
     }
 
     /**
-     * @return list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null}>
+     * @return list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null, logo_url: string|null}>
      */
     private function childScopesUnderOrganisation(PerimeterData $perimeter): array
     {
         $children = [];
+        $logos = app(LogoStorageService::class);
 
         $queries = app(BrainPerimeterQueryService::class);
         $products = $queries->restrict(Product::query(), $perimeter)->select('products.id');
@@ -233,6 +235,7 @@ final class SessionPerimeterService
                 'label' => $company->name,
                 'role' => 'owner',
                 'kind' => $company->kind->value,
+                'logo_url' => $logos->url($company),
             ];
 
             foreach ($company->products as $product) {
@@ -242,11 +245,27 @@ final class SessionPerimeterService
                     'label' => $company->name.' / '.$product->name,
                     'role' => 'owner',
                     'kind' => $company->kind->value,
+                    // Product rows keep the package icon in the switcher; company logos stay on company rows.
+                    'logo_url' => null,
                 ];
             }
         }
 
         return $children;
+    }
+
+    /** Company scopes carry the clients-list logo URL; organisation and product rows do not. */
+    private function logoUrlForScope(ScopeTypeEnum $scopeType, string $scopeId): ?string
+    {
+        if ($scopeType !== ScopeTypeEnum::Company) {
+            return null;
+        }
+
+        $company = Company::query()->whereKey($scopeId)->first();
+
+        return $company instanceof Company
+            ? app(LogoStorageService::class)->url($company)
+            : null;
     }
 
     private function labelForGrant(BrainGrantData $grant): string

@@ -103,7 +103,7 @@ final class BrainKeysService
     /**
      * The owner-grant ceiling also applies when a weaker direct grant supplies a switcher label.
      *
-     * @return list<array{scope_type: string, scope_id: string, label: string}>
+     * @return list<array{scope_type: string, scope_id: string, label: string, kind: string|null, logo_url: string|null}>
      */
     public function creationScopes(SessionBootstrapData $session): array
     {
@@ -125,6 +125,8 @@ final class BrainKeysService
                     'scope_type' => $scope['scope_type'],
                     'scope_id' => $scope['scope_id'],
                     'label' => $scope['label'],
+                    'kind' => $scope['kind'] ?? null,
+                    'logo_url' => $scope['logo_url'] ?? null,
                 ];
             }
         }

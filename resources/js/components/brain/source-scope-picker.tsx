@@ -1,6 +1,7 @@
-import { useId } from 'react';
+import { useId, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Combobox } from '@/components/admin/combobox';
+import { ScopeOptionLeading } from '@/components/brain/scope-option-leading';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 
 export type SourceScopeOption = {
@@ -10,6 +11,7 @@ export type SourceScopeOption = {
     company_id: string | null;
     company_name: string | null;
     company_kind: 'own' | 'client' | null;
+    company_logo_url?: string | null;
     can_create_product: boolean;
 };
 
@@ -53,19 +55,48 @@ export function SourceScopePicker({
     const id = useId();
     const selected = options.find((option) => option.id === value);
     const companyId = selected?.company_id ?? selected?.id ?? '';
-    const companies = new Map(
-        options.map((option) => {
-            const name = option.company_name ?? organisation;
-            return [
-                option.company_id ?? option.id,
-                option.company_kind === 'own'
-                    ? t('brain.sources.scope.ownCompany', { name })
-                    : option.company_kind === 'client'
-                      ? t('brain.sources.scope.clientCompany', { name })
-                      : t('brain.sources.scope.organisation', { name }),
-            ];
-        }),
-    );
+    const companies = new Map<
+        string,
+        {
+            label: string;
+            leading: ReactNode;
+            name: string;
+            logoUrl: string | null;
+        }
+    >();
+    for (const option of options) {
+        const companyOptionId = option.company_id ?? option.id;
+        if (companies.has(companyOptionId)) {
+            continue;
+        }
+
+        const name = option.company_name ?? organisation;
+        const label =
+            option.company_kind === 'own'
+                ? t('brain.sources.scope.ownCompany', { name })
+                : option.company_kind === 'client'
+                  ? t('brain.sources.scope.clientCompany', { name })
+                  : t('brain.sources.scope.organisation', { name });
+        const kind =
+            option.company_kind === null && option.type === 'organisation'
+                ? 'organisation'
+                : 'company';
+
+        companies.set(companyOptionId, {
+            label,
+            name,
+            logoUrl: option.company_logo_url ?? null,
+            leading: (
+                <ScopeOptionLeading
+                    kind={kind}
+                    scopeId={companyOptionId}
+                    name={name}
+                    logoUrl={option.company_logo_url}
+                    testId="source-scope-leading"
+                />
+            ),
+        });
+    }
     const products = options.filter(
         (option) =>
             option.company_id === companyId && option.type === 'product',
@@ -88,9 +119,10 @@ export function SourceScopePicker({
                     placeholder={t('brain.sources.scope.chooseCompany')}
                     aria-invalid={Boolean(error)}
                     aria-describedby={errorId}
-                    options={Array.from(companies, ([id, label]) => ({
+                    options={Array.from(companies, ([id, company]) => ({
                         value: id,
-                        label,
+                        label: company.label,
+                        leading: company.leading,
                     }))}
                     onValueChange={(selectedId) => {
                         const option =

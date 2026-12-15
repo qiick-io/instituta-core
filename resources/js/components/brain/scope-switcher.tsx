@@ -1,7 +1,11 @@
 import { router, usePage } from '@inertiajs/react';
-import { Building2, ChevronsUpDown, Layers, Package } from 'lucide-react';
+import { ChevronsUpDown } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+    ScopeOptionLeading,
+    scopeLeadingKind,
+} from '@/components/brain/scope-option-leading';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -79,33 +83,6 @@ function scopePrimaryLabel(
     return scopeDisplayName(scopeOption);
 }
 
-function TypeIcon({ typeKey }: { typeKey: ScopeTypeKey }) {
-    if (typeKey === 'organisation') {
-        return (
-            <Layers
-                data-test="scope-switcher-icon"
-                className="size-4 shrink-0 text-muted-foreground"
-            />
-        );
-    }
-
-    if (typeKey === 'product') {
-        return (
-            <Package
-                data-test="scope-switcher-icon"
-                className="size-4 shrink-0 text-muted-foreground"
-            />
-        );
-    }
-
-    return (
-        <Building2
-            data-test="scope-switcher-icon"
-            className="size-4 shrink-0 text-muted-foreground"
-        />
-    );
-}
-
 /**
  * Truncates with an ellipsis and sets the native title only when the label overflows,
  * so a nested tooltip is not required inside the menu trigger button.
@@ -157,9 +134,10 @@ function TruncatingName({
  * Mirrors the app-ui org-switcher shell pattern: type labels, hide when there
  * is nothing to switch, and unique accessible names when display names collide.
  * Organisation-wide uses "All companies" with a layers icon so it reads as the
- * shared layer, not another company row. Single-choice rows use the Select
- * check mark at the end of the row (never a radio dot) so icons and names stay
- * aligned; company and product type badges carry hierarchy.
+ * shared layer, not another company row. Company rows reuse UserAvatar (logo or
+ * initials) like the clients list. Single-choice rows use the Select check mark
+ * at the end of the row (never a radio dot) so icons and names stay aligned;
+ * company and product type badges carry hierarchy.
  */
 export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
     const { t } = useTranslation();
@@ -236,7 +214,12 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                     )}
                     data-test="scope-switcher"
                 >
-                    <TypeIcon typeKey={currentTypeKey} />
+                    <ScopeOptionLeading
+                        kind={scopeLeadingKind(currentScope)}
+                        scopeId={currentScope.scope_id}
+                        name={scopeDisplayName(currentScope)}
+                        logoUrl={currentScope.logo_url}
+                    />
                     <TruncatingName
                         name={currentPrimaryLabel}
                         className="flex-1 text-left"
@@ -306,7 +289,12 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                                 aria-label={accessibleName}
                                 data-test="scope-switcher-option"
                             >
-                                <TypeIcon typeKey={typeKey} />
+                                <ScopeOptionLeading
+                                    kind={scopeLeadingKind(scopeOption)}
+                                    scopeId={scopeOption.scope_id}
+                                    name={scopeDisplayName(scopeOption)}
+                                    logoUrl={scopeOption.logo_url}
+                                />
                                 <span className="min-w-0 flex-1">
                                     <span
                                         data-test="scope-switcher-option-name"

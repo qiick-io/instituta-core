@@ -12,8 +12,8 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 
 /**
- * Header scope switcher (#672 / #517 / #507 / #497): organisation-wide as All companies
- * with a layers icon and secondary org name, company rows keep building + role badges,
+ * Header scope switcher (#679 / #672 / #517): organisation-wide as All companies with a
+ * layers icon, company rows use UserAvatar (logo or initials) like the clients list,
  * and aligned radio rows. Screenshots stay on the pull request body, not in the repo.
  */
 beforeEach(function (): void {
@@ -44,7 +44,7 @@ function scopeSwitcherBrowserSeed(): array
     return compact('user', 'organisation', 'ownCompany', 'client', 'product');
 }
 
-it('names organisation-wide as All companies with a distinct icon and secondary org name', function (string $scheme): void {
+it('names organisation-wide as All companies with layers, and companies with UserAvatar', function (string $scheme): void {
     $seed = scopeSwitcherBrowserSeed();
     $this->actingAs($seed['user']);
 
@@ -58,6 +58,9 @@ it('names organisation-wide as All companies with a distinct icon and secondary 
             'Scope: All companies, Instituta',
         )
         ->assertSeeIn('[data-test="scope-switcher-name"]', 'All companies')
+        ->assertPresent(
+            '[data-test="scope-switcher"] [data-test="scope-switcher-icon"] .lucide-layers',
+        )
         ->assertNoJavaScriptErrors()
         ->assertNoAccessibilityIssues(1)
         ->click('[data-test="scope-switcher"]')
@@ -75,9 +78,21 @@ it('names organisation-wide as All companies with a distinct icon and secondary 
             '[role="menuitemradio"][aria-label="All companies, Instituta"] [data-test="scope-switcher-option-secondary"]',
             'Instituta',
         )
+        ->assertPresent(
+            '[role="menuitemradio"][aria-label="All companies, Instituta"] [data-test="scope-switcher-icon"] .lucide-layers',
+        )
         ->assertPresent('[role="menuitemradio"][aria-label="Instituta, Your company"]')
+        ->assertPresent(
+            '[role="menuitemradio"][aria-label="Instituta, Your company"] [data-test="scope-switcher-icon"] [data-slot="avatar"]',
+        )
         ->assertPresent('[role="menuitemradio"][aria-label="Acme Client, Client"]')
-        ->assertPresent('[role="menuitemradio"][aria-label="Acme Client / Portal, Product"]');
+        ->assertPresent(
+            '[role="menuitemradio"][aria-label="Acme Client, Client"] [data-test="scope-switcher-icon"] [data-slot="avatar"]',
+        )
+        ->assertPresent('[role="menuitemradio"][aria-label="Acme Client / Portal, Product"]')
+        ->assertPresent(
+            '[role="menuitemradio"][aria-label="Acme Client / Portal, Product"] [data-test="scope-switcher-icon"] .lucide-package',
+        );
 
     $page->screenshot(false, 'scope-switcher-'.$scheme);
 })->with(['light', 'dark']);
