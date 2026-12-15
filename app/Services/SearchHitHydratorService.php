@@ -86,7 +86,7 @@ final class SearchHitHydratorService
             $metadata['authority'] = 'evidence';
         }
 
-        if ($metadata['status'] === 'active') {
+        if (! $isOverridden && $metadata['status'] === 'active') {
             if ($metadata['authority'] === 'governing' && $section->token_estimate <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS) {
                 $score *= self::GOVERNING_RULE_WEIGHT;
             } elseif ($trust === 'authoritative' && in_array($item->type, ['rule', 'decision', 'convention'], true)) {

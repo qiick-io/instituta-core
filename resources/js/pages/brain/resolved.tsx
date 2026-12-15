@@ -48,7 +48,6 @@ type Entry = {
         path: string;
         commit: string | null;
     };
-    overridden: boolean;
     overridden_for_product: boolean;
     policy_scope: 'fleet' | 'product' | null;
 };
@@ -290,7 +289,6 @@ export default function BrainResolved({
                                             <span>{entry.title}</span>
                                             <Badge
                                                 variant={
-                                                    entry.overridden ||
                                                     entry.overridden_for_product
                                                         ? 'outline'
                                                         : 'secondary'
@@ -305,11 +303,12 @@ export default function BrainResolved({
                                                               'fleet'
                                                               ? 'brain.resolved.fleetWide'
                                                               : entry.policy_scope ===
-                                                                  'product'
+                                                                      'product' ||
+                                                                  entry.origin
+                                                                      .scope_type ===
+                                                                      'product'
                                                                 ? 'brain.resolved.scopes.product'
-                                                                : entry.overridden
-                                                                  ? 'brain.resolved.overridden'
-                                                                  : 'brain.resolved.inherited',
+                                                                : 'brain.resolved.inherited',
                                                       )}
                                             </Badge>
                                         </div>

@@ -88,7 +88,8 @@ it('renders the resolved view with product override winning', function (): void 
             ->has('entries', 1)
             ->where('entries.0.resolution_key', 'brand.voice')
             ->where('entries.0.title', 'Product voice')
-            ->where('entries.0.overridden', true)
+            ->missing('entries.0.overridden')
+            ->where('entries.0.overridden_for_product', false)
             ->where('token_estimate', 45)
             ->has('agent_view', 1));
 });
@@ -110,8 +111,10 @@ it('keeps the overridden fleet policy visible after the product policy', functio
         ->assertInertia(fn (Assert $page) => $page->component('brain/resolved')
             ->has('entries', 2)
             ->where('entries.0.policy_scope', 'product')
+            ->missing('entries.0.overridden')
             ->where('entries.0.overridden_for_product', false)
             ->where('entries.1.policy_scope', 'fleet')
+            ->missing('entries.1.overridden')
             ->where('entries.1.overridden_for_product', true)
             ->where('agent_view.1.overridden_for_product', true));
 });

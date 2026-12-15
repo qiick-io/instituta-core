@@ -9,6 +9,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\ProductPolicyRankingData;
 use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaContextTool;
@@ -20,6 +21,7 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
 use App\Services\BrainRequestScopeService;
+use App\Services\SearchHitHydratorService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Facades\DB;
@@ -149,6 +151,12 @@ it('resolves a fleet policy and product exception in live and pinned product ses
         ->and($policies['decisions/a-product.md']->trust_level)->toBe(TrustLevelEnum::Authoritative)
         ->and($source->fresh()->trust_level)->toBe(TrustLevelEnum::Authoritative);
 
+    $fleet = $policies['decisions/z-fleet.md'];
+    $ranking = new ProductPolicyRankingData($this->product->id, [$fleet->id => true]);
+    $hit = app(SearchHitHydratorService::class)->hit($fleet, $fleet->sections()->firstOrFail(),
+        TrustLevelEnum::Authoritative->value, 'Lantern shade', 2.0, now(), $ranking);
+    expect($hit['score'])->toBe(2.0);
+
     $credential = app(CreateApiKeyAction::class)->execute(
         principal: $this->key->principal,
         name: 'product session',
@@ -183,6 +191,48 @@ it('resolves a fleet policy and product exception in live and pinned product ses
     $other = contextPack(['q' => 'lantern shade', 'area' => 'lantern-policy', 'product_id' => $sibling->id]);
     expect(array_column($other['sections'], 'title'))->toBe(['Pinhole lantern shade', 'Fleet lantern shade']);
 })->with(['rule', 'decision']);
+
+it('keeps eligible fleet and product rules without a resolution key governing', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    File::put($this->brainPath.'/rules/prism-fleet.md', "---\ntitle: Prism glaze tray\ntype: rule\nseverity: must\narea: prism-policy\n---\n\n## Prism glaze tray\n\nPlace the prism glaze in a covered tray.\n");
+    File::put($this->brainPath.'/rules/prism-product.md', "---\ntitle: Prism glaze label\ntype: rule\nseverity: must\narea: prism-policy\nproduct: {$this->product->id}\n---\n\n## Prism glaze label\n\nLabel the prism glaze with the batch number.\n");
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $arguments = ['q' => 'prism glaze', 'product_id' => $this->product->id, 'area' => 'prism-policy'];
+    $pack = contextPack($arguments);
+    $results = $this->getJson('/api/v1/search?'.http_build_query(['scope' => $this->organisation->id, ...$arguments]), $this->headers)
+        ->assertOk()->json('results');
+
+    expect($pack['resolved'])->toBe([])
+        ->and(array_column($pack['rules'], 'policy_scope'))->toEqualCanonicalizing(['fleet', 'product']);
+
+    foreach ([$pack['sections'], $results] as $sections) {
+        expect(array_column($sections, 'policy_scope'))->toEqualCanonicalizing(['fleet', 'product'])
+            ->and(array_column($sections, 'authority'))->toBe(['governing', 'governing'])
+            ->and(array_column($sections, 'overridden_for_product'))->toBe([false, false]);
+    }
+});
+
+it('uses the resolved product rule when equally applicable rules share a key', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    $policy = "type: rule\nseverity: must\narea: spool-policy\nproduct: {$this->product->id}\nresolution_key: spool.storage\n";
+    File::put($this->brainPath.'/rules/z-spool.md', "---\ntitle: Spool storage shelf\n{$policy}---\n\n## Spool storage shelf\n\nPlace the spool on the dry shelf.\n");
+    File::put($this->brainPath.'/rules/a-spool.md', "---\ntitle: Spool storage cabinet\n{$policy}---\n\n## Spool storage cabinet\n\nPlace the spool in the narrow cabinet.\n");
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $arguments = ['q' => 'spool storage', 'product_id' => $this->product->id, 'area' => 'spool-policy'];
+    $pack = contextPack($arguments);
+    foreach ([$pack, contextPack([...$arguments, 'session' => $pack['session']])] as $context) {
+        expect(array_column(array_column($context['resolved'], 'citation'), 'path'))->toBe(['rules/z-spool.md'])
+            ->and(array_column(array_column($context['rules'], 'citation'), 'path'))->toBe(['rules/z-spool.md']);
+    }
+});
 
 it('validates the budget and the scope', function (): void {
     $this->getJson('/api/v1/context?scope='.$this->organisation->id.'&q=teal&budget=100', $this->headers)

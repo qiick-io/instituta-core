@@ -174,6 +174,8 @@ Indexed item, section, table, resolved, graph, change and search content carries
 
 Apply the perimeter before optional product and area filters. An unknown product or a product outside the perimeter yields no results. Product-scoped search and context include accessible fleet policy and filter out policies scoped to other products. Search and context sections report `policy_scope` (`fleet`, `product` or null) and `overridden_for_product`. When active authoritative product policy overrides a matching fleet entry, the product hit ranks ahead and the fleet hit carries `authority: evidence`. The flag is local to the selected product and leaves the fleet entry's lifecycle status intact. Unscoped search can show both without applying a product override.
 
+An eligible fleet rule and product rule that lack a shared `resolution_key` both remain governing.
+
 Keyword search parses punctuation as word boundaries and matches any remaining prefix after ignoring common English query words where more distinctive terms are available. Rare terms, distinct query-term coverage, nearby terms and relevant headings improve relevance. SQLite combines scoped FTS5 BM25 with query coverage. PostgreSQL, MySQL and historical reads use inverse document frequency from authorized candidates. Hidden documents contribute neither frequency nor length statistics. Within the selected scope, equivalent mirrors share one result. Active sections precede drafts, deprecated and superseded sections. Each hit carries the section's `status` and `superseded_by`, along with its note type, stable key, scope and `authority`.
 
 With embeddings on, `hybrid` merges keyword and semantic hits by reciprocal rank fusion and `semantic` uses meaning alone. With embeddings off, search uses `keyword`. The answer includes the executed `mode`, requested `product_id` and `area`. Hybrid hits also report `match` as `keyword`, `semantic` or `both`. Indexed keyword drivers are PostgreSQL, SQLite FTS5 and MySQL.
@@ -225,6 +227,8 @@ Each section also carries its source `markdown` (heading line included) and its 
 **Query:** optional `area`.
 
 **Resolution order (default):** authoritative entries have precedence. Within one trust level, the layers are **product > company/client > organisation**, each with its **origin** (scope, source, file, commit). An active applicable product policy precedes its fleet default for the same `resolution_key`. The fleet entry is retained with `overridden_for_product: true`. `inherits_from_parent = false` keeps the product perimeter isolated. Fleet policy requires access under the existing grants. Shared sources are referenced by id + version (case 6).
+
+When applicable product policies tie within the same layer, the last entry in ascending path, stable key, and item ID order wins resolution. Context uses that winner for the whole-rule statement when it is eligible.
 
 **Returns:** resolved keys, origins, ACL cuts; each entry carries its item's `token_estimate` and the view's `token_estimate` is their sum (§2.3.1).
 

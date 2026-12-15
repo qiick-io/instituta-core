@@ -76,7 +76,6 @@ final class BrainResolvedService
         $entries = array_map(static fn (array $entry): array => [
             ...Arr::only($entry, ['id', 'resolution_key', 'title', 'summary', 'visibility', 'token_estimate', 'policy_scope', 'overridden_for_product']),
             'origin' => Arr::only($entry['origin'], ['scope_type', 'scope_id', 'path', 'commit']),
-            'overridden' => $entry['origin']['scope_type'] === 'product',
         ], $entries);
 
         $agentView = array_map(static fn (array $entry): array => [

@@ -96,6 +96,8 @@ Unknown frontmatter keys are preserved in the indexed `frontmatter` JSON blob. M
 
 A rule or decision in a product source applies only to that product. A parent note can also narrow its scope with `product` or `applies_to.products`. Give the fleet default and its product exceptions the same `resolution_key`. Keep distinct `stable_key` values and leave the fleet default active so it still applies elsewhere.
 
+An eligible fleet rule and product rule that lack a shared `resolution_key` both remain governing.
+
 Keep the key unchanged when moving a file. A keyless move is recognised when exactly one missing file and one new file have the same content. Set `stable_key` to the existing indexed key before a move that also edits the file or is otherwise ambiguous. The next sync preserves the item UUID and serves the former path as an alias. If a new keyless file takes that path, it receives its own generated key. Duplicate explicit keys fail the sync before publication.
 
 **Three dates are separate.** Knowledge items never collapse decision / effective / review into one due date. Instituta is not a Gantt: no tickets, assignees, or progress bars in the format.

@@ -2,7 +2,7 @@
 
 Date 2026-12-15
 
-[Implementation pull request](https://github.com/qiick-io/instituta-core/pulls?q=is%3Apr+head%3Afix%2Ffleet-product-scope)
+[Implementation pull request #663](https://github.com/qiick-io/instituta-core/pull/663)
 
 ## Context
 

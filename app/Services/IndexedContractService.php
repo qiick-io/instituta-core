@@ -320,7 +320,8 @@ final class IndexedContractService
         $retrievalBudget = $productId === null ? min($budget, self::CONTEXT_RETRIEVAL_MAX_TOKENS) : $budget;
         $topSectionTokens = $hits[0]['token_estimate'] ?? 0;
         $summaryBudget = $retrievalBudget - ($topSectionTokens <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS ? $topSectionTokens : 0);
-        $rules = $this->contextRules(clone $items, $perimeter, $policyRanking, $read, $summaryBudget, $tokensUsed);
+        $preferredProductItems = array_column(array_filter($productEntries, static fn (array $entry): bool => $entry['policy_scope'] === 'product'), 'id', 'resolution_key');
+        $rules = $this->contextRules(clone $items, $perimeter, $policyRanking, $preferredProductItems, $read, $summaryBudget, $tokensUsed);
         $includedItemIds = array_column($rules, 'item');
 
         foreach ($productEntries as $productEntry) {
@@ -451,9 +452,10 @@ final class IndexedContractService
      * applicability axes remain available on the evidence until the client supplies them.
      *
      * @param  Builder<Item>|Builder<ItemRevision>  $items
+     * @param  array<string, string>  $preferredProductItems
      * @return list<array<string, mixed>>
      */
-    private function contextRules(Builder $items, PerimeterData $perimeter, ?ProductPolicyRankingData $policyRanking, VaultReadData $read, int $budget, int &$tokensUsed): array
+    private function contextRules(Builder $items, PerimeterData $perimeter, ?ProductPolicyRankingData $policyRanking, array $preferredProductItems, VaultReadData $read, int $budget, int &$tokensUsed): array
     {
         $items->where('trust_level', TrustLevelEnum::Authoritative->value)->whereNotNull('severity')
             ->where(fn (Builder $rules) => $rules->where('area', 'rules')->orWhere('type', 'rule'))
@@ -472,19 +474,21 @@ final class IndexedContractService
             $item = $this->readItem($record);
             $trust = $this->trust($item);
             $resolutionKey = $item->resolution_key;
+            $position = $resolutionKey === null ? null : ($claimedKeys[$resolutionKey] ?? null);
 
             if (! SectionRetrievalService::canProjectWholeRule($item)
                 || ! SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $policyRanking?->productId)
                 || isset($policyRanking?->overriddenItems[$item->id])
-                || ($resolutionKey !== null && isset($claimedKeys[$resolutionKey]))) {
+                || ($position !== null && ($preferredProductItems[$resolutionKey] ?? null) !== $item->id)) {
                 continue;
             }
 
+            $position ??= count($rules);
             if ($resolutionKey !== null) {
-                $claimedKeys[$resolutionKey] = true;
+                $claimedKeys[$resolutionKey] = $position;
             }
 
-            $rules[] = [
+            $rules[$position] = [
                 'item' => $item->id,
                 'severity' => $item->severity?->value,
                 'statement' => $item->summary ?? $item->title,
@@ -1152,9 +1156,10 @@ final class IndexedContractService
             $query->where('area', $area);
         }
 
-        // Resolve the live layers in one statement so their grant window stays consistent.
+        // Resolve live layers in one statement for a consistent grant window. Within a layer, later
+        // candidates of equal precedence win by path, stable key, then item ID.
         $query->orderByRaw('CASE WHEN product_id IS NOT NULL THEN 3 WHEN company_id = ? THEN 2 WHEN company_id IS NOT NULL THEN 1 ELSE 0 END', [$company->id])
-            ->orderBy('path')->orderBy('id');
+            ->orderBy('path')->orderBy('stable_key')->orderBy('id');
         $records = $read->usesLiveIndex() ? $query->get() : $this->sourceTrust()->iterateWithCurrentLevel($query);
         $effectiveAt = $read->snapshot->created_at ?? now();
         $resolved = [];
