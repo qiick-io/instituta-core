@@ -10,13 +10,11 @@ use App\Models\Product;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
-use Illuminate\Support\Facades\File;
 
 /**
  * Header scope switcher (#672 / #517 / #507 / #497): organisation-wide as All companies
  * with a layers icon and secondary org name, company rows keep building + role badges,
- * aligned radio rows, and light / dark / narrow screenshots under
- * docs/screenshots/scope-switcher/.
+ * and aligned radio rows. Screenshots stay on the pull request body, not in the repo.
  */
 beforeEach(function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
@@ -82,12 +80,6 @@ it('names organisation-wide as All companies with a distinct icon and secondary 
         ->assertPresent('[role="menuitemradio"][aria-label="Acme Client / Portal, Product"]');
 
     $page->screenshot(false, 'scope-switcher-'.$scheme);
-    $source = base_path('tests/Browser/Screenshots/scope-switcher-'.$scheme.'.png');
-    $destinationDirectory = base_path('docs/screenshots/scope-switcher');
-    File::ensureDirectoryExists($destinationDirectory);
-    File::ensureDirectoryExists($destinationDirectory.'/after');
-    File::copy($source, $destinationDirectory.'/'.$scheme.'.png');
-    File::copy($source, $destinationDirectory.'/after/'.$scheme.'.png');
 })->with(['light', 'dark']);
 
 it('aligns option icons and names and marks the selection with a trailing check', function (): void {
@@ -177,12 +169,6 @@ it('captures the open switcher at 390px width', function (): void {
         ->assertPresent('[role="menuitemradio"][aria-label="Instituta, Your company"]');
 
     $page->screenshot(false, 'scope-switcher-390');
-    $source = base_path('tests/Browser/Screenshots/scope-switcher-390.png');
-    $destinationDirectory = base_path('docs/screenshots/scope-switcher');
-    File::ensureDirectoryExists($destinationDirectory);
-    File::ensureDirectoryExists($destinationDirectory.'/after');
-    File::copy($source, $destinationDirectory.'/390.png');
-    File::copy($source, $destinationDirectory.'/after/390.png');
 });
 
 it('matches the default toolbar control height next to page actions', function (): void {
@@ -221,10 +207,6 @@ it('matches the default toolbar control height next to page actions', function (
         ->and($heights['nameWidth'])->toBeLessThan($heights['switcherWidth']);
 
     $page->screenshot(false, 'scope-switcher-toolbar');
-    $source = base_path('tests/Browser/Screenshots/scope-switcher-toolbar.png');
-    $destinationDirectory = base_path('docs/screenshots/scope-switcher');
-    File::ensureDirectoryExists($destinationDirectory.'/after');
-    File::copy($source, $destinationDirectory.'/after/toolbar-light.png');
 });
 
 it('hides the switcher control when only one scope is visible', function (): void {
