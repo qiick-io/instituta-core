@@ -14,7 +14,7 @@ The first automated native import needed visible publication decisions, portable
 - Fold native create paths to lowercase before checking any access or collision rules. Preserve the display title as submitted.
 - Submit at most 10 native creates in one transaction. If any create requires review, group all under one review entry. Apply or reject the batch together using each document's perimeter and live publication checks. An optional HTTP `Idempotency-Key` binds ordered batch content to the credential in the same transaction. Replays use current authorization and proposal status. Acquire the publication mutex before reads fix the batch transaction's snapshot.
 - Allow authorized publishers to classify each new native document. Default to an untrusted note. Keep the existing human-controlled source trust ceiling in the effective trust calculation and check publish access when authoritative content changes.
-- Report keyword readiness at publication and semantic indexing as asynchronous. Keep session pinning and accept `query` alongside `q`. Generate summaries from descriptive prose and preserve inline code text in indexed snippets.
+- Report keyword readiness at publication and semantic indexing as asynchronous. Keep session pinning and accept `query` alongside `q`. Generate summaries from descriptive prose in paragraphs, lists and blockquotes. Use the title when there is no descriptive prose and preserve inline code text in indexed snippets.
 
 ## Alternatives considered
 

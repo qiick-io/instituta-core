@@ -7,6 +7,7 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\MaterialiseProposalAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\RemoveSourceAction;
+use App\Actions\RevokeApiKeyAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -25,6 +26,8 @@ use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
 use App\Models\User;
+use App\Services\Authorization\BrainGrantGovernanceService;
+use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
@@ -33,6 +36,11 @@ use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Qiick\Access\Data\ResourceGrantData;
+use Qiick\Access\Data\ResourceScopeData;
+use Qiick\Access\Enums\GrantEffectEnum;
+use Qiick\Access\Enums\GrantSubjectEnum;
+use Qiick\Access\Resources\WriteResourceGrantAction;
 
 beforeEach(function (): void {
     config(['instituta.mcp.enabled' => true, 'instituta.ingest.git_allowed_hosts' => 'github.com:443']);
@@ -767,4 +775,103 @@ it('replays a rejected batch as rejected without creating another proposal', fun
         ->assertJsonPath('result.structuredContent.documents.0.status', 'rejected');
     $this->assertDatabaseCount('proposals', 1);
     $this->assertDatabaseEmpty('items');
+});
+
+it('refuses a signed-in delegated deleter of authoritative native content in Direct mode', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    $this->native->forceFill(['maximum_trust_level' => 'authoritative', 'trust_level' => 'authoritative'])->save();
+    Queue::fake();
+    $member = User::factory()->create();
+    $principal = app(GrantOrganisationAccessAction::class)->execute($member, $this->organisation, RoleEnum::Member);
+    app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteResourceGrantAction::class)->create(new ResourceGrantData(
+        subjectKind: GrantSubjectEnum::Principal,
+        subject: $principal->id,
+        organisationId: $this->organisation->id,
+        resourceType: BrainResourceRegistryService::RESOURCE,
+        scope: new ResourceScopeData('organisation-subtree', $this->organisation->id),
+        actionKey: BrainResourceRegistryService::DELETE,
+        effect: GrantEffectEnum::Allow,
+        constraints: [BrainResourceRegistryService::VISIBILITY => ['version' => 1, 'operator' => 'at_most', 'level' => 'internal']],
+    ), isProvisioning: true));
+
+    $this->actingAs($this->owner);
+    foreach (['notes.md' => [], 'policy.md' => ['type' => 'rule', 'trust' => 'authoritative']] as $path => $classification) {
+        $this->post(route('review.proposals.store'), [
+            'action' => 'create', 'target' => 'native', 'title' => $path, 'path' => $path, 'body' => 'Review deliveries.',
+            ...$classification,
+        ])->assertSessionDoesntHaveErrors();
+    }
+
+    $this->actingAs($member);
+    $delete = fn (Item $item) => $this->post(route('review.proposals.store'), [
+        'action' => 'delete', 'stable_key' => $item->stable_key, 'source_id' => $item->source_id,
+        'title' => $item->title, 'path' => $item->path, 'base_content_hash' => $item->content_hash,
+        'base_revision_id' => ItemRevision::query()->where('item_id', $item->id)->sole()->id,
+    ]);
+    $ordinary = Item::query()->where('path', 'notes.md')->sole();
+    $delete($ordinary)->assertSessionDoesntHaveErrors();
+    $this->assertDatabaseMissing('items', ['id' => $ordinary->id]);
+    $trusted = Item::query()->where('path', 'policy.md')->sole();
+    $delete($trusted)->assertSessionHasErrors(['body' => 'Native document classification and changes to authoritative content require owner or delegated publish access.']);
+
+    $this->assertDatabaseHas('items', ['id' => $trusted->id, 'trust_level' => 'authoritative']);
+    $this->assertDatabaseMissing('proposals', ['path' => 'policy.md', 'action' => 'delete']);
+});
+
+it('holds every native batch document for review when only one area requires it', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    Queue::fake();
+    DB::table('native_review_areas')->insert([
+        'id' => Str::uuid7()->toString(), 'organisation_id' => $this->organisation->id,
+        'area' => 'policy', 'created_at' => now(), 'updated_at' => now(),
+    ]);
+
+    nativeRoutingCall($this->plain, ['documents' => [
+        ['title' => 'Inbox notes', 'path' => 'notes.md', 'body' => 'Notes ready to publish.'],
+        ['title' => 'Policy notes', 'path' => 'policy.md', 'area' => 'policy', 'body' => 'Notes for review.'],
+    ]])->assertJsonPath('result.structuredContent.routing_reason', 'area_requires_review')
+        ->assertJsonPath('result.structuredContent.outcome', 'queued_for_review')
+        ->assertJsonPath('result.structuredContent.documents.0.status', 'open')
+        ->assertJsonPath('result.structuredContent.documents.1.status', 'open');
+
+    $this->assertDatabaseCount('proposal_batches', 1);
+    $this->assertDatabaseEmpty('items');
+    $this->assertDatabaseEmpty('item_revisions');
+});
+
+it('refuses to accept an expired native batch or one whose submitting key was revoked', function (bool $shouldRevoke): void {
+    Queue::fake();
+    $id = nativeRoutingCall($this->plain, ['documents' => [
+        ['title' => 'First', 'path' => 'first.md', 'body' => 'First for review.'],
+        ['title' => 'Second', 'path' => 'second.md', 'body' => 'Second for review.'],
+    ]])->assertJsonPath('result.structuredContent.outcome', 'queued_for_review')->json('result.structuredContent.id');
+
+    if ($shouldRevoke) {
+        app(RevokeApiKeyAction::class)->execute(Proposal::query()->findOrFail($id)->apiKey()->firstOrFail());
+    } else {
+        DB::table('proposal_batches')->where('id', $id)->update(['expires_at' => now()->subMinute()]);
+    }
+
+    $this->actingAs($this->owner)->patch(route('review.proposals.update', $id), ['status' => 'accepted'])
+        ->assertSessionHasErrors([
+            'status' => $shouldRevoke
+                ? 'The proposal cannot be published with the current access.'
+                : 'This batch has expired. Submit it again for review.',
+        ]);
+
+    $this->assertDatabaseCount('proposals', 2);
+    expect(Proposal::query()->where('batch_id', $id)->where('status', ProposalStatusEnum::Open)->count())->toBe(2);
+    $this->assertDatabaseEmpty('items');
+    $this->assertDatabaseEmpty('item_revisions');
+    $this->assertDatabaseMissing('activity_log', ['event' => 'proposal.accepted']);
+})->with(['expired' => false, 'revoked key' => true]);
+
+it('uses the native title as a summary when the document only contains code', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    Queue::fake();
+
+    nativeRoutingCall($this->plain, ['target' => 'native', 'title' => 'Test command', 'body' => "```sh\nphp artisan test\n```"])
+        ->assertJsonPath('result.structuredContent.status', 'applied');
+
+    expect(Item::query()->sole()->summary)->toBe('Test command');
 });

@@ -236,10 +236,12 @@ final class MarkdownStructureParser
         return $withMarkdown;
     }
 
-    public function firstParagraphSummary(string $body, int $maxLength = 240): string
+    public function firstParagraphSummary(string $body, int $maxLength = 240, string $fallback = ''): string
     {
-        foreach ($this->parser->parse($body)->children() as $block) {
-            if (! $block instanceof Paragraph) {
+        $walker = $this->parser->parse($body)->walker();
+        while (($event = $walker->next()) !== null) {
+            $block = $event->getNode();
+            if (! $event->isEntering() || ! $block instanceof Paragraph) {
                 continue;
             }
 
@@ -248,11 +250,12 @@ final class MarkdownStructureParser
             $descriptive = array_filter($lines, fn (string $line, int $index): bool => preg_match('/[\p{L}\p{N}]/u', $prose[$index] ?? '') === 1, ARRAY_FILTER_USE_BOTH);
             $summary = trim(preg_replace('/\s+/', ' ', implode(' ', $descriptive)) ?? '');
             if ($summary !== '') {
-                return strlen($summary) <= $maxLength ? $summary : rtrim(mb_strcut($summary, 0, $maxLength - 1, 'UTF-8')).'…';
+                $fallback = $summary;
+                break;
             }
         }
 
-        return '';
+        return strlen($fallback) <= $maxLength ? $fallback : rtrim(mb_strcut($fallback, 0, $maxLength - 1, 'UTF-8')).'…';
     }
 
     /**

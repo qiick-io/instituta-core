@@ -81,6 +81,7 @@ final readonly class PublishNativeProposalAction
         }
 
         if ($body !== null) {
+            $title = $target->metadata['item']['title'] ?? $proposal->title;
             $canonicalText = Normalizer::normalize(trim($body), Normalizer::FORM_C);
             if ($canonicalText === false) {
                 throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Submit valid UTF-8 Markdown.');
@@ -90,9 +91,9 @@ final readonly class PublishNativeProposalAction
                 'type' => $type,
                 'trust_level' => $trust,
                 'severity' => $severity,
-                'title' => $target->metadata['item']['title'] ?? $proposal->title,
+                'title' => $title,
                 'area' => $area,
-                'summary' => $this->markdown->firstParagraphSummary($body),
+                'summary' => $this->markdown->firstParagraphSummary($body, fallback: $title),
                 'content_hash' => hash('sha256', $proposal->path."\n".$body),
                 'native_text_hash' => hash('sha256', $canonicalText),
                 'token_estimate' => array_sum(array_map(static fn ($section): int => $section->tokenEstimate(), $structure)),

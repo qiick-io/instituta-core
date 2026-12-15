@@ -8,7 +8,7 @@ Instituta exposes HTTP MCP at `/mcp`. An unauthenticated request that reaches La
 
 On Laravel Cloud and Cloudflare-fronted hosts, Cloudflare Browser Integrity Check can block non-browser MCP clients with HTTP 403 and `error code: 1010` before they reach Instituta.
 
-Turn off Browser Integrity Check for the Instituta environment. Production was corrected on 2026-12-15. If the operator manages the Cloudflare zone, disable the setting for the Instituta hostname and exact `/mcp` path. If Laravel Cloud manages it, provide support the response's `CF-Ray` header and timestamp. Verify an authenticated MCP response or an unauthenticated 401 challenge. See [troubleshooting](docs/troubleshooting.md) and the [deploy runbook](docs/runbooks/deploy.md#known-issue-mcp-clients-can-receive-cloudflare-error-1010).
+Turn off Browser Integrity Check for the Instituta environment. If the operator manages the Cloudflare zone, disable the setting for the Instituta hostname and exact `/mcp` path. If Laravel Cloud manages it, provide support the response's `CF-Ray` header and timestamp. Verify an authenticated MCP response or an unauthenticated 401 challenge. See [troubleshooting](docs/troubleshooting.md) and the [deploy runbook](docs/runbooks/deploy.md#known-issue-mcp-clients-can-receive-cloudflare-error-1010).
 
 ## Native proposals
 

@@ -70,7 +70,7 @@ CI can use a Bearer API key with a future expiry at most 365 days from issuance.
 
 ### Known issue: HTTP 403 with Cloudflare error 1010
 
-On Laravel Cloud and Cloudflare-fronted hosts, Browser Integrity Check can block non-browser MCP clients before Instituta sees the request. If the body is `error code: 1010`, the operator needs to turn off **Browser Integrity Check** for the Instituta environment. Production was corrected on 2026-12-15. Use the [MCP troubleshooting page](troubleshooting.md#mcp-returns-http-403-with-cloudflare-error-1010) to identify the response and confirm the fix.
+On Laravel Cloud and Cloudflare-fronted hosts, Browser Integrity Check can block non-browser MCP clients before Instituta sees the request. If the body is `error code: 1010`, the operator needs to turn off **Browser Integrity Check** for the Instituta environment. Use the [MCP troubleshooting page](troubleshooting.md#mcp-returns-http-403-with-cloudflare-error-1010) to identify the response and confirm the fix.
 
 ## Artisan
 

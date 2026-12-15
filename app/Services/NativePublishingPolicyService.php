@@ -186,15 +186,15 @@ final readonly class NativePublishingPolicyService
         return ['person' => $person, 'perimeter' => $selected];
     }
 
-    /** A write credential cannot give its content governing trust, including through an edit or restore. */
+    /** Govern classification and mutations of authoritative content through the same publish checks. */
     private function assertDocumentAuthority(Proposal $proposal, Source $source, ?Item $current, ?ApiKey $key, User $person, PerimeterData $author): void
     {
         $requested = $proposal->action === ProposalActionEnum::Create ? $proposal->frontmatter_changes : null;
         $restoresAuthority = $proposal->action === ProposalActionEnum::Restore
             && $this->restoreTarget($proposal, $source, $current)['target']->getRawOriginal('trust_level') === TrustLevelEnum::Authoritative->value;
-        $editsAuthority = in_array($proposal->action, [ProposalActionEnum::Update, ProposalActionEnum::Restore], true)
+        $changesAuthority = in_array($proposal->action, [ProposalActionEnum::Update, ProposalActionEnum::Delete, ProposalActionEnum::Restore], true)
             && $current?->trust_level === TrustLevelEnum::Authoritative;
-        if ($requested === null && ! $editsAuthority && ! $restoresAuthority) {
+        if ($requested === null && ! $changesAuthority && ! $restoresAuthority) {
             return;
         }
 
