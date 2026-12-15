@@ -62,6 +62,25 @@ final class EvalAssessmentService
             $failures[] = 'non_keyword_mode';
         }
 
+        if (isset($case['first_section']) && ($ranked[0] ?? null) !== $case['first_section']) {
+            $failures[] = 'unexpected_first_section';
+        }
+
+        if (isset($case['rule_paths'])) {
+            $rules = $payload['rules'] ?? null;
+            if (! is_array($rules) || array_column(array_column($rules, 'citation'), 'path') !== $case['rule_paths']) {
+                $failures[] = 'unexpected_context_rules';
+            }
+        }
+
+        foreach ($case['superseded_sections'] ?? [] as $reference => $successor) {
+            $index = array_search($reference, $ranked, true);
+            if ($index === false || ($rows[$index]['status'] ?? null) !== 'superseded'
+                || ($rows[$index]['authority'] ?? null) !== 'evidence' || ($rows[$index]['superseded_by'] ?? null) !== $successor) {
+                $failures[] = 'unexpected_section_lifecycle';
+            }
+        }
+
         return [
             'id' => $case['id'],
             'category' => $case['category'],

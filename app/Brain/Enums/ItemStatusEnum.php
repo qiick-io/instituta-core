@@ -17,22 +17,20 @@ enum ItemStatusEnum: string
     case Superseded = 'superseded';
 
     /**
-     * The status a file declares: `status` when it is a known value, `superseded` when only
-     * `superseded_by` is set, `active` otherwise.
+     * A declared successor makes an entry historical even if its status still says active.
      *
      * @param  array<string, mixed>  $frontmatter
      */
     public static function fromFrontmatter(array $frontmatter): self
     {
-        $declared = is_string($frontmatter['status'] ?? null) ? self::tryFrom(strtolower(trim($frontmatter['status']))) : null;
-
-        if ($declared !== null) {
-            return $declared;
+        $supersededBy = $frontmatter['superseded_by'] ?? null;
+        if (is_string($supersededBy) && trim($supersededBy) !== '') {
+            return self::Superseded;
         }
 
-        $supersededBy = $frontmatter['superseded_by'] ?? null;
+        $declared = $frontmatter['status'] ?? null;
 
-        return is_string($supersededBy) && trim($supersededBy) !== '' ? self::Superseded : self::Active;
+        return is_string($declared) ? self::tryFrom(strtolower(trim($declared))) ?? self::Active : self::Active;
     }
 
     public function isCurrent(): bool

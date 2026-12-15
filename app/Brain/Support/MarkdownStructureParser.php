@@ -12,6 +12,7 @@ use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
 use League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
 use League\CommonMark\Extension\CommonMark\Node\Block\Heading;
+use League\CommonMark\Extension\CommonMark\Node\Block\ListBlock;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Image;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\Node\Block\Paragraph;
@@ -37,7 +38,7 @@ final class MarkdownStructureParser
     }
 
     /**
-     * @return array{sections: list<SectionData>, edges: list<LinkEdgeData>, issues: list<array{path: string, code: string, message: string}>}
+     * @return array{sections: list<SectionData>, edges: list<LinkEdgeData>, issues: list<array{path: string, code: string, message: string}>, superseded_by: string|null}
      */
     public function parse(string $body, string $path): array
     {
@@ -46,6 +47,7 @@ final class MarkdownStructureParser
         $sections = [];
         $edges = [];
         $issues = [];
+        $successor = null;
         $position = 0;
 
         $currentHeading = '';
@@ -89,6 +91,11 @@ final class MarkdownStructureParser
             }
 
             $currentBodyLines[] = $this->nodeSourceHint($child);
+            if ($currentLevel === 2 && strcasecmp($currentHeading, 'Relations') === 0
+                && $child instanceof ListBlock && $child->getListData()->type === ListBlock::TYPE_BULLET) {
+                $successor ??= $this->supersessionRelation($child);
+            }
+
             $sectionAnchor = $this->anchorFor(
                 $currentAnchorParts,
                 $currentHeading !== '' ? $currentHeading : 'body',
@@ -158,7 +165,23 @@ final class MarkdownStructureParser
             'sections' => $sections,
             'edges' => $this->uniqueEdges($edges),
             'issues' => $issues,
+            'superseded_by' => $successor,
         ];
+    }
+
+    /** The AST limits declarations to actual bullets in the Relations section. */
+    private function supersessionRelation(ListBlock $list): ?string
+    {
+        foreach ($list->children() as $item) {
+            $paragraph = $item->firstChild();
+            if ($paragraph instanceof Paragraph
+                && preg_match('/\Asuperseded_by\s+\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/i', $this->plainText($paragraph), $match) === 1
+                && trim($match[1]) !== '') {
+                return trim($match[1]);
+            }
+        }
+
+        return null;
     }
 
     /**

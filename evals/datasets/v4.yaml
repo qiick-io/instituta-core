@@ -1,0 +1,57 @@
+version: v4
+date: '2026-12-15'
+cases:
+    - id: context-keeps-windlass-answer-under-budget
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments: { q: 'windlass hinge', area: workshop, budget: 800 }
+      refusal: false
+      gold: { 'windlass-service.md#windlass-hinge-calibration': 3 }
+      first_section: 'windlass-service.md#windlass-hinge-calibration'
+      rule_paths: []
+    - id: context-frontmatter-product-rule-first
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments: { q: 'ferrule saddle', area: workshop, product: sablekite }
+      refusal: false
+      gold:
+          {
+              'aa-ferrule-fleet.md#ferrule-saddle': 3,
+              'zz-ferrule-kite.md#ferrule-saddle': 3,
+          }
+      rule_paths: [zz-ferrule-kite.md, aa-ferrule-fleet.md]
+    - id: context-frontmatter-scope-excludes-sibling-rule
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments: { q: 'ferrule saddle', area: workshop, product: coppermoth }
+      refusal: false
+      gold: { 'aa-ferrule-fleet.md#ferrule-saddle': 3 }
+      rule_paths: [aa-ferrule-fleet.md]
+    - id: context-supersession-declarations-are-evidence
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments: { q: 'plover tally', area: counting }
+      refusal: false
+      gold: { 'plover-current.md#plover-tally': 3 }
+      first_section: 'plover-current.md#plover-tally'
+      rule_paths: []
+      superseded_sections:
+          'plover-relations.md#plover-tally': plover-current
+          'plover-banner.md#plover-tally': plover-current
+          'plover-frontmatter.md#plover-tally': plover-current
+    - id: context-shuttle-governing-before-audit
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments: { q: 'brindled shuttle audit', area: shuttle-service }
+      refusal: false
+      gold:
+          {
+              'shuttle-decision.md#service-interval': 3,
+              'shuttle-audit.md#brindled-shuttle': 1,
+          }
+      first_section: 'shuttle-decision.md#service-interval'
