@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 use App\Models\Item;
 use App\Models\ItemSection;
-use App\Services\Search\MysqlKeywordIndexService;
-use App\Services\Search\MysqlKeywordLexemesService;
+use App\Services\MysqlKeywordIndexService;
+use App\Services\MysqlKeywordLexemesService;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;

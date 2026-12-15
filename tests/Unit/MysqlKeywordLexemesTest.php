@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Services\Search\MysqlKeywordLexemesService;
+use App\Services\MysqlKeywordLexemesService;
 
 it('encodes short words and folds Unicode into the same indexed prefixes', function (): void {
     $organisationId = 'c0d04119-6436-4bdf-b52c-77db3e32e0b0';

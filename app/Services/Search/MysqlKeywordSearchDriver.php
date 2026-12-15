@@ -9,6 +9,9 @@ use App\Brain\Data\SearchQueryData;
 use App\Contracts\SearchIndexContract;
 use App\Data\ProductPolicyRankingData;
 use App\Services\KeywordCoverageService;
+use App\Services\MysqlKeywordIndexService;
+use App\Services\MysqlKeywordLexemesService;
+use App\Services\MysqlKeywordRankingService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SearchHitHydratorService;
 use Illuminate\Database\Query\Builder;
@@ -143,19 +146,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             ->get();
         $largeSectionIds = $rows->whereNull('short_body')->pluck('section_id')->all();
         $largeMatches = $this->largeSectionMatches($largeSectionIds, $terms);
-        $frequencies = array_fill(0, count($terms), 0);
         $completeGroups = $this->completeGroupFrequencies($rows->countBy('item_id')->all());
-        $indexedTerms = [];
-        for ($position = 0; $position < $wordCount; $position++) {
-            $token = MysqlKeywordLexemesService::token($terms[$position]);
-            if (MysqlKeywordLexemesService::hasCompleteToken($terms[$position])) {
-                $indexedTerms[$position] = $token;
-                foreach ($completeGroups as $indexedFrequencies) {
-                    $frequencies[$position] += $indexedFrequencies[$token] ?? 0;
-                }
-            }
-        }
-
         $candidates = [];
 
         foreach ($rows as $row) {
@@ -163,34 +154,16 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
                 ? ($largeMatches[(string) $row->section_id] ?? [])
                 : MysqlKeywordLexemesService::matches($terms, (string) $row->title, (string) $row->heading, (string) $row->short_body);
 
-            foreach (array_keys($matches) as $position) {
-                if (! isset($completeGroups[$row->item_id], $indexedTerms[$position])) {
-                    $frequencies[$position]++;
-                }
-            }
-
-            if ($matches !== []) {
-                $candidates[] = [$row, $matches];
-            }
-        }
-
-        if ($candidates === []) {
-            return [];
-        }
-
-        $documents = count($rows);
-        $matches = [];
-        foreach ($candidates as [$row, $termMatches]) {
-            $matches[] = [
+            $candidates[] = [
                 'section_id' => (string) $row->section_id,
                 'item_id' => (string) $row->item_id,
                 'snippet' => mb_substr(trim((string) $row->snippet_prefix), 0, self::SNIPPET_LENGTH),
-                'score' => SearchQueryData::scopedScore($termMatches, $frequencies, $documents, (int) $row->tokens),
+                'tokens' => (int) $row->tokens,
+                'matches' => $matches,
             ];
         }
 
-        usort($matches, static fn (array $left, array $right): int => $right['score'] <=> $left['score']
-            ?: strcmp($left['section_id'], $right['section_id']));
+        $matches = app(MysqlKeywordRankingService::class)->rank($terms, $wordCount, $candidates, $completeGroups);
 
         return $this->hits->hydrate($perimeter, array_slice($matches, 0, $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2), $limit, $policyRanking);
     }

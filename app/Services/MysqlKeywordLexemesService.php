@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Services\Search;
+namespace App\Services;
 
 /** Encodes literal Unicode word prefixes as compact, stopword-free InnoDB tokens. */
 final class MysqlKeywordLexemesService

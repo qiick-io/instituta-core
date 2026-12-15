@@ -6,7 +6,6 @@ namespace App\Services;
 
 use App\Models\Item;
 use App\Models\ItemSection;
-use App\Services\Search\MysqlKeywordIndexService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;

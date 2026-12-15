@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
-use App\Services\Search\MysqlKeywordIndexService;
+use App\Services\MysqlKeywordIndexService;
 use Illuminate\Console\Command;
 
 /** Rebuilds the MySQL search projection without changing indexed source records. */

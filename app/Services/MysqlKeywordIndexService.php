@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-namespace App\Services\Search;
+namespace App\Services;
 
 use App\Models\Item;
 use App\Models\ItemSection;
