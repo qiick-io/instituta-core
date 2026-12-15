@@ -18,7 +18,7 @@ Commands in order, and what success looks like after each one (fleet convention 
 
 ## Laravel Cloud
 
-For the package RC upgrade, save existing OAuth and CIMD opt-outs and [remove the retired variables](../upgrade.md#laravel-cloud-environment-cleanup) before the build.
+For the package RC upgrade, save existing OAuth and CIMD opt-outs, then [remove the retired variables](../upgrade.md#laravel-cloud-environment-cleanup) before producing the configuration cache that will ship with the deployment.
 
 For a new instance, run migrations in the deploy pipeline and use `php artisan instituta:setup-link` in Cloud Commands. Open the link and follow [First run](../installation.md#first-run). Manage the database connection and `APP_URL` in the Cloud environment. The installer refuses to modify the serving replica's `.env` unless explicitly passed `--write-env`.
 

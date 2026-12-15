@@ -9,7 +9,9 @@ use App\Services\SettingsRepositoryService;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Schema;
+use Qiick\Settings\Events\OrganisationSettingsDeletedEvent;
 
 /**
  * Fleet core schema: settings are scoped; instance rows use scope_id='' so the
@@ -76,6 +78,7 @@ test('settings archives export decoded values from Instituta settings', function
 });
 
 test('organisation deletion erases its settings and audits only the identifiers and count', function (): void {
+    Event::fake([OrganisationSettingsDeletedEvent::class]);
     $organisation = Organisation::factory()->create();
     $otherOrganisation = Organisation::factory()->create();
     $timestamp = now();
@@ -105,6 +108,7 @@ test('organisation deletion erases its settings and audits only the identifiers 
     $this->assertModelMissing($organisation);
     $this->assertDatabaseMissing('settings', ['organisation_id' => $organisation->id]);
     $this->assertDatabaseHas('settings', ['organisation_id' => $otherOrganisation->id]);
+    Event::assertDispatched(fn (OrganisationSettingsDeletedEvent $event): bool => $event->organisationId === $organisation->id && $event->deletedRows === 1);
     $audit = Activity::query()->where('event', 'organisation_settings_deleted')->sole();
     expect($audit->properties->get('organisation_id'))->toBe($organisation->id)
         ->and($audit->properties->get('deleted_count'))->toBe(1)
