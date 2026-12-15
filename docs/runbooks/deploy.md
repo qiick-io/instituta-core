@@ -16,6 +16,8 @@ Commands in order, and what success looks like after each one (fleet convention 
    If Artisan fails to boot on a stale cache before upgrade runs, prefer `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry. `APP_CONFIG_CACHE` pointing at a non-existent path is only a temporary bypass: clear or rebuild the real cache path before normal service.
 5. Check `GET /health/live` and `GET /health/ready` both return `200`, then sign in.
 
+For an existing MySQL installation, run `php artisan instituta:index-mysql-keywords --no-interaction` after the additive migration and after the previous release's workers have drained. Success is the line `MySQL keyword index rebuilt.` Search uses the compatible ranking query until the first backfill succeeds. The command can be rerun and only writes the derived search tables.
+
 ## Laravel Cloud
 
 For the package RC upgrade, save existing OAuth and CIMD opt-outs, then [remove the retired variables](../upgrade.md#laravel-cloud-environment-cleanup) before producing the configuration cache that will ship with the deployment.

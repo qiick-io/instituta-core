@@ -32,6 +32,7 @@ use App\Models\Source;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
 use App\Services\Authorization\SharedSourceReadService;
+use App\Services\Search\MysqlKeywordIndexService;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
@@ -1476,9 +1477,11 @@ final class IndexedContractService
      */
     private function searchItemsQuery(PerimeterData $perimeter, ?string $area, ?string $productId, VaultReadData $read): Builder
     {
-        // Live full-text ranking reuses the authorized keys. Pinned reads already restrict the
-        // candidates to the snapshot, so they can probe those revisions by their indexed keys.
-        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $read->usesLiveIndex(), shouldIncludeParentPolicies: true)->where('type', '<>', 'archive');
+        // The MySQL index probes a small candidate page. Materializing all authorized keys
+        // would duplicate work for that page and for the context reads that reuse this query.
+        $shouldMaterializeKeys = $read->usesLiveIndex()
+            && (DB::getDriverName() !== 'mysql' || ! app(MysqlKeywordIndexService::class)->canSearchLive());
+        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $shouldMaterializeKeys, shouldIncludeParentPolicies: true)->where('type', '<>', 'archive');
 
         if ($area !== null && $area !== '') {
             $items->where('area', $area);

@@ -24,6 +24,6 @@ final class ItemSectionObserver
 
     public function deleted(ItemSection $section): void
     {
-        $this->writer->deleteSection($section->id);
+        $this->writer->deleteSection($section->id, $section->item_id);
     }
 }

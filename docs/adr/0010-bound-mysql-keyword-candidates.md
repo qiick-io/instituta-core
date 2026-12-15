@@ -1,0 +1,23 @@
+# Bound live MySQL keyword ranking
+
+Date 2026-12-15
+
+[Implementation pull request](https://github.com/qiick-io/instituta-core/pull/666)
+
+## Context
+
+Natural-language MCP requests can probe dozens of prefixes and phrases. Evaluating each probe across the complete authorized MySQL corpus exhausted the database statement budget. Distinct scopes and path grants also make a single tenant-wide document frequency unsafe for ranking.
+
+## Decision
+
+Build a compact InnoDB full-text projection of section words and restrict it with the existing authorized-item relation before applying the shortlist limit. Order candidates by section-local fields. Recompute final coverage, proximity, length and governing policy preferences inside the shortlist.
+
+Keep index-time word document frequencies per item. Use them when every section from an authorized item is shortlisted. Count partial groups and phrase frequencies within the same shortlist. An MCP eval compares the response before and after enough hidden sections are added to fill the shortlist.
+
+## Alternatives considered
+
+MySQL's native relevance changes when hidden rows are added to a full-text index. Using that score to shortlist would let those rows affect visible results. Materializing exact frequencies for every possible combination of mutable grants and paths would require maintaining a separate corpus for each request perimeter.
+
+## Consequences
+
+The additive migration creates derived tables without rebuilding the live sections table. Existing installations activate the index after a retryable backfill. The projection bounds final ranking work and can omit relevant sections beyond the candidate limit. Search within an existing write transaction uses the compatible path to read uncommitted changes.

@@ -1359,7 +1359,9 @@ final class SourceSyncService
             $changedAnchors[] = (string) $removedAnchor;
         }
 
-        $removedSections->delete();
+        if ($removedSections->delete() > 0) {
+            $this->searchIndex->refreshAfterSectionDeletes($item->id);
+        }
 
         return ['count' => $count, 'changed_anchors' => $changedAnchors];
     }

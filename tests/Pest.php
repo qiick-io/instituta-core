@@ -59,6 +59,11 @@ pest()->extend(TestCase::class)
     ->use(DatabaseMigrations::class)
     ->in('Concurrency');
 
+// InnoDB full-text search only sees committed rows.
+pest()->extend(TestCase::class)
+    ->use(DatabaseMigrations::class)
+    ->in('Mysql');
+
 // Browser axe smoke (#52) runs outside the default suite: `vendor/bin/pest tests/Browser`.
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
