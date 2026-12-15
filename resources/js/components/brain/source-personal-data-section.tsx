@@ -118,7 +118,7 @@ export function SourcePersonalDataSection({
                     id={buttonId}
                     type="button"
                     size="sm"
-                    variant="outline"
+                    variant="primary-outline"
                     disabled={isSaving}
                     onClick={() => {
                         if (source.allows_personal_data) {

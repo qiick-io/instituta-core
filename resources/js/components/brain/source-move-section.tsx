@@ -1,5 +1,5 @@
 import { useForm } from '@inertiajs/react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import MoveSourceController from '@/actions/App/Http/Controllers/Brain/MoveSourceController';
 import { CollapsibleSection } from '@/components/collapsible-section';
@@ -22,6 +22,8 @@ export function SourceMoveSection({
     disabled,
     canKeepSharing,
     unsavedFieldLabels = [],
+    isSaveBlockedByPendingMove = false,
+    onPendingDestinationChange,
     onMoved,
 }: {
     source: { id: string; name: string };
@@ -31,6 +33,10 @@ export function SourceMoveSection({
     canKeepSharing: boolean;
     /** Translated labels of source-form fields that still need saving. */
     unsavedFieldLabels?: string[];
+    /** True when Save was pressed while a destination was selected but not reviewed. */
+    isSaveBlockedByPendingMove?: boolean;
+    /** Notifies the drawer when a move destination is selected but not yet applied. */
+    onPendingDestinationChange?: (isPending: boolean) => void;
     onMoved: () => void;
 }) {
     const { t } = useTranslation();
@@ -51,6 +57,14 @@ export function SourceMoveSection({
     const to = options.find(
         (scope) => scope.id === form.data.scope_id && scope.id !== fromScopeId,
     );
+    const isPendingDestination = Boolean(to);
+
+    useEffect(() => {
+        onPendingDestinationChange?.(isPendingDestination);
+
+        return () => onPendingDestinationChange?.(false);
+    }, [isPendingDestination, onPendingDestinationChange]);
+
     if (!from || !options.some((scope) => scope.id !== fromScopeId)) {
         return null;
     }
@@ -124,12 +138,22 @@ export function SourceMoveSection({
             <Button
                 type="button"
                 className="justify-self-start"
-                variant="outline"
+                variant="primary-outline"
+                data-test="source-review-move"
                 disabled={disabled || !to || form.processing}
                 onClick={() => setIsConfirming(true)}
             >
                 {t('brain.sources.scope.reviewMove')}
             </Button>
+            {isSaveBlockedByPendingMove ? (
+                <p
+                    role="alert"
+                    className="text-sm text-destructive"
+                    data-test="pending-move-save-blocked"
+                >
+                    {t('brain.sources.scope.reviewMoveBeforeSave')}
+                </p>
+            ) : null}
             {to ? (
                 <ConfirmDestructiveDialog
                     open={isConfirming}

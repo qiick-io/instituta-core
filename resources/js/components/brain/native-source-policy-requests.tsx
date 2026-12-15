@@ -134,7 +134,7 @@ function RequestForm({
                 <Button
                     type="submit"
                     value="reject"
-                    variant="outline"
+                    variant="primary-outline"
                     disabled={form.processing}
                 >
                     {t('brain.proposals.publishing.rejectPolicy')}

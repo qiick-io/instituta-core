@@ -799,6 +799,7 @@
                 "saveFirst": "Speichere die Einstellungen der Quelle, bevor du sie verschiebst.",
                 "saveFirstFields": "Speichere deine ungespeicherten Änderungen an {{fields}}, bevor du sie verschiebst.",
                 "reviewMove": "Verschiebung prüfen",
+                "reviewMoveBeforeSave": "Ein Verschiebungsziel ist ausgewählt. Drücke Verschiebung prüfen, um es zu bestätigen — Änderungen speichern verschiebt diese Quelle nicht.",
                 "confirmTitle": "{{name}} verschieben?",
                 "confirmDescription": "Verschiebe diese Quelle und alle indexierten Inhalte von {{from}} nach {{to}}. Der Zugriff richtet sich nach dem Zielbereich. Bestätige die Freigabe hier, wenn sie bestehen bleiben soll. Beim Wechsel in ein anderes Unternehmen wird die Vertrauensstufe zurückgesetzt. Die Freigabe für personenbezogene Daten muss erneut erteilt werden.",
                 "keepSharing": "Diese Unternehmensquelle weiterhin in der Organisation freigeben",
