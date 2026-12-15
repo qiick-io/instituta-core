@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
+use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
 use Laravel\Fortify\Features;
 
 it('security page is displayed', function (): void {
@@ -46,6 +47,29 @@ it('security page requires password confirmation when enabled', function (): voi
         ->get(route('security.edit'));
 
     $response->assertRedirect(route('password.confirm'));
+});
+
+it('preserves pending two-factor enrollment during deferred sidebar reloads', function (): void {
+    $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
+    Features::twoFactorAuthentication(['confirm' => true, 'confirmPassword' => true]);
+    $user = User::factory()->create();
+
+    $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('security.edit'))
+        ->assertInertia(function (Assert $page) use ($user): void {
+            app(EnableTwoFactorAuthentication::class)($user);
+            $this->withSession(['two_factor_confirming_at' => time() - 1]);
+
+            $page->reloadOnly(['review', 'notifications'], fn (Assert $partial) => $partial
+                ->has('review')
+                ->has('notifications')
+                ->missing('twoFactorEnabled'));
+
+            expect($user->refresh()->two_factor_secret)->not->toBeNull();
+        });
+
+    $this->get(route('security.edit'))->assertOk();
+    expect($user->refresh()->two_factor_secret)->toBeNull();
 });
 
 it('security page renders without two factor when feature is disabled', function (): void {
