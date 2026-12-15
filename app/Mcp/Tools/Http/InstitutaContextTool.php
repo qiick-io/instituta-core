@@ -27,7 +27,7 @@ use RuntimeException;
  * section reads.
  */
 #[Name('instituta_context')]
-#[Description('Start here for a task: one call returns context within a token budget. A product selector includes fleet policy and prefers applicable product policy for the same key. Relevant sections include markdown, anchor, status, citation and token_estimate. omitted lists what did not fit: fetch it with instituta_read.')]
+#[Description('Start here for a task. Context returns query-relevant rules and sections with citations. A product selector prefers applicable product policy for the same key. Relevant must statements can exceed the token budget. For omitted rules, pass their item ID to instituta_read.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]

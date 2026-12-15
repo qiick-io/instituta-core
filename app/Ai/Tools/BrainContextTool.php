@@ -17,7 +17,7 @@ final class BrainContextTool implements Tool
 
     public function description(): string
     {
-        return 'Call this first for every question. It returns relevant brain sections with markdown, status and citation within a token budget. product_id narrows the search and puts the product\'s resolved rules first. omitted lists what did not fit; read those with ReadBrainSectionTool if you need them.';
+        return 'Call this first for every question. It returns query-relevant rules and brain sections with citations. product_id selects product policy. Relevant must statements can exceed the token budget. For omitted rules, pass their item ID to OutlineBrainItemTool. For omitted sections, use ReadBrainSectionTool.';
     }
 
     public function handle(Request $request): string

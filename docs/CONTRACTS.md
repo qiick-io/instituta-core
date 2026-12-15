@@ -147,16 +147,16 @@ The first call for a task (#224): the context to work from, in one call instead 
 
 **Query:** `scope` (required), `q` (required: the task in words), `product_id`, `area`, `budget` (tokens, default 4000, 500 to 16000).
 
-**Returns**, best first and within the budget (estimates as §2.3.1):
+**Returns**, best first, with estimated costs as §2.3.1:
 
-- `rules`: active, applicable statements from authoritative sources, ordered by severity within the budget. A rule has `item`, `severity`, `statement`, `effective_date`, `trust` and citation.
+- `rules`: active, applicable whole-note statements from authoritative sources. A rule needs a governing section scoring at least half the strongest search hit and a positive score. Rules rank by severity (`must`, `should`, `may`), then relevance, then product scope on ties. A rule has `item`, `severity`, `statement`, `effective_date`, `trust` and citation.
 - `resolved`: for a selected product, one-liners with `resolution_key`, `title`, `summary`, `status`, `policy_scope`, `overridden_for_product` and citation;
-- `sections`: the most relevant sections (hybrid search as §3.3, active entries first), already read: `markdown`, `anchor`, `heading`, `status`, `superseded_by`, `authority`, `token_estimate`, citation;
-- `omitted`: material deferred to an exact read (`kind` `section` with `item` and `anchor`, or `resolved_entry` with its key and path, each with its `token_estimate`). Sections include a `reason` of `budget`, `relevance` or `section_limit`. Fetch them in a batch with `instituta_read` when needed;
+- `sections`: governing sections followed by evidence, in search order within each group. Each section includes `markdown`, `anchor`, `heading`, `status`, `superseded_by`, `authority`, `token_estimate` and citation.
+- `omitted`: material deferred to an exact read. A budgeted-out `rule` has `item`, `path`, `severity`, `reason: budget` and `token_estimate`. A `section` has `item`, `anchor`, its estimated tokens and a `reason` of `budget`, `relevance` or `section_limit`. A `resolved_entry` has its key, path and estimated tokens. Use `instituta_read` to fetch deferred material.
 - `token_estimate` (what the pack holds), `budget`, `mode` and the requested `product_id` and `area` filters.
 - `snapshot` and `session` when a vault snapshot is available. The session handle is minted by the server and bound to the calling API key and scope.
 
-Context returns at most 1,500 estimated tokens of retrieved sections. With no product selected, it also limits the whole pack to 1,500 estimated tokens and includes at most five sections. Context stops adding lower-ranked sections when their relevance falls below half the first included compact section's score after at least 250 section tokens. Exact reads can fetch material listed in `omitted`.
+Context returns at most 1,500 estimated tokens of retrieved sections. With no product selected, it also caps the ordinary pack budget at 1,500 estimated tokens and includes at most five sections. Relevant `must` statements can use the space reserved for the first section or exceed the entire budget. The remaining material uses the tokens left after those statements. After at least 250 section tokens, context skips candidates scoring below half the first included compact section's score. Hybrid context uses scores normalized within each search leg for these relevance comparisons.
 
 Use `product_id` to select a product within the caller's perimeter. A product-scoped credential supplies its own product when the selector is omitted. Follow-up requests using a product-scoped session retain that scope. With a wider credential, repeat an explicit `product_id` on follow-up calls. Resolved entries follow §3.8. An unknown product or a product outside the perimeter yields an empty pack.
 
@@ -175,6 +175,8 @@ Indexed item, section, table, resolved, graph, change and search content carries
 Apply the perimeter before optional product and area filters. An unknown product or a product outside the perimeter yields no results. Product-scoped search and context include accessible fleet policy and filter out policies scoped to other products. Search and context sections report `policy_scope` (`fleet`, `product` or null) and `overridden_for_product`. When active authoritative product policy overrides a matching fleet entry, the product hit ranks ahead and the fleet hit carries `authority: evidence`. The flag is local to the selected product and leaves the fleet entry's lifecycle status intact. Unscoped search can show both without applying a product override.
 
 An eligible fleet rule and product rule that lack a shared `resolution_key` both remain governing.
+
+A parent-source rule's `product` frontmatter gives it product priority when two rules tie on severity and relevance. Unknown product declarations appear in the source sync report and grant no product access. The index derives a note's superseded status and successor from the declarations in [the Markdown format](FORMAT.md#42-frontmatter-yaml). Superseded sections remain readable as evidence.
 
 Keyword search parses punctuation as word boundaries and matches any remaining prefix after ignoring common English query words where more distinctive terms are available. Rare terms, distinct query-term coverage, nearby terms and relevant headings improve relevance. SQLite combines scoped FTS5 BM25 with query coverage. PostgreSQL, MySQL and historical reads use inverse document frequency from authorized candidates. Hidden documents contribute neither frequency nor length statistics. Within the selected scope, equivalent mirrors share one result. Active sections precede drafts, deprecated and superseded sections. Each hit carries the section's `status` and `superseded_by`, along with its note type, stable key, scope and `authority`.
 

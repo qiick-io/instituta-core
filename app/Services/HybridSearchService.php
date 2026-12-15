@@ -96,18 +96,22 @@ final class HybridSearchService
         $fused = [];
 
         foreach (['keyword' => $keywordHits, 'semantic' => $semanticHits] as $source => $hits) {
+            $bestScore = max([0.0, ...array_column($hits, 'score')]);
             foreach ($hits as $rank => $hit) {
                 $key = $hit['id'].'#'.$hit['anchor'];
                 $contribution = 1 / (self::RRF_K + $rank + 1);
+                // Preserve query relevance for context cutoffs. Fusion scores encode rank alone.
+                $relevance = $bestScore > 0.0 ? max(0.0, $hit['score']) / $bestScore : 0.0;
 
                 if (isset($fused[$key])) {
                     $fused[$key]['score'] += $contribution;
+                    $fused[$key]['_relevance'] = max($fused[$key]['_relevance'], $relevance);
                     $fused[$key]['match'] = 'both';
 
                     continue;
                 }
 
-                $fused[$key] = [...$hit, 'score' => $contribution, 'match' => $source];
+                $fused[$key] = [...$hit, 'score' => $contribution, '_relevance' => $relevance, 'match' => $source];
             }
         }
 

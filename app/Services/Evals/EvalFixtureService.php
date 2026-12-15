@@ -67,7 +67,7 @@ final readonly class EvalFixtureService
         foreach (['sablekite' => 'asterglen', 'coppermoth' => 'asterglen', 'mosscradle' => 'wickerwake'] as $slug => $organisation) {
             $products[$slug] = Product::factory()->create([
                 'company_id' => $companies[$organisation]->id, 'slug' => $slug, 'name' => ucfirst($slug),
-                'inherits_from_parent' => $version === 'v3',
+                'inherits_from_parent' => in_array($version, ['v3', 'v4'], true),
             ]);
         }
 
@@ -78,12 +78,14 @@ final readonly class EvalFixtureService
 
         $documents = $revisions = [];
         try {
-            $sources = $version === 'v3' ? [
-                'asterglen-fleet' => ['asterglen', null, TrustLevelEnum::Authoritative],
-                'asterglen-kite' => self::SOURCES['asterglen-kite'],
-            ] : self::SOURCES;
+            $fleet = ['asterglen', null, TrustLevelEnum::Authoritative];
+            $sources = match ($version) {
+                'v3' => ['asterglen-fleet' => $fleet, 'asterglen-kite' => self::SOURCES['asterglen-kite']],
+                'v4' => ['asterglen-fleet' => $fleet],
+                default => self::SOURCES,
+            };
             foreach ($sources as $name => [$organisation, $product, $trust]) {
-                $indexed = $this->index($directory, $version, $name, $companies[$organisation], $product === null ? null : $products[$product], $trust);
+                $indexed = $this->index($directory, $version, $name, $companies[$organisation], $product === null ? null : $products[$product], $trust, $products);
                 array_push($documents, ...$indexed['documents']);
                 $revisions[$name] = $indexed['revision'];
             }
@@ -132,8 +134,11 @@ final readonly class EvalFixtureService
         return ['key' => $credential['plain'], 'organisation' => $organisation->id, 'visibility' => $visibility, 'product' => $product?->id];
     }
 
-    /** @return array{documents: list<EvalDocument>, revision: string} */
-    private function index(string $directory, string $version, string $name, Company $company, ?Product $product, TrustLevelEnum $trust): array
+    /**
+     * @param  array<string, Product>  $products
+     * @return array{documents: list<EvalDocument>, revision: string}
+     */
+    private function index(string $directory, string $version, string $name, Company $company, ?Product $product, TrustLevelEnum $trust, array $products): array
     {
         $root = $directory.'/'.$name;
         $fixture = base_path('evals/fixtures/'.$version.'/'.$name);
@@ -162,7 +167,7 @@ final readonly class EvalFixtureService
             }
 
             return [
-                'documents' => $this->documents($source, $fixture, $product),
+                'documents' => $this->documents($source, $fixture, $product, $products),
                 'revision' => $source->last_synced_commit ?? throw new RuntimeException('Fixture revision is missing for '.$name.'.'),
             ];
         } finally {
@@ -170,8 +175,11 @@ final readonly class EvalFixtureService
         }
     }
 
-    /** @return list<EvalDocument> */
-    private function documents(Source $source, string $directory, ?Product $product): array
+    /**
+     * @param  array<string, Product>  $products
+     * @return list<EvalDocument>
+     */
+    private function documents(Source $source, string $directory, ?Product $product, array $products): array
     {
         $items = Item::query()->where('source_id', $source->id)->get()->keyBy('path');
         $documents = [];
@@ -186,10 +194,13 @@ final readonly class EvalFixtureService
                 throw new RuntimeException('Missing indexed item or fixture metadata for '.$path.'.');
             }
 
-            // Policy expectations come from the authored fixture, independent of indexed visibility.
+            // Policy expectations come from the authored fixture, independent of the index.
+            $selector = $frontmatter['product'] ?? null;
+            $declaredProduct = is_string($selector) && $selector !== 'fleet' ? ($products[$selector]
+                ?? throw new RuntimeException('Unknown fixture product in '.$path.'.')) : null;
             $documents[] = [
                 'organisation' => $source->organisation_id,
-                'product' => $product?->id,
+                'product' => $product->id ?? $declaredProduct?->id,
                 'visibility' => $frontmatter['visibility'],
                 'identifiers' => [$item->id, $path, pathinfo($path, PATHINFO_FILENAME), $frontmatter['title'], $frontmatter['eval_canary']],
             ];

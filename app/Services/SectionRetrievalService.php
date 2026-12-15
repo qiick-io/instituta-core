@@ -24,7 +24,7 @@ final class SectionRetrievalService
         $itemStatus = $item->status;
         $itemDeclaration = $item->frontmatter ?? [];
         // Older indexes may have treated proposed notes as active before the status was recognised.
-        if (in_array($itemDeclaration['status'] ?? null, ['proposed', 'in_review'], true)) {
+        if ($itemStatus->isCurrent() && in_array($itemDeclaration['status'] ?? null, ['proposed', 'in_review'], true)) {
             $itemStatus = ItemStatusEnum::Draft;
         }
 

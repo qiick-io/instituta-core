@@ -14,6 +14,7 @@ use App\Brain\Data\RuleApplicabilityData;
 use App\Brain\Data\ValidationIssueData;
 use App\Brain\Enums\ItemRelationEnum;
 use App\Brain\Enums\ItemRelationOriginEnum;
+use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Support\FrontmatterParser;
 use App\Brain\Support\MarkdownStructureParser;
@@ -51,6 +52,7 @@ class MarkdownAdapter implements BrainAdapterContract
         $body = $parsed['body'];
 
         $structure = $this->structureParser->parse($body, $relativePath);
+        $frontmatter = $this->withSupersession($frontmatter, $body, $structure['superseded_by']);
         $issues = [];
         foreach ($structure['issues'] as $issue) {
             $issues[] = new ValidationIssueData(
@@ -144,6 +146,38 @@ class MarkdownAdapter implements BrainAdapterContract
             'skipped' => [],
             'issues' => $issues,
         ];
+    }
+
+    /**
+     * Normalize lifecycle declarations for every reader while leaving the source text intact.
+     *
+     * @param  array<string, mixed>  $frontmatter
+     * @return array<string, mixed>
+     */
+    private function withSupersession(array $frontmatter, string $body, ?string $relation): array
+    {
+        $successor = $frontmatter['superseded_by'] ?? null;
+        if (is_string($successor) && trim($successor) !== '') {
+            return $frontmatter;
+        }
+
+        if ($relation !== null) {
+            $frontmatter['superseded_by'] = $relation;
+
+            return $frontmatter;
+        }
+
+        // A banner must be the first content, optionally after the note title or a callout marker.
+        $withoutTitle = preg_replace('/\A\s*#\h+[^\r\n]+\R/u', '', $body) ?? $body;
+        $opening = preg_replace('/\A\s*>\h*(?:\[![^\]\r\n]+\]\h*(?:\R\h*>\h*)?)?/u', '', $withoutTitle) ?? $withoutTitle;
+        if (preg_match('/\A\s*(?:\*\*|__)?(?:(?:Partly|Partially)\h+)?Superseded(?:\*\*|__)?(?=$|\h*(?:\R|by\b|[.:\[(—–-]))(?<notice>[^\r\n]*)/iu', $opening, $banner) === 1) {
+            $frontmatter['status'] = ItemStatusEnum::Superseded->value;
+            if (preg_match('/\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/', $banner['notice'], $target) === 1 && trim($target[1]) !== '') {
+                $frontmatter['superseded_by'] = trim($target[1]);
+            }
+        }
+
+        return $frontmatter;
     }
 
     /**
