@@ -29,6 +29,18 @@ final readonly class BrainGrantData
         public int|string|null $subjectId = null,
     ) {}
 
+    /** Whether every visibility, area and folder allowed by another grant fits inside this grant. */
+    public function coversLimitsOf(self $other): bool
+    {
+        $narrowed = $this->narrowForCredential($other);
+
+        return $narrowed !== null
+            && ($other->areas !== [] || $narrowed->areas === [])
+            && ($other->pathPrefixes !== [] || $narrowed->pathPrefixes === [])
+            && array_diff($other->areas, $narrowed->areas) === []
+            && array_diff($other->pathPrefixes, $narrowed->pathPrefixes) === [];
+    }
+
     /** A credential can adopt a narrower role, visibility, set of areas and folders. */
     public function narrowForCredential(self $requested): ?self
     {

@@ -79,6 +79,7 @@ final class CreateApiKeyAction
         array $pathPrefixes = [],
         bool $isOwnerEquivalent = false,
         CredentialKindEnum $credentialKind = CredentialKindEnum::ApiKey,
+        bool $isOwnerGrantRequired = false,
     ): array {
         $scopes = ApiKeyScopeEnum::normalize($scopes);
 
@@ -125,7 +126,7 @@ final class CreateApiKeyAction
         $connection = $principal->getConnection();
         SuperAdminMutex::assertCommittedIsolation($connection);
 
-        return $this->governance->provision(fn (): array => $connection->transaction(function () use ($connection, $principal, $name, $scopeType, $scopeId, $role, $maxVisibility, $scopes, $ipAllowlist, $rateLimitPerMinute, $expiresAt, $createdBy, $requested, $isOwnerEquivalent, $credentialKind): array {
+        return $this->governance->provision(fn (): array => $connection->transaction(function () use ($connection, $principal, $name, $scopeType, $scopeId, $role, $maxVisibility, $scopes, $ipAllowlist, $rateLimitPerMinute, $expiresAt, $createdBy, $requested, $isOwnerEquivalent, $credentialKind, $isOwnerGrantRequired): array {
             SuperAdminMutex::acquire($connection);
             // The owner chain after the mutex, in the global order (CredentialLockService): a deactivation
             // up the chain either committed before (refused below) or waits until this key exists and revokes it.
@@ -138,7 +139,7 @@ final class CreateApiKeyAction
                 throw new InvalidArgumentException('API key perimeter is not covered by a grant.');
             }
 
-            $grant = $this->credentialGrant($principal, $requested);
+            $grant = $this->credentialGrant($principal, $requested, $isOwnerGrantRequired);
             $owner = $this->humanOwner($principal);
 
             $delegation = app(NativePublishingPolicyService::class);
@@ -215,9 +216,15 @@ final class CreateApiKeyAction
         }));
     }
 
-    private function credentialGrant(Principal $principal, BrainGrantData $requested): BrainGrantData
+    private function credentialGrant(Principal $principal, BrainGrantData $requested, bool $isOwnerGrantRequired): BrainGrantData
     {
-        foreach ($this->grants->covering($principal, $requested->scopeType, $requested->scopeId) as $grant) {
+        $covering = $this->grants->covering($principal, $requested->scopeType, $requested->scopeId);
+        if ($isOwnerGrantRequired) {
+            return $this->grants->preferredOwnerGrant($covering)?->narrowForCredential($requested)
+                ?? throw new InvalidArgumentException('API key areas or paths are outside the principal grant.');
+        }
+
+        foreach ($covering as $grant) {
             $credentialGrant = $grant->narrowForCredential($requested);
 
             if ($credentialGrant !== null) {

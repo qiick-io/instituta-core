@@ -78,12 +78,10 @@ final readonly class BrainRequestScopeService
             return null;
         }
 
-        $grant = $this->grants->covering($principal, $scopeType, $scopeId)
-            ->sortBy(static fn (BrainGrantData $grant): int => match ($grant->role) {
-                RoleEnum::Owner => 0,
-                RoleEnum::Member => 1,
-                RoleEnum::Guest => 2,
-            })->first();
+        $covering = $this->grants->covering($principal, $scopeType, $scopeId);
+        $grant = $this->grants->preferredOwnerGrant($covering)
+            ?? $covering->firstWhere('role', RoleEnum::Member)
+            ?? $covering->first();
 
         return $grant === null ? null : new BrainGrantData($scopeId, $scopeType, $grant->role, $grant->visibility, $grant->areas, $grant->pathPrefixes);
     }

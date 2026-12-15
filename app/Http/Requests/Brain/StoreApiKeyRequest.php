@@ -10,30 +10,24 @@ use App\Http\Requests\Concerns\ValidatesAreaLimitsTrait;
 use App\Rules\IpAllowlistEntryRule;
 use App\Services\BrainKeysService;
 use App\Services\McpApiKeyLifetimeService;
-use App\Services\SessionPerimeterService;
-use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 /**
  * An owner creates an API key from the Keys page (#201), for themself or for a new agent.
  */
-class StoreApiKeyRequest extends FormRequest
+class StoreApiKeyRequest extends ApiKeyScopeRequest
 {
     use ValidatesAreaLimitsTrait;
-
-    public function authorize(): bool
-    {
-        return app(SessionPerimeterService::class)->optionalPerimeter($this)?->role === RoleEnum::Owner;
-    }
 
     /**
      * @return array<string, mixed>
      */
-    public function rules(McpApiKeyLifetimeService $mcpLifetime): array
+    public function rules(): array
     {
-        $latestExpiry = $mcpLifetime->deadline(now())->toIso8601String();
+        $latestExpiry = app(McpApiKeyLifetimeService::class)->deadline(now())->toIso8601String();
 
         return [
+            ...parent::rules(),
             'name' => ['required', 'string', 'max:255'],
             'principal' => ['required', Rule::in(['me', 'agent'])],
             'agent_name' => ['nullable', 'required_if:principal,agent', 'string', 'max:255'],
@@ -58,7 +52,7 @@ class StoreApiKeyRequest extends FormRequest
      */
     private function areaOptions(): array
     {
-        $perimeter = app(SessionPerimeterService::class)->optionalPerimeter($this);
+        $perimeter = $this->selectedPerimeter();
 
         return $perimeter === null ? [] : app(BrainKeysService::class)->areaOptionsFor($perimeter);
     }

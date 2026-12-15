@@ -9,7 +9,7 @@
     "uiParity": {
         "divergences": {
             "api-keys/create": {
-                "reason": "Instituta issues Brain keys. The permission picker includes Brain and Sources, defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields (including Public / Internal / Restricted radio cards with one-line meanings, #649) and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked.",
+                "reason": "Instituta issues Brain keys. The permission picker includes Brain and Sources, defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields (including Public / Internal / Restricted radio cards with one-line meanings, #649) and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked. The Key details slot contains the independent issuance Scope selector from ADR 0011.",
                 "decision": "https://github.com/qiick-io/instituta-core/issues/649",
                 "review_by": "2027-01-31",
                 "changes": {
@@ -139,6 +139,16 @@
                                 "isRequired": true,
                                 "isReadOnly": false,
                                 "value": "",
+                                "placeholder": null,
+                                "descriptions": []
+                            },
+                            {
+                                "label": "Scope",
+                                "kind": "select",
+                                "hasRequiredMarker": true,
+                                "isRequired": true,
+                                "isReadOnly": false,
+                                "value": "Parity Studio, Whole organisation",
                                 "placeholder": null,
                                 "descriptions": []
                             },

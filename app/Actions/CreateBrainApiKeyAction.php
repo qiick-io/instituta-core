@@ -10,18 +10,20 @@ use App\Brain\Enums\RoleEnum;
 use App\Data\BrainGrantData;
 use App\Data\CreateBrainApiKeyData;
 use App\Enums\ApiKeyScopeEnum;
+use App\Exceptions\ApiKeyScopeException;
 use App\Models\ApiKey;
 use App\Models\Principal;
 use App\Models\User;
 use App\Services\Authorization\BrainGrantGovernanceService;
-use Illuminate\Support\Facades\DB;
+use App\Services\BrainRequestScopeService;
 use InvalidArgumentException;
 use Qiick\Access\Contracts\PrincipalDirectoryContract;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Principals\Principal as AccessPrincipal;
+use Qiick\Access\SuperAdminMutex;
 
 /**
- * Issues an API key from the Keys page (#201), in the owner's current scope.
+ * Issues an API key from the Keys page (#201), in the owner's chosen scope.
  *
  * A key for "me" belongs to the owner's person principal. A key for an agent creates the agent
  * principal (owned by the person) and its grant in the same scope first, so the key's
@@ -37,6 +39,7 @@ final class CreateBrainApiKeyAction
         private readonly WriteBrainGrantAction $writeGrant,
         private readonly BrainGrantGovernanceService $governance,
         private readonly PrincipalDirectoryContract $principals,
+        private readonly BrainRequestScopeService $perimeters,
     ) {}
 
     /**
@@ -50,24 +53,43 @@ final class CreateBrainApiKeyAction
             throw new InvalidArgumentException('Only owners can create API keys.');
         }
 
-        return DB::transaction(function () use ($owner, $perimeter, $data, $createdBy, $organisationId): array {
+        $connection = $owner->getConnection();
+        SuperAdminMutex::assertCommittedIsolation($connection);
+
+        return $connection->transaction(function () use ($connection, $owner, $perimeter, $data, $createdBy, $organisationId): array {
+            // Recheck the grant under the same mutex used by credential and grant writers.
+            SuperAdminMutex::acquire($connection, shouldAdvance: false);
+            $perimeter = $this->perimeters->forScope($owner, $perimeter->scopeType, $perimeter->scopeId);
+
+            if ($perimeter?->role !== RoleEnum::Owner) {
+                throw new ApiKeyScopeException(__('You cannot create API keys in this scope. Choose a scope you own.'), 'scope_id');
+            }
+
+            // Both the agent and personal key must fit the issuing owner grant.
+            $areas = BrainGrantData::narrowAreas($perimeter->areas, $data->areas);
+            $pathPrefixes = BrainGrantData::narrowPathPrefixes($perimeter->pathPrefixes, $data->pathPrefixes);
+
+            if ($areas === null) {
+                throw new ApiKeyScopeException(__('Choose areas available in this scope.'), 'areas');
+            }
+
+            if ($pathPrefixes === null) {
+                throw new ApiKeyScopeException(__('Choose a folder available in this scope.'), 'path_prefix');
+            }
+
+            if ($data->maxVisibility !== $perimeter->maxVisibility
+                && ! in_array($data->maxVisibility, $perimeter->maxVisibility->widerLevels(), true)) {
+                throw new ApiKeyScopeException(__('Choose a visibility level you can grant in this scope.'), 'max_visibility');
+            }
+
             $principal = $owner;
-
             if ($data->agentName !== null) {
-                // The agent's grant never reaches past the owner's areas and folders (#334).
-                $agentAreas = BrainGrantData::narrowAreas($perimeter->areas, $data->areas);
-                $agentPathPrefixes = BrainGrantData::narrowPathPrefixes($perimeter->pathPrefixes, $data->pathPrefixes);
-
-                if ($agentAreas === null || $agentPathPrefixes === null) {
-                    throw new InvalidArgumentException('The key\'s areas or folders are outside your access.');
-                }
-
                 $storedOwner = AccessPrincipal::query()->findOrFail($owner->id);
                 $agent = $this->principals->createService(PrincipalTypeEnum::Agent->value, $organisationId, $data->agentName, $storedOwner, $createdBy);
                 $principal = Principal::query()->findOrFail($agent->id);
                 $this->governance->provision(fn () => $this->writeGrant->execute(
                     GrantSubjectEnum::Principal, $principal->id, $organisationId,
-                    new BrainGrantData($perimeter->scopeId, $perimeter->scopeType, $data->role, $data->maxVisibility, $agentAreas, $agentPathPrefixes),
+                    new BrainGrantData($perimeter->scopeId, $perimeter->scopeType, $data->role, $data->maxVisibility, $areas, $pathPrefixes),
                     isProvisioning: true,
                 ));
             }
@@ -98,8 +120,9 @@ final class CreateBrainApiKeyAction
                 rateLimitPerMinute: $data->rateLimitPerMinute,
                 expiresAt: $data->expiresAt,
                 createdBy: $createdBy,
-                areas: $data->areas,
-                pathPrefixes: $data->pathPrefixes,
+                areas: $areas,
+                pathPrefixes: $pathPrefixes,
+                isOwnerGrantRequired: $data->agentName === null,
             );
         });
     }

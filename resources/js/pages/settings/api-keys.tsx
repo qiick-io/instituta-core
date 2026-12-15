@@ -17,6 +17,7 @@ import { ApiKeyDetailDrawer } from '@/components/api-keys/api-key-detail-drawer'
 import { ApiKeySecretDialog } from '@/components/api-keys/api-key-secret-dialog';
 import { ApiKeyCreateDialog } from '@/components/brain/api-key-create-dialog';
 import type { ApiKeyExpiry } from '@/components/brain/api-key-create-dialog';
+import type { ApiKeyCreationScope } from '@/components/brain/api-key-creation-scope';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import Heading from '@/components/heading';
 import { PageLayout } from '@/components/layout/page-layout';
@@ -38,16 +39,14 @@ type KeyRow = ApiKeyListRow & {
     principal_name: string | null;
     principal_type: string | null;
     scope_type: string;
+    scope_name: string;
     role: string;
 };
 
 type Props = {
     is_owner: boolean;
     keys: KeyRow[];
-    canIssueWriteKey: boolean;
-    canIssuePublishKey: boolean;
-    canIssueDeleteKey: boolean;
-    areaOptions: string[];
+    creationScopes: ApiKeyCreationScope[];
     keyExpiry: ApiKeyExpiry;
 };
 
@@ -92,17 +91,19 @@ function initialSearchQuery(): string {
 export default function ApiKeys({
     is_owner,
     keys,
-    canIssueWriteKey,
-    canIssuePublishKey,
-    canIssueDeleteKey,
-    areaOptions,
+    creationScopes,
     keyExpiry,
 }: Props) {
     const { t, i18n } = useTranslation();
     const {
         flash,
-        props: { auth },
+        props: { auth, instituta },
     } = usePage();
+    const initialScope = creationScopes.find(
+        (scope) =>
+            scope.scope_type === instituta.perimeter?.scope_type &&
+            scope.scope_id === instituta.perimeter.scope_id,
+    );
     const profileTimeZone = auth.user?.timezone ?? 'UTC';
     const timeZone = isDatePickerTimeZone(profileTimeZone)
         ? profileTimeZone
@@ -224,7 +225,10 @@ export default function ApiKeys({
             id: 'scope',
             header: t('brain.keys.colScope'),
             cell: ({ row }) => (
-                <Badge variant="outline">{row.original.scope_type}</Badge>
+                <TruncatedText
+                    className="max-w-48 min-w-0"
+                    text={row.original.scope_name}
+                />
             ),
         },
         ...baselineColumns.slice(-1),
@@ -238,6 +242,7 @@ export default function ApiKeys({
                 key.name,
                 key.key_prefix,
                 key.scope_type,
+                key.scope_name,
                 key.role,
                 ...key.scopes.filter(isApiKeyScope),
             ].some((value) => value.toLowerCase().includes(query)),
@@ -328,10 +333,8 @@ export default function ApiKeys({
                 <ApiKeyCreateDialog
                     open={isCreateOpen}
                     onOpenChange={setIsCreateOpen}
-                    areaOptions={areaOptions}
-                    canIssueWriteKey={canIssueWriteKey}
-                    canIssuePublishKey={canIssuePublishKey}
-                    canIssueDeleteKey={canIssueDeleteKey}
+                    creationScopes={creationScopes}
+                    initialScope={initialScope}
                     keyExpiry={keyExpiry}
                     timeZone={timeZone}
                     onIssued={showIssuedKey}
