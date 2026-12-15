@@ -10,15 +10,19 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\NativeAuthorityRefusedException;
 use App\Models\ApiKey;
 use App\Models\Proposal;
 use App\Notifications\ProposalOpenedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\ContractAuditService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\NotifyOrganisationUsersService;
+use App\Services\ProposalQueryService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use Qiick\Access\SuperAdminMutex;
 
 /** Groups checked native creates under one review and publishes all of them in one transaction. */
 final readonly class ProposeNativeBatchAction
@@ -28,6 +32,8 @@ final readonly class ProposeNativeBatchAction
     public const int MAX_BODY_BYTES = 256 * 1024;
 
     private const int REVIEW_DAYS = 30;
+
+    private const int TRANSACTION_ATTEMPTS = 3;
 
     public function __construct(
         private ProposeBrainChangeAction $propose,
@@ -40,7 +46,7 @@ final readonly class ProposeNativeBatchAction
      * @param  non-empty-list<ProposeBrainChangeData>  $documents
      * @return non-empty-list<Proposal>
      */
-    public function execute(PerimeterData $perimeter, ApiKey $key, #[\SensitiveParameter] array $documents): array
+    public function execute(PerimeterData $perimeter, ApiKey $key, #[\SensitiveParameter] array $documents, ?string $requestId = null): array
     {
         if (count($documents) > self::MAX_DOCUMENTS) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The native batch contains too many documents.');
@@ -59,12 +65,30 @@ final readonly class ProposeNativeBatchAction
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Batch Markdown must total at most 256 KiB.');
         }
 
-        $proposals = DB::transaction(function () use ($perimeter, $key, $documents): array {
+        $digest = $requestId === null ? null
+            : hash_hmac('sha256', json_encode($documents, JSON_THROW_ON_ERROR), (string) config('app.key'));
+        $connection = DB::connection();
+        SuperAdminMutex::assertCommittedIsolation($connection);
+        $store = function () use ($connection, $perimeter, $key, $documents, $requestId, $digest): array {
+            // Acquire the fence before any consistent read establishes an older snapshot.
+            SuperAdminMutex::acquire($connection);
+            $this->policy->lockCredential($key);
+            if ($requestId !== null && $digest !== null) {
+                $replay = $this->replay($perimeter, $key, $requestId, $digest);
+                if ($replay !== null) {
+                    return [$replay, false];
+                }
+            }
+
             $proposals = [];
             foreach ($documents as $index => $document) {
                 try {
                     $proposals[] = $this->propose->execute($perimeter, $key, $document, 'mcp', shouldDeferNativePublication: true);
                 } catch (InvalidArgumentException $exception) {
+                    if ($exception instanceof NativeAuthorityRefusedException) {
+                        throw new NativeAuthorityRefusedException('documents.'.$index.': ');
+                    }
+
                     throw new ContractException(ContractException::codeOf($exception), 'documents.'.$index.': '.$exception->getMessage());
                 }
             }
@@ -85,7 +109,7 @@ final readonly class ProposeNativeBatchAction
                 'source_id' => $head->source_id,
                 'proposed_by_principal_id' => $head->proposed_by_principal_id,
                 'api_key_id' => $key->id,
-                'request_id' => $batchId,
+                'request_id' => $requestId ?? $batchId,
                 'status' => $review === null ? ProposalStatusEnum::Accepted->value : ProposalStatusEnum::Open->value,
                 'expires_at' => now()->addDays(self::REVIEW_DAYS),
                 'submitted_at' => now(),
@@ -99,23 +123,62 @@ final readonly class ProposeNativeBatchAction
                 $proposal->forceFill([
                     'batch_id' => $batchId,
                     'operation_id' => Str::uuid7()->toString(),
+                    // On the review entry, the digest binds the complete ordered request.
+                    'operation_digest' => $proposal->id === $batchId ? $digest : null,
                     'native_routing_reason' => $review !== null && $this->policy->isDirectReason($reason) ? $review : $reason,
                 ])->save();
                 if ($review === null) {
-                    $this->publish->execute($proposal, $source, $this->policy->currentItem($proposal, $source));
-                    $this->activity->proposalPublishedDirectly($proposal, $key);
+                    $this->publish->execute($proposal, $source, $this->policy->currentItem($proposal, $source), directActor: $key);
                 }
             }
 
-            return $proposals;
-        });
+            return [$proposals, true];
+        };
 
-        if ($proposals[0]->status === ProposalStatusEnum::Open) {
+        try {
+            [$proposals, $isNew] = $connection->transaction($store, attempts: self::TRANSACTION_ATTEMPTS);
+        } catch (NativeAuthorityRefusedException $exception) {
+            $this->activity->proposalAuthorityRefused((string) $key->organisation_id, $perimeter->principalId, $key);
+
+            throw $exception;
+        }
+
+        if ($isNew && $proposals[0]->status === ProposalStatusEnum::Open) {
             rescue(fn () => app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
                 $proposals[0],
                 new ProposalOpenedNotification($proposals[0]),
             ));
         }
+
+        return $proposals;
+    }
+
+    /** @return non-empty-list<Proposal>|null */
+    private function replay(PerimeterData $perimeter, ApiKey $key, string $requestId, string $digest): ?array
+    {
+        $batchId = DB::table('proposal_batches')->where('organisation_id', $key->organisation_id)
+            ->where('api_key_id', $key->id)->where('request_id', $requestId)->value('id');
+        if (! is_string($batchId)) {
+            return null;
+        }
+
+        $queries = app(ProposalQueryService::class);
+        $head = $queries->findInPerimeter($perimeter, $batchId);
+        $proposals = $head?->batch_id === $batchId ? array_values($queries->batchDocuments($perimeter, $head)?->all() ?? []) : [];
+        if ($head === null || $proposals === []) {
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'The proposal is outside your perimeter.');
+        }
+
+        if (! hash_equals((string) $head->getRawOriginal('operation_digest'), $digest)) {
+            throw new ContractException(ContractErrorCodeEnum::IdempotencyPayloadMismatch, 'This Idempotency-Key was used for a different batch.');
+        }
+
+        app(ContractAuditService::class)->record(
+            'instituta_propose',
+            $perimeter,
+            $key,
+            array_map(static fn (Proposal $proposal): string => $proposal->id, $proposals),
+        );
 
         return $proposals;
     }

@@ -11,6 +11,7 @@ use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Models\ApiKey;
+use App\Models\ItemRevision;
 use App\Models\Proposal;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
@@ -254,6 +255,7 @@ final class ProposalQueryService
         if ($proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied) {
             $summary['status'] = 'applied';
             $summary['revision_id'] = $proposal->item_revision_id;
+            $summary['trust'] = $this->publishedTrust($proposal);
             if ($proposal->action !== ProposalActionEnum::Delete) {
                 $summary['keyword_indexing'] = 'ready';
                 $summary['semantic_indexing'] = config('ai.embeddings.enabled') ? 'pending' : 'disabled';
@@ -262,10 +264,11 @@ final class ProposalQueryService
             $summary['review_url'] = route('review.proposals.show', $proposal);
         }
 
-        if (in_array($summary['status'], ['open', 'applied'], true)) {
+        if (in_array($summary['status'], ['open', 'applied', 'rejected'], true)) {
             $summary['outcome'] = match (true) {
                 $proposal->getAttribute('publication_method') === 'direct' => 'applied_directly',
                 $summary['status'] === 'applied' => 'applied_after_review',
+                $summary['status'] === 'rejected' => 'rejected_after_review',
                 default => 'queued_for_review',
             };
         }
@@ -286,14 +289,31 @@ final class ProposalQueryService
     {
         return [
             ...$this->toProposedSummary($perimeter, $proposals[0]),
-            'documents' => array_map(static fn (Proposal $document): array => [
+            'documents' => array_map(fn (Proposal $document): array => [
                 'id' => $document->id,
                 'stable_key' => $document->stable_key,
                 'path' => $document->path,
-                'status' => $document->item_revision_id === null ? 'open' : 'applied',
+                'status' => $document->materialisation_status === ProposalMaterialisationStatusEnum::Applied ? 'applied' : $document->status->value,
+                'trust' => $this->publishedTrust($document),
                 ...($document->item_revision_id === null ? [] : ['revision_id' => $document->item_revision_id]),
             ], $proposals),
         ];
+    }
+
+    /** Drafts have no published trust. A source demotion also caps the response on replay. */
+    private function publishedTrust(Proposal $proposal): string
+    {
+        if ($proposal->item_revision_id === null) {
+            return TrustLevelEnum::Untrusted->value;
+        }
+
+        $revision = app(SourceTrustService::class)->withCurrentLevel(ItemRevision::query()->select(['id', 'source_id', 'trust_level']))
+            ->where('organisation_id', $proposal->organisation_id)->where('source_id', $proposal->source_id)
+            ->whereNotNull('native_action')->whereNull('withdrawn_at')->find($proposal->item_revision_id);
+        $trust = TrustLevelEnum::tryFrom((string) $revision?->getRawOriginal('trust_level')) ?? TrustLevelEnum::Untrusted;
+        $ceiling = TrustLevelEnum::tryFrom((string) $revision?->getAttribute(SourceTrustService::CURRENT_LEVEL_ATTRIBUTE)) ?? TrustLevelEnum::Untrusted;
+
+        return $trust->cappedBy($ceiling)->value;
     }
 
     /**

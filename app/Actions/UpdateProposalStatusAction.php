@@ -91,10 +91,7 @@ final class UpdateProposalStatusAction
             }
 
             if ($stored->source()->where('provider', SourceProviderEnum::Native)->exists()) {
-                $decided = $this->decideNative($perimeter, $stored, $payload, $actor);
-                $this->recordDecision($perimeter, $decided, $actor);
-
-                return $decided;
+                return $this->decideNative($perimeter, $stored, $payload, $actor);
             }
 
             $attributes = ['status' => $payload->status, 'decision_note' => $payload->note];
@@ -109,7 +106,7 @@ final class UpdateProposalStatusAction
             }
 
             $stored->forceFill($attributes)->save();
-            $this->recordDecision($perimeter, $stored, $actor);
+            $this->recordDecision($perimeter, $actor, $stored);
 
             return $stored;
         });
@@ -126,26 +123,28 @@ final class UpdateProposalStatusAction
         return $proposal->refresh();
     }
 
-    private function recordDecision(PerimeterData $perimeter, Proposal $proposal, User $actor): void
+    private function recordDecision(PerimeterData $perimeter, User $actor, Proposal ...$proposals): void
     {
         $this->audit->record(
             toolOrEndpoint: 'PATCH /review/proposals/{id}',
             perimeter: $perimeter,
             apiKey: null,
-            itemIds: [$proposal->id],
+            itemIds: array_values(array_map(static fn (Proposal $proposal): string => $proposal->id, $proposals)),
         );
 
-        $properties = [
-            'organisation_id' => $proposal->organisation_id,
-            'proposal_id' => $proposal->id,
-            'status' => $proposal->status->value,
-            'revision_id' => $proposal->item_revision_id,
-        ];
+        foreach ($proposals as $proposal) {
+            $properties = [
+                'organisation_id' => $proposal->organisation_id,
+                'proposal_id' => $proposal->id,
+                'status' => $proposal->status->value,
+                'revision_id' => $proposal->item_revision_id,
+            ];
 
-        if ($proposal->status === ProposalStatusEnum::Accepted) {
-            $this->activity->proposalAccepted($proposal, $actor, $properties);
-        } else {
-            $this->activity->proposalRejected($proposal, $actor, $properties);
+            if ($proposal->status === ProposalStatusEnum::Accepted) {
+                $this->activity->proposalAccepted($proposal, $actor, $properties);
+            } else {
+                $this->activity->proposalRejected($proposal, $actor, $properties);
+            }
         }
     }
 
@@ -175,6 +174,7 @@ final class UpdateProposalStatusAction
         foreach ($documents as $document) {
             $this->decideNativeDocument($perimeter, $document, $decision, $actor, $source, $lockedKey);
         }
+        $this->recordDecision($perimeter, $actor, ...$documents->values()->all());
         $batch?->update(['status' => $decision->status->value, 'updated_at' => now()]);
 
         return $proposal->refresh();

@@ -44,6 +44,10 @@ Remove calls to `PATCH /api/v1/proposals/{id}` from clients that accept or rejec
 
 Existing API keys and OAuth grants with `brain:write` can now publish native changes immediately in a **Direct** scope, subject to the creator's current permissions. With one active human member and no explicit publishing rule, the organisation defaults to Direct. To retain review for every native write, select the relevant organisation, company or product and choose **Always review** in **Review → Proposals → Native publishing** before resuming connected clients. Child scopes inherit the nearest explicit rule unless they have one of their own.
 
+New native documents start as untrusted notes, including in an authoritative store. Update importers to declare `type`, `trust` and optional rule `severity` when an eligible publisher needs governing content. The native store's current trust still caps document trust. Native create paths fold to lowercase, so use the path returned by the tool for later writes. If a batch is retried, send the same `Idempotency-Key` UUID and documents. [MCP proposal contract](CONTRACTS.md#310-instituta_propose--post-proposals)
+
+If MCP requests fail on Laravel Cloud or a Cloudflare-fronted host with HTTP 403 and `error code: 1010`, turn off Browser Integrity Check for the Instituta environment. That edge setting resolved the production issue on 2026-12-15. [Troubleshooting](troubleshooting.md#mcp-returns-http-403-with-cloudflare-error-1010)
+
 A reviewer can decide an older web draft when its submission audit is available. If that audit has expired, submit a new draft in the web editor.
 
 ## In-app assistant and security headers

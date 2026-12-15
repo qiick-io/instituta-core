@@ -16,12 +16,15 @@ use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Exceptions\ContractException;
 use App\Jobs\EmbedItemSectionJob;
+use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemChange;
 use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\Proposal;
 use App\Models\Source;
+use App\Models\User;
+use App\Services\ActivityEventLoggerService;
 use App\Services\NativeProposalIntakeService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalContentScreeningService;
@@ -39,9 +42,10 @@ final readonly class PublishNativeProposalAction
         private ProposalContentScreeningService $screening,
         private PublishVaultSnapshotAction $snapshots,
         private SearchIndexWriterService $search,
+        private ActivityEventLoggerService $activity,
     ) {}
 
-    public function execute(Proposal $proposal, Source $source, ?Item $current, ?string $reviewerId = null, ?string $note = null): Proposal
+    public function execute(Proposal $proposal, Source $source, ?Item $current, ?string $reviewerId = null, ?string $note = null, ApiKey|User|null $directActor = null): Proposal
     {
         $isCreate = $proposal->action === ProposalActionEnum::Create;
         $isDelete = $proposal->action === ProposalActionEnum::Delete;
@@ -148,6 +152,10 @@ final readonly class PublishNativeProposalAction
             'item_revision_id' => $revision->id,
             'body' => null,
         ])->save();
+
+        if ($directActor !== null) {
+            $this->activity->proposalPublishedDirectly($proposal, $revision, $directActor);
+        }
 
         return $proposal;
     }

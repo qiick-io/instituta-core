@@ -12,6 +12,7 @@ use App\Exceptions\ContractException;
 use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\BrainWriteGateService;
+use App\Services\IdempotencyKeyService;
 use App\Services\ProposalQueryService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Arr;
@@ -67,7 +68,7 @@ class InstitutaProposeTool extends Tool
 
         return [
             'documents' => $schema->array()->min(1)->max(ProposeNativeBatchAction::MAX_DOCUMENTS)
-                ->items($schema->object($document))->description('Batch of native creates. Omit all other arguments when using documents.'),
+                ->items($schema->object($document))->description('Batch of native creates. Omit other arguments. An optional HTTP Idempotency-Key UUID makes the batch retryable.'),
             'action' => $schema->string()->description('create|update|delete|restore. Required for a single proposal.'),
             'stable_key' => $schema->string()->description('Stable item key. Native creates generate a key.'),
             'title' => $schema->string()->description('Title. Required for a single proposal.'),
@@ -90,18 +91,18 @@ class InstitutaProposeTool extends Tool
     {
         return [
             'id' => $schema->string()->required(),
-            'status' => $schema->string()->enum(['open', 'applied'])->required(),
+            'status' => $schema->string()->enum(['open', 'applied', 'rejected'])->required(),
             'action' => $schema->string()->enum(['create', 'update', 'delete', 'restore'])->required(),
             'stable_key' => $schema->string()->required(),
             'title' => $schema->string()->required(),
             'path' => $schema->string()->required(),
-            'trust' => $schema->string()->enum(['untrusted'])->required(),
+            'trust' => $schema->string()->enum(['untrusted', 'reference', 'authoritative'])->required(),
             'source_id' => $schema->string()->nullable()->required(),
             'base_content_hash' => $schema->string()->nullable()->required(),
             'section_anchor' => $schema->string()->nullable()->required(),
             'overlapping_open_proposals' => $schema->array()->items($schema->string())->required(),
             'review_url' => $schema->string()->description('Web review link for a native draft.'),
-            'outcome' => $schema->string()->enum(['queued_for_review', 'applied_directly'])->required(),
+            'outcome' => $schema->string()->enum(['queued_for_review', 'applied_directly', 'applied_after_review', 'rejected_after_review'])->required(),
             'routing_reason' => $schema->string()->description('The store mode, review override or credential access that routed the proposal.')->required(),
             'keyword_indexing' => $schema->string()->enum(['ready']),
             'semantic_indexing' => $schema->string()->enum(['pending', 'disabled']),
@@ -110,7 +111,8 @@ class InstitutaProposeTool extends Tool
                 'id' => $schema->string()->required(),
                 'stable_key' => $schema->string()->required(),
                 'path' => $schema->string()->required(),
-                'status' => $schema->string()->enum(['open', 'applied'])->required(),
+                'status' => $schema->string()->enum(['open', 'applied', 'rejected'])->required(),
+                'trust' => $schema->string()->enum(['untrusted', 'reference', 'authoritative'])->required(),
                 'revision_id' => $schema->string(),
             ]))->description('Per-document results in submission order for a native batch.'),
         ];
@@ -173,8 +175,14 @@ class InstitutaProposeTool extends Tool
         }
         assert($documents !== []);
 
+        $header = trim((string) request()->header(IdempotencyKeyService::HEADER));
+        $requestId = $header === '' ? null : app(IdempotencyKeyService::class)->canonicalKey($header);
+        if ($header !== '' && $requestId === null) {
+            return Response::error(ContractErrorCodeEnum::IdempotencyKeyInvalid->mcpText('The Idempotency-Key must be a UUID.'));
+        }
+
         try {
-            $proposals = app(ProposeNativeBatchAction::class)->execute($this->brain->perimeter(), $this->brain->apiKey(), $documents);
+            $proposals = app(ProposeNativeBatchAction::class)->execute($this->brain->perimeter(), $this->brain->apiKey(), $documents, $requestId);
         } catch (InvalidArgumentException $exception) {
             return Response::error(ContractException::codeOf($exception)->mcpText($exception->getMessage()));
         }

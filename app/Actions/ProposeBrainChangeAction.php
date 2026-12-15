@@ -14,6 +14,7 @@ use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\NativeAuthorityRefusedException;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemRevision;
@@ -62,6 +63,7 @@ final class ProposeBrainChangeAction
     /**
      * @param  ApiKey|null  $apiKey  Null when a signed-in person proposes from the web UI.
      * @param  User|null  $actor  The signed-in person on the web; for keys the key's user.
+     * @param  bool  $shouldDeferNativePublication  A native batch already holds the mutex and owns publication, notifications and refusal auditing.
      */
     public function execute(
         PerimeterData $perimeter,
@@ -88,9 +90,11 @@ final class ProposeBrainChangeAction
 
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
-        $proposal = $connection->transaction(function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency, $shouldDeferNativePublication): Proposal {
+        $store = function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency, $shouldDeferNativePublication): Proposal {
             // shortcut: the global lock serializes publications until laravel-access supports a scoped organisation fence.
-            SuperAdminMutex::acquire($connection);
+            if (! $shouldDeferNativePublication) {
+                SuperAdminMutex::acquire($connection);
+            }
             $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
             $publishing = app(NativePublishingPolicyService::class);
             // A keyed replay binding already holds the principal and API key locks.
@@ -183,13 +187,22 @@ final class ProposeBrainChangeAction
                 $reason = $publishing->routingReason($proposal, $source, $current, $lockedKey, $author['person'], $author['perimeter']);
                 $proposal->forceFill(['native_routing_reason' => $reason])->save();
                 if (! $shouldDeferNativePublication && $publishing->isDirectReason($reason)) {
-                    app(PublishNativeProposalAction::class)->execute($proposal, $source, $current);
-                    $this->activity->proposalPublishedDirectly($proposal, $lockedKey ?? $author['person']);
+                    app(PublishNativeProposalAction::class)->execute($proposal, $source, $current, directActor: $lockedKey ?? $author['person']);
                 }
             }
 
             return $proposal;
-        });
+        };
+
+        try {
+            $proposal = $connection->transaction($store);
+        } catch (NativeAuthorityRefusedException $exception) {
+            if (! $shouldDeferNativePublication) {
+                $this->activity->proposalAuthorityRefused($organisationId, $perimeter->principalId, $apiKey, $actor);
+            }
+
+            throw $exception;
+        }
 
         // After commit and failure-isolated: a lost notice must not turn a stored proposal into an error.
         if (! $shouldDeferNativePublication && $proposal->status === ProposalStatusEnum::Open) {

@@ -9,6 +9,7 @@ use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContextFreeze;
+use App\Models\ItemRevision;
 use App\Models\OffboardingRequest;
 use App\Models\Principal;
 use App\Models\Product;
@@ -406,7 +407,7 @@ final class ActivityEventLoggerService
         $this->log('brain', 'proposal.accepted', 'proposal.accepted', $subject, $causer, $properties);
     }
 
-    public function proposalPublishedDirectly(Proposal $proposal, ApiKey|User $actor): void
+    public function proposalPublishedDirectly(Proposal $proposal, ItemRevision $revision, ApiKey|User $actor): void
     {
         activity('brain')->event('proposal.published_directly')->performedOn($proposal)->causedBy($actor)
             ->withProperties([
@@ -415,10 +416,23 @@ final class ActivityEventLoggerService
                 'source_id' => $proposal->source_id,
                 'revision_id' => $proposal->item_revision_id,
                 'publication_method' => 'direct',
+                'type' => $revision->getRawOriginal('type'),
+                'trust' => $revision->getRawOriginal('trust_level'),
+                'severity' => $revision->getRawOriginal('severity'),
                 'api_key_id' => $proposal->api_key_id,
                 'client_kind' => $proposal->getRawOriginal('client_kind'),
                 'oauth_client_id' => $proposal->getRawOriginal('oauth_client_id'),
             ])->log('proposal.published_directly');
+    }
+
+    /** Records a refused authority change without retaining any proposed content. */
+    public function proposalAuthorityRefused(string $organisationId, string $principalId, ?ApiKey $key, ?User $actor = null): void
+    {
+        $this->logDurably('auth', 'proposal.authority_refused', 'proposal.authority_refused', $actor, [
+            'organisation_id' => $organisationId,
+            'principal_id' => $principalId,
+            'api_key_id' => $key?->id,
+        ], $key);
     }
 
     /**

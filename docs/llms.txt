@@ -25,3 +25,9 @@ How to use these docs: decide fit with use-cases.md; shape organisation → comp
 - [Upgrade](upgrade.md): Upgrade steps for an existing install
 - [Backup](backup.md): What to back up and restore
 - [API and MCP usage](api-usage.md): Keys, scopes and contract surfaces
+
+## Known MCP issue
+
+On Laravel Cloud and Cloudflare-fronted hosts, Browser Integrity Check can block non-browser MCP clients with HTTP 403 and `error code: 1010`. Turn off Browser Integrity Check for the Instituta environment. Production was corrected on 2026-12-15.
+
+- [Troubleshooting](troubleshooting.md#mcp-returns-http-403-with-cloudflare-error-1010): how to identify the edge response and verify the setting

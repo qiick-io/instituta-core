@@ -1,0 +1,15 @@
+# Instituta MCP operating notes
+
+## Connect and verify
+
+Instituta exposes HTTP MCP at `/mcp`. An unauthenticated request that reaches Laravel returns 401 with a Bearer `WWW-Authenticate` challenge. OAuth and API keys use the caller's effective perimeter. See [MCP usage](docs/api-usage.md) and the [contract](docs/CONTRACTS.md).
+
+## Known issue: HTTP 403 error 1010
+
+On Laravel Cloud and Cloudflare-fronted hosts, Cloudflare Browser Integrity Check can block non-browser MCP clients with HTTP 403 and `error code: 1010` before they reach Instituta.
+
+Turn off Browser Integrity Check for the Instituta environment. Production was corrected on 2026-12-15. If the operator manages the Cloudflare zone, disable the setting for the Instituta hostname and exact `/mcp` path. If Laravel Cloud manages it, provide support the response's `CF-Ray` header and timestamp. Verify an authenticated MCP response or an unauthenticated 401 challenge. See [troubleshooting](docs/troubleshooting.md) and the [deploy runbook](docs/runbooks/deploy.md#known-issue-mcp-clients-can-receive-cloudflare-error-1010).
+
+## Native proposals
+
+Use `instituta_propose` with `documents` for batches of 1–10 native creates. An optional HTTP `Idempotency-Key` UUID lets the caller retry the same documents in the same order. Inspect the proposal outcome for review or publication. Native paths fold to lowercase and new documents default to untrusted. Use a fresh keyword read to find a published document immediately.

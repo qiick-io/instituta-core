@@ -52,8 +52,11 @@ beforeEach(function (): void {
     $this->native = app(ProvisionNativeSourceAction::class)->execute($this->organisation, $this->owner);
 });
 
-/** @param array<string, mixed> $arguments */
-function nativeRoutingCall(string $key, array $arguments = [], string $tool = 'instituta_propose'): TestResponse
+/**
+ * @param  array<string, mixed>  $arguments
+ * @param  array<string, string>  $headers
+ */
+function nativeRoutingCall(string $key, array $arguments = [], string $tool = 'instituta_propose', array $headers = []): TestResponse
 {
     return test()->postJson('/mcp', [
         'jsonrpc' => '2.0',
@@ -70,6 +73,7 @@ function nativeRoutingCall(string $key, array $arguments = [], string $tool = 'i
             ],
         ],
     ], [
+        ...$headers,
         'Authorization' => 'Bearer '.$key,
         'Accept' => 'application/json, text/event-stream',
         'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
@@ -527,10 +531,13 @@ it('normalizes native import paths and searches descriptive text including inlin
 
 it('queues one reviewed native batch and applies every document together', function (): void {
     Queue::fake();
-    $batch = nativeRoutingCall($this->plain, ['documents' => [
+    $documents = ['documents' => [
         ['title' => 'First', 'path' => 'First.md', 'body' => 'First document.'],
         ['title' => 'Second', 'path' => 'second.md', 'body' => 'Second document.'],
-    ]])->assertJsonPath('result.structuredContent.outcome', 'queued_for_review')
+    ]];
+    $headers = ['Idempotency-Key' => Str::uuid()->toString()];
+    $batch = nativeRoutingCall($this->plain, $documents, headers: $headers)
+        ->assertJsonPath('result.structuredContent.outcome', 'queued_for_review')
         ->assertJsonPath('result.structuredContent.documents.0.path', 'first.md')
         ->assertJsonPath('result.structuredContent.documents.1.status', 'open');
     $headId = $batch->json('result.structuredContent.id');
@@ -566,6 +573,12 @@ it('queues one reviewed native batch and applies every document together', funct
         ->assertSessionDoesntHaveErrors();
     $this->assertDatabaseCount('items', 2);
     $this->assertDatabaseHas('proposal_batches', ['id' => $headId, 'status' => 'accepted']);
+    expect(Activity::query()->where('event', 'proposal.accepted')->pluck('subject_id')->all())->toEqualCanonicalizing([$headId, $childId]);
+    nativeRoutingCall($this->plain, $documents, headers: $headers)
+        ->assertJsonPath('result.structuredContent.id', $headId)
+        ->assertJsonPath('result.structuredContent.outcome', 'applied_after_review')
+        ->assertJsonPath('result.structuredContent.documents.1.status', 'applied');
+    $this->assertDatabaseCount('proposals', 2);
 });
 
 it('returns a revision for every direct batch document and rolls back an invalid batch', function (): void {
@@ -579,10 +592,6 @@ it('returns a revision for every direct batch document and rolls back an invalid
         ->assertJsonPath('result.content.0.text', fn (string $error): bool => str_contains($error, 'documents.1'));
     $this->assertDatabaseEmpty('proposals');
     $this->assertDatabaseEmpty('items');
-
-    nativeRoutingCall($this->plain, ['documents' => array_fill(0, 11, ['title' => 'First', 'path' => 'first.md', 'body' => 'A document.'])])
-        ->assertJsonPath('result.isError', true);
-    $this->assertDatabaseEmpty('proposals');
 
     nativeRoutingCall($this->plain, ['documents' => [
         ['title' => 'First', 'path' => 'first.md', 'body' => 'First document.'],
@@ -600,8 +609,16 @@ it('projects explicitly trusted native rules and refuses elevation by a write-on
         'type' => 'rule', 'trust' => 'authoritative', 'severity' => 'must',
         'body' => 'Review deliveries before opening the service.',
     ];
-    nativeRoutingCall($this->plain, $rule)->assertJsonPath('result.isError', true)
-        ->assertJsonPath('result.content.0.text', fn (string $error): bool => str_starts_with($error, '[forbidden]'));
+    $member = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Member);
+    $memberKey = app(CreateApiKeyAction::class)->execute(
+        principal: $member,
+        name: 'member writer',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $this->organisation->id,
+        role: RoleEnum::Member,
+        maxVisibility: VisibilityEnum::Internal,
+        scopes: [ApiKeyScopeEnum::BrainWrite->value],
+    )['plain'];
 
     $publisher = app(CreateApiKeyAction::class)->execute(
         principal: $this->owner->principals()->firstOrFail(),
@@ -617,17 +634,137 @@ it('projects explicitly trusted native rules and refuses elevation by a write-on
     $this->assertDatabaseEmpty('proposals');
 
     $this->native->forceFill(['maximum_trust_level' => 'authoritative', 'trust_level' => 'authoritative'])->save();
-    nativeRoutingCall($publisher['plain'], $rule)->assertJsonPath('result.structuredContent.status', 'applied');
+    nativeRoutingCall($memberKey, $rule)->assertJsonPath('result.content.0.text',
+        fn (string $error): bool => str_starts_with($error, '[forbidden]'));
+    $document = ['title' => 'Notes', 'path' => 'notes.md', 'body' => 'Ordinary notes.'];
+    $typed = array_intersect_key($rule, array_flip(['title', 'path', 'body', 'type', 'trust', 'severity']));
+    nativeRoutingCall($memberKey, ['documents' => [$document, $typed]])
+        ->assertJsonPath('result.content.0.text', fn (string $error): bool => str_starts_with($error, '[forbidden] documents.1:'));
+    $this->assertDatabaseEmpty('proposals');
+    $this->assertDatabaseEmpty('proposal_batches');
+    $this->assertDatabaseEmpty('items');
+
+    nativeRoutingCall($publisher['plain'], $rule)->assertJsonPath('result.structuredContent.status', 'applied')
+        ->assertJsonPath('result.structuredContent.trust', 'authoritative');
+    $audit = Activity::query()->where('event', 'proposal.published_directly')->sole();
+    expect($audit->properties->only(['type', 'trust', 'severity'])->all())
+        ->toBe(['type' => 'rule', 'trust' => 'authoritative', 'severity' => 'must']);
     $item = Item::query()->sole();
     $context = fn () => nativeRoutingCall($publisher['plain'], ['q' => 'review deliveries'], 'instituta_context');
     $context()->assertJsonPath('result.structuredContent.rules.0.statement', $rule['body'])
         ->assertJsonPath('result.structuredContent.rules.0.trust', 'authoritative');
-    nativeRoutingCall($this->plain, [
+    $original = ItemRevision::query()->sole()->id;
+    $update = [
         'action' => 'update', 'title' => $item->title, 'path' => $item->path, 'stable_key' => $item->stable_key, 'source_id' => $item->source_id,
-        'base_revision_id' => ItemRevision::query()->sole()->id, 'base_content_hash' => $item->content_hash, 'body' => 'Replaced policy.',
-    ])->assertJsonPath('result.isError', true);
+        'base_revision_id' => $original, 'base_content_hash' => $item->content_hash, 'body' => 'Review deliveries before opening the service.',
+    ];
+    nativeRoutingCall($memberKey, $update)
+        ->assertJsonPath('result.content.0.text', fn (string $error): bool => str_starts_with($error, '[forbidden]'));
+    $currentRevision = nativeRoutingCall($publisher['plain'], $update)
+        ->assertJsonPath('result.structuredContent.trust', 'authoritative')->json('result.structuredContent.revision_id');
+    unset($update['body'], $update['base_content_hash']);
+    nativeRoutingCall($memberKey, [
+        ...$update, 'action' => 'restore', 'body' => null, 'base_revision_id' => $currentRevision, 'restore_revision_id' => $original,
+    ])->assertJsonPath('result.content.0.text', fn (string $error): bool => str_starts_with($error, '[forbidden]'));
+    $this->assertDatabaseCount('proposals', 2);
+    $this->assertDatabaseCount('item_revisions', 2);
+    $refusals = Activity::query()->where('log_name', 'auth')->where('event', 'proposal.authority_refused')->get();
+    expect($refusals)->toHaveCount(4);
+    foreach ($refusals as $refusal) {
+        expect($refusal->properties['principal_id'])->toBe($member->id)
+            ->and($refusal->properties->hasAny(['body', 'title', 'path']))->toBeFalse();
+    }
 
     $this->native->forceFill(['maximum_trust_level' => 'untrusted', 'trust_level' => 'untrusted'])->save();
     $context()->assertJsonCount(0, 'result.structuredContent.rules')
         ->assertJsonPath('result.structuredContent.sections.0.authority', 'evidence');
+});
+
+it('discards the whole native batch when the second document contains screened content', function (bool $isSecret): void {
+    Queue::fake();
+    $body = $isSecret ? '-----BEGIN '.'PRIVATE KEY-----' : 'Contact scanner-fixture@workplace.local.';
+    nativeRoutingCall($this->plain, ['documents' => [
+        ['title' => 'First', 'path' => 'first.md', 'body' => 'First document.'],
+        ['title' => 'Second', 'path' => 'second.md', 'body' => $body],
+    ]])->assertJsonPath('result.content.0.text', fn (string $error): bool => str_contains($error, 'documents.1:') && ! str_contains($error, $body));
+    $this->assertDatabaseEmpty('proposals');
+    $this->assertDatabaseEmpty('proposal_batches');
+    $this->assertDatabaseEmpty('items');
+    $this->assertDatabaseMissing('activity_log', ['event' => 'proposal.opened']);
+    $this->assertDatabaseEmpty('contract_calls');
+})->with(['secret marker' => true, 'personal data' => false]);
+
+it('rejects native batches above either limit and duplicate canonical paths', function (): void {
+    $document = fn (string $path, string $body = 'A document.'): array => ['title' => $path, 'path' => $path, 'body' => $body];
+
+    nativeRoutingCall($this->plain, ['documents' => array_map(fn (int $number): array => $document($number.'.md'), range(1, 11))])
+        ->assertJsonPath('result.content.0.text', fn (string $error): bool => str_contains($error, '1 to 10'));
+    nativeRoutingCall($this->plain, ['documents' => array_map(fn (int $number): array => $document($number.'.md', str_repeat('a', 64 * 1024)), range(1, 5))])
+        ->assertJsonPath('result.content.0.text', fn (string $error): bool => str_contains($error, '256 KiB'));
+    nativeRoutingCall($this->plain, ['documents' => [$document('A.md'), $document('a.md')]])
+        ->assertJsonPath('result.content.0.text', fn (string $error): bool => str_contains($error, 'distinct native path'));
+
+    $this->assertDatabaseEmpty('proposals');
+    $this->assertDatabaseEmpty('proposal_batches');
+    $this->assertDatabaseEmpty('items');
+});
+
+it('refuses the whole native batch if any document is outside its area or path grant', function (array $outside): void {
+    Queue::fake();
+    $limited = app(CreateApiKeyAction::class)->execute(
+        principal: $this->owner->principals()->firstOrFail(),
+        name: 'inbox writer',
+        scopeType: ScopeTypeEnum::Organisation,
+        scopeId: $this->organisation->id,
+        role: RoleEnum::Member,
+        maxVisibility: VisibilityEnum::Internal,
+        scopes: [ApiKeyScopeEnum::BrainWrite->value],
+        areas: ['inbox'],
+        pathPrefixes: ['notes'],
+    );
+    nativeRoutingCall($limited['plain'], ['documents' => [
+        ['title' => 'First', 'path' => 'notes/first.md', 'body' => 'First document.'],
+        ['title' => 'Second', 'path' => 'notes/second.md', 'body' => 'Second document.', ...$outside],
+    ]])->assertJsonPath('result.content.0.text', fn (string $error): bool => str_starts_with($error, '[out_of_perimeter] documents.1:'));
+    $this->assertDatabaseEmpty('proposals');
+    $this->assertDatabaseEmpty('proposal_batches');
+    $this->assertDatabaseEmpty('items');
+})->with(['area' => [['area' => 'rules']], 'path' => [['path' => 'other/second.md']]]);
+
+it('replays a direct batch once and refuses reuse of its idempotency key for different content', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    Queue::fake();
+    $headers = ['Idempotency-Key' => Str::uuid()->toString()];
+    $documents = [
+        ['title' => 'First', 'path' => 'first.md', 'body' => 'First document.'],
+        ['title' => 'Second', 'path' => 'second.md', 'body' => 'Second document.'],
+    ];
+    $first = nativeRoutingCall($this->plain, ['documents' => $documents], headers: $headers)
+        ->assertJsonPath('result.structuredContent.outcome', 'applied_directly')
+        ->json('result.structuredContent');
+    nativeRoutingCall($this->plain, ['documents' => $documents], headers: $headers)
+        ->assertJsonPath('result.structuredContent.documents', $first['documents']);
+    $documents[1]['body'] = 'A changed request.';
+    nativeRoutingCall($this->plain, ['documents' => $documents], headers: $headers)
+        ->assertJsonPath('result.content.0.text', fn (string $error): bool => str_starts_with($error, '[idempotency_payload_mismatch]'));
+    nativeRoutingCall($this->plain, ['documents' => $documents], headers: ['Idempotency-Key' => 'invalid'])
+        ->assertJsonPath('result.content.0.text', fn (string $error): bool => str_starts_with($error, '[idempotency_key_invalid]'));
+    $this->assertDatabaseCount('proposals', 2);
+    $this->assertDatabaseCount('proposal_batches', 1);
+    $this->assertDatabaseCount('item_revisions', 2);
+});
+
+it('replays a rejected batch as rejected without creating another proposal', function (): void {
+    Queue::fake();
+    $headers = ['Idempotency-Key' => Str::uuid()->toString()];
+    $arguments = ['documents' => [['title' => 'Notes', 'path' => 'notes.md', 'body' => 'Notes for review.']]];
+    $id = nativeRoutingCall($this->plain, $arguments, headers: $headers)->json('result.structuredContent.id');
+
+    $this->actingAs($this->owner)->patch(route('review.proposals.update', $id), ['status' => 'rejected'])
+        ->assertSessionDoesntHaveErrors();
+    nativeRoutingCall($this->plain, $arguments, headers: $headers)
+        ->assertJsonPath('result.structuredContent.outcome', 'rejected_after_review')
+        ->assertJsonPath('result.structuredContent.documents.0.status', 'rejected');
+    $this->assertDatabaseCount('proposals', 1);
+    $this->assertDatabaseEmpty('items');
 });

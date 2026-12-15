@@ -18,3 +18,9 @@ Base URL: https://github.com/qiick-io/instituta-core/blob/develop/
 
 - [AGENTS.md](AGENTS.md): hard rules for agents and contributors
 - [Security policy](SECURITY.md): supported versions and private reporting
+
+## Known MCP issue
+
+On Laravel Cloud and Cloudflare-fronted hosts, Browser Integrity Check can block non-browser MCP clients with HTTP 403 and `error code: 1010`. Turn off Browser Integrity Check for the Instituta environment. Production was corrected on 2026-12-15.
+
+- [Troubleshooting](docs/troubleshooting.md#mcp-returns-http-403-with-cloudflare-error-1010): how to identify the edge response and verify the setting

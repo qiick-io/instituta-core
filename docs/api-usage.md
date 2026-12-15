@@ -28,7 +28,7 @@ curl -X POST "$URL/api/v1/gaps" -H "Authorization: Bearer $KEY" \
   -d '{"kind":"missing","summary":"No rule for PR size"}'
 ```
 
-MCP does not use the header: one `/mcp` endpoint carries reads, writes and session messages as JSON-RPC, so an HTTP-level key cannot name one tool call. An MCP client that is unsure whether `instituta_propose` went through lists its open proposals before proposing again.
+For MCP, only an `instituta_propose` call with `documents` accepts this header. Use a new UUID for each native batch and reuse it with the same documents in the same order on retry. For a single proposal, list open proposals before retrying an uncertain submission.
 
 ## MCP (HTTP `/mcp`)
 
@@ -67,6 +67,10 @@ After deploying and migrating, run `php artisan mcp-oauth:check` to verify the i
 The consent screen offers the active brain scope. It defaults to `brain:read`. Users may grant proposal access (`brain:write`) when their current scope role may propose (owner or member). The connection is limited to Internal visibility or the user's lower ceiling. Grant removal takes effect on the next request. Signed-in users can list and revoke grants through the connected-app settings endpoints.
 
 CI can use a Bearer API key with a future expiry at most 365 days from issuance. Set `INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS` to enforce a shorter lifetime. Rotation preserves the original expiry. OAuth access tokens are accepted at MCP only. Proposal acceptance and rejection take place outside MCP.
+
+### Known issue: HTTP 403 with Cloudflare error 1010
+
+On Laravel Cloud and Cloudflare-fronted hosts, Browser Integrity Check can block non-browser MCP clients before Instituta sees the request. If the body is `error code: 1010`, the operator needs to turn off **Browser Integrity Check** for the Instituta environment. Production was corrected on 2026-12-15. Use the [MCP troubleshooting page](troubleshooting.md#mcp-returns-http-403-with-cloudflare-error-1010) to identify the response and confirm the fix.
 
 ## Artisan
 

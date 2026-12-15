@@ -15,6 +15,7 @@ use App\Enums\NativePublishingModeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\NativeAuthorityRefusedException;
 use App\Models\ApiKey;
 use App\Models\ContractCall;
 use App\Models\Item;
@@ -199,7 +200,7 @@ final readonly class NativePublishingPolicyService
 
         if (($key === null ? $author->role !== RoleEnum::Owner : ! $key->hasScope(ApiKeyScopeEnum::BrainPublish))
             || ! $this->actors->forRecipient($person, fn (): bool => $this->allows($author, $proposal, $source, $current, Resource::PUBLISH))) {
-            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Native document classification and changes to authoritative content require owner or delegated publish access.');
+            throw new NativeAuthorityRefusedException;
         }
 
         $trust = TrustLevelEnum::tryFrom((string) ($requested['trust'] ?? 'untrusted'));

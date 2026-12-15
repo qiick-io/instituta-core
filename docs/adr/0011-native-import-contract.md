@@ -2,7 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-12-15
-- [Implementation pull request](https://github.com/qiick-io/instituta-core/pulls?q=is%3Apr+head%3ALucaGiardi20%2Ffeat-first-mcp-import)
+- [Implementation pull request](https://github.com/qiick-io/instituta-core/pull/670)
 
 ## Context
 
@@ -12,7 +12,7 @@ The first automated native import needed visible publication decisions, portable
 
 - Record the routing reason under the same policy lock used to choose direct publication or review. Return that reason with the outcome.
 - Fold native create paths to lowercase before checking any access or collision rules. Preserve the display title as submitted.
-- Submit at most 10 native creates in one transaction. If any create requires review, group all under one review entry. Apply or reject the batch together using each document's perimeter and live publication checks.
+- Submit at most 10 native creates in one transaction. If any create requires review, group all under one review entry. Apply or reject the batch together using each document's perimeter and live publication checks. An optional HTTP `Idempotency-Key` binds ordered batch content to the credential in the same transaction. Replays use current authorization and proposal status. Acquire the publication mutex before reads fix the batch transaction's snapshot.
 - Allow authorized publishers to classify each new native document. Default to an untrusted note. Keep the existing human-controlled source trust ceiling in the effective trust calculation and check publish access when authoritative content changes.
 - Report keyword readiness at publication and semantic indexing as asynchronous. Keep session pinning and accept `query` alongside `q`. Generate summaries from descriptive prose and preserve inline code text in indexed snippets.
 
