@@ -754,6 +754,7 @@
             "colOrigin": "Origin",
             "colPath": "Path",
             "overridden": "Overridden",
+            "fleetWide": "Fleet-wide",
             "inherited": "Inherited",
             "scopes": {
                 "product": "Product",

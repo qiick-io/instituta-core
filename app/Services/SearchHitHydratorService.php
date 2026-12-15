@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Contracts\SearchIndexContract;
+use App\Data\ProductPolicyRankingData;
 use App\Models\Item;
 use App\Models\ItemSection;
 
@@ -33,7 +34,7 @@ final class SearchHitHydratorService
      * @param  list<array{section_id: string, item_id: string, snippet: string, score: float}>  $matches  best first
      * @return list<SearchHit>
      */
-    public function hydrate(PerimeterData $perimeter, array $matches, int $limit): array
+    public function hydrate(PerimeterData $perimeter, array $matches, int $limit, ?ProductPolicyRankingData $policyRanking = null): array
     {
         if ($matches === []) {
             return [];
@@ -70,17 +71,22 @@ final class SearchHitHydratorService
                 continue;
             }
 
-            $hits[] = $this->hit($item, $section, $trust->flag($item), $match['snippet'], $match['score'], $effectiveAt);
+            $hits[] = $this->hit($item, $section, $trust->flag($item), $match['snippet'], $match['score'], $effectiveAt, $policyRanking);
         }
 
         return $this->bestHits($hits, $limit);
     }
 
     /** @return SearchHit */
-    public function hit(Item $item, ItemSection $section, string $trust, string $snippet, float $score, \DateTimeInterface $effectiveAt): array
+    public function hit(Item $item, ItemSection $section, string $trust, string $snippet, float $score, \DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking = null): array
     {
-        $metadata = SectionRetrievalService::metadata($item, $section, $trust, $effectiveAt);
-        if ($metadata['status'] === 'active') {
+        $metadata = SectionRetrievalService::metadata($item, $section, $trust, $effectiveAt, $policyRanking?->productId);
+        $isOverridden = isset($policyRanking?->overriddenItems[$item->id]);
+        if ($isOverridden) {
+            $metadata['authority'] = 'evidence';
+        }
+
+        if (! $isOverridden && $metadata['status'] === 'active') {
             if ($metadata['authority'] === 'governing' && $section->token_estimate <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS) {
                 $score *= self::GOVERNING_RULE_WEIGHT;
             } elseif ($trust === 'authoritative' && in_array($item->type, ['rule', 'decision', 'convention'], true)) {
@@ -101,6 +107,8 @@ final class SearchHitHydratorService
             'type' => $item->type,
             'area' => $item->area,
             'product_id' => $item->product_id,
+            'policy_scope' => SectionRetrievalService::policyScope($item),
+            'overridden_for_product' => $isOverridden,
             ...$metadata,
             'anchor' => $section->anchor,
             'heading' => $section->heading,
@@ -123,6 +131,7 @@ final class SearchHitHydratorService
     {
         usort($hits, static fn (array $left, array $right): int => (int) ($right['status'] === 'active')
             <=> (int) ($left['status'] === 'active')
+            ?: (int) $left['overridden_for_product'] <=> (int) $right['overridden_for_product']
             ?: $right['score'] <=> $left['score']);
 
         $canonical = [];

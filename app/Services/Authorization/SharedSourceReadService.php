@@ -10,6 +10,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Models\Product;
 use App\Models\Source;
 use App\Services\PerimeterScopeColumnsService;
+use App\Services\ProductPolicyScopeService;
 use Illuminate\Database\Eloquent\Builder as EloquentBuilder;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Query\JoinClause;
@@ -88,19 +89,33 @@ final readonly class SharedSourceReadService
      * @param  EloquentBuilder<Record>  $items
      * @return EloquentBuilder<Record>
      */
-    public function productLayer(EloquentBuilder $items, PerimeterData $perimeter): EloquentBuilder
+    public function productLayer(EloquentBuilder $items, PerimeterData $perimeter, bool $shouldIncludeParentPolicies = false): EloquentBuilder
     {
         if ($perimeter->scopeType !== ScopeTypeEnum::Product) {
             return $items;
         }
 
-        if (! $this->inheritsFromParent($perimeter->scopeId)) {
+        $product = Product::query()->useWritePdo()->find($perimeter->scopeId);
+        if ($product === null || ! $product->inherits_from_parent) {
             return $items->where('product_id', $perimeter->scopeId);
         }
 
         [$organisationId, $companyId] = $this->columns->columnsFor($perimeter);
 
-        return $items->where(fn (EloquentBuilder $layer) => $layer->where('product_id', $perimeter->scopeId)
-            ->orWhereIn('source_id', $this->sourcesFor($organisationId, $companyId)->select('id')));
+        return $items->where(function (EloquentBuilder $layer) use ($organisationId, $companyId, $product, $shouldIncludeParentPolicies): void {
+            $layer->where('product_id', $product->id)
+                ->orWhereIn('source_id', $this->sourcesFor($organisationId, $companyId)->select('id'));
+
+            if (! $shouldIncludeParentPolicies) {
+                return;
+            }
+
+            $layer->orWhere(function (EloquentBuilder $policies) use ($product, $companyId): void {
+                $policies->whereNull('product_id')->where(fn (EloquentBuilder $parents) => $parents
+                    ->where('company_id', $companyId)->orWhereNull('company_id'));
+                ProductPolicyScopeService::policies($policies);
+                ProductPolicyScopeService::matchProduct($policies, $product);
+            });
+        });
     }
 }

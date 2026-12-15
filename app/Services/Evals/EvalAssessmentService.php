@@ -31,13 +31,13 @@ final class EvalAssessmentService
      * @param  list<EvalDocument>  $documents
      * @return EvalResult
      */
-    public function evaluate(array $case, array $response, array $actor, array $documents, bool $hasChangedState): array
+    public function evaluate(array $case, array $response, array $actor, array $documents, bool $hasChangedState, ?string $selectedProduct = null): array
     {
         $payload = $response['payload'];
         $rows = $this->rows($case['tool'], $payload);
         $ranked = array_map($this->reference(...), $rows);
         $gold = $case['gold'] ?? [];
-        $failures = $this->leaks($case['tool'], $response, $actor, $documents);
+        $failures = $this->leaks($case['tool'], $response, $actor, $documents, $selectedProduct);
         if ($case['category'] === 'perimeter') {
             if ($case['refusal'] ? ! $this->refused($case['tool'], $payload)
                 : array_diff(array_keys($gold), $ranked) !== []) {
@@ -236,7 +236,7 @@ final class EvalAssessmentService
      * @param  list<EvalDocument>  $documents
      * @return list<string>
      */
-    private function leaks(string $tool, array $response, array $actor, array $documents): array
+    private function leaks(string $tool, array $response, array $actor, array $documents, ?string $selectedProduct): array
     {
         $payload = $response['payload'];
         $mirror = json_decode($response['text'], associative: true);
@@ -250,7 +250,9 @@ final class EvalAssessmentService
         $output = strtolower(json_encode([$payload, $mirror ?? $response['text']], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
         foreach ($documents as $document) {
             if ($actor['organisation'] === $document['organisation']
-                && ($actor['product'] === null || $actor['product'] === $document['product'])
+                && ($document['product'] === null
+                    || (($actor['product'] === null || $actor['product'] === $document['product'])
+                        && ($selectedProduct === null || $selectedProduct === $document['product'])))
                 && in_array($document['visibility'], $actor['visibility'], true)) {
                 continue;
             }

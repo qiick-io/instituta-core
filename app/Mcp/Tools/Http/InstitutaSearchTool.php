@@ -41,7 +41,7 @@ class InstitutaSearchTool extends Tool
         return [
             ...$this->brain->snapshotSchema($schema),
             'q' => $schema->string()->description('Search query')->required(),
-            'product_id' => $schema->string()->description('Optional product UUID to narrow the search')->nullable(),
+            'product_id' => $schema->string()->description('Optional product UUID. Includes applicable fleet policy and prefers product policy for the same key.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'limit' => $schema->integer()->description('Max hits (default 20, max 50)')->nullable(),
             'mode' => $schema->string()->description('hybrid (default: words and meaning when embeddings are on), keyword or semantic')->nullable(),
@@ -61,6 +61,8 @@ class InstitutaSearchTool extends Tool
                 'snippet' => $schema->string()->required(),
                 'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
                 'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
+                'policy_scope' => $schema->string()->enum(['fleet', 'product'])->nullable()->required(),
+                'overridden_for_product' => $schema->boolean()->required(),
                 'status' => $schema->string()->required(),
                 'superseded_by' => $schema->string()->nullable()->required(),
                 'citation' => $schema->object()->required(),

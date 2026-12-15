@@ -73,6 +73,7 @@ Products use the official Laravel React starter kit (Laravel, Inertia, React, Ty
 
 Instituta is the operating company brain, a Laravel 13, Inertia 3, React 19 and Vite+ app. Keep `app/Brain` self-contained. Observe the never-ingest denylist (instance setting `ingest_denylist`) and never proxy writes to other qiick products. Keep the working-name publishing restrictions. Migrations are forward-only after the first tagged release.
 
+- Brain rules and decisions without a product selector apply fleet-wide within the reader's perimeter. Give a product exception the same `resolution_key` as its fleet default. See [policy scope](docs/organising-your-brain.md#rule-and-decision-scope).
 - Run focused tests with `php artisan test <path>` or `--filter`.
 - Read [docs/agents/instituta.md](docs/agents/instituta.md) before changing the brain, ingest, contracts, theme, migrations or releases.
 - Read [docs/agents/laravel-boost.md](docs/agents/laravel-boost.md) before Laravel PHP, Artisan, Inertia or framework test work. If `.ai/rules` exists, read its index, open matching rules and search it by task keyword before planning or editing.

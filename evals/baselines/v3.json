@@ -1,0 +1,26 @@
+{
+    "dataset": "v3",
+    "case_counts": {
+        "retrieval": 6
+    },
+    "retrieval": {
+        "search": {
+            "mrr": 1,
+            "recall@1": 0.8333333333333334,
+            "ndcg@1": 1,
+            "recall@5": 1,
+            "ndcg@5": 1,
+            "recall@10": 1,
+            "ndcg@10": 1
+        },
+        "context": {
+            "mrr": 1,
+            "recall@1": 0.8333333333333334,
+            "ndcg@1": 1,
+            "recall@5": 1,
+            "ndcg@5": 1,
+            "recall@10": 1,
+            "ndcg@10": 1
+        }
+    }
+}

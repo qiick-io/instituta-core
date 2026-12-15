@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Contracts;
 
 use App\Brain\Data\PerimeterData;
+use App\Data\ProductPolicyRankingData;
 use Illuminate\Database\Query\Builder;
 
 /**
@@ -14,6 +15,7 @@ use Illuminate\Database\Query\Builder;
  * @phpstan-type SearchHit array{
  *     id: string, stable_key: string, title: string, summary: string, type: string, area: string,
  *     product_id: string|null, status: string, superseded_by: string|null, authority: 'governing'|'evidence',
+ *     policy_scope: string|null, overridden_for_product: bool,
  *     anchor: string, heading: string, token_estimate: int, snippet: string, trust: string, score: float,
  *     citation: array{source: string, path: string, section: string|null, commit: string|null, uri: string, revision_id?: string},
  *     _mirror: array{mirror: string, canonical: string, is_generated: bool}, match?: string
@@ -28,5 +30,6 @@ interface SearchIndexContract
         Builder $allowedItems,
         ?string $area = null,
         int $limit = 20,
+        ?ProductPolicyRankingData $policyRanking = null,
     ): array;
 }

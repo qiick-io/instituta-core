@@ -318,7 +318,7 @@ paths:
         get:
             tags: [Contract]
             summary: Context pack for a task in one call
-            description: With product_id, the pack starts with the product's resolved entries, including inherited rules as in GET /products/{id}/resolved. Section search uses the product and its inherited layers inside the caller's perimeter. omitted lists what did not fit (fetch it with POST /sections).
+            description: Uses the selected product or the credential's product scope. Includes accessible fleet policy and marks fleet defaults overridden by applicable product policy. Use POST /sections to fetch omitted sections.
             operationId: getContext
             security:
                 - ApiKeyBearer: []
@@ -331,10 +331,7 @@ paths:
                   required: true
                   schema:
                       type: string
-                - name: product_id
-                  in: query
-                  schema:
-                      type: string
+                - $ref: '#/components/parameters/PolicyProduct'
                 - name: area
                   in: query
                   schema:
@@ -383,23 +380,22 @@ paths:
                                                     format: date
                                                 trust:
                                                     const: authoritative
+                                                policy_scope:
+                                                    $ref: '#/components/schemas/PolicyScope'
                                                 citation:
                                                     $ref: '#/components/schemas/Citation'
                                     resolved:
                                         type: array
                                         items:
-                                            type: object
-                                            additionalProperties: true
+                                            $ref: '#/components/schemas/ScopedPolicyEntry'
                                     sections:
                                         type: array
                                         items:
-                                            type: object
-                                            additionalProperties: true
+                                            $ref: '#/components/schemas/ScopedPolicyEntry'
                                     omitted:
                                         type: array
                                         items:
-                                            type: object
-                                            additionalProperties: true
+                                            $ref: '#/components/schemas/ScopedPolicyEntry'
                 '401':
                     $ref: '#/components/responses/Unauthorized'
                 '404':
@@ -504,11 +500,7 @@ paths:
                   required: true
                   schema:
                       type: string
-                - name: product_id
-                  in: query
-                  description: Restrict results to this product and its inherited layers within the caller's perimeter.
-                  schema:
-                      type: string
+                - $ref: '#/components/parameters/PolicyProduct'
                 - name: area
                   in: query
                   schema:
@@ -558,6 +550,10 @@ paths:
                                                     type: string
                                                 score:
                                                     type: number
+                                                policy_scope:
+                                                    $ref: '#/components/schemas/PolicyScope'
+                                                overridden_for_product:
+                                                    $ref: '#/components/schemas/OverriddenForProduct'
                                                 match:
                                                     type: string
                                                     enum:
@@ -641,12 +637,17 @@ paths:
                       type: string
             responses:
                 '200':
-                    description: Resolved keys, origins, token estimate
+                    description: Resolved keys, origins, token estimate, and fleet policies marked overridden for the selected product
                     content:
                         application/json:
                             schema:
                                 type: object
                                 additionalProperties: true
+                                properties:
+                                    entries:
+                                        type: array
+                                        items:
+                                            $ref: '#/components/schemas/ScopedPolicyEntry'
                 '401':
                     $ref: '#/components/responses/Unauthorized'
                 '404':
@@ -909,6 +910,12 @@ components:
             description: Must match the API key perimeter scope_id
             schema:
                 type: string
+        PolicyProduct:
+            name: product_id
+            in: query
+            description: Select a product inside the caller's perimeter. Defaults to the credential's product when product-scoped. Results include accessible fleet policy and prefer applicable product policy for a shared resolution_key.
+            schema:
+                type: string
         SnapshotSession:
             name: session
             in: query
@@ -1033,6 +1040,21 @@ components:
         RuleSeverity:
             type: string
             enum: [must, should, may]
+        PolicyScope:
+            type: ['string', 'null']
+            enum: [fleet, product, null]
+            description: Fleet or product scope for a rule or decision. Null for other items.
+        OverriddenForProduct:
+            type: boolean
+            description: True when applicable product policy takes precedence over this fleet policy for the selected product and resolution key.
+        ScopedPolicyEntry:
+            type: object
+            additionalProperties: true
+            properties:
+                policy_scope:
+                    $ref: '#/components/schemas/PolicyScope'
+                overridden_for_product:
+                    $ref: '#/components/schemas/OverriddenForProduct'
         Citation:
             type: object
             properties:

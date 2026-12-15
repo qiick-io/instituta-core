@@ -46,6 +46,10 @@ The v2 gate requires the governing section first for every case and a median of
 at most 1,500 estimated tokens. The separate v1 catalog, baseline and safety
 checks still run.
 
+## Results for v3
+
+The six policy scope cases cover search and context for a fleet rule, a product exception that outranks its fleet default, and the same query on a sibling product. Run `v3 --output=build/evals/product-scope` with the same test environment. The cases require the expected first result and scan the complete response for unrelated product content, including resolved and omitted entries.
+
 ## How scoring works
 
 The runner uses the response order of `results` in search and `sections` in context for ranking.

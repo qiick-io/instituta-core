@@ -7,7 +7,9 @@ use App\Ai\Agents\AppAssistant;
 use App\Ai\Tools\BrainContextTool;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\ProductPolicyRankingData;
 use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaContextTool;
@@ -17,7 +19,9 @@ use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\Source;
 use App\Services\BrainRequestScopeService;
+use App\Services\SearchHitHydratorService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Facades\DB;
@@ -126,6 +130,107 @@ it('includes inherited fleet notes and filters out notes declared for another pr
         expect(array_column($pack['sections'], 'title'))->toBe(['Shared spool guidance'])
             ->and($pack['area'])->toBe('rules')
             ->and($pack['product_id'])->toBe($this->product->id);
+    }
+});
+
+it('resolves a fleet policy and product exception in live and pinned product sessions', function (string $policyType): void {
+    skipUnlessKeywordSearchSupported();
+
+    $sibling = Product::factory()->create(['company_id' => $this->product->company_id, 'slug' => 'pinhole']);
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    $path = $this->brainPath.'/decisions';
+    File::ensureDirectoryExists($path);
+    $policy = "type: {$policyType}\narea: lantern-policy\nresolution_key: lantern.shade\n".($policyType === 'rule' ? "severity: must\n" : '');
+    File::put($path.'/z-fleet.md', "---\ntitle: Fleet lantern shade\n{$policy}---\n\n## Lantern shade\n\nStore the lantern shade on a padded shelf.\n");
+    File::put($path.'/a-product.md', "---\ntitle: Product lantern shade\n{$policy}applies_to:\n  products: ['{$this->product->id}']\n---\n\n## Lantern shade\n\nStore the lantern shade in a narrow drawer.\n");
+    File::put($path.'/sibling.md', "---\ntitle: Pinhole lantern shade\n{$policy}product: pinhole\n---\n\n## Lantern shade\n\nFold the lantern shade flat.\n");
+    app(SourceSyncService::class)->sync($source->fresh());
+    $policies = Item::query()->where('source_id', $source->id)->where('resolution_key', 'lantern.shade')->get()->keyBy('path');
+    expect($policies['decisions/a-product.md']->applies_to)->toBe(['products' => [$this->product->id]])
+        ->and($policies['decisions/a-product.md']->trust_level)->toBe(TrustLevelEnum::Authoritative)
+        ->and($source->fresh()->trust_level)->toBe(TrustLevelEnum::Authoritative);
+
+    $fleet = $policies['decisions/z-fleet.md'];
+    $ranking = new ProductPolicyRankingData($this->product->id, [$fleet->id => true]);
+    $hit = app(SearchHitHydratorService::class)->hit($fleet, $fleet->sections()->firstOrFail(),
+        TrustLevelEnum::Authoritative->value, 'Lantern shade', 2.0, now(), $ranking);
+    expect($hit['score'])->toBe(2.0);
+
+    $credential = app(CreateApiKeyAction::class)->execute(
+        principal: $this->key->principal,
+        name: 'product session',
+        scopeType: ScopeTypeEnum::Product,
+        scopeId: $this->product->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Restricted,
+    );
+    $headers = ['Authorization' => 'Bearer '.$credential['plain']];
+    $query = http_build_query(['q' => 'lantern shade', 'area' => 'lantern-policy', 'scope' => $this->product->id]);
+    $live = $this->getJson('/api/v1/context?'.$query, $headers)
+        ->assertOk()->assertJsonPath('product_id', $this->product->id)
+        ->assertJsonPath('resolved.0.policy_scope', 'product')
+        ->assertJsonPath('resolved.1.overridden_for_product', true)
+        ->assertJsonCount(2, 'sections');
+    expect(array_column($live->json('rules'), 'item'))->toBe($policyType === 'rule' ? [$policies['decisions/a-product.md']->id] : []);
+
+    $this->getJson('/api/v1/search?'.$query.'&session='.$live->json('session'), $headers)
+        ->assertOk()->assertJsonCount(2, 'results')
+        ->assertJsonPath('results.0.title', 'Product lantern shade')
+        ->assertJsonPath('results.0.authority', 'governing')
+        ->assertJsonPath('results.1.title', 'Fleet lantern shade')
+        ->assertJsonPath('results.1.authority', 'evidence')
+        ->assertJsonPath('results.1.status', 'active')
+        ->assertJsonPath('results.1.overridden_for_product', true);
+
+    $unscoped = contextPack(['q' => 'lantern shade', 'area' => 'lantern-policy']);
+    expect(array_column($unscoped['sections'], 'title'))->toEqualCanonicalizing([
+        'Fleet lantern shade', 'Product lantern shade', 'Pinhole lantern shade',
+    ])->and(array_unique(array_column($unscoped['sections'], 'overridden_for_product')))->toBe([false]);
+
+    $other = contextPack(['q' => 'lantern shade', 'area' => 'lantern-policy', 'product_id' => $sibling->id]);
+    expect(array_column($other['sections'], 'title'))->toBe(['Pinhole lantern shade', 'Fleet lantern shade']);
+})->with(['rule', 'decision']);
+
+it('keeps eligible fleet and product rules without a resolution key governing', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    File::put($this->brainPath.'/rules/prism-fleet.md', "---\ntitle: Prism glaze tray\ntype: rule\nseverity: must\narea: prism-policy\n---\n\n## Prism glaze tray\n\nPlace the prism glaze in a covered tray.\n");
+    File::put($this->brainPath.'/rules/prism-product.md', "---\ntitle: Prism glaze label\ntype: rule\nseverity: must\narea: prism-policy\nproduct: {$this->product->id}\n---\n\n## Prism glaze label\n\nLabel the prism glaze with the batch number.\n");
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $arguments = ['q' => 'prism glaze', 'product_id' => $this->product->id, 'area' => 'prism-policy'];
+    $pack = contextPack($arguments);
+    $results = $this->getJson('/api/v1/search?'.http_build_query(['scope' => $this->organisation->id, ...$arguments]), $this->headers)
+        ->assertOk()->json('results');
+
+    expect($pack['resolved'])->toBe([])
+        ->and(array_column($pack['rules'], 'policy_scope'))->toEqualCanonicalizing(['fleet', 'product']);
+
+    foreach ([$pack['sections'], $results] as $sections) {
+        expect(array_column($sections, 'policy_scope'))->toEqualCanonicalizing(['fleet', 'product'])
+            ->and(array_column($sections, 'authority'))->toBe(['governing', 'governing'])
+            ->and(array_column($sections, 'overridden_for_product'))->toBe([false, false]);
+    }
+});
+
+it('uses the resolved product rule when equally applicable rules share a key', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    $policy = "type: rule\nseverity: must\narea: spool-policy\nproduct: {$this->product->id}\nresolution_key: spool.storage\n";
+    File::put($this->brainPath.'/rules/z-spool.md', "---\ntitle: Spool storage shelf\n{$policy}---\n\n## Spool storage shelf\n\nPlace the spool on the dry shelf.\n");
+    File::put($this->brainPath.'/rules/a-spool.md', "---\ntitle: Spool storage cabinet\n{$policy}---\n\n## Spool storage cabinet\n\nPlace the spool in the narrow cabinet.\n");
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $arguments = ['q' => 'spool storage', 'product_id' => $this->product->id, 'area' => 'spool-policy'];
+    $pack = contextPack($arguments);
+    foreach ([$pack, contextPack([...$arguments, 'session' => $pack['session']])] as $context) {
+        expect(array_column(array_column($context['resolved'], 'citation'), 'path'))->toBe(['rules/z-spool.md'])
+            ->and(array_column(array_column($context['rules'], 'citation'), 'path'))->toBe(['rules/z-spool.md']);
     }
 });
 

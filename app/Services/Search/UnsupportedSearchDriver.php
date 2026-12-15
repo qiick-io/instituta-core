@@ -6,6 +6,7 @@ namespace App\Services\Search;
 
 use App\Brain\Data\PerimeterData;
 use App\Contracts\SearchIndexContract;
+use App\Data\ProductPolicyRankingData;
 use Illuminate\Database\Query\Builder;
 use RuntimeException;
 
@@ -20,6 +21,7 @@ final class UnsupportedSearchDriver implements SearchIndexContract
         Builder $allowedItems,
         ?string $area = null,
         int $limit = 20,
+        ?ProductPolicyRankingData $policyRanking = null,
     ): array {
         unset($perimeter, $query, $allowedItems, $area, $limit);
 

@@ -7,6 +7,7 @@ namespace App\Services\Search;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Data\SearchQueryData;
 use App\Contracts\SearchIndexContract;
+use App\Data\ProductPolicyRankingData;
 use App\Services\SearchHitHydratorService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +31,7 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
         Builder $allowedItems,
         ?string $area = null,
         int $limit = 20,
+        ?ProductPolicyRankingData $policyRanking = null,
     ): array {
         $terms = SearchQueryData::terms($query);
         if ($terms === []) {
@@ -47,7 +49,7 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
             DB::statement("DROP TABLE temp.$table");
         }
 
-        return $this->hits->hydrate($perimeter, $rows, $limit);
+        return $this->hits->hydrate($perimeter, $rows, $limit, $policyRanking);
     }
 
     /**

@@ -50,6 +50,7 @@ jobs:
         run: |
           php artisan instituta:evals --no-interaction
           php artisan instituta:evals v2 --output=build/evals/retrieval --no-interaction
+          php artisan instituta:evals v3 --output=build/evals/product-scope --no-interaction
 
       - name: Publish job summary
         if: always() && hashFiles('build/evals/report.md') != ''
@@ -57,6 +58,9 @@ jobs:
           cat build/evals/report.md >> "$GITHUB_STEP_SUMMARY"
           if [ -f build/evals/retrieval/report.md ]; then
             cat build/evals/retrieval/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f build/evals/product-scope/report.md ]; then
+            cat build/evals/product-scope/report.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload reports
@@ -69,6 +73,8 @@ jobs:
             build/evals/report.md
             build/evals/retrieval/report.json
             build/evals/retrieval/report.md
+            build/evals/product-scope/report.json
+            build/evals/product-scope/report.md
 
   tests:
     name: PHP ${{ matrix.php }}

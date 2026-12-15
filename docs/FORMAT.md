@@ -78,7 +78,7 @@ Native and Basic Memory notes use YAML frontmatter. Recognised fields (all optio
 | `type` | Item type |
 | `area` | Area |
 | `visibility` | Requested visibility level, which overrides the manifest default and can only narrow the source setting |
-| `resolution_key` | Resolver match key |
+| `resolution_key` | Topic key shared by a fleet policy and its product exceptions |
 | `decision_date` | When the decision was taken (ISO-8601 date) |
 | `effective_date` | When it takes effect |
 | `review_date` | When it should be reviewed / expires |
@@ -86,13 +86,17 @@ Native and Basic Memory notes use YAML frontmatter. Recognised fields (all optio
 | `superseded_by` | `stable_key` of the entry that replaces this one |
 | `sections` | Map from section anchor to `status` and optional `superseded_by`. A section successor may use `stable_key#anchor`. A section cannot override an inactive item. |
 | `canonical_key` | Stable key of the canonical note for a mirror. Search checks section text and scope before merging the two results. |
-| `product` | Product slug or UUID that narrows retrieval when a product is selected. Use `fleet` for shared guidance in an inherited source. |
+| `product` | Product slug or UUID that narrows an accessible parent note to a product. Omit it for a fleet default in an organisation or company source. `fleet` remains accepted in those sources. |
 | `tags` | List of strings |
 | `severity` | `must`, `should`, or `may` for a rule |
 | `applies_to` | Optional map of `products` (product UUIDs), `paths` (source-relative globs), `languages` and `tasks`. Each value is a list of strings. |
 | `relations` | Optional list of explicit edges with `relation` and `target` |
 
 Unknown frontmatter keys are preserved in the indexed `frontmatter` JSON blob. Malformed rule conditions or severity are reported at sync and keep the item in evidence only. Context selects rules whose known conditions match the request. The current context contract supplies the product selector. Rules with path, language or task conditions remain available as evidence with their applicability metadata.
+
+A rule or decision in a product source applies only to that product. A parent note can also narrow its scope with `product` or `applies_to.products`. Give the fleet default and its product exceptions the same `resolution_key`. Keep distinct `stable_key` values and leave the fleet default active so it still applies elsewhere.
+
+An eligible fleet rule and product rule that lack a shared `resolution_key` both remain governing.
 
 Keep the key unchanged when moving a file. A keyless move is recognised when exactly one missing file and one new file have the same content. Set `stable_key` to the existing indexed key before a move that also edits the file or is otherwise ambiguous. The next sync preserves the item UUID and serves the former path as an alias. If a new keyless file takes that path, it receives its own generated key. Duplicate explicit keys fail the sync before publication.
 

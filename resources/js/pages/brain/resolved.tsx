@@ -48,7 +48,8 @@ type Entry = {
         path: string;
         commit: string | null;
     };
-    overridden: boolean;
+    overridden_for_product: boolean;
+    policy_scope: 'fleet' | 'product' | null;
 };
 
 type AgentEntry = {
@@ -57,6 +58,8 @@ type AgentEntry = {
     summary: string | null;
     origin: string;
     visibility: string;
+    overridden_for_product: boolean;
+    policy_scope: 'fleet' | 'product' | null;
 };
 
 type Props = {
@@ -277,26 +280,37 @@ export default function BrainResolved({
                         </TableHeader>
                         <TableBody>
                             {filteredEntries.map((entry) => (
-                                <TableRow key={entry.resolution_key}>
+                                <TableRow key={entry.id}>
                                     <TableCell className="font-mono text-xs">
                                         {entry.resolution_key}
                                     </TableCell>
                                     <TableCell>
                                         <div className="flex flex-col gap-0.5">
                                             <span>{entry.title}</span>
-                                            {entry.overridden ? (
-                                                <Badge variant="outline">
-                                                    {t(
-                                                        'brain.resolved.overridden',
-                                                    )}
-                                                </Badge>
-                                            ) : (
-                                                <Badge variant="secondary">
-                                                    {t(
-                                                        'brain.resolved.inherited',
-                                                    )}
-                                                </Badge>
-                                            )}
+                                            <Badge
+                                                variant={
+                                                    entry.overridden_for_product
+                                                        ? 'outline'
+                                                        : 'secondary'
+                                                }
+                                            >
+                                                {entry.overridden_for_product
+                                                    ? t(
+                                                          'brain.resolved.overridden',
+                                                      )
+                                                    : t(
+                                                          entry.policy_scope ===
+                                                              'fleet'
+                                                              ? 'brain.resolved.fleetWide'
+                                                              : entry.policy_scope ===
+                                                                      'product' ||
+                                                                  entry.origin
+                                                                      .scope_type ===
+                                                                      'product'
+                                                                ? 'brain.resolved.scopes.product'
+                                                                : 'brain.resolved.inherited',
+                                                      )}
+                                            </Badge>
                                         </div>
                                     </TableCell>
                                     <TableCell>

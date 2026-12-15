@@ -28,9 +28,17 @@ When a product **inherits from parent** (`inherits_from_parent = true`, the defa
 
 **product → company → organisation**
 
-Each resolved entry keeps its origin. A product-level rule with the same key wins over a company or organisation rule. Its parent layers are **its own** company and the organisation.
+Each resolved entry keeps its origin. A product's parent layers are its own company and the organisation.
 
-Turn inheritance **off** on a product that must not see parent brand or rules (unrelated products under one company, or a client product that must stay sealed). Grouping of products is always explicit; switching inheritance off never invents group membership.
+Turn inheritance **off** to isolate the product's own perimeter from its parents. Group membership is always explicit.
+
+## Rule and decision scope
+
+A rule or decision without a product selector is a fleet default. It applies to every product that can read it within the existing perimeter. Put organisation-wide policy in an organisation source. A company source keeps its own access limits and sharing settings.
+
+Put a product exception in that product's source, or set `product` to its slug or UUID in the frontmatter of an accessible parent note. Use the same `resolution_key` for the default and the exception. When both policies are visible and applicable, an active authoritative product exception appears first. The fleet default appears as overridden for that product and still applies elsewhere. A query without a product selection can see both, with their policy scopes labelled.
+
+Visibility, source trust and credential grants still determine what can be read and used as a rule. Selecting an isolated product with an organisation or company credential can include fleet policy that the credential already covers. A product-only credential follows the configured inheritance boundary.
 
 ## Shared sources
 
