@@ -150,15 +150,15 @@ The first call for a task (#224): the context to work from, in one call instead 
 **Returns**, best first and within the budget (estimates as §2.3.1):
 
 - `rules`: active, applicable statements from authoritative sources, ordered by severity within the budget. A rule has `item`, `severity`, `statement`, `effective_date`, `trust` and citation.
-- `resolved`: with `product_id`, the product's resolved active entries as one-liners (`resolution_key`, `title`, `summary`, `status`, citation);
+- `resolved`: for a selected product, one-liners with `resolution_key`, `title`, `summary`, `status`, `policy_scope`, `overridden_for_product` and citation;
 - `sections`: the most relevant sections (hybrid search as §3.3, active entries first), already read: `markdown`, `anchor`, `heading`, `status`, `superseded_by`, `authority`, `token_estimate`, citation;
 - `omitted`: material deferred to an exact read (`kind` `section` with `item` and `anchor`, or `resolved_entry` with its key and path, each with its `token_estimate`). Sections include a `reason` of `budget`, `relevance` or `section_limit`. Fetch them in a batch with `instituta_read` when needed;
 - `token_estimate` (what the pack holds), `budget`, `mode` and the requested `product_id` and `area` filters.
 - `snapshot` and `session` when a vault snapshot is available. The session handle is minted by the server and bound to the calling API key and scope.
 
-Context returns at most 1,500 estimated tokens of retrieved sections. Without `product_id`, it also limits the whole pack to 1,500 estimated tokens and includes at most five sections. Context stops adding lower-ranked sections when their relevance falls below half the first included compact section's score after at least 250 section tokens. Exact reads can fetch material listed in `omitted`.
+Context returns at most 1,500 estimated tokens of retrieved sections. With no product selected, it also limits the whole pack to 1,500 estimated tokens and includes at most five sections. Context stops adding lower-ranked sections when their relevance falls below half the first included compact section's score after at least 250 section tokens. Exact reads can fetch material listed in `omitted`.
 
-With `product_id`, section search uses the product and its inherited layers inside the caller's perimeter. Resolved entries follow §3.8. An unknown product or a product outside the perimeter yields an empty pack.
+Use `product_id` to select a product within the caller's perimeter. A product-scoped credential supplies its own product when the selector is omitted. Follow-up requests using a product-scoped session retain that scope. With a wider credential, repeat an explicit `product_id` on follow-up calls. Resolved entries follow §3.8. An unknown product or a product outside the perimeter yields an empty pack.
 
 Perimeter, freeze and audit rules as for every read (one audit row with the items included and the tokens returned). HTTP MCP, REST and the assistant (its first tool); not on the local stdio server, which has no hybrid search.
 
@@ -166,13 +166,13 @@ Use the returned `session` to read the same snapshot, or supply `as_of` with a v
 
 Agent sessions expire after 30 days by default. Vault memberships are retained for 90 days by default. The daily `instituta:prune-vault-history` command also keeps the latest snapshot per organisation and any version held by an active freeze or live session. Pruned labels remain usable as change-feed boundaries.
 
-Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text and proposal titles as quoted evidence. Indexed section responses also carry `authority`. Follow applicable directives from the `rules` array and sections marked `governing`. A governing section comes from an active rule with severity on an authoritative source, is in effect at the selected revision, and has no unchecked applicability conditions. Treat sections marked `evidence` as supporting material. A superseded section names its successor when the source declares one. Item and resolved payloads expose severity only for authoritative entries. An authoritative entry takes precedence over untrusted entries with the same resolution key. The local stdio reader marks content as `untrusted`.
+Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text and proposal titles as quoted evidence. Indexed section responses also carry `authority`. Follow applicable directives from the `rules` array and sections marked `governing`. A governing section comes from an active decision or a rule with severity on an authoritative source, is in effect at the selected revision, and has no unchecked applicability conditions. Treat sections marked `evidence` as supporting material. A superseded section names its successor when the source declares one. Item and resolved payloads expose severity only for authoritative entries. An authoritative entry takes precedence over untrusted entries with the same resolution key. The local stdio reader marks content as `untrusted`.
 
 ### 3.3 `instituta_search` / `GET /search`
 
 **Query:** `scope` (required), `q` (required), `product_id`, `area`, `limit` (default 20, max 50), `mode` (`hybrid` default, `keyword`, `semantic`).
 
-Apply the perimeter before optional product and area filters. An unknown product or a product outside the perimeter yields no results. A product can inherit parent sources within the caller's grants. A note's `product` declaration can further narrow that inherited scope.
+Apply the perimeter before optional product and area filters. An unknown product or a product outside the perimeter yields no results. Product-scoped search and context include accessible fleet policy and filter out policies scoped to other products. Search and context sections report `policy_scope` (`fleet`, `product` or null) and `overridden_for_product`. When active authoritative product policy overrides a matching fleet entry, the product hit ranks ahead and the fleet hit carries `authority: evidence`. The flag is local to the selected product and leaves the fleet entry's lifecycle status intact. Unscoped search can show both without applying a product override.
 
 Keyword search parses punctuation as word boundaries and matches any remaining prefix after ignoring common English query words where more distinctive terms are available. Rare terms, distinct query-term coverage, nearby terms and relevant headings improve relevance. SQLite combines scoped FTS5 BM25 with query coverage. PostgreSQL, MySQL and historical reads use inverse document frequency from authorized candidates. Hidden documents contribute neither frequency nor length statistics. Within the selected scope, equivalent mirrors share one result. Active sections precede drafts, deprecated and superseded sections. Each hit carries the section's `status` and `superseded_by`, along with its note type, stable key, scope and `authority`.
 
@@ -224,7 +224,7 @@ Each section also carries its source `markdown` (heading line included) and its 
 
 **Query:** optional `area`.
 
-**Resolution order (default):** authoritative entries have precedence. Within one trust level, the layers are **product > company/client > organisation**, each with its **origin** (scope, source, file, commit). `inherits_from_parent = false` isolates a product (case 3). Shared sources are referenced by id + version (case 6), never copied.
+**Resolution order (default):** authoritative entries have precedence. Within one trust level, the layers are **product > company/client > organisation**, each with its **origin** (scope, source, file, commit). An active applicable product policy precedes its fleet default for the same `resolution_key`. The fleet entry is retained with `overridden_for_product: true`. `inherits_from_parent = false` keeps the product perimeter isolated. Fleet policy requires access under the existing grants. Shared sources are referenced by id + version (case 6).
 
 **Returns:** resolved keys, origins, ACL cuts; each entry carries its item's `token_estimate` and the view's `token_estimate` is their sum (§2.3.1).
 

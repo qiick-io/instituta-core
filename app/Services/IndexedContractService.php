@@ -11,6 +11,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Contracts\SearchIndexContract;
+use App\Data\ProductPolicyRankingData;
 use App\Data\QueryEmbeddingData;
 use App\Data\VaultReadData;
 use App\Enums\ContractErrorCodeEnum;
@@ -214,10 +215,15 @@ final class IndexedContractService
         ?VaultVersion $snapshot = null,
         ?int $embeddingTimeoutSeconds = null,
     ): array {
+        $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
+
         return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $mode, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $area, $limit, $mode, $productId): array {
             try {
                 $items = $this->searchItemsQuery($perimeter, $area, $productId, $read);
-                ['mode' => $modeUsed, 'results' => $results] = $this->searchFor($perimeter, $items, $q, $limit, $mode, $read, $embedding);
+                $policyRanking = $productId === null ? null : $this->policyRanking(
+                    $productId, $this->resolvedEntries($perimeter, $productId, $area, false, $read, shouldResolveOnlyPolicies: true) ?? [],
+                );
+                ['mode' => $modeUsed, 'results' => $results] = $this->searchFor($perimeter, $items, $q, $limit, $mode, $read, $embedding, $policyRanking);
             } catch (RuntimeException $exception) {
                 // A failed SQL statement can leave the read transaction unable to write an audit.
                 if (! $exception instanceof PDOException) {
@@ -266,6 +272,8 @@ final class IndexedContractService
         ?VaultVersion $snapshot = null,
         ?int $embeddingTimeoutSeconds = null,
     ): array {
+        $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
+
         return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget): array {
             $vault = $read->snapshot;
             if ($read->usesLiveIndex() && $this->activeFreeze($perimeter) === null) {
@@ -302,18 +310,18 @@ final class IndexedContractService
         $omitted = [];
 
         $items = $this->searchItemsQuery($perimeter, $area, $productId, $read);
+        $productEntries = $productId !== null
+            ? ($this->resolvedEntries($perimeter, $productId, $area, false, $read) ?? [])
+            : [];
+        $policyRanking = $productId === null ? null : $this->policyRanking($productId, $productEntries);
         ['mode' => $modeUsed, 'results' => $hits] = $this->searchFor(
-            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding,
+            $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking,
         );
         $retrievalBudget = $productId === null ? min($budget, self::CONTEXT_RETRIEVAL_MAX_TOKENS) : $budget;
         $topSectionTokens = $hits[0]['token_estimate'] ?? 0;
         $summaryBudget = $retrievalBudget - ($topSectionTokens <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS ? $topSectionTokens : 0);
-        $rules = $this->contextRules(clone $items, $perimeter, $productId, $read, $summaryBudget, $tokensUsed);
+        $rules = $this->contextRules(clone $items, $perimeter, $policyRanking, $read, $summaryBudget, $tokensUsed);
         $includedItemIds = array_column($rules, 'item');
-
-        $productEntries = $productId !== null
-            ? ($this->resolvedEntries($perimeter, $productId, $area, false, $read) ?? [])
-            : [];
 
         foreach ($productEntries as $productEntry) {
             $oneLiner = [
@@ -321,13 +329,16 @@ final class IndexedContractService
                 'title' => $productEntry['title'],
                 'summary' => $productEntry['summary'],
                 'status' => $productEntry['status'],
+                'policy_scope' => $productEntry['policy_scope'],
+                'overridden_for_product' => $productEntry['overridden_for_product'],
                 'trust' => $productEntry['trust'],
                 'citation' => $productEntry['citation'],
             ];
             $cost = TokenEstimator::forText((string) json_encode($oneLiner));
 
             if ($tokensUsed + $cost > $summaryBudget) {
-                $omitted[] = ['kind' => 'resolved_entry', 'trust' => $productEntry['trust'], 'resolution_key' => $productEntry['resolution_key'], 'path' => $productEntry['origin']['path'], 'token_estimate' => $cost];
+                $omitted[] = ['kind' => 'resolved_entry', 'trust' => $productEntry['trust'], 'resolution_key' => $productEntry['resolution_key'], 'path' => $productEntry['origin']['path'],
+                    'policy_scope' => $productEntry['policy_scope'], 'overridden_for_product' => $productEntry['overridden_for_product'], 'token_estimate' => $cost];
 
                 continue;
             }
@@ -361,6 +372,7 @@ final class IndexedContractService
                 $omitted[] = [
                     'kind' => 'section', 'trust' => $hit['trust'], 'item' => $hit['id'], 'anchor' => $anchor,
                     'title' => $hit['title'], 'token_estimate' => $hit['token_estimate'],
+                    'policy_scope' => $hit['policy_scope'], 'overridden_for_product' => $hit['overridden_for_product'],
                     'reason' => match (true) {
                         $hasReachedRelevanceCutoff => 'relevance',
                         $hasReachedSectionLimit => 'section_limit',
@@ -407,6 +419,8 @@ final class IndexedContractService
                 'type' => $hit['type'],
                 'area' => $hit['area'],
                 'product_id' => $hit['product_id'],
+                'policy_scope' => $hit['policy_scope'],
+                'overridden_for_product' => $hit['overridden_for_product'],
                 'authority' => $trust === TrustLevelEnum::Authoritative->value ? $hit['authority'] : 'evidence',
                 'status' => $hit['status'],
                 'superseded_by' => $hit['superseded_by'],
@@ -439,14 +453,14 @@ final class IndexedContractService
      * @param  Builder<Item>|Builder<ItemRevision>  $items
      * @return list<array<string, mixed>>
      */
-    private function contextRules(Builder $items, PerimeterData $perimeter, ?string $productId, VaultReadData $read, int $budget, int &$tokensUsed): array
+    private function contextRules(Builder $items, PerimeterData $perimeter, ?ProductPolicyRankingData $policyRanking, VaultReadData $read, int $budget, int &$tokensUsed): array
     {
         $items->where('trust_level', TrustLevelEnum::Authoritative->value)->whereNotNull('severity')
             ->where(fn (Builder $rules) => $rules->where('area', 'rules')->orWhere('type', 'rule'))
             ->orderByRaw('CASE WHEN product_id IS NOT NULL THEN 0 WHEN company_id IS NOT NULL THEN 1 ELSE 2 END')
             ->orderBy('path')->orderBy('id');
 
-        if ($productId === null) {
+        if ($policyRanking === null) {
             $this->applyResolutionLayer($items, ['scope_type' => $perimeter->scopeType->value, 'scope_id' => $perimeter->scopeId]);
         }
 
@@ -456,21 +470,13 @@ final class IndexedContractService
 
         foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $record) {
             $item = $this->readItem($record);
-            $conditions = $item->applies_to ?? [];
-            $products = $conditions['products'] ?? [];
-
-            if (! SectionRetrievalService::canProjectWholeRule($item) || ! $item->status->isCurrent() || $item->effective_date?->greaterThan($effectiveAt)
-                || ($productId === null && SectionRetrievalService::declaredProduct($item) !== null)
-                || array_diff_key($conditions, ['products' => true]) !== []
-                || ($products !== [] && ! in_array($productId, $products, true))) {
-                continue;
-            }
-
             $trust = $this->trust($item);
-
             $resolutionKey = $item->resolution_key;
 
-            if ($trust !== TrustLevelEnum::Authoritative->value || ($resolutionKey !== null && isset($claimedKeys[$resolutionKey]))) {
+            if (! SectionRetrievalService::canProjectWholeRule($item)
+                || ! SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $policyRanking?->productId)
+                || isset($policyRanking?->overriddenItems[$item->id])
+                || ($resolutionKey !== null && isset($claimedKeys[$resolutionKey]))) {
                 continue;
             }
 
@@ -483,6 +489,7 @@ final class IndexedContractService
                 'severity' => $item->severity?->value,
                 'statement' => $item->summary ?? $item->title,
                 'trust' => $trust,
+                'policy_scope' => SectionRetrievalService::policyScope($item),
                 'effective_date' => $item->effective_date?->toDateString(),
                 'citation' => $item->citation(),
             ];
@@ -646,15 +653,15 @@ final class IndexedContractService
      * @param  Builder<Item>|Builder<ItemRevision>  $items
      * @return array{mode: string, results: list<array<string, mixed>>}
      */
-    private function searchFor(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, VaultReadData $read, ?QueryEmbeddingData $embedding): array
+    private function searchFor(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, VaultReadData $read, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking): array
     {
         if ($read->usesLiveIndex()) {
             /** @var Builder<Item> $items */
-            return $this->runSearch($perimeter, $items, $query, $limit, $mode, $embedding);
+            return $this->runSearch($perimeter, $items, $query, $limit, $mode, $embedding, $policyRanking);
         }
 
         /** @var Builder<ItemRevision> $items */
-        return ['mode' => HybridSearchService::MODE_KEYWORD, 'results' => $this->searchRevisions($items, $query, $limit, $read->snapshot->created_at ?? now())];
+        return ['mode' => HybridSearchService::MODE_KEYWORD, 'results' => $this->searchRevisions($items, $query, $limit, $read->snapshot->created_at ?? now(), $policyRanking)];
     }
 
     /**
@@ -664,7 +671,7 @@ final class IndexedContractService
      * @param  Builder<ItemRevision>  $items
      * @return list<array<string, mixed>>
      */
-    private function searchRevisions(Builder $items, string $query, int $limit, \DateTimeInterface $effectiveAt): array
+    private function searchRevisions(Builder $items, string $query, int $limit, \DateTimeInterface $effectiveAt, ?ProductPolicyRankingData $policyRanking): array
     {
         $terms = SearchQueryData::terms($query);
         if ($terms === []) {
@@ -691,7 +698,7 @@ final class IndexedContractService
                 }
 
                 $candidates[] = [$matches, $hydrator->hit(
-                    $item, $section, $this->trust($item), mb_substr(trim($section->body), 0, 160), 1.0, $effectiveAt,
+                    $item, $section, $this->trust($item), mb_substr(trim($section->body), 0, 160), 1.0, $effectiveAt, $policyRanking,
                 )];
             }
         }
@@ -714,7 +721,7 @@ final class IndexedContractService
      *
      * @throws RuntimeException When a keyword search driver is unavailable.
      */
-    private function runSearch(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, ?QueryEmbeddingData $embedding): array
+    private function runSearch(PerimeterData $perimeter, Builder $items, string $query, int $limit, string $mode, ?QueryEmbeddingData $embedding, ?ProductPolicyRankingData $policyRanking): array
     {
         $limit = max(1, min(50, $limit));
 
@@ -729,7 +736,7 @@ final class IndexedContractService
 
         $keywordHits = $modeUsed === HybridSearchService::MODE_SEMANTIC
             ? []
-            : $this->searchDriver()->search($perimeter, $query, $allowedItems, limit: $limit);
+            : $this->searchDriver()->search($perimeter, $query, $allowedItems, limit: $limit, policyRanking: $policyRanking);
 
         $results = $keywordHits;
 
@@ -737,7 +744,7 @@ final class IndexedContractService
             $hybrid = app(HybridSearchService::class);
             /** @var list<string> $allowedIds */
             $allowedIds = $allowedItems->pluck('id')->all();
-            $results = $hybrid->fuse($keywordHits, $hybrid->semanticHits($perimeter, $embedding, $allowedIds, $limit), $limit);
+            $results = $hybrid->fuse($keywordHits, $hybrid->semanticHits($perimeter, $embedding, $allowedIds, $limit, $policyRanking), $limit);
         }
 
         return ['mode' => $modeUsed, 'results' => $this->publicSearchHits($results)];
@@ -901,7 +908,7 @@ final class IndexedContractService
      */
     private function findSectionItems(PerimeterData $perimeter, VaultReadData $read, array $references): array
     {
-        $itemsQuery = $this->itemsQuery($perimeter, $read);
+        $itemsQuery = $this->itemsQuery($perimeter, $read, shouldIncludeParentPolicies: true);
         $ids = array_filter($references, static fn (string $reference): bool => Str::isUuid($reference) && strtolower($reference) === $reference);
         $identityColumn = $read->usesLiveIndex() ? 'id' : 'item_id';
         $items = $ids !== []
@@ -1099,13 +1106,20 @@ final class IndexedContractService
         });
     }
 
+    /** @return list<array<string, mixed>> */
+    public function resolveForView(PerimeterData $perimeter, string $productId): array
+    {
+        return $this->readConsistently($perimeter, null,
+            fn (VaultReadData $read): array => $this->resolvedEntries($perimeter, $productId, null, false, $read) ?? []);
+    }
+
     /**
      * The resolved entries of a product without the audit row, so the context pack (#224) can
      * reuse them; null when the product is unknown or outside the perimeter.
      *
      * @return list<array<string, mixed>>|null
      */
-    private function resolvedEntries(PerimeterData $perimeter, string $productId, ?string $area, bool $includeInactive, VaultReadData $read): ?array
+    private function resolvedEntries(PerimeterData $perimeter, string $productId, ?string $area, bool $includeInactive, VaultReadData $read, bool $shouldResolveOnlyPolicies = false): ?array
     {
         $product = $this->visibleProduct($perimeter, $productId);
         $company = $product?->company;
@@ -1114,79 +1128,122 @@ final class IndexedContractService
             return null;
         }
 
-        $layers = $this->resolutionLayers($product, $company);
-        /** @var array<string, array<string, mixed>> $resolved */
+        $query = ($read->usesLiveIndex()
+            ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(
+                Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: true)->select([
+                    'id', 'stable_key', 'source_id', 'path', 'commit', 'resolution_key', 'trust_level', 'severity',
+                    'organisation_id', 'company_id', 'product_id', 'type', 'area', 'frontmatter',
+                    'applies_to', 'title', 'summary', 'visibility', 'token_estimate', 'status', 'superseded_by',
+                    'decision_date', 'effective_date', 'review_date',
+                ]), $read->freeze,
+            ))
+            : $this->readRevisions($perimeter, $read))
+            ->where('type', '<>', 'archive')
+            ->whereNotNull('resolution_key')
+            ->where('resolution_key', '!=', '');
+
+        $this->applyProductLayers($query, $product, $company);
+
+        if ($shouldResolveOnlyPolicies) {
+            ProductPolicyScopeService::policies($query);
+        }
+
+        if ($area !== null && $area !== '') {
+            $query->where('area', $area);
+        }
+
+        // Resolve the live layers in one statement so their grant window stays consistent.
+        $query->orderByRaw('CASE WHEN product_id IS NOT NULL THEN 3 WHEN company_id = ? THEN 2 WHEN company_id IS NOT NULL THEN 1 ELSE 0 END', [$company->id])
+            ->orderBy('path')->orderBy('id');
+        $records = $read->usesLiveIndex() ? $query->get() : $this->sourceTrust()->iterateWithCurrentLevel($query);
+        $effectiveAt = $read->snapshot->created_at ?? now();
         $resolved = [];
+        $fleetPolicies = [];
 
-        // Within the same trust tier the more specific layer can replace an inherited entry.
-        foreach (array_reverse($layers) as $layer) {
-            $query = ($read->usesLiveIndex()
-                ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(
-                    Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: true)->select([
-                        'id', 'stable_key', 'source_id', 'path', 'commit', 'resolution_key', 'trust_level', 'severity',
-                        'applies_to', 'title', 'summary', 'visibility', 'token_estimate', 'status', 'superseded_by',
-                        'decision_date', 'effective_date', 'review_date',
-                    ]), $read->freeze,
-                ))
-                : $this->readRevisions($perimeter, $read))
-                ->where('organisation_id', $company->organisation_id)
-                ->where('type', '<>', 'archive')
-                ->whereNotNull('resolution_key')
-                ->where('resolution_key', '!=', '');
-
-            $this->applyResolutionLayer($query, $layer);
-            $this->filterDeclaredProduct($query, $product, $read);
-
-            if ($area !== null && $area !== '') {
-                $query->where('area', $area);
+        foreach ($records as $record) {
+            $item = $this->readItem($record);
+            $key = (string) $item->resolution_key;
+            $trust = $this->trust($item);
+            $scope = SectionRetrievalService::policyScope($item);
+            $canOverride = SectionRetrievalService::canOverride($item, $trust, $effectiveAt, $productId);
+            $previous = $resolved[$key] ?? null;
+            $isAuthoritative = $trust === TrustLevelEnum::Authoritative->value;
+            $entry = [
+                'id' => $item->id,
+                'resolution_key' => $key,
+                'trust' => $trust,
+                ...($isAuthoritative ? ['severity' => $item->severity?->value] : []),
+                'applies_to' => $item->applies_to ?: (object) [],
+                'title' => $item->title,
+                'summary' => $item->summary,
+                'visibility' => $item->visibility->value,
+                'token_estimate' => $item->token_estimate,
+                'policy_scope' => $scope,
+                'overridden_for_product' => false,
+                ...$this->validity($item),
+                'origin' => [
+                    'scope_type' => match (true) {
+                        $item->product_id !== null => 'product',
+                        $item->company_id !== null => 'company',
+                        default => 'organisation',
+                    },
+                    'scope_id' => $item->product_id ?? $item->company_id ?? $item->organisation_id,
+                    'source' => $item->source_id,
+                    'path' => $item->path,
+                    'commit' => $item->commit,
+                ],
+                'citation' => $item->citation(),
+            ];
+            if ($scope === 'fleet') {
+                $fleetPolicies[$key][] = $entry;
             }
 
-            $query->orderBy('path')->orderBy('id');
-
-            // Resolve each live layer in one ordered statement so its grant window cannot shift between pages.
-            $records = $read->usesLiveIndex() ? $query->get() : $this->sourceTrust()->iterateWithCurrentLevel($query);
-
-            foreach ($records as $record) {
-                $item = $this->readItem($record);
-                $key = (string) $item->resolution_key;
-                $trust = $this->trust($item);
-                $isAuthoritative = $trust === TrustLevelEnum::Authoritative->value;
-                $previous = $resolved[$key] ?? null;
-
-                if (! $isAuthoritative && ($previous['trust'] ?? null) === TrustLevelEnum::Authoritative->value) {
-                    continue;
-                }
-
-                if ($trust === ($previous['trust'] ?? null) && ! $includeInactive && ! $item->status->isCurrent()
-                    && $previous['status'] === ItemStatusEnum::Active->value) {
-                    continue;
-                }
-
-                $resolved[$key] = [
-                    'resolution_key' => $key,
-                    'trust' => $trust,
-                    ...($isAuthoritative ? ['severity' => $item->severity?->value] : []),
-                    'applies_to' => $item->applies_to ?: (object) [],
-                    'title' => $item->title,
-                    'summary' => $item->summary,
-                    'visibility' => $item->visibility->value,
-                    'token_estimate' => $item->token_estimate,
-                    ...$this->validity($item),
-                    'origin' => [
-                        'scope_type' => $layer['scope_type'],
-                        'scope_id' => $layer['scope_id'],
-                        'source' => $item->source_id,
-                        'path' => $item->path,
-                        'commit' => $item->commit,
-                    ],
-                    'citation' => $item->citation(),
-                ];
+            if (! $isAuthoritative && ($previous['trust'] ?? null) === TrustLevelEnum::Authoritative->value) {
+                continue;
             }
+
+            if ($trust === ($previous['trust'] ?? null) && ! $includeInactive && ! $item->status->isCurrent()
+                && $previous['status'] === ItemStatusEnum::Active->value) {
+                continue;
+            }
+
+            if ($scope !== null && ($previous['policy_scope'] ?? null) !== null && $previous['_can_override']
+                && ($previous['policy_scope'] === 'product' && $scope === 'fleet' || ! $includeInactive && ! $canOverride)) {
+                continue;
+            }
+
+            $resolved[$key] = [...$entry, '_can_override' => $canOverride];
         }
 
         ksort($resolved);
 
-        return array_values($resolved);
+        $entries = [];
+        foreach ($resolved as $key => $entry) {
+            $hasProductPolicy = $entry['policy_scope'] === 'product' && $entry['_can_override'];
+            unset($entry['_can_override']);
+            $entries[] = $entry;
+
+            if ($hasProductPolicy) {
+                foreach ($fleetPolicies[$key] ?? [] as $fleetPolicy) {
+                    $entries[] = [...$fleetPolicy, 'overridden_for_product' => true];
+                }
+            }
+        }
+
+        return $entries;
+    }
+
+    /** @param  list<array<string, mixed>>  $entries */
+    private function policyRanking(string $productId, array $entries): ProductPolicyRankingData
+    {
+        $overriddenItems = [];
+        foreach ($entries as $entry) {
+            if ($entry['overridden_for_product'] && is_string($entry['id'])) {
+                $overriddenItems[$entry['id']] = true;
+            }
+        }
+
+        return new ProductPolicyRankingData($productId, $overriddenItems);
     }
 
     /**
@@ -1288,7 +1345,7 @@ final class IndexedContractService
     private function findItem(PerimeterData $perimeter, string $id, VaultReadData $read): ?Item
     {
         if ($read->usesLiveIndex()) {
-            return Item::firstMatchingReference($this->liveItems($perimeter, $read), $id, $perimeter);
+            return Item::firstMatchingReference($this->liveItems($perimeter, $read, shouldIncludeParentPolicies: true), $id, $perimeter);
         }
 
         return $read->snapshot === null ? null : $this->snapshots()->find(
@@ -1304,21 +1361,21 @@ final class IndexedContractService
     }
 
     /** @return Builder<Item> */
-    private function liveItems(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false): Builder
+    private function liveItems(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false): Builder
     {
         $items = app(SharedSourceReadService::class)->productLayer(
-            Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys), $perimeter,
+            Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys), $perimeter, $shouldIncludeParentPolicies,
         );
 
         return $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter($items, $read->freeze));
     }
 
     /** @return Builder<Item>|Builder<ItemRevision> */
-    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false): Builder
+    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false): Builder
     {
         return $read->usesLiveIndex()
-            ? $this->liveItems($perimeter, $read, $shouldMaterializeKeys)
-            : app(SharedSourceReadService::class)->productLayer($this->readRevisions($perimeter, $read, $shouldMaterializeKeys), $perimeter);
+            ? $this->liveItems($perimeter, $read, $shouldMaterializeKeys, $shouldIncludeParentPolicies)
+            : app(SharedSourceReadService::class)->productLayer($this->readRevisions($perimeter, $read, $shouldMaterializeKeys), $perimeter, $shouldIncludeParentPolicies);
     }
 
     /** @return Builder<ItemRevision> */
@@ -1416,7 +1473,7 @@ final class IndexedContractService
     {
         // Live full-text ranking reuses the authorized keys. Pinned reads already restrict the
         // candidates to the snapshot, so they can probe those revisions by their indexed keys.
-        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $read->usesLiveIndex())->where('type', '<>', 'archive');
+        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $read->usesLiveIndex(), shouldIncludeParentPolicies: true)->where('type', '<>', 'archive');
 
         if ($area !== null && $area !== '') {
             $items->where('area', $area);
@@ -1433,46 +1490,43 @@ final class IndexedContractService
             return $items->whereRaw('1 = 0');
         }
 
-        $layers = $this->resolutionLayers($product, $company);
-        $this->filterDeclaredProduct($items, $product, $read);
+        $this->applyProductLayers($items, $product, $company, includeShared: true);
 
-        return $items->where('organisation_id', $company->organisation_id)
-            ->where(function (Builder $productScope) use ($layers, $company, $product): void {
-                if ($product->inherits_from_parent) {
-                    $productScope->whereIn('source_id', app(SharedSourceReadService::class)
-                        ->sourcesFor($company->organisation_id, $company->id)->select('id'));
-                }
-
-                foreach ($layers as $layer) {
-                    $productScope->orWhere(fn (Builder $layerItems) => $this->applyResolutionLayer($layerItems, $layer));
-                }
-            });
+        return $items;
     }
 
     /**
-     * Frontmatter can narrow an already authorised layer. Revisions carry their original
-     * frontmatter as a JSON string inside the immutable metadata payload.
+     * Fleet policies apply if the perimeter already allows the parent source. Other parent
+     * entries depend on product inheritance. Explicit sharing retains its own eligibility.
      *
      * @param  Builder<Item>|Builder<ItemRevision>  $items
      */
-    private function filterDeclaredProduct(Builder $items, Product $product, VaultReadData $read): void
+    private function applyProductLayers(Builder $items, Product $product, Company $company, bool $includeShared = false): void
     {
-        $productKeys = ['fleet', $product->slug, $product->id];
+        ProductPolicyScopeService::matchProduct($items, $product);
+        $items->where('organisation_id', $company->organisation_id)
+            ->where(function (Builder $productScope) use ($company, $product, $includeShared): void {
+                $productScope->where('product_id', $product->id)
+                    ->orWhere(function (Builder $parents) use ($product, $company): void {
+                        $parents->whereNull('product_id')->where(fn (Builder $matchingCompany) => $matchingCompany
+                            ->where('company_id', $company->id)->orWhereNull('company_id'));
 
-        if ($read->usesLiveIndex()) {
-            $items->where(fn (Builder $scoped) => $scoped->whereNull('frontmatter->product')
-                ->orWhereIn('frontmatter->product', $productKeys));
+                        if (! $product->inherits_from_parent) {
+                            ProductPolicyScopeService::policies($parents);
+                        }
+                    });
 
-            return;
-        }
+                if ($product->inherits_from_parent) {
+                    $productScope->orWhere(function (Builder $shared) use ($company, $includeShared): void {
+                        $shared->whereIn('source_id', app(SharedSourceReadService::class)
+                            ->sourcesFor($company->organisation_id, $company->id)->select('id'));
 
-        $declaredProduct = match ($items->getModel()->getConnection()->getDriverName()) {
-            'pgsql' => "(item_revisions.metadata->'item'->>'frontmatter')::json->>'product'",
-            'mysql' => "JSON_UNQUOTE(JSON_EXTRACT(JSON_UNQUOTE(JSON_EXTRACT(item_revisions.metadata, '$.item.frontmatter')), '$.product'))",
-            default => "json_extract(json_extract(item_revisions.metadata, '$.item.frontmatter'), '$.product')",
-        };
-
-        $items->whereRaw("COALESCE($declaredProduct, 'fleet') IN (?, ?, ?)", $productKeys);
+                        if (! $includeShared) {
+                            ProductPolicyScopeService::policies($shared);
+                        }
+                    });
+                }
+            });
     }
 
     /**
@@ -1611,33 +1665,12 @@ final class IndexedContractService
             return null;
         }
 
-        return app(BrainResolvedService::class)->visibleProducts($perimeter)->with('company')->find($productId);
-    }
-
-    /**
-     * @return list<array{scope_type: 'product'|'company'|'organisation', scope_id: string}>
-     */
-    private function resolutionLayers(Product $product, Company $company): array
-    {
-        $layers = [
-            [
-                'scope_type' => 'product',
-                'scope_id' => $product->id,
-            ],
-        ];
-
-        if ($product->inherits_from_parent) {
-            $layers[] = [
-                'scope_type' => 'company',
-                'scope_id' => $company->id,
-            ];
-            $layers[] = [
-                'scope_type' => 'organisation',
-                'scope_id' => $company->organisation_id,
-            ];
+        if ($perimeter->scopeType === ScopeTypeEnum::Product && $perimeter->scopeId === $productId) {
+            // A path-limited key can read shared items even when it cannot read the product record.
+            return Product::query()->useWritePdo()->with('company')->find($productId);
         }
 
-        return $layers;
+        return app(BrainResolvedService::class)->visibleProducts($perimeter)->with('company')->find($productId);
     }
 
     /**

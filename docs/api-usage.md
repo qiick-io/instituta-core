@@ -89,6 +89,8 @@ php artisan instituta:agent-kit /path/to/project --client=claude --url=https://b
 
 Codex uses `.codex/config.toml` and `AGENTS.md`. Claude Code uses `.mcp.json` and `CLAUDE.md`. Use `--product=<uuid>` when the repository has a known Instituta product. The command keeps other project settings and instruction text. It writes config files with owner-only permissions and preserves stricter modes. Rerunning the Codex setup updates its managed block in place. If you already manage an Instituta entry yourself, edit the existing entry in your client configuration. Authenticate in the client after opening the project.
 
+The product selector lets agents resolve accessible fleet policy and product exceptions together. Follow the active, applicable product policy for a shared resolution key. Treat fleet rows marked `overridden_for_product` as background for that product. See [policy scope](organising-your-brain.md#rule-and-decision-scope).
+
 ## Related
 
 - [Installation](installation.md)

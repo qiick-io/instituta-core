@@ -29,7 +29,7 @@ use Symfony\Component\Yaml\Yaml;
  * Loads the public corpus through the real local-source index and issues scoped fixture keys.
  *
  * @phpstan-type EvalActor array{key: string, organisation: string, visibility: list<string>, product: string|null}
- * @phpstan-type EvalDocument array{organisation: string, product: string, visibility: string, identifiers: list<string>}
+ * @phpstan-type EvalDocument array{organisation: string, product: string|null, visibility: string, identifiers: list<string>}
  * @phpstan-type EvalFixture array{actors: array<string, EvalActor>, products: array<string, string>, documents: list<EvalDocument>, revisions: array<string, string>}
  */
 final readonly class EvalFixtureService
@@ -65,8 +65,9 @@ final readonly class EvalFixtureService
         }
 
         foreach (['sablekite' => 'asterglen', 'coppermoth' => 'asterglen', 'mosscradle' => 'wickerwake'] as $slug => $organisation) {
-            $products[$slug] = Product::factory()->isolated()->create([
+            $products[$slug] = Product::factory()->create([
                 'company_id' => $companies[$organisation]->id, 'slug' => $slug, 'name' => ucfirst($slug),
+                'inherits_from_parent' => $version === 'v3',
             ]);
         }
 
@@ -77,8 +78,12 @@ final readonly class EvalFixtureService
 
         $documents = $revisions = [];
         try {
-            foreach (self::SOURCES as $name => [$organisation, $product, $trust]) {
-                $indexed = $this->index($directory, $version, $name, $companies[$organisation], $products[$product], $trust);
+            $sources = $version === 'v3' ? [
+                'asterglen-fleet' => ['asterglen', null, TrustLevelEnum::Authoritative],
+                'asterglen-kite' => self::SOURCES['asterglen-kite'],
+            ] : self::SOURCES;
+            foreach ($sources as $name => [$organisation, $product, $trust]) {
+                $indexed = $this->index($directory, $version, $name, $companies[$organisation], $product === null ? null : $products[$product], $trust);
                 array_push($documents, ...$indexed['documents']);
                 $revisions[$name] = $indexed['revision'];
             }
@@ -128,7 +133,7 @@ final readonly class EvalFixtureService
     }
 
     /** @return array{documents: list<EvalDocument>, revision: string} */
-    private function index(string $directory, string $version, string $name, Company $company, Product $product, TrustLevelEnum $trust): array
+    private function index(string $directory, string $version, string $name, Company $company, ?Product $product, TrustLevelEnum $trust): array
     {
         $root = $directory.'/'.$name;
         $fixture = base_path('evals/fixtures/'.$version.'/'.$name);
@@ -142,9 +147,9 @@ final readonly class EvalFixtureService
             'local_path' => $root,
             'path' => null,
             'organisation_id' => $company->organisation_id,
-            'company_id' => $company->id,
-            'product_id' => $product->id,
-            'scope_type' => ScopeTypeEnum::Product,
+            'company_id' => $product?->company_id,
+            'product_id' => $product?->id,
+            'scope_type' => $product === null ? ScopeTypeEnum::Organisation : ScopeTypeEnum::Product,
             'default_visibility' => VisibilityEnum::Public,
             'maximum_trust_level' => $trust,
         ]);
@@ -166,7 +171,7 @@ final readonly class EvalFixtureService
     }
 
     /** @return list<EvalDocument> */
-    private function documents(Source $source, string $directory, Product $product): array
+    private function documents(Source $source, string $directory, ?Product $product): array
     {
         $items = Item::query()->where('source_id', $source->id)->get()->keyBy('path');
         $documents = [];
@@ -184,7 +189,7 @@ final readonly class EvalFixtureService
             // Policy expectations come from the authored fixture, independent of indexed visibility.
             $documents[] = [
                 'organisation' => $source->organisation_id,
-                'product' => $product->id,
+                'product' => $product?->id,
                 'visibility' => $frontmatter['visibility'],
                 'identifiers' => [$item->id, $path, pathinfo($path, PATHINFO_FILENAME), $frontmatter['title'], $frontmatter['eval_canary']],
             ];

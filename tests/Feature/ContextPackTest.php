@@ -7,6 +7,7 @@ use App\Ai\Agents\AppAssistant;
 use App\Ai\Tools\BrainContextTool;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
@@ -17,6 +18,7 @@ use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
+use App\Models\Source;
 use App\Services\BrainRequestScopeService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
@@ -128,6 +130,59 @@ it('includes inherited fleet notes and filters out notes declared for another pr
             ->and($pack['product_id'])->toBe($this->product->id);
     }
 });
+
+it('resolves a fleet policy and product exception in live and pinned product sessions', function (string $policyType): void {
+    skipUnlessKeywordSearchSupported();
+
+    $sibling = Product::factory()->create(['company_id' => $this->product->company_id, 'slug' => 'pinhole']);
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    $path = $this->brainPath.'/decisions';
+    File::ensureDirectoryExists($path);
+    $policy = "type: {$policyType}\narea: lantern-policy\nresolution_key: lantern.shade\n".($policyType === 'rule' ? "severity: must\n" : '');
+    File::put($path.'/z-fleet.md', "---\ntitle: Fleet lantern shade\n{$policy}---\n\n## Lantern shade\n\nStore the lantern shade on a padded shelf.\n");
+    File::put($path.'/a-product.md', "---\ntitle: Product lantern shade\n{$policy}applies_to:\n  products: ['{$this->product->id}']\n---\n\n## Lantern shade\n\nStore the lantern shade in a narrow drawer.\n");
+    File::put($path.'/sibling.md', "---\ntitle: Pinhole lantern shade\n{$policy}product: pinhole\n---\n\n## Lantern shade\n\nFold the lantern shade flat.\n");
+    app(SourceSyncService::class)->sync($source->fresh());
+    $policies = Item::query()->where('source_id', $source->id)->where('resolution_key', 'lantern.shade')->get()->keyBy('path');
+    expect($policies['decisions/a-product.md']->applies_to)->toBe(['products' => [$this->product->id]])
+        ->and($policies['decisions/a-product.md']->trust_level)->toBe(TrustLevelEnum::Authoritative)
+        ->and($source->fresh()->trust_level)->toBe(TrustLevelEnum::Authoritative);
+
+    $credential = app(CreateApiKeyAction::class)->execute(
+        principal: $this->key->principal,
+        name: 'product session',
+        scopeType: ScopeTypeEnum::Product,
+        scopeId: $this->product->id,
+        role: RoleEnum::Owner,
+        maxVisibility: VisibilityEnum::Restricted,
+    );
+    $headers = ['Authorization' => 'Bearer '.$credential['plain']];
+    $query = http_build_query(['q' => 'lantern shade', 'area' => 'lantern-policy', 'scope' => $this->product->id]);
+    $live = $this->getJson('/api/v1/context?'.$query, $headers)
+        ->assertOk()->assertJsonPath('product_id', $this->product->id)
+        ->assertJsonPath('resolved.0.policy_scope', 'product')
+        ->assertJsonPath('resolved.1.overridden_for_product', true)
+        ->assertJsonCount(2, 'sections');
+    expect(array_column($live->json('rules'), 'item'))->toBe($policyType === 'rule' ? [$policies['decisions/a-product.md']->id] : []);
+
+    $this->getJson('/api/v1/search?'.$query.'&session='.$live->json('session'), $headers)
+        ->assertOk()->assertJsonCount(2, 'results')
+        ->assertJsonPath('results.0.title', 'Product lantern shade')
+        ->assertJsonPath('results.0.authority', 'governing')
+        ->assertJsonPath('results.1.title', 'Fleet lantern shade')
+        ->assertJsonPath('results.1.authority', 'evidence')
+        ->assertJsonPath('results.1.status', 'active')
+        ->assertJsonPath('results.1.overridden_for_product', true);
+
+    $unscoped = contextPack(['q' => 'lantern shade', 'area' => 'lantern-policy']);
+    expect(array_column($unscoped['sections'], 'title'))->toEqualCanonicalizing([
+        'Fleet lantern shade', 'Product lantern shade', 'Pinhole lantern shade',
+    ])->and(array_unique(array_column($unscoped['sections'], 'overridden_for_product')))->toBe([false]);
+
+    $other = contextPack(['q' => 'lantern shade', 'area' => 'lantern-policy', 'product_id' => $sibling->id]);
+    expect(array_column($other['sections'], 'title'))->toBe(['Pinhole lantern shade', 'Fleet lantern shade']);
+})->with(['rule', 'decision']);
 
 it('validates the budget and the scope', function (): void {
     $this->getJson('/api/v1/context?scope='.$this->organisation->id.'&q=teal&budget=100', $this->headers)

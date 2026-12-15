@@ -318,7 +318,7 @@ paths:
         get:
             tags: [Contract]
             summary: Context pack for a task in one call
-            description: With product_id, the pack starts with the product's resolved entries, including inherited rules as in GET /products/{id}/resolved. Section search uses the product and its inherited layers inside the caller's perimeter. omitted lists what did not fit (fetch it with POST /sections).
+            description: Uses the selected product or the credential's product scope. Includes accessible fleet policy and marks fleet defaults overridden by applicable product policy. Use POST /sections to fetch omitted sections.
             operationId: getContext
             security:
                 - ApiKeyBearer: []
@@ -641,7 +641,7 @@ paths:
                       type: string
             responses:
                 '200':
-                    description: Resolved keys, origins, token estimate
+                    description: Resolved keys, origins, token estimate, and fleet policies marked overridden for the selected product
                     content:
                         application/json:
                             schema:

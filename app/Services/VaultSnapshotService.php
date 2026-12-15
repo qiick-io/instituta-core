@@ -117,7 +117,7 @@ final readonly class VaultSnapshotService
     public function find(PerimeterData $perimeter, VaultVersion $vault, string $reference, bool $isPublishedFallback = false): ?Item
     {
         $revisions = app(SharedSourceReadService::class)->productLayer(
-            $this->revisions($perimeter, $vault, $isPublishedFallback), $perimeter,
+            $this->revisions($perimeter, $vault, $isPublishedFallback), $perimeter, shouldIncludeParentPolicies: true,
         );
 
         // A snapshot pins one revision per item. Try the indexed identity before checking path aliases.

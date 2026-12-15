@@ -770,6 +770,7 @@
             "colOrigin": "Origine",
             "colPath": "Percorso",
             "overridden": "Sovrascritto",
+            "fleetWide": "Valido per tutti i prodotti",
             "inherited": "Ereditato",
             "scopes": {
                 "product": "Prodotto",

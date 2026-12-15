@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Contracts\SearchIndexContract;
+use App\Data\ProductPolicyRankingData;
 use App\Data\QueryEmbeddingData;
 use App\Models\Item;
 use App\Models\ItemSection;
@@ -44,7 +45,7 @@ final class HybridSearchService
      * @param  list<string>  $allowedItemIds
      * @return list<SearchHit>
      */
-    public function semanticHits(PerimeterData $perimeter, ?QueryEmbeddingData $embedding, array $allowedItemIds, int $limit): array
+    public function semanticHits(PerimeterData $perimeter, ?QueryEmbeddingData $embedding, array $allowedItemIds, int $limit, ?ProductPolicyRankingData $policyRanking = null): array
     {
         if ($embedding === null || ! self::isSemanticAvailable()) {
             return [];
@@ -79,7 +80,7 @@ final class HybridSearchService
             ];
         }
 
-        return $this->hydrator->hydrate($perimeter, $matches, $limit);
+        return $this->hydrator->hydrate($perimeter, $matches, $limit, $policyRanking);
     }
 
     /**

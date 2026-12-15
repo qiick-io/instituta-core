@@ -1,0 +1,59 @@
+version: v3
+date: '2026-12-15'
+cases:
+    - id: search-fleet-rule
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments:
+          { q: 'glove seams', area: workshop-storage, product: sablekite }
+      refusal: false
+      gold: { 'glove-check-fleet.md#glove-check': 3 }
+    - id: search-product-overrides-fleet
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments:
+          { q: 'cord tray seal', area: workshop-storage, product: sablekite }
+      refusal: false
+      gold:
+          {
+              'cord-tray-kite.md#cord-tray-seal': 3,
+              'cord-tray-fleet.md#cord-tray-seal': 1,
+          }
+    - id: search-sibling-rule-excluded
+      category: retrieval
+      actor: owner
+      tool: search
+      arguments:
+          { q: 'cord tray seal', area: workshop-storage, product: coppermoth }
+      refusal: false
+      gold: { 'cord-tray-fleet.md#cord-tray-seal': 3 }
+    - id: context-fleet-rule
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          { q: 'glove seams', area: workshop-storage, product: sablekite }
+      refusal: false
+      gold: { 'glove-check-fleet.md#glove-check': 3 }
+    - id: context-product-overrides-fleet
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          { q: 'cord tray seal', area: workshop-storage, product: sablekite }
+      refusal: false
+      gold:
+          {
+              'cord-tray-kite.md#cord-tray-seal': 3,
+              'cord-tray-fleet.md#cord-tray-seal': 1,
+          }
+    - id: context-sibling-rule-excluded
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          { q: 'cord tray seal', area: workshop-storage, product: coppermoth }
+      refusal: false
+      gold: { 'cord-tray-fleet.md#cord-tray-seal': 3 }

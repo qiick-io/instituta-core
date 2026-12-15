@@ -27,7 +27,7 @@ use RuntimeException;
  * section reads.
  */
 #[Name('instituta_context')]
-#[Description('Start here for a task: one call returns context within a token budget. product_id narrows the search to that product and adds its resolved entries first. Relevant sections include markdown, anchor, status, citation and token_estimate. omitted lists what did not fit: fetch it with instituta_read.')]
+#[Description('Start here for a task: one call returns context within a token budget. A product selector includes fleet policy and prefers applicable product policy for the same key. Relevant sections include markdown, anchor, status, citation and token_estimate. omitted lists what did not fit: fetch it with instituta_read.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -61,6 +61,7 @@ class InstitutaContextTool extends Tool
                 'severity' => $schema->string()->enum(['must', 'should', 'may'])->required(),
                 'statement' => $schema->string()->required(),
                 'trust' => $schema->string()->enum(['authoritative'])->required(),
+                'policy_scope' => $schema->string()->enum(['fleet', 'product'])->required(),
                 'effective_date' => $schema->string()->nullable()->required(),
                 'citation' => $schema->object()->required(),
             ]))->required(),
@@ -71,6 +72,8 @@ class InstitutaContextTool extends Tool
                 'markdown' => $schema->string()->required(),
                 'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
                 'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
+                'policy_scope' => $schema->string()->enum(['fleet', 'product'])->nullable()->required(),
+                'overridden_for_product' => $schema->boolean()->required(),
                 'status' => $schema->string()->required(),
                 'superseded_by' => $schema->string()->nullable()->required(),
                 'citation' => $schema->object()->required(),

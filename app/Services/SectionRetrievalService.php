@@ -19,7 +19,7 @@ final class SectionRetrievalService
     public const int MIRROR_TEXT_LIMIT = 65536;
 
     /** @return array{status: string, superseded_by: string|null, authority: 'governing'|'evidence'} */
-    public static function metadata(Item $item, ItemSection $section, string $trust, DateTimeInterface $effectiveAt): array
+    public static function metadata(Item $item, ItemSection $section, string $trust, DateTimeInterface $effectiveAt, ?string $productId = null): array
     {
         $itemStatus = $item->status;
         $itemDeclaration = $item->frontmatter ?? [];
@@ -34,12 +34,7 @@ final class SectionRetrievalService
         $successor = is_array($declaration) ? ($declaration['superseded_by'] ?? null) : null;
         $status = $itemStatus->isCurrent() ? ($sectionStatus ?? $itemStatus) : $itemStatus;
 
-        $canGovern = $status->isCurrent()
-            && self::isRule($item)
-            && $trust === TrustLevelEnum::Authoritative->value
-            && ! ($item->effective_date ?? null)?->greaterThan($effectiveAt)
-            && ($item->applies_to ?? []) === []
-            && self::declaredProduct($item) === null;
+        $canGovern = $status->isCurrent() && self::canGovern($item, $trust, $effectiveAt, $productId);
 
         return [
             'status' => $status->value,
@@ -74,6 +69,41 @@ final class SectionRetrievalService
         return ($item->severity ?? null) !== null && ($item->type === 'rule' || ($item->type === 'note' && $item->area === 'rules'));
     }
 
+    public static function policyScope(Item $item): ?string
+    {
+        if (! self::isRule($item) && ! in_array($item->type, ['rule', 'decision'], true)) {
+            return null;
+        }
+
+        return $item->product_id !== null || self::declaredProduct($item) !== null || ($item->applies_to['products'] ?? []) !== []
+            ? 'product'
+            : 'fleet';
+    }
+
+    /**
+     * Product selectors have already been matched against the item query. Other conditions
+     * still require information the request does not supply.
+     */
+    public static function canGovern(Item $item, string $trust, DateTimeInterface $effectiveAt, ?string $productId): bool
+    {
+        $scope = self::policyScope($item);
+
+        return ($item->type === 'decision' || self::isRule($item))
+            && $trust === TrustLevelEnum::Authoritative->value
+            && $item->status->isCurrent()
+            && ! in_array($item->frontmatter['status'] ?? null, ['proposed', 'in_review'], true)
+            && ! ($item->effective_date ?? null)?->greaterThan($effectiveAt)
+            && (($item->applies_to ?? null) !== null || ! array_key_exists('applies_to', $item->frontmatter ?? []))
+            && array_diff_key($item->applies_to ?? [], ['products' => true]) === []
+            && ($scope === 'fleet' || $productId !== null);
+    }
+
+    /** A note with mixed section lifecycle cannot replace another whole policy. */
+    public static function canOverride(Item $item, string $trust, DateTimeInterface $effectiveAt, string $productId): bool
+    {
+        return self::canGovern($item, $trust, $effectiveAt, $productId) && self::hasCurrentSections($item);
+    }
+
     /**
      * A mixed-lifecycle item cannot project a whole-note statement into context rules. Its
      * individual sections still carry their respective status and can be retrieved.
@@ -85,6 +115,11 @@ final class SectionRetrievalService
             return false;
         }
 
+        return self::hasCurrentSections($item);
+    }
+
+    private static function hasCurrentSections(Item $item): bool
+    {
         $sections = $item->frontmatter['sections'] ?? null;
         if (is_array($sections)) {
             foreach ($sections as $section) {

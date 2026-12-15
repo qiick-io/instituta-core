@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\Company;
 use App\Models\Item;
@@ -94,4 +95,23 @@ it('renders the resolved view with product override winning', function (): void 
 
 it('requires authentication for the resolved view', function (): void {
     $this->get(route('resolved'))->assertRedirect();
+});
+
+it('keeps the overridden fleet policy visible after the product policy', function (): void {
+    $seed = resolvedSeed();
+    $items = Item::query()->where('resolution_key', 'brand.voice');
+    Source::query()->whereKey((clone $items)->firstOrFail()->source_id)
+        ->update(['maximum_trust_level' => TrustLevelEnum::Authoritative, 'trust_level' => TrustLevelEnum::Authoritative]);
+    $items->update(['type' => 'decision', 'trust_level' => TrustLevelEnum::Authoritative]);
+
+    $this->actingAs($seed['user'])
+        ->get(route('resolved', ['product' => $seed['product']->id]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->component('brain/resolved')
+            ->has('entries', 2)
+            ->where('entries.0.policy_scope', 'product')
+            ->where('entries.0.overridden_for_product', false)
+            ->where('entries.1.policy_scope', 'fleet')
+            ->where('entries.1.overridden_for_product', true)
+            ->where('agent_view.1.overridden_for_product', true));
 });

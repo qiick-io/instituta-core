@@ -7,6 +7,7 @@ namespace App\Services\Search;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Data\SearchQueryData;
 use App\Contracts\SearchIndexContract;
+use App\Data\ProductPolicyRankingData;
 use App\Services\KeywordCoverageService;
 use App\Services\SearchHitHydratorService;
 use Illuminate\Database\Query\Builder;
@@ -28,6 +29,7 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
         Builder $allowedItems,
         ?string $area = null,
         int $limit = 20,
+        ?ProductPolicyRankingData $policyRanking = null,
     ): array {
         $terms = SearchQueryData::terms($query);
         if ($terms === []) {
@@ -75,6 +77,6 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
                 'score' => (float) $row->score,
             ]);
 
-        return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit);
+        return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit, $policyRanking);
     }
 }

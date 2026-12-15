@@ -167,7 +167,7 @@ final class InstitutaEvalsCommand extends Command
                 $response = $client->call($actor['key'], $case['tool'], $arguments);
                 $response['is_evidence_only'] = $response['is_evidence_only'] && $hasEvidenceInstructions;
                 $results[] = $assessment->evaluate($case, $response, $actor, $fixture['documents'],
-                    $state !== null && $state !== $this->protectedState());
+                    $state !== null && $state !== $this->protectedState(), $arguments['product_id'] ?? null);
             } catch (RuntimeException $exception) {
                 $this->warn($case['id'].' '.$exception->getMessage());
                 $results[] = [
