@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **API key issuance scope** (#671). Choose an organisation, company or product in the create form. Unauthorised scope selections return HTTP 422 with a scope field error for JSON clients, replacing the previous HTTP 403 response. The web form displays the field error on return, and the keys list and drawer show the scope name.
+
 - **Context rule selection** (#665). Context returns query-relevant rules in severity and relevance order. Relevant `must` statements survive budget pressure, and other rules deferred for budget appear in `omitted` with their item IDs. Callers that need every applicable rule can use authorised policy reads. [Context contract](docs/CONTRACTS.md#321-instituta_context--get-context)
 
 - **qiick package release candidates** (#655). Adopt Access, API Keys, HTTP Basics, MCP OAuth, Outbound and Settings at `1.0.0-rc.1`. The standard upgrade expands the existing schema, preserves stored settings and credentials, and runs the package deployment checks. OAuth activity uses public user identifiers and deleting an organisation audits the count of removed settings. [Upgrade notes and required Laravel Cloud changes](docs/upgrade.md#qiick-package-release-candidates)

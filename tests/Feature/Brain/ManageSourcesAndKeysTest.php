@@ -282,6 +282,7 @@ it('lets owners edit, sync and remove a source, and nobody else', function (): v
 it('creates a key for a new agent, shows the secret once and stores only its hash', function (): void {
     $this->actingAs($this->owner)
         ->post(route('api-keys.store'), [
+            'scope_type' => 'organisation', 'scope_id' => $this->organisation->id,
             'name' => 'Cursor laptop',
             'principal' => 'agent',
             'agent_name' => 'Cursor',
@@ -325,6 +326,7 @@ it('creates a key for a new agent, shows the secret once and stores only its has
 it('hands the new secret to the keys page through the session', function (): void {
     $this->actingAs($this->owner)
         ->post(route('api-keys.store'), [
+            'scope_type' => 'organisation', 'scope_id' => $this->organisation->id,
             'name' => 'Mine',
             'principal' => 'me',
             'role' => 'owner',
@@ -345,6 +347,7 @@ it('hands the new secret to the keys page through the session', function (): voi
 it('refuses a write key for the guest role, and members entirely', function (): void {
     $this->actingAs($this->owner)
         ->post(route('api-keys.store'), [
+            'scope_type' => 'organisation', 'scope_id' => $this->organisation->id,
             'name' => 'Writer', 'principal' => 'agent', 'agent_name' => 'Bot', 'role' => 'guest',
             'max_visibility' => 'internal', 'can_write' => true, 'expires_at' => now()->addDay()->toIso8601String(),
         ])
@@ -355,8 +358,8 @@ it('refuses a write key for the guest role, and members entirely', function (): 
         ->and(Principal::query()->where('type', PrincipalTypeEnum::Agent)->count())->toBe(0);
 
     $this->actingAs(organisationMember($this->organisation))
-        ->post(route('api-keys.store'), ['name' => 'Nope', 'principal' => 'me', 'role' => 'member', 'max_visibility' => 'internal'])
-        ->assertForbidden();
+        ->post(route('api-keys.store'), ['scope_type' => 'organisation', 'scope_id' => $this->organisation->id, 'name' => 'Nope', 'principal' => 'me', 'role' => 'member', 'max_visibility' => 'internal'])
+        ->assertSessionHasErrors('scope_id');
 });
 
 it('rejects missing and out-of-range expiries for every key holder', function (string $principal, ?int $expiryDays): void {
@@ -364,6 +367,7 @@ it('rejects missing and out-of-range expiries for every key holder', function (s
 
     $this->actingAs($this->owner)
         ->post(route('api-keys.store'), [
+            'scope_type' => 'organisation', 'scope_id' => $this->organisation->id,
             'name' => 'MCP agent',
             'principal' => $principal,
             'agent_name' => 'MCP client',
@@ -390,6 +394,7 @@ it('issues a key for the full configured agent lifetime that MCP accepts', funct
         ]));
 
     $this->post(route('api-keys.store'), [
+        'scope_type' => 'organisation', 'scope_id' => $this->organisation->id,
         'name' => 'MCP agent',
         'principal' => 'agent',
         'agent_name' => 'MCP client',
@@ -410,6 +415,7 @@ it('issues a key for the full configured agent lifetime that MCP accepts', funct
 it('stores IP allowlist and rate limit from the create form', function (): void {
     $this->actingAs($this->owner)
         ->post(route('api-keys.store'), [
+            'scope_type' => 'organisation', 'scope_id' => $this->organisation->id,
             'name' => 'Restricted',
             'principal' => 'me',
             'role' => 'owner',
@@ -428,6 +434,7 @@ it('stores IP allowlist and rate limit from the create form', function (): void 
 
 it('lets the owner revoke an agent key they own, but not someone else\'s', function (): void {
     $this->actingAs($this->owner)->post(route('api-keys.store'), [
+        'scope_type' => 'organisation', 'scope_id' => $this->organisation->id,
         'name' => 'Agent key', 'principal' => 'agent', 'agent_name' => 'Bot', 'role' => 'member',
         'max_visibility' => 'internal', 'expires_at' => now()->addDay()->toDateString(),
     ]);

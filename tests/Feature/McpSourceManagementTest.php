@@ -344,7 +344,7 @@ it('keeps a Git sync out of the MCP request on the synchronous queue', function 
 it('issues source scopes from the key form and describes them in the summary', function (): void {
     $this->withoutVite();
     $this->actingAs($this->owner);
-    $selection = ['principal' => 'agent', 'role' => 'owner', 'max_visibility' => 'internal', 'scopes' => ['brain:read', 'sources:write']];
+    $selection = ['scope_type' => 'organisation', 'scope_id' => $this->source->organisation_id, 'principal' => 'agent', 'role' => 'owner', 'max_visibility' => 'internal', 'scopes' => ['brain:read', 'sources:write']];
 
     $this->getJson(route('api-keys.effective-access', $selection))->assertOk()
         ->assertJsonPath('can', fn (string $summary): bool => str_contains($summary, 'start syncs'))
@@ -353,10 +353,12 @@ it('issues source scopes from the key form and describes them in the summary', f
         ->assertJsonPath('can', fn (string $summary): bool => ! str_contains($summary, 'start syncs'));
 
     $this->post(route('api-keys.store'), [
+        'scope_type' => 'organisation', 'scope_id' => $this->source->organisation_id,
         'name' => 'Source agent', 'principal' => 'agent', 'agent_name' => 'Bot', 'role' => 'member', 'max_visibility' => 'internal',
         'sources_access' => 'write', 'expires_at' => now()->addDay()->toIso8601String(),
     ])->assertSessionHasErrors(['scopes' => 'Only owner keys can hold sources:write.']);
     $this->post(route('api-keys.store'), [
+        'scope_type' => 'organisation', 'scope_id' => $this->source->organisation_id,
         'name' => 'Source agent', 'principal' => 'me', 'role' => 'owner', 'max_visibility' => 'internal',
         'sources_access' => 'write', 'expires_at' => now()->addDay()->toIso8601String(),
     ])->assertSessionHasNoErrors();

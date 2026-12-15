@@ -9,7 +9,6 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Data\BrainGrantData;
 use App\Enums\ApiKeyScopeEnum;
-use App\Services\McpApiKeyLifetimeService;
 use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 
@@ -17,10 +16,10 @@ use Illuminate\Validation\Rule;
 final class PreviewApiKeyAccessRequest extends StoreApiKeyRequest
 {
     /** @return array<string, mixed> */
-    public function rules(McpApiKeyLifetimeService $mcpLifetime): array
+    public function rules(): array
     {
         return [
-            ...Arr::only(parent::rules($mcpLifetime), ['principal', 'role', 'max_visibility', 'areas', 'areas.*', 'path_prefix']),
+            ...Arr::only(parent::rules(), ['scope_type', 'scope_id', 'principal', 'role', 'max_visibility', 'areas', 'areas.*', 'path_prefix']),
             'scopes' => ['sometimes', 'array', 'list', 'max:'.count(ApiKeyScopeEnum::cases())],
             'scopes.*' => ['required', 'string', 'distinct', Rule::enum(ApiKeyScopeEnum::class)],
         ];
