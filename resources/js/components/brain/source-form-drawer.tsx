@@ -1,11 +1,11 @@
-import { router, useForm } from "@inertiajs/react";
-import { useEffect, useEffectEvent, useRef } from "react";
-import { useTranslation } from "react-i18next";
-import SourcesController from "@/actions/App/Http/Controllers/Brain/SourcesController";
-import { FormFooterActions } from "@/components/form-footer-actions";
-import { SourceFormFields, type SourceSettingsRow } from "./source-form-fields";
-import type { SourceScopeOptions } from "./source-scope-picker";
-import { SourceMoveSection } from "./source-move-section";
+import { router, useForm } from '@inertiajs/react';
+import { useEffect, useEffectEvent, useRef } from 'react';
+import { useTranslation } from 'react-i18next';
+import SourcesController from '@/actions/App/Http/Controllers/Brain/SourcesController';
+import { FormFooterActions } from '@/components/form-footer-actions';
+import { SourceFormFields, type SourceSettingsRow } from './source-form-fields';
+import type { SourceScopeOptions } from './source-scope-picker';
+import { SourceMoveSection } from './source-move-section';
 import {
     buildSourceFormValues,
     EMPTY_SOURCE_FORM,
@@ -15,7 +15,7 @@ import {
     type SourceFormDirtyFieldKey,
     type SourceFormDraft,
     type SourceFormValues,
-} from "./source-form-state";
+} from './source-form-state';
 import {
     Drawer,
     DrawerBody,
@@ -24,10 +24,10 @@ import {
     DrawerFooter,
     DrawerHeader,
     DrawerTitle,
-} from "@/components/ui/drawer";
-import { UnsavedChangesGuard } from "@/components/unsaved-changes-guard";
-import { useReturnFocus } from "@/hooks/use-return-focus";
-import { toast } from "@/lib/toast";
+} from '@/components/ui/drawer';
+import { UnsavedChangesGuard } from '@/components/unsaved-changes-guard';
+import { useReturnFocus } from '@/hooks/use-return-focus';
+import { toast } from '@/lib/toast';
 
 const NO_CREDENTIALS: SourceGitCredentialOption[] = [];
 
@@ -98,7 +98,7 @@ export function SourceFormDrawer({
     canManageGitCredentials?: boolean;
     canManageDisclosure?: boolean;
     onOfferCredential?: (host: string, remoteUrl: string) => void;
-    returnTo?: "explorer" | "graph";
+    returnTo?: 'explorer' | 'graph';
     draft?: SourceDraft | null;
     scopePicker?: SourceScopeOptions;
 }) {
@@ -108,18 +108,20 @@ export function SourceFormDrawer({
     const returnFocus = useReturnFocus();
     const shouldRefreshCredentials = useRef(false);
     const isCreate = editing === null;
-    const isLocal = form.data.provider === "local";
+    const isLocal = form.data.provider === 'local';
     const remoteHost = (() => {
         try {
             return new URL(form.data.remote_url).hostname.toLowerCase();
         } catch {
-            return "";
+            return '';
         }
     })();
     const matchingCredentials = gitCredentials.filter(
         (credential) => credential.host.toLowerCase() === remoteHost,
     );
-    const matchingCredentialIds = matchingCredentials.map((credential) => credential.id).join(",");
+    const matchingCredentialIds = matchingCredentials
+        .map((credential) => credential.id)
+        .join(',');
     const updateCredentialForHost = useEffectEvent(() => {
         const selected = form.data.git_credential_id;
         const next = resolveHostGitCredentialId(
@@ -135,8 +137,8 @@ export function SourceFormDrawer({
         // Auto host-matching is not a user edit: keep defaults in sync so the
         // move section stays enabled after open and after remote URL changes
         // that only adjust the credential.
-        form.setData("git_credential_id", next);
-        form.setDefaults("git_credential_id", next);
+        form.setData('git_credential_id', next);
+        form.setDefaults('git_credential_id', next);
         seededDefaults.current = {
             ...seededDefaults.current,
             git_credential_id: next,
@@ -171,28 +173,29 @@ export function SourceFormDrawer({
         const refreshCredentials = () => {
             if (shouldRefreshCredentials.current) {
                 shouldRefreshCredentials.current = false;
-                router.reload({ only: ["sourceCreation"] });
+                router.reload({ only: ['sourceCreation'] });
             }
         };
-        window.addEventListener("focus", refreshCredentials);
+        window.addEventListener('focus', refreshCredentials);
 
         return () => {
             shouldRefreshCredentials.current = false;
-            window.removeEventListener("focus", refreshCredentials);
+            window.removeEventListener('focus', refreshCredentials);
         };
     }, [open, returnTo]);
 
     const isFormDirty = open && form.isDirty;
-    const dirtyFieldLabels = sourceFormDirtyFieldKeys(form.data, seededDefaults.current).map(
-        (field) => sourceFormFieldLabel(t, field),
-    );
+    const dirtyFieldLabels = sourceFormDirtyFieldKeys(
+        form.data,
+        seededDefaults.current,
+    ).map((field) => sourceFormFieldLabel(t, field));
 
     const submit = (): void => {
         const options = {
             preserveScroll: true,
             onSuccess: () => {
                 if (isCreate) {
-                    toast.success(t("brain.sources.firstSync.queuedToast"));
+                    toast.success(t('brain.sources.firstSync.queuedToast'));
                 }
 
                 form.reset();
@@ -203,7 +206,10 @@ export function SourceFormDrawer({
         if (editing) {
             form.transform((payload) => ({
                 ...payload,
-                is_shared: payload.is_shared === editing.is_shared ? undefined : payload.is_shared,
+                is_shared:
+                    payload.is_shared === editing.is_shared
+                        ? undefined
+                        : payload.is_shared,
             }));
             form.put(SourcesController.update.url(editing.id), options);
         } else {
@@ -216,7 +222,10 @@ export function SourceFormDrawer({
     };
 
     return (
-        <UnsavedChangesGuard isDirty={isFormDirty} onDiscard={() => form.reset()}>
+        <UnsavedChangesGuard
+            isDirty={isFormDirty}
+            onDiscard={() => form.reset()}
+        >
             {(confirmLeave) => {
                 const cancel = () => {
                     if (!form.processing) {
@@ -238,11 +247,11 @@ export function SourceFormDrawer({
                             <DrawerHeader>
                                 <DrawerTitle>
                                     {isCreate
-                                        ? t("brain.sources.createTitle")
-                                        : t("brain.sources.editTitle")}
+                                        ? t('brain.sources.createTitle')
+                                        : t('brain.sources.editTitle')}
                                 </DrawerTitle>
                                 <DrawerDescription>
-                                    {t("brain.sources.formDescription")}
+                                    {t('brain.sources.formDescription')}
                                 </DrawerDescription>
                             </DrawerHeader>
 
@@ -257,28 +266,44 @@ export function SourceFormDrawer({
                                 <DrawerBody>
                                     <SourceFormFields
                                         form={form}
-                                        canManageDisclosure={canManageDisclosure}
-                                        canShare={editing?.scope_type === "company"}
+                                        canManageDisclosure={
+                                            canManageDisclosure
+                                        }
+                                        canShare={
+                                            editing?.scope_type === 'company'
+                                        }
                                         trustRow={trustRow}
                                         remoteHost={remoteHost}
-                                        matchingCredentials={matchingCredentials}
-                                        canManageGitCredentials={canManageGitCredentials}
+                                        matchingCredentials={
+                                            matchingCredentials
+                                        }
+                                        canManageGitCredentials={
+                                            canManageGitCredentials
+                                        }
                                         onOfferCredential={onOfferCredential}
                                         onManageCredentials={() => {
                                             shouldRefreshCredentials.current = true;
                                         }}
                                     />
-                                    {editing?.move_from_scope_id && scopePicker ? (
+                                    {editing?.move_from_scope_id &&
+                                    scopePicker ? (
                                         <SourceMoveSection
                                             key={editing.id}
                                             source={editing}
-                                            fromScopeId={editing.move_from_scope_id}
+                                            fromScopeId={
+                                                editing.move_from_scope_id
+                                            }
                                             picker={scopePicker}
                                             canKeepSharing={
-                                                editing.is_shared && canManageDisclosure
+                                                editing.is_shared &&
+                                                canManageDisclosure
                                             }
-                                            disabled={form.processing || isFormDirty}
-                                            unsavedFieldLabels={dirtyFieldLabels}
+                                            disabled={
+                                                form.processing || isFormDirty
+                                            }
+                                            unsavedFieldLabels={
+                                                dirtyFieldLabels
+                                            }
                                             onMoved={onSuccess}
                                         />
                                     ) : null}
@@ -288,8 +313,8 @@ export function SourceFormDrawer({
                                     <FormFooterActions
                                         primaryLabel={
                                             isCreate
-                                                ? t("brain.sources.saveCreate")
-                                                : t("brain.sources.saveEdit")
+                                                ? t('brain.sources.saveCreate')
+                                                : t('brain.sources.saveEdit')
                                         }
                                         isProcessing={form.processing}
                                         onCancel={cancel}
@@ -309,27 +334,27 @@ function sourceFormFieldLabel(
     field: SourceFormDirtyFieldKey,
 ): string {
     switch (field) {
-        case "name":
-            return translate("brain.sources.colName");
-        case "provider":
-            return translate("brain.sources.colProvider");
-        case "remote_url":
-            return translate("brain.sources.fieldRemoteUrl");
-        case "local_path":
-            return translate("brain.sources.fieldLocalPath");
-        case "ref":
-            return translate("brain.sources.fieldRef");
-        case "git_credential_id":
-            return translate("brain.sources.fieldGitCredential");
-        case "path":
-            return translate("brain.sources.fieldPath");
-        case "adapter":
-            return translate("brain.sources.fieldAdapter");
-        case "default_visibility":
-            return translate("brain.sources.fieldVisibility");
-        case "sync_interval_minutes":
-            return translate("brain.sources.fieldSyncInterval");
-        case "is_shared":
-            return translate("brain.sources.fieldShared");
+        case 'name':
+            return translate('brain.sources.colName');
+        case 'provider':
+            return translate('brain.sources.colProvider');
+        case 'remote_url':
+            return translate('brain.sources.fieldRemoteUrl');
+        case 'local_path':
+            return translate('brain.sources.fieldLocalPath');
+        case 'ref':
+            return translate('brain.sources.fieldRef');
+        case 'git_credential_id':
+            return translate('brain.sources.fieldGitCredential');
+        case 'path':
+            return translate('brain.sources.fieldPath');
+        case 'adapter':
+            return translate('brain.sources.fieldAdapter');
+        case 'default_visibility':
+            return translate('brain.sources.fieldVisibility');
+        case 'sync_interval_minutes':
+            return translate('brain.sources.fieldSyncInterval');
+        case 'is_shared':
+            return translate('brain.sources.fieldShared');
     }
 }

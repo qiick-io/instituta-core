@@ -34,39 +34,40 @@ export type SourceFormSeedRow = {
 export type SourceFormDraft = {
     remoteUrl: string;
     gitCredentialId: string;
-    provider: "git" | "github";
+    provider: 'git' | 'github';
 };
 
 export const EMPTY_SOURCE_FORM: SourceFormValues = {
-    name: "",
-    provider: "github",
-    remote_url: "",
-    local_path: "",
-    ref: "main",
-    path: "",
-    adapter: "instituta",
-    default_visibility: "internal",
+    name: '',
+    provider: 'github',
+    remote_url: '',
+    local_path: '',
+    ref: 'main',
+    path: '',
+    adapter: 'instituta',
+    default_visibility: 'internal',
     is_shared: false,
-    sync_interval_minutes: "",
-    git_credential_id: "",
+    sync_interval_minutes: '',
+    git_credential_id: '',
 };
 
 /** Keys shown in the move save-first hint, in form order. */
 export const SOURCE_FORM_DIRTY_FIELD_ORDER = [
-    "name",
-    "provider",
-    "remote_url",
-    "local_path",
-    "ref",
-    "git_credential_id",
-    "path",
-    "adapter",
-    "default_visibility",
-    "sync_interval_minutes",
-    "is_shared",
+    'name',
+    'provider',
+    'remote_url',
+    'local_path',
+    'ref',
+    'git_credential_id',
+    'path',
+    'adapter',
+    'default_visibility',
+    'sync_interval_minutes',
+    'is_shared',
 ] as const satisfies ReadonlyArray<keyof SourceFormValues>;
 
-export type SourceFormDirtyFieldKey = (typeof SOURCE_FORM_DIRTY_FIELD_ORDER)[number];
+export type SourceFormDirtyFieldKey =
+    (typeof SOURCE_FORM_DIRTY_FIELD_ORDER)[number];
 
 /**
  * Host-matching credential selection: keep a still-valid choice, otherwise pick
@@ -83,10 +84,10 @@ export function resolveHostGitCredentialId(
     }
 
     if (!isLocal && matchingCredentialIds.length === 1) {
-        return matchingCredentialIds[0] ?? "";
+        return matchingCredentialIds[0] ?? '';
     }
 
-    return "";
+    return '';
 }
 
 /** Hosts whose credentials apply to an HTTPS remote URL. */
@@ -94,7 +95,7 @@ export function remoteUrlHost(remoteUrl: string): string {
     try {
         return new URL(remoteUrl).hostname.toLowerCase();
     } catch {
-        return "";
+        return '';
     }
 }
 
@@ -104,7 +105,7 @@ export function matchingGitCredentialIds(
 ): string[] {
     const host = remoteUrlHost(remoteUrl);
 
-    if (host === "") {
+    if (host === '') {
         return [];
     }
 
@@ -123,18 +124,18 @@ export function buildSourceFormValues(
         ? {
               name: editing.name,
               provider: editing.provider,
-              remote_url: editing.remote_url ?? "",
-              local_path: editing.local_path ?? "",
-              ref: editing.ref ?? "",
-              path: editing.path ?? "",
+              remote_url: editing.remote_url ?? '',
+              local_path: editing.local_path ?? '',
+              ref: editing.ref ?? '',
+              path: editing.path ?? '',
               adapter: editing.adapter,
               default_visibility: editing.default_visibility,
               is_shared: editing.is_shared,
               sync_interval_minutes:
                   editing.sync_interval_minutes === null
-                      ? "0"
+                      ? '0'
                       : String(editing.sync_interval_minutes),
-              git_credential_id: editing.git_credential_id ?? "",
+              git_credential_id: editing.git_credential_id ?? '',
           }
         : {
               ...EMPTY_SOURCE_FORM,
@@ -145,7 +146,7 @@ export function buildSourceFormValues(
               }),
           };
 
-    const isLocal = base.provider === "local";
+    const isLocal = base.provider === 'local';
 
     return {
         ...base,
@@ -162,5 +163,7 @@ export function sourceFormDirtyFieldKeys(
     data: SourceFormValues,
     defaults: SourceFormValues,
 ): SourceFormDirtyFieldKey[] {
-    return SOURCE_FORM_DIRTY_FIELD_ORDER.filter((field) => data[field] !== defaults[field]);
+    return SOURCE_FORM_DIRTY_FIELD_ORDER.filter(
+        (field) => data[field] !== defaults[field],
+    );
 }
