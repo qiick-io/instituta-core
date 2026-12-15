@@ -55,7 +55,7 @@ it('names organisation-wide as All companies with layers, and companies with Use
         ->assertAttribute(
             '[data-test="scope-switcher"]',
             'aria-label',
-            'Scope: All companies, Instituta',
+            'Scope: All companies',
         )
         ->assertSeeIn('[data-test="scope-switcher-name"]', 'All companies')
         ->assertPresent(
@@ -70,16 +70,15 @@ it('names organisation-wide as All companies with layers, and companies with Use
         ->assertSee('Client')
         ->assertSee('Product')
         ->assertAttribute(
-            '[role="menuitemradio"][aria-label="All companies, Instituta"]',
+            '[role="menuitemradio"][aria-label="All companies"]',
             'aria-checked',
             'true',
         )
-        ->assertSeeIn(
-            '[role="menuitemradio"][aria-label="All companies, Instituta"] [data-test="scope-switcher-option-secondary"]',
-            'Instituta',
+        ->assertMissing(
+            '[role="menuitemradio"][aria-label="All companies"] [data-test="scope-switcher-option-secondary"]',
         )
         ->assertPresent(
-            '[role="menuitemradio"][aria-label="All companies, Instituta"] [data-test="scope-switcher-icon"] .lucide-layers',
+            '[role="menuitemradio"][aria-label="All companies"] [data-test="scope-switcher-icon"] .lucide-layers',
         )
         ->assertPresent('[role="menuitemradio"][aria-label="Instituta, Your company"]')
         ->assertPresent(
@@ -95,6 +94,40 @@ it('names organisation-wide as All companies with layers, and companies with Use
         );
 
     $page->screenshot(false, 'scope-switcher-'.$scheme);
+})->with(['light', 'dark']);
+
+it('omits the organisation subtitle under All companies for a single organisation', function (string $scheme): void {
+    $organisation = Organisation::factory()->create(['name' => 'Luca Giardi']);
+    $ownCompany = Company::factory()->own()->create([
+        'organisation_id' => $organisation->id,
+        'name' => 'Luca Giardi',
+    ]);
+    $user = grantInstanceSuperAdmin(User::factory()->create(['locale' => 'en']));
+    app(GrantOrganisationAccessAction::class)->execute($user, $organisation, RoleEnum::Owner);
+    expect($ownCompany->name)->toBe($organisation->name);
+
+    $this->actingAs($user);
+
+    $pending = visit(route('dashboard', absolute: false));
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+
+    $page->assertPresent('[data-test="scope-switcher"]')
+        ->assertAttribute(
+            '[data-test="scope-switcher"]',
+            'aria-label',
+            'Scope: All companies',
+        )
+        ->assertSeeIn('[data-test="scope-switcher-name"]', 'All companies')
+        ->assertDontSeeIn('[data-test="scope-switcher"]', 'Luca Giardi')
+        ->click('[data-test="scope-switcher"]')
+        ->assertPresent('[role="menuitemradio"][aria-label="All companies"]')
+        ->assertMissing(
+            '[role="menuitemradio"][aria-label="All companies"] [data-test="scope-switcher-option-secondary"]',
+        )
+        ->assertPresent('[role="menuitemradio"][aria-label="Luca Giardi, Your company"]')
+        ->assertNoJavaScriptErrors();
+
+    $page->screenshot(false, 'scope-switcher-single-org-'.$scheme);
 })->with(['light', 'dark']);
 
 it('aligns option icons and names and marks the selection with a trailing check', function (): void {
@@ -180,7 +213,7 @@ it('captures the open switcher at 390px width', function (): void {
         ->inLightMode()
         ->resize(390, 844)
         ->click('[data-test="scope-switcher"]')
-        ->assertPresent('[role="menuitemradio"][aria-label="All companies, Instituta"]')
+        ->assertPresent('[role="menuitemradio"][aria-label="All companies"]')
         ->assertPresent('[role="menuitemradio"][aria-label="Instituta, Your company"]');
 
     $page->screenshot(false, 'scope-switcher-390');
@@ -237,6 +270,6 @@ it('hides the switcher control when only one scope is visible', function (): voi
         ->inLightMode()
         ->assertMissing('[data-test="scope-switcher"]')
         ->assertSee('All companies')
-        ->assertSee('Solo Org')
+        ->assertDontSee('Solo Org')
         ->assertNoJavaScriptErrors();
 });

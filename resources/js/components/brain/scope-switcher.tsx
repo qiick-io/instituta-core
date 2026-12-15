@@ -84,6 +84,31 @@ function scopePrimaryLabel(
 }
 
 /**
+ * Organisation name under "All companies" only disambiguates when the user can
+ * see more than one organisation; a single-org install often reuses that name
+ * for the own company and the subtitle then reads like a second company.
+ */
+function hasMultipleOrganisationScopes(
+    scopeOptions: InstitutaScopeOption[],
+): boolean {
+    return (
+        scopeOptions.filter(
+            (scopeOption) => scopeOption.scope_type === 'organisation',
+        ).length > 1
+    );
+}
+
+function organisationAccessibleName(
+    typeLabel: string,
+    organisationLabelWithType: string,
+    shouldShowOrganisationSubtitle: boolean,
+): string {
+    return shouldShowOrganisationSubtitle
+        ? organisationLabelWithType
+        : typeLabel;
+}
+
+/**
  * Truncates with an ellipsis and sets the native title only when the label overflows,
  * so a nested tooltip is not required inside the menu trigger button.
  */
@@ -144,6 +169,8 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
     const { instituta } = usePage().props;
     const scopes = instituta?.scopes ?? [];
     const perimeter = instituta?.perimeter;
+    const shouldShowOrganisationSubtitle =
+        hasMultipleOrganisationScopes(scopes);
 
     if (scopes.length === 0) {
         return (
@@ -166,19 +193,25 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
         currentScope,
         currentTypeLabel,
     );
-    const currentAccessibleName = t('brain.scope.optionName', {
-        name:
-            currentScope.scope_type === 'organisation'
-                ? currentTypeLabel
-                : currentScope.label,
-        type:
-            currentScope.scope_type === 'organisation'
-                ? currentScope.label
-                : currentTypeLabel,
-    });
+    const currentAccessibleName =
+        currentScope.scope_type === 'organisation'
+            ? organisationAccessibleName(
+                  currentTypeLabel,
+                  t('brain.scope.optionName', {
+                      name: currentTypeLabel,
+                      type: currentScope.label,
+                  }),
+                  shouldShowOrganisationSubtitle,
+              )
+            : t('brain.scope.optionName', {
+                  name: currentScope.label,
+                  type: currentTypeLabel,
+              });
     const currentSecondaryLabel =
         currentScope.scope_type === 'organisation'
-            ? currentScope.label
+            ? shouldShowOrganisationSubtitle
+                ? currentScope.label
+                : null
             : currentTypeLabel;
 
     if (scopes.length < 2) {
@@ -194,10 +227,12 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                 <span className="font-medium text-foreground">
                     {currentPrimaryLabel}
                 </span>
-                <span className="text-muted-foreground">
-                    {' · '}
-                    {currentSecondaryLabel}
-                </span>
+                {currentSecondaryLabel !== null ? (
+                    <span className="text-muted-foreground">
+                        {' · '}
+                        {currentSecondaryLabel}
+                    </span>
+                ) : null}
             </p>
         );
     }
@@ -267,14 +302,19 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                         );
                         const isOrganisation =
                             scopeOption.scope_type === 'organisation';
-                        const accessibleName = t('brain.scope.optionName', {
-                            name: isOrganisation
-                                ? typeLabel
-                                : scopeOption.label,
-                            type: isOrganisation
-                                ? scopeOption.label
-                                : typeLabel,
-                        });
+                        const accessibleName = isOrganisation
+                            ? organisationAccessibleName(
+                                  typeLabel,
+                                  t('brain.scope.optionName', {
+                                      name: typeLabel,
+                                      type: scopeOption.label,
+                                  }),
+                                  shouldShowOrganisationSubtitle,
+                              )
+                            : t('brain.scope.optionName', {
+                                  name: scopeOption.label,
+                                  type: typeLabel,
+                              });
                         const nextScope = scopes[index + 1];
                         const shouldSeparateAfterOrganisation =
                             isOrganisation &&
@@ -302,7 +342,8 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                                     >
                                         {primaryLabel}
                                     </span>
-                                    {isOrganisation ? (
+                                    {isOrganisation &&
+                                    shouldShowOrganisationSubtitle ? (
                                         <span
                                             data-test="scope-switcher-option-secondary"
                                             className="block truncate text-xs text-muted-foreground"
