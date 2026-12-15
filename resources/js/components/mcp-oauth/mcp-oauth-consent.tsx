@@ -32,6 +32,7 @@ export type McpOAuthConsentOption = {
     value: string;
     label: string;
     isGrantable: boolean;
+    isSensitive?: boolean;
     description?: string | null;
 };
 
@@ -90,7 +91,7 @@ export function mcpOAuthConsentResources(
     >();
 
     for (const option of scopeOptions) {
-        if (!isApiKeyScope(option.value)) {
+        if (option.isSensitive || !isApiKeyScope(option.value)) {
             continue;
         }
 
@@ -119,7 +120,7 @@ export function mcpOAuthConsentResources(
     }));
 }
 
-/** The starting selection: each requested resource at the highest level the user may grant. */
+/** The starting selection uses only the requested, non-sensitive permission levels. */
 export function mcpOAuthConsentDefaultScopes(
     scopeOptions: readonly McpOAuthConsentOption[],
 ): string[] {
@@ -301,6 +302,10 @@ export function McpOAuthConsent({
     const { t } = useTranslation();
     const effectiveAccessTitleId = useId();
     const pickerResources = mcpOAuthConsentResources(resources, scopeOptions);
+    const sensitiveOptions = scopeOptions.filter(
+        (option) => option.isSensitive,
+    );
+    const hasBrainWrite = scopes.includes('brain:write');
     const isOrganisationMissing = organisations.length > 1 && !organisation;
     const canApprove =
         canGrant &&
@@ -342,13 +347,70 @@ export function McpOAuthConsent({
                 <>
                     <ApiKeyScopePicker
                         resources={pickerResources}
-                        value={scopes}
+                        value={scopes.filter(
+                            (scope) =>
+                                !sensitiveOptions.some(
+                                    (option) => option.value === scope,
+                                ),
+                        )}
                         error={errors.scopes}
                         isDisabled={isProcessing}
                         legend={t('mcpOAuth.consent.access')}
                         description={t('mcpOAuth.consent.accessDescription')}
-                        onChange={onScopesChange}
+                        onChange={(selection) =>
+                            onScopesChange(
+                                selection.includes('brain:write')
+                                    ? [
+                                          ...selection,
+                                          ...sensitiveOptions
+                                              .filter((option) =>
+                                                  scopes.includes(option.value),
+                                              )
+                                              .map((option) => option.value),
+                                      ]
+                                    : selection,
+                            )
+                        }
                     />
+                    {sensitiveOptions.length > 0 && !hasBrainWrite && (
+                        <FieldDescription>
+                            {t('mcpOAuth.consent.sensitiveRequiresWrite')}
+                        </FieldDescription>
+                    )}
+                    {sensitiveOptions.map((option) => {
+                        const inputId = `${effectiveAccessTitleId}-${option.value}`;
+                        return (
+                            <Field key={option.value} orientation="horizontal">
+                                <input
+                                    type="checkbox"
+                                    id={inputId}
+                                    className="size-4 accent-primary"
+                                    checked={scopes.includes(option.value)}
+                                    disabled={
+                                        isProcessing ||
+                                        !option.isGrantable ||
+                                        !hasBrainWrite
+                                    }
+                                    onChange={(event) =>
+                                        onScopesChange(
+                                            event.target.checked
+                                                ? [...scopes, option.value]
+                                                : scopes.filter(
+                                                      (scope) =>
+                                                          scope !==
+                                                          option.value,
+                                                  ),
+                                        )
+                                    }
+                                />
+                                <FieldLabel htmlFor={inputId}>
+                                    {option.value === 'brain-publish:write'
+                                        ? t('mcpOAuth.consent.publishScope')
+                                        : t('mcpOAuth.consent.deleteScope')}
+                                </FieldLabel>
+                            </Field>
+                        );
+                    })}
                     {children}
                     {effectiveAccess ? (
                         <section

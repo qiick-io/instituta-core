@@ -4,21 +4,34 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Actions\RevokeMcpOAuthAfterAccountChangeAction;
+use App\Models\User;
 use App\Services\Mcp\McpOAuthAuditService;
 use App\Services\Mcp\McpOAuthConsentService;
 use App\Services\Mcp\McpOAuthCredentialService;
 use App\Services\Mcp\McpOAuthGrantService;
+use App\Services\Mcp\McpOAuthStepUpService;
 use App\Services\SettingsRepositoryService;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
+use Inertia\Inertia;
+use Laravel\Fortify\Events\RecoveryCodesGenerated;
+use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
+use Laravel\Fortify\Events\TwoFactorAuthenticationEnabled;
+use Qiick\McpOAuth\Contracts\AdminGrantOversightContract;
 use Qiick\McpOAuth\Contracts\AdminSwitchContract;
 use Qiick\McpOAuth\Contracts\ApiKeyAuthenticatorContract;
 use Qiick\McpOAuth\Contracts\AuditLoggerContract;
 use Qiick\McpOAuth\Contracts\ClientMetadataDocumentSwitchContract;
 use Qiick\McpOAuth\Contracts\ConsentProviderContract;
+use Qiick\McpOAuth\Contracts\ConsentStepUpContract;
 use Qiick\McpOAuth\Contracts\GrantAuthorizerContract;
 use Qiick\McpOAuth\Contracts\GrantCeilingContract;
 use Qiick\McpOAuth\Contracts\GrantStoreContract;
 use Qiick\McpOAuth\Contracts\McpCredentialBinderContract;
+use Qiick\McpOAuth\Enums\RevocationReasonEnum;
+use Qiick\McpOAuth\Events\McpRefreshTokenReusedEvent;
+use Qiick\McpOAuth\Listeners\RecordRefreshTokenReuseListener;
 
 /**
  * Connects the fleet MCP OAuth server to Instituta's application services.
@@ -29,9 +42,11 @@ final class InstitutaMcpOAuthServiceProvider extends ServiceProvider
     {
         $this->app->bind(AuditLoggerContract::class, McpOAuthAuditService::class);
         $this->app->bind(ConsentProviderContract::class, McpOAuthConsentService::class);
+        $this->app->bind(ConsentStepUpContract::class, McpOAuthStepUpService::class);
         $this->app->scoped(McpOAuthGrantService::class);
         $this->app->alias(McpOAuthGrantService::class, GrantCeilingContract::class);
         $this->app->alias(McpOAuthGrantService::class, GrantStoreContract::class);
+        $this->app->alias(McpOAuthGrantService::class, AdminGrantOversightContract::class);
 
         foreach ([ApiKeyAuthenticatorContract::class, GrantAuthorizerContract::class, McpCredentialBinderContract::class] as $contract) {
             $this->app->bind($contract, McpOAuthCredentialService::class);
@@ -55,5 +70,35 @@ final class InstitutaMcpOAuthServiceProvider extends ServiceProvider
                 return $this->settings->isMcpCimdAllowed();
             }
         });
+    }
+
+    public function boot(): void
+    {
+        Event::listen(McpRefreshTokenReusedEvent::class, RecordRefreshTokenReuseListener::class);
+        Event::listen(TwoFactorAuthenticationDisabled::class, function (TwoFactorAuthenticationDisabled $event): void {
+            $this->revokeAfterFactorChange($event->user, RevocationReasonEnum::TwoFactorDisabled);
+        });
+        Event::listen(TwoFactorAuthenticationEnabled::class, function (TwoFactorAuthenticationEnabled $event): void {
+            if (($event->user->getPrevious()['two_factor_secret'] ?? null) !== null) {
+                $this->revokeAfterFactorChange($event->user, RevocationReasonEnum::TwoFactorReset);
+            }
+        });
+        Event::listen(RecoveryCodesGenerated::class, function (RecoveryCodesGenerated $event): void {
+            if ($event->user->two_factor_secret !== null) {
+                $this->revokeAfterFactorChange($event->user, RevocationReasonEnum::TwoFactorReset);
+            }
+        });
+    }
+
+    /** Fortify dispatches only after it has saved the factor change. */
+    private function revokeAfterFactorChange(User $user, RevocationReasonEnum $reason): void
+    {
+        if (app(RevokeMcpOAuthAfterAccountChangeAction::class)->execute($user, $reason)) {
+            return;
+        }
+
+        $message = __('Two-factor settings changed. Connected app revocation is incomplete.');
+        abort_if(request()->expectsJson(), 503, $message);
+        Inertia::flash('toast', ['type' => 'error', 'message' => $message]);
     }
 }

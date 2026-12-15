@@ -80,7 +80,7 @@ $application = Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['setup_token', 'secret']);
+        $exceptions->dontFlash(['setup_token', 'secret', 'auth_token', 'target', 'attempt', 'code', 'assertion']);
 
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),

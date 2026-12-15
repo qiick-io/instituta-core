@@ -40,6 +40,7 @@ export type AdminUserRow = {
     /** False on your own account unless you are a super-admin. */
     can_change_roles: boolean;
     can_delete: boolean;
+    can_revoke_sessions: boolean;
     created_at: string;
     updated_at: string;
 };

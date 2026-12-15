@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Settings;
 
 use App\Actions\RevokeBrowserSessionAction;
-use App\Actions\RevokeOtherBrowserSessionsAction;
+use App\Actions\RevokeBrowserSessionsAction;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Services\BrowserSessionService;
@@ -45,14 +45,15 @@ final class BrowserSessionController extends Controller
         return to_route('sessions.index');
     }
 
-    public function destroyOthers(Request $request, RevokeOtherBrowserSessionsAction $revokeOtherBrowserSessionsAction): RedirectResponse
+    public function destroyOthers(Request $request, RevokeBrowserSessionsAction $revokeBrowserSessions): RedirectResponse
     {
         /** @var User $user */
         $user = $request->user();
 
-        $revokeOtherBrowserSessionsAction->execute($user, $request->session()->getId());
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Signed out of all other browsers.')]);
+        $isComplete = $revokeBrowserSessions->execute($user, $request->session()->getId(), $user);
+        Inertia::flash('toast', $isComplete
+            ? ['type' => 'success', 'message' => __('Signed out of all other browsers.')]
+            : ['type' => 'error', 'message' => __('Browser sessions were revoked. Connected app revocation is incomplete.')]);
 
         return to_route('sessions.index');
     }

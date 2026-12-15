@@ -54,6 +54,7 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * @property list<string> $areas Narrows the grant's areas (#334); empty: the grant's.
  * @property list<string> $path_prefixes Narrows the grant's paths (#334); empty: the grant's.
  * @property list<string> $scopes
+ * @property array{oauth_sensitive_scopes?: list<string>}|null $metadata
  * @property list<string>|null $ip_allowlist
  * @property int|null $rate_limit_per_minute
  * @property Carbon|null $expires_at
@@ -129,6 +130,7 @@ class ApiKey extends Model
             'token_version' => 'integer',
             'max_visibility' => VisibilityEnum::class,
             'scopes' => 'array',
+            'metadata' => 'array',
             'oauth_resource_scopes' => 'array',
             'ip_allowlist' => 'array',
             'rate_limit_per_minute' => 'integer',

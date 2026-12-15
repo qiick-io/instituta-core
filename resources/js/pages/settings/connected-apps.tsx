@@ -1,41 +1,94 @@
 import { Head, router, usePage } from '@inertiajs/react';
-import { AppWindow, KeyRound } from 'lucide-react';
+import { AppWindow } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
 import Heading from '@/components/heading';
+import { ConnectedAppsAdmin } from '@/components/settings/connected-apps-admin';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useCan } from '@/hooks/use-can';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
+import { oauthRequest, oauthResponseStatus } from '@/lib/mcp-oauth-http';
+import { toast } from '@/lib/toast';
 import connectedAppRoutes from '@/routes/mcp-oauth/connected-apps';
 
 type ConnectedApp = {
     id: string;
     client: { name: string | null; redirectHosts: string[] };
+    revocationReason?: string | null;
 };
 
 /** Lets the signed-in user review and revoke the MCP clients they authorised. */
 export default function ConnectedApps({
     connectedApps,
+    revokedApps,
+    pendingGrantIds,
+    adminOrganisations,
 }: {
     connectedApps: ConnectedApp[];
+    revokedApps: ConnectedApp[];
+    pendingGrantIds: string[];
+    adminOrganisations: { id: string; name: string }[];
 }) {
     const { t } = useTranslation();
     const { auth } = useCan();
     const { url } = usePage();
     const [selectedApp, setSelectedApp] = useState<ConnectedApp | null>(null);
     const [isRevoking, setIsRevoking] = useState(false);
+    const [pendingResponses, setPendingResponses] = useState<string[]>([]);
     const title = t('settingsNavigation.items.connected-apps');
-    const canManageClients = Boolean(auth.canManageSettings);
+    const canManageClients =
+        Boolean(auth.canManageSettings) || adminOrganisations.length > 0;
     const initialTab = url.includes('tab=clients') ? 'clients' : 'apps';
     const appName = (app: ConnectedApp) =>
         app.client.name || t('settings.connectedApps.unknownClient');
+    const pending = new Set([...pendingGrantIds, ...pendingResponses]);
+    const revoked = new Set(revokedApps.map((app) => app.id));
+    const apps = [...connectedApps, ...revokedApps];
+    const hasPending = apps.some((app) => pending.has(app.id));
+
+    function refresh(shouldRestoreFocus = false) {
+        router.reload({
+            only: ['connectedApps', 'revokedApps', 'pendingGrantIds'],
+            onSuccess: () => {
+                setPendingResponses([]);
+                if (shouldRestoreFocus) {
+                    requestAnimationFrame(() => {
+                        if (document.activeElement === document.body) {
+                            document
+                                .querySelector<HTMLElement>('#main-content')
+                                ?.focus({ preventScroll: true });
+                        }
+                    });
+                }
+            },
+        });
+    }
+
+    async function revoke(app: ConnectedApp) {
+        setIsRevoking(true);
+        try {
+            await oauthRequest(connectedAppRoutes.destroy(app.id));
+            refresh(true);
+        } catch (error) {
+            if (oauthResponseStatus(error) === 409) {
+                setPendingResponses((current) => [...current, app.id]);
+            } else {
+                toast.error(t('settings.connectedApps.revokeFailed'));
+            }
+        } finally {
+            setIsRevoking(false);
+            setSelectedApp(null);
+        }
+    }
 
     const appsList =
-        connectedApps.length === 0 ? (
+        apps.length === 0 ? (
             <PageEmptyState
                 compact
                 icon={AppWindow}
@@ -43,32 +96,73 @@ export default function ConnectedApps({
                 description={t('settings.connectedApps.emptyDescription')}
             />
         ) : (
-            <ul className="divide-y">
-                {connectedApps.map((app) => (
-                    <li
-                        key={app.id}
-                        className="flex flex-wrap items-center justify-between gap-2 py-3"
-                    >
-                        <div className="min-w-0 wrap-break-word">
-                            <p className="text-sm font-medium">
-                                {appName(app)}
-                            </p>
-                            <p className="text-sm text-muted-foreground">
-                                {app.client.redirectHosts.join(', ')}
-                            </p>
-                        </div>
-                        <Button
-                            variant="destructive-outline"
-                            aria-label={t('settings.connectedApps.revokeApp', {
-                                name: appName(app),
-                            })}
-                            onClick={() => setSelectedApp(app)}
+            <div className="space-y-3">
+                {hasPending && (
+                    <Alert role="status">
+                        <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+                            {t('settings.connectedApps.credentialsDisabled')}
+                            <Button
+                                variant="outline"
+                                type="button"
+                                onClick={() => refresh()}
+                            >
+                                {t('settings.connectedApps.refresh')}
+                            </Button>
+                        </AlertDescription>
+                    </Alert>
+                )}
+                <ul className="divide-y">
+                    {apps.map((app) => (
+                        <li
+                            key={app.id}
+                            className={`flex flex-wrap items-center justify-between gap-2 py-3 ${revoked.has(app.id) ? 'text-muted-foreground' : ''}`}
                         >
-                            {t('settings.connectedApps.revoke')}
-                        </Button>
-                    </li>
-                ))}
-            </ul>
+                            <div className="min-w-0 wrap-break-word">
+                                <p className="text-sm font-medium">
+                                    {appName(app)}
+                                </p>
+                                <p className="text-sm text-muted-foreground">
+                                    {app.client.redirectHosts.join(', ')}
+                                </p>
+                            </div>
+                            {pending.has(app.id) ? (
+                                <Badge variant="secondary">
+                                    {t('settings.connectedApps.pending')}
+                                </Badge>
+                            ) : revoked.has(app.id) ? (
+                                <span className="text-sm">
+                                    {t(
+                                        'settings.connectedApps.revokedWithReason',
+                                        {
+                                            reason: t(
+                                                `settings.connectedApps.reasons.${app.revocationReason ?? 'unknown'}`,
+                                                {
+                                                    defaultValue: t(
+                                                        'settings.connectedApps.reasons.unknown',
+                                                    ),
+                                                },
+                                            ),
+                                        },
+                                    )}
+                                </span>
+                            ) : (
+                                <Button
+                                    variant="destructive-outline"
+                                    aria-label={t(
+                                        'settings.connectedApps.revokeApp',
+                                        {
+                                            name: appName(app),
+                                        },
+                                    )}
+                                    onClick={() => setSelectedApp(app)}
+                                >
+                                    {t('settings.connectedApps.revoke')}
+                                </Button>
+                            )}
+                        </li>
+                    ))}
+                </ul>
+            </div>
         );
 
     return (
@@ -96,16 +190,17 @@ export default function ConnectedApps({
                                 {appsList}
                             </TabsContent>
                             <TabsContent value="clients" className="mt-6">
-                                <PageEmptyState
-                                    compact
-                                    icon={KeyRound}
-                                    title={t(
-                                        'settings.connectedApps.clientsEmptyTitle',
-                                    )}
-                                    description={t(
-                                        'settings.connectedApps.clientsEmptyDescription',
-                                    )}
-                                />
+                                {adminOrganisations.length > 0 ? (
+                                    <ConnectedAppsAdmin
+                                        organisations={adminOrganisations}
+                                    />
+                                ) : (
+                                    <p className="text-sm text-muted-foreground">
+                                        {t(
+                                            'settings.connectedApps.admin.noOrganisations',
+                                        )}
+                                    </p>
+                                )}
                             </TabsContent>
                         </Tabs>
                     ) : (
@@ -127,21 +222,9 @@ export default function ConnectedApps({
                     confirmLabel={t('settings.connectedApps.revoke')}
                     confirming={isRevoking}
                     onConfirm={() => {
-                        if (!selectedApp) {
-                            return;
+                        if (selectedApp) {
+                            void revoke(selectedApp);
                         }
-
-                        setIsRevoking(true);
-                        router.visit(
-                            connectedAppRoutes.destroy(selectedApp.id),
-                            {
-                                preserveScroll: true,
-                                onFinish: () => {
-                                    setIsRevoking(false);
-                                    setSelectedApp(null);
-                                },
-                            },
-                        );
                     }}
                 />
             </SettingsLayout>

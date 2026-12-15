@@ -123,9 +123,9 @@ it('loads the role picker catalog once for the instance administrator', function
 });
 
 it('searches, sorts and paginates users', function (): void {
-    $admin = managedUser(RoleEnum::Admin, ['first_name' => 'Zed', 'last_name' => 'Admin']);
+    $admin = managedUser(RoleEnum::Admin, ['first_name' => 'Zed', 'last_name' => 'Admin', 'email' => 'zed@example.com']);
     managedUser(attributes: ['first_name' => 'Ada', 'last_name' => 'Lovelace', 'email' => 'ada@example.com']);
-    managedUser(attributes: ['first_name' => 'Alan', 'last_name' => 'Turing']);
+    managedUser(attributes: ['first_name' => 'Alan', 'last_name' => 'Turing', 'email' => 'alan@example.com']);
 
     $this->actingAs($admin)->get(route('users.index', ['search' => 'ada@', 'sort' => 'name', 'direction' => 'asc']))
         ->assertInertia(fn (Assert $page) => $page

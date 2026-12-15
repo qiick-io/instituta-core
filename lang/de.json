@@ -25,5 +25,8 @@
     "This request was replaced, already answered or is no longer valid. Review the source again.": "Diese Anfrage wurde ersetzt, bereits beantwortet oder ist nicht mehr gültig. Prüfe die Quelle erneut.",
     "Client export ready (:count item).|Client export ready (:count items).": "Kundenexport bereit (:count Eintrag).|Kundenexport bereit (:count Einträge).",
     "Client erased (:count item removed).|Client erased (:count items removed).": "Kunde gelöscht (:count Eintrag entfernt).|Kunde gelöscht (:count Einträge entfernt).",
-    "Git credential expires in :days day|Git credential expires in :days days": "Git-Zugangsdaten laufen in :days Tag ab|Git-Zugangsdaten laufen in :days Tagen ab"
+    "Git credential expires in :days day|Git credential expires in :days days": "Git-Zugangsdaten laufen in :days Tag ab|Git-Zugangsdaten laufen in :days Tagen ab",
+    "The confirmation was invalid.": "Die Bestätigung war ungültig.",
+    "Browser sessions were revoked. Connected app revocation is incomplete.": "Browser-Sitzungen wurden widerrufen. Der Widerruf verbundener Apps ist noch offen.",
+    "Two-factor settings changed. Connected app revocation is incomplete.": "Die Zwei-Faktor-Einstellungen wurden geändert. Der Widerruf verbundener Apps ist noch offen."
 }

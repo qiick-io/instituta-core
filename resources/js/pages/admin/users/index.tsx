@@ -9,6 +9,7 @@ import { DataTableColumnHeader } from '@/components/admin/data-table-column-head
 import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
+import { RevokeUserSessions } from '@/components/admin/revoke-user-sessions';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import { UserAvatar } from '@/components/admin/user-avatar';
 import { UserFormDrawer } from '@/components/admin/user-form-drawer';
@@ -297,6 +298,9 @@ export default function AdminUsersIndex({
                     aria-label={t('users.columns.actions')}
                     className="ml-auto"
                 >
+                    {row.original.can_revoke_sessions && (
+                        <RevokeUserSessions user={row.original} />
+                    )}
                     {row.original.can_update ? (
                         <HeaderIconButton
                             type="button"
