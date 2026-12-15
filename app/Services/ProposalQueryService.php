@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\TrustLevelEnum;
+use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
@@ -34,13 +35,19 @@ final class ProposalQueryService
     {
         return $this->baseQuery($perimeter, $status)
             ->orderByDesc('created_at')
-            ->limit($limit)
-            ->get();
+            ->lazy($limit)
+            ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))
+            ->take($limit)
+            ->collect();
     }
 
     public function countInPerimeter(PerimeterData $perimeter, ?ProposalStatusEnum $status = null): int
     {
-        return $this->baseQuery($perimeter, $status)->count();
+        $entries = $this->baseQuery($perimeter, $status);
+
+        return (clone $entries)->whereNull('batch_id')->count()
+            + $entries->whereNotNull('batch_id')->lazyById()
+                ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))->count();
     }
 
     /**
@@ -61,7 +68,10 @@ final class ProposalQueryService
         }
 
         /** @var Collection<int, Proposal> $proposals */
-        $proposals = $query->limit($limit + 1)->get();
+        $proposals = $query->lazyById($limit + 1)
+            ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))
+            ->take($limit + 1)
+            ->collect();
         $hasMore = $proposals->count() > $limit;
         $page = $proposals->take($limit);
 
@@ -104,6 +114,7 @@ final class ProposalQueryService
     {
         return Proposal::query()
             ->visibleIn($perimeter)
+            ->reviewEntries()
             ->when(
                 $status instanceof ProposalStatusEnum,
                 fn ($query) => $query->where('status', $status),
@@ -117,6 +128,7 @@ final class ProposalQueryService
     {
         return Proposal::query()
             ->whereKey($proposalId)
+            ->reviewEntries()
             ->visibleIn($perimeter)
             ->first();
     }
@@ -124,7 +136,7 @@ final class ProposalQueryService
     /** @return Builder<Proposal> Proposals reviewers can write within the active scope. */
     public function forDecision(PerimeterData $perimeter): Builder
     {
-        return app(BrainPerimeterQueryService::class)->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::WRITE)
+        return app(BrainPerimeterQueryService::class)->restrict(Proposal::query()->reviewEntries(), $perimeter, BrainResourceRegistryService::WRITE)
             ->where('scope_type', $perimeter->scopeType)
             ->where('scope_id', $perimeter->scopeId);
     }
@@ -142,7 +154,63 @@ final class ProposalQueryService
             return null;
         }
 
-        return $this->toUiRow($perimeter, $proposal, includeBody: true);
+        $row = $this->toUiRow($perimeter, $proposal, includeBody: true);
+        if ($proposal->batch_id === null) {
+            return $row;
+        }
+
+        $documents = $this->batchDocuments($perimeter, $proposal);
+        if ($documents === null) {
+            return null;
+        }
+
+        $row['title'] = __('Native document batch').' ('.$documents->count().')';
+        $row['frontmatter_changes'] = null;
+        $row['body'] = $documents->map(function (Proposal $document): string {
+            $lines = [
+                $document->path,
+                'Title = '.json_encode($document->title, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
+                'Area = '.json_encode($document->area, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE),
+            ];
+            foreach ($document->frontmatter_changes ?? [] as $field => $value) {
+                if (is_string($value)) {
+                    $lines[] = $field.' = '.$value;
+                }
+            }
+
+            $body = str_replace(["\r\n", "\r"], "\n", $document->body ?? '');
+
+            return implode("\n", [...$lines, '', '    '.str_replace("\n", "\n    ", $body)]);
+        })->implode("\n\n--------------------\n\n");
+
+        return $row;
+    }
+
+    private function canSeeEntry(PerimeterData $perimeter, Proposal $proposal): bool
+    {
+        if ($proposal->batch_id === null) {
+            return true;
+        }
+
+        $batch = $this->batchRows($proposal);
+
+        return (clone $batch)->visibleIn($perimeter)->count() === $batch->count();
+    }
+
+    /** @return Collection<int, Proposal>|null Complete batch, or null if any document is outside the perimeter. */
+    public function batchDocuments(PerimeterData $perimeter, Proposal $head): ?Collection
+    {
+        $batch = $this->batchRows($head);
+        $documents = (clone $batch)->visibleIn($perimeter)->orderBy('operation_id')->get();
+
+        return $documents->isNotEmpty() && $documents->count() === $batch->count() ? $documents : null;
+    }
+
+    /** @return Builder<Proposal> */
+    private function batchRows(Proposal $head): Builder
+    {
+        return Proposal::query()->where('batch_id', $head->batch_id)->where('organisation_id', $head->organisation_id)
+            ->where('source_id', $head->source_id);
     }
 
     /**
@@ -186,13 +254,45 @@ final class ProposalQueryService
         if ($proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied) {
             $summary['status'] = 'applied';
             $summary['revision_id'] = $proposal->item_revision_id;
-        } elseif ($proposal->source()->where('provider', SourceProviderEnum::Native)->exists()) {
+            if ($proposal->action !== ProposalActionEnum::Delete) {
+                $summary['keyword_indexing'] = 'ready';
+                $summary['semantic_indexing'] = config('ai.embeddings.enabled') ? 'pending' : 'disabled';
+            }
+        } elseif ($proposal->source()->useWritePdo()->where('provider', SourceProviderEnum::Native)->exists()) {
             $summary['review_url'] = route('review.proposals.show', $proposal);
         }
+
+        if (in_array($summary['status'], ['open', 'applied'], true)) {
+            $summary['outcome'] = match (true) {
+                $proposal->getAttribute('publication_method') === 'direct' => 'applied_directly',
+                $summary['status'] === 'applied' => 'applied_after_review',
+                default => 'queued_for_review',
+            };
+        }
+        $summary['routing_reason'] = $proposal->getAttribute('native_routing_reason')
+            ?? (array_key_exists('review_url', $summary) || $summary['status'] === 'applied' ? 'unknown' : 'repository_review');
 
         return [
             ...$summary,
             'overlapping_open_proposals' => $this->overlappingOpenProposalIds($perimeter, $proposal),
+        ];
+    }
+
+    /**
+     * @param  non-empty-list<Proposal>  $proposals
+     * @return array<string, mixed>
+     */
+    public function toBatchSummary(PerimeterData $perimeter, array $proposals): array
+    {
+        return [
+            ...$this->toProposedSummary($perimeter, $proposals[0]),
+            'documents' => array_map(static fn (Proposal $document): array => [
+                'id' => $document->id,
+                'stable_key' => $document->stable_key,
+                'path' => $document->path,
+                'status' => $document->item_revision_id === null ? 'open' : 'applied',
+                ...($document->item_revision_id === null ? [] : ['revision_id' => $document->item_revision_id]),
+            ], $proposals),
         ];
     }
 
@@ -230,7 +330,7 @@ final class ProposalQueryService
             'status' => $proposal->status->value,
             'action' => $proposal->action->value,
             'stable_key' => $proposal->stable_key,
-            'title' => $proposal->title,
+            'title' => $proposal->batch_id === null ? $proposal->title : __('Native document batch'),
             'path' => $proposal->path,
             'area' => $proposal->area,
             'section_anchor' => $proposal->section_anchor,

@@ -70,6 +70,7 @@ final class ProposeBrainChangeAction
         string $surface,
         ?User $actor = null,
         ?IdempotencyKeyData $idempotency = null,
+        bool $shouldDeferNativePublication = false,
     ): Proposal {
         if ($perimeter->role === RoleEnum::Guest) {
             throw new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guests cannot propose changes.');
@@ -87,7 +88,7 @@ final class ProposeBrainChangeAction
 
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
-        $proposal = $connection->transaction(function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency): Proposal {
+        $proposal = $connection->transaction(function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency, $shouldDeferNativePublication): Proposal {
             // shortcut: the global lock serializes publications until laravel-access supports a scoped organisation fence.
             SuperAdminMutex::acquire($connection);
             $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
@@ -112,6 +113,15 @@ final class ProposeBrainChangeAction
             }
 
             $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;
+            $path = $payload->pathFor($isNative);
+            if ($path !== $payload->path) {
+                $this->screening->assertSafe([$path]);
+            }
+
+            if ($payload->nativeMetadata() !== null && (! $isNative || ! $isCreate)) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Type, trust and severity are allowed on native creates only.');
+            }
+
             if (! $isNative) {
                 $this->assertFrontmatterChanges($payload);
             }
@@ -142,14 +152,14 @@ final class ProposeBrainChangeAction
                 'action' => $payload->action,
                 'stable_key' => $isNative && $isCreate ? Str::uuid7()->toString() : $payload->stableKey,
                 'title' => $payload->title,
-                'path' => $payload->path,
+                'path' => $path,
                 'area' => $payload->areaFor($isNative),
                 'proposed_by_principal_id' => $perimeter->principalId,
                 'api_key_id' => $apiKey?->id,
                 'client_kind' => $apiKey === null ? 'web' : ($apiKey->oauth_client_id === null ? 'api_key' : 'oauth'),
                 'oauth_client_id' => $apiKey?->oauth_client_id,
                 'body' => $payload->body,
-                'frontmatter_changes' => $payload->frontmatterChanges,
+                'frontmatter_changes' => $isNative ? $payload->nativeMetadata() : $payload->frontmatterChanges,
                 'base_revision_id' => $isNative && ! $isCreate ? $payload->baseRevisionId : null,
                 'restore_revision_id' => $payload->restoreRevisionId,
                 'base_content_hash' => $base['base_content_hash'] ?? null,
@@ -170,7 +180,9 @@ final class ProposeBrainChangeAction
                     $proposal->forceFill(['area' => $restored['target']->getRawOriginal('area')])->save();
                 }
                 $author = $publishing->author($proposal, $source, $current, $lockedKey);
-                if ($publishing->canPublishDirectly($proposal, $source, $current, $lockedKey, $author['person'], $author['perimeter'])) {
+                $reason = $publishing->routingReason($proposal, $source, $current, $lockedKey, $author['person'], $author['perimeter']);
+                $proposal->forceFill(['native_routing_reason' => $reason])->save();
+                if (! $shouldDeferNativePublication && $publishing->isDirectReason($reason)) {
                     app(PublishNativeProposalAction::class)->execute($proposal, $source, $current);
                     $this->activity->proposalPublishedDirectly($proposal, $lockedKey ?? $author['person']);
                 }
@@ -180,7 +192,7 @@ final class ProposeBrainChangeAction
         });
 
         // After commit and failure-isolated: a lost notice must not turn a stored proposal into an error.
-        if ($proposal->status === ProposalStatusEnum::Open) {
+        if (! $shouldDeferNativePublication && $proposal->status === ProposalStatusEnum::Open) {
             rescue(fn () => app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
                 $proposal,
                 new ProposalOpenedNotification($proposal),

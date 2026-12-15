@@ -13,9 +13,11 @@ use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
 use League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
 use League\CommonMark\Extension\CommonMark\Node\Block\Heading;
 use League\CommonMark\Extension\CommonMark\Node\Block\ListBlock;
+use League\CommonMark\Extension\CommonMark\Node\Inline\Code;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Image;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\Node\Block\Paragraph;
+use League\CommonMark\Node\Inline\Newline;
 use League\CommonMark\Node\Inline\Text;
 use League\CommonMark\Node\Node;
 use League\CommonMark\Parser\MarkdownParser;
@@ -79,13 +81,14 @@ final class MarkdownStructureParser
                 $this->recordSectionStart($sections, $sectionStartLines, $currentStartLine);
                 $currentStartLine = $child->getStartLine() ?? $currentStartLine;
 
-                $headingText = $this->plainText($child);
+                // Keep existing section anchors when a heading contains inline code.
+                $headingText = str_replace("\n", '', $this->plainText($child, includeCode: false));
                 $level = $child->getLevel();
                 $currentHeading = $headingText;
                 $currentLevel = $level;
                 $currentAnchorParts = array_slice($currentAnchorParts, 0, max(0, $level - 1));
                 $currentAnchorParts[] = $this->slug($headingText);
-                $currentBodyLines[] = str_repeat('#', $level).' '.$headingText;
+                $currentBodyLines[] = str_repeat('#', $level).' '.$this->plainText($child);
 
                 continue;
             }
@@ -235,20 +238,21 @@ final class MarkdownStructureParser
 
     public function firstParagraphSummary(string $body, int $maxLength = 240): string
     {
-        $trimmed = trim($body);
-        if ($trimmed === '') {
-            return '';
+        foreach ($this->parser->parse($body)->children() as $block) {
+            if (! $block instanceof Paragraph) {
+                continue;
+            }
+
+            $lines = explode("\n", $this->plainText($block));
+            $prose = explode("\n", $this->plainText($block, includeCode: false));
+            $descriptive = array_filter($lines, fn (string $line, int $index): bool => preg_match('/[\p{L}\p{N}]/u', $prose[$index] ?? '') === 1, ARRAY_FILTER_USE_BOTH);
+            $summary = trim(preg_replace('/\s+/', ' ', implode(' ', $descriptive)) ?? '');
+            if ($summary !== '') {
+                return strlen($summary) <= $maxLength ? $summary : rtrim(mb_strcut($summary, 0, $maxLength - 1, 'UTF-8')).'…';
+            }
         }
 
-        $withoutHeadings = preg_replace('/^#{1,6}\s+.*$/m', '', $trimmed) ?? $trimmed;
-        $paragraph = trim(explode("\n\n", trim($withoutHeadings), 2)[0]);
-        $paragraph = preg_replace('/\s+/', ' ', $paragraph) ?? $paragraph;
-
-        if (strlen($paragraph) <= $maxLength) {
-            return $paragraph;
-        }
-
-        return rtrim(mb_strcut($paragraph, 0, $maxLength - 1, 'UTF-8')).'…';
+        return '';
     }
 
     /**
@@ -332,16 +336,18 @@ final class MarkdownStructureParser
         return trim($slug, '-') ?: 'section';
     }
 
-    private function plainText(Node $node): string
+    private function plainText(Node $node, bool $includeCode = true): string
     {
         $parts = [];
-        $this->walk($node, function (Node $descendant) use (&$parts): void {
-            if ($descendant instanceof Text) {
+        $this->walk($node, function (Node $descendant) use (&$parts, $includeCode): void {
+            if ($descendant instanceof Text || ($includeCode && $descendant instanceof Code)) {
                 $parts[] = $descendant->getLiteral();
+            } elseif ($descendant instanceof Newline) {
+                $parts[] = "\n";
             }
         });
 
-        return trim(implode('', $parts));
+        return $node instanceof Paragraph ? implode('', $parts) : trim(implode('', $parts));
     }
 
     private function nodeSourceHint(Node $node): string

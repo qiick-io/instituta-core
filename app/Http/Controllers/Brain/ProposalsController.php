@@ -91,7 +91,7 @@ final class ProposalsController extends Controller
 
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
-            'diff' => $model === null ? null : $this->diffs->forProposal($model, $perimeter),
+            'diff' => $model === null || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter),
             'canDecide' => $perimeter->role !== RoleEnum::Guest && $row['status'] === ProposalStatusEnum::Open->value
                 && $hasReview,
             'retryAttempt' => $retryAttempt,

@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Actions;
 
 use App\Brain\Enums\ItemStatusEnum;
+use App\Brain\Enums\RuleSeverityEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\IndexStringService;
 use App\Brain\Support\MarkdownStructureParser;
 use App\Enums\ContractErrorCodeEnum;
@@ -48,6 +50,12 @@ final readonly class PublishNativeProposalAction
             : null;
         $base = $restore['base'] ?? ($isCreate ? null : $this->base($proposal, $current));
         $target = $restore['target'] ?? null;
+        $classification = $isCreate ? $proposal->frontmatter_changes : null;
+        $type = $target?->getRawOriginal('type') ?? $classification['type'] ?? $current->type ?? 'note';
+        $trust = $target?->getRawOriginal('trust_level') ?? $classification['trust'] ?? $current?->trust_level->value ?? TrustLevelEnum::Untrusted->value;
+        $severity = $type === 'rule'
+            ? ($target?->getRawOriginal('severity') ?? $classification['severity'] ?? $current->severity->value ?? RuleSeverityEnum::Must->value)
+            : null;
         $area = $proposal->area ?? $current->area ?? 'inbox';
         $generation = $base === null ? 1 : (int) $base->getRawOriginal('revision_generation') + 1;
         $body = $isDelete ? null : $this->body($proposal, $base, $target);
@@ -63,9 +71,7 @@ final readonly class PublishNativeProposalAction
                 'product_id' => $source->product_id,
                 'stable_key' => $proposal->stable_key,
                 'path' => $proposal->path,
-                'type' => 'note',
                 'visibility' => $source->default_visibility,
-                'trust_level' => $source->trust_level,
                 'status' => ItemStatusEnum::Active,
             ]);
         }
@@ -77,6 +83,9 @@ final readonly class PublishNativeProposalAction
             }
 
             $item->forceFill([
+                'type' => $type,
+                'trust_level' => $trust,
+                'severity' => $severity,
                 'title' => $target->metadata['item']['title'] ?? $proposal->title,
                 'area' => $area,
                 'summary' => $this->markdown->firstParagraphSummary($body),
@@ -192,7 +201,7 @@ final readonly class PublishNativeProposalAction
 
     private function recordRevision(Proposal $proposal, Item $item, ?string $body, int $generation, ?ItemRevision $restoredFrom): ItemRevision
     {
-        $identity = Arr::only($item->getAttributes(), ['organisation_id', 'source_id', 'company_id', 'product_id', 'stable_key', 'path', 'type', 'area', 'visibility', 'trust_level', 'status']);
+        $identity = Arr::only($item->getAttributes(), ['organisation_id', 'source_id', 'company_id', 'product_id', 'stable_key', 'path', 'type', 'area', 'visibility', 'trust_level', 'status', 'severity']);
         $revision = (new ItemRevision)->forceFill([
             ...$identity,
             'item_id' => $item->id,
@@ -203,7 +212,7 @@ final readonly class PublishNativeProposalAction
             'proposal_id' => $proposal->id,
             'restored_from_revision_id' => $restoredFrom?->id,
             'metadata' => [
-                'item' => [...$identity, 'id' => $item->id, 'title' => $item->title, 'content_hash' => $item->content_hash, 'token_estimate' => $item->token_estimate],
+                'item' => [...$identity, 'id' => $item->id, 'title' => $item->title, 'summary' => $item->summary, 'content_hash' => $item->content_hash, 'token_estimate' => $item->token_estimate],
                 'sections' => [],
                 'tables' => [],
                 'links' => [],

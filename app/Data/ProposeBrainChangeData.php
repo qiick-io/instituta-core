@@ -31,7 +31,24 @@ readonly class ProposeBrainChangeData
         public ?string $target = null,
         public ?string $baseRevisionId = null,
         public ?string $restoreRevisionId = null,
+        public ?string $type = null,
+        public ?string $trust = null,
+        public ?string $severity = null,
     ) {}
+
+    /** @return array{type?: string, trust?: string, severity?: string}|null */
+    public function nativeMetadata(): ?array
+    {
+        $fields = array_filter(['type' => $this->type, 'trust' => $this->trust, 'severity' => $this->severity], is_string(...));
+
+        return $fields === [] ? null : $fields;
+    }
+
+    /** Canonicalize before checking grants, path collisions and erasure suppressions. */
+    public function pathFor(bool $isNative): string
+    {
+        return $isNative && $this->action === ProposalActionEnum::Create ? strtolower($this->path) : $this->path;
+    }
 
     /** Native creates without an explicit area use the scope's reserved Inbox. */
     public function areaFor(bool $isNative): ?string
@@ -65,6 +82,9 @@ readonly class ProposeBrainChangeData
             target: $optionalString('target'),
             baseRevisionId: $optionalString('base_revision_id'),
             restoreRevisionId: $optionalString('restore_revision_id'),
+            type: $optionalString('type'),
+            trust: $optionalString('trust'),
+            severity: $optionalString('severity'),
         );
     }
 }

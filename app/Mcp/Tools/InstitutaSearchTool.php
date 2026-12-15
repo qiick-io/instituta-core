@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Mcp\Tools;
 
+use App\Enums\ContractErrorCodeEnum;
 use App\Mcp\Support\LocalBrainContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Laravel\Mcp\Request;
@@ -23,7 +24,8 @@ class InstitutaSearchTool extends Tool
     public function schema(JsonSchema $schema): array
     {
         return [
-            'q' => $schema->string()->description('Search query')->required(),
+            'q' => $schema->string()->description('Search text. Required if query is omitted.'),
+            'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'limit' => $schema->integer()->description('Max results (default 20, max 50)')->nullable(),
         ];
@@ -31,10 +33,15 @@ class InstitutaSearchTool extends Tool
 
     public function handle(Request $request): Response
     {
+        $query = $request->get('q', $request->get('query'));
+        if (! is_string($query) || trim($query) === '') {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send non-empty text in q (or query).'));
+        }
+
         $repo = $this->brain->repository();
         $items = $this->brain->reader()->search(
             $repo,
-            (string) $request->get('q', ''),
+            $query,
             $request->get('area'),
             (int) ($request->get('limit') ?? 20),
         );

@@ -14,6 +14,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Jobs\MaterialiseProposalJob;
+use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
@@ -26,6 +27,7 @@ use App\Services\NativePublishingPolicyService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\ProposalContentScreeningService;
 use App\Services\ProposalQueryService;
+use Illuminate\Support\Facades\DB;
 use Qiick\Access\SuperAdminMutex;
 
 /**
@@ -157,24 +159,51 @@ final class UpdateProposalStatusAction
         Organisation::query()->lockForUpdate()->findOrFail($proposal->organisation_id);
         $source = Source::query()->where('organisation_id', $proposal->organisation_id)->lockForUpdate()->findOrFail($proposal->source_id);
 
-        if ($isAccepting) {
-            $current = $policy->currentItem($proposal, $source);
-            $author = $policy->author($proposal, $source, $current, $lockedKey);
-            $policy->assertReviewer($perimeter, $actor, $proposal, $source, $current, $author['person']->id, true);
-
-            return app(PublishNativeProposalAction::class)->execute($proposal, $source, $current, $perimeter->principalId, $decision->note);
+        $documents = $proposal->batch_id === null
+            ? collect([$proposal])
+            : app(ProposalQueryService::class)->batchDocuments($perimeter, $proposal);
+        if ($documents === null) {
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'The proposal is outside your perimeter.');
         }
 
-        $authorUserId = $key === null ? $proposal->proposedByPrincipal?->user_id : $key->created_by;
-        $policy->assertReviewer($perimeter, $actor, $proposal, $source, null, $authorUserId, false);
-        $proposal->forceFill([
+        $batch = $proposal->batch_id === null ? null : DB::table('proposal_batches')
+            ->where('organisation_id', $source->organisation_id)->where('source_id', $source->id)->where('id', $proposal->batch_id);
+        if ($isAccepting && $batch !== null && ! (clone $batch)->where('status', ProposalStatusEnum::Open->value)->where('expires_at', '>', now())->exists()) {
+            throw new ContractException(ContractErrorCodeEnum::ProposalNotOpen, 'This batch has expired. Submit it again for review.');
+        }
+
+        foreach ($documents as $document) {
+            $this->decideNativeDocument($perimeter, $document, $decision, $actor, $source, $lockedKey);
+        }
+        $batch?->update(['status' => $decision->status->value, 'updated_at' => now()]);
+
+        return $proposal->refresh();
+    }
+
+    private function decideNativeDocument(PerimeterData $perimeter, Proposal $document, UpdateProposalStatusData $decision, User $actor, Source $source, ?ApiKey $key): void
+    {
+        if ($document->status !== ProposalStatusEnum::Open) {
+            throw new ContractException(ContractErrorCodeEnum::ProposalNotOpen, 'Only open proposals can change status.');
+        }
+
+        $policy = app(NativePublishingPolicyService::class);
+        if ($decision->status === ProposalStatusEnum::Accepted) {
+            $current = $policy->currentItem($document, $source);
+            $author = $policy->author($document, $source, $current, $key);
+            $policy->assertReviewer($perimeter, $actor, $document, $source, $current, $author['person']->id, true);
+            app(PublishNativeProposalAction::class)->execute($document, $source, $current, $perimeter->principalId, $decision->note);
+
+            return;
+        }
+
+        $authorUserId = $key === null ? $document->proposedByPrincipal?->user_id : $key->created_by;
+        $policy->assertReviewer($perimeter, $actor, $document, $source, null, $authorUserId, false);
+        $document->forceFill([
             'status' => ProposalStatusEnum::Rejected,
             'decided_by_principal_id' => $perimeter->principalId,
             'decided_at' => now(),
             'decision_note' => $decision->note,
             'body' => null,
         ])->save();
-
-        return $proposal;
     }
 }

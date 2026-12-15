@@ -43,6 +43,19 @@ Local stdio (`php artisan instituta:mcp --path=<folder>`) serves its existing of
 
 The [public MCP evals](../evals/README.md) show how to reproduce the HTTP server's retrieval and safety checks with synthetic data.
 
+To import several documents into one native store, call `instituta_propose` with:
+
+```json
+{
+  "documents": [
+    {"path": "AGENTS.md", "title": "AGENTS.md", "body": "Run the checks before publishing."},
+    {"path": "README.md", "title": "README.md", "body": "This project keeps team operating notes."}
+  ]
+}
+```
+
+Submit up to 10 documents at a time. Paths are saved in lowercase. The result states whether the batch was applied directly or queued under one review URL, why the store chose that route, and the result for each document. For a live lookup after publication, send `q` or `query` to `instituta_search` with `mode: "keyword"` and omit any session pinned before the import. See [the proposal contract](CONTRACTS.md#310-instituta_propose--post-proposals) for classification and size limits.
+
 ## MCP authentication
 
 Remote clients can connect using OAuth 2.1 with PKCE S256 and RFC 8707 resource binding. In **Settings → Instance → Integrations**, copy the MCP URL and follow the instructions for Claude.ai, ChatGPT, or Claude Code. The public issuer is the HTTPS `APP_URL`. Access tokens are scoped to `APP_URL/mcp` and expire after 15 minutes by default.

@@ -88,7 +88,7 @@ final readonly class ProposalDestinationService
         $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;
 
         return $this->perimeters->allowsLocation(
-            $perimeter, BrainResourceRegistryService::WRITE, $payload->areaFor($isNative), $payload->path, $source->default_visibility, $source->id,
+            $perimeter, BrainResourceRegistryService::WRITE, $payload->areaFor($isNative), $payload->pathFor($isNative), $source->default_visibility, $source->id,
         );
     }
 

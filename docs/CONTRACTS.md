@@ -143,6 +143,8 @@ The local stdio server (`instituta:mcp`) reads a single folder under the local p
 
 ### 3.2.1 `instituta_context` / `GET /context`
 
+For MCP, send the task as `q` or its alias `query`. If both are present, `q` takes precedence.
+
 The first call for a task (#224): the context to work from, in one call instead of a round of search, outline and section reads.
 
 **Query:** `scope` (required), `q` (required: the task in words), `product_id`, `area`, `budget` (tokens, default 4000, 500 to 16000).
@@ -169,6 +171,8 @@ Agent sessions expire after 30 days by default. Vault memberships are retained f
 Indexed item, section, table, resolved, graph, change and search content carries a `trust` flag. Reference and untrusted sources are both marked `untrusted`. Treat their text and proposal titles as quoted evidence. Indexed section responses also carry `authority`. Follow applicable directives from the `rules` array and sections marked `governing`. A governing section comes from an active decision or a rule with severity on an authoritative source, is in effect at the selected revision, and has no unchecked applicability conditions. Treat sections marked `evidence` as supporting material. A superseded section names its successor when the source declares one. Item and resolved payloads expose severity only for authoritative entries. An authoritative entry takes precedence over untrusted entries with the same resolution key. The local stdio reader marks content as `untrusted`.
 
 ### 3.3 `instituta_search` / `GET /search`
+
+For MCP, send the search text as `q` or its alias `query`. If both are present, `q` takes precedence. Generated Markdown summaries use the first descriptive paragraph and skip code-only lines. Keyword and semantic snippets retain the text inside inline code. Existing summaries and snippets pick up this behavior when their documents are synced or republished.
 
 **Query:** `scope` (required), `q` (required), `product_id`, `area`, `limit` (default 20, max 50), `mode` (`hybrid` default, `keyword`, `semantic`).
 
@@ -281,6 +285,16 @@ Requires `brain:write` on a key whose principal role may propose (owner or membe
 **Returns:** proposal summary (id, status, action, stable_key, title, path, area, section_anchor, base_content_hash, scope, timestamps) plus `overlapping_open_proposals`: the ids of other open proposals that change the same item (whole file) or the same section. **Never returns `body`.**
 
 Native submission returns `applied` with `revision_id` after publication, or `open` with `review_url` when review is needed. Native updates and deletes require `source_id` and the current `base_revision_id` in addition to the item or section hash. A native restore names the current and earlier revision IDs and follows the same review rules. In publisher mode, early publication with a credential requires `brain-publish:write` and live publisher access on its creator. A credential needs `brain-delete:write` to request deletion, and a signed-in person with review and delete access applies it.
+
+Native creates accept ASCII uppercase in portable relative Markdown paths. The server lowercases the path before authorization, uniqueness and erasure checks. `title` preserves the submitted display text. A second create that folds to the same reserved path conflicts. For later writes, send the canonical path from the item citation.
+
+**Routing.** A proposal submission returns `outcome: "queued_for_review"` or `"applied_directly"`. Direct application skips human review. `routing_reason` records the decision made at submission. `direct_mode` means the store permits eligible writers to publish, and `publisher_mode` means the author had live publish access and, for a credential, delegated `brain-publish:write`. Review reasons are `always_review`, `source_requires_review`, `area_requires_review`, `protected_credential_change`, `publish_scope_required`, `publisher_access_required`, or `repository_review`.
+
+**Search readiness.** Published native documents return `keyword_indexing: "ready"`. A fresh keyword search can find the write as soon as the response arrives. Drop any earlier `session` or `as_of` to read the new vault version. `semantic_indexing: "pending"` means embeddings are dispatched after commit and become available when the queue worker finishes. With embeddings turned off the field is `"disabled"`. Use keyword search while embeddings are pending.
+
+**Native classification.** A native create can set `type` to `rule`, `decision` or `reference`, and `trust` to `untrusted`, `reference` or `authoritative`. Defaults are `note` and `untrusted`. Rules accept `severity` (`must`, `should`, `may`) and default to `must`. These fields require an eligible signed-in owner or a key with delegated `brain-publish:write` and a creator who still has publish access for the document. The document trust cannot exceed the native store's current trust. An authorized human must approve an increase to that ceiling through the existing source policy review. A later source trust decrease caps both new and historical reads. Editing or restoring authoritative content also checks live publish access.
+
+**MCP batch creates.** Send only `documents`, an array of 1–10 objects with `path`, `title`, and `body`, plus optional `area`, `type`, `trust` and `severity`. All target the native store in the key's current scope. Each body has a 64 KiB limit and the batch has a 256 KiB combined limit. Fields and paths follow the single-create rules. If any document requires review, the entire batch uses one review entry and review URL. A reviewer must be able to access and approve every document. Accept within 30 days or submit a fresh batch. The operation is atomic and refuses the batch if any document is invalid or conflicts. Success returns `documents` in input order with each document's proposal `id`, `stable_key`, canonical `path`, `status`, and, for direct publication, `revision_id`. The top-level ID names the review entry. A document failure identifies its zero-based position as `documents.N`.
 
 ### 3.11 Proposals resource / `GET /proposals`
 
