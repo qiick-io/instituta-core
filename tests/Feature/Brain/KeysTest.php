@@ -60,6 +60,18 @@ it('lists api keys for an owner', function (): void {
             ->where('keys.0.revoked', false));
 });
 
+it('includes the perimeter name on each api key row so the list is not scope_type only', function (): void {
+    $seed = keysSeed();
+
+    $this->actingAs($seed['user'])
+        ->get(route('api-keys.index'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('settings/api-keys')
+            ->where('keys.0.scope_type', 'organisation')
+            ->where('keys.0.scope_name', 'Keys Org'));
+});
+
 it('hides keys from non-owners', function (): void {
     $user = User::factory()->create();
     $org = Organisation::factory()->create();

@@ -2071,7 +2071,12 @@
             "nameHelpLabel": "About the key name",
             "expiresAtHelpLabel": "About the expiry",
             "ipAllowlistHelpLabel": "About allowed IP addresses",
-            "rateLimitHelpLabel": "About the request rate limit"
+            "rateLimitHelpLabel": "About the request rate limit",
+            "perimeterWorksIn": "This key only works in: {{name}} ({{type}})",
+            "perimeterSummary": "{{name}} ({{type}})",
+            "perimeterChange": "Change scope",
+            "perimeterHelpLabel": "About the key perimeter",
+            "perimeterHelp": "The key is limited to the perimeter selected in the header. Switch scope there before creating the key if you need a different organisation, company or product."
         },
         "scopes": {
             "legend": "Permissions",
@@ -2131,7 +2136,8 @@
             "unavailable": "Could not check access."
         },
         "detail": {
-            "title": "API key details"
+            "title": "API key details",
+            "perimeter": "Perimeter"
         }
     },
     "secretOnce": {

@@ -37,7 +37,8 @@ type KeyRow = ApiKeyListRow & {
     id: string;
     principal_name: string | null;
     principal_type: string | null;
-    scope_type: string;
+    scope_type: 'organisation' | 'company' | 'product';
+    scope_name: string;
     role: string;
 };
 
@@ -223,9 +224,24 @@ export default function ApiKeys({
         {
             id: 'scope',
             header: t('brain.keys.colScope'),
-            cell: ({ row }) => (
-                <Badge variant="outline">{row.original.scope_type}</Badge>
-            ),
+            cell: ({ row }) => {
+                const key = row.original;
+                const typeLabel = t(`brain.scope.types.${key.scope_type}`, {
+                    defaultValue: key.scope_type,
+                });
+
+                return (
+                    <span className="flex max-w-56 min-w-0 items-center gap-1.5">
+                        <TruncatedText
+                            className="min-w-0"
+                            text={key.scope_name}
+                        />
+                        <Badge variant="outline" className="shrink-0">
+                            {typeLabel}
+                        </Badge>
+                    </span>
+                );
+            },
         },
         ...baselineColumns.slice(-1),
     ];
@@ -238,6 +254,7 @@ export default function ApiKeys({
                 key.name,
                 key.key_prefix,
                 key.scope_type,
+                key.scope_name,
                 key.role,
                 ...key.scopes.filter(isApiKeyScope),
             ].some((value) => value.toLowerCase().includes(query)),

@@ -1,4 +1,4 @@
-import { useForm } from '@inertiajs/react';
+import { useForm, usePage } from '@inertiajs/react';
 import { KeyRound } from 'lucide-react';
 import { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +12,7 @@ import type { ApiKeyFormValues } from '@/components/api-keys/api-key-form';
 import { BrainAccessFields } from '@/components/brain/brain-access-fields';
 import { FormFooterActions } from '@/components/form-footer-actions';
 import { UnsavedChangesGuard } from '@/components/unsaved-changes-guard';
+import { Button } from '@/components/ui/button';
 import {
     Drawer,
     DrawerBody,
@@ -21,6 +22,7 @@ import {
     DrawerHeader,
     DrawerTitle,
 } from '@/components/ui/drawer';
+import { FieldHelp } from '@/components/ui/field-help';
 import { useReturnFocus } from '@/hooks/use-return-focus';
 import { apiKeyAccessLevel } from '@/lib/api-key-scopes';
 import { effectiveAccess } from '@/routes/api-keys';
@@ -82,7 +84,21 @@ export function ApiKeyCreateDialog({
 }) {
     const returnFocus = useReturnFocus();
     const { t } = useTranslation();
+    const { instituta } = usePage().props;
     const form = useForm<BrainKeyFormValues>(EMPTY_API_KEY_FORM);
+    const perimeter = instituta?.perimeter;
+    const perimeterName =
+        instituta?.label ??
+        instituta?.scopes.find(
+            (scopeOption) =>
+                perimeter !== null &&
+                perimeter !== undefined &&
+                scopeOption.scope_type === perimeter.scope_type &&
+                scopeOption.scope_id === perimeter.scope_id,
+        )?.label ??
+        null;
+    const perimeterType = perimeter?.scope_type;
+    const canChangePerimeter = (instituta?.scopes.length ?? 0) > 1;
     const canGrantWrite = canIssueWriteKey && form.data.role !== 'guest';
     const previewQuery = new URLSearchParams({
         principal: form.data.principal,
@@ -235,6 +251,58 @@ export function ApiKeyCreateDialog({
                         </DrawerHeader>
 
                         <DrawerBody>
+                            {perimeterName !== null &&
+                            perimeterType !== undefined ? (
+                                <div
+                                    className="mb-6 space-y-1"
+                                    data-test="api-key-perimeter"
+                                >
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                        <p className="text-sm text-foreground">
+                                            {t(
+                                                'apiKeys.form.perimeterWorksIn',
+                                                {
+                                                    name: perimeterName,
+                                                    type: t(
+                                                        `brain.scope.types.${perimeterType}`,
+                                                    ),
+                                                },
+                                            )}
+                                        </p>
+                                        <FieldHelp
+                                            label={t(
+                                                'apiKeys.form.perimeterHelpLabel',
+                                            )}
+                                        >
+                                            {t('apiKeys.form.perimeterHelp')}
+                                        </FieldHelp>
+                                        {canChangePerimeter ? (
+                                            <Button
+                                                type="button"
+                                                variant="link"
+                                                className="h-auto px-0 text-sm"
+                                                data-test="api-key-perimeter-change"
+                                                onClick={() => {
+                                                    form.reset();
+                                                    onOpenChange(false);
+                                                    window.setTimeout(() => {
+                                                        document
+                                                            .querySelector<HTMLElement>(
+                                                                '[data-test="scope-switcher"]',
+                                                            )
+                                                            ?.click();
+                                                    }, 150);
+                                                }}
+                                            >
+                                                {t(
+                                                    'apiKeys.form.perimeterChange',
+                                                )}
+                                            </Button>
+                                        ) : null}
+                                    </div>
+                                </div>
+                            ) : null}
+
                             <ApiKeyForm
                                 id="api-key-create-form"
                                 values={form.data}

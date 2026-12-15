@@ -23,7 +23,12 @@ import { useReturnFocus } from '@/hooks/use-return-focus';
 import { apiKeyStatus } from '@/lib/api-key-scopes';
 
 type ApiKeyDetailDrawerProps = {
-    apiKey: ApiKeyListRow | null;
+    apiKey:
+        | (ApiKeyListRow & {
+              scope_name?: string;
+              scope_type?: 'organisation' | 'company' | 'product' | string;
+          })
+        | null;
     timeZone: string;
     onClose: () => void;
 };
@@ -82,6 +87,27 @@ export function ApiKeyDetailDrawer({
                                 {apiKey.key_prefix}…
                             </dd>
                         </div>
+                        {apiKey.scope_name ? (
+                            <div>
+                                <dt className="font-medium text-foreground">
+                                    {t('apiKeys.detail.perimeter')}
+                                </dt>
+                                <dd>
+                                    {apiKey.scope_type
+                                        ? t('apiKeys.form.perimeterSummary', {
+                                              name: apiKey.scope_name,
+                                              type: t(
+                                                  `brain.scope.types.${apiKey.scope_type}`,
+                                                  {
+                                                      defaultValue:
+                                                          apiKey.scope_type,
+                                                  },
+                                              ),
+                                          })
+                                        : apiKey.scope_name}
+                                </dd>
+                            </div>
+                        ) : null}
                         <div>
                             <dt className="font-medium text-foreground">
                                 {t('apiKeys.list.expires')}

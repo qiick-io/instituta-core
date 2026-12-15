@@ -2071,7 +2071,12 @@
             "nameHelpLabel": "Hilfe zum Schlüsselnamen",
             "expiresAtHelpLabel": "Hilfe zum Ablaufdatum",
             "ipAllowlistHelpLabel": "Hilfe zu erlaubten IP-Adressen",
-            "rateLimitHelpLabel": "Hilfe zur Anfragerate"
+            "rateLimitHelpLabel": "Hilfe zur Anfragerate",
+            "perimeterWorksIn": "Dieser Schlüssel gilt nur in: {{name}} ({{type}})",
+            "perimeterSummary": "{{name}} ({{type}})",
+            "perimeterChange": "Bereich ändern",
+            "perimeterHelpLabel": "Hilfe zum Schlüsselperimeter",
+            "perimeterHelp": "Der Schlüssel ist auf den im Kopfbereich gewählten Perimeter beschränkt. Wechseln Sie dort den Scope, bevor Sie den Schlüssel erstellen, wenn Sie eine andere Organisation, Firma oder ein anderes Produkt brauchen."
         },
         "scopes": {
             "legend": "Berechtigungen",
@@ -2131,7 +2136,8 @@
             "unavailable": "Der Zugriff konnte nicht geprüft werden."
         },
         "detail": {
-            "title": "Details zum API-Schlüssel"
+            "title": "Details zum API-Schlüssel",
+            "perimeter": "Perimeter"
         }
     },
     "secretOnce": {

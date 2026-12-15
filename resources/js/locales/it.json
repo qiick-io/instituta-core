@@ -2108,7 +2108,12 @@
             "nameHelpLabel": "Informazioni sul nome della chiave",
             "expiresAtHelpLabel": "Informazioni sulla scadenza",
             "ipAllowlistHelpLabel": "Informazioni sugli indirizzi IP consentiti",
-            "rateLimitHelpLabel": "Informazioni sul limite di richieste"
+            "rateLimitHelpLabel": "Informazioni sul limite di richieste",
+            "perimeterWorksIn": "Questa chiave funziona solo in: {{name}} ({{type}})",
+            "perimeterSummary": "{{name}} ({{type}})",
+            "perimeterChange": "Cambia ambito",
+            "perimeterHelpLabel": "Informazioni sul perimetro della chiave",
+            "perimeterHelp": "La chiave è limitata al perimetro selezionato nell’intestazione. Cambia ambito lì prima di creare la chiave se ti serve un’organizzazione, un’azienda o un prodotto diverso."
         },
         "scopes": {
             "legend": "Permessi",
@@ -2169,7 +2174,8 @@
             "unavailable": "Impossibile verificare l'accesso."
         },
         "detail": {
-            "title": "Dettagli della chiave API"
+            "title": "Dettagli della chiave API",
+            "perimeter": "Perimetro"
         }
     },
     "secretOnce": {

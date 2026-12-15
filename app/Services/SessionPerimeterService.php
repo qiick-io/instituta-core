@@ -251,20 +251,22 @@ final class SessionPerimeterService
 
     private function labelForGrant(BrainGrantData $grant): string
     {
-        return match ($grant->scopeType) {
-            ScopeTypeEnum::Organisation => (string) (Organisation::query()->whereKey($grant->scopeId)->value('name') ?? $grant->scopeId),
-            ScopeTypeEnum::Company => (string) (Company::query()->whereKey($grant->scopeId)->value('name') ?? $grant->scopeId),
-            ScopeTypeEnum::Product => (string) (Product::query()->whereKey($grant->scopeId)->value('name') ?? $grant->scopeId),
-        };
+        return $this->labelForScope($grant->scopeType, $grant->scopeId);
     }
 
     /** Human-readable name of an already authorized scope. */
     public function labelFor(PerimeterData $perimeter): string
     {
-        return match ($perimeter->scopeType) {
-            ScopeTypeEnum::Organisation => (string) (Organisation::query()->whereKey($perimeter->scopeId)->value('name') ?? $perimeter->scopeId),
-            ScopeTypeEnum::Company => (string) (Company::query()->whereKey($perimeter->scopeId)->value('name') ?? $perimeter->scopeId),
-            ScopeTypeEnum::Product => (string) (Product::query()->whereKey($perimeter->scopeId)->value('name') ?? $perimeter->scopeId),
+        return $this->labelForScope($perimeter->scopeType, $perimeter->scopeId);
+    }
+
+    /** Resolve the display name for a scope type and id (API keys list, session label). */
+    public function labelForScope(ScopeTypeEnum $scopeType, string $scopeId): string
+    {
+        return match ($scopeType) {
+            ScopeTypeEnum::Organisation => (string) (Organisation::query()->whereKey($scopeId)->value('name') ?? $scopeId),
+            ScopeTypeEnum::Company => (string) (Company::query()->whereKey($scopeId)->value('name') ?? $scopeId),
+            ScopeTypeEnum::Product => (string) (Product::query()->whereKey($scopeId)->value('name') ?? $scopeId),
         };
     }
 }
