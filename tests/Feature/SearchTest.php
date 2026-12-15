@@ -510,6 +510,38 @@ it('materializes MySQL live search authorisation before ranking sections', funct
     expect($ranking['query'])->toContain('select distinct `record_key`, `boundary_key`');
 });
 
+it('ranks MySQL phrase prefixes in a single window over materialized section features', function (): void {
+    $connection = DB::connection();
+    if ($connection->getDriverName() !== 'mysql') {
+        $this->markTestSkipped('This regression exercises the MySQL ranking plan.');
+    }
+
+    $seed = searchSeed();
+    $ascii = searchIndexItem($seed, 'ASCII note', "QUASAR,\n--  reflectors.", 'rules/ascii.md');
+    $unicode = searchIndexItem($seed, 'Unicode note', 'Équipe: quasar…reflectors.', 'rules/unicode.md');
+    $separated = searchIndexItem($seed, 'Separated note', 'quasar_reflector then quasar and reflector.', 'rules/separated.md');
+    $query = http_build_query(['scope' => $seed['org']->id, 'q' => 'quasar reflector']);
+    $connection->enableQueryLog();
+
+    try {
+        $response = $this->getJson('/api/v1/search?'.$query, ['Authorization' => 'Bearer '.$seed['plain']])->assertOk();
+        $ranking = collect($connection->getQueryLog())->first(fn (array $entry): bool => str_contains($entry['query'], 'ranked_sections'));
+    } finally {
+        $connection->disableQueryLog();
+        $connection->flushQueryLog();
+    }
+
+    $scores = array_column($response->json('results'), 'score', 'id');
+    expect($scores)->toHaveCount(3);
+    expect($scores[$ascii->id])->toBe(round(2 * (1.5 + log(4 / 3)), 6))
+        ->and($scores[$unicode->id])->toBe($scores[$ascii->id])
+        ->and($scores[$separated->id])->toBe(1.6667);
+
+    $plan = $connection->selectOne('EXPLAIN FORMAT=TREE '.$ranking['query'], $ranking['bindings']);
+    expect(substr_count($plan->EXPLAIN, 'Window aggregate'))->toBe(1);
+    expect($plan->EXPLAIN)->toContain('Table scan on keyword_features');
+});
+
 it('ranks MySQL prefixes without timing out on megabyte sections that miss a term', function (): void {
     if (DB::getDriverName() !== 'mysql') {
         $this->markTestSkipped('This regression exercises the MySQL keyword driver.');

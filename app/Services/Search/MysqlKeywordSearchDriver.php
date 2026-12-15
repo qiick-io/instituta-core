@@ -84,8 +84,8 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     }
 
     /**
-     * Normalize ASCII sections once for bytewise prefix checks. Keep ICU's Unicode
-     * word boundaries and case folding whenever the terms or the section need them.
+     * Collapse ASCII separator runs to single spaces so both terms and phrases can use
+     * bytewise prefix checks. Keep ICU word boundaries and case folding for Unicode.
      *
      * @param  list<string>  $terms
      */
@@ -97,7 +97,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             // LIMIT prevents the lateral expression from being inlined into every term check.
             $ranked->joinLateral(DB::query()->selectRaw("
                 CASE WHEN OCTET_LENGTH($text) = CHAR_LENGTH($text) THEN
-                    CAST(CONCAT(' ', REGEXP_REPLACE(LOWER($text COLLATE utf8mb4_bin), '[^a-z0-9_ ]+', ' ', 1, 0, 'c')) AS BINARY)
+                    CAST(CONCAT(' ', REGEXP_REPLACE(LOWER($text COLLATE utf8mb4_bin), '[^a-z0-9_]+', ' ', 1, 0, 'c')) AS BINARY)
                 END AS ascii_words
             ")->limit(1), 'keyword_text');
         }
@@ -105,7 +105,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         foreach ($terms as $position => $term) {
             $prefix = self::WORD_START.str_replace(' ', '[^[:alnum:]_]+', $term);
             $regex = 'REGEXP_LIKE('.self::SECTION_TEXT.", ?, 'i')";
-            if ($usesAsciiPath && ! str_contains($term, ' ')) {
+            if ($usesAsciiPath) {
                 $ranked->selectSub("SELECT IF(keyword_text.ascii_words IS NULL, $regex,
                     LOCATE(CAST(? AS BINARY), keyword_text.ascii_words) > 0)", 'term_'.$position)
                     ->addBinding([$prefix, ' '.$term], 'select');
