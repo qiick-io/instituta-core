@@ -6,6 +6,8 @@ Contract reference: [`CONTRACTS.md`](CONTRACTS.md) (approved working contract th
 
 API keys are bearer tokens (`Authorization: Bearer ik_…`). Keys are scoped to an organisation (or tighter company/product scope) with a role and max visibility. Create/list/revoke: `instituta:key:*` or the owner UI. Authenticated key traffic is rate-limited by each key's `rate_limit_per_minute` (form max 10000). `INSTITUTA_MCP_RATE_LIMIT` only throttles unauthenticated / keyless contract routes. Missing, unknown or invalid Bearer keys are limited per IP by `API_KEYS_FAILED_ATTEMPTS_PER_MINUTE` (default 20) on both `/api/v1` and `/mcp`.
 
+In **Settings → API keys → Create API key**, **Scope** starts with the organisation, company or product selected in the header when you can issue keys there. If you have no owner grant there, choose one of the eligible scopes. Changing the form scope keeps the header selection and refreshes the available permissions and areas. The key is issued for the chosen scope, whose name appears in the list and the key details. The server verifies the owner grant, requested limits and ability delegation for that scope at issuance. See [ADR 0011](adr/0011-explicit-api-key-issuance-scope.md).
+
 ## REST (`/api/v1`)
 
 OpenAPI: `GET /api/v1/openapi.json`.

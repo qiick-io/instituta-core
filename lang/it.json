@@ -1,4 +1,8 @@
 {
+    "You cannot create API keys in this scope. Choose a scope you own.": "Non puoi creare chiavi API in questo ambito. Scegli un ambito di cui sei titolare.",
+    "Choose areas available in this scope.": "Scegli le aree disponibili in questo ambito.",
+    "Choose a folder available in this scope.": "Scegli una cartella disponibile in questo ambito.",
+    "Choose a visibility level you can grant in this scope.": "Scegli un livello di visibilità che puoi concedere in questo ambito.",
     " Native changes can publish immediately in a Direct scope.": " Le modifiche all’archivio nativo possono essere pubblicate subito negli ambiti con pubblicazione diretta.",
     "This client has no effective access.": "Questo client non ha accesso effettivo.",
     "This client can read the brain, report gaps and open or edit its change proposals.": "Questo client può leggere il Brain, segnalare lacune e aprire o modificare le proprie proposte.",

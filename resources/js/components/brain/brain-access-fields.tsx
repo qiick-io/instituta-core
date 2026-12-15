@@ -148,6 +148,7 @@ export function BrainAccessFields({
                     </FieldLabel>
                     <Input
                         id="api_key_agent_name"
+                        name="agent_name"
                         value={values.agent_name}
                         onChange={(event) =>
                             onFieldChange('agent_name', event.target.value)
