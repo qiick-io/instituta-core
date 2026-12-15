@@ -26,6 +26,7 @@ use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Laravel\Ai\Embeddings;
 use Laravel\Ai\Tools\Request;
 
 /**
@@ -264,6 +265,47 @@ it('lists a resolved entry that does not fit the budget as omitted', function ()
 
     expect(array_column($pack['resolved'], 'resolution_key'))->not->toContain('rules.handbook')
         ->and(array_column($pack['omitted'], 'resolution_key'))->toContain('rules.handbook');
+});
+
+it('keeps relevant must rules even when their statements exceed the full budget', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    $summary = str_repeat('Inspect the lathe guard before every run. ', 55);
+    File::put($this->brainPath.'/rules/lathe-must.md', "---\ntype: rule\nseverity: must\narea: lathe\nsummary: {$summary}\n---\n\n## Lathe guard\n\nInspect the lathe guard.\n");
+    File::put($this->brainPath.'/rules/lathe-should.md', "---\ntype: rule\nseverity: should\narea: lathe\n---\n\n## Lathe guard\n\nLabel the lathe guard.\n");
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    $pack = contextPack(['q' => 'lathe guard', 'area' => 'lathe', 'budget' => 500]);
+    $optionalItem = Item::query()->where('source_id', $source->id)->where('path', 'rules/lathe-should.md')->sole();
+    $omittedRules = array_values(array_filter($pack['omitted'], static fn (array $row): bool => $row['kind'] === 'rule'));
+
+    expect(array_column($pack['rules'], 'severity'))->toBe(['must'])
+        ->and($pack['token_estimate'])->toBeGreaterThan($pack['budget'])
+        ->and($pack['sections'])->toBeEmpty()
+        ->and($omittedRules)->toHaveCount(1)
+        ->and($omittedRules[0])->toMatchArray(['item' => $optionalItem->id, 'reason' => 'budget']);
+});
+
+it('filters incidental rule hits in hybrid context even when only keyword search finds results', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $source->update(['maximum_trust_level' => TrustLevelEnum::Authoritative]);
+    $fixture = base_path('evals/fixtures/v4/asterglen-fleet');
+    File::copy($fixture.'/frost-tension.md', $this->brainPath.'/rules/frost-tension.md');
+    File::copy($fixture.'/loom-cabinet.md', $this->brainPath.'/rules/loom-cabinet.md');
+    app(SourceSyncService::class)->sync($source->fresh());
+
+    config(['ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
+    Embeddings::fake([[[1.0, 0.0]]]);
+
+    $pack = contextPack(['q' => 'frost tension inspection', 'area' => 'loom-service']);
+
+    expect($pack['mode'])->toBe('hybrid')
+        ->and(array_column($pack['rules'], 'severity'))->toBe(['should'])
+        ->and($pack['rules'][0]['citation']['path'])->toBe('rules/frost-tension.md');
 });
 
 it('answers the assistant tool with the pack as JSON', function (): void {

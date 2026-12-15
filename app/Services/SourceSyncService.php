@@ -35,6 +35,7 @@ use App\Models\ItemChange;
 use App\Models\ItemLink;
 use App\Models\ItemRevision;
 use App\Models\ItemSection;
+use App\Models\Product;
 use App\Models\Source;
 use App\Models\SourceVersion;
 use App\Models\StructuredRow;
@@ -288,7 +289,8 @@ final class SourceSyncService
             }
 
             $skipped = array_map(static fn (SkippedFileData $skip): array => $skip->toArray(), $repo->skipped);
-            $issues = array_map(static fn (ValidationIssueData $issue): array => $issue->toArray(), [...$counts['issues'], ...$repo->issues]);
+            $issues = array_map(static fn (ValidationIssueData $issue): array => $issue->toArray(),
+                [...$counts['issues'], ...$repo->issues, ...$this->unregisteredProductWarnings($source)]);
             $report = [
                 'items_upserted' => $counts['items'],
                 'sections_upserted' => $counts['sections'],
@@ -885,6 +887,42 @@ final class SourceSyncService
     private function indexIssue(ItemData $item, string $message): ValidationIssueData
     {
         return new ValidationIssueData($item->hasPersonalData ? '[sensitive path]' : mb_scrub($item->path, 'UTF-8'), self::ITEM_INDEX_FAILED, $message);
+    }
+
+    /**
+     * Check the index, including files retained by incremental sync. Product declarations
+     * narrow reads at query time and never change the source's item memberships.
+     *
+     * @return list<ValidationIssueData>
+     */
+    private function unregisteredProductWarnings(Source $source): array
+    {
+        $products = ['fleet' => true, '' => true];
+        foreach (Product::query()->useWritePdo()->whereHas('company', fn ($query) => $query
+            ->where('organisation_id', $source->organisation_id)
+            ->when($source->company_id !== null, fn ($query) => $query->whereKey($source->company_id)))
+            ->select(['id', 'slug'])->cursor() as $product) {
+            $products[$product->id] = $products[$product->slug] = true;
+        }
+
+        $issues = [];
+        $items = Item::query()->useWritePdo()->where('source_id', $source->id)->whereNotNull('frontmatter->product')
+            ->select(['id', 'path', 'frontmatter', 'personal_data_consent_id'])->lazyById();
+        foreach ($items as $item) {
+            $selector = $item->frontmatter['product'] ?? null;
+            if ($selector === null || (is_string($selector) && isset($products[$selector]))) {
+                continue;
+            }
+
+            $issues[] = new ValidationIssueData(
+                path: $item->personal_data_consent_id === null ? $item->path : '[sensitive path]',
+                code: 'unregistered_product',
+                message: 'The product declaration must match a registered product slug or UUID in the source scope, or use fleet.',
+                severity: 'warning',
+            );
+        }
+
+        return $issues;
     }
 
     /**

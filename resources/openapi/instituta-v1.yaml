@@ -318,7 +318,7 @@ paths:
         get:
             tags: [Contract]
             summary: Context pack for a task in one call
-            description: Uses the selected product or the credential's product scope. Includes accessible fleet policy and marks fleet defaults overridden by applicable product policy. Use POST /sections to fetch omitted sections.
+            description: Uses the selected product or the credential's product scope. Includes relevant fleet policy and marks fleet defaults overridden by applicable product policy. Relevant must statements can exceed the requested budget. Use GET /items/{id} for deferred rules and POST /sections for deferred sections.
             operationId: getContext
             security:
                 - ApiKeyBearer: []
@@ -395,7 +395,37 @@ paths:
                                     omitted:
                                         type: array
                                         items:
-                                            $ref: '#/components/schemas/ScopedPolicyEntry'
+                                            type: object
+                                            required: [kind, token_estimate]
+                                            properties:
+                                                kind:
+                                                    enum:
+                                                        [
+                                                            rule,
+                                                            resolved_entry,
+                                                            section,
+                                                        ]
+                                                item:
+                                                    type: string
+                                                    format: uuid
+                                                    description: Item ID for omitted rules and sections.
+                                                path:
+                                                    type: string
+                                                severity:
+                                                    $ref: '#/components/schemas/RuleSeverity'
+                                                reason:
+                                                    enum:
+                                                        [
+                                                            budget,
+                                                            relevance,
+                                                            section_limit,
+                                                        ]
+                                                token_estimate:
+                                                    type: integer
+                                                policy_scope:
+                                                    $ref: '#/components/schemas/PolicyScope'
+                                                overridden_for_product:
+                                                    $ref: '#/components/schemas/OverriddenForProduct'
                 '401':
                     $ref: '#/components/responses/Unauthorized'
                 '404':

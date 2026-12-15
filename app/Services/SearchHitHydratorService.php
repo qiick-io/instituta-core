@@ -150,7 +150,7 @@ final class SearchHitHydratorService
             $mirror = $hit['_mirror'];
             $replacement = $canonical[$mirror['canonical']] ?? $canonical[$mirror['mirror']] ?? null;
             if ($mirror['is_generated'] && $replacement !== null) {
-                $hit = [...$hits[$replacement], 'score' => $hit['score']];
+                $hit = [...$hits[$replacement], 'score' => $hit['score'], ...array_intersect_key($hit, ['_relevance' => true])];
             }
 
             $key = $hit['_mirror']['mirror'];

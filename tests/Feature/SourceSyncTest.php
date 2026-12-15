@@ -13,6 +13,7 @@ use App\Enums\SourceAdapterEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\SyncSourceJob;
+use App\Models\Company;
 use App\Models\GitCredential;
 use App\Models\Item;
 use App\Models\ItemAlias;
@@ -22,6 +23,7 @@ use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Source;
 use App\Models\SourceVersion;
 use App\Models\StructuredRow;
@@ -122,6 +124,41 @@ it('syncs a local source and indexes fixture items', function (): void {
         ->and(SourceVersion::query()->where('source_id', $source->id)->where('label', 'HEAD')->exists())->toBeTrue()
         ->and(VaultVersion::query()->where('organisation_id', $organisation->id)->count())->toBe(1)
         ->and($source->last_sync_report)->toHaveKeys(['items_upserted', 'skipped', 'issues', 'commit']);
+});
+
+it('reports unregistered product selectors without changing item memberships', function (): void {
+    $workspace = storage_path('framework/testing/sync-product-selectors-'.Str::uuid7());
+    File::ensureDirectoryExists($workspace);
+
+    try {
+        $organisation = Organisation::factory()->create();
+        $company = Company::factory()->own()->create(['organisation_id' => $organisation->id]);
+        $product = Product::factory()->create(['company_id' => $company->id, 'slug' => 'paper-sail']);
+        $foreign = Product::factory()->create();
+        $declarations = [
+            'slug' => $product->slug,
+            'uuid' => $product->id,
+            'fleet' => 'fleet',
+            'typo' => 'paper-sails',
+            'foreign' => $foreign->id,
+        ];
+        foreach ($declarations as $name => $selector) {
+            File::put($workspace.'/'.$name.'.md', "---\nproduct: {$selector}\n---\n\n## Sail check\n\nCheck the paper sail.\n");
+        }
+
+        $source = app(SourceRegistryService::class)->add($organisation, 'Sail checks', SourceProviderEnum::Local, localPath: $workspace);
+        $report = app(SourceSyncService::class)->sync($source);
+        $issues = collect($report['issues'])->where('code', 'unregistered_product');
+
+        expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok)
+            ->and($report['items_upserted'])->toBe(count($declarations))
+            ->and($source->last_sync_report['issues'])->toBe($report['issues'])
+            ->and($issues->pluck('path')->all())->toEqualCanonicalizing(['foreign.md', 'typo.md'])
+            ->and($issues->pluck('severity')->all())->toBe(['warning', 'warning'])
+            ->and(Item::query()->where('source_id', $source->id)->whereNotNull('product_id')->exists())->toBeFalse();
+    } finally {
+        File::deleteDirectory($workspace);
+    }
 });
 
 it('indexes ten nested and sibling headings with bounded identifiers and working section links', function (): void {

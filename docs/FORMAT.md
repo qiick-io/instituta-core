@@ -82,11 +82,11 @@ Native and Basic Memory notes use YAML frontmatter. Recognised fields (all optio
 | `decision_date` | When the decision was taken (ISO-8601 date) |
 | `effective_date` | When it takes effect |
 | `review_date` | When it should be reviewed / expires |
-| `status` | `draft` \| `active` \| `deprecated` \| `superseded` (default `active`; `superseded` when only `superseded_by` is set). Readers prefer `active` entries: search lists them first and resolution never lets an inactive entry win over an active one (#218) |
+| `status` | `draft` \| `active` \| `deprecated` \| `superseded` (default `active`). A declared successor sets `superseded`. Search prefers active entries and resolution keeps active entries ahead of inactive ones (#218). |
 | `superseded_by` | `stable_key` of the entry that replaces this one |
 | `sections` | Map from section anchor to `status` and optional `superseded_by`. A section successor may use `stable_key#anchor`. A section cannot override an inactive item. |
 | `canonical_key` | Stable key of the canonical note for a mirror. Search checks section text and scope before merging the two results. |
-| `product` | Product slug or UUID that narrows an accessible parent note to a product. Omit it for a fleet default in an organisation or company source. `fleet` remains accepted in those sources. |
+| `product` | Product slug or UUID that narrows an accessible parent note to a product. Omit it or use `fleet` for a fleet default in an organisation or company source. Sync reports an `unregistered_product` warning for a selector with no matching product in the source's organisation or company scope. |
 | `tags` | List of strings |
 | `severity` | `must`, `should`, or `may` for a rule |
 | `applies_to` | Optional map of `products` (product UUIDs), `paths` (source-relative globs), `languages` and `tasks`. Each value is a list of strings. |
@@ -97,6 +97,8 @@ Unknown frontmatter keys are preserved in the indexed `frontmatter` JSON blob. M
 A rule or decision in a product source applies only to that product. A parent note can also narrow its scope with `product` or `applies_to.products`. Give the fleet default and its product exceptions the same `resolution_key`. Keep distinct `stable_key` values and leave the fleet default active so it still applies elsewhere.
 
 An eligible fleet rule and product rule that lack a shared `resolution_key` both remain governing.
+
+Markdown notes can declare a successor with a `- superseded_by [[new-stable-key]]` bullet directly under `## Relations` or a banner such as `> **Superseded** by [[new-stable-key]].` at the top of the note, optionally after its title. The index takes a non-empty frontmatter `superseded_by` first, then the Relations bullet, then the banner's wiki target. A leading banner without a target still sets the note's status to `superseded`. A partly superseded banner also makes the whole note historical. To keep individual sections current, declare supersession on the affected anchors in `sections`.
 
 Keep the key unchanged when moving a file. A keyless move is recognised when exactly one missing file and one new file have the same content. Set `stable_key` to the existing indexed key before a move that also edits the file or is otherwise ambiguous. The next sync preserves the item UUID and serves the former path as an alias. If a new keyless file takes that path, it receives its own generated key. Duplicate explicit keys fail the sync before publication.
 
