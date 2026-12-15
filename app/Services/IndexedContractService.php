@@ -309,9 +309,10 @@ final class IndexedContractService
         $sections = [];
         $omitted = [];
 
-        $items = $this->searchItemsQuery($perimeter, $area, $productId, $read);
-        $productEntries = $productId !== null
-            ? ($this->resolvedEntries($perimeter, $productId, $area, false, $read) ?? [])
+        $visibleProduct = $productId === null ? null : $this->visibleProduct($perimeter, $productId);
+        $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, $visibleProduct);
+        $productEntries = $visibleProduct !== null
+            ? ($this->resolvedEntries($perimeter, $visibleProduct->id, $area, false, $read, visibleProduct: $visibleProduct) ?? [])
             : [];
         $policyRanking = $productId === null ? null : $this->policyRanking($productId, $productEntries);
         ['mode' => $modeUsed, 'results' => $hits] = $this->searchFor(
@@ -1156,18 +1157,19 @@ final class IndexedContractService
      *
      * @return list<array<string, mixed>>|null
      */
-    private function resolvedEntries(PerimeterData $perimeter, string $productId, ?string $area, bool $includeInactive, VaultReadData $read, bool $shouldResolveOnlyPolicies = false): ?array
+    private function resolvedEntries(PerimeterData $perimeter, string $productId, ?string $area, bool $includeInactive, VaultReadData $read, bool $shouldResolveOnlyPolicies = false, ?Product $visibleProduct = null): ?array
     {
-        $product = $this->visibleProduct($perimeter, $productId);
+        $product = $visibleProduct ?? $this->visibleProduct($perimeter, $productId);
         $company = $product?->company;
 
         if ($product === null || $company === null) {
             return null;
         }
 
+        $shouldMaterializeKeys = $visibleProduct === null || ! app(MysqlKeywordIndexService::class)->canSearchLive();
         $query = ($read->usesLiveIndex()
             ? $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter(
-                Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: true)->select([
+                Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys)->select([
                     'id', 'stable_key', 'source_id', 'path', 'commit', 'resolution_key', 'trust_level', 'severity',
                     'organisation_id', 'company_id', 'product_id', 'type', 'area', 'frontmatter',
                     'applies_to', 'title', 'summary', 'visibility', 'token_estimate', 'status', 'superseded_by',
@@ -1507,11 +1509,13 @@ final class IndexedContractService
      *
      * @return Builder<Item>|Builder<ItemRevision>
      */
-    private function searchItemsQuery(PerimeterData $perimeter, ?string $area, ?string $productId, VaultReadData $read): Builder
+    private function searchItemsQuery(PerimeterData $perimeter, ?string $area, ?string $productId, VaultReadData $read, ?Product $visibleProduct = null): Builder
     {
-        // Live full-text ranking reuses the authorized keys. Pinned reads already restrict the
-        // candidates to the snapshot, so they can probe those revisions by their indexed keys.
-        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $read->usesLiveIndex(), shouldIncludeParentPolicies: true)->where('type', '<>', 'archive');
+        // The MySQL index probes a small candidate page. Materializing all authorized keys
+        // would duplicate work for that page and for the context reads that reuse this query.
+        $shouldMaterializeKeys = $read->usesLiveIndex()
+            && (DB::getDriverName() !== 'mysql' || ! app(MysqlKeywordIndexService::class)->canSearchLive());
+        $items = $this->itemsQuery($perimeter, $read, shouldMaterializeKeys: $shouldMaterializeKeys, shouldIncludeParentPolicies: true)->where('type', '<>', 'archive');
 
         if ($area !== null && $area !== '') {
             $items->where('area', $area);
@@ -1521,7 +1525,7 @@ final class IndexedContractService
             return $items;
         }
 
-        $product = $this->visibleProduct($perimeter, $productId);
+        $product = $visibleProduct ?? $this->visibleProduct($perimeter, $productId);
         $company = $product?->company;
 
         if ($product === null || $company === null) {

@@ -17,6 +17,7 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0007 | Organisation principals and Spatie teams          | 2026-11-22 | Accepted |
 | 0008 | Public deterministic retrieval evals in CI        | 2026-12-14 | Accepted |
 | 0009 | Rank governing context before evidence            | 2026-12-15 | Accepted |
+| 0010 | Bound live MySQL keyword ranking                   | 2026-12-15 | Accepted |
 
 ## Fleet decisions implemented here
 

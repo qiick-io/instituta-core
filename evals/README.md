@@ -12,6 +12,8 @@ The command migrates and seeds a fresh in-memory database for each run. It index
 
 The public repository's **Deterministic MCP evals** CI job publishes the Markdown summary and uploads both reports. Locally they are `build/evals/report.md` and `build/evals/report.json`. Use `--output` to choose another directory.
 
+The MySQL search job runs v1–v4 with the same fixtures through both the complete authorized ranker and the indexed shortlist. It checks safety and the published retrieval baselines and compares the indexed metrics with the MySQL reference using the same 0.03 tolerance.
+
 ## Results for v1
 
 | Tool                | Cases |      MRR | Recall@1 | Recall@5 | Recall@10 |   nDCG@1 |   nDCG@5 |  nDCG@10 |

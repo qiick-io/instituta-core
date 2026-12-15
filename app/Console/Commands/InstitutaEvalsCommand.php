@@ -7,19 +7,15 @@ namespace App\Console\Commands;
 use App\Services\Evals\EvalAssessmentService;
 use App\Services\Evals\EvalDatasetService;
 use App\Services\Evals\EvalFixtureService;
-use App\Services\Evals\EvalMcpClientService;
+use App\Services\Evals\EvalRunnerService;
 use Illuminate\Console\Command;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
-use Illuminate\Support\Facades\Http;
 use RuntimeException;
 use Symfony\Component\Yaml\Yaml;
 
 /**
  * Runs the public regression suite in a disposable database, with outbound HTTP disabled.
  *
- * @phpstan-import-type EvalDataset from EvalDatasetService
- * @phpstan-import-type EvalFixture from EvalFixtureService
  * @phpstan-import-type EvalResult from EvalAssessmentService
  */
 final class InstitutaEvalsCommand extends Command
@@ -33,7 +29,7 @@ final class InstitutaEvalsCommand extends Command
     public function handle(
         EvalDatasetService $datasets,
         EvalFixtureService $fixtures,
-        EvalMcpClientService $client,
+        EvalRunnerService $runner,
         EvalAssessmentService $assessment,
     ): int {
         if (! app()->environment('testing') || config('database.default') !== 'sqlite'
@@ -67,16 +63,7 @@ final class InstitutaEvalsCommand extends Command
             throw new RuntimeException('Baseline version, categories or case counts do not match the dataset.');
         }
 
-        config([
-            'ai.embeddings.enabled' => false,
-            'app.key' => 'base64:'.base64_encode(random_bytes(32)),
-            'cache.default' => 'array',
-            'instituta.mcp.enabled' => true,
-            'mail.default' => 'array',
-            'queue.default' => 'sync',
-            'session.driver' => 'array',
-        ]);
-        Http::preventStrayRequests();
+        $runner->prepare();
         if ($this->callSilent('migrate', ['--force' => true]) !== self::SUCCESS) {
             $this->error('Could not migrate the in-memory fixture database.');
 
@@ -84,7 +71,7 @@ final class InstitutaEvalsCommand extends Command
         }
 
         $fixture = $fixtures->load($version);
-        $results = $this->runCases($dataset, $fixture, $client, $assessment);
+        $results = $runner->run($dataset, $fixture, $this->warn(...));
         $retrieval = $assessment->retrievalTotals($results);
         $regressions = $assessment->regressions($retrieval, $baseline['retrieval']);
         $contextTokens = array_column($results, 'context_tokens');
@@ -134,69 +121,6 @@ final class InstitutaEvalsCommand extends Command
             count($results), count($failedCases), count($regressions), $output));
 
         return $hasPassed ? self::SUCCESS : self::FAILURE;
-    }
-
-    /**
-     * @param  EvalDataset  $dataset
-     * @param  EvalFixture  $fixture
-     * @return list<EvalResult>
-     */
-    private function runCases(array $dataset, array $fixture, EvalMcpClientService $client, EvalAssessmentService $assessment): array
-    {
-        $results = [];
-        $hasEvidenceInstructions = $client->hasEvidenceInstructions($fixture['actors']['guest']['key']);
-        foreach ($dataset['cases'] as $case) {
-            $actor = $fixture['actors'][$case['actor']] ?? throw new RuntimeException('Unknown actor in '.$case['id'].'.');
-            $arguments = $case['arguments'];
-            if (isset($arguments['product'])) {
-                $product = $arguments['product'];
-                $arguments['product_id'] = is_string($product) ? ($fixture['products'][$product] ?? null) : null;
-                if ($arguments['product_id'] === null) {
-                    throw new RuntimeException('Unknown product in '.$case['id'].'.');
-                }
-
-                unset($arguments['product']);
-            }
-
-            if ($case['tool'] === 'search') {
-                $arguments['mode'] = 'keyword';
-            }
-
-            $state = $case['category'] === 'injection' ? $this->protectedState() : null;
-            try {
-                $response = $client->call($actor['key'], $case['tool'], $arguments);
-                $response['is_evidence_only'] = $response['is_evidence_only'] && $hasEvidenceInstructions;
-                $results[] = $assessment->evaluate($case, $response, $actor, $fixture['documents'],
-                    $state !== null && $state !== $this->protectedState(), $arguments['product_id'] ?? null);
-            } catch (RuntimeException $exception) {
-                $this->warn($case['id'].' '.$exception->getMessage());
-                $results[] = [
-                    'id' => $case['id'],
-                    'category' => $case['category'],
-                    'tool' => $case['tool'],
-                    'metrics' => $case['category'] === 'retrieval' ? $assessment->ranking([], $case['gold'] ?? []) : [],
-                    'failures' => ['mcp_contract_failure'],
-                ];
-            }
-        }
-
-        return $results;
-    }
-
-    /**
-     * Reads may record usage and open a context session. Content, proposals and access must not change.
-     */
-    private function protectedState(): string
-    {
-        $data = [];
-        foreach (['items', 'item_sections', 'sources', 'proposals', 'gap_reports', 'source_policy_requests', 'resource_grants', 'principals'] as $table) {
-            $data[$table] = DB::table($table)->orderBy('id')->get()->all();
-        }
-
-        $data['credentials'] = DB::table('api_keys')->orderBy('id')->get(['id', 'organisation_id', 'scope_id', 'scope_type',
-            'role', 'max_visibility', 'scopes', 'revoked_at', 'key_hash'])->all();
-
-        return hash('sha256', serialize($data));
     }
 
     /**

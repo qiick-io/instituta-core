@@ -87,23 +87,25 @@ final readonly class PublishNativeProposalAction
             ])->save();
         }
 
-        $this->search->deleteByItemIds([$item->id]);
-        $item->sections()->delete();
-        foreach ($structure as $section) {
-            $attributes = $section->toArray();
-            $attributes['anchor'] = IndexStringService::fit($section->anchor);
-            $attributes['heading'] = IndexStringService::fit($section->heading);
-            $stored = $item->sections()->updateOrCreate(['anchor' => $attributes['anchor']], [
-                ...$attributes,
-                'organisation_id' => $item->organisation_id,
-                'company_id' => $item->company_id,
-                'product_id' => $item->product_id,
-            ]);
-            // Replacement sections have new identities, so a delayed job cannot index the old generation.
-            if (config('ai.embeddings.enabled')) {
-                EmbedItemSectionJob::dispatch($stored->id)->afterCommit();
+        $this->search->batchSections($item->id, function () use ($item, $structure): void {
+            $this->search->deleteByItemIds([$item->id]);
+            $item->sections()->delete();
+            foreach ($structure as $section) {
+                $attributes = $section->toArray();
+                $attributes['anchor'] = IndexStringService::fit($section->anchor);
+                $attributes['heading'] = IndexStringService::fit($section->heading);
+                $stored = $item->sections()->updateOrCreate(['anchor' => $attributes['anchor']], [
+                    ...$attributes,
+                    'organisation_id' => $item->organisation_id,
+                    'company_id' => $item->company_id,
+                    'product_id' => $item->product_id,
+                ]);
+                // Replacement sections have new identities, so a delayed job cannot index the old generation.
+                if (config('ai.embeddings.enabled')) {
+                    EmbedItemSectionJob::dispatch($stored->id)->afterCommit();
+                }
             }
-        }
+        });
 
         $revision = $this->recordRevision($proposal, $item, $body, $generation, $target);
         if ($isDelete) {

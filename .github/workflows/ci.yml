@@ -326,6 +326,14 @@ jobs:
           cp .env.example .env
           php artisan key:generate --ansi
 
+      # MySQL's binary log otherwise requires SUPER to install the OAuth ownership trigger.
+      - name: Allow trigger creation on the MySQL test service
+        env:
+          MYSQL_SERVICE: ${{ job.services.mysql.id }}
+        run: >-
+          docker exec "$MYSQL_SERVICE" sh -ec
+          'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --user=root --execute="SET GLOBAL log_bin_trust_function_creators = 1"'
+
       - name: Pest frozen connector schema on MySQL
         env:
           DB_CONNECTION: mysql
@@ -364,7 +372,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php
+        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Mysql
 
       # Two sessions race on the credential lock order (CredentialLockService); SQLite serialises writers.
       - name: Pest credential lock races on MySQL

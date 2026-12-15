@@ -9,16 +9,30 @@ use App\Brain\Data\SearchQueryData;
 use App\Contracts\SearchIndexContract;
 use App\Data\ProductPolicyRankingData;
 use App\Services\KeywordCoverageService;
+use App\Services\MysqlKeywordIndexService;
+use App\Services\MysqlKeywordLexemesService;
+use App\Services\MysqlKeywordRankingService;
+use App\Services\PerimeterScopeColumnsService;
 use App\Services\SearchHitHydratorService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
  * MySQL keyword search ranks distinct word prefixes using the frequency within eligible sections.
+ *
+ * @phpstan-import-type SearchHit from SearchIndexContract
  */
 final class MysqlKeywordSearchDriver implements SearchIndexContract
 {
     private const int SNIPPET_LENGTH = 160;
+
+    private const int CANDIDATE_LIMIT = 200;
+
+    /** Most broad grants can authorize the entire page with one bounded key lookup. */
+    private const int OVERFETCH_LIMIT = 256;
+
+    /** Larger bodies stay in MySQL even during the shortlisted phrase checks. */
+    private const int INLINE_BODY_BYTES = 65536;
 
     private const string SECTION_TEXT = "CONCAT_WS(' ', items.title, item_sections.heading, item_sections.body)";
 
@@ -46,8 +60,16 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         }
 
         $limit = max(1, min(50, $limit));
+        $wordCount = count($terms);
+        $terms = [...$terms, ...SearchQueryData::phrases($query, isUnderscorePartOfWord: true)];
 
-        // ponytail: scan only eligible sections. Use the MySQL FULLTEXT index from #24 when it ships.
+        // InnoDB full-text sees committed rows only. A nested read can run inside an
+        // existing write transaction and must continue to see its uncommitted changes.
+        if (app(MysqlKeywordIndexService::class)->canSearchLive()) {
+            return $this->searchIndexed($perimeter, $allowedItems, $terms, $wordCount, $limit, $area, $policyRanking);
+        }
+
+        // Existing databases use the compatible path until their index has been populated.
         $ranked = DB::table('item_sections')->useWritePdo()
             // Materialize eligible IDs once, so authorization runs per item instead of per section.
             ->joinSub((clone $allowedItems)->distinct(), 'allowed_items', 'allowed_items.id', '=', 'item_sections.item_id')
@@ -58,7 +80,6 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             $ranked->where('items.area', $area);
         }
 
-        $terms = [...$terms, ...SearchQueryData::phrases($query, isUnderscorePartOfWord: true)];
         $features = $this->prefixFeatures($ranked->addSelect('item_sections.token_estimate as tokens'), $terms);
         $scores = app(KeywordCoverageService::class)->rank($features, count($terms));
         $ranked = DB::query()->useWritePdo()->fromSub($scores, 'keyword_scores')
@@ -84,8 +105,178 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     }
 
     /**
-     * Normalize ASCII sections once for bytewise prefix checks. Keep ICU's Unicode
-     * word boundaries and case folding whenever the terms or the section need them.
+     * The native score depends on the entire full-text table. Use MATCH only for membership
+     * and order the authorized shortlist by stable, section-local fields.
+     *
+     * @param  non-empty-list<string>  $terms
+     * @return list<SearchHit>
+     */
+    private function searchIndexed(PerimeterData $perimeter, Builder $allowedItems, array $terms, int $wordCount, int $limit, ?string $area, ?ProductPolicyRankingData $policyRanking): array
+    {
+        [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+        if ($organisationId === null) {
+            return [];
+        }
+
+        if ($area !== null && $area !== '') {
+            $allowedItems = (clone $allowedItems)->where('items.area', $area);
+        }
+
+        $sectionIds = $this->relevanceShortlist($organisationId, array_slice($terms, 0, $wordCount), $allowedItems);
+
+        if ($sectionIds === []) {
+            return [];
+        }
+
+        $rows = DB::table('item_sections')->useWritePdo()
+            ->whereIn('item_sections.id', $sectionIds)
+            ->join('items', 'items.id', '=', 'item_sections.item_id')
+            ->select(['item_sections.id as section_id', 'item_sections.item_id', 'item_sections.token_estimate as tokens', 'items.title', 'item_sections.heading'])
+            ->selectRaw('LEFT(item_sections.body, ?) AS snippet_prefix', [self::SNIPPET_PREFIX_LENGTH])
+            ->selectRaw('CASE WHEN OCTET_LENGTH(item_sections.body) <= ? THEN item_sections.body END AS short_body', [self::INLINE_BODY_BYTES])
+            ->get();
+        $largeSectionIds = $rows->whereNull('short_body')->pluck('section_id')->all();
+        $largeMatches = $this->largeSectionMatches($largeSectionIds, $terms);
+        $completeGroups = $this->completeGroupFrequencies($rows->countBy('item_id')->all());
+        $candidates = [];
+
+        foreach ($rows as $row) {
+            $matches = $row->short_body === null
+                ? ($largeMatches[(string) $row->section_id] ?? [])
+                : MysqlKeywordLexemesService::matches($terms, (string) $row->title, (string) $row->heading, (string) $row->short_body);
+
+            $candidates[] = [
+                'section_id' => (string) $row->section_id,
+                'item_id' => (string) $row->item_id,
+                'snippet' => mb_substr(trim((string) $row->snippet_prefix), 0, self::SNIPPET_LENGTH),
+                'tokens' => (int) $row->tokens,
+                'matches' => $matches,
+            ];
+        }
+
+        $matches = app(MysqlKeywordRankingService::class)->rank($terms, $wordCount, $candidates, $completeGroups);
+
+        return $this->hits->hydrate($perimeter, array_slice($matches, 0, $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2), $limit, $policyRanking);
+    }
+
+    /**
+     * Reserve the shortlist for full word coverage across every length band first. Section
+     * length breaks ties within a tier. Partial matches fill any remaining slots.
+     *
+     * @param  list<string>  $words
+     * @return list<string>
+     */
+    private function relevanceShortlist(string $organisationId, array $words, Builder $allowedItems): array
+    {
+        $sectionIds = [];
+        foreach (MysqlKeywordLexemesService::relevanceQueries($organisationId, $words) as $booleanQuery) {
+            $sectionIds = [...$sectionIds, ...$this->shortlist($booleanQuery, $allowedItems, $sectionIds)];
+            if (count($sectionIds) === self::CANDIDATE_LIMIT) {
+                break;
+            }
+        }
+
+        return $sectionIds;
+    }
+
+    /**
+     * An early limit is safe only when the page fills the authorized shortlist or exhausts
+     * the matches. Otherwise apply the full perimeter before the limit, so private rows can
+     * never crowd visible candidates out, even when they dominate the first page.
+     *
+     * @param  list<string>  $selectedSectionIds
+     * @return list<string>
+     */
+    private function shortlist(string $booleanQuery, Builder $allowedItems, array $selectedSectionIds): array
+    {
+        $limit = self::CANDIDATE_LIMIT - count($selectedSectionIds);
+        $matching = DB::table('mysql_keyword_sections')->useWritePdo()
+            ->whereRaw('MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)', [$booleanQuery])
+            ->whereNotIn('mysql_keyword_sections.section_id', $selectedSectionIds)
+            ->select(['mysql_keyword_sections.section_id', 'mysql_keyword_sections.item_id'])
+            ->orderBy('mysql_keyword_sections.tokens')->orderBy('mysql_keyword_sections.section_id');
+        $page = (clone $matching)->limit(self::OVERFETCH_LIMIT)->get();
+        if ($page->isEmpty()) {
+            return [];
+        }
+
+        $allowedIds = (clone $allowedItems)->whereIn('items.id', $page->pluck('item_id')->unique()->all())->pluck('id');
+        $allowedKeys = array_fill_keys($allowedIds->all(), true);
+        $visible = $page->filter(static fn (object $section): bool => isset($allowedKeys[$section->item_id]));
+
+        if ($visible->count() >= $limit || $page->count() < self::OVERFETCH_LIMIT) {
+            return array_values($visible->take($limit)->map(static fn (object $section): string => (string) $section->section_id)->all());
+        }
+
+        $authorized = $matching->joinSub((clone $allowedItems)->distinct(), 'allowed_items', 'allowed_items.id', '=', 'mysql_keyword_sections.item_id')
+            ->limit($limit)->get();
+
+        return array_values($authorized->map(static fn (object $section): string => (string) $section->section_id)->all());
+    }
+
+    /**
+     * @param  array<int, mixed>  $sectionIds
+     * @param  list<string>  $terms
+     * @return array<string, array<int, bool>>
+     */
+    private function largeSectionMatches(array $sectionIds, array $terms): array
+    {
+        if ($sectionIds === []) {
+            return [];
+        }
+
+        $sections = DB::table('item_sections')->useWritePdo()
+            ->join('items', 'items.id', '=', 'item_sections.item_id')
+            ->whereIn('item_sections.id', $sectionIds)->select('item_sections.id');
+        $matches = [];
+
+        foreach ($this->prefixFeatures($sections, $terms)->get() as $row) {
+            foreach (array_keys($terms) as $position) {
+                if ((int) $row->{'term_'.$position} > 0) {
+                    $matches[(string) $row->id][$position] = (bool) $row->{'topic_'.$position};
+                }
+            }
+        }
+
+        return $matches;
+    }
+
+    /**
+     * The shortlist already passed the item perimeter. Use a precomputed group only when
+     * the shortlist contains every document in that group, so its counts cannot include
+     * either hidden material or material outside the bounded ranking corpus.
+     *
+     * @param  array<string, int>  $shortlistedCounts
+     * @return array<string, array<string, int>>
+     */
+    private function completeGroupFrequencies(array $shortlistedCounts): array
+    {
+        $groups = [];
+        foreach ($shortlistedCounts as $itemId => $sectionCount) {
+            $groups[] = ['item_id' => $itemId, 'documents' => $sectionCount];
+        }
+
+        $shortlisted = DB::query()->fromRaw("JSON_TABLE(?, '$[*]' COLUMNS(item_id CHAR(36) PATH '$.item_id', documents INT PATH '$.documents')) AS picked", [
+            json_encode($groups, JSON_THROW_ON_ERROR),
+        ]);
+        $statistics = DB::table('mysql_keyword_item_frequencies')->useWritePdo()
+            ->joinSub($shortlisted, 'picked', fn ($join) => $join
+                ->on('picked.item_id', '=', 'mysql_keyword_item_frequencies.item_id')
+                ->on('picked.documents', '=', 'mysql_keyword_item_frequencies.documents'))
+            ->select('mysql_keyword_item_frequencies.item_id', 'mysql_keyword_item_frequencies.frequencies')->get();
+        $complete = [];
+        foreach ($statistics as $group) {
+            /** @var array<string, int> $frequencies */
+            $frequencies = json_decode((string) $group->frequencies, true, flags: JSON_THROW_ON_ERROR);
+            $complete[(string) $group->item_id] = $frequencies;
+        }
+
+        return $complete;
+    }
+
+    /**
+     * Collapse ASCII separator runs to single spaces so both terms and phrases can use
+     * bytewise prefix checks. Keep ICU word boundaries and case folding for Unicode.
      *
      * @param  list<string>  $terms
      */
@@ -97,7 +288,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             // LIMIT prevents the lateral expression from being inlined into every term check.
             $ranked->joinLateral(DB::query()->selectRaw("
                 CASE WHEN OCTET_LENGTH($text) = CHAR_LENGTH($text) THEN
-                    CAST(CONCAT(' ', REGEXP_REPLACE(LOWER($text COLLATE utf8mb4_bin), '[^a-z0-9_ ]+', ' ', 1, 0, 'c')) AS BINARY)
+                    CAST(CONCAT(' ', REGEXP_REPLACE(LOWER($text COLLATE utf8mb4_bin), '[^a-z0-9_]+', ' ', 1, 0, 'c')) AS BINARY)
                 END AS ascii_words
             ")->limit(1), 'keyword_text');
         }
@@ -105,7 +296,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         foreach ($terms as $position => $term) {
             $prefix = self::WORD_START.str_replace(' ', '[^[:alnum:]_]+', $term);
             $regex = 'REGEXP_LIKE('.self::SECTION_TEXT.", ?, 'i')";
-            if ($usesAsciiPath && ! str_contains($term, ' ')) {
+            if ($usesAsciiPath) {
                 $ranked->selectSub("SELECT IF(keyword_text.ascii_words IS NULL, $regex,
                     LOCATE(CAST(? AS BINARY), keyword_text.ascii_words) > 0)", 'term_'.$position)
                     ->addBinding([$prefix, ' '.$term], 'select');
