@@ -200,3 +200,10 @@ it('keeps each section source markdown and line span, ignoring heading-like line
         ->and($sections[1]->markdown)->toBe("# Brand\n\nSome **bold** [link](x.md).")
         ->and($sections[2]->markdown)->toBe("## Colours\n\n```md\n# not a heading\n```");
 });
+
+it('summarizes the first descriptive paragraph nested in Markdown blocks', function (string $body, string $summary): void {
+    expect((new MarkdownStructureParser)->firstParagraphSummary($body))->toBe($summary);
+})->with([
+    'list' => ["- `ci`\n- Run `pest` before publishing.\n\nLater details.", 'Run pest before publishing.'],
+    'blockquote' => ["> `ci`\n> Review the `summary` before sharing.\n\nLater details.", 'Review the summary before sharing.'],
+]);

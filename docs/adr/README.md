@@ -19,7 +19,8 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0009 | Rank governing context before evidence            | 2026-12-15 | Accepted |
 | 0010 | Bound live MySQL keyword ranking                   | 2026-12-15 | Accepted |
 | 0011 | Explicit API key issuance scope                    | 2026-12-15 | Accepted |
-| 0012 | Bound source index writes                          | 2026-12-15 | Accepted |
+| 0012 | Native document imports over MCP                   | 2026-12-15 | Accepted |
+| 0013 | Bound source index writes                          | 2026-12-15 | Accepted |
 
 ## Fleet decisions implemented here
 

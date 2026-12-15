@@ -18,7 +18,7 @@ The [public MCP evals](evals/README.md) measure retrieval, citations, perimeter 
 
 ## Status
 
-Private beta toward `v1.0.0-beta.1`. Decide fit: [Is Instituta right for me?](docs/use-cases.md). Shape tenancy: [Organising your brain](docs/organising-your-brain.md). Agent index: [`docs/llms.txt`](docs/llms.txt). Contracts: [`docs/FORMAT.md`](docs/FORMAT.md), [`docs/CONTRACTS.md`](docs/CONTRACTS.md). Ops docs: [installation](docs/installation.md), [configuration](docs/configuration.md), [upgrade](docs/upgrade.md), [backup](docs/backup.md), [MCP/REST](docs/api-usage.md). Changelog: [`CHANGELOG.md`](CHANGELOG.md). Kickoff for agents: [`docs/agents/cursor-kickoff.md`](docs/agents/cursor-kickoff.md).
+Private beta toward `v1.0.0-beta.1`. Decide fit: [Is Instituta right for me?](docs/use-cases.md). Shape tenancy: [Organising your brain](docs/organising-your-brain.md). Agent index: [`docs/llms.txt`](docs/llms.txt). Contracts: [`docs/FORMAT.md`](docs/FORMAT.md), [`docs/CONTRACTS.md`](docs/CONTRACTS.md). Ops docs: [installation](docs/installation.md), [configuration](docs/configuration.md), [upgrade](docs/upgrade.md), [backup](docs/backup.md), [MCP/REST](docs/api-usage.md), [troubleshooting](docs/troubleshooting.md). Changelog: [`CHANGELOG.md`](CHANGELOG.md). Kickoff for agents: [`docs/agents/cursor-kickoff.md`](docs/agents/cursor-kickoff.md).
 
 ## Install and upgrade (self-hosted)
 

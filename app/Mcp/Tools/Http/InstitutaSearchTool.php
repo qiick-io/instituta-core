@@ -40,7 +40,8 @@ class InstitutaSearchTool extends Tool
     {
         return [
             ...$this->brain->snapshotSchema($schema),
-            'q' => $schema->string()->description('Search query')->required(),
+            'q' => $schema->string()->description('Search text. Required if query is omitted.'),
+            'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
             'product_id' => $schema->string()->description('Optional product UUID. Includes applicable fleet policy and prefers product policy for the same key.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'limit' => $schema->integer()->description('Max hits (default 20, max 50)')->nullable(),
@@ -74,7 +75,7 @@ class InstitutaSearchTool extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        $query = $request->get('q');
+        $query = $request->get('q', $request->get('query'));
         $area = $request->get('area');
         $mode = $request->get('mode') ?? HybridSearchService::MODE_HYBRID;
         $limit = $request->get('limit');
@@ -85,7 +86,7 @@ class InstitutaSearchTool extends Tool
         }
 
         if (! is_string($query) || trim($query) === '' || ($area !== null && ! is_string($area))) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send a search query and optional area as strings.'));
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send non-empty text in q (or query) and an optional string area.'));
         }
 
         if (! in_array($mode, [HybridSearchService::MODE_HYBRID, HybridSearchService::MODE_KEYWORD, HybridSearchService::MODE_SEMANTIC], true)) {

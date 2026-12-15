@@ -12,7 +12,7 @@ use InvalidArgumentException;
  * InvalidArgumentException so the callers that already turn refusals into 422 / tool errors keep
  * working; they now also read {@see self::$errorCode}.
  */
-final class ContractException extends InvalidArgumentException
+class ContractException extends InvalidArgumentException
 {
     public function __construct(
         public readonly ContractErrorCodeEnum $errorCode,
