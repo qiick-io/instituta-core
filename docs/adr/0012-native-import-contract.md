@@ -1,4 +1,4 @@
-# ADR 0011: Native document imports over MCP
+# ADR 0012: Native document imports over MCP
 
 - Status: Accepted
 - Date: 2026-12-15
