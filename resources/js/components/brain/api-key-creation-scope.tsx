@@ -1,6 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Combobox } from '@/components/admin/combobox';
+import {
+    ScopeOptionLeading,
+    scopeLeadingKind,
+} from '@/components/brain/scope-option-leading';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { FieldHelp } from '@/components/ui/field-help';
@@ -9,7 +13,7 @@ import type { InstitutaScopeOption } from '@/types/instituta';
 
 export type ApiKeyCreationScope = Pick<
     InstitutaScopeOption,
-    'scope_type' | 'scope_id' | 'label'
+    'scope_type' | 'scope_id' | 'label' | 'kind' | 'logo_url'
 >;
 
 type ScopeOptions = {
@@ -118,6 +122,15 @@ export function ApiKeyCreationScopeField({
                         name: scope.label,
                         type: t(`brain.scope.types.${scope.scope_type}`),
                     }),
+                    leading: (
+                        <ScopeOptionLeading
+                            kind={scopeLeadingKind(scope)}
+                            scopeId={scope.scope_id}
+                            name={scope.label}
+                            logoUrl={scope.logo_url}
+                            testId="api-key-scope-leading"
+                        />
+                    ),
                 }))}
                 value={scopeId ? `${scopeType}:${scopeId}` : ''}
                 placeholder={t('brain.keys.selectScope')}

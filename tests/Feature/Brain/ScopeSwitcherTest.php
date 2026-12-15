@@ -57,11 +57,32 @@ it('shares the session perimeter and visible scopes on authenticated pages', fun
             ->has('instituta.scopes', 3)
             ->where('instituta.scopes.0.scope_type', 'organisation')
             ->where('instituta.scopes.0.label', 'Qiick Org')
+            ->where('instituta.scopes.0.logo_url', null)
             ->where('instituta.scopes.1.scope_type', 'company')
             ->where('instituta.scopes.1.label', 'Own Co')
             ->where('instituta.scopes.1.kind', $seed['company']->kind->value)
+            ->where('instituta.scopes.1.logo_url', null)
             ->where('instituta.scopes.2.scope_type', 'product')
-            ->where('instituta.scopes.2.label', 'Own Co / Instituta'));
+            ->where('instituta.scopes.2.label', 'Own Co / Instituta')
+            ->where('instituta.scopes.2.logo_url', null));
+});
+
+it('exposes the company logo URL on company scope rows', function (): void {
+    $seed = scopeSwitcherSeed();
+    $seed['company']->forceFill([
+        'logo_path' => 'logos/companies/own-co.png',
+    ])->save();
+
+    $this->actingAs($seed['user'])
+        ->get(route('dashboard'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->where(
+                'instituta.scopes.1.logo_url',
+                route('clients.logo', $seed['company'], absolute: false),
+            )
+            ->where('instituta.scopes.0.logo_url', null)
+            ->where('instituta.scopes.2.logo_url', null));
 });
 
 it('keeps organisation and own-company scopes distinct when they share a display name', function (): void {

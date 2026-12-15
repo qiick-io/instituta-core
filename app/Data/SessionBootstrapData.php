@@ -13,7 +13,7 @@ use App\Models\Principal;
 final readonly class SessionBootstrapData
 {
     /**
-     * @param  list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null}>  $scopes
+     * @param  list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null, logo_url: string|null}>  $scopes
      */
     public function __construct(
         public ?Principal $principal,
