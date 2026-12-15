@@ -420,6 +420,7 @@ it('narrows a key to the areas asked for and refuses one reaching past its grant
 
 it('creates an agent key from the keys page limited to the chosen area and folder', function (): void {
     $this->actingAs($this->admin)->post(route('api-keys.store'), [
+        'scope_type' => 'organisation', 'scope_id' => $this->organisation->id,
         'name' => 'Rules agent',
         'principal' => 'agent',
         'agent_name' => 'Rules bot',
@@ -439,6 +440,7 @@ it('creates an agent key from the keys page limited to the chosen area and folde
         ->and($perimeter->pathPrefixes)->toBe(['rules']);
 
     $this->actingAs($this->admin)->post(route('api-keys.store'), [
+        'scope_type' => 'organisation', 'scope_id' => $this->organisation->id,
         'name' => 'Bad', 'principal' => 'me', 'role' => 'member', 'max_visibility' => 'internal', 'areas' => ['nowhere'], 'path_prefix' => '../etc',
         'expires_at' => now()->addDay()->toDateString()])->assertSessionHasErrors(['areas.0', 'path_prefix']);
 });

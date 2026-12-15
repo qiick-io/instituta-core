@@ -6,7 +6,9 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\BrainGrantData;
+use App\Data\SessionBootstrapData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Models\ApiKey;
 use App\Models\Item;
@@ -23,24 +25,24 @@ use Illuminate\Database\Eloquent\Builder;
  */
 final class BrainKeysService
 {
-    public function __construct(private readonly ApiKeyEffectiveAccessService $effectiveAccess) {}
+    public function __construct(
+        private readonly ApiKeyEffectiveAccessService $effectiveAccess,
+        private readonly SessionPerimeterService $sessions,
+        private readonly BrainGrantService $grants,
+    ) {}
 
     /**
      * @return array{is_owner: bool, keys: list<array<string, mixed>>}
      */
     public function listFor(User $user): array
     {
-        $principal = $user->principals()
-            ->active()
-            ->where('type', Principal::HUMAN_TYPE)
-            ->orderBy('id')
-            ->first();
+        $principal = $this->sessions->personPrincipal($user);
 
         if (! $principal instanceof Principal) {
             return ['is_owner' => false, 'keys' => []];
         }
 
-        $ownerGrants = app(BrainGrantService::class)->availableFor($principal)
+        $ownerGrants = $this->grants->availableFor($principal)
             ->filter(static fn (BrainGrantData $grant): bool => $grant->role === RoleEnum::Owner);
 
         if ($ownerGrants->isEmpty()) {
@@ -81,6 +83,7 @@ final class BrainKeysService
                 'effective_access' => $this->effectiveAccess->forKey($key),
                 'scope_type' => $key->scope_type->value,
                 'scope_id' => $key->scope_id,
+                'scope_name' => $this->sessions->labelForScope($key->scope_type, $key->scope_id) ?? __('Unknown scope'),
                 'role' => $key->role->value,
                 'max_visibility' => $key->max_visibility->value,
                 'areas' => $key->areas,
@@ -95,6 +98,51 @@ final class BrainKeysService
         }
 
         return ['is_owner' => true, 'keys' => $rows];
+    }
+
+    /**
+     * The owner-grant ceiling also applies when a weaker direct grant supplies a switcher label.
+     *
+     * @return list<array{scope_type: string, scope_id: string, label: string}>
+     */
+    public function creationScopes(SessionBootstrapData $session): array
+    {
+        if ($session->principal === null) {
+            return [];
+        }
+
+        $ownerGrants = $this->grants->availableFor($session->principal)
+            ->filter(static fn (BrainGrantData $grant): bool => $grant->role === RoleEnum::Owner);
+        $ownsOrganisation = $ownerGrants->contains(
+            static fn (BrainGrantData $grant): bool => $grant->scopeType === ScopeTypeEnum::Organisation,
+        );
+        $directScopes = $ownerGrants->keyBy(static fn (BrainGrantData $grant): string => $grant->scopeType->value.':'.$grant->scopeId);
+        $options = [];
+
+        foreach ($session->scopes as $scope) {
+            if ($ownsOrganisation || $directScopes->has($scope['scope_type'].':'.$scope['scope_id'])) {
+                $options[] = [
+                    'scope_type' => $scope['scope_type'],
+                    'scope_id' => $scope['scope_id'],
+                    'label' => $scope['label'],
+                ];
+            }
+        }
+
+        return $options;
+    }
+
+    /** @return array{areaOptions: list<string>, canIssueWriteKey: bool, canIssuePublishKey: bool, canIssueDeleteKey: bool} */
+    public function creationOptions(User $user, PerimeterData $perimeter): array
+    {
+        $publishing = app(NativePublishingPolicyService::class);
+
+        return [
+            'areaOptions' => $this->areaOptionsFor($perimeter),
+            'canIssueWriteKey' => app(BrainWriteGateService::class)->perimeterMayPropose($perimeter),
+            'canIssuePublishKey' => $publishing->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId, ApiKeyScopeEnum::BrainPublish),
+            'canIssueDeleteKey' => $publishing->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId, ApiKeyScopeEnum::BrainDelete),
+        ];
     }
 
     /**

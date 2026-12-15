@@ -64,6 +64,21 @@ final readonly class BrainGrantService
         ))->values();
     }
 
+    /**
+     * Prefer a grant whose limits have no strict superset. The covering grants arrive
+     * in insertion order, so equally broad or incomparable grants resolve to the oldest.
+     *
+     * @param  Collection<int, BrainGrantData>  $covering
+     */
+    public function preferredOwnerGrant(Collection $covering): ?BrainGrantData
+    {
+        $owners = $covering->filter(static fn (BrainGrantData $grant): bool => $grant->role === RoleEnum::Owner);
+
+        return $owners->first(static fn (BrainGrantData $candidate): bool => ! $owners->contains(
+            static fn (BrainGrantData $other): bool => $other->coversLimitsOf($candidate) && ! $candidate->coversLimitsOf($other),
+        ));
+    }
+
     public function directScopeGrant(Principal $principal, ScopeTypeEnum $scopeType, string $scopeId): ?BrainGrantData
     {
         return $this->display($this->active($principal->organisation_id)->where('subject_kind', 'principal')

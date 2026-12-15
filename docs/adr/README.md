@@ -18,6 +18,7 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0008 | Public deterministic retrieval evals in CI        | 2026-12-14 | Accepted |
 | 0009 | Rank governing context before evidence            | 2026-12-15 | Accepted |
 | 0010 | Bound live MySQL keyword ranking                   | 2026-12-15 | Accepted |
+| 0011 | Explicit API key issuance scope                    | 2026-12-15 | Accepted |
 
 ## Fleet decisions implemented here
 
