@@ -1,18 +1,18 @@
-import { useForm } from '@inertiajs/react';
-import { useId, useState } from 'react';
-import { useTranslation } from 'react-i18next';
-import MoveSourceController from '@/actions/App/Http/Controllers/Brain/MoveSourceController';
-import { CollapsibleSection } from '@/components/collapsible-section';
-import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { PasswordInput } from '@/components/password-input';
-import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import { useForm } from "@inertiajs/react";
+import { useId, useState } from "react";
+import { useTranslation } from "react-i18next";
+import MoveSourceController from "@/actions/App/Http/Controllers/Brain/MoveSourceController";
+import { CollapsibleSection } from "@/components/collapsible-section";
+import { ConfirmDestructiveDialog } from "@/components/confirm-destructive-dialog";
+import { PasswordInput } from "@/components/password-input";
+import { Button } from "@/components/ui/button";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Field, FieldError, FieldLabel } from "@/components/ui/field";
 import {
     SourceScopePicker,
     sourceScopeLabel,
     type SourceScopeOptions,
-} from './source-scope-picker';
+} from "./source-scope-picker";
 
 /** Reauthenticate only after choosing the destination and reviewing the access change. */
 export function SourceMoveSection({
@@ -21,6 +21,7 @@ export function SourceMoveSection({
     picker,
     disabled,
     canKeepSharing,
+    unsavedFieldLabels = [],
     onMoved,
 }: {
     source: { id: string; name: string };
@@ -28,6 +29,8 @@ export function SourceMoveSection({
     picker: SourceScopeOptions;
     disabled: boolean;
     canKeepSharing: boolean;
+    /** Translated labels of source-form fields that still need saving. */
+    unsavedFieldLabels?: string[];
     onMoved: () => void;
 }) {
     const { t } = useTranslation();
@@ -35,29 +38,29 @@ export function SourceMoveSection({
     const [isConfirming, setIsConfirming] = useState(false);
     const form = useForm({
         from_scope_id: fromScopeId,
-        scope_id: '',
-        scope_type: '',
+        scope_id: "",
+        scope_type: "",
         confirmed: true,
         keep_sharing: false,
-        password: '',
+        password: "",
     });
-    const options = picker.options.filter(
-        (scope) => scope.type !== 'organisation',
-    );
+    const options = picker.options.filter((scope) => scope.type !== "organisation");
     const from = picker.options.find((scope) => scope.id === fromScopeId);
-    const to = options.find(
-        (scope) => scope.id === form.data.scope_id && scope.id !== fromScopeId,
-    );
+    const to = options.find((scope) => scope.id === form.data.scope_id && scope.id !== fromScopeId);
     if (!from || !options.some((scope) => scope.id !== fromScopeId)) {
         return null;
     }
 
+    const saveFirstHint =
+        unsavedFieldLabels.length > 0
+            ? t("brain.sources.scope.saveFirstFields", {
+                  fields: unsavedFieldLabels.join(", "),
+              })
+            : t("brain.sources.scope.saveFirst");
+
     const confirmMove = () => {
         if (!form.data.password) {
-            form.setError(
-                'password',
-                t('brain.sources.trust.passwordRequired'),
-            );
+            form.setError("password", t("brain.sources.trust.passwordRequired"));
 
             return;
         }
@@ -65,7 +68,7 @@ export function SourceMoveSection({
         form.patch(MoveSourceController.url(source.id), {
             preserveScroll: true,
             onSuccess: () => {
-                form.setData('password', '');
+                form.setData("password", "");
                 setIsConfirming(false);
                 onMoved();
             },
@@ -74,18 +77,19 @@ export function SourceMoveSection({
                     setIsConfirming(false);
                 }
             },
-            onFinish: () => form.setData('password', ''),
+            onFinish: () => form.setData("password", ""),
         });
     };
 
     return (
         <CollapsibleSection
             className="mt-4"
-            label={t('brain.sources.scope.moveTitle')}
-            hint={disabled ? t('brain.sources.scope.saveFirst') : undefined}
+            data-test="source-move-section"
+            label={t("brain.sources.scope.moveTitle")}
+            hint={disabled ? saveFirstHint : undefined}
         >
             <p className="text-sm text-muted-foreground">
-                {t('brain.sources.scope.current', {
+                {t("brain.sources.scope.current", {
                     scope: sourceScopeLabel(picker.organisation, from),
                 })}
             </p>
@@ -117,7 +121,7 @@ export function SourceMoveSection({
                 disabled={disabled || !to || form.processing}
                 onClick={() => setIsConfirming(true)}
             >
-                {t('brain.sources.scope.reviewMove')}
+                {t("brain.sources.scope.reviewMove")}
             </Button>
             {to ? (
                 <ConfirmDestructiveDialog
@@ -125,55 +129,40 @@ export function SourceMoveSection({
                     onOpenChange={(open) => {
                         if (!open && !form.processing) {
                             setIsConfirming(false);
-                            form.setData('password', '');
-                            form.setData('keep_sharing', false);
-                            form.clearErrors('password');
+                            form.setData("password", "");
+                            form.setData("keep_sharing", false);
+                            form.clearErrors("password");
                         }
                     }}
-                    title={t('brain.sources.scope.confirmTitle', {
+                    title={t("brain.sources.scope.confirmTitle", {
                         name: source.name,
                     })}
                     description={
                         <div className="space-y-3">
                             <p>
-                                {t('brain.sources.scope.confirmDescription', {
-                                    from: sourceScopeLabel(
-                                        picker.organisation,
-                                        from,
-                                    ),
-                                    to: sourceScopeLabel(
-                                        picker.organisation,
-                                        to,
-                                    ),
+                                {t("brain.sources.scope.confirmDescription", {
+                                    from: sourceScopeLabel(picker.organisation, from),
+                                    to: sourceScopeLabel(picker.organisation, to),
                                 })}
                             </p>
-                            {canKeepSharing && to.type === 'company' ? (
+                            {canKeepSharing && to.type === "company" ? (
                                 <Field orientation="horizontal">
                                     <Checkbox
                                         id={`${passwordId}-keep-sharing`}
                                         checked={form.data.keep_sharing}
                                         disabled={form.processing}
                                         onCheckedChange={(checked) =>
-                                            form.setData(
-                                                'keep_sharing',
-                                                checked === true,
-                                            )
+                                            form.setData("keep_sharing", checked === true)
                                         }
                                     />
-                                    <FieldLabel
-                                        htmlFor={`${passwordId}-keep-sharing`}
-                                    >
-                                        {t('brain.sources.scope.keepSharing')}
+                                    <FieldLabel htmlFor={`${passwordId}-keep-sharing`}>
+                                        {t("brain.sources.scope.keepSharing")}
                                     </FieldLabel>
                                 </Field>
                             ) : null}
-                            <Field
-                                data-invalid={
-                                    Boolean(form.errors.password) || undefined
-                                }
-                            >
+                            <Field data-invalid={Boolean(form.errors.password) || undefined}>
                                 <FieldLabel htmlFor={passwordId}>
-                                    {t('brain.sources.wizard.password')}
+                                    {t("brain.sources.wizard.password")}
                                 </FieldLabel>
                                 <PasswordInput
                                     id={passwordId}
@@ -182,17 +171,12 @@ export function SourceMoveSection({
                                     aria-required="true"
                                     aria-invalid={Boolean(form.errors.password)}
                                     aria-describedby={
-                                        form.errors.password
-                                            ? `${passwordId}-error`
-                                            : undefined
+                                        form.errors.password ? `${passwordId}-error` : undefined
                                     }
                                     value={form.data.password}
                                     onChange={(event) => {
-                                        form.setData(
-                                            'password',
-                                            event.target.value,
-                                        );
-                                        form.clearErrors('password');
+                                        form.setData("password", event.target.value);
+                                        form.clearErrors("password");
                                     }}
                                 />
                                 <FieldError id={`${passwordId}-error`}>
@@ -201,7 +185,7 @@ export function SourceMoveSection({
                             </Field>
                         </div>
                     }
-                    confirmLabel={t('brain.sources.scope.confirmMove')}
+                    confirmLabel={t("brain.sources.scope.confirmMove")}
                     confirming={form.processing}
                     onConfirm={confirmMove}
                 />
