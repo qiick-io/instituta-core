@@ -54,17 +54,19 @@ class ApiKeyScopeRequest extends FormRequest
 
     protected function selectedPerimeter(): ?PerimeterData
     {
-        $type = $this->input('scope_type');
-        $id = $this->input('scope_id');
-        $scopeType = is_string($type) ? ScopeTypeEnum::tryFrom($type) : null;
+        return once(function (): ?PerimeterData {
+            $type = $this->input('scope_type');
+            $id = $this->input('scope_id');
+            $scopeType = is_string($type) ? ScopeTypeEnum::tryFrom($type) : null;
 
-        if ($scopeType === null || ! is_string($id) || ! Str::isUuid($id)) {
-            return null;
-        }
+            if ($scopeType === null || ! is_string($id) || ! Str::isUuid($id)) {
+                return null;
+            }
 
-        $principal = $this->personPrincipal();
-        $perimeter = $principal === null ? null : app(BrainRequestScopeService::class)->forScope($principal, $scopeType, $id);
+            $principal = $this->personPrincipal();
+            $perimeter = $principal === null ? null : app(BrainRequestScopeService::class)->forScope($principal, $scopeType, $id);
 
-        return $perimeter?->role === RoleEnum::Owner ? $perimeter : null;
+            return $perimeter?->role === RoleEnum::Owner ? $perimeter : null;
+        });
     }
 }

@@ -122,6 +122,7 @@ final class CreateBrainApiKeyAction
                 createdBy: $createdBy,
                 areas: $areas,
                 pathPrefixes: $pathPrefixes,
+                isOwnerGrantRequired: $data->agentName === null,
             );
         });
     }

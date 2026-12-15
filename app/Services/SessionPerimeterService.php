@@ -251,22 +251,24 @@ final class SessionPerimeterService
 
     private function labelForGrant(BrainGrantData $grant): string
     {
-        return $this->labelForScope($grant->scopeType, $grant->scopeId);
+        return $this->labelForScope($grant->scopeType, $grant->scopeId) ?? $grant->scopeId;
     }
 
     /** Human-readable name of an already authorized scope. */
     public function labelFor(PerimeterData $perimeter): string
     {
-        return $this->labelForScope($perimeter->scopeType, $perimeter->scopeId);
+        return $this->labelForScope($perimeter->scopeType, $perimeter->scopeId) ?? $perimeter->scopeId;
     }
 
     /** Resolve the name of a scope whose access has already been checked. */
-    public function labelForScope(ScopeTypeEnum $scopeType, string $scopeId): string
+    public function labelForScope(ScopeTypeEnum $scopeType, string $scopeId): ?string
     {
-        return match ($scopeType) {
-            ScopeTypeEnum::Organisation => (string) (Organisation::query()->whereKey($scopeId)->value('name') ?? $scopeId),
-            ScopeTypeEnum::Company => (string) (Company::query()->whereKey($scopeId)->value('name') ?? $scopeId),
-            ScopeTypeEnum::Product => (string) (Product::query()->whereKey($scopeId)->value('name') ?? $scopeId),
+        $label = match ($scopeType) {
+            ScopeTypeEnum::Organisation => Organisation::query()->whereKey($scopeId)->value('name'),
+            ScopeTypeEnum::Company => Company::query()->whereKey($scopeId)->value('name'),
+            ScopeTypeEnum::Product => Product::query()->whereKey($scopeId)->value('name'),
         };
+
+        return is_string($label) && $label !== '' ? $label : null;
     }
 }

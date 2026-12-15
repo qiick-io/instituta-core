@@ -83,7 +83,7 @@ final class BrainKeysService
                 'effective_access' => $this->effectiveAccess->forKey($key),
                 'scope_type' => $key->scope_type->value,
                 'scope_id' => $key->scope_id,
-                'scope_name' => $this->sessions->labelForScope($key->scope_type, $key->scope_id),
+                'scope_name' => $this->sessions->labelForScope($key->scope_type, $key->scope_id) ?? __('Unknown scope'),
                 'role' => $key->role->value,
                 'max_visibility' => $key->max_visibility->value,
                 'areas' => $key->areas,

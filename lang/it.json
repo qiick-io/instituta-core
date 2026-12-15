@@ -1,4 +1,5 @@
 {
+    "Unknown scope": "Ambito sconosciuto",
     "You cannot create API keys in this scope. Choose a scope you own.": "Non puoi creare chiavi API in questo ambito. Scegli un ambito di cui sei titolare.",
     "Choose areas available in this scope.": "Scegli le aree disponibili in questo ambito.",
     "Choose a folder available in this scope.": "Scegli una cartella disponibile in questo ambito.",

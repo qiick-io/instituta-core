@@ -9,8 +9,10 @@ use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\User;
 use App\Services\SessionPerimeterService;
+use Illuminate\Support\Collection;
 use Inertia\Testing\AssertableInertia as Assert;
 
 function keysSeed(): array
@@ -215,3 +217,90 @@ it('uses the owner grant limits for a personal key when a wider member grant als
 
     expect(ApiKey::query()->sole()->areas)->toBe(['rules']);
 });
+
+it('issues a product key within an area-limited organisation grant', function (): void {
+    $organisation = Organisation::factory()->create();
+    $principal = Principal::factory()->for($organisation)->create();
+    $company = Company::factory()->for($organisation)->create();
+    $product = Product::factory()->for($company)->create();
+    createBrainGrant(['principal_id' => $principal->id, 'areas' => ['rules', 'decisions']], isOwner: true);
+
+    $scope = ['scope_type' => 'product', 'scope_id' => $product->id];
+    $fields = [
+        ...$scope, 'name' => 'Product key', 'principal' => 'me', 'role' => 'member',
+        'max_visibility' => 'internal', 'expires_at' => now()->addDay()->toIso8601String(),
+    ];
+    $this->actingAs($principal->user)->getJson(route('api-keys.scope-options', $scope))
+        ->assertOk()->assertJsonPath('areaOptions', ['rules', 'decisions']);
+    $this->postJson(route('api-keys.store'), [...$fields, 'areas' => ['outside']])
+        ->assertUnprocessable()->assertJsonValidationErrors('areas.0');
+    $this->post(route('api-keys.store'), [...$fields, 'areas' => ['rules']])
+        ->assertSessionHasNoErrors();
+
+    $key = ApiKey::query()->sole();
+    expect($key->scope_type)->toBe(ScopeTypeEnum::Product)
+        ->and($key->scope_id)->toBe($product->id)
+        ->and($key->areas)->toBe(['rules']);
+
+});
+
+it('lists a product key with its scope name and uses a readable label if the scope is gone', function (): void {
+    $seed = keysSeed();
+    $company = Company::factory()->create(['organisation_id' => $seed['principal']->organisation_id]);
+    $product = Product::factory()->for($company)->create(['name' => 'Product scope']);
+    $key = ApiKey::factory()->create([
+        'owner_principal_id' => $seed['principal']->id,
+        'scope_type' => ScopeTypeEnum::Product,
+        'scope_id' => $product->id,
+    ]);
+
+    $this->actingAs($seed['user'])->get(route('api-keys.index'))
+        ->assertInertia(fn (Assert $page) => $page->has('keys', 2)
+            ->where('keys', fn (Collection $keys): bool => $keys->firstWhere('id', $key->id)['scope_name'] === $product->name));
+
+    $product->delete();
+
+    $this->get(route('api-keys.index'))
+        ->assertInertia(fn (Assert $page) => $page->has('keys', 2)
+            ->where('keys', fn (Collection $keys): bool => $keys->firstWhere('id', $key->id)['scope_name'] === 'Unknown scope'));
+});
+
+it('refuses visibility above the selected scope grant for a :dataset key', function (string $holder): void {
+    $organisation = Organisation::factory()->create();
+    $principal = Principal::factory()->for($organisation)->create();
+    $company = Company::factory()->for($organisation)->create();
+    createBrainGrant([
+        'principal_id' => $principal->id, 'scope_type' => 'company', 'scope_id' => $company->id,
+        'max_visibility' => 'internal',
+    ], isOwner: true);
+
+    $this->actingAs($principal->user)->post(route('api-keys.store'), [
+        'scope_type' => 'company', 'scope_id' => $company->id,
+        'name' => 'Too wide', 'principal' => $holder, 'agent_name' => 'Visibility test',
+        'role' => 'member', 'max_visibility' => 'restricted', 'expires_at' => now()->addDay()->toIso8601String(),
+    ])->assertSessionHasErrors('max_visibility');
+
+    expect(ApiKey::query()->exists())->toBeFalse()
+        ->and(Principal::query()->where('type', 'agent')->exists())->toBeFalse();
+})->with(['personal' => 'me', 'agent' => 'agent']);
+
+it('prefers the widest owner grant and otherwise the oldest eligible grant', function (array $companyAreas, array $expected): void {
+    $organisation = Organisation::factory()->create();
+    $principal = Principal::factory()->for($organisation)->create();
+    $company = Company::factory()->for($organisation)->create();
+    $scope = ['scope_type' => 'company', 'scope_id' => $company->id];
+    createBrainGrant(['principal_id' => $principal->id, 'areas' => ['rules']], isOwner: true);
+    createBrainGrant([...$scope, 'principal_id' => $principal->id, 'areas' => $companyAreas], isOwner: true);
+
+    $this->actingAs($principal->user)->getJson(route('api-keys.scope-options', $scope))
+        ->assertOk()->assertJsonPath('areaOptions', $expected);
+    $this->post(route('api-keys.store'), [
+        ...$scope, 'name' => 'Personal key', 'principal' => 'me', 'role' => 'member',
+        'max_visibility' => 'internal', 'expires_at' => now()->addDay()->toIso8601String(),
+    ])->assertSessionHasNoErrors();
+
+    expect(ApiKey::query()->sole()->areas)->toBe($expected);
+})->with([
+    'newer grant covers more' => [['rules', 'decisions'], ['rules', 'decisions']],
+    'grants cover different areas' => [['decisions'], ['rules']],
+]);
