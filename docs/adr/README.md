@@ -1,0 +1,36 @@
+# Architecture Decision Records
+
+Product-specific decisions for Instituta Core (brain perimeter, visibility, native store, retrieval and MCP). Fleet-wide decisions live once in [`qiick-io/app-ui` `docs/adr/`](https://github.com/qiick-io/app-ui/tree/develop/docs/adr) and are linked from here when useful, not copied.
+
+Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/template.md).
+
+## Index
+
+| # | Title | Date | Status |
+|---|-------|------|--------|
+| 0001 | Rank current sections in brain retrieval | 2026-12-14 | Accepted |
+| 0002 | MCP OAuth stays Laravel-native | 2026-11-20 | Accepted |
+| 0003 | API and MCP write authorization by resource scope | 2026-12-05 | Accepted |
+| 0004 | AI-first source management over MCP | 2026-12-08 | Accepted |
+| 0005 | Native publishing rules and personal space | 2026-12-09 | Accepted |
+| 0006 | Source visibility is default and maximum | 2026-12-14 | Accepted |
+| 0007 | Organisation principals and Spatie teams | 2026-11-22 | Accepted |
+| 0008 | Public deterministic retrieval evals in CI | 2026-12-14 | Accepted |
+
+## Fleet decisions implemented here
+
+- [Auth contract](https://github.com/qiick-io/app-ui/blob/develop/docs/adr/0003-auth-contract-oidc-local-authorization.md)
+- [OIDC client package](https://github.com/qiick-io/app-ui/blob/develop/docs/adr/0004-one-oidc-client-package.md)
+- [Fleet core schema](https://github.com/qiick-io/app-ui/blob/develop/docs/adr/0005-fleet-core-schema.md)
+- [Core hardening and migrations freeze](https://github.com/qiick-io/app-ui/blob/develop/docs/adr/0006-core-hardening-and-migrations-freeze.md)
+- [Shared packages](https://github.com/qiick-io/app-ui/blob/develop/docs/adr/0007-shared-packages-cross-cutting.md)
+- [Step-up confirmation](https://github.com/qiick-io/app-ui/blob/develop/docs/adr/0009-step-up-confirmation-standard.md)
+
+Sibling product indexes: [externa-core](https://github.com/qiick-io/externa-core/tree/develop/docs/adr), [excubia-app](https://github.com/qiick-io/excubia-app/tree/develop/docs/adr), [signaculum-core](https://github.com/qiick-io/signaculum-core/tree/develop/docs/adr).
+
+## How to add a new ADR
+
+1. Add `NNNN-kebab-title.md` with the next number.
+2. Use Status, Date, Context, Decision, Alternatives considered, Consequences, Links.
+3. Keep the record to one screen; link fleet ADRs in app-ui instead of restating them.
+4. Update this index.
