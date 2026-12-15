@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Exceptions\SourceDatabaseBusyException;
 use App\Exceptions\SourceSyncChunkException;
 use App\Exceptions\SourceSyncSettingsChangedException;
 use App\Models\Source;
@@ -33,6 +34,10 @@ final class SourceSyncChunkService
      */
     public function run(Source $source, VaultVersion $vault, string $phase, int $chunk, Closure $write): mixed
     {
+        if ($vault->sync_job_id !== null && app(SourceWritePressureService::class)->isUnderPressure()) {
+            throw new SourceDatabaseBusyException('The database is busy. The queued source sync will retry.');
+        }
+
         $checkpoint = Str::uuid7()->toString();
         $completed = null;
 
@@ -61,6 +66,10 @@ final class SourceSyncChunkService
                     return $result;
                 }, attempts: 3);
             } catch (Throwable $exception) {
+                if ($vault->sync_job_id !== null && app(SourceWritePressureService::class)->isResourceLimit($exception)) {
+                    throw new SourceDatabaseBusyException('The database reached a resource limit. The queued source sync will retry.');
+                }
+
                 if (! $this->isConnectionLost($exception)) {
                     throw $exception;
                 }

@@ -47,6 +47,11 @@ final readonly class PublishNativeProposalAction
 
     public function execute(Proposal $proposal, Source $source, ?Item $current, ?string $reviewerId = null, ?string $note = null, ApiKey|User|null $directActor = null): Proposal
     {
+        // Callers hold the organisation and source locks shared with move acceptance and cutover.
+        if ($source->scope_rewrite_id !== null) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The source is being moved. Re-read its scope and retry after the move finishes.');
+        }
+
         $isCreate = $proposal->action === ProposalActionEnum::Create;
         $isDelete = $proposal->action === ProposalActionEnum::Delete;
         $restore = $proposal->action === ProposalActionEnum::Restore

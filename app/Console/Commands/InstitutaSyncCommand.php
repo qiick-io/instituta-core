@@ -44,6 +44,13 @@ class InstitutaSyncCommand extends Command
             $report = $sync->sync($source, shouldRebuild: $shouldRebuild);
             $source->refresh();
             $status = $source->sync_status->value;
+            if (($report['reason'] ?? null) === 'source_moving') {
+                $this->warn('Cannot sync '.$source->id.' while its index is moving.');
+                $failed++;
+
+                continue;
+            }
+
             if (($report['reason'] ?? null) === 'sync_restarting') {
                 $queueSync->execute($source, shouldRebuild: $shouldRebuild);
                 $this->line('Requested a sync restart for '.$source->id.' ('.$source->name.')');

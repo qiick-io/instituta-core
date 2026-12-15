@@ -41,6 +41,8 @@ Instituta keeps Laravel's stock lost-connection handling (one reconnect, then on
 
 ### Git source workers
 
+- Deploy the move-aware readers to all serving replicas before processing queued source moves. A failed move keeps the original scope readable and exposes its reason on the source. After resolving the reported failure, confirm a retry to the same destination.
+
 - Install Git with `http.curloptResolve` support. Verify `git help --config` lists `http.curloptResolve` in the worker image. Keep `bin/git-askpass.sh` executable in the release (mode `755`). The default allowlist is `INSTITUTA_GIT_ALLOWED_HOSTS=github.com:443`. Add only explicitly approved HTTPS destinations as comma-separated `host:port` entries. An empty list disables Git remotes. Keep repository URLs free of credentials.
 - **Organisation Git credentials:** under **Settings → Instance → Integrations**, create host-scoped tokens for the current organisation (`can-manage-git-credentials`). Secrets are encrypted at rest with `APP_KEY`, write-only in the UI (masked last four), and reach Git only through `GIT_ASKPASS` / `--config-env` (never on argv or in logs). Link a credential on each private repository form when the host matches. Expired credentials stop sync with a clear message; admins receive in-app and email reminders 14 days and 1 day before expiry (`instituta:notify-expiring-git-credentials`, scheduled daily). Revoking a credential clears its links. Sources without a linked credential sync anonymously.
 - **Proposal publishing:** link a credential from the source's organisation with write access to the repository. For GitHub, it also needs permission to open pull requests. After linking or replacing the credential, retry failed proposals from the review page. Git pushes use the same approved HTTPS destination and isolated Git environment as sync.
@@ -64,6 +66,7 @@ Turn **Browser Integrity Check** off for the Instituta environment. If Laravel C
 
 ## Rollback
 
+- Before switching to a build that predates queued source moves, pause move requests and drain queued moves with the current worker. Check that `SELECT COUNT(*) FROM sources WHERE scope_rewrite_id IS NOT NULL` returns zero. The current scheduler requeues a stale move when its queue lease expires.
 - **Code only** (the new release broke something, its migrations were expand-only, F21): on MySQL, run `php artisan instituta:index-mysql-keywords --invalidate --no-interaction` from the current release before switching to a build that predates the projection or uses a different projection version. Put the previous release back, run `composer install`, `php artisan optimize:clear` and `php artisan queue:restart`. The schema stays. The next upgrade rebuilds the invalidated projection from `item_sections`.
 - **Code and data** (a migration damaged data, or the release contracted a column): put the app in maintenance mode (`php artisan down`), restore the backup taken in step 1 ([backup](../backup.md)), put the previous release back, `php artisan up`.
 

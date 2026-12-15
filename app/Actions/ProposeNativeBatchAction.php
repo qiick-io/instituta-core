@@ -117,7 +117,8 @@ final readonly class ProposeNativeBatchAction
                 'updated_at' => now(),
             ]);
 
-            $source = $head->source()->useWritePdo()->firstOrFail();
+            // Read the locked source again without using an earlier MySQL snapshot of its move state.
+            $source = $head->source()->lockForUpdate()->firstOrFail();
             foreach ($proposals as $proposal) {
                 $reason = (string) $proposal->getAttribute('native_routing_reason');
                 $proposal->forceFill([
