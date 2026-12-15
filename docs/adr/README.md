@@ -6,16 +6,16 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 
 ## Index
 
-| # | Title | Date | Status |
-|---|-------|------|--------|
-| 0001 | Rank current sections in brain retrieval | 2026-12-14 | Accepted |
-| 0002 | MCP OAuth stays Laravel-native | 2026-11-20 | Accepted |
+| #    | Title                                             | Date       | Status   |
+| ---- | ------------------------------------------------- | ---------- | -------- |
+| 0001 | Rank current sections in brain retrieval          | 2026-12-14 | Accepted |
+| 0002 | MCP OAuth stays Laravel-native                    | 2026-11-20 | Accepted |
 | 0003 | API and MCP write authorization by resource scope | 2026-12-05 | Accepted |
-| 0004 | AI-first source management over MCP | 2026-12-08 | Accepted |
-| 0005 | Native publishing rules and personal space | 2026-12-09 | Accepted |
-| 0006 | Source visibility is default and maximum | 2026-12-14 | Accepted |
-| 0007 | Organisation principals and Spatie teams | 2026-11-22 | Accepted |
-| 0008 | Public deterministic retrieval evals in CI | 2026-12-14 | Accepted |
+| 0004 | AI-first source management over MCP               | 2026-12-08 | Accepted |
+| 0005 | Native publishing rules and personal space        | 2026-12-09 | Accepted |
+| 0006 | Source visibility is default and maximum          | 2026-12-14 | Accepted |
+| 0007 | Organisation principals and Spatie teams          | 2026-11-22 | Accepted |
+| 0008 | Public deterministic retrieval evals in CI        | 2026-12-14 | Accepted |
 
 ## Fleet decisions implemented here
 
