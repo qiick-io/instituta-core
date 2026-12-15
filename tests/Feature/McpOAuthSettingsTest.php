@@ -10,12 +10,11 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Config\Repository;
 use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Foundation\Application;
-use Illuminate\Foundation\Bootstrap\RegisterProviders;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
 use Inertia\Testing\AssertableInertia;
+use Qiick\McpOAuth\RetiredEnvironmentGuard;
 use Spatie\Activitylog\Models\Activity;
 
 beforeEach(function (): void {
@@ -122,27 +121,31 @@ it('preserves an audited CIMD opt-out when upgrading and on retries', function (
         ->and(app(SettingsRepositoryService::class)->all()[SettingsRepositoryService::MCP_CIMD_ALLOWED])->toBeFalse();
 });
 
-it('allows package registration during maintenance and refuses an ordinary boot with retired switches', function (): void {
-    $application = new Application(base_path());
-    $configuration = new Repository(['mcp-oauth' => ['mcp_enabled' => true]]);
-    $application->instance('config', $configuration);
+it('allows product build commands and keeps a cached refusal after the retired switch is removed', function (): void {
+    $configuration = new Repository;
+    $server = $_SERVER;
     putenv('MCP_OAUTH_CIMD_ENABLED=false');
 
     try {
-        expect(fn () => LegacyMcpOAuthEnvironmentService::prepare($application, null))
-            ->toThrow(RuntimeException::class, 'Run php artisan instituta:upgrade --force');
+        foreach (['instituta:record-build', 'wayfinder:generate'] as $command) {
+            $_SERVER['argv'] = ['artisan', $command];
+            LegacyMcpOAuthEnvironmentService::prepare($this->app, $command);
+            expect(RetiredEnvironmentGuard::isAllowedMaintenanceProcess())->toBeTrue();
+        }
 
-        LegacyMcpOAuthEnvironmentService::prepare($application, 'instituta:upgrade');
-
-        expect(require base_path('vendor/qiick/laravel-mcp-oauth/config/mcp-oauth.php'))->toBeArray()
-            ->and($configuration->get('mcp-oauth.mcp_enabled'))->toBeFalse();
-
-        $application['events']->dispatch('bootstrapped: '.RegisterProviders::class, [$application]);
+        $_SERVER['argv'] = ['artisan', 'config:cache'];
+        RetiredEnvironmentGuard::assertMayBoot($configuration);
 
         expect(LegacyMcpOAuthEnvironmentService::optOuts())->toBe([
             SettingsRepositoryService::MCP_CIMD_ALLOWED => 'MCP_OAUTH_CIMD_ENABLED',
         ]);
+
+        putenv('MCP_OAUTH_CIMD_ENABLED');
+        $_SERVER['argv'] = ['artisan', 'queue:work'];
+        expect(fn () => RetiredEnvironmentGuard::assertMayBoot($configuration))
+            ->toThrow(InvalidArgumentException::class, 'MCP_OAUTH_CIMD_ENABLED was removed');
     } finally {
+        $_SERVER = $server;
         putenv('MCP_OAUTH_CIMD_ENABLED');
     }
 });

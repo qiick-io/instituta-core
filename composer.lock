@@ -6003,16 +6003,16 @@
         },
         {
             "name": "qiick/laravel-mcp-oauth",
-            "version": "v1.0.0-rc.1",
+            "version": "v1.0.0-rc.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-mcp-oauth.git",
-                "reference": "b1ab4c9333f0fbab271d8d1478d2e284bf840c92"
+                "reference": "1ce3e6ffc2c44a187737b3ccd3086f1673bd71fe"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/b1ab4c9333f0fbab271d8d1478d2e284bf840c92",
-                "reference": "b1ab4c9333f0fbab271d8d1478d2e284bf840c92",
+                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/1ce3e6ffc2c44a187737b3ccd3086f1673bd71fe",
+                "reference": "1ce3e6ffc2c44a187737b3ccd3086f1673bd71fe",
                 "shasum": ""
             },
             "require": {
@@ -6080,8 +6080,8 @@
                 "issues": "https://github.com/qiick-io/laravel-mcp-oauth/issues",
                 "source": "https://github.com/qiick-io/laravel-mcp-oauth"
             },
-            "time": "2026-12-14T16:14:07+00:00",
-            "published-time": "2026-12-14T16:14:15+00:00"
+            "time": "2026-12-15T00:16:49+00:00",
+            "published-time": "2026-12-15T00:16:58+00:00"
         },
         {
             "name": "qiick/laravel-outbound",
@@ -6170,16 +6170,16 @@
         },
         {
             "name": "qiick/laravel-settings",
-            "version": "v1.0.0-rc.1",
+            "version": "v1.0.0-rc.2",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-settings.git",
-                "reference": "834a0ef844b7dfe8c5ce8611706232d083342c54"
+                "reference": "439717988aeb177e55987603f7a5c00a1fd60b5a"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-settings/zipball/834a0ef844b7dfe8c5ce8611706232d083342c54",
-                "reference": "834a0ef844b7dfe8c5ce8611706232d083342c54",
+                "url": "https://api.github.com/repos/qiick-io/laravel-settings/zipball/439717988aeb177e55987603f7a5c00a1fd60b5a",
+                "reference": "439717988aeb177e55987603f7a5c00a1fd60b5a",
                 "shasum": ""
             },
             "require": {
@@ -6234,8 +6234,8 @@
                 "issues": "https://github.com/qiick-io/laravel-settings/issues",
                 "source": "https://github.com/qiick-io/laravel-settings"
             },
-            "time": "2026-12-14T12:51:15+00:00",
-            "published-time": "2026-12-14T12:51:21+00:00"
+            "time": "2026-12-15T00:53:59+00:00",
+            "published-time": "2026-12-15T00:56:32+00:00"
         },
         {
             "name": "ramsey/collection",
