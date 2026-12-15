@@ -67,7 +67,11 @@ final class RewriteSourceScopeJob implements ShouldBeUnique, ShouldQueue
                 $this->defer('database_busy');
             }
         } catch (SourceScopeRewriteException $exception) {
-            $this->fail($exception);
+            if ($exception->reason === SourceScopeRewriteException::ROWS_REMAIN) {
+                $this->defer($exception->reason);
+            } else {
+                $this->fail($exception);
+            }
         } catch (PDOException $exception) {
             if (app(SourceWritePressureService::class)->isResourceLimit($exception)) {
                 $this->defer('database_busy');
@@ -103,7 +107,11 @@ final class RewriteSourceScopeJob implements ShouldBeUnique, ShouldQueue
             'source_id' => $this->sourceId, 'rewrite_id' => $this->rewriteId, 'reason' => $reason, 'deferrals' => $deferrals,
         ]);
         if ($deferrals >= self::MAX_DEFERRALS) {
-            $this->fail(new SourceScopeRewriteException($reason === 'database_busy' ? 'move_database_busy' : 'move_source_busy'));
+            $this->fail(new SourceScopeRewriteException(match ($reason) {
+                'database_busy' => 'move_database_busy',
+                SourceScopeRewriteException::ROWS_REMAIN => $reason,
+                default => 'move_source_busy',
+            }));
 
             return;
         }

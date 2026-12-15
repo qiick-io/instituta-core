@@ -29,6 +29,15 @@ final readonly class RewriteSourceScopeAction
     /** A historical row can contain a whole document, including its sections and tables. */
     private const int REVISION_BATCH = 4;
 
+    private const array ITEM_CHILDREN = [
+        'item_sections' => 'item_id',
+        'structured_tables' => 'item_id',
+        'structured_rows' => 'item_id',
+        'item_links' => 'from_item_id',
+    ];
+
+    private const array SOURCE_HISTORY = ['item_aliases', 'item_changes'];
+
     public function __construct(
         private SourceWritePressureService $pressure,
         private SearchIndexWriterService $search,
@@ -49,11 +58,11 @@ final readonly class RewriteSourceScopeAction
         ];
         $items = DB::table('items')->useWritePdo()->where('source_id', $source->id);
 
-        // Update each item's children before its own scope; a committed item marks that group complete.
-        $itemsToMove = $this->remaining(clone $items, $columns);
-        foreach ($itemsToMove->select('id')->lazyById(self::ITEM_BATCH)->pluck('id')->chunk(self::ITEM_BATCH) as $batch) {
+        // Update children first, including any late rows on an item already moved by a previous pass.
+        $itemsToMove = $this->remainingItems(clone $items, $columns);
+        foreach ((clone $itemsToMove)->select('id')->lazyById(self::ITEM_BATCH)->pluck('id')->chunk(self::ITEM_BATCH) as $batch) {
             $itemIds = $batch->all();
-            foreach (['item_sections' => 'item_id', 'structured_tables' => 'item_id', 'structured_rows' => 'item_id', 'item_links' => 'from_item_id'] as $table => $foreignKey) {
+            foreach (self::ITEM_CHILDREN as $table => $foreignKey) {
                 if (! $this->rewriteRows($this->remaining(DB::table($table)->whereIn($foreignKey, $itemIds), $columns), $columns)) {
                     return false;
                 }
@@ -68,7 +77,7 @@ final readonly class RewriteSourceScopeAction
         }
 
         // Revisions, aliases and changes can outlive their live item.
-        foreach (['item_aliases', 'item_changes'] as $table) {
+        foreach (self::SOURCE_HISTORY as $table) {
             if (! $this->rewriteRows($this->remaining(DB::table($table)->where('source_id', $source->id), $columns), $columns)) {
                 return false;
             }
@@ -100,11 +109,21 @@ final readonly class RewriteSourceScopeAction
             return false;
         }
 
-        return $this->commit(function () use ($source, $rewriteId, $columns): void {
+        return $this->commit(function () use ($source, $rewriteId, $columns, $itemsToMove, $revisions): void {
             Organisation::query()->lockForUpdate()->findOrFail($source->organisation_id);
             $current = Source::query()->whereKey($source->id)->where('scope_rewrite_id', $rewriteId)->lockForUpdate()->first();
             if ($current === null) {
                 return;
+            }
+
+            // The first consistent read follows the writer locks, so MySQL sees commits since the page scans.
+            if ($itemsToMove->exists() || $revisions->exists()) {
+                throw new SourceScopeRewriteException(SourceScopeRewriteException::ROWS_REMAIN);
+            }
+            foreach (self::SOURCE_HISTORY as $table) {
+                if ($this->remaining(DB::table($table)->where('source_id', $current->id), $columns)->exists()) {
+                    throw new SourceScopeRewriteException(SourceScopeRewriteException::ROWS_REMAIN);
+                }
             }
 
             $this->complete($current, $columns);
@@ -150,6 +169,17 @@ final readonly class RewriteSourceScopeAction
             'to' => $destination,
             'is_sharing_reconfirmed' => $shouldShare,
         ]);
+    }
+
+    /** @param array{organisation_id: string, company_id: string, product_id: string|null} $columns */
+    private function remainingItems(Builder $items, array $columns): Builder
+    {
+        return $items->where(function (Builder $rows) use ($columns): void {
+            $this->remaining($rows, $columns);
+            foreach (self::ITEM_CHILDREN as $table => $foreignKey) {
+                $rows->orWhereExists($this->remaining(DB::table($table)->whereColumn($foreignKey, 'items.id'), $columns));
+            }
+        });
     }
 
     /** @param array{organisation_id: string, company_id: string|null, product_id: string|null} $columns */

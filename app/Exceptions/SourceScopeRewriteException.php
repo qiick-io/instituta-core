@@ -6,9 +6,11 @@ namespace App\Exceptions;
 
 use RuntimeException;
 
-/** A terminal move failure with an operator-safe reason. */
+/** An interrupted move with an operator-safe reason. */
 final class SourceScopeRewriteException extends RuntimeException
 {
+    public const string ROWS_REMAIN = 'move_rows_remaining';
+
     public function __construct(public readonly string $reason)
     {
         parent::__construct($reason);

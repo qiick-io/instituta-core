@@ -140,6 +140,23 @@ it('publishes the sole owner’s native create directly with a live revision and
     Queue::assertNotPushed(MaterialiseProposalJob::class);
 });
 
+it('refuses both direct and reviewed native publication while a source move is pending', function (): void {
+    nativeRoutingCall($this->plain, ['target' => 'native'])->assertJsonPath('result.structuredContent.status', 'open');
+    $proposal = Proposal::query()->sole();
+    $this->native->forceFill(['scope_rewrite_id' => Str::uuid7()->toString()])->save();
+    $message = 'The source is being moved. Re-read its scope and retry after the move finishes.';
+
+    $this->actingAs($this->owner)->patch(route('review.proposals.update', $proposal), ['status' => 'accepted'])
+        ->assertSessionHasErrors(['status' => $message]);
+    expect($proposal->refresh()->status)->toBe(ProposalStatusEnum::Open);
+
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    nativeRoutingCall($this->plain, ['target' => 'native', 'path' => 'notes/direct.md'])
+        ->assertJsonPath('result.content.0.text', '[invalid_change] '.$message);
+    expect(Proposal::query()->count())->toBe(1);
+    $this->assertDatabaseEmpty('items')->assertDatabaseEmpty('item_revisions');
+});
+
 it('publishes an Explorer edit pinned to the displayed native revision', function (): void {
     $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
     Queue::fake();

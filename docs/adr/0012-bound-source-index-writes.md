@@ -10,7 +10,7 @@ A source move updated the entire live index and rewrote every historical revisio
 
 ## Decision
 
-Record the confirmed destination and actor in a short transaction. While the worker commits small pages of live and historical rows, the perimeter views and snapshot reads use the source's current scope. The final transaction switches ownership, sharing and company-bound approvals together. The source sync lease prevents a sync from racing the rewrite. Client export and erasure wait for a complete inventory.
+Record the confirmed destination and actor in a short transaction. While the worker commits small pages of live and historical rows, the perimeter views and snapshot reads use the source's current scope. The final transaction switches ownership, sharing and company-bound approvals together. The source sync lease prevents a sync from racing the rewrite. Native publication shares the move's organisation and source locks and refuses writes while the move is pending. Under those locks, cutover checks for live rows, child rows and history that still need rewriting. It defers publication and retries the remaining pages if it finds any. Client export and erasure wait for a complete inventory.
 
 The human request authorizes the move and confirms disclosure before recording the destination. The worker completes that accepted operation using its stored destination and rewrite ID, so a session ending or the actor later losing a role cannot strand partially rewritten data. A retry of a failed move requires a new human confirmation for the same destination.
 
