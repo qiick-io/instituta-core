@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Settings;
 
-use App\Models\Organisation;
-use App\Models\Setting;
+use App\Models\User;
+use App\Services\Mcp\McpOAuthGrantService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -19,10 +19,10 @@ use Qiick\McpOAuth\Services\PendingRevocationsService;
  */
 final class ConnectedAppsController
 {
-    public function __invoke(Request $request, ConnectedAppsService $connectedApps): JsonResponse|Response
+    public function __invoke(Request $request, ConnectedAppsService $connectedApps, McpOAuthGrantService $grants): JsonResponse|Response
     {
         $user = $request->user();
-        abort_if($user === null, 401);
+        abort_unless($user instanceof User, 401);
 
         $isPageRequest = ! $request->wantsJson() && ($request->headers->has(Header::INERTIA)
             || in_array('text/html', $request->getAcceptableContentTypes(), true));
@@ -51,9 +51,7 @@ final class ConnectedAppsController
 
         return Inertia::render('settings/connected-apps', [
             ...$props,
-            'adminOrganisations' => $request->user()?->can('update', Setting::class)
-                ? Organisation::query()->orderBy('name')->get(['id', 'name'])
-                : [],
+            'adminOrganisations' => $grants->organisationsForOversight($user),
         ]);
     }
 }

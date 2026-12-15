@@ -123,6 +123,82 @@ it('preserves API-key contract errors and the discovery challenge when OAuth is 
         ->assertHeader('WWW-Authenticate', 'Bearer realm="mcp", error="invalid_token", resource_metadata="'.$metadata.'"');
 });
 
+it('preserves secure browser-bound consent through trusted ingress', function (bool $isCloud): void {
+    $host = 'brain.example.com';
+    $proxy = '192.0.2.31';
+    config(['app.url' => 'https://'.$host, 'trustedproxy.proxies' => $isCloud ? null : [$proxy]]);
+    $callback = 'https://client.example.com/callback';
+    $client = $this->postJson('/oauth/register', [
+        'client_name' => 'Test MCP client',
+        'redirect_uris' => [$callback],
+        'token_endpoint_auth_method' => 'none',
+        'grant_types' => ['authorization_code', 'refresh_token'],
+        'response_types' => ['code'],
+    ])->assertCreated()->json('client_id');
+    $owner = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
+    $query = http_build_query([
+        'response_type' => 'code',
+        'client_id' => $client,
+        'redirect_uri' => $callback,
+        'resource' => app(McpOAuthServer::class)->resourceIdentifier(),
+        'code_challenge' => str_repeat('a', 43),
+        'code_challenge_method' => 'S256',
+        'scope' => 'mcp:use',
+    ]);
+
+    $platform = $_SERVER['LARAVEL_CLOUD'] ?? null;
+    try {
+        $_SERVER['LARAVEL_CLOUD'] = $isCloud ? '1' : '0';
+        $forwarded = ['X-Forwarded-Proto' => 'https'];
+        $binding = $this->actingAs($owner)->withServerVariables(['REMOTE_ADDR' => $proxy])
+            ->get('http://'.$host.'/oauth/authorize?'.$query, $forwarded)->assertRedirect();
+        $cookie = $binding->getCookie('__Host-mcp-oauth-consent');
+        $location = $binding->headers->get('Location');
+        expect(request()->isSecure())->toBeTrue()
+            ->and($location)->toStartWith('https://'.$host.'/oauth/authorize?')
+            ->and($cookie?->isSecure())->toBeTrue()
+            ->and($cookie?->isHttpOnly())->toBeTrue()
+            ->and($cookie?->getDomain())->toBeNull();
+
+        $upstream = 'http://'.substr($location, strlen('https://'));
+        $this->get($upstream, $forwarded)->assertForbidden();
+        $this->withCookie($cookie->getName(), $cookie->getValue())->get($upstream, $forwarded)->assertOk();
+    } finally {
+        if ($platform === null) {
+            unset($_SERVER['LARAVEL_CLOUD']);
+        } else {
+            $_SERVER['LARAVEL_CLOUD'] = $platform;
+        }
+    }
+})->with(['self-hosted reverse proxy' => [false], 'Laravel Cloud ingress' => [true]]);
+
+it('requires the secure browser binding to continue consent on the Docker example URL', function (): void {
+    config(['app.url' => 'http://localhost:8080', 'trustedproxy.proxies' => ['192.0.2.31']]);
+    $callback = 'https://client.example.com/callback';
+    $client = $this->postJson('/oauth/register', [
+        'client_name' => 'Test MCP client',
+        'redirect_uris' => [$callback],
+        'token_endpoint_auth_method' => 'none',
+        'grant_types' => ['authorization_code', 'refresh_token'],
+        'response_types' => ['code'],
+    ])->assertCreated()->json('client_id');
+    $query = http_build_query([
+        'response_type' => 'code',
+        'client_id' => $client,
+        'redirect_uri' => $callback,
+        'resource' => app(McpOAuthServer::class)->resourceIdentifier(),
+        'code_challenge' => str_repeat('a', 43),
+        'code_challenge_method' => 'S256',
+        'scope' => 'mcp:use',
+    ]);
+    $binding = $this->actingAs(User::factory()->create())->withServerVariables(['REMOTE_ADDR' => '192.0.2.42'])
+        ->get('http://localhost:8080/oauth/authorize?'.$query, ['X-Forwarded-Proto' => 'https'])->assertRedirect();
+    expect(request()->isSecure())->toBeFalse()
+        ->and($binding->getCookie('__Host-mcp-oauth-consent')?->isSecure())->toBeTrue();
+    $this->get($binding->headers->get('Location'))->assertForbidden();
+});
+
 it('binds a PKCE token to the MCP audience and live human perimeter', function (bool $isCimd): void {
     config(['app.url' => 'https://brain.example.com']);
     $callback = 'https://client.example.com/callback';

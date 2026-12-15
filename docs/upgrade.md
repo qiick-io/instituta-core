@@ -36,6 +36,16 @@ Remove the other retired variables from Laravel Cloud and any build or worker ov
 
 After the deploy, confirm that `php artisan mcp-oauth:check` shows the saved OAuth and CIMD state.
 
+### MCP OAuth 1.0.0-rc.3
+
+Browser-bound consent requires a public HTTPS `APP_URL`. The Docker example's HTTP URL is for local setup. Before using Connected apps on a self-hosted install, terminate TLS at a reverse proxy, preserve the public host, and configure `TRUSTED_PROXIES` with the proxy's literal IP addresses as seen by Laravel. Use a comma-separated list. Keep the application listener private and have the edge replace incoming forwarding headers with its own, including `X-Forwarded-Proto: https`. Laravel Cloud uses Laravel's managed ingress handling when `TRUSTED_PROXIES` is unset. Restart authorizations opened before the upgrade.
+
+To approve an app or revoke one as an organisation administrator, confirm with a user-verified passkey or your password and a confirmed authenticator code. Enroll one of these methods under **Settings → Security** if needed. Deny stays available on the consent page. If an approval fails validation, correct the selection and confirm your identity again to submit it.
+
+An organisation owner can manage grants for the organisation they own. Instance super-administrators can select any organisation. Changing or resetting a password expires unused confirmation proofs. Existing app grants remain active until revocation or an account-wide security action such as signing out other browsers, revoking sessions, or disabling or resetting two-factor authentication.
+
+Instituta currently has no staff impersonation interface. Any integration that impersonates a user must set the browser session's `impersonated_by` key to the original actor for the entire impersonation session. The confirmation flow and protected actions refuse such sessions.
+
 ## Proposal decisions
 
 Remove calls to `PATCH /api/v1/proposals/{id}` from clients that accept or reject proposals. Authenticated API keys receive `403 forbidden` for either decision, and MCP has no decision tool. Continue submitting proposals through REST or MCP and direct a signed-in reviewer to **Review → Proposals** to decide them. Delete the retired `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` variable from `.env`.

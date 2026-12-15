@@ -43,7 +43,8 @@ Route::middleware(['auth'])->group(function () {
 Route::middleware(['auth', 'verified'])->group(function () {
     // Keep the package's revoke route and serve its list in the product's settings shell.
     McpOAuthSettingsRoutes::register();
-    McpOAuthAdminRoutes::registerGrantOversight('can:update,'.Setting::class);
+    // The package checks the requested organisation through its live oversight adapter.
+    McpOAuthAdminRoutes::registerGrantOversight('auth');
     Route::get('settings/connected-apps', ConnectedAppsController::class)->name('mcp-oauth.connected-apps.index');
     Route::post('settings/connected-apps/step-up', [McpOAuthStepUpController::class, 'begin'])
         ->middleware('throttle:12,1,mcp-oauth-step-up-begin')->name('mcp-oauth.step-up.begin');

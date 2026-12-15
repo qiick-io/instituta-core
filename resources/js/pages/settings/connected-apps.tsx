@@ -42,7 +42,8 @@ export default function ConnectedApps({
     const [isRevoking, setIsRevoking] = useState(false);
     const [pendingResponses, setPendingResponses] = useState<string[]>([]);
     const title = t('settingsNavigation.items.connected-apps');
-    const canManageClients = Boolean(auth.canManageSettings);
+    const canManageClients =
+        Boolean(auth.canManageSettings) || adminOrganisations.length > 0;
     const initialTab = url.includes('tab=clients') ? 'clients' : 'apps';
     const appName = (app: ConnectedApp) =>
         app.client.name || t('settings.connectedApps.unknownClient');
@@ -51,10 +52,21 @@ export default function ConnectedApps({
     const apps = [...connectedApps, ...revokedApps];
     const hasPending = apps.some((app) => pending.has(app.id));
 
-    function refresh() {
+    function refresh(shouldRestoreFocus = false) {
         router.reload({
             only: ['connectedApps', 'revokedApps', 'pendingGrantIds'],
-            onSuccess: () => setPendingResponses([]),
+            onSuccess: () => {
+                setPendingResponses([]);
+                if (shouldRestoreFocus) {
+                    requestAnimationFrame(() => {
+                        if (document.activeElement === document.body) {
+                            document
+                                .querySelector<HTMLElement>('#main-content')
+                                ?.focus({ preventScroll: true });
+                        }
+                    });
+                }
+            },
         });
     }
 
@@ -62,7 +74,7 @@ export default function ConnectedApps({
         setIsRevoking(true);
         try {
             await oauthRequest(connectedAppRoutes.destroy(app.id));
-            refresh();
+            refresh(true);
         } catch (error) {
             if (oauthResponseStatus(error) === 409) {
                 setPendingResponses((current) => [...current, app.id]);
@@ -92,7 +104,7 @@ export default function ConnectedApps({
                             <Button
                                 variant="outline"
                                 type="button"
-                                onClick={refresh}
+                                onClick={() => refresh()}
                             >
                                 {t('settings.connectedApps.refresh')}
                             </Button>

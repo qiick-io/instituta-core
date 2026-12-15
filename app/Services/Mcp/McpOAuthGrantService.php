@@ -6,8 +6,8 @@ namespace App\Services\Mcp;
 
 use App\Actions\CreateApiKeyAction;
 use App\Models\ApiKey;
+use App\Models\Organisation;
 use App\Models\Principal;
-use App\Models\Setting;
 use App\Models\User;
 use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\EffectivePermissionResolverService;
@@ -191,8 +191,29 @@ final class McpOAuthGrantService implements AccountGrantStoreContract, AdminGran
         }
 
         app(EffectivePermissionResolverService::class)->forget($user);
+        $organisation = Organisation::query()->useWritePdo()->find($organisationId);
 
-        return $user->can('update', Setting::class);
+        return $organisation !== null && $user->can('manageMcpGrants', $organisation);
+    }
+
+    /** @return list<array{id: string, name: string}> */
+    public function organisationsForOversight(User $user): array
+    {
+        $organisations = Organisation::query()->useWritePdo()->orderBy('name');
+
+        if (! app(EffectivePermissionResolverService::class)->isSuperAdmin($user)) {
+            $organisations->whereHas('principals', fn (Builder $principals) => $principals
+                ->where('user_id', $user->id)->where('type', Principal::HUMAN_TYPE)->active());
+        }
+
+        $choices = [];
+        foreach ($organisations->get(['id', 'name']) as $organisation) {
+            if ($user->is_active && $user->can('manageMcpGrants', $organisation)) {
+                $choices[] = ['id' => $organisation->id, 'name' => $organisation->name];
+            }
+        }
+
+        return $choices;
     }
 
     public function isProtectedUser(string $userIdentifier): bool

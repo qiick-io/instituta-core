@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Services\Mcp;
 
-use App\Models\Setting;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use Illuminate\Contracts\Auth\Authenticatable;
@@ -28,6 +27,9 @@ use Webauthn\PublicKeyCredentialRequestOptions;
 final readonly class McpOAuthStepUpService implements ConsentStepUpContract
 {
     private const int FRESH_SECONDS = 300;
+
+    /** A staff impersonation provider must store the original actor under this session key. */
+    private const string IMPERSONATOR_SESSION_KEY = 'impersonated_by';
 
     public function __construct(
         private GenerateVerificationOptions $passkeyOptions,
@@ -119,7 +121,7 @@ final readonly class McpOAuthStepUpService implements ConsentStepUpContract
         $user = $request->user();
         $authorization = $request->header('Authorization');
         abort_unless($user instanceof User && $request->hasSession()
-            && ! $request->session()->has('impersonated_by')
+            && ! $request->session()->has(self::IMPERSONATOR_SESSION_KEY)
             && ($authorization === null || preg_match('/^Basic [^ ,]+$/iD', $authorization) === 1), 403);
 
         $actor = User::query()->useWritePdo()->find($user->getKey());
@@ -145,10 +147,10 @@ final readonly class McpOAuthStepUpService implements ConsentStepUpContract
             return;
         }
 
-        abort_unless($actor->can('update', Setting::class), 403);
         [$organisation, $grantId] = array_pad(explode('/', $target, 2), 2, '');
         abort_unless(Str::isUuid($organisation) && Str::isUuid($grantId), 404);
         $grants = app(McpOAuthGrantService::class);
+        abort_unless($grants->canManageOrganisation($actor, $organisation), 403);
         $grant = $grants->findInOrganisation($organisation, $grantId);
         abort_unless($grant !== null && ! $grant->isRevoked, 404);
         abort_if($grants->isProtectedUser($grant->userIdentifier), 403);

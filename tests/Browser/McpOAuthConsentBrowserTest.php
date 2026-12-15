@@ -285,12 +285,13 @@ it('keeps a pending Connected app visible and updates its reason after refresh',
         ->assertSee('Loopback client')->assertDontSee('Revocation pending');
 });
 
-it('lists organisation grants in Connected apps and confirms the administrator revoke', function (): void {
+it('lets an organisation owner open grant oversight and confirm a revocation', function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    $admin = grantInstanceSuperAdmin(User::factory()->withTwoFactor()->create());
-    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
-    $this->actingAs($admin);
+    $owner = User::factory()->withTwoFactor()->create();
     $organisation = Organisation::factory()->create(['name' => 'Team workspace']);
+    app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
+    $this->actingAs($owner);
     $user = User::factory()->create(['first_name' => 'Test', 'last_name' => 'Account']);
     [$client] = loopbackAuthorization();
     $grant = ApiKey::factory()->create([
@@ -299,7 +300,8 @@ it('lists organisation grants in Connected apps and confirms the administrator r
     ]);
 
     $workspace = Selector::getByRoleSelector('option', ['name' => 'Team workspace', 'exact' => true]);
-    $page = visit('/settings/connected-apps?tab=clients')->click('#grant-organisation')->click($workspace)
+    $page = visit('/settings/connected-apps')->click(Selector::getByRoleSelector('tab', ['name' => 'Organisation grants']))
+        ->click('#grant-organisation')->click($workspace)
         ->waitForText('1 active · 0 revoked')
         ->assertSee('Team workspace')->assertSee('Workspace reader')->assertSee('Test Account');
     $page->click(Selector::getByRoleSelector('button', ['name' => 'Revoke access', 'exact' => true]))

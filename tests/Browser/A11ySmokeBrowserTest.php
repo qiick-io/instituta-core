@@ -207,9 +207,10 @@ it('opens connected apps by keyboard and restores focus after cancelling revocat
     $page->keys($revoke, 'Enter')
         ->keys(exactA11yRole('button', 'Cancel'), 'Tab')
         ->keys(exactA11yRole('button', 'Revoke access', isFocused: true), 'Enter')
-        ->assertSee('No connected apps')
-        ->assertVisible('#main-content:focus')
-        ->assertNoAccessibilityIssues(1);
+        ->assertSee('Revoked · Revoked by you')
+        ->assertMissing($revoke)
+        ->assertVisible('#main-content:focus');
+    assertA11yAfterTransitions($page);
 })->with(['light', 'dark']);
 
 it('labels the AI client setting and supports keyboard toggling', function (string $mode): void {

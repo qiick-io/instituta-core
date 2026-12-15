@@ -2,6 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Actions\Fortify\ResetUserPassword;
+use App\Actions\GrantOrganisationAccessAction;
+use App\Brain\Enums\RoleEnum;
 use App\Jobs\RetryAccountMcpOAuthRevocationJob;
 use App\Models\Activity;
 use App\Models\ApiKey;
@@ -13,6 +16,7 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Inertia\Testing\AssertableInertia;
 use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
 use Qiick\McpOAuth\Contracts\AccountGrantStoreContract;
@@ -177,6 +181,62 @@ it('invalidates administrator-revoked sessions and their connected app tokens wi
         ->and((bool) DB::table('oauth_refresh_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue();
     $this->assertDatabaseHas('activity_log', ['event' => 'browser_sessions_revoked', 'causer_id' => $admin->id, 'subject_id' => $user->id]);
 });
+
+it('allows owners to oversee grants only in the organisations they own', function (): void {
+    $owner = User::factory()->withTwoFactor()->create();
+    $member = User::factory()->create();
+    $owned = Organisation::factory()->create();
+    $other = Organisation::factory()->create();
+    $access = app(GrantOrganisationAccessAction::class);
+    $access->execute($owner, $owned, RoleEnum::Owner);
+    $access->execute($owner, $other, RoleEnum::Member);
+    $ownGrant = lifecycleGrant($member, $owned);
+    $otherGrant = lifecycleGrant($member, $other);
+    $index = fn (Organisation $organisation): string => route('mcp-oauth.admin.grants.index', [$organisation->id]);
+    $revoke = fn (ApiKey $grant): string => route('mcp-oauth.admin.grants.destroy', [$grant->organisation_id, $grant->id]);
+
+    $this->actingAs($owner)->get(route('mcp-oauth.connected-apps.index'), ['Accept' => 'text/html'])
+        ->assertInertia(fn (AssertableInertia $page) => $page->component('settings/connected-apps')
+            ->where('adminOrganisations', [['id' => $owned->id, 'name' => $owned->name]]));
+    $this->getJson($index($owned))->assertOk()->assertJsonPath('grants.0.id', $ownGrant->id);
+    $this->getJson($index($other))->assertForbidden();
+    $this->deleteJson($revoke($otherGrant))->assertForbidden();
+    $this->postJson(route('mcp-oauth.step-up.begin'), [
+        'purpose' => 'mcp-oauth.admin-revoke',
+        'target' => $other->id.'/'.$otherGrant->id,
+        'method' => 'password_and_totp',
+    ])->assertForbidden();
+
+    $this->deleteJson($revoke($ownGrant))->assertStatus(423);
+    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
+    $proof = lifecycleProof('mcp-oauth.admin-revoke', $owned->id.'/'.$ownGrant->id);
+    $this->deleteJson($revoke($ownGrant), headers: ['X-Mcp-OAuth-Step-Up' => $proof])->assertNoContent();
+    expect($ownGrant->fresh()->oauth_revocation_reason)->toBe('admin_grant')
+        ->and($otherGrant->fresh()->revoked_at)->toBeNull();
+});
+
+it('expires step-up proofs after a password change or reset while preserving existing grants', function (bool $isReset): void {
+    $user = User::factory()->withTwoFactor()->create();
+    $grant = lifecycleGrant($user, Organisation::factory()->create());
+    $target = Str::random(40);
+    $this->actingAs($user)->withSession(['authToken' => $target]);
+    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
+    $proof = lifecycleProof('mcp-oauth.approve', $target);
+    $request = request();
+
+    $password = ['password' => 'new-password-phrase', 'password_confirmation' => 'new-password-phrase'];
+    if ($isReset) {
+        app(ResetUserPassword::class)->reset($user, $password);
+    } else {
+        $this->put(route('user-password.update'), [...$password, 'current_password' => 'password'])->assertSessionHasNoErrors();
+    }
+
+    $request->headers->set('X-Mcp-OAuth-Step-Up', $proof);
+    expect(fn () => app(McpOAuthStepUpService::class)->ensureConfirmed($request, $user, 'mcp-oauth.approve', $target))
+        ->toThrow(fn (HttpException $error) => expect($error->getStatusCode())->toBe(423));
+    expect($grant->fresh()->revoked_at)->toBeNull()
+        ->and((bool) DB::table('oauth_refresh_tokens')->where('id', $grant->id)->value('revoked'))->toBeFalse();
+})->with(['change' => [false], 'reset' => [true]]);
 
 it('refuses stale, replayed, impersonated and wrong-session step-up proofs', function (): void {
     $user = User::factory()->withTwoFactor()->create();
