@@ -7,6 +7,16 @@ import { SourceFormFields, type SourceSettingsRow } from './source-form-fields';
 import type { SourceScopeOptions } from './source-scope-picker';
 import { SourceMoveSection } from './source-move-section';
 import {
+    buildSourceFormValues,
+    EMPTY_SOURCE_FORM,
+    matchingGitCredentialIds,
+    resolveHostGitCredentialId,
+    sourceFormDirtyFieldKeys,
+    type SourceFormDirtyFieldKey,
+    type SourceFormDraft,
+    type SourceFormValues,
+} from './source-form-state';
+import {
     Drawer,
     DrawerBody,
     DrawerContent,
@@ -40,11 +50,7 @@ export type SourceCreationOptions = {
     scopePicker: SourceScopeOptions;
 };
 
-export type SourceDraft = {
-    remoteUrl: string;
-    gitCredentialId: string;
-    provider: 'git' | 'github';
-};
+export type SourceDraft = SourceFormDraft;
 
 export type SourceFormRow = {
     id: string;
@@ -63,33 +69,7 @@ export type SourceFormRow = {
     git_credential_id: string | null;
 };
 
-export type SourceForm = {
-    name: string;
-    provider: string;
-    remote_url: string;
-    local_path: string;
-    ref: string;
-    path: string;
-    adapter: string;
-    default_visibility: string;
-    is_shared: boolean;
-    sync_interval_minutes: string;
-    git_credential_id: string;
-};
-
-const EMPTY_SOURCE_FORM: SourceForm = {
-    name: '',
-    provider: 'github',
-    remote_url: '',
-    local_path: '',
-    ref: 'main',
-    path: '',
-    adapter: 'instituta',
-    default_visibility: 'internal',
-    is_shared: false,
-    sync_interval_minutes: '',
-    git_credential_id: '',
-};
+export type SourceForm = SourceFormValues;
 
 /**
  * Drawer form to add or edit a source (#201), copied from the client form drawer. The server
@@ -124,6 +104,7 @@ export function SourceFormDrawer({
 }) {
     const { t } = useTranslation();
     const form = useForm<SourceForm>({ ...EMPTY_SOURCE_FORM });
+    const seededDefaults = useRef<SourceForm>({ ...EMPTY_SOURCE_FORM });
     const returnFocus = useReturnFocus();
     const shouldRefreshCredentials = useRef(false);
     const isCreate = editing === null;
@@ -143,19 +124,25 @@ export function SourceFormDrawer({
         .join(',');
     const updateCredentialForHost = useEffectEvent(() => {
         const selected = form.data.git_credential_id;
-        if (
-            matchingCredentials.some((credential) => credential.id === selected)
-        ) {
+        const next = resolveHostGitCredentialId(
+            selected,
+            isLocal,
+            matchingGitCredentialIds(form.data.remote_url, gitCredentials),
+        );
+
+        if (next === selected) {
             return;
         }
 
-        const next =
-            !isLocal && matchingCredentials.length === 1
-                ? matchingCredentials[0].id
-                : '';
-        if (next !== selected) {
-            form.setData('git_credential_id', next);
-        }
+        // Auto host-matching is not a user edit: keep defaults in sync so the
+        // move section stays enabled after open and after remote URL changes
+        // that only adjust the credential.
+        form.setData('git_credential_id', next);
+        form.setDefaults('git_credential_id', next);
+        seededDefaults.current = {
+            ...seededDefaults.current,
+            git_credential_id: next,
+        };
     });
 
     useEffect(() => {
@@ -163,35 +150,13 @@ export function SourceFormDrawer({
             return;
         }
 
-        const payload: SourceForm = editing
-            ? {
-                  name: editing.name,
-                  provider: editing.provider,
-                  remote_url: editing.remote_url ?? '',
-                  local_path: editing.local_path ?? '',
-                  ref: editing.ref ?? '',
-                  path: editing.path ?? '',
-                  adapter: editing.adapter,
-                  default_visibility: editing.default_visibility,
-                  is_shared: editing.is_shared,
-                  sync_interval_minutes:
-                      editing.sync_interval_minutes === null
-                          ? '0'
-                          : String(editing.sync_interval_minutes),
-                  git_credential_id: editing.git_credential_id ?? '',
-              }
-            : {
-                  ...EMPTY_SOURCE_FORM,
-                  ...(draft && {
-                      provider: draft.provider,
-                      remote_url: draft.remoteUrl,
-                      git_credential_id: draft.gitCredentialId,
-                  }),
-              };
+        const payload = buildSourceFormValues(editing, draft, gitCredentials);
+        // Fresh objects for data and defaults — avoid sharing one reference.
+        form.setData({ ...payload });
         form.setDefaults({ ...payload });
-        form.setData(payload);
+        seededDefaults.current = { ...payload };
         form.clearErrors();
-        // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable
+        // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable; credentials refresh via the host-matching effect
     }, [draft, editing, open]);
 
     useEffect(() => {
@@ -218,6 +183,12 @@ export function SourceFormDrawer({
             window.removeEventListener('focus', refreshCredentials);
         };
     }, [open, returnTo]);
+
+    const isFormDirty = open && form.isDirty;
+    const dirtyFieldLabels = sourceFormDirtyFieldKeys(
+        form.data,
+        seededDefaults.current,
+    ).map((field) => sourceFormFieldLabel(t, field));
 
     const submit = (): void => {
         const options = {
@@ -252,7 +223,7 @@ export function SourceFormDrawer({
 
     return (
         <UnsavedChangesGuard
-            isDirty={open && form.isDirty}
+            isDirty={isFormDirty}
             onDiscard={() => form.reset()}
         >
             {(confirmLeave) => {
@@ -328,7 +299,10 @@ export function SourceFormDrawer({
                                                 canManageDisclosure
                                             }
                                             disabled={
-                                                form.processing || form.isDirty
+                                                form.processing || isFormDirty
+                                            }
+                                            unsavedFieldLabels={
+                                                dirtyFieldLabels
                                             }
                                             onMoved={onSuccess}
                                         />
@@ -353,4 +327,34 @@ export function SourceFormDrawer({
             }}
         </UnsavedChangesGuard>
     );
+}
+
+function sourceFormFieldLabel(
+    translate: (key: string) => string,
+    field: SourceFormDirtyFieldKey,
+): string {
+    switch (field) {
+        case 'name':
+            return translate('brain.sources.colName');
+        case 'provider':
+            return translate('brain.sources.colProvider');
+        case 'remote_url':
+            return translate('brain.sources.fieldRemoteUrl');
+        case 'local_path':
+            return translate('brain.sources.fieldLocalPath');
+        case 'ref':
+            return translate('brain.sources.fieldRef');
+        case 'git_credential_id':
+            return translate('brain.sources.fieldGitCredential');
+        case 'path':
+            return translate('brain.sources.fieldPath');
+        case 'adapter':
+            return translate('brain.sources.fieldAdapter');
+        case 'default_visibility':
+            return translate('brain.sources.fieldVisibility');
+        case 'sync_interval_minutes':
+            return translate('brain.sources.fieldSyncInterval');
+        case 'is_shared':
+            return translate('brain.sources.fieldShared');
+    }
 }

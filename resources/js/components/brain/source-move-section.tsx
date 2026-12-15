@@ -21,6 +21,7 @@ export function SourceMoveSection({
     picker,
     disabled,
     canKeepSharing,
+    unsavedFieldLabels = [],
     onMoved,
 }: {
     source: { id: string; name: string };
@@ -28,6 +29,8 @@ export function SourceMoveSection({
     picker: SourceScopeOptions;
     disabled: boolean;
     canKeepSharing: boolean;
+    /** Translated labels of source-form fields that still need saving. */
+    unsavedFieldLabels?: string[];
     onMoved: () => void;
 }) {
     const { t } = useTranslation();
@@ -51,6 +54,13 @@ export function SourceMoveSection({
     if (!from || !options.some((scope) => scope.id !== fromScopeId)) {
         return null;
     }
+
+    const saveFirstHint =
+        unsavedFieldLabels.length > 0
+            ? t('brain.sources.scope.saveFirstFields', {
+                  fields: unsavedFieldLabels.join(', '),
+              })
+            : t('brain.sources.scope.saveFirst');
 
     const confirmMove = () => {
         if (!form.data.password) {
@@ -81,8 +91,9 @@ export function SourceMoveSection({
     return (
         <CollapsibleSection
             className="mt-4"
+            data-test="source-move-section"
             label={t('brain.sources.scope.moveTitle')}
-            hint={disabled ? t('brain.sources.scope.saveFirst') : undefined}
+            hint={disabled ? saveFirstHint : undefined}
         >
             <p className="text-sm text-muted-foreground">
                 {t('brain.sources.scope.current', {
