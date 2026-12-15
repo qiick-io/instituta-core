@@ -122,16 +122,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             $allowedItems = (clone $allowedItems)->where('items.area', $area);
         }
 
-        $prefixes = array_map(MysqlKeywordLexemesService::token(...), array_slice($terms, 0, $wordCount));
-        $sectionIds = [];
-        foreach (array_keys(MysqlKeywordLexemesService::BAND_LIMITS) as $band) {
-            $cohort = MysqlKeywordLexemesService::cohortPrefix($organisationId, $band);
-            $booleanQuery = implode(' ', array_map(static fn (string $prefix): string => $cohort.$prefix.'*', $prefixes));
-            $sectionIds = [...$sectionIds, ...$this->shortlist($booleanQuery, $allowedItems, self::CANDIDATE_LIMIT - count($sectionIds))];
-            if (count($sectionIds) === self::CANDIDATE_LIMIT) {
-                break;
-            }
-        }
+        $sectionIds = $this->relevanceShortlist($organisationId, array_slice($terms, 0, $wordCount), $allowedItems);
 
         if ($sectionIds === []) {
             return [];
@@ -169,16 +160,39 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     }
 
     /**
+     * Reserve the shortlist for full word coverage across every length band first. Section
+     * length breaks ties within a tier. Partial matches fill any remaining slots.
+     *
+     * @param  list<string>  $words
+     * @return list<string>
+     */
+    private function relevanceShortlist(string $organisationId, array $words, Builder $allowedItems): array
+    {
+        $sectionIds = [];
+        foreach (MysqlKeywordLexemesService::relevanceQueries($organisationId, $words) as $booleanQuery) {
+            $sectionIds = [...$sectionIds, ...$this->shortlist($booleanQuery, $allowedItems, $sectionIds)];
+            if (count($sectionIds) === self::CANDIDATE_LIMIT) {
+                break;
+            }
+        }
+
+        return $sectionIds;
+    }
+
+    /**
      * An early limit is safe only when the page fills the authorized shortlist or exhausts
      * the matches. Otherwise apply the full perimeter before the limit, so private rows can
      * never crowd visible candidates out, even when they dominate the first page.
      *
+     * @param  list<string>  $selectedSectionIds
      * @return list<string>
      */
-    private function shortlist(string $booleanQuery, Builder $allowedItems, int $limit): array
+    private function shortlist(string $booleanQuery, Builder $allowedItems, array $selectedSectionIds): array
     {
+        $limit = self::CANDIDATE_LIMIT - count($selectedSectionIds);
         $matching = DB::table('mysql_keyword_sections')->useWritePdo()
             ->whereRaw('MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)', [$booleanQuery])
+            ->whereNotIn('mysql_keyword_sections.section_id', $selectedSectionIds)
             ->select(['mysql_keyword_sections.section_id', 'mysql_keyword_sections.item_id'])
             ->orderBy('mysql_keyword_sections.tokens')->orderBy('mysql_keyword_sections.section_id');
         $page = (clone $matching)->limit(self::OVERFETCH_LIMIT)->get();

@@ -10,6 +10,7 @@ use App\Actions\ResetLegacySourceSharingAction;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\Console\Attribute\AsCommand;
 
 /**
@@ -128,6 +129,10 @@ class UpgradeCommand extends Command
 
                 return self::FAILURE;
             }
+        }
+
+        if (DB::getDriverName() === 'mysql' && $this->call('instituta:index-mysql-keywords') !== self::SUCCESS) {
+            return self::FAILURE;
         }
 
         $this->call('queue:restart');

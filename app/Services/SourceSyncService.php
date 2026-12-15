@@ -1081,7 +1081,8 @@ final class SourceSyncService
         $isItemChanged = $item->wasChanged(['content_hash', 'title', 'summary', 'area', 'visibility', 'status', 'superseded_by', 'trust_level', 'personal_data_consent_id'])
             || ($item->wasChanged('frontmatter')
                 && json_encode($item->getOriginal('frontmatter')) !== json_encode($item->frontmatter));
-        ['count' => $sectionCount, 'changed_anchors' => $changedAnchors] = $this->upsertSections($source, $item, $itemData->sections);
+        ['count' => $sectionCount, 'changed_anchors' => $changedAnchors] = $this->searchIndex
+            ->batchSections($item->id, fn (): array => $this->upsertSections($source, $item, $itemData->sections));
 
         if ($item->wasRecentlyCreated) {
             $this->recordChange($vault, $item, ItemChangeKindEnum::Created, null);

@@ -5,9 +5,9 @@ Commands in order, and what success looks like after each one (fleet convention 
 ## Deploy or upgrade
 
 1. Back up the database, `.env` and private file storage first. [Backup runbook](../backup.md)
-2. Put the new release in place (`git checkout vX.Y.Z` or the new image) and install its dependencies (`composer install --no-dev --optimize-autoloader`, and `npm ci && npm run build` when the built assets ship with the release).
-3. Run the upgrade command: `php artisan instituta:upgrade --force` (migrations, `instituta:sync-permissions`, queue restart). Success is a **zero exit status** and the line `Automated subset done.`. The upgrade **clears** any on-disk configuration cache first; if one was present, it clears it and re-runs itself in a fresh process so the steps use this release's files and the target from CLI `--env` / process `APP_ENV` — never an environment name baked into an old cache. It then re-checks the cache before migrating and runs `optimize:clear` and `queue:restart`. It does **not** run `config:cache`, `route:cache`, `event:cache`, `view:cache` or an in-process `optimize`.
-   `instituta:upgrade` runs `instituta:check` and the Settings schema check immediately after migrate, before permission sync. It runs the Access, AI Conversations, API Keys, HTTP Basics, Outbound and MCP OAuth checks before `queue:restart`. If a check fails, run it directly to see the full remediation message.
+2. Drain the previous release's write-capable web and queue workers before running the upgrade. Put the new release in place (`git checkout vX.Y.Z` or the new image) and install its dependencies (`composer install --no-dev --optimize-autoloader`, and `npm ci && npm run build` when the built assets ship with the release).
+3. Run `php artisan instituta:upgrade --force --no-interaction`. It runs migrations, permission sync, the MySQL keyword backfill when applicable, and queue restart. Success is a **zero exit status** and the line `Automated subset done.`. The upgrade **clears** any on-disk configuration cache first and re-executes in a fresh process if it found a cache. It uses this release's files and the target from CLI `--env` or process `APP_ENV`.
+   `instituta:upgrade` runs `instituta:check` and the Settings schema check immediately after migrating. After permission sync it runs `optimize:clear` and the Access, AI Conversations, API Keys, HTTP Basics, Outbound and MCP OAuth checks. You can run a failing check directly to see its full remediation message. On MySQL the upgrade then builds the keyword projection before restarting the queue. Search falls back to the slower compatible query until the backfill completes. Rerunning the upgrade after an interruption resumes at the last completed item batch.
 4. Rebuild the configuration cache in the **deploy pipeline** (not in `instituta:upgrade`), only when the cache build will select the same dotenv files as production boots:
    - Set `APP_ENV` in the **real process environment** (platform / host env vars, the way Laravel Cloud injects them), not only as a key inside `.env`. A value that exists only in `.env` can make `php artisan config:cache` load `.env.production` (or another `.env.{name}`) and bake the wrong database target into the cache.
    - Use the same exported `APP_ENV` (or explicit `--env=`) for build, `config:cache` / `optimize`, and runtime.
@@ -16,11 +16,11 @@ Commands in order, and what success looks like after each one (fleet convention 
    If Artisan fails to boot on a stale cache before upgrade runs, prefer `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry. `APP_CONFIG_CACHE` pointing at a non-existent path is only a temporary bypass: clear or rebuild the real cache path before normal service.
 5. Check `GET /health/live` and `GET /health/ready` both return `200`, then sign in.
 
-For an existing MySQL installation, run `php artisan instituta:index-mysql-keywords --no-interaction` after the additive migration and after the previous release's workers have drained. Success is the line `MySQL keyword index rebuilt.` Search uses the compatible ranking query until the first backfill succeeds. The command can be rerun and only writes the derived search tables.
-
 ## Laravel Cloud
 
 For the package RC upgrade, save existing OAuth and CIMD opt-outs, then [remove the retired variables](../upgrade.md#laravel-cloud-environment-cleanup) before producing the configuration cache that will ship with the deployment.
+
+For an existing instance, use `php artisan instituta:upgrade --force --no-interaction` as the deploy command in step 3. It includes the MySQL keyword backfill.
 
 For a new instance, run migrations in the deploy pipeline and use `php artisan instituta:setup-link` in Cloud Commands. Open the link and follow [First run](../installation.md#first-run). Manage the database connection and `APP_URL` in the Cloud environment. The installer refuses to modify the serving replica's `.env` unless explicitly passed `--write-env`.
 
@@ -58,7 +58,7 @@ Instituta keeps Laravel's stock lost-connection handling (one reconnect, then on
 
 ## Rollback
 
-- **Code only** (the new release broke something, its migrations were expand-only, F21): put the previous release back, `composer install`, `php artisan optimize:clear`, `php artisan queue:restart`. The schema stays; the previous release works with it. If the failed deploy wrote a config cache, clear it too before booting the previous release.
+- **Code only** (the new release broke something, its migrations were expand-only, F21): on MySQL, run `php artisan instituta:index-mysql-keywords --invalidate --no-interaction` from the current release before switching to a build that predates the index. Put the previous release back, run `composer install`, `php artisan optimize:clear` and `php artisan queue:restart`. The schema stays. The next upgrade rebuilds the projection from the live index.
 - **Code and data** (a migration damaged data, or the release contracted a column): put the app in maintenance mode (`php artisan down`), restore the backup taken in step 1 ([backup](../backup.md)), put the previous release back, `php artisan up`.
 
 After a source imports personal data, a code-only rollback must use a build that enforces source approvals. For a build from before that feature, use a backup from before the first approval. Disabling an approval still leaves protected revisions that an older build cannot guard.

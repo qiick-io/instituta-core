@@ -6,9 +6,12 @@ namespace App\Services;
 
 use App\Models\Item;
 use App\Models\ItemSection;
+use Closure;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
+use RuntimeException;
 
 /** Maintains the narrow MySQL candidate index and per-item document counts. */
 final class MysqlKeywordIndexService
@@ -17,14 +20,19 @@ final class MysqlKeywordIndexService
 
     private const int BACKFILL_BATCH_SIZE = 100;
 
+    private ?bool $isInstalled = null;
+
+    /** @var array<string, bool> Items being replaced, indexed once after their last write. */
+    private array $batchedItems = [];
+
     public function isInstalled(): bool
     {
-        return DB::getDriverName() === 'mysql' && Schema::hasTable('mysql_keyword_index_status');
+        return $this->isInstalled ??= DB::getDriverName() === 'mysql' && Schema::hasTable('mysql_keyword_index_status');
     }
 
     public function isReady(): bool
     {
-        return $this->isInstalled() && DB::table('mysql_keyword_index_status')->useWritePdo()->where('id', self::INDEX_STATUS_ID)->exists();
+        return $this->isInstalled() && $this->status()->where('ready', true)->exists();
     }
 
     public function canSearchLive(): bool
@@ -32,16 +40,103 @@ final class MysqlKeywordIndexService
         return DB::transactionLevel() <= 1 && $this->isReady();
     }
 
-    /** Backfill full item groups under their existing write lock before enabling reads. */
-    public function rebuild(): void
+    /**
+     * Resume after the last completed batch. A completed index starts a new pass on upgrade
+     * so a redeploy repairs any writes made by a release without the projection.
+     *
+     * @param  (Closure(int): void)|null  $progress
+     */
+    public function rebuild(?Closure $progress = null): void
     {
-        Item::query()->useWritePdo()->select('id')->chunkById(self::BACKFILL_BATCH_SIZE, function (Collection $items): void {
-            foreach ($items as $item) {
-                $this->refreshItem($item->id);
-            }
-        });
+        $this->withBackfillLock(function () use ($progress): void {
+            $status = $this->status()->first(['ready', 'last_item_id']);
+            $checkpoint = ($status->ready ?? true) ? null : $status?->last_item_id;
+            DB::table('mysql_keyword_index_status')->upsert([[
+                'id' => self::INDEX_STATUS_ID, 'ready' => false, 'last_item_id' => $checkpoint,
+            ]], ['id'], ['ready', 'last_item_id']);
 
-        DB::table('mysql_keyword_index_status')->insertOrIgnore(['id' => self::INDEX_STATUS_ID]);
+            $items = Item::query()->useWritePdo()->select('id');
+            if (is_string($checkpoint)) {
+                $items->where('id', '>', $checkpoint);
+            }
+
+            $items->chunkById(self::BACKFILL_BATCH_SIZE, function (Collection $items) use ($progress): void {
+                foreach ($items as $item) {
+                    $this->refreshItem($item->id);
+                }
+
+                $last = $items->last();
+                if ($last !== null) {
+                    $this->status()->update(['last_item_id' => $last->id]);
+                }
+
+                $progress?->__invoke($items->count());
+            });
+
+            $this->status()->update(['ready' => true, 'last_item_id' => null]);
+        });
+    }
+
+    /** Discard the checkpoint before returning to code that does not maintain the projection. */
+    public function invalidate(): void
+    {
+        $this->withBackfillLock(fn () => $this->status()->update(['ready' => false, 'last_item_id' => null]));
+    }
+
+    private function status(): Builder
+    {
+        return DB::table('mysql_keyword_index_status')->useWritePdo()->where('id', self::INDEX_STATUS_ID);
+    }
+
+    /** @param Closure(): mixed $work */
+    private function withBackfillLock(Closure $work): void
+    {
+        $connection = DB::connection();
+        if ($connection->getDriverName() !== 'mysql') {
+            $work();
+
+            return;
+        }
+
+        $name = hash('sha256', 'instituta:mysql-keywords:'.$connection->getDatabaseName());
+        $lock = $connection->selectOne('SELECT GET_LOCK(?, 0) AS acquired', [$name], false);
+        if ((int) ($lock->acquired ?? 0) !== 1) {
+            throw new RuntimeException('The MySQL keyword index is already being rebuilt or invalidated.');
+        }
+
+        try {
+            $work();
+        } finally {
+            $connection->selectOne('SELECT RELEASE_LOCK(?)', [$name], false);
+        }
+    }
+
+    /**
+     * Source and proposal writes already own the item transaction. Rebuild the projection
+     * once after the complete replacement succeeds so its document counts commit with it.
+     *
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $write
+     * @return TResult
+     */
+    public function batchSections(string $itemId, Closure $write): mixed
+    {
+        if (isset($this->batchedItems[$itemId])) {
+            return $write();
+        }
+
+        $this->batchedItems[$itemId] = false;
+        try {
+            $result = $write();
+            if ($this->batchedItems[$itemId]) {
+                $this->refreshItem($itemId);
+            }
+
+            return $result;
+        } finally {
+            unset($this->batchedItems[$itemId]);
+        }
     }
 
     public function refreshItem(string $itemId): void
@@ -72,6 +167,13 @@ final class MysqlKeywordIndexService
 
     public function upsertSection(ItemSection $section): void
     {
+        if (isset($this->batchedItems[$section->item_id])) {
+            $this->batchedItems[$section->item_id] = $this->batchedItems[$section->item_id]
+                || $section->wasRecentlyCreated || $section->wasChanged(['heading', 'body', 'token_estimate']);
+
+            return;
+        }
+
         DB::transaction(function () use ($section): void {
             $item = Item::query()->lockForUpdate()->find($section->item_id, ['id', 'organisation_id', 'title']);
             if ($item === null) {
@@ -105,6 +207,12 @@ final class MysqlKeywordIndexService
     /** Recount the compact projection after section deletions, including bulk deletes. */
     public function refreshStatistics(string $itemId): void
     {
+        if (isset($this->batchedItems[$itemId])) {
+            $this->batchedItems[$itemId] = true;
+
+            return;
+        }
+
         DB::transaction(function () use ($itemId): void {
             if (! Item::query()->lockForUpdate()->find($itemId, ['id'])) {
                 return;

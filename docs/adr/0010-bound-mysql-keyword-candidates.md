@@ -10,7 +10,7 @@ Natural-language MCP requests can probe dozens of prefixes and phrases. Evaluati
 
 ## Decision
 
-Build a compact InnoDB full-text projection of section words and restrict it with the existing authorized-item relation before applying the shortlist limit. Order candidates by section-local fields. Recompute final coverage, proximity, length and governing policy preferences inside the shortlist.
+Build a compact InnoDB full-text projection of section words and restrict the final shortlist with the existing authorized-item relation. Collect sections that cover all query words across every length band first. Fill the remaining slots with partial matches. Use section length and identity for deterministic ordering within each tier. Recompute final coverage, proximity, length and governing policy preferences inside the shortlist.
 
 Keep index-time word document frequencies per item. Use them when every section from an authorized item is shortlisted. Count partial groups and phrase frequencies within the same shortlist. An MCP eval compares the response before and after enough hidden sections are added to fill the shortlist.
 
@@ -20,4 +20,4 @@ MySQL's native relevance changes when hidden rows are added to a full-text index
 
 ## Consequences
 
-The additive migration creates derived tables without rebuilding the live sections table. Existing installations activate the index after a retryable backfill. The projection bounds final ranking work and can omit relevant sections beyond the candidate limit. Search within an existing write transaction uses the compatible path to read uncommitted changes.
+The additive migration creates derived tables without rebuilding the live sections table. The upgrade command activates the index after a resumable backfill. The bounded document set can change inverse document frequencies even when fewer than 200 sections match. The MySQL eval compares retrieval quality against the full eligible corpus on v1–v4. Search within an existing write transaction uses the compatible path to read uncommitted changes.

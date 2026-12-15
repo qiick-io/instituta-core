@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Models\Item;
 use App\Models\ItemSection;
+use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -16,6 +17,19 @@ use Illuminate\Support\Facades\Schema;
  */
 final class SearchIndexWriterService
 {
+    /**
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $write
+     * @return TResult
+     */
+    public function batchSections(string $itemId, Closure $write): mixed
+    {
+        $index = $this->mysqlIndex();
+
+        return $index->isInstalled() ? $index->batchSections($itemId, $write) : $write();
+    }
+
     public function upsertSection(ItemSection $section): void
     {
         if ($this->mysqlIndex()->isInstalled()) {

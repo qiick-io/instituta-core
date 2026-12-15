@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use Generator;
+
 /** Encodes literal Unicode word prefixes as compact, stopword-free InnoDB tokens. */
 final class MysqlKeywordLexemesService
 {
@@ -45,6 +47,27 @@ final class MysqlKeywordLexemesService
     public static function hasCompleteToken(string $term): bool
     {
         return strlen(mb_convert_case($term, MB_CASE_FOLD)) < self::MAX_LEXEME_BYTES;
+    }
+
+    /**
+     * Probe full coverage across all bands before admitting partial matches. A single
+     * distinct prefix only needs one pass.
+     *
+     * @param  list<string>  $terms
+     * @return Generator<int, string>
+     */
+    public static function relevanceQueries(string $organisationId, array $terms): Generator
+    {
+        $prefixes = array_unique(array_map(self::token(...), $terms));
+        $operators = count($prefixes) > 1 ? ['+', ''] : [''];
+
+        foreach ($operators as $operator) {
+            foreach (array_keys(self::BAND_LIMITS) as $band) {
+                $cohort = self::cohortPrefix($organisationId, $band);
+
+                yield implode(' ', array_map(static fn (string $prefix): string => $operator.$cohort.$prefix.'*', $prefixes));
+            }
+        }
     }
 
     /**

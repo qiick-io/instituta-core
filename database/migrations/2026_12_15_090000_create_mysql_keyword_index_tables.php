@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\MysqlKeywordIndexService;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
@@ -33,11 +34,12 @@ return new class extends Migration
 
         Schema::create('mysql_keyword_index_status', function (Blueprint $table): void {
             $table->unsignedTinyInteger('id')->primary();
+            $table->boolean('ready')->default(false);
+            $table->uuid('last_item_id')->nullable();
         });
 
-        if (! DB::table('item_sections')->exists()) {
-            DB::table('mysql_keyword_index_status')->insert(['id' => 1]);
-        }
+        DB::table('mysql_keyword_index_status')->insert(['id' => 1, 'ready' => ! DB::table('item_sections')->exists()]);
+        app()->forgetInstance(MysqlKeywordIndexService::class);
     }
 
     /** Only the regenerable search projections belong to this migration. */
@@ -45,6 +47,7 @@ return new class extends Migration
     {
         if (DB::getDriverName() === 'mysql') {
             Schema::dropIfExists('mysql_keyword_index_status');
+            app()->forgetInstance(MysqlKeywordIndexService::class);
             Schema::dropIfExists('mysql_keyword_item_frequencies');
             Schema::dropIfExists('mysql_keyword_sections');
         }

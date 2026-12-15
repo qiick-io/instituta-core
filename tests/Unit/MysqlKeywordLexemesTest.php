@@ -30,3 +30,14 @@ it('checks literal word boundaries and nearby terms in shortlisted sections', fu
 
     expect($matches)->toBe([0 => true, 1 => true, 2 => false, 5 => false]);
 });
+
+it('searches every full-coverage band before collecting partial matches', function (): void {
+    $organisationId = 'c0d04119-6436-4bdf-b52c-77db3e32e0b0';
+    $coverage = iterator_to_array(MysqlKeywordLexemesService::relevanceQueries($organisationId, ['quartz', 'reactor']));
+    $single = iterator_to_array(MysqlKeywordLexemesService::relevanceQueries($organisationId, ['quartz']));
+
+    expect($coverage)->toHaveCount(8);
+    expect(array_map(fn (string $query): int => substr_count($query, '+'), $coverage))->toBe([2, 2, 2, 2, 0, 0, 0, 0]);
+    expect($coverage[3])->toContain(MysqlKeywordLexemesService::cohortPrefix($organisationId, 3));
+    expect($single)->toHaveCount(4);
+});

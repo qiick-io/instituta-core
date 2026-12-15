@@ -26,7 +26,11 @@ it('maintains document counts when an indexed section changes or is removed', fu
         $table->unsignedInteger('documents');
         $table->json('frequencies');
     });
-    Schema::create('mysql_keyword_index_status', fn (Blueprint $table) => $table->unsignedTinyInteger('id')->primary());
+    Schema::create('mysql_keyword_index_status', function (Blueprint $table): void {
+        $table->unsignedTinyInteger('id')->primary();
+        $table->boolean('ready');
+        $table->uuid('last_item_id')->nullable();
+    });
 
     $item = Item::factory()->create(['title' => 'Workshop record']);
     $first = ItemSection::factory()->for($item)->create(['heading' => 'Instructions', 'body' => 'Quartz quartzite quartz.']);
@@ -42,9 +46,22 @@ it('maintains document counts when an indexed section changes or is removed', fu
     expect($counts()->documents)->toBe(2);
     expect($frequency($counts()))->toBe(2);
 
-    $first->update(['body' => 'Copper and tin.']);
-    $index->upsertSection($first);
+    DB::connection()->enableQueryLog();
+    try {
+        $index->batchSections($item->id, function () use ($first, $second, $index): void {
+            $first->update(['body' => 'Copper and tin.']);
+            $index->upsertSection($first);
+            $second->update(['body' => 'Quartzite finishing and polishing.']);
+            $index->upsertSection($second);
+        });
+        $frequencyWrites = collect(DB::connection()->getQueryLog())
+            ->filter(fn (array $entry): bool => str_starts_with($entry['query'], 'insert into "mysql_keyword_item_frequencies"'));
+    } finally {
+        DB::connection()->disableQueryLog();
+        DB::connection()->flushQueryLog();
+    }
 
+    expect($frequencyWrites)->toHaveCount(1);
     expect($counts()->documents)->toBe(2);
     expect($frequency($counts()))->toBe(1);
 
@@ -57,4 +74,17 @@ it('maintains document counts when an indexed section changes or is removed', fu
     $index->deleteByItemIds([$item->id]);
     expect($counts())->toBeNull();
     expect(DB::table('mysql_keyword_sections')->where('item_id', $item->id)->exists())->toBeFalse();
+
+    expect(fn () => $index->rebuild(fn () => throw new RuntimeException('Interrupted after checkpoint.')))
+        ->toThrow(RuntimeException::class, 'Interrupted after checkpoint.');
+    expect(DB::table('mysql_keyword_index_status')->value('last_item_id'))->toBe($item->id);
+    expect(DB::table('mysql_keyword_index_status')->value('ready'))->toBe(0);
+
+    $index->rebuild(fn () => throw new RuntimeException('The completed item was encountered again.'));
+    expect(DB::table('mysql_keyword_index_status')->value('ready'))->toBe(1);
+    expect($counts()->documents)->toBe(1);
+
+    $index->invalidate();
+    expect(DB::table('mysql_keyword_index_status')->value('ready'))->toBe(0);
+    expect(DB::table('mysql_keyword_index_status')->value('last_item_id'))->toBeNull();
 });

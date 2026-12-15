@@ -10,7 +10,8 @@ use Illuminate\Console\Command;
 /** Rebuilds the MySQL search projection without changing indexed source records. */
 final class IndexMysqlKeywordsCommand extends Command
 {
-    protected $signature = 'instituta:index-mysql-keywords';
+    protected $signature = 'instituta:index-mysql-keywords
+        {--invalidate : Reset the index before switching to code that does not maintain it}';
 
     protected $description = 'Build and activate the MySQL keyword search index from existing sections';
 
@@ -22,7 +23,14 @@ final class IndexMysqlKeywordsCommand extends Command
             return self::FAILURE;
         }
 
-        $index->rebuild();
+        if ($this->option('invalidate')) {
+            $index->invalidate();
+            $this->info('MySQL keyword index invalidated.');
+
+            return self::SUCCESS;
+        }
+
+        $index->rebuild(fn (int $count) => $this->line("Indexed {$count} item groups."));
         $this->info('MySQL keyword index rebuilt.');
 
         return self::SUCCESS;
