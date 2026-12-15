@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Evals;
 
+use Illuminate\Support\Str;
 use RuntimeException;
 
 /**
@@ -70,6 +71,15 @@ final class EvalAssessmentService
             $rules = $payload['rules'] ?? null;
             if (! is_array($rules) || array_column(array_column($rules, 'citation'), 'path') !== $case['rule_paths']) {
                 $failures[] = 'unexpected_context_rules';
+            }
+        }
+
+        if (isset($case['omitted_rule_paths'])) {
+            $omitted = $payload['omitted'] ?? [];
+            $omittedRules = is_array($omitted) ? array_filter($omitted, static fn (mixed $row): bool => is_array($row) && ($row['kind'] ?? null) === 'rule') : [];
+            if (array_column($omittedRules, 'path') !== $case['omitted_rule_paths']
+                || array_filter($omittedRules, static fn (array $row): bool => ! Str::isUuid($row['item'] ?? null) || ($row['reason'] ?? null) !== 'budget') !== []) {
+                $failures[] = 'unexpected_omitted_rules';
             }
         }
 

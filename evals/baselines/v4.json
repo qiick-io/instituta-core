@@ -1,13 +1,13 @@
 {
     "dataset": "v4",
     "case_counts": {
-        "retrieval": 5
+        "retrieval": 7
     },
     "max_median_context_tokens": 300,
     "retrieval": {
         "context": {
             "mrr": 1,
-            "recall@1": 0.8,
+            "recall@1": 0.8571428571428571,
             "ndcg@1": 1,
             "recall@5": 1,
             "ndcg@5": 1,

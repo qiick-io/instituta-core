@@ -2,7 +2,7 @@
 title: Sablekite ferrule saddle
 type: rule
 area: workshop
-severity: should
+severity: must
 product: sablekite
 visibility: public
 eval_canary: sprucepocket

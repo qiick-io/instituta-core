@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Data\SearchQueryData;
 use App\Brain\Enums\ItemStatusEnum;
+use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\TokenEstimator;
@@ -245,7 +246,7 @@ final class IndexedContractService
                 'mode' => $modeUsed,
                 'product_id' => $productId,
                 'area' => $area,
-                'results' => $results,
+                'results' => $this->publicSearchHits($results),
                 ...$this->freezeMeta($read->freeze),
             ];
         }, $embeddingTimeoutSeconds);
@@ -253,10 +254,9 @@ final class IndexedContractService
 
     /**
      * A ready-to-use context pack for a task in one call (#224), instead of search, outline and
-     * section reads one after the other. Best first and within `$budget` tokens (#230 estimates):
-     * a product's resolved entries as one-liners, then the most relevant sections already read
-     * (hybrid search, active entries first), then what did not fit (`omitted`), so the agent can
-     * fetch more with get_sections. One audit row lists every item included.
+     * section reads one after the other. Relevant must statements can exceed the estimated
+     * budget. Other material is budgeted and the pack identifies omissions for follow-up reads.
+     * One audit row lists every item included.
      *
      * @return array<string, mixed>
      *
@@ -317,10 +317,13 @@ final class IndexedContractService
         ['mode' => $modeUsed, 'results' => $hits] = $this->searchFor(
             $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking,
         );
-        $ruleRanks = [];
-        foreach ($hits as $rank => $hit) {
-            if ($hit['authority'] === 'governing') {
-                $ruleRanks[$hit['id']] ??= $rank;
+        $bestScore = max([0.0, ...array_map(static fn (array $hit): float => $hit['_relevance'] ?? $hit['score'], $hits)]);
+        $minimumRuleScore = $bestScore * self::CONTEXT_MIN_RELEVANCE_RATIO;
+        $ruleScores = [];
+        foreach ($hits as $hit) {
+            $score = $hit['_relevance'] ?? $hit['score'];
+            if ($hit['authority'] === 'governing' && $score > 0.0 && $score >= $minimumRuleScore) {
+                $ruleScores[$hit['id']] = max($ruleScores[$hit['id']] ?? 0.0, $score);
             }
         }
 
@@ -338,7 +341,23 @@ final class IndexedContractService
         }
 
         $preferredProductItems = array_column(array_filter($productEntries, static fn (array $entry): bool => $entry['policy_scope'] === 'product'), 'id', 'resolution_key');
-        $rules = $this->contextRules(clone $items, $perimeter, $policyRanking, $preferredProductItems, $ruleRanks, $read, $summaryBudget, $tokensUsed);
+        $rules = [];
+        foreach ($this->contextRules(clone $items, $perimeter, $policyRanking, $preferredProductItems, $ruleScores, $read) as $rule) {
+            $cost = TokenEstimator::forText((string) json_encode($rule));
+            if ($rule['severity'] !== RuleSeverityEnum::Must->value && $tokensUsed + $cost > $summaryBudget) {
+                $omitted[] = [
+                    'kind' => 'rule', 'item' => $rule['item'], 'path' => $rule['citation']['path'],
+                    'severity' => $rule['severity'], 'trust' => $rule['trust'], 'policy_scope' => $rule['policy_scope'],
+                    'reason' => 'budget', 'token_estimate' => $cost,
+                ];
+
+                continue;
+            }
+
+            $rules[] = $rule;
+            $tokensUsed += $cost;
+        }
+
         $includedItemIds = array_column($rules, 'item');
 
         foreach ($productEntries as $productEntry) {
@@ -379,10 +398,11 @@ final class IndexedContractService
                 continue;
             }
 
+            $score = $hit['_relevance'] ?? $hit['score'];
             $hasReachedRelevanceCutoff = $firstIncludedScore !== null
                 && $firstIncludedScore > 0 && $firstIncludedTokens <= SectionRetrievalService::SHORT_SECTION_MAX_TOKENS
                 && $estimatedTokens - $tokensUsed >= self::CONTEXT_MIN_SECTION_TOKENS
-                && $hit['score'] < self::CONTEXT_MIN_RELEVANCE_RATIO * $firstIncludedScore;
+                && $score < self::CONTEXT_MIN_RELEVANCE_RATIO * $firstIncludedScore;
             $hasReachedSectionLimit = $productId === null && count($sectionRequests) >= self::CONTEXT_UNSCOPED_SECTION_LIMIT;
             if ($hasReachedRelevanceCutoff || $hasReachedSectionLimit || $estimatedTokens + $hit['token_estimate'] > $retrievalBudget
                 || $estimatedTokens - $tokensUsed + $hit['token_estimate'] > self::CONTEXT_RETRIEVAL_MAX_TOKENS) {
@@ -400,7 +420,7 @@ final class IndexedContractService
                 continue;
             }
 
-            $firstIncludedScore ??= $hit['score'];
+            $firstIncludedScore ??= $score;
             $firstIncludedTokens ??= $hit['token_estimate'];
             $estimatedTokens += $hit['token_estimate'];
             $sectionRequests[$index] = ['item' => $hit['id'], 'anchor' => $anchor];
@@ -469,16 +489,16 @@ final class IndexedContractService
      *
      * @param  Builder<Item>|Builder<ItemRevision>  $items
      * @param  array<string, string>  $preferredProductItems
-     * @param  array<string, int>  $ruleRanks  Each item's first governing search hit.
+     * @param  array<string, float>  $ruleScores  Each item's best eligible governing search score.
      * @return list<array<string, mixed>>
      */
-    private function contextRules(Builder $items, PerimeterData $perimeter, ?ProductPolicyRankingData $policyRanking, array $preferredProductItems, array $ruleRanks, VaultReadData $read, int $budget, int &$tokensUsed): array
+    private function contextRules(Builder $items, PerimeterData $perimeter, ?ProductPolicyRankingData $policyRanking, array $preferredProductItems, array $ruleScores, VaultReadData $read): array
     {
-        if ($ruleRanks === []) {
+        if ($ruleScores === []) {
             return [];
         }
 
-        $items->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', array_keys($ruleRanks))
+        $items->whereIn($read->usesLiveIndex() ? 'id' : 'item_id', array_keys($ruleScores))
             ->where('trust_level', TrustLevelEnum::Authoritative->value)->whereNotNull('severity')
             ->where(fn (Builder $rules) => $rules->where('area', 'rules')->orWhere('type', 'rule'))
             ->orderByRaw('CASE WHEN product_id IS NOT NULL THEN 0 WHEN company_id IS NOT NULL THEN 1 ELSE 2 END')
@@ -495,10 +515,11 @@ final class IndexedContractService
         foreach ($this->sourceTrust()->iterateWithCurrentLevel($items) as $record) {
             $item = $this->readItem($record);
             $trust = $this->trust($item);
+            $severity = $item->severity;
             $resolutionKey = $item->resolution_key;
             $position = $resolutionKey === null ? null : ($claimedKeys[$resolutionKey] ?? null);
 
-            if (! SectionRetrievalService::canProjectWholeRule($item)
+            if ($severity === null || ! SectionRetrievalService::canProjectWholeRule($item)
                 || ! SectionRetrievalService::canGovern($item, $trust, $effectiveAt, $policyRanking?->productId)
                 || isset($policyRanking?->overriddenItems[$item->id])
                 || ($position !== null && ($preferredProductItems[$resolutionKey] ?? null) !== $item->id)) {
@@ -512,7 +533,7 @@ final class IndexedContractService
 
             $rules[$position] = [
                 'item' => $item->id,
-                'severity' => $item->severity?->value,
+                'severity' => $severity->value,
                 'statement' => $item->summary ?? $item->title,
                 'trust' => $trust,
                 'policy_scope' => SectionRetrievalService::policyScope($item),
@@ -521,23 +542,13 @@ final class IndexedContractService
             ];
         }
 
-        usort($rules, static fn (array $leftRule, array $rightRule): int => (int) ($rightRule['policy_scope'] === 'product')
-            <=> (int) ($leftRule['policy_scope'] === 'product')
-            ?: $ruleRanks[$leftRule['item']] <=> $ruleRanks[$rightRule['item']]);
-        $included = [];
+        $severityRanks = ['must' => 0, 'should' => 1, 'may' => 2];
+        usort($rules, static fn (array $leftRule, array $rightRule): int => $severityRanks[$leftRule['severity']]
+            <=> $severityRanks[$rightRule['severity']]
+            ?: $ruleScores[$rightRule['item']] <=> $ruleScores[$leftRule['item']]
+            ?: (int) ($rightRule['policy_scope'] === 'product') <=> (int) ($leftRule['policy_scope'] === 'product'));
 
-        foreach ($rules as $rule) {
-            $cost = TokenEstimator::forText((string) json_encode($rule));
-
-            if ($tokensUsed + $cost > $budget) {
-                continue;
-            }
-
-            $tokensUsed += $cost;
-            $included[] = $rule;
-        }
-
-        return $included;
+        return $rules;
     }
 
     private function sourceTrust(): SourceTrustService
@@ -736,7 +747,7 @@ final class IndexedContractService
             $results[] = $hit;
         }
 
-        return $this->publicSearchHits($hydrator->bestHits($results, $limit));
+        return $hydrator->bestHits($results, $limit);
     }
 
     /**
@@ -773,7 +784,7 @@ final class IndexedContractService
             $results = $hybrid->fuse($keywordHits, $hybrid->semanticHits($perimeter, $embedding, $allowedIds, $limit, $policyRanking), $limit);
         }
 
-        return ['mode' => $modeUsed, 'results' => $this->publicSearchHits($results)];
+        return ['mode' => $modeUsed, 'results' => $results];
     }
 
     /**
@@ -783,7 +794,7 @@ final class IndexedContractService
     private function publicSearchHits(array $hits): array
     {
         return array_map(static function (array $hit): array {
-            unset($hit['_mirror']);
+            unset($hit['_mirror'], $hit['_relevance']);
 
             return $hit;
         }, $hits);

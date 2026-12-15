@@ -55,3 +55,29 @@ cases:
               'shuttle-audit.md#brindled-shuttle': 1,
           }
       first_section: 'shuttle-decision.md#service-interval'
+    - id: context-must-survives-tight-budget-before-should
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments:
+          {
+              q: 'reel lock inspection',
+              area: reel-service,
+              product: sablekite,
+              budget: 500,
+          }
+      refusal: false
+      gold: { 'reel-lock-must.md#reel-lock-interlock': 3 }
+      first_section: 'reel-lock-must.md#reel-lock-interlock'
+      rule_paths: [reel-lock-must.md]
+      omitted_rule_paths: [reel-lock-should.md]
+    - id: context-excludes-incidental-must-rule
+      category: retrieval
+      actor: owner
+      tool: context
+      arguments: { q: 'frost tension inspection', area: loom-service }
+      refusal: false
+      gold: { 'frost-tension.md#frost-tension-inspection': 3 }
+      first_section: 'frost-tension.md#frost-tension-inspection'
+      rule_paths: [frost-tension.md]
+      omitted_rule_paths: []

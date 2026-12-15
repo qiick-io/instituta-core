@@ -14,7 +14,9 @@ Unrelated rule summaries could fill the context budget before the pack reached a
 
 ## Decision
 
-Use the first governing search hit per item to select and rank whole-note rules. Give product rules priority for the selected product and reserve space for the first section that fits. Give governing sections priority during section selection. At sync, report unknown product selectors and normalize note-level supersession declarations into the existing lifecycle metadata.
+Select whole-note rules whose best governing section has a positive relevance score and reaches half the strongest hit. Rank eligible rules by severity, then relevance, then product scope on ties. Use raw keyword scores for keyword retrieval and scores normalized within each search leg for hybrid retrieval. Rank sections by authority before allocating their budget.
+
+Include every selected `must` statement, even when it displaces sections or pushes the pack above budget. Reserve room for the first section when allocating the budget to other rules and resolved summaries. List each rule deferred for budget under `omitted` with its item ID. At sync, report unknown product selectors and normalize note-level supersession declarations into the existing lifecycle metadata.
 
 ## Alternatives considered
 
@@ -25,6 +27,8 @@ Use the first governing search hit per item to select and rank whole-note rules.
 ## Consequences
 
 The next source sync indexes the Markdown declarations and surfaces product warnings. Previously published snapshots retain the metadata recorded at publication. The public context-ranking eval exercises budget pressure, frontmatter product rules, supersession, and governing order.
+
+The rule list covers the query’s relevant policy. Applicable rules without a sufficiently relevant hit remain available through other authorised reads. The budget omission list covers relevant rules that passed the relevance filter.
 
 ## Links
 
