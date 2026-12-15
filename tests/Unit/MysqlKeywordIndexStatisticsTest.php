@@ -40,9 +40,18 @@ it('maintains document counts when an indexed section changes or is removed', fu
     $counts = fn () => DB::table('mysql_keyword_item_frequencies')->where('item_id', $item->id)->first();
     $frequency = fn ($row): int => json_decode($row->frequencies, true, flags: JSON_THROW_ON_ERROR)[$token] ?? 0;
 
+    $index->upsertSection($first);
+    expect($counts()->documents)->toBe(1);
+    expect($frequency($counts()))->toBe(1);
+
     $index->rebuild();
     $index->upsertSection($first);
 
+    expect($counts()->documents)->toBe(2);
+    expect($frequency($counts()))->toBe(2);
+
+    $first->update(['body' => 'Obsidian and quartz.']);
+    $index->upsertSection($first);
     expect($counts()->documents)->toBe(2);
     expect($frequency($counts()))->toBe(2);
 
@@ -65,8 +74,12 @@ it('maintains document counts when an indexed section changes or is removed', fu
     expect($counts()->documents)->toBe(2);
     expect($frequency($counts()))->toBe(1);
 
-    $second->delete();
-    $index->refreshStatistics($item->id);
+    $index->batchSections($item->id, function () use ($item, $second, $index): void {
+        $index->batchSections($item->id, function () use ($item, $second, $index): void {
+            $second->delete();
+            $index->refreshStatistics($item->id);
+        });
+    });
 
     expect($counts()->documents)->toBe(1);
     expect($frequency($counts()))->toBe(0);
@@ -87,4 +100,14 @@ it('maintains document counts when an indexed section changes or is removed', fu
     $index->invalidate();
     expect(DB::table('mysql_keyword_index_status')->value('ready'))->toBe(0);
     expect(DB::table('mysql_keyword_index_status')->value('last_item_id'))->toBeNull();
+});
+
+it('rejects keyword backfills without the MySQL projection', function (): void {
+    if (DB::getDriverName() === 'mysql') {
+        $this->markTestSkipped('MySQL installs include the keyword projection.');
+    }
+
+    $this->artisan('instituta:index-mysql-keywords')
+        ->expectsOutput('This command requires the MySQL keyword index migration.')
+        ->assertFailed();
 });
