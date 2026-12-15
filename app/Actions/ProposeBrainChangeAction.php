@@ -14,6 +14,7 @@ use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\NativeAuthorityRefusedException;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemRevision;
@@ -62,6 +63,7 @@ final class ProposeBrainChangeAction
     /**
      * @param  ApiKey|null  $apiKey  Null when a signed-in person proposes from the web UI.
      * @param  User|null  $actor  The signed-in person on the web; for keys the key's user.
+     * @param  bool  $shouldDeferNativePublication  A native batch already holds the mutex and owns publication, notifications and refusal auditing.
      */
     public function execute(
         PerimeterData $perimeter,
@@ -70,6 +72,7 @@ final class ProposeBrainChangeAction
         string $surface,
         ?User $actor = null,
         ?IdempotencyKeyData $idempotency = null,
+        bool $shouldDeferNativePublication = false,
     ): Proposal {
         if ($perimeter->role === RoleEnum::Guest) {
             throw new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guests cannot propose changes.');
@@ -87,9 +90,11 @@ final class ProposeBrainChangeAction
 
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
-        $proposal = $connection->transaction(function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency): Proposal {
+        $store = function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency, $shouldDeferNativePublication): Proposal {
             // shortcut: the global lock serializes publications until laravel-access supports a scoped organisation fence.
-            SuperAdminMutex::acquire($connection);
+            if (! $shouldDeferNativePublication) {
+                SuperAdminMutex::acquire($connection);
+            }
             $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
             $publishing = app(NativePublishingPolicyService::class);
             // A keyed replay binding already holds the principal and API key locks.
@@ -112,6 +117,15 @@ final class ProposeBrainChangeAction
             }
 
             $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;
+            $path = $payload->pathFor($isNative);
+            if ($path !== $payload->path) {
+                $this->screening->assertSafe([$path]);
+            }
+
+            if ($payload->nativeMetadata() !== null && (! $isNative || ! $isCreate)) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Type, trust and severity are allowed on native creates only.');
+            }
+
             if (! $isNative) {
                 $this->assertFrontmatterChanges($payload);
             }
@@ -142,14 +156,14 @@ final class ProposeBrainChangeAction
                 'action' => $payload->action,
                 'stable_key' => $isNative && $isCreate ? Str::uuid7()->toString() : $payload->stableKey,
                 'title' => $payload->title,
-                'path' => $payload->path,
+                'path' => $path,
                 'area' => $payload->areaFor($isNative),
                 'proposed_by_principal_id' => $perimeter->principalId,
                 'api_key_id' => $apiKey?->id,
                 'client_kind' => $apiKey === null ? 'web' : ($apiKey->oauth_client_id === null ? 'api_key' : 'oauth'),
                 'oauth_client_id' => $apiKey?->oauth_client_id,
                 'body' => $payload->body,
-                'frontmatter_changes' => $payload->frontmatterChanges,
+                'frontmatter_changes' => $isNative ? $payload->nativeMetadata() : $payload->frontmatterChanges,
                 'base_revision_id' => $isNative && ! $isCreate ? $payload->baseRevisionId : null,
                 'restore_revision_id' => $payload->restoreRevisionId,
                 'base_content_hash' => $base['base_content_hash'] ?? null,
@@ -170,17 +184,28 @@ final class ProposeBrainChangeAction
                     $proposal->forceFill(['area' => $restored['target']->getRawOriginal('area')])->save();
                 }
                 $author = $publishing->author($proposal, $source, $current, $lockedKey);
-                if ($publishing->canPublishDirectly($proposal, $source, $current, $lockedKey, $author['person'], $author['perimeter'])) {
-                    app(PublishNativeProposalAction::class)->execute($proposal, $source, $current);
-                    $this->activity->proposalPublishedDirectly($proposal, $lockedKey ?? $author['person']);
+                $reason = $publishing->routingReason($proposal, $source, $current, $lockedKey, $author['person'], $author['perimeter']);
+                $proposal->forceFill(['native_routing_reason' => $reason])->save();
+                if (! $shouldDeferNativePublication && $publishing->isDirectReason($reason)) {
+                    app(PublishNativeProposalAction::class)->execute($proposal, $source, $current, directActor: $lockedKey ?? $author['person']);
                 }
             }
 
             return $proposal;
-        });
+        };
+
+        try {
+            $proposal = $connection->transaction($store);
+        } catch (NativeAuthorityRefusedException $exception) {
+            if (! $shouldDeferNativePublication) {
+                $this->activity->proposalAuthorityRefused($organisationId, $perimeter->principalId, $apiKey, $actor);
+            }
+
+            throw $exception;
+        }
 
         // After commit and failure-isolated: a lost notice must not turn a stored proposal into an error.
-        if ($proposal->status === ProposalStatusEnum::Open) {
+        if (! $shouldDeferNativePublication && $proposal->status === ProposalStatusEnum::Open) {
             rescue(fn () => app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
                 $proposal,
                 new ProposalOpenedNotification($proposal),

@@ -188,6 +188,8 @@ Ingest hygiene ([plan], minimal in the MVP): a secret / PII scanner on ingest (p
 
 ## 4. The one contract (MCP + REST now, Composer SDK later)
 
+On Laravel Cloud or a Cloudflare-fronted host, an MCP HTTP 403 with `error code: 1010` comes from Browser Integrity Check. Ask the operator to turn it off for the Instituta environment. [Troubleshooting](../troubleshooting.md#mcp-returns-http-403-with-cloudflare-error-1010)
+
 Write it first in `docs/CONTRACTS.md` (names, inputs, outputs, errors, limits) and get Luca's OK on that PR before implementing it: it is a public contract like `excubia-core`'s. Everything is scoped by the caller's perimeter; nothing takes a scope wider than the key.
 
 | Operation | MCP tool | REST (`/api/v1`) | Returns |

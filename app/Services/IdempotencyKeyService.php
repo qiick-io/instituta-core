@@ -139,7 +139,7 @@ final class IdempotencyKeyService
     }
 
     /** A UUID, bare or as an RFC 9651 String (the draft's syntax). */
-    private function canonicalKey(string $header): ?string
+    public function canonicalKey(string $header): ?string
     {
         if (preg_match('/\A"([^"\\\\]*)"\z/', $header, $matches) === 1) {
             $header = $matches[1];

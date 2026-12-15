@@ -33,6 +33,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $source_id
  * @property ProposalStatusEnum $status
  * @property ProposalActionEnum $action
+ * @property string|null $batch_id A native import uses its first proposal ID as the batch review entry.
  * @property string $stable_key
  * @property string $title
  * @property string $path
@@ -160,6 +161,15 @@ class Proposal extends Model
     public function scopeOpen(Builder $query): Builder
     {
         return $query->where('status', ProposalStatusEnum::Open);
+    }
+
+    /**
+     * @param  Builder<static>  $query
+     * @return Builder<static>
+     */
+    public function scopeReviewEntries(Builder $query): Builder
+    {
+        return $query->where(fn ($entries) => $entries->whereNull('batch_id')->orWhereColumn('id', 'batch_id'));
     }
 
     /**

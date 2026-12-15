@@ -566,6 +566,8 @@ it('holds one setup chain, recovers from a setup load error, and ignores late da
 });
 
 it('restarts cleared two-factor enrollment and prompts for expired password confirmation', function (): void {
+    // Fortify's back redirect must return to the page even when the browser omits Referer.
+    config(['security.referrer_policy' => 'no-referrer']);
     $user = User::factory()->create();
     $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()]);
     $dialog = exactA11yRole('dialog', 'Enable two-factor authentication');

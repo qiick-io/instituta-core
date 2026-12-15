@@ -14,6 +14,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Jobs\MaterialiseProposalJob;
+use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
@@ -26,6 +27,7 @@ use App\Services\NativePublishingPolicyService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\ProposalContentScreeningService;
 use App\Services\ProposalQueryService;
+use Illuminate\Support\Facades\DB;
 use Qiick\Access\SuperAdminMutex;
 
 /**
@@ -89,10 +91,7 @@ final class UpdateProposalStatusAction
             }
 
             if ($stored->source()->where('provider', SourceProviderEnum::Native)->exists()) {
-                $decided = $this->decideNative($perimeter, $stored, $payload, $actor);
-                $this->recordDecision($perimeter, $decided, $actor);
-
-                return $decided;
+                return $this->decideNative($perimeter, $stored, $payload, $actor);
             }
 
             $attributes = ['status' => $payload->status, 'decision_note' => $payload->note];
@@ -107,7 +106,7 @@ final class UpdateProposalStatusAction
             }
 
             $stored->forceFill($attributes)->save();
-            $this->recordDecision($perimeter, $stored, $actor);
+            $this->recordDecision($perimeter, $actor, $stored);
 
             return $stored;
         });
@@ -124,26 +123,28 @@ final class UpdateProposalStatusAction
         return $proposal->refresh();
     }
 
-    private function recordDecision(PerimeterData $perimeter, Proposal $proposal, User $actor): void
+    private function recordDecision(PerimeterData $perimeter, User $actor, Proposal ...$proposals): void
     {
         $this->audit->record(
             toolOrEndpoint: 'PATCH /review/proposals/{id}',
             perimeter: $perimeter,
             apiKey: null,
-            itemIds: [$proposal->id],
+            itemIds: array_values(array_map(static fn (Proposal $proposal): string => $proposal->id, $proposals)),
         );
 
-        $properties = [
-            'organisation_id' => $proposal->organisation_id,
-            'proposal_id' => $proposal->id,
-            'status' => $proposal->status->value,
-            'revision_id' => $proposal->item_revision_id,
-        ];
+        foreach ($proposals as $proposal) {
+            $properties = [
+                'organisation_id' => $proposal->organisation_id,
+                'proposal_id' => $proposal->id,
+                'status' => $proposal->status->value,
+                'revision_id' => $proposal->item_revision_id,
+            ];
 
-        if ($proposal->status === ProposalStatusEnum::Accepted) {
-            $this->activity->proposalAccepted($proposal, $actor, $properties);
-        } else {
-            $this->activity->proposalRejected($proposal, $actor, $properties);
+            if ($proposal->status === ProposalStatusEnum::Accepted) {
+                $this->activity->proposalAccepted($proposal, $actor, $properties);
+            } else {
+                $this->activity->proposalRejected($proposal, $actor, $properties);
+            }
         }
     }
 
@@ -157,24 +158,52 @@ final class UpdateProposalStatusAction
         Organisation::query()->lockForUpdate()->findOrFail($proposal->organisation_id);
         $source = Source::query()->where('organisation_id', $proposal->organisation_id)->lockForUpdate()->findOrFail($proposal->source_id);
 
-        if ($isAccepting) {
-            $current = $policy->currentItem($proposal, $source);
-            $author = $policy->author($proposal, $source, $current, $lockedKey);
-            $policy->assertReviewer($perimeter, $actor, $proposal, $source, $current, $author['person']->id, true);
-
-            return app(PublishNativeProposalAction::class)->execute($proposal, $source, $current, $perimeter->principalId, $decision->note);
+        $documents = $proposal->batch_id === null
+            ? collect([$proposal])
+            : app(ProposalQueryService::class)->batchDocuments($perimeter, $proposal);
+        if ($documents === null) {
+            throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'The proposal is outside your perimeter.');
         }
 
-        $authorUserId = $key === null ? $proposal->proposedByPrincipal?->user_id : $key->created_by;
-        $policy->assertReviewer($perimeter, $actor, $proposal, $source, null, $authorUserId, false);
-        $proposal->forceFill([
+        $batch = $proposal->batch_id === null ? null : DB::table('proposal_batches')
+            ->where('organisation_id', $source->organisation_id)->where('source_id', $source->id)->where('id', $proposal->batch_id);
+        if ($isAccepting && $batch !== null && ! (clone $batch)->where('status', ProposalStatusEnum::Open->value)->where('expires_at', '>', now())->exists()) {
+            throw new ContractException(ContractErrorCodeEnum::ProposalNotOpen, 'This batch has expired. Submit it again for review.');
+        }
+
+        foreach ($documents as $document) {
+            $this->decideNativeDocument($perimeter, $document, $decision, $actor, $source, $lockedKey);
+        }
+        $this->recordDecision($perimeter, $actor, ...$documents->values()->all());
+        $batch?->update(['status' => $decision->status->value, 'updated_at' => now()]);
+
+        return $proposal->refresh();
+    }
+
+    private function decideNativeDocument(PerimeterData $perimeter, Proposal $document, UpdateProposalStatusData $decision, User $actor, Source $source, ?ApiKey $key): void
+    {
+        if ($document->status !== ProposalStatusEnum::Open) {
+            throw new ContractException(ContractErrorCodeEnum::ProposalNotOpen, 'Only open proposals can change status.');
+        }
+
+        $policy = app(NativePublishingPolicyService::class);
+        if ($decision->status === ProposalStatusEnum::Accepted) {
+            $current = $policy->currentItem($document, $source);
+            $author = $policy->author($document, $source, $current, $key);
+            $policy->assertReviewer($perimeter, $actor, $document, $source, $current, $author['person']->id, true);
+            app(PublishNativeProposalAction::class)->execute($document, $source, $current, $perimeter->principalId, $decision->note);
+
+            return;
+        }
+
+        $authorUserId = $key === null ? $document->proposedByPrincipal?->user_id : $key->created_by;
+        $policy->assertReviewer($perimeter, $actor, $document, $source, null, $authorUserId, false);
+        $document->forceFill([
             'status' => ProposalStatusEnum::Rejected,
             'decided_by_principal_id' => $perimeter->principalId,
             'decided_at' => now(),
             'decision_note' => $decision->note,
             'body' => null,
         ])->save();
-
-        return $proposal;
     }
 }
