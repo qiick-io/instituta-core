@@ -31,6 +31,10 @@ return new class extends Migration
             DB::statement('ALTER TABLE sources ADD COLUMN scope_rewrite_product_id VARCHAR REFERENCES products(id) ON DELETE RESTRICT');
         }
 
+        Schema::table('sources', static function (Blueprint $table): void {
+            $table->index('scope_rewrite_company_id');
+            $table->index('scope_rewrite_product_id');
+        });
         (new BrainPerimeterViewsService)->create(withSourceMoves: true);
     }
 
@@ -49,6 +53,8 @@ return new class extends Migration
         }
 
         Schema::table('sources', static function (Blueprint $table): void {
+            $table->dropIndex(['scope_rewrite_company_id']);
+            $table->dropIndex(['scope_rewrite_product_id']);
             $table->dropColumn([
                 'scope_rewrite_id', 'scope_rewrite_company_id', 'scope_rewrite_product_id',
                 'scope_rewrite_actor_id', 'scope_rewrite_keeps_sharing', 'scope_rewrite_deferrals',

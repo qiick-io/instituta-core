@@ -53,6 +53,8 @@ it('creates folded columns on a fresh migrate', function (): void {
         'sync_interval_minutes',
         'webhook_secret',
     ]))->toBeTrue();
+    expect(Schema::hasIndex('sources', ['scope_rewrite_company_id']))->toBeTrue()
+        ->and(Schema::hasIndex('sources', ['scope_rewrite_product_id']))->toBeTrue();
     expect(Schema::hasColumns('items', ['status', 'superseded_by', 'token_estimate']))->toBeTrue();
     expect(Schema::hasColumn('items', 'declared_visibility'))->toBeTrue();
     expect(Schema::hasColumns('item_sections', [
