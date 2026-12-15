@@ -16,6 +16,7 @@ use App\Models\Organisation;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\SourceSyncService;
+use App\Services\SourceWritePressureService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Database\Events\TransactionCommitted;
@@ -303,6 +304,16 @@ it('retries the promotion sync if another sync still holds the source lock', fun
     } finally {
         $lock->release();
     }
+});
+
+it('defers a trust promotion before fetching when the database is under pressure', function (): void {
+    $this->mock(SourceWritePressureService::class)->shouldReceive('isUnderPressure')->once()->andReturnTrue();
+    $job = (new SyncSourceJob($this->source->id, trustPromotionId: 'promotion'))->withFakeQueueInteractions();
+
+    $job->handle(app(SourceSyncService::class));
+
+    $job->assertReleased(90);
+    expect($this->source->refresh()->sync_status)->toBe(SyncStatusEnum::Idle);
 });
 
 it('uses the bounded retry policy for regular jobs queued before trust promotions', function (): void {

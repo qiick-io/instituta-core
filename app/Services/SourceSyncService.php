@@ -26,6 +26,7 @@ use App\Enums\SyncStatusEnum;
 use App\Exceptions\GitRemoteAuthException;
 use App\Exceptions\ItemIndexException;
 use App\Exceptions\QuotaExceededException;
+use App\Exceptions\SourceDatabaseBusyException;
 use App\Exceptions\SourceSyncChunkException;
 use App\Exceptions\SourceSyncSettingsChangedException;
 use App\Jobs\EmbedItemSectionJob;
@@ -84,6 +85,12 @@ final class SourceSyncService
 
     private const int INDEX_ROW_LIMIT = 500;
 
+    private const int MYSQL_INDEX_ITEM_TARGET = 5;
+
+    private const int MYSQL_INDEX_ROW_TARGET = 125;
+
+    private const int MYSQL_INDEX_BYTE_TARGET = 1024 * 1024;
+
     private const int SNAPSHOT_BATCH_SIZE = 100;
 
     private const int DIAGNOSTIC_BYTE_LIMIT = 256 * 1024;
@@ -136,6 +143,10 @@ final class SourceSyncService
                 $current = $source->refresh();
                 if ($current->provider === SourceProviderEnum::Native) {
                     return ['reason' => 'sync_not_supported'];
+                }
+
+                if ($current->scope_rewrite_id !== null) {
+                    return ['reason' => 'source_moving'];
                 }
 
                 return $this->syncLocked($current, $isForced, $jobId, $shouldRebuild);
@@ -315,12 +326,12 @@ final class SourceSyncService
                     ->whereIn('declared_visibility', array_column($source->default_visibility->widerLevels(), 'value'))->count(),
             ];
             $this->publish($source, $vault, $commit, $report, ($plan->preservedPaths ?? []) !== [], $snapshot);
-        } catch (SourceSyncSettingsChangedException $exception) {
+        } catch (SourceSyncSettingsChangedException|SourceDatabaseBusyException $exception) {
             Source::query()->whereKey($source->id)->where('sync_status', SyncStatusEnum::Syncing)
                 ->update(['sync_status' => SyncStatusEnum::Restarting]);
 
             return [
-                'reason' => 'sync_restarting',
+                'reason' => $exception instanceof SourceDatabaseBusyException ? 'database_busy' : 'sync_restarting',
                 'message' => $exception->getMessage(),
                 'items_upserted' => $counts['items'],
                 'sections_upserted' => $counts['sections'],
@@ -468,10 +479,17 @@ final class SourceSyncService
                     ->select('memberships.item_id')->lazyById(self::SNAPSHOT_BATCH_SIZE, 'memberships.item_id', 'item_id')
                     ->pluck('item_id')->chunk(self::SNAPSHOT_BATCH_SIZE);
                 foreach ($memberships as $position => $ids) {
-                    $this->chunks->run($source, $vault, 'vault membership copy', $position + 1, fn () => DB::table('vault_version_items')
-                        ->insertUsing(['vault_version_id', 'item_id', 'item_revision_id'], DB::table('vault_version_items as previous')
-                            ->where('vault_version_id', $previous->id)->whereIn('item_id', $ids->all())
-                            ->selectRaw('? as vault_version_id, previous.item_id, previous.item_revision_id', [$vault->id])));
+                    $this->chunks->run($source, $vault, 'vault membership copy', $position + 1, function () use ($previous, $vault, $ids): void {
+                        // MySQL materialises a temporary table for INSERT SELECT on the same table.
+                        $rows = DB::table('vault_version_items')->useWritePdo()->where('vault_version_id', $previous->id)
+                            ->whereIn('item_id', $ids->all())->get(['item_id', 'item_revision_id'])
+                            ->map(static fn (object $row): array => [
+                                'vault_version_id' => $vault->id,
+                                'item_id' => $row->item_id,
+                                'item_revision_id' => $row->item_revision_id,
+                            ])->all();
+                        DB::table('vault_version_items')->insert($rows);
+                    });
                 }
             }
 
@@ -981,11 +999,17 @@ final class SourceSyncService
      */
     private function indexBatches(array $groups, array $weights): iterable
     {
+        $isMysql = DB::getDriverName() === 'mysql';
+        $itemTarget = $isMysql ? self::MYSQL_INDEX_ITEM_TARGET : SourceSyncChunkService::ITEM_LIMIT;
+        $rowTarget = $isMysql ? self::MYSQL_INDEX_ROW_TARGET : self::INDEX_ROW_LIMIT;
+        $byteTarget = $isMysql ? self::MYSQL_INDEX_BYTE_TARGET : self::INDEX_BYTE_LIMIT;
         $batch = [];
         $items = $rows = $bytes = 0;
         foreach ($groups as $group) {
             $weight = $this->batchWeight($group, $weights);
-            if ($batch !== [] && $this->exceedsBatchLimit($items + count($group), $rows + $weight['rows'], $bytes + $weight['bytes'])) {
+            // Fulltext writes amplify the cost of each input row. An inseparable path swap still
+            // uses one transaction, subject to the existing hard item/row/byte validation.
+            if ($batch !== [] && ($items + count($group) > $itemTarget || $rows + $weight['rows'] > $rowTarget || $bytes + $weight['bytes'] > $byteTarget)) {
                 yield $batch;
                 $batch = [];
                 $items = $rows = $bytes = 0;

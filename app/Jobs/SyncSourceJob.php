@@ -9,6 +9,7 @@ use App\Jobs\Middleware\SetPermissionsTeamJobMiddleware;
 use App\Models\Source;
 use App\Models\VaultVersion;
 use App\Services\SourceSyncService;
+use App\Services\SourceWritePressureService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -108,7 +109,31 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
+        if ($source->scope_rewrite_id !== null) {
+            $this->release(self::SYNC_BUSY_RETRY_SECONDS);
+
+            return;
+        }
+
+        if (app(SourceWritePressureService::class)->isUnderPressure()) {
+            $this->releaseForDatabasePressure();
+
+            return;
+        }
+
         $report = $sync->sync($source, $this->isForced, $this->lockOwner(), $jobId, $this->shouldRebuild);
+
+        if (($report['reason'] ?? null) === 'database_busy') {
+            $this->releaseForDatabasePressure();
+
+            return;
+        }
+
+        if (($report['reason'] ?? null) === 'source_moving') {
+            $this->release(self::SYNC_BUSY_RETRY_SECONDS);
+
+            return;
+        }
 
         if (($report['reason'] ?? null) === 'sync_restarting') {
             if ($this->attempts() < $this->tries() && ! $this->job instanceof SyncJob) {
@@ -149,6 +174,12 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
         if ($owner !== null) {
             app(SourceSyncService::class)->recordInterruptedSync($this->sourceId, $owner);
         }
+    }
+
+    private function releaseForDatabasePressure(): void
+    {
+        $position = max(0, min($this->attempts() - 1, count(self::RECONNECTION_BACKOFF_SECONDS) - 1));
+        $this->release(self::RECONNECTION_BACKOFF_SECONDS[$position]);
     }
 
     private function lockOwner(): ?string

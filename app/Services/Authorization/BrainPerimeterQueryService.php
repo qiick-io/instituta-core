@@ -113,6 +113,13 @@ final readonly class BrainPerimeterQueryService
                 $eligible->where(fn (QueryBuilder $rows) => $rows->whereExists($authorized)
                     ->orWhereIn($model->getQualifiedKeyName(), $shared));
             }
+
+            if (in_array($table, ['items', 'item_changes', 'item_revisions', 'item_aliases', 'proposals'], true)) {
+                // A move commits one page at a time. Neither scope may see the partial index.
+                $eligible->whereNotExists($connection->table('sources')->selectRaw('1')
+                    ->whereColumn('sources.id', $table.'.source_id')->whereNotNull('sources.scope_rewrite_id'));
+            }
+
             $this->restrictPersonalData($eligible, $table, $perimeter, $action);
         }
 

@@ -58,6 +58,7 @@ Instituta keeps Laravel's stock lost-connection handling (one reconnect, then on
 
 ## Rollback
 
+- Before switching to a build that predates queued source moves, pause move requests and drain queued moves with the current worker. Check that `SELECT COUNT(*) FROM sources WHERE scope_rewrite_id IS NOT NULL` returns zero. The current scheduler requeues a stale move when its queue lease expires.
 - **Code only** (the new release broke something, its migrations were expand-only, F21): on MySQL, run `php artisan instituta:index-mysql-keywords --invalidate --no-interaction` from the current release before switching to a build that predates the projection or uses a different projection version. Put the previous release back, run `composer install`, `php artisan optimize:clear` and `php artisan queue:restart`. The schema stays. The next upgrade rebuilds the invalidated projection from `item_sections`.
 - **Code and data** (a migration damaged data, or the release contracted a column): put the app in maintenance mode (`php artisan down`), restore the backup taken in step 1 ([backup](../backup.md)), put the previous release back, `php artisan up`.
 

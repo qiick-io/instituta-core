@@ -51,6 +51,7 @@ final class ClientExportService
         return DB::transaction(function () use ($company, $perimeter, $destination, $causer): array {
             // Sync publishes under this lock, so the inventory and the exported content agree.
             Organisation::query()->lockForUpdate()->findOrFail($company->organisation_id);
+            $this->inventory->assertNoPendingSourceMoves($company->organisation_id);
 
             return $this->exportLocked($company, $perimeter, $destination, $causer);
         });

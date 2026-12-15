@@ -10,6 +10,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\EmbedItemSectionJob;
+use App\Jobs\RewriteSourceScopeJob;
 use App\Jobs\SyncSourceJob;
 use App\Models\Item;
 use App\Models\ItemSection;
@@ -33,6 +34,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Qiick\Outbound\Contracts\SeenWebhookIdStoreContract;
 use Qiick\Outbound\Testing\FakeSeenWebhookIdStore;
 use Qiick\Outbound\Webhooks\StandardWebhookSigner;
@@ -52,6 +54,21 @@ function fakeLocalCommit(string $commit): void
         return str_contains($command, 'rev-parse') ? Process::result(output: $commit."\n") : Process::result();
     });
 }
+
+it('recovers a stale move before scheduling another sync of the same source', function (): void {
+    Queue::fake();
+    $source = Source::factory()->github()->create(['sync_interval_minutes' => 15]);
+    $rewriteId = Str::uuid7()->toString();
+    $source->forceFill([
+        'scope_rewrite_id' => $rewriteId,
+        'updated_at' => now()->subHour(),
+    ])->save();
+
+    $this->artisan('instituta:sync-due')->assertSuccessful();
+
+    Queue::assertPushed(RewriteSourceScopeJob::class, fn (RewriteSourceScopeJob $job): bool => $job->sourceId === $source->id && $job->rewriteId === $rewriteId);
+    Queue::assertNotPushed(SyncSourceJob::class);
+});
 
 /**
  * A local source on a temporary copy of the native fixture that looks like a git checkout.

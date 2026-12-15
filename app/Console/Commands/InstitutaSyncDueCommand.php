@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Actions\QueueSourceSyncAction;
+use App\Jobs\RewriteSourceScopeJob;
 use App\Jobs\SyncSourceJob;
+use App\Models\Source;
 use App\Services\SourceSyncScheduleService;
 use Illuminate\Console\Command;
 use Symfony\Component\Console\Attribute\AsCommand;
@@ -23,6 +25,15 @@ class InstitutaSyncDueCommand extends Command
 
     public function handle(SourceSyncScheduleService $schedule, QueueSourceSyncAction $queueSync): int
     {
+        // Recover an accepted move if dispatch or a worker died before clearing its marker.
+        $staleMoves = Source::query()->useWritePdo()->whereNotNull('scope_rewrite_id')
+            ->where('updated_at', '<=', now()->subSeconds(RewriteSourceScopeJob::UNIQUE_FOR_SECONDS));
+        foreach ($staleMoves->lazyById() as $source) {
+            if ($source->scope_rewrite_id !== null) {
+                RewriteSourceScopeJob::dispatch($source->id, $source->scope_rewrite_id);
+            }
+        }
+
         $dueSources = $schedule->dueSources(now());
 
         foreach ($dueSources as $source) {

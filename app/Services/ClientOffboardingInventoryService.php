@@ -20,6 +20,14 @@ use JsonException;
 /** Identifies the client records covered by export before any offboarding data can be removed. */
 final class ClientOffboardingInventoryService
 {
+    /** Called under the organisation lock before an inventory is exported or erased. */
+    public function assertNoPendingSourceMoves(string $organisationId): void
+    {
+        if (Source::query()->useWritePdo()->where('organisation_id', $organisationId)->whereNotNull('scope_rewrite_id')->exists()) {
+            throw new InvalidArgumentException('A source is being moved in this organisation. Retry after the move completes.');
+        }
+    }
+
     /**
      * @template TModel of Model
      *

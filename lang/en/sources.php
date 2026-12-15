@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 return [
     'move_syncing' => 'Wait for the current sync to finish, then move the source.',
+    'move_in_progress' => 'Wait for the current source move to finish.',
+    'move_queued' => 'Source move queued. Its content will be available when the move finishes.',
     'move_scope_changed' => 'The source scope changed. Reopen its settings to review and try again.',
     'moved' => 'Source moved.',
     'added_to_destination' => 'Source added to the selected destination. Its first sync was queued.',

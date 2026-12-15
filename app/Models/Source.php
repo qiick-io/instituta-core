@@ -44,6 +44,7 @@ use Illuminate\Support\Carbon;
  * @property TrustLevelEnum $trust_level
  * @property VisibilityEnum $default_visibility
  * @property bool $is_shared
+ * @property string|null $scope_rewrite_id The pending durable index rewrite for an accepted move.
  * @property string|null $personal_data_consent_id The current source approval, if any.
  * @property string|null $last_synced_commit
  * @property SyncStatusEnum $sync_status
@@ -80,7 +81,7 @@ use Illuminate\Support\Carbon;
     'last_synced_at',
     'last_sync_report',
 ])]
-#[Hidden(['webhook_secret', 'personal_data_consent_id'])]
+#[Hidden(['webhook_secret', 'personal_data_consent_id', 'scope_rewrite_id'])]
 class Source extends Model
 {
     /** @use HasFactory<SourceFactory> */

@@ -36,6 +36,7 @@ use App\Services\SectionHtmlRendererService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncBudgetService;
 use App\Services\SourceSyncService;
+use App\Services\SourceWritePressureService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Dotenv\Dotenv;
@@ -1012,6 +1013,31 @@ it('settles an interrupted queued sync only when the failed attempt owned the so
         ->and($source->last_sync_report)->toMatchArray(['reason' => 'sync_failed', 'items_upserted' => 0]);
 
     expect(Cache::lock('instituta.source-sync:'.$source->id)->get())->toBeFalse();
+});
+
+it('keeps the previous vault published when an import yields between committed chunks', function (): void {
+    $source = app(SourceRegistryService::class)->add(
+        Organisation::factory()->create(), 'Pressure fixture', SourceProviderEnum::Local,
+        localPath: base_path('tests/Unit/Brain/Fixtures/native'),
+    );
+    $sync = app(SourceSyncService::class);
+    $sync->sync($source);
+    $previous = VaultVersion::query()->where('organisation_id', $source->organisation_id)->whereNotNull('sequence')->sole();
+    $jobId = Str::uuid7()->toString();
+    $this->mock(SourceWritePressureService::class)->shouldReceive('isUnderPressure')->andReturn(false, true);
+
+    $report = $sync->sync($source, jobId: $jobId, shouldRebuild: true);
+
+    expect($report)->toMatchArray(['reason' => 'database_busy'])
+        ->and($report['items_upserted'])->toBeGreaterThan(0)
+        ->and($source->refresh()->sync_status)->toBe(SyncStatusEnum::Restarting)
+        ->and(VaultVersion::query()->where('organisation_id', $source->organisation_id)->whereNotNull('sequence')->sole()->id)->toBe($previous->id);
+
+    $this->instance(SourceWritePressureService::class, new SourceWritePressureService);
+    $sync->sync($source, jobId: $jobId, shouldRebuild: true);
+
+    expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok)
+        ->and(VaultVersion::query()->where('sync_job_id', $jobId)->whereNotNull('sequence')->exists())->toBeTrue();
 });
 
 it('persists structured tables and rows from a shadcn registry source', function (): void {

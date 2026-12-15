@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 return [
     'move_syncing' => 'Warte, bis die laufende Synchronisierung abgeschlossen ist, und verschiebe dann die Quelle.',
+    'move_in_progress' => 'Warte, bis das Verschieben der Quelle abgeschlossen ist.',
+    'move_queued' => 'Die Quelle wird im Hintergrund verschoben. Ihre Inhalte sind danach wieder verfügbar.',
     'move_scope_changed' => 'Der Bereich der Quelle hat sich geändert. Öffne ihre Einstellungen erneut und prüfe die Verschiebung.',
     'moved' => 'Quelle verschoben.',
     'added_to_destination' => 'Quelle zum gewählten Ziel hinzugefügt. Die erste Synchronisierung wurde eingeplant.',
