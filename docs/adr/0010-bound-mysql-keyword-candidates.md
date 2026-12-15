@@ -20,4 +20,6 @@ MySQL's native relevance changes when hidden rows are added to a full-text index
 
 ## Consequences
 
-The additive migration creates derived tables without rebuilding the live sections table. The upgrade command activates the index after a resumable backfill. The bounded document set can change inverse document frequencies even when fewer than 200 sections match. The MySQL eval compares retrieval quality against the full eligible corpus on v1–v4. Search within an existing write transaction uses the compatible path to read uncommitted changes.
+The additive migration creates derived tables without rebuilding the live sections table. The upgrade command activates the index after a resumable backfill and preserves a ready projection at the current schema and lexer version. A format change starts a fresh backfill.
+
+The bounded document set can change inverse document frequencies even when fewer than 200 sections match. If 200 shorter sections already cover every query word, they can fill the shortlist ahead of a longer section that final scoring would rank higher. The MySQL eval compares retrieval quality against the full eligible corpus on v1–v4. Search within an existing write transaction uses the compatible path to read uncommitted changes.

@@ -35,6 +35,7 @@ return new class extends Migration
         Schema::create('mysql_keyword_index_status', function (Blueprint $table): void {
             $table->unsignedTinyInteger('id')->primary();
             $table->boolean('ready')->default(false);
+            $table->unsignedInteger('schema_version')->default(1);
             $table->uuid('last_item_id')->nullable();
         });
 

@@ -30,8 +30,8 @@ final class IndexMysqlKeywordsCommand extends Command
             return self::SUCCESS;
         }
 
-        $index->rebuild(fn (int $count) => $this->line("Indexed {$count} item groups."));
-        $this->info('MySQL keyword index rebuilt.');
+        $hasRebuilt = $index->rebuild(fn (int $count) => $this->line("Indexed {$count} item groups."));
+        $this->info($hasRebuilt ? 'MySQL keyword index rebuilt.' : 'MySQL keyword index is already current.');
 
         return self::SUCCESS;
     }

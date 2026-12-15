@@ -18,6 +18,9 @@ final class MysqlKeywordIndexService
 {
     private const int INDEX_STATUS_ID = 1;
 
+    /** Bump when a schema or lexer change requires rewriting existing projection rows. */
+    private const int PROJECTION_VERSION = 1;
+
     private const int BACKFILL_BATCH_SIZE = 100;
 
     private ?bool $isInstalled = null;
@@ -32,7 +35,8 @@ final class MysqlKeywordIndexService
 
     public function isReady(): bool
     {
-        return $this->isInstalled() && $this->status()->where('ready', true)->exists();
+        return $this->isInstalled() && $this->status()
+            ->where('ready', true)->where('schema_version', self::PROJECTION_VERSION)->exists();
     }
 
     public function canSearchLive(): bool
@@ -41,19 +45,27 @@ final class MysqlKeywordIndexService
     }
 
     /**
-     * Resume after the last completed batch. A completed index starts a new pass on upgrade
-     * so a redeploy repairs any writes made by a release without the projection.
+     * Resume the current version after its last completed batch. A completed projection
+     * stays online during upgrades that use the same schema and lexer.
      *
      * @param  (Closure(int): void)|null  $progress
      */
-    public function rebuild(?Closure $progress = null): void
+    public function rebuild(?Closure $progress = null): bool
     {
-        $this->withBackfillLock(function () use ($progress): void {
-            $status = $this->status()->first(['ready', 'last_item_id']);
-            $checkpoint = ($status->ready ?? true) ? null : $status?->last_item_id;
+        return $this->withBackfillLock(function () use ($progress): bool {
+            $status = $this->status()->first(['ready', 'schema_version', 'last_item_id']);
+            $isCurrentVersion = (int) ($status->schema_version ?? 0) === self::PROJECTION_VERSION;
+            if ($isCurrentVersion && ($status->ready ?? false)) {
+                return false;
+            }
+
+            $checkpoint = $isCurrentVersion ? $status?->last_item_id : null;
             DB::table('mysql_keyword_index_status')->upsert([[
-                'id' => self::INDEX_STATUS_ID, 'ready' => false, 'last_item_id' => $checkpoint,
-            ]], ['id'], ['ready', 'last_item_id']);
+                'id' => self::INDEX_STATUS_ID,
+                'ready' => false,
+                'schema_version' => self::PROJECTION_VERSION,
+                'last_item_id' => $checkpoint,
+            ]], ['id'], ['ready', 'schema_version', 'last_item_id']);
 
             $items = Item::query()->useWritePdo()->select('id');
             if (is_string($checkpoint)) {
@@ -74,6 +86,8 @@ final class MysqlKeywordIndexService
             });
 
             $this->status()->update(['ready' => true, 'last_item_id' => null]);
+
+            return true;
         });
     }
 
@@ -88,14 +102,17 @@ final class MysqlKeywordIndexService
         return DB::table('mysql_keyword_index_status')->useWritePdo()->where('id', self::INDEX_STATUS_ID);
     }
 
-    /** @param Closure(): mixed $work */
-    private function withBackfillLock(Closure $work): void
+    /**
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $work
+     * @return TResult
+     */
+    private function withBackfillLock(Closure $work): mixed
     {
         $connection = DB::connection();
         if ($connection->getDriverName() !== 'mysql') {
-            $work();
-
-            return;
+            return $work();
         }
 
         $name = hash('sha256', 'instituta:mysql-keywords:'.$connection->getDatabaseName());
@@ -105,15 +122,15 @@ final class MysqlKeywordIndexService
         }
 
         try {
-            $work();
+            return $work();
         } finally {
             $connection->selectOne('SELECT RELEASE_LOCK(?)', [$name], false);
         }
     }
 
     /**
-     * Source and proposal writes already own the item transaction. Rebuild the projection
-     * once after the complete replacement succeeds so its document counts commit with it.
+     * Rebuild the projection once after the replacement succeeds. Use the caller's item
+     * transaction or open one so the primary sections and projection commit together.
      *
      * @template TResult
      *
@@ -124,6 +141,10 @@ final class MysqlKeywordIndexService
     {
         if (isset($this->batchedItems[$itemId])) {
             return $write();
+        }
+
+        if (DB::transactionLevel() === 0) {
+            return DB::transaction(fn () => $this->batchSections($itemId, $write));
         }
 
         $this->batchedItems[$itemId] = false;

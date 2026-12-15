@@ -29,6 +29,7 @@ it('maintains document counts when an indexed section changes or is removed', fu
     Schema::create('mysql_keyword_index_status', function (Blueprint $table): void {
         $table->unsignedTinyInteger('id')->primary();
         $table->boolean('ready');
+        $table->unsignedInteger('schema_version');
         $table->uuid('last_item_id')->nullable();
     });
 
@@ -88,6 +89,8 @@ it('maintains document counts when an indexed section changes or is removed', fu
     expect($counts())->toBeNull();
     expect(DB::table('mysql_keyword_sections')->where('item_id', $item->id)->exists())->toBeFalse();
 
+    expect($index->rebuild(fn () => throw new RuntimeException('The current index was rebuilt.')))->toBeFalse();
+    $index->invalidate();
     expect(fn () => $index->rebuild(fn () => throw new RuntimeException('Interrupted after checkpoint.')))
         ->toThrow(RuntimeException::class, 'Interrupted after checkpoint.');
     expect(DB::table('mysql_keyword_index_status')->value('last_item_id'))->toBe($item->id);
