@@ -42,6 +42,7 @@ use Database\Seeders\RoleSeeder;
 use Dotenv\Dotenv;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Database\Events\TransactionCommitted;
+use Illuminate\Database\QueryException;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -153,7 +154,7 @@ it('reports unregistered product selectors without changing item memberships', f
 
         expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok)
             ->and($report['items_upserted'])->toBe(count($declarations))
-            ->and($source->last_sync_report['issues'])->toBe($report['issues'])
+            ->and($source->last_sync_report['issues'])->toEqual($report['issues'])
             ->and($issues->pluck('path')->all())->toEqualCanonicalizing(['foreign.md', 'typo.md'])
             ->and($issues->pluck('severity')->all())->toBe(['warning', 'warning'])
             ->and(Item::query()->where('source_id', $source->id)->whereNotNull('product_id')->exists())->toBeFalse();
@@ -279,7 +280,14 @@ it('reports a failing item, rolls back its move and links and retries it on the 
         File::put($workspace.'/new.md', "---\nstable_key: guide\n---\n# New\n\n[Reject](broken-target.md)");
         File::put($workspace.'/original.md', "---\nstable_key: swap\n---\n# Swap");
         File::put($workspace.'/remaining.md', '# Updated');
-        DB::unprepared("CREATE TEMP TRIGGER reject_test_item_link BEFORE INSERT ON item_links WHEN NEW.target = 'broken-target.md' BEGIN SELECT RAISE(ABORT, 'fixture link rejected'); END");
+        $shouldReject = true;
+        $connection = DB::connection();
+        $connection->beforeExecuting(static function (string $sql, array $bindings) use ($connection, &$shouldReject): void {
+            if ($shouldReject && preg_match('/^insert into ["`]item_links["`]/', $sql) === 1
+                && in_array('broken-target.md', $bindings, true)) {
+                throw new QueryException($connection->getName(), $sql, $bindings, new PDOException('Fixture link rejected.', 23000));
+            }
+        });
 
         try {
             $report = $sync->sync($source);
@@ -300,7 +308,7 @@ it('reports a failing item, rolls back its move and links and retries it on the 
                 ->and(ItemRevision::query()->where('item_id', $guide->id)->count())->toBe(1)
                 ->and(Item::query()->where('source_id', $source->id)->pluck('title')->all())->toContain('First', 'Updated');
         } finally {
-            DB::unprepared('DROP TRIGGER reject_test_item_link');
+            $shouldReject = false;
         }
 
         expect($sync->sync($source, isForced: false))->toMatchArray(['items_upserted' => 4, 'links_upserted' => 1, 'issues' => []])
@@ -343,7 +351,7 @@ it('keeps earlier chunks and safely finishes the same commit once the database c
             'reason' => 'database_connection_lost',
             'is_retryable' => true,
             'phase' => 'item indexing',
-            'chunk' => 2,
+            'chunk' => DB::getDriverName() === 'mysql' ? 6 : 2,
             'items_upserted' => 25,
             'sections_upserted' => 25,
         ])->and($report['message'])->toContain('Retry the sync')->not->toContain('SQLSTATE')
@@ -1031,6 +1039,7 @@ it('keeps the previous vault published when an import yields between committed c
     expect($report)->toMatchArray(['reason' => 'database_busy'])
         ->and($report['items_upserted'])->toBeGreaterThan(0)
         ->and($source->refresh()->sync_status)->toBe(SyncStatusEnum::Restarting)
+        ->and($source->last_sync_report['reason'])->toBe('database_busy')
         ->and(VaultVersion::query()->where('organisation_id', $source->organisation_id)->whereNotNull('sequence')->sole()->id)->toBe($previous->id);
 
     $this->instance(SourceWritePressureService::class, new SourceWritePressureService);

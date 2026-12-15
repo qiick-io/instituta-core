@@ -11,6 +11,7 @@ use App\Models\ItemChange;
 use App\Models\ItemRevision;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\Authorization\BrainPerimeterViewsService;
 use Generator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -101,7 +102,7 @@ final class SourceTrustService
         }
 
         $recordIds = (clone $records)->select($model->getQualifiedKeyName())->toBase()->cursor();
-        $recordBodies = $this->withCurrentLevel($model->newQuery());
+        $recordBodies = $this->withCurrentLevel($model->newQuery()->from(BrainPerimeterViewsService::sourceScopedTable($model->getTable())));
 
         foreach ($recordIds->chunk(self::READ_BATCH_SIZE) as $batch) {
             $ids = $batch->pluck($model->getKeyName())->all();

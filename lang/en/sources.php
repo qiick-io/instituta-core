@@ -5,7 +5,10 @@ declare(strict_types=1);
 return [
     'move_syncing' => 'Wait for the current sync to finish, then move the source.',
     'move_in_progress' => 'Wait for the current source move to finish.',
-    'move_queued' => 'Source move queued. Its content will be available when the move finishes.',
+    'move_queued' => 'Source move queued. Its content stays in the current scope until the move finishes.',
+    'move_failed' => 'The move failed. The source remains in its current scope. Review the reason, then retry the move to the same destination.',
+    'move_stalled' => 'The move is waiting for its worker to recover. The source remains in its current scope.',
+    'move_retry_destination' => 'Retry the failed move with its original destination.',
     'move_scope_changed' => 'The source scope changed. Reopen its settings to review and try again.',
     'moved' => 'Source moved.',
     'added_to_destination' => 'Source added to the selected destination. Its first sync was queued.',

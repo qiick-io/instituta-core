@@ -70,6 +70,26 @@ it('recovers a stale move before scheduling another sync of the same source', fu
     Queue::assertNotPushed(SyncSourceJob::class);
 });
 
+it('keeps the uniqueness lease beyond the stale threshold and excludes terminal moves from recovery', function (): void {
+    Queue::fake();
+    $source = Source::factory()->github()->create(['sync_interval_minutes' => 15]);
+    $rewriteId = Str::uuid7()->toString();
+    $source->forceFill(['scope_rewrite_id' => $rewriteId])->save();
+    $move = new RewriteSourceScopeJob($source->id, $rewriteId);
+    $unique = new UniqueLock(Cache::store());
+    expect($unique->acquire($move))->toBeTrue();
+
+    $this->travel(RewriteSourceScopeJob::STALE_AFTER_SECONDS + 1)->seconds();
+    $this->artisan('instituta:sync-due')->assertSuccessful();
+    Queue::assertNothingPushed();
+
+    $unique->release($move);
+    $source->forceFill(['scope_rewrite_failed_reason' => 'move_invalid_revision'])->save();
+    $this->travel(RewriteSourceScopeJob::STALE_AFTER_SECONDS + 1)->seconds();
+    $this->artisan('instituta:sync-due')->assertSuccessful();
+    Queue::assertNothingPushed();
+});
+
 /**
  * A local source on a temporary copy of the native fixture that looks like a git checkout.
  */

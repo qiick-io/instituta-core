@@ -34,14 +34,11 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
     /** A timed-out worker must settle the sync before it exits. */
     public bool $failOnTimeout = true;
 
-    /** A promotion can wait out the 15-minute source sync lock. */
-    private const int TRUST_PROMOTION_ATTEMPTS = 65;
-
     private const int SYNC_BUSY_RETRY_SECONDS = 15;
 
     private const array RECONNECTION_BACKOFF_SECONDS = [90, 180, 360, 600];
 
-    /** Busy releases can use the promotion's longer lease without extending database failures. */
+    /** Laravel also counts releases as attempts. Only unhandled failures spend this budget. */
     public int $maxExceptions = 5;
 
     /** Older queued jobs restore the default when their payload has no promotion identifier. */
@@ -71,9 +68,7 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
 
     public function tries(): int
     {
-        return $this->trustPromotionId !== null || $this->shouldRebuild
-            ? self::TRUST_PROMOTION_ATTEMPTS
-            : count(self::RECONNECTION_BACKOFF_SECONDS) + 1;
+        return 0;
     }
 
     /** @return list<int> */
@@ -116,6 +111,7 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
         }
 
         if (app(SourceWritePressureService::class)->isUnderPressure()) {
+            $sync->recordDatabaseBusy($source->id, isRunning: false);
             $this->releaseForDatabasePressure();
 
             return;
@@ -136,7 +132,7 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
         }
 
         if (($report['reason'] ?? null) === 'sync_restarting') {
-            if ($this->attempts() < $this->tries() && ! $this->job instanceof SyncJob) {
+            if (! $this->job instanceof SyncJob) {
                 $this->release(self::SYNC_BUSY_RETRY_SECONDS);
             } else {
                 // Laravel dispatches the next job after releasing this job's uniqueness lock.
@@ -160,7 +156,7 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
 
         if ($this->trustPromotionId !== null || $this->shouldRebuild) {
             $this->release(self::SYNC_BUSY_RETRY_SECONDS);
-        } elseif ($this->attempts() > 1 && $this->attempts() < $this->tries()) {
+        } elseif ($this->attempts() > 1 && $this->attempts() <= count(self::RECONNECTION_BACKOFF_SECONDS)) {
             // A database-backed lease can survive a restart until it expires.
             $this->release(self::RECONNECTION_BACKOFF_SECONDS[$this->attempts() - 1]);
         }

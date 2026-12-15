@@ -45,6 +45,12 @@ use Illuminate\Support\Carbon;
  * @property VisibilityEnum $default_visibility
  * @property bool $is_shared
  * @property string|null $scope_rewrite_id The pending durable index rewrite for an accepted move.
+ * @property string|null $scope_rewrite_company_id
+ * @property string|null $scope_rewrite_product_id
+ * @property int|null $scope_rewrite_actor_id
+ * @property bool $scope_rewrite_keeps_sharing
+ * @property int $scope_rewrite_deferrals
+ * @property string|null $scope_rewrite_failed_reason
  * @property string|null $personal_data_consent_id The current source approval, if any.
  * @property string|null $last_synced_commit
  * @property SyncStatusEnum $sync_status
@@ -81,7 +87,11 @@ use Illuminate\Support\Carbon;
     'last_synced_at',
     'last_sync_report',
 ])]
-#[Hidden(['webhook_secret', 'personal_data_consent_id', 'scope_rewrite_id'])]
+#[Hidden([
+    'webhook_secret', 'personal_data_consent_id', 'scope_rewrite_id', 'scope_rewrite_company_id',
+    'scope_rewrite_product_id', 'scope_rewrite_actor_id', 'scope_rewrite_keeps_sharing',
+    'scope_rewrite_deferrals', 'scope_rewrite_failed_reason',
+])]
 class Source extends Model
 {
     /** @use HasFactory<SourceFactory> */
@@ -113,6 +123,9 @@ class Source extends Model
             'trust_level' => TrustLevelEnum::class,
             'maximum_trust_level' => TrustLevelEnum::class,
             'is_shared' => 'boolean',
+            'scope_rewrite_actor_id' => 'integer',
+            'scope_rewrite_keeps_sharing' => 'boolean',
+            'scope_rewrite_deferrals' => 'integer',
             'sync_status' => SyncStatusEnum::class,
             'last_synced_at' => 'datetime',
             'last_sync_report' => 'array',

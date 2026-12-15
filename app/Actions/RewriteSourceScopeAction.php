@@ -4,17 +4,22 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
-use App\Models\ItemRevision;
+use App\Brain\Enums\ScopeTypeEnum;
+use App\Exceptions\SourceScopeRewriteException;
 use App\Models\Organisation;
 use App\Models\Source;
+use App\Models\SourcePolicyRequest;
+use App\Models\User;
+use App\Services\ActivityEventLoggerService;
 use App\Services\SearchIndexWriterService;
 use App\Services\SourceWritePressureService;
 use Closure;
 use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
-/** Rewrites source-owned index rows in committed pages while the source is excluded from content reads. */
+/** Rewrites physical rows in pages and publishes their destination in one source transaction. */
 final readonly class RewriteSourceScopeAction
 {
     private const int ITEM_BATCH = 25;
@@ -24,12 +29,24 @@ final readonly class RewriteSourceScopeAction
     /** A historical row can contain a whole document, including its sections and tables. */
     private const int REVISION_BATCH = 4;
 
-    public function __construct(private SourceWritePressureService $pressure, private SearchIndexWriterService $search) {}
+    public function __construct(
+        private SourceWritePressureService $pressure,
+        private SearchIndexWriterService $search,
+        private ActivityEventLoggerService $activity,
+    ) {}
 
     /** Return false to defer the remaining pages when the database is busy. The caller holds the source sync lease. */
     public function execute(Source $source, string $rewriteId): bool
     {
-        $columns = ['organisation_id' => $source->organisation_id, 'company_id' => $source->company_id, 'product_id' => $source->product_id];
+        if ($source->scope_rewrite_company_id === null) {
+            throw new SourceScopeRewriteException('move_missing_destination');
+        }
+
+        $columns = [
+            'organisation_id' => $source->organisation_id,
+            'company_id' => $source->scope_rewrite_company_id,
+            'product_id' => $source->scope_rewrite_product_id,
+        ];
         $items = DB::table('items')->useWritePdo()->where('source_id', $source->id);
 
         // Update each item's children before its own scope; a committed item marks that group complete.
@@ -60,8 +77,14 @@ final readonly class RewriteSourceScopeAction
         $revisions = $this->remaining(DB::table('item_revisions')->where('source_id', $source->id), $columns);
         if (! $revisions->useWritePdo()->select('id')->chunkById(self::REVISION_BATCH, function (Collection $rows) use ($columns): bool {
             return $this->commit(function () use ($rows, $columns): void {
-                foreach (ItemRevision::query()->whereKey($rows->pluck('id')->all())->lockForUpdate()->get() as $revision) {
-                    $metadata = $revision->metadata;
+                $revisions = DB::table('item_revisions')->whereIn('id', $rows->pluck('id')->all())
+                    ->lockForUpdate()->get(['id', 'metadata']);
+                foreach ($revisions as $revision) {
+                    $metadata = json_decode((string) $revision->metadata, true, flags: JSON_THROW_ON_ERROR);
+                    if (! is_array($metadata) || ! is_array($metadata['item'] ?? null)) {
+                        throw new SourceScopeRewriteException('move_invalid_revision');
+                    }
+
                     $metadata['item'] = array_replace($metadata['item'], $columns);
                     $encoded = json_encode($metadata, JSON_THROW_ON_ERROR);
 
@@ -77,10 +100,56 @@ final readonly class RewriteSourceScopeAction
             return false;
         }
 
-        return $this->commit(function () use ($source, $rewriteId): void {
+        return $this->commit(function () use ($source, $rewriteId, $columns): void {
             Organisation::query()->lockForUpdate()->findOrFail($source->organisation_id);
-            Source::query()->whereKey($source->id)->where('scope_rewrite_id', $rewriteId)->update(['scope_rewrite_id' => null]);
+            $current = Source::query()->whereKey($source->id)->where('scope_rewrite_id', $rewriteId)->lockForUpdate()->first();
+            if ($current === null) {
+                return;
+            }
+
+            $this->complete($current, $columns);
         });
+    }
+
+    /** @param  array{organisation_id: string, company_id: string, product_id: string|null}  $columns */
+    private function complete(Source $source, array $columns): void
+    {
+        $actor = User::query()->find($source->scope_rewrite_actor_id);
+        $previous = [...Arr::only($source->getRawOriginal(), Source::SCOPE_FIELDS), 'is_shared' => $source->is_shared];
+        $shouldShare = $source->scope_rewrite_keeps_sharing && $source->is_shared;
+        if ($shouldShare) {
+            app(ResetLegacySourceSharingAction::class)->execute();
+            $source->refresh();
+        }
+
+        $destination = [
+            ...$columns,
+            'scope_type' => $columns['product_id'] === null ? ScopeTypeEnum::Company->value : ScopeTypeEnum::Product->value,
+            'is_shared' => $shouldShare,
+        ];
+        $source->forceFill([
+            ...$destination,
+            'scope_rewrite_id' => null,
+            'scope_rewrite_company_id' => null,
+            'scope_rewrite_product_id' => null,
+            'scope_rewrite_actor_id' => null,
+            'scope_rewrite_keeps_sharing' => false,
+            'scope_rewrite_deferrals' => 0,
+            'scope_rewrite_failed_reason' => null,
+        ]);
+        if ($source->isDirty('company_id')) {
+            app(ResetSourceApprovalsAction::class)->execute($source, $actor);
+        } else {
+            $source->save();
+        }
+
+        SourcePolicyRequest::invalidate($source);
+        $this->activity->log('sources', 'source.moved', 'source.moved', $source, $actor, [
+            'organisation_id' => $source->organisation_id,
+            'from' => $previous,
+            'to' => $destination,
+            'is_sharing_reconfirmed' => $shouldShare,
+        ]);
     }
 
     /** @param array{organisation_id: string, company_id: string|null, product_id: string|null} $columns */

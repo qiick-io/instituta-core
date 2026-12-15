@@ -196,6 +196,22 @@ final class SourceSyncService
         }
     }
 
+    /** Preserve the last publication and its declaration while reporting why the worker yielded. */
+    public function recordDatabaseBusy(string $sourceId, bool $isRunning): void
+    {
+        DB::transaction(static function () use ($sourceId, $isRunning): void {
+            $source = Source::query()->lockForUpdate()->find($sourceId);
+            if ($source === null || ($source->sync_status === SyncStatusEnum::Syncing) !== $isRunning || $source->scope_rewrite_id !== null) {
+                return;
+            }
+
+            $source->forceFill([
+                'sync_status' => $isRunning ? SyncStatusEnum::Restarting : $source->sync_status,
+                'last_sync_report' => [...($source->last_sync_report ?? []), 'reason' => 'database_busy'],
+            ])->save();
+        }, attempts: 3);
+    }
+
     /** Shares the sync lease with source ownership moves. */
     public function lockFor(string $sourceId, ?string $owner = null): Lock
     {
@@ -327,8 +343,12 @@ final class SourceSyncService
             ];
             $this->publish($source, $vault, $commit, $report, ($plan->preservedPaths ?? []) !== [], $snapshot);
         } catch (SourceSyncSettingsChangedException|SourceDatabaseBusyException $exception) {
-            Source::query()->whereKey($source->id)->where('sync_status', SyncStatusEnum::Syncing)
-                ->update(['sync_status' => SyncStatusEnum::Restarting]);
+            if ($exception instanceof SourceDatabaseBusyException) {
+                $this->recordDatabaseBusy($source->id, isRunning: true);
+            } else {
+                Source::query()->whereKey($source->id)->where('sync_status', SyncStatusEnum::Syncing)
+                    ->update(['sync_status' => SyncStatusEnum::Restarting]);
+            }
 
             return [
                 'reason' => $exception instanceof SourceDatabaseBusyException ? 'database_busy' : 'sync_restarting',

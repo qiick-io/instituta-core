@@ -15,6 +15,7 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\PermissionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\RoleEnum as AppRoleEnum;
+use App\Exceptions\SourceScopeRewriteException;
 use App\Jobs\RewriteSourceScopeJob;
 use App\Jobs\SyncSourceJob;
 use App\Models\Company;
@@ -34,11 +35,14 @@ use App\Models\User;
 use App\Models\VaultVersion;
 use App\Services\BrainRequestScopeService;
 use App\Services\ClientOffboardingInventoryService;
+use App\Services\IndexedContractService;
 use App\Services\SourceSyncService;
 use App\Services\SourceWritePressureService;
+use App\Services\VaultSnapshotService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
@@ -133,7 +137,7 @@ it('keeps company sharing only when a permitted operator reconfirms it', functio
         ->and(Activity::query()->where('event', 'source.moved')->sole()->properties['is_sharing_reconfirmed'])->toBeTrue();
 });
 
-it('resumes a queued move under pressure without exposing a partial live or historical index', function (): void {
+it('keeps governing content in the old scope until the partial live and historical rewrite finishes', function (): void {
     Queue::fake();
     assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
     $this->actingAs($this->owner);
@@ -142,17 +146,22 @@ it('resumes a queued move under pressure without exposing a partial live or hist
         'source_id' => $source->id, 'organisation_id' => $source->organisation_id,
         'company_id' => $source->company_id, 'product_id' => $source->product_id,
     ]);
-    $item = $items->first();
+    $item = $items->sortBy('id')->first();
+    $source->update([
+        'trust_level' => TrustLevelEnum::Authoritative,
+        'maximum_trust_level' => TrustLevelEnum::Authoritative,
+    ]);
+    $item->update(['type' => 'rule', 'resolution_key' => 'rules.move-canary', 'trust_level' => TrustLevelEnum::Authoritative]);
     $vault = VaultVersion::factory()->create(['organisation_id' => $source->organisation_id]);
-    app(PublishVaultSnapshotAction::class)->writeRevisions($vault, [$item->id]);
+    app(PublishVaultSnapshotAction::class)->writeRevisions($vault, $items->sortBy('id')->take(5)->modelKeys());
     $from = app(BrainRequestScopeService::class)->forScope($this->principal, ScopeTypeEnum::Product, $this->product->id);
     $to = app(BrainRequestScopeService::class)->forScope($this->principal, ScopeTypeEnum::Company, $this->destination->id);
 
     $this->patch(route('sources.move', $source), $this->payload)->assertSessionHasNoErrors();
     expect($source->refresh()->scope_rewrite_id)->not->toBeNull()
-        ->and(Item::query()->withinPerimeter($from)->where('source_id', $source->id)->count())->toBe(0);
-    $currentPayload = [...$this->payload, 'from_scope_id' => $this->destination->id];
-    $this->patch(route('sources.move', $source), $currentPayload)->assertSessionHasErrors('scope_id');
+        ->and(Item::query()->withinPerimeter($from)->where('source_id', $source->id)->count())->toBe(26)
+        ->and($source->scopeId())->toBe($this->product->id);
+    $this->patch(route('sources.move', $source), $this->payload)->assertSessionHasErrors('scope_id');
     expect(fn () => app(ClientOffboardingInventoryService::class)->assertNoPendingSourceMoves($source->organisation_id))
         ->toThrow(InvalidArgumentException::class, 'A source is being moved');
 
@@ -178,10 +187,24 @@ it('resumes a queued move under pressure without exposing a partial live or hist
     $move->assertReleased(60);
 
     expect(Item::query()->where('source_id', $source->id)->where('company_id', $this->destination->id)->count())->toBe(25)
-        ->and(Item::query()->withinPerimeter($from)->where('source_id', $source->id)->count())->toBe(0)
+        ->and(Item::query()->withinPerimeter($from)->where('source_id', $source->id)->count())->toBe(26)
         ->and(Item::query()->withinPerimeter($to)->where('source_id', $source->id)->count())->toBe(0)
-        ->and(ItemRevision::query()->withinPerimeter($from)->where('item_id', $item->id)->exists())->toBeFalse()
+        ->and(ItemRevision::query()->withinPerimeter($from)->where('item_id', $item->id)->exists())->toBeTrue()
         ->and(ItemRevision::query()->withinPerimeter($to)->where('item_id', $item->id)->exists())->toBeFalse();
+
+    $entries = app(IndexedContractService::class)->resolveForView($from, $this->product->id);
+    $governing = collect($entries)->firstWhere('resolution_key', 'rules.move-canary');
+    expect($governing['trust'])->toBe('authoritative')
+        ->and($governing['origin']['scope_id'])->toBe($this->product->id);
+
+    $this->mock(SourceWritePressureService::class)->shouldReceive('isUnderPressure')->andReturn(false, false, true);
+    $move->withFakeQueueInteractions()->handle($sync, app(RewriteSourceScopeAction::class));
+    $move->assertReleased(60);
+    $writtenRevision = ItemRevision::query()->where('source_id', $source->id)->where('company_id', $this->destination->id)->firstOrFail();
+    $oldRevision = ItemRevision::query()->withinPerimeter($from)->findOrFail($writtenRevision->id);
+    expect($oldRevision->getAttribute('product_id'))->toBe($this->product->id)
+        ->and(app(VaultSnapshotService::class)->find($from, $vault, $writtenRevision->item_id)?->product_id)->toBe($this->product->id)
+        ->and(ItemRevision::query()->withinPerimeter($to)->whereKey($writtenRevision->id)->exists())->toBeFalse();
 
     $this->instance(SourceWritePressureService::class, new SourceWritePressureService);
     $move->handle($sync, app(RewriteSourceScopeAction::class));
@@ -192,22 +215,81 @@ it('resumes a queued move under pressure without exposing a partial live or hist
         ->and(Item::query()->withinPerimeter($to)->where('source_id', $source->id)->count())->toBe(26)
         ->and(ItemRevision::query()->withinPerimeter($to)->where('item_id', $item->id)->exists())->toBeTrue()
         ->and(Activity::query()->where('event', 'source.moved')->where('subject_id', $source->id)->count())->toBe(1);
-    $this->patch(route('sources.move', $source), $currentPayload)->assertSessionHasNoErrors();
+    $this->patch(route('sources.move', $source), [...$this->payload, 'from_scope_id' => $this->destination->id])->assertSessionHasNoErrors();
     Queue::assertPushed(RewriteSourceScopeJob::class, 1);
 });
 
 it('keeps a failed move resumable without raising database bindings in the worker exception', function (): void {
     $source = $this->source;
     $rewriteId = Str::uuid7()->toString();
-    $source->forceFill(['scope_rewrite_id' => $rewriteId])->save();
+    $source->forceFill(['scope_rewrite_id' => $rewriteId, 'scope_rewrite_company_id' => $this->destination->id])->save();
     $move = new RewriteSourceScopeJob($source->id, $rewriteId);
-    $this->mock(SourceWritePressureService::class)->shouldReceive('isUnderPressure')
-        ->once()->andThrow(new PDOException('SQL with private revision bindings'));
+    $pressure = $this->mock(SourceWritePressureService::class);
+    $pressure->shouldReceive('isUnderPressure')->once()->andThrow(new PDOException('SQL with private revision bindings'));
+    $pressure->shouldReceive('isResourceLimit')->once()->andReturnFalse();
 
     expect(fn () => $move->handle(app(SourceSyncService::class), app(RewriteSourceScopeAction::class)))
         ->toThrow(RuntimeException::class, 'The database could not finish the source move.');
     expect($source->refresh()->scope_rewrite_id)->toBe($rewriteId)
         ->and($move->backoff())->toBe([60, 120, 240, 480]);
+});
+
+it('reports a terminal move failure and keeps the original scope visible for a confirmed retry', function (): void {
+    Queue::fake();
+    Log::spy();
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $this->actingAs($this->owner);
+    $source = $this->source;
+    $item = Item::factory()->create($source->only(['organisation_id', 'company_id', 'product_id']) + ['source_id' => $source->id]);
+    $vault = VaultVersion::factory()->create(['organisation_id' => $source->organisation_id]);
+    app(PublishVaultSnapshotAction::class)->writeRevisions($vault, [$item->id]);
+    $revision = ItemRevision::query()->where('item_id', $item->id)->sole();
+    $metadata = $revision->metadata;
+    $revision->update(['metadata' => []]);
+    $this->patch(route('sources.move', $source), $this->payload)->assertSessionHasNoErrors();
+    $source->forceFill(['updated_at' => now()->subHour()])->save();
+    $this->get(route('repositories.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('sources.0.sync_status', 'restarting')->where('sources.0.last_sync_report.reason', 'move_stalled'));
+    $move = Queue::pushed(RewriteSourceScopeJob::class)->sole()->withFakeQueueInteractions();
+    $move->handle(app(SourceSyncService::class), app(RewriteSourceScopeAction::class));
+    $failure = new SourceScopeRewriteException('move_invalid_revision');
+    $move->assertFailedWith($failure);
+    $move->failed($failure);
+
+    expect($source->refresh()->scopeId())->toBe($this->product->id)
+        ->and($source->scope_rewrite_failed_reason)->toBe('move_invalid_revision');
+    $this->get(route('explorer.show', $item))->assertOk();
+    $this->get(route('repositories.index'))->assertInertia(fn (Assert $page) => $page
+        ->where('sources.0.sync_status', 'failed')->where('sources.0.last_sync_report.reason', 'move_invalid_revision'));
+    Log::shouldHaveReceived('error')->once()->withArgs(fn (string $message, array $context): bool => $message === 'Source move failed.'
+        && $context['reason'] === 'move_invalid_revision');
+
+    $revision->update(['metadata' => $metadata]);
+    $this->patch(route('sources.move', $source), $this->payload)->assertSessionHasNoErrors();
+    $retry = Queue::pushed(RewriteSourceScopeJob::class)->last();
+    expect($retry->rewriteId)->not->toBe($move->rewriteId);
+    $retry->handle(app(SourceSyncService::class), app(RewriteSourceScopeAction::class));
+    expect($source->refresh()->scopeId())->toBe($this->destination->id);
+});
+
+it('caps pressure deferrals for an accepted move', function (): void {
+    Log::spy();
+    $source = $this->source;
+    $rewriteId = Str::uuid7()->toString();
+    $source->forceFill([
+        'scope_rewrite_id' => $rewriteId, 'scope_rewrite_company_id' => $this->destination->id,
+        'scope_rewrite_deferrals' => 11,
+    ])->save();
+    $capacityError = new PDOException('Fixture resource limit.', 1041);
+    $pressure = $this->mock(SourceWritePressureService::class);
+    $pressure->shouldReceive('isUnderPressure')->once()->andThrow($capacityError);
+    $pressure->shouldReceive('isResourceLimit')->once()->with($capacityError)->andReturnTrue();
+    $move = (new RewriteSourceScopeJob($source->id, $rewriteId))->withFakeQueueInteractions();
+    $move->handle(app(SourceSyncService::class), app(RewriteSourceScopeAction::class));
+    $move->assertFailedWith(new SourceScopeRewriteException('move_database_busy'));
+    expect($source->refresh()->scope_rewrite_deferrals)->toBe(12);
+    Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context): bool => $message === 'Source move deferred.'
+        && $context['reason'] === 'database_busy');
 });
 
 it('resets trust and requires fresh personal-data consent when a source changes company', function (): void {

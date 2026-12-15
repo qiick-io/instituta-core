@@ -650,7 +650,7 @@ it('loads the graph neighbours with one perimeter query per link batch', functio
     $graph = json_decode($response, true, flags: JSON_THROW_ON_ERROR);
     expect(array_column($graph['nodes'], 'id'))->toEqualCanonicalizing([$root->id, ...$neighbours->modelKeys()])
         ->and($graph['edges'])->toHaveCount(5)
-        ->and(array_filter($queries, fn (array $entry): bool => preg_match('/\bfrom \(select \* from ["`]?items["`]?\s+where /i', $entry['query']) === 1))
+        ->and(array_filter($queries, fn (array $entry): bool => preg_match('/\bfrom \(select \* from ["`]brain_scoped_items["`] as ["`]items["`]\s+where /i', $entry['query']) === 1))
         ->toHaveCount(2);
 });
 

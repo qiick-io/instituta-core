@@ -306,14 +306,20 @@ it('retries the promotion sync if another sync still holds the source lock', fun
     }
 });
 
-it('defers a trust promotion before fetching when the database is under pressure', function (): void {
-    $this->mock(SourceWritePressureService::class)->shouldReceive('isUnderPressure')->once()->andReturnTrue();
-    $job = (new SyncSourceJob($this->source->id, trustPromotionId: 'promotion'))->withFakeQueueInteractions();
+it('defers a regular sync under pressure without spending its exception budget', function (): void {
+    $this->mock(SourceWritePressureService::class)->shouldReceive('isUnderPressure')->times(6)->andReturnTrue();
+    $job = (new SyncSourceJob($this->source->id))->withFakeQueueInteractions();
 
-    $job->handle(app(SourceSyncService::class));
+    for ($attempt = 1; $attempt <= 6; $attempt++) {
+        $job->job->attempts = $attempt;
+        $job->handle(app(SourceSyncService::class));
+    }
 
-    $job->assertReleased(90);
-    expect($this->source->refresh()->sync_status)->toBe(SyncStatusEnum::Idle);
+    $job->assertReleased(600);
+    expect($this->source->refresh()->sync_status)->toBe(SyncStatusEnum::Idle)
+        ->and($this->source->last_sync_report['reason'])->toBe('database_busy')
+        ->and($job->tries())->toBe(0)
+        ->and($job->maxExceptions)->toBe(5);
 });
 
 it('uses the bounded retry policy for regular jobs queued before trust promotions', function (): void {
@@ -321,7 +327,7 @@ it('uses the bounded retry policy for regular jobs queued before trust promotion
     $job->__unserialize(['sourceId' => $this->source->id, 'isForced' => false]);
 
     expect($job->uniqueId())->toBe($this->source->id)
-        ->and($job->tries())->toBe(5)
+        ->and($job->tries())->toBe(0)
         ->and($job->backoff())->toBe([90, 180, 360, 600])
         ->and($job->isForced)->toBeFalse();
 });

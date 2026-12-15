@@ -27,7 +27,8 @@ class InstitutaSyncDueCommand extends Command
     {
         // Recover an accepted move if dispatch or a worker died before clearing its marker.
         $staleMoves = Source::query()->useWritePdo()->whereNotNull('scope_rewrite_id')
-            ->where('updated_at', '<=', now()->subSeconds(RewriteSourceScopeJob::UNIQUE_FOR_SECONDS));
+            ->whereNull('scope_rewrite_failed_reason')
+            ->where('updated_at', '<=', now()->subSeconds(RewriteSourceScopeJob::STALE_AFTER_SECONDS));
         foreach ($staleMoves->lazyById() as $source) {
             if ($source->scope_rewrite_id !== null) {
                 RewriteSourceScopeJob::dispatch($source->id, $source->scope_rewrite_id);

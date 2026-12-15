@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Enums\PermissionEnum;
 use App\Enums\SyncStatusEnum;
+use App\Jobs\RewriteSourceScopeJob;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Source;
@@ -98,16 +99,17 @@ final class BrainSourcesService
             ? app(SourceSyncProgressService::class)->read($source)
             : ['indexed' => null, 'total' => null];
         $firstItem = $isReady ? (clone $items)->orderBy('path')->value('stable_key') : null;
+        $move = $this->moveStatus($source);
 
         return [
             'id' => $source->id,
             'name' => $source->name,
-            'status' => $source->sync_status->value,
+            'status' => ($move['status'] ?? $source->sync_status)->value,
             ...$progress,
             'itemCount' => $isReady ? $items->count() : null,
             'firstItem' => $firstItem,
             'canManage' => Gate::allows('update', $source),
-            'reason' => $mayReadProgress ? ($source->last_sync_report['reason'] ?? null) : null,
+            'reason' => $mayReadProgress ? ($move['reason'] ?? $source->last_sync_report['reason'] ?? null) : null,
         ];
     }
 
@@ -178,15 +180,20 @@ final class BrainSourcesService
         $rows = [];
         foreach ($sources as $source) {
             $canReadSource = $source->getAttribute('authorized_source_id') !== null;
+            $move = $this->moveStatus($source);
+            $report = $move === null ? $source->last_sync_report : [
+                'reason' => $move['reason'],
+                'message' => $move['message'],
+            ];
             $rows[] = [
                 'id' => $source->id,
                 'name' => $source->name,
                 'provider' => $source->provider->value,
-                'sync_status' => $source->sync_status->value,
+                'sync_status' => ($move['status'] ?? $source->sync_status)->value,
                 'last_synced_commit' => $source->last_synced_commit,
                 'last_synced_at' => $source->last_synced_at?->toIso8601String(),
                 // The report covers the whole source (counts, skipped paths): not for a perimeter limited to some areas (#334).
-                'last_sync_report' => $canReadSource && $canReadReports ? $source->last_sync_report : null,
+                'last_sync_report' => $canReadSource && $canReadReports ? $report : null,
                 'scope_type' => $source->scope_type->value,
                 'move_from_scope_id' => $canReadSource && Gate::allows('move', [$source, $perimeter]) ? $source->scopeId() : null,
                 'remote_url' => $canReadSource ? $source->remote_url : null,
@@ -213,6 +220,32 @@ final class BrainSourcesService
         }
 
         return $rows;
+    }
+
+    /** @return array{status: SyncStatusEnum, reason: string, message: string}|null */
+    private function moveStatus(Source $source): ?array
+    {
+        if ($source->scope_rewrite_id === null) {
+            return null;
+        }
+
+        if ($source->scope_rewrite_failed_reason !== null) {
+            return [
+                'status' => SyncStatusEnum::Failed,
+                'reason' => $source->scope_rewrite_failed_reason,
+                'message' => __('sources.move_failed'),
+            ];
+        }
+
+        if ($source->updated_at?->lessThanOrEqualTo(now()->subSeconds(RewriteSourceScopeJob::STALE_AFTER_SECONDS))) {
+            return [
+                'status' => SyncStatusEnum::Restarting,
+                'reason' => 'move_stalled',
+                'message' => __('sources.move_stalled'),
+            ];
+        }
+
+        return ['status' => SyncStatusEnum::Queued, 'reason' => 'source_moving', 'message' => __('sources.move_queued')];
     }
 
     /** @return Builder<Source> */

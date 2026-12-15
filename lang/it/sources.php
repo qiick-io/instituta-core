@@ -5,7 +5,10 @@ declare(strict_types=1);
 return [
     'move_syncing' => 'Attendi la fine della sincronizzazione in corso, poi sposta la fonte.',
     'move_in_progress' => 'Attendi il completamento dello spostamento della fonte.',
-    'move_queued' => 'Spostamento della fonte in coda. I contenuti saranno disponibili al termine.',
+    'move_queued' => 'Spostamento della fonte in coda. I contenuti restano nell’ambito attuale fino al termine.',
+    'move_failed' => 'Lo spostamento non è riuscito. La fonte resta nell’ambito attuale. Controlla il motivo e riprova con la stessa destinazione.',
+    'move_stalled' => 'Lo spostamento è in attesa di riprendere. La fonte resta nell’ambito attuale.',
+    'move_retry_destination' => 'Riprova lo spostamento usando la destinazione originale.',
     'move_scope_changed' => 'L’ambito della fonte è cambiato. Riapri le impostazioni per verificare e riprovare.',
     'moved' => 'Fonte spostata.',
     'added_to_destination' => 'Fonte aggiunta alla destinazione selezionata. La prima sincronizzazione è in coda.',

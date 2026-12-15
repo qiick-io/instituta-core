@@ -6,6 +6,7 @@ namespace App\Services\Authorization;
 
 use Illuminate\Database\Schema\Builder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Creates and drops brain perimeter SQL views (union + per-type candidates).
@@ -16,12 +17,14 @@ use Illuminate\Support\Facades\DB;
  */
 final class BrainPerimeterViewsService
 {
+    private const array MOVABLE_RECORD_TABLES = ['items', 'item_aliases', 'item_changes', 'item_revisions'];
+
     /**
      * Drop existing projections and recreate candidates, the union and product scope.
      *
      * Idempotent: safe on a fresh database and on one that only has the old union.
      */
-    public function create(): void
+    public function create(bool $withSourceMoves = false): void
     {
         $this->drop();
 
@@ -131,6 +134,25 @@ final class BrainPerimeterViewsService
                 SQL,
         ];
 
+        if ($withSourceMoves) {
+            foreach (self::MOVABLE_RECORD_TABLES as $table) {
+                $key = $driver === 'mysql' && in_array($table, ['items', 'item_revisions'], true)
+                    ? $table.'.perimeter_record_key'
+                    : $keyFor($table, $table.'.id');
+                $scope = $this->moveScopeColumn($table, 'company_id').', '.$this->moveScopeColumn($table, 'product_id');
+                $branches[$table] = "SELECT {$key} AS record_key, {$table}.id AS record_id, '{$table}' AS record_type,
+                    {$table}.organisation_id, {$scope}, {$table}.path, {$table}.area, {$table}.visibility
+                    FROM {$table} ".$this->moveScopeJoin($table);
+
+                $base = $table === 'item_changes' ? 'published_item_changes' : $table;
+                $fields = array_map(fn (string $column): string => in_array($column, ['company_id', 'product_id'], true)
+                    ? $this->moveScopeColumn($table, $column)
+                    : $table.'.'.DB::connection()->getQueryGrammar()->wrap($column), Schema::getColumnListing($table));
+                DB::statement('CREATE VIEW '.self::sourceScopedView($table).' AS SELECT '.implode(', ', $fields)
+                    ." FROM {$base} AS {$table} ".$this->moveScopeJoin($table));
+            }
+        }
+
         foreach ($branches as $recordType => $select) {
             DB::statement('CREATE VIEW '.$this->candidateView($recordType)." AS {$select}");
         }
@@ -204,6 +226,10 @@ final class BrainPerimeterViewsService
         foreach (BrainResourceRegistryService::RECORD_TYPES as $recordType) {
             DB::statement('DROP VIEW IF EXISTS '.$this->candidateView($recordType));
         }
+
+        foreach (self::MOVABLE_RECORD_TABLES as $table) {
+            DB::statement('DROP VIEW IF EXISTS '.self::sourceScopedView($table));
+        }
     }
 
     /** Drop only the typed candidate views, leaving the multi-type union in place. */
@@ -217,5 +243,28 @@ final class BrainPerimeterViewsService
     public function candidateView(string $recordType): string
     {
         return 'brain_'.str_replace('-', '_', $recordType).'_candidates';
+    }
+
+    /** A move's source row retains its accepted origin until all physical rows are rewritten. */
+    public static function sourceScopedView(string $table): string
+    {
+        return 'brain_scoped_'.$table;
+    }
+
+    public static function sourceScopedTable(string $table): string
+    {
+        return in_array($table, self::MOVABLE_RECORD_TABLES, true) ? self::sourceScopedView($table).' as '.$table : $table;
+    }
+
+    private function moveScopeJoin(string $table): string
+    {
+        return "LEFT JOIN sources AS moving_source
+            ON moving_source.id = {$table}.source_id AND moving_source.organisation_id = {$table}.organisation_id
+            AND moving_source.scope_rewrite_id IS NOT NULL";
+    }
+
+    private function moveScopeColumn(string $table, string $column): string
+    {
+        return "CASE WHEN moving_source.id IS NULL THEN {$table}.{$column} ELSE moving_source.{$column} END AS {$column}";
     }
 }
