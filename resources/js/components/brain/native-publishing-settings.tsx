@@ -170,6 +170,7 @@ export function NativePublishingSettings({
                 <Button
                     type="submit"
                     className="justify-self-start"
+                    variant="primary-outline"
                     disabled={form.processing}
                 >
                     {t('brain.proposals.publishing.save')}

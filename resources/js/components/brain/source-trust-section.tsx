@@ -248,7 +248,7 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
                         </Select>
                         <Button
                             type="button"
-                            variant="outline"
+                            variant="primary-outline"
                             disabled={isSaving || target === ceiling}
                             onClick={() => {
                                 if (

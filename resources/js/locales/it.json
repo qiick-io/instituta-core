@@ -815,6 +815,7 @@
                 "saveFirst": "Salva le impostazioni della fonte prima di spostarla.",
                 "saveFirstFields": "Salva le modifiche non salvate a {{fields}} prima di spostarla.",
                 "reviewMove": "Verifica lo spostamento",
+                "reviewMoveBeforeSave": "È selezionata una destinazione di spostamento. Premi Verifica lo spostamento per confermarla: Salva le modifiche non sposta questa fonte.",
                 "confirmTitle": "Spostare {{name}}?",
                 "confirmDescription": "Sposta questa fonte e tutti i suoi contenuti indicizzati da {{from}} a {{to}}. L’accesso seguirà l’ambito di destinazione. Conferma qui per mantenere la condivisione. Il trasferimento a un’altra azienda ripristina il livello di affidabilità predefinito e richiede una nuova autorizzazione per i dati personali.",
                 "keepSharing": "Continua a condividere questa fonte aziendale con l’organizzazione",

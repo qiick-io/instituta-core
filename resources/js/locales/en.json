@@ -799,6 +799,7 @@
                 "saveFirst": "Save your source settings before moving it.",
                 "saveFirstFields": "Save your unsaved changes to {{fields}} before moving it.",
                 "reviewMove": "Review move",
+                "reviewMoveBeforeSave": "A move destination is selected. Press Review move to confirm it — Save changes will not move this source.",
                 "confirmTitle": "Move {{name}}?",
                 "confirmDescription": "Move this source and all its indexed content from {{from}} to {{to}}. Access will follow the destination scope. Sharing turns off unless you confirm it here. Moving to a different company resets trust and requires fresh personal-data approval.",
                 "keepSharing": "Keep sharing this company source across the organisation",

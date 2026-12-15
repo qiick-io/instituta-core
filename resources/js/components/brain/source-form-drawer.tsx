@@ -1,5 +1,5 @@
 import { router, useForm } from '@inertiajs/react';
-import { useEffect, useEffectEvent, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import SourcesController from '@/actions/App/Http/Controllers/Brain/SourcesController';
 import { FormFooterActions } from '@/components/form-footer-actions';
@@ -107,6 +107,10 @@ export function SourceFormDrawer({
     const seededDefaults = useRef<SourceForm>({ ...EMPTY_SOURCE_FORM });
     const returnFocus = useReturnFocus();
     const shouldRefreshCredentials = useRef(false);
+    const [hasPendingMoveDestination, setHasPendingMoveDestination] =
+        useState(false);
+    const [isSaveBlockedByPendingMove, setIsSaveBlockedByPendingMove] =
+        useState(false);
     const isCreate = editing === null;
     const isLocal = form.data.provider === 'local';
     const remoteHost = (() => {
@@ -147,6 +151,9 @@ export function SourceFormDrawer({
 
     useEffect(() => {
         if (!open) {
+            setHasPendingMoveDestination(false);
+            setIsSaveBlockedByPendingMove(false);
+
             return;
         }
 
@@ -156,6 +163,8 @@ export function SourceFormDrawer({
         form.setDefaults({ ...payload });
         seededDefaults.current = { ...payload };
         form.clearErrors();
+        setHasPendingMoveDestination(false);
+        setIsSaveBlockedByPendingMove(false);
         // eslint-disable-next-line react-hooks/exhaustive-deps -- Inertia form identity is unstable; credentials refresh via the host-matching effect
     }, [draft, editing, open]);
 
@@ -189,8 +198,23 @@ export function SourceFormDrawer({
         form.data,
         seededDefaults.current,
     ).map((field) => sourceFormFieldLabel(t, field));
+    const handlePendingDestinationChange = useEffectEvent(
+        (isPending: boolean) => {
+            setHasPendingMoveDestination(isPending);
+
+            if (!isPending) {
+                setIsSaveBlockedByPendingMove(false);
+            }
+        },
+    );
 
     const submit = (): void => {
+        if (hasPendingMoveDestination) {
+            setIsSaveBlockedByPendingMove(true);
+
+            return;
+        }
+
         const options = {
             preserveScroll: true,
             onSuccess: () => {
@@ -303,6 +327,12 @@ export function SourceFormDrawer({
                                             }
                                             unsavedFieldLabels={
                                                 dirtyFieldLabels
+                                            }
+                                            isSaveBlockedByPendingMove={
+                                                isSaveBlockedByPendingMove
+                                            }
+                                            onPendingDestinationChange={
+                                                handlePendingDestinationChange
                                             }
                                             onMoved={onSuccess}
                                         />
