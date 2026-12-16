@@ -19,9 +19,9 @@ use App\Services\ContractAuditService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\ProposalQueryService;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use InvalidArgumentException;
 use Qiick\Access\SuperAdminMutex;
 
 /** Groups checked native creates under one review and publishes all of them in one transaction. */
@@ -43,11 +43,19 @@ final readonly class ProposeNativeBatchAction
     ) {}
 
     /**
+     * @template TResult
+     *
      * @param  non-empty-list<ProposeBrainChangeData>  $documents
-     * @return non-empty-list<Proposal>
+     * @param  (Closure(non-empty-list<Proposal>): TResult)|null  $prepareResult  Reads necessary for the caller's result must succeed before commit.
+     * @return ($prepareResult is null ? non-empty-list<Proposal> : TResult)
      */
-    public function execute(PerimeterData $perimeter, ApiKey $key, #[\SensitiveParameter] array $documents, ?string $requestId = null): array
-    {
+    public function execute(
+        PerimeterData $perimeter,
+        ApiKey $key,
+        #[\SensitiveParameter] array $documents,
+        ?string $requestId = null,
+        ?Closure $prepareResult = null,
+    ): mixed {
         if (count($documents) > self::MAX_DOCUMENTS) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The native batch contains too many documents.');
         }
@@ -84,12 +92,12 @@ final readonly class ProposeNativeBatchAction
             foreach ($documents as $index => $document) {
                 try {
                     $proposals[] = $this->propose->execute($perimeter, $key, $document, 'mcp', shouldDeferNativePublication: true);
-                } catch (InvalidArgumentException $exception) {
+                } catch (ContractException $exception) {
                     if ($exception instanceof NativeAuthorityRefusedException) {
                         throw new NativeAuthorityRefusedException('documents.'.$index.': ');
                     }
 
-                    throw new ContractException(ContractException::codeOf($exception), 'documents.'.$index.': '.$exception->getMessage());
+                    throw new ContractException($exception->errorCode, 'documents.'.$index.': '.$exception->getMessage());
                 }
             }
 
@@ -137,7 +145,11 @@ final readonly class ProposeNativeBatchAction
         };
 
         try {
-            [$proposals, $isNew] = $connection->transaction($store, attempts: self::TRANSACTION_ATTEMPTS);
+            [$proposals, $isNew, $result] = $connection->transaction(function () use ($store, $prepareResult): array {
+                [$proposals, $isNew] = $store();
+
+                return [$proposals, $isNew, $prepareResult === null ? $proposals : $prepareResult($proposals)];
+            }, attempts: self::TRANSACTION_ATTEMPTS);
         } catch (NativeAuthorityRefusedException $exception) {
             $this->activity->proposalAuthorityRefused((string) $key->organisation_id, $perimeter->principalId, $key);
 
@@ -151,7 +163,7 @@ final readonly class ProposeNativeBatchAction
             ));
         }
 
-        return $proposals;
+        return $result;
     }
 
     /** @return non-empty-list<Proposal>|null */

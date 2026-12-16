@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Mcp\Tools\Http;
 
 use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractException;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\HybridSearchService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Exceptions\JsonRpcException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -109,9 +111,11 @@ class InstitutaSearchTool extends Tool
                 $snapshot,
                 embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
             ));
-        } catch (McpDatabaseTimeoutException|PDOException $exception) {
+        } catch (ContractException|JsonRpcException|McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {
+            report($exception);
+
             return Response::error(ContractErrorCodeEnum::SearchUnsupported->mcpText($exception->getMessage()));
         } catch (Throwable $exception) {
             report($exception);

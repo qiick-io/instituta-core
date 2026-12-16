@@ -11,13 +11,13 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
+use App\Models\Proposal;
 use App\Services\BrainWriteGateService;
 use App\Services\IdempotencyKeyService;
 use App\Services\ProposalQueryService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
-use InvalidArgumentException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -135,18 +135,19 @@ class InstitutaProposeTool extends Tool
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText($validator->errors()->first()));
         }
 
+        $perimeter = $this->brain->perimeter();
+
         try {
-            $proposal = $this->propose->execute(
-                $this->brain->perimeter(),
+            return $this->propose->execute(
+                $perimeter,
                 $this->brain->apiKey(),
                 ProposeBrainChangeData::fromInput($validator->validated()),
                 'mcp',
+                prepareResult: fn (Proposal $proposal): ResponseFactory => Response::structured($this->queries->toProposedSummary($perimeter, $proposal)),
             );
-        } catch (InvalidArgumentException $exception) {
-            return Response::error(ContractException::codeOf($exception)->mcpText($exception->getMessage()));
+        } catch (ContractException $exception) {
+            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
         }
-
-        return Response::structured($this->queries->toProposedSummary($this->brain->perimeter(), $proposal));
     }
 
     private function batch(Request $request): Response|ResponseFactory
@@ -181,12 +182,18 @@ class InstitutaProposeTool extends Tool
             return Response::error(ContractErrorCodeEnum::IdempotencyKeyInvalid->mcpText('The Idempotency-Key must be a UUID.'));
         }
 
-        try {
-            $proposals = app(ProposeNativeBatchAction::class)->execute($this->brain->perimeter(), $this->brain->apiKey(), $documents, $requestId);
-        } catch (InvalidArgumentException $exception) {
-            return Response::error(ContractException::codeOf($exception)->mcpText($exception->getMessage()));
-        }
+        $perimeter = $this->brain->perimeter();
 
-        return Response::structured($this->queries->toBatchSummary($this->brain->perimeter(), $proposals));
+        try {
+            return app(ProposeNativeBatchAction::class)->execute(
+                $perimeter,
+                $this->brain->apiKey(),
+                $documents,
+                $requestId,
+                prepareResult: fn (array $proposals): ResponseFactory => Response::structured($this->queries->toBatchSummary($perimeter, $proposals)),
+            );
+        } catch (ContractException $exception) {
+            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+        }
     }
 }

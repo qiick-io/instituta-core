@@ -36,6 +36,7 @@ use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\ProposalContentScreeningService;
 use App\Services\ProposalDestinationService;
+use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
@@ -61,9 +62,13 @@ final class ProposeBrainChangeAction
     ) {}
 
     /**
+     * @template TResult
+     *
      * @param  ApiKey|null  $apiKey  Null when a signed-in person proposes from the web UI.
      * @param  User|null  $actor  The signed-in person on the web; for keys the key's user.
      * @param  bool  $shouldDeferNativePublication  A native batch already holds the mutex and owns publication, notifications and refusal auditing.
+     * @param  (Closure(Proposal): TResult)|null  $prepareResult  Reads necessary for the caller's result must succeed before commit.
+     * @return ($prepareResult is null ? Proposal : TResult)
      */
     public function execute(
         PerimeterData $perimeter,
@@ -73,7 +78,8 @@ final class ProposeBrainChangeAction
         ?User $actor = null,
         ?IdempotencyKeyData $idempotency = null,
         bool $shouldDeferNativePublication = false,
-    ): Proposal {
+        ?Closure $prepareResult = null,
+    ): mixed {
         if ($perimeter->role === RoleEnum::Guest) {
             throw new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guests cannot propose changes.');
         }
@@ -137,7 +143,16 @@ final class ProposeBrainChangeAction
             $this->assertHasContent($payload);
 
             if ($isNative && ! $isRestore) {
-                app(NativeProposalIntakeService::class)->validate($payload, $source, $item);
+                $existing = app(NativeProposalIntakeService::class)->validate($payload, $source, $item);
+                if ($isCreate && $surface === 'mcp' && ! $shouldDeferNativePublication && $lockedKey !== null) {
+                    $replay = $this->replayNativeCreate($perimeter, $lockedKey, $payload, $source, $existing, $publishing);
+                    if ($replay !== null) {
+                        return $replay;
+                    }
+                }
+                if ($existing !== null) {
+                    throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The proposal conflicts with the current destination.');
+                }
                 $this->assertNativeArea($perimeter, $payload, $item);
             }
             if ($isRestore && ($payload->baseRevisionId === null || $payload->restoreRevisionId === null
@@ -195,7 +210,11 @@ final class ProposeBrainChangeAction
         };
 
         try {
-            $proposal = $connection->transaction($store);
+            [$proposal, $result] = $connection->transaction(function () use ($store, $prepareResult): array {
+                $proposal = $store();
+
+                return [$proposal, $prepareResult === null ? $proposal : $prepareResult($proposal)];
+            });
         } catch (NativeAuthorityRefusedException $exception) {
             if (! $shouldDeferNativePublication) {
                 $this->activity->proposalAuthorityRefused($organisationId, $perimeter->principalId, $apiKey, $actor);
@@ -205,12 +224,57 @@ final class ProposeBrainChangeAction
         }
 
         // After commit and failure-isolated: a lost notice must not turn a stored proposal into an error.
-        if (! $shouldDeferNativePublication && $proposal->status === ProposalStatusEnum::Open) {
+        if (! $shouldDeferNativePublication && $proposal->wasRecentlyCreated && $proposal->status === ProposalStatusEnum::Open) {
             rescue(fn () => app(NotifyOrganisationUsersService::class)->notifyAboutProposal(
                 $proposal,
                 new ProposalOpenedNotification($proposal),
             ));
         }
+
+        return $result;
+    }
+
+    /** Recheck a same-credential draft or the live create revision under the destination lock. */
+    private function replayNativeCreate(
+        PerimeterData $perimeter,
+        ApiKey $key,
+        #[\SensitiveParameter] ProposeBrainChangeData $payload,
+        Source $source,
+        ?Item $item,
+        NativePublishingPolicyService $publishing,
+    ): ?Proposal {
+        $candidates = Proposal::query()->visibleIn($perimeter)
+            ->where('api_key_id', $key->id)->where('proposed_by_principal_id', $perimeter->principalId)
+            ->where('source_id', $source->id)->where('action', ProposalActionEnum::Create)->whereNull('batch_id')
+            ->where('title', $payload->title)->where('path', $payload->pathFor(true))->where('area', $payload->areaFor(true));
+
+        if ($item === null) {
+            $candidates->where('status', ProposalStatusEnum::Open)->where('body', $payload->body);
+        } else {
+            // Publication clears the draft body. Compare the canonical Markdown from the live create revision.
+            $revision = app(BrainPerimeterQueryService::class)->restrict(ItemRevision::query(), $perimeter)
+                ->where('organisation_id', $source->organisation_id)->where('source_id', $source->id)
+                ->where('item_id', $item->id)->where('revision_generation', $item->getRawOriginal('revision_generation'))
+                ->where('binding_generation', 0)->where('native_action', ProposalActionEnum::Create)->whereNull('withdrawn_at')->first();
+            if ($revision === null || $revision->getRawOriginal('native_markdown') !== str_replace(["\r\n", "\r"], "\n", $payload->body ?? '')) {
+                return null;
+            }
+
+            $candidates->whereKey($revision->getRawOriginal('proposal_id'))->where('item_revision_id', $revision->id)
+                ->where('materialisation_status', ProposalMaterialisationStatusEnum::Applied);
+        }
+
+        // SQL collations may consider different titles, areas or text equal.
+        $proposal = $candidates->lazyById()->first(fn (Proposal $candidate): bool => $candidate->title === $payload->title
+            && $candidate->path === $payload->pathFor(true) && $candidate->area === $payload->areaFor(true)
+            && $candidate->frontmatter_changes == $payload->nativeMetadata() && ($item !== null || $candidate->body === $payload->body));
+        if ($proposal === null) {
+            return null;
+        }
+
+        $current = $publishing->currentItem($proposal, $source, isReplayingCreate: $item !== null);
+        $publishing->author($proposal, $source, $current, $key);
+        $this->audit->record('instituta_propose', $perimeter, $key, [$proposal->id]);
 
         return $proposal;
     }

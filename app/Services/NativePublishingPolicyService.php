@@ -264,7 +264,7 @@ final readonly class NativePublishingPolicyService
     }
 
     /** The source lock fences both review and direct commits against policy and erasure. */
-    public function currentItem(Proposal $proposal, Source $source): ?Item
+    public function currentItem(Proposal $proposal, Source $source, bool $isReplayingCreate = false): ?Item
     {
         if ($source->provider !== SourceProviderEnum::Native || $source->scope_type !== $proposal->scope_type
             || $source->scopeId() !== $proposal->scope_id || $source->organisation_id !== $proposal->organisation_id
@@ -275,7 +275,7 @@ final readonly class NativePublishingPolicyService
 
         $item = Item::query()->where('organisation_id', $source->organisation_id)->where('source_id', $source->id)
             ->where('stable_key', $proposal->stable_key)->lockForUpdate()->first();
-        $isCreate = $proposal->action === ProposalActionEnum::Create;
+        $isCreate = $proposal->action === ProposalActionEnum::Create && ! $isReplayingCreate;
         if ($isCreate && ($item !== null || Item::query()->where('source_id', $source->id)->where('path', $proposal->path)->exists()
             || DB::table('source_external_records')->where('source_id', $source->id)->where('record_kind', 'item')
                 ->where('location_key', hash('sha256', $proposal->path))->exists())) {

@@ -23,3 +23,15 @@ Preserving original path case would require an additional portable identity acro
 ## Consequences
 
 Clients use the returned canonical path, inspect the outcome and select a fresh keyword read for immediate verification. Human reviewers see the complete batch only within the perimeter of every document. The source trust ceiling continues to apply to historical revisions.
+
+## Amendment dated 2026-12-16
+
+[MCP write consistency pull request](https://github.com/qiick-io/instituta-core/pull/701)
+
+Database-backed response preparation and the keyword index commit with the proposal. Embedding dispatch happens after commit and reports failures through Laravel's exception handler while the publication stays successful. Rollback removes the proposal and its index if the response cannot be prepared.
+
+A single native create returns the existing proposal for the same credential, destination, title, area, classification and Markdown while the draft is open or its create revision is current. The retry rechecks live authorisation and erasure rules. Batch replay continues to use the request's `Idempotency-Key`.
+
+Preparing the summary after commit could return an error for a stored document. Ignoring every path conflict could let a caller mistake someone else's document or a revised document for its own submission. Matching the original draft or current create revision preserves that distinction using existing records.
+
+Laravel reports a sanitized diagnostic for database exceptions, including failures from work deferred until after commit. Source sync requires the call audit before dispatch, so the caller can retry an audit failure without requeuing a sync. The atomic response and content-based replay apply to MCP. REST and web proposal responses remain outside this amendment.
