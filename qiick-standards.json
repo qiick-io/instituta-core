@@ -527,7 +527,9 @@
         "mcp-oauth-consent",
         "invitation-flow",
         "collapsible-section",
-        "notifications"
+        "notifications",
+        "manage-passkeys",
+        "confirm-destructive-dialog"
     ],
     "conformance": {
         "userModel": "App\\Models\\User",
