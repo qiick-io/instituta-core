@@ -21,6 +21,7 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0011 | Explicit API key issuance scope                    | 2026-12-15 | Accepted |
 | 0012 | Native document imports over MCP                   | 2026-12-15 | Accepted |
 | 0013 | Bound source index writes                          | 2026-12-15 | Accepted |
+| 0014 | Read the vault from one MySQL snapshot              | 2026-12-16 | Accepted |
 
 ## Fleet decisions implemented here
 

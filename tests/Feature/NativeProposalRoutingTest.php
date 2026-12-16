@@ -6,6 +6,7 @@ use App\Actions\CreateApiKeyAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\MaterialiseProposalAction;
 use App\Actions\ProvisionNativeSourceAction;
+use App\Actions\PublishVaultSnapshotAction;
 use App\Actions\RemoveSourceAction;
 use App\Actions\RevokeApiKeyAction;
 use App\Brain\Enums\RoleEnum;
@@ -156,6 +157,22 @@ it('publishes the sole owner’s native create directly with a live revision and
     $this->getJson('/api/v1/search?scope='.$this->organisation->id.'&q=agenda', ['Authorization' => 'Bearer '.$this->plain])
         ->assertOk()->assertJsonCount(1, 'results');
     Queue::assertNotPushed(MaterialiseProposalJob::class);
+});
+
+it('cites native revisions in context and search while a source draft is open', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
+    $revision = nativeRoutingCall($this->plain, ['target' => 'native'])
+        ->assertJsonPath('result.structuredContent.status', 'applied')
+        ->json('result.structuredContent.revision_id');
+    $source = Source::factory()->for($this->organisation)->create();
+    DB::transaction(fn () => app(PublishVaultSnapshotAction::class)->begin($source, null));
+
+    foreach (['instituta_search' => 'results', 'instituta_context' => 'sections'] as $tool => $collection) {
+        nativeRoutingCall($this->plain, ['q' => 'agenda'], $tool)
+            ->assertJsonPath('result.isError', false)
+            ->assertJsonPath('result.structuredContent.'.$collection.'.0.citation.revision_id', $revision)
+            ->assertJsonPath('result.structuredContent.'.$collection.'.0.citation.commit', null);
+    }
 });
 
 it('refuses both direct and reviewed native publication while a source move is pending', function (): void {

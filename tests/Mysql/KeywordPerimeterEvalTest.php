@@ -13,8 +13,11 @@ use App\Models\Principal;
 use App\Models\Source;
 use App\Services\MysqlKeywordIndexService;
 use App\Services\SearchIndexWriterService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Qiick\Access\SuperAdminMutex;
 
 beforeEach(function (): void {
     if (DB::getDriverName() !== 'mysql') {
@@ -92,7 +95,16 @@ it('keeps the complete MySQL MCP result stable when hidden matches exceed the sh
         'token_estimate' => 5,
     ])->create();
 
-    expect($request()->json('result.structuredContent.results'))->toBe($before);
+    DB::connection()->enableQueryLog();
+    try {
+        expect($request()->json('result.structuredContent.results'))->toBe($before);
+        $queries = array_column(DB::connection()->getQueryLog(), 'query');
+        expect(collect($queries)->contains(fn (string $sql): bool => str_contains($sql, 'MATCH(mysql_keyword_sections.words)')
+            && str_contains($sql, '`mysql_keyword_sections`.`item_id` in')))->toBeTrue();
+    } finally {
+        DB::connection()->disableQueryLog();
+        DB::connection()->flushQueryLog();
+    }
 });
 
 it('keeps a longer full-coverage section ahead of a full shortlist of short partial matches', function (): void {
@@ -120,4 +132,45 @@ it('keeps a longer full-coverage section ahead of a full shortlist of short part
     app(MysqlKeywordIndexService::class)->invalidate();
     mysqlKeywordEvalSearch($key, 'reactor calibration')
         ->assertJsonPath('result.structuredContent.results.0.id', $procedure->id);
+});
+
+it('searches the committed view while a writer holds the publication locks', function (): void {
+    [$source, $key] = mysqlKeywordEvalScope();
+    $item = Item::factory()->for($source)->create(['title' => 'Reactor notes']);
+    ItemSection::factory()->for($item)->create(['body' => 'Reactor calibration.']);
+
+    $reader = DB::connection();
+    config(['database.connections.publication_writer' => $reader->getConfig()]);
+    $writer = DB::connection('publication_writer');
+    $writer->beginTransaction();
+    try {
+        SuperAdminMutex::acquire($writer);
+        $writer->table('organisations')->where('id', $source->organisation_id)->lockForUpdate()->first();
+        $writer->table('vault_versions')->insert([
+            'id' => Str::uuid7()->toString(),
+            'organisation_id' => $source->organisation_id,
+            'label' => 'sync:'.$source->id,
+            'source_commits' => '{}',
+            'sync_source_id' => $source->id,
+        ]);
+
+        // Release the writer only once the search has read while both locks are held.
+        $reader->listen(static function (QueryExecuted $query) use ($reader, $writer): void {
+            if ($query->connection === $reader && $writer->transactionLevel() > 0
+                && str_contains($query->sql, 'MATCH(mysql_keyword_sections.words)')) {
+                $writer->commit();
+            }
+        });
+
+        mysqlKeywordEvalSearch($key, 'reactor calibration')
+            ->assertJsonPath('result.structuredContent.results.0.id', $item->id);
+        expect($writer->transactionLevel())->toBe(0);
+
+        // The next request sees the committed draft and uses the empty first-publication view.
+        mysqlKeywordEvalSearch($key, 'reactor calibration')
+            ->assertJsonCount(0, 'result.structuredContent.results');
+    } finally {
+        $writer->rollBack();
+        DB::purge('publication_writer');
+    }
 });

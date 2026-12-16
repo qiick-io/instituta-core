@@ -132,6 +132,8 @@ final readonly class VaultSnapshotService
         $metadata = $revision->metadata;
         $nativeMarkdown = $revision->getRawOriginal('native_markdown');
         $item = (new Item)->newFromBuilder([
+            // Native revisions cite their revision ID and never needed a Git commit in storage.
+            'commit' => null,
             ...$metadata['item'],
             ...Arr::only($revision->getAttributes(), ['organisation_id', 'company_id', 'product_id']),
             'visibility' => $revision->getRawOriginal('visibility'),
