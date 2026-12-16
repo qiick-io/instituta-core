@@ -4,6 +4,7 @@ import { usePasskeyRegister } from '@laravel/passkeys/react';
 import { useState } from 'react';
 import { destroy } from '@/actions/Laravel/Passkeys/Http/Controllers/PasskeyRegistrationController';
 import { ManagePasskeys as ManagePasskeysSection } from '@/components/auth/manage-passkeys';
+import type { ManagePasskeysItem } from '@/components/auth/manage-passkeys';
 import type { Passkey } from '@/types/auth';
 
 export type Props = {
@@ -51,7 +52,7 @@ export default function ManagePasskeys({
 
     return (
         <ManagePasskeysSection
-            passkeys={passkeys.map((passkey) => ({
+            passkeys={passkeys.map((passkey): ManagePasskeysItem => ({
                 id: passkey.id,
                 name: passkey.name,
                 createdAtDiff: passkey.created_at_diff,
