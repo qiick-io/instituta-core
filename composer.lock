@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "203d93e6dc922c1fd3a6a4c671e22ea2",
+    "content-hash": "28f8649cb58d04caca3c8cd0350b9feb",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -13458,7 +13458,8 @@
                 "issues": "https://github.com/laravel/boost/issues",
                 "source": "https://github.com/laravel/boost"
             },
-            "time": "2026-10-29T18:31:16+00:00"
+            "time": "2026-10-29T18:31:16+00:00",
+            "published-time": "2026-10-29T18:32:20+00:00"
         },
         {
             "name": "laravel/pail",

@@ -79,6 +79,7 @@ export default defineConfig({
             'AGENTS.md',
             '.github/**',
             'composer.json',
+            'boost.json', // Boost writer format; oxfmt collapses short arrays
             'resources/js/components/ui/*',
             'resources/css/shadcn-tailwind.css',
             'resources/js/components/admin/*',
