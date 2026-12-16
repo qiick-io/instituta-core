@@ -27,4 +27,4 @@ The products editor stays the leaf action. Source queries restrict both the sour
 ## Links
 
 - [Fleet decision and implementation](https://github.com/qiick-io/app-ui/pull/473)
-- [Product implementation](https://github.com/qiick-io/instituta-core/pulls?q=is%3Apr+head%3Afix%2Flist-page-row-navigation)
+- [Product implementation](https://github.com/qiick-io/instituta-core/pull/697)
