@@ -6,12 +6,12 @@
  */
 export function slugify(value: string): string {
     return value
-        .normalize('NFD')
-        .replace(/\p{M}/gu, '')
+        .normalize("NFD")
+        .replace(/\p{M}/gu, "")
         .toLowerCase()
-        .replaceAll('@', 'at')
-        .replace(/[^a-z0-9]+/g, '-')
-        .replace(/^-+|-+$/g, '');
+        .replaceAll("@", "at")
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
 }
 
 /**
@@ -21,11 +21,10 @@ export function slugify(value: string): string {
  * ponytail: trailing-sep UX ceiling — blur/submit should use {@link slugify} to match Laravel.
  */
 export function slugifyInput(value: string): string {
-    const shouldKeepTrailing =
-        value.length > 0 && /[^A-Za-z0-9]$/.test(value);
+    const shouldKeepTrailing = value.length > 0 && /[^A-Za-z0-9]$/.test(value);
     const slug = slugify(value);
 
-    if (shouldKeepTrailing && slug !== '') {
+    if (shouldKeepTrailing && slug !== "") {
         return `${slug}-`;
     }
 
