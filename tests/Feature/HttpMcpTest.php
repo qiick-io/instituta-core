@@ -10,7 +10,9 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
+use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ItemChangeKindEnum;
+use App\Exceptions\ContractException;
 use App\Mcp\Resources\InstitutaIdentityResource;
 use App\Mcp\Resources\InstitutaItemGraphResource;
 use App\Mcp\Resources\InstitutaItemOutlineResource;
@@ -47,7 +49,10 @@ use Illuminate\Testing\Fluent\AssertableJson;
 use Illuminate\Testing\TestResponse;
 use Laravel\Ai\Embeddings;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Laravel\Mcp\Exceptions\JsonRpcException;
+use Laravel\Mcp\Facades\Mcp;
 use Qiick\Access\Resources\WriteResourceGrantAction;
+use Tests\Support\ExpectedFailureTestServer;
 use Tests\Support\McpOutputSchemaAssertions;
 
 function mcpHeaders(): array
@@ -191,7 +196,7 @@ it('returns a JSON-RPC 503 when the key lookup times out before tool dispatch', 
         ->assertDontSee('Private key lookup details.');
 });
 
-it('reports database details server-side and returns a generic MCP tool error', function (string $tool, array $arguments, int $driverCode): void {
+it('hands database failures to the exception handler and returns a generic MCP tool error', function (string $tool, array $arguments, int $driverCode): void {
     config(['instituta.mcp.enabled' => true, 'app.debug' => true]);
     $seed = seedOwnerKey();
     Exceptions::fake();
@@ -214,12 +219,32 @@ it('reports database details server-side and returns a generic MCP tool error', 
         ->assertDontSee('Private database details.')
         ->assertDontSee($seed['org']->id);
 
-    Exceptions::assertReported(fn (QueryException $exception): bool => $exception->errorInfo[1] === $driverCode
-        && in_array($seed['org']->id, $exception->getBindings(), true));
+    Exceptions::assertReported(fn (QueryException $exception): bool => $exception->errorInfo[1] === $driverCode);
 })->with([
     'search interrupted' => ['instituta_search', ['q' => 'brand'], 1317],
     'context deadlocked' => ['instituta_context', ['q' => 'brand'], 1213],
     'changes failed' => ['instituta_changes', ['since' => '2026-01-01T00:00:00Z'], 1028],
+]);
+
+it('preserves expected errors raised by a tool without reporting an exception', function (Throwable $exception, int $status, array $responsePaths): void {
+    Exceptions::fake();
+    app()->instance('test.mcp.expected_failure', $exception);
+    Mcp::web('/mcp-expected-failure', ExpectedFailureTestServer::class);
+
+    $response = $this->postJson('/mcp-expected-failure', [
+        'jsonrpc' => '2.0', 'id' => 17, 'method' => 'tools/call', 'params' => ['name' => 'expected_failure'],
+    ], ['Accept' => 'application/json, text/event-stream'])->assertStatus($status)->assertJsonPath('id', 17);
+    foreach ($responsePaths as $path => $value) {
+        $response->assertJsonPath($path, $value);
+    }
+    Exceptions::assertNothingReported();
+})->with([
+    'tool refusal' => [new ContractException(ContractErrorCodeEnum::NotFound, 'No matching document.'), 200, [
+        'result.isError' => true, 'result.content.0.text' => '[not_found] No matching document.',
+    ]],
+    'protocol error' => [new JsonRpcException('Unsupported request.', -32602, data: ['argument' => 'path']), 400, [
+        'error.code' => -32602, 'error.message' => 'Unsupported request.', 'error.data.argument' => 'path',
+    ]],
 ]);
 
 it('reports unexpected failures from an MCP tool in debug mode without exposing their details', function (): void {

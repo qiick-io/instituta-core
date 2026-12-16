@@ -10,6 +10,7 @@ use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Mcp\Concerns\ManagesSourcesTrait;
+use App\Mcp\Support\HttpBrainContext;
 use App\Models\Source;
 use App\Services\Mcp\McpSourceManagementService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -69,7 +70,10 @@ class InstitutaSourceSyncTool extends Tool
 
             // The queue's own uniqueness lock decides, like "Sync now" in the web UI; a stale status flag does not.
             $this->auditDetails['sync'] = 'failed';
-            $hasDispatched = $this->sources->asPerson($actor, static fn (): bool => app(QueueSourceSyncAction::class)->dispatchNow($source));
+            $hasDispatched = $this->sources->asPerson($actor, fn (): bool => app(QueueSourceSyncAction::class)->dispatchNow(
+                $source,
+                beforeDispatch: fn () => $this->auditCall(app(HttpBrainContext::class), $actor, 'ok', ['sync' => 'requested']),
+            ));
             $this->auditDetails['sync'] = $hasDispatched ? 'requested' : 'coalesced';
 
             return ['sync' => $this->auditDetails['sync'], 'source_id' => $source->id];

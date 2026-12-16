@@ -33,3 +33,5 @@ Database-backed response preparation and the keyword index commit with the propo
 A single native create returns the existing proposal for the same credential, destination, title, area, classification and Markdown while the draft is open or its create revision is current. The retry rechecks live authorisation and erasure rules. Batch replay continues to use the request's `Idempotency-Key`.
 
 Preparing the summary after commit could return an error for a stored document. Ignoring every path conflict could let a caller mistake someone else's document or a revised document for its own submission. Matching the original draft or current create revision preserves that distinction using existing records.
+
+Laravel reports a sanitized diagnostic for database exceptions, including failures from work deferred until after commit. Source sync requires the call audit before dispatch, so the caller can retry an audit failure without requeuing a sync. The atomic response and content-based replay apply to MCP. REST and web proposal responses remain outside this amendment.

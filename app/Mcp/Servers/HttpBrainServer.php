@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Mcp\Servers;
 
 use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractException;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Prompts\InstitutaProductContextPrompt;
 use App\Mcp\Prompts\InstitutaProposeChangePrompt;
@@ -55,6 +56,8 @@ use Throwable;
  */
 class HttpBrainServer extends Server
 {
+    private ?JsonRpcException $toolProtocolError = null;
+
     protected array $tools = [
         InstitutaContextTool::class,
         InstitutaSearchTool::class,
@@ -88,7 +91,7 @@ class HttpBrainServer extends Server
     {
         // Report failures before converting them to client-safe responses, including in debug mode.
         foreach ([...$this->tools, ...$this->resources, ...$this->prompts] as $primitive) {
-            app()->bindMethod([$primitive, 'handle'], static function (object $handler): mixed {
+            app()->bindMethod([$primitive, 'handle'], function (object $handler): mixed {
                 $handle = [$handler, 'handle'];
 
                 if (! is_callable($handle)) {
@@ -109,6 +112,17 @@ class HttpBrainServer extends Server
                         throw $exception;
                     }
 
+                    if ($exception instanceof ContractException) {
+                        return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+                    }
+
+                    if ($exception instanceof JsonRpcException) {
+                        // ToolInvoker catches handler exceptions. Pass the original protocol error to the server boundary.
+                        $this->toolProtocolError = $exception;
+
+                        return Response::error($exception->getMessage());
+                    }
+
                     report($exception);
 
                     return Response::error(ContractErrorCodeEnum::RequestFailed->mcpText('The MCP tool request failed.'));
@@ -127,7 +141,14 @@ class HttpBrainServer extends Server
     protected function runMethodHandle(JsonRpcRequest $request, ServerContext $context): iterable|JsonRpcResponse
     {
         try {
-            return parent::runMethodHandle($request, $context);
+            $response = parent::runMethodHandle($request, $context);
+            if ($this->toolProtocolError !== null) {
+                $exception = $this->toolProtocolError;
+
+                throw new JsonRpcException($exception->getMessage(), $exception->getCode(), $request->id, $exception->data());
+            }
+
+            return $response;
         } catch (Throwable $exception) {
             $message = self::databaseErrorMessage($exception);
 
@@ -142,6 +163,8 @@ class HttpBrainServer extends Server
                     : ErrorCode::INTERNAL_ERROR->value,
                 $request->id,
             );
+        } finally {
+            $this->toolProtocolError = null;
         }
     }
 

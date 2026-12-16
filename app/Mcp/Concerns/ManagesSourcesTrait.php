@@ -45,6 +45,8 @@ trait ManagesSourcesTrait
     /** @var array<string, scalar|list<string>> Bounded outcome details for the call audit; never arguments. */
     private array $auditDetails = [];
 
+    private bool $hasAuditedSuccess = false;
+
     abstract protected function requiredScope(): ApiKeyScopeEnum;
 
     /** @return array<string, mixed> Laravel validation rules for the tool's arguments. */
@@ -112,6 +114,7 @@ trait ManagesSourcesTrait
         $outcome = 'error';
         $this->auditedSourceId = null;
         $this->auditDetails = [];
+        $this->hasAuditedSuccess = false;
 
         try {
             $refusal = app(McpSecretArgumentGuardService::class)->refusal($arguments, array_keys($this->argumentRules()));
@@ -156,16 +159,17 @@ trait ManagesSourcesTrait
 
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('The source changed or the change is not allowed. Review it in Instituta (links.source).'));
         } finally {
-            if ($outcome === 'ok' && $this->requiredScope() === ApiKeyScopeEnum::SourcesRead) {
-                $this->auditCall($brain, $actor, $outcome);
-            } elseif (! $shouldCommitWithAudit || $outcome !== 'ok') {
-                // A sync may already be queued, and a failed audit must preserve an earlier operation error.
+            if ($outcome !== 'ok') {
+                // Preserve the original refusal or failure if recording it also fails.
                 rescue(fn () => $this->auditCall($brain, $actor, $outcome));
+            } elseif (! $this->hasAuditedSuccess) {
+                $this->auditCall($brain, $actor, $outcome);
             }
         }
     }
 
-    private function auditCall(HttpBrainContext $brain, ?McpSourceActorData $actor, string $outcome): void
+    /** @param array<string, scalar|list<string>> $details */
+    private function auditCall(HttpBrainContext $brain, ?McpSourceActorData $actor, string $outcome, array $details = []): void
     {
         $key = $brain->apiKey();
         // A refusal before the actor resolves (lost role, missing scope) still names the key's creator.
@@ -180,6 +184,8 @@ trait ManagesSourcesTrait
             'outcome' => $outcome,
             'channel' => 'mcp',
             ...$this->auditDetails,
+            ...$details,
         ]);
+        $this->hasAuditedSuccess = $outcome === 'ok';
     }
 }

@@ -295,6 +295,32 @@ it('rolls a source update back if its success audit cannot be stored', function 
     Exceptions::assertReported(PDOException::class);
 });
 
+it('requires a durable audit before dispatching an MCP source sync and releases the lock on failure', function (): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    Exceptions::fake();
+    $connection = DB::connection();
+    $activityInsert = 'insert into '.$connection->getQueryGrammar()->wrapTable((new Activity)->getTable());
+    $shouldFail = true;
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($activityInsert, &$shouldFail): void {
+        if ($shouldFail && str_starts_with($query, $activityInsert) && in_array('source.mcp_call', $bindings, true)) {
+            $shouldFail = false;
+
+            throw new PDOException('The source call audit was unavailable.');
+        }
+    });
+
+    $sync = fn (): TestResponse => sourceTool($plain, 'instituta_source_sync', ['source_id' => $this->source->id]);
+    $sync()->assertJsonPath('result.isError', true);
+    Queue::assertNothingPushed();
+    expect($this->source->refresh()->sync_status)->toBe(SyncStatusEnum::Idle);
+
+    $sync()->assertJsonPath('result.structuredContent.sync', 'requested');
+    Queue::assertPushed(SyncSourceJob::class, 1);
+    $sync()->assertJsonPath('result.structuredContent.sync', 'coalesced');
+    expect(Activity::query()->where('event', 'source.mcp_call')->orderBy('id')->get()->pluck('properties.sync')->all())
+        ->toBe(['failed', 'requested', 'coalesced']);
+});
+
 it('caps source writes per key and audits every call with its outcome', function (): void {
     $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
 
