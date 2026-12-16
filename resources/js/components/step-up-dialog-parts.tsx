@@ -266,6 +266,7 @@ export function StepUpFormActions({
         <div className="flex flex-wrap justify-end gap-2">
             <Button
                 ref={cancelButton}
+                data-step-up-cancel
                 type="button"
                 variant="outline"
                 onClick={onCancel}

@@ -1833,6 +1833,8 @@
             "submit": "Passwort zurücksetzen"
         },
         "confirmPassword": {
+            "recoverAccount": "Abmelden und Passwort zurücksetzen",
+            "recoveryHelp": "Wenn du deine Identität nicht bestätigen kannst, setze dein Passwort per E-Mail zurück. Melde dich danach erneut an, um eine Bestätigungsmethode einzurichten.",
             "title": "Passwort bestätigen",
             "description": "Dies ist ein geschützter Bereich. Bitte bestätigen Sie Ihr Passwort, um fortzufahren.",
             "head": "Passwort bestätigen",

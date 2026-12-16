@@ -307,7 +307,17 @@ export function StepUpDialog({
             }}
         >
             <AlertDialogContent
-                onOpenAutoFocus={focus.onOpenAutoFocus}
+                onOpenAutoFocus={(event) => {
+                    focus.rememberOpener();
+                    event.preventDefault();
+                    if (event.currentTarget instanceof HTMLElement) {
+                        event.currentTarget
+                            .querySelector<HTMLButtonElement>(
+                                '[data-step-up-cancel]',
+                            )
+                            ?.focus({ preventScroll: true });
+                    }
+                }}
                 onCloseAutoFocus={focus.onCloseAutoFocus}
             >
                 <AlertDialogHeader>

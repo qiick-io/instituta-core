@@ -1833,6 +1833,8 @@
             "submit": "Reset password"
         },
         "confirmPassword": {
+            "recoverAccount": "Sign out and reset password",
+            "recoveryHelp": "If you cannot confirm, reset your password by email. Then sign in again to set up a confirmation method.",
             "title": "Confirm your password",
             "description": "This is a secure area of the application. Please confirm your password before continuing.",
             "head": "Confirm password",

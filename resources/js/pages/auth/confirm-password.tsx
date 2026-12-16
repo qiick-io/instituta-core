@@ -12,11 +12,14 @@ import {
     FieldLabel,
 } from '@/components/ui/field';
 import { Spinner } from '@/components/ui/spinner';
+import { logout } from '@/routes';
 import { confirm, confirmOptions } from '@/routes/passkey';
+import { request as requestPasswordReset } from '@/routes/password';
 import { store } from '@/routes/password/confirm';
 import AuthLayout from '@/layouts/auth-layout';
 
 type Props = {
+    canRecoverAccount?: boolean;
     canManagePasskeys?: boolean;
     hasPasskeys?: boolean;
 };
@@ -26,6 +29,7 @@ type Props = {
  * Copied from excubia-app `pages/auth/confirm-password.tsx`.
  */
 export default function ConfirmPassword({
+    canRecoverAccount = false,
     canManagePasskeys = false,
     hasPasskeys = false,
 }: Props) {
@@ -142,6 +146,29 @@ export default function ConfirmPassword({
                         {passkeyErrorMessage}
                     </FieldError>
                 </div>
+            )}
+
+            {canRecoverAccount && (
+                <Form
+                    {...logout.form()}
+                    onSuccess={() => router.visit(requestPasswordReset.url())}
+                    className="mt-6 grid gap-2"
+                >
+                    {({ processing }) => (
+                        <>
+                            <p className="text-sm text-muted-foreground">
+                                {t('auth.confirmPassword.recoveryHelp')}
+                            </p>
+                            <Button
+                                variant="outline"
+                                type="submit"
+                                disabled={processing}
+                            >
+                                {t('auth.confirmPassword.recoverAccount')}
+                            </Button>
+                        </>
+                    )}
+                </Form>
             )}
         </AuthLayout>
     );

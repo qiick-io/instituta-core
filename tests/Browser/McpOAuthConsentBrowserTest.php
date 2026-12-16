@@ -190,7 +190,7 @@ it('returns access_denied to the loopback client when the user denies', function
 
 it('offers a primary security footer when step-up has no eligible method', function (string $mode): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    $owner = User::factory()->create();
+    $owner = User::factory()->create(['password' => $mode === 'dark' ? null : 'password']);
     app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
     $this->actingAs($owner);
     [, $authorize] = loopbackAuthorization();
@@ -200,18 +200,38 @@ it('offers a primary security footer when step-up has no eligible method', funct
         ->waitForText('This client can read the brain and report gaps.');
     $page->click('button[type="submit"]')
         ->waitForText('Confirm it’s you')
-        ->assertSee('No eligible confirmation method is available for this action.')
-        ->assertDontSee('Manage passkeys and two-factor authentication')
-        ->assertSee('Set up passkey or 2FA')
-        ->assertSee('Cancel')
+        ->waitForText('No eligible confirmation method is available for this action.')
+        ->assertScript("() => document.documentElement.classList.contains('dark')", $mode === 'dark')
         ->assertScript(<<<'JS'
             () => {
-                const link = document.querySelector('[role="alertdialog"] a');
-                return link?.textContent?.trim() === 'Set up passkey or 2FA'
-                    && typeof link.getAttribute('href') === 'string'
-                    && link.getAttribute('href').includes('/settings/security');
+                const dialog = document.querySelector('[role="alertdialog"]');
+                const cancel = dialog.querySelector('[data-step-up-cancel]');
+                const link = dialog.querySelector('a');
+                const warning = dialog.querySelector('[role="status"]');
+                return document.activeElement === cancel
+                    && link.parentElement === cancel.parentElement
+                    && link.textContent.trim() === 'Set up passkey or 2FA'
+                    && link.classList.contains('bg-primary')
+                    && warning.classList.contains('text-warning')
+                    && link.href === new URL('/settings/security', window.location.origin).href;
             }
             JS, true);
+
+    $page->page()->locator(':focus')->press('Tab');
+    $page->assertScript('() => document.activeElement?.textContent.trim()', 'Set up passkey or 2FA');
+    $page->page()->locator(':focus')->press('Enter');
+    $page->waitForText('Confirm your password')->assertPathIs('/user/confirm-password');
+
+    if ($mode === 'dark') {
+        $page->press('Sign out and reset password')
+            ->waitForText('Forgot password')
+            ->assertPathIs('/forgot-password');
+
+        return;
+    }
+
+    $page->fill('password', 'password')->press('Confirm password')
+        ->assertPathIs('/settings/security');
 })->with(['light', 'dark']);
 
 it('keeps the consent controls unmounted inside a frame', function (): void {

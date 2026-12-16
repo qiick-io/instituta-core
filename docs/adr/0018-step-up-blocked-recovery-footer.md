@@ -14,7 +14,7 @@ Connecting an MCP app with step-up required and no eligible confirmation method 
 
 ## Decision
 
-Adopt the shared `@qiick/step-up-dialog` blocked recovery: warning-toned body copy and a primary footer button (`recoveryHref` to Account → Security, default label **Set up passkey or 2FA**). Security behaviour (methods, freshness) is unchanged. The account security page has no return URL today, so the user restarts the connection after enrolling a factor.
+Adopt the shared `@qiick/step-up-dialog` blocked recovery: warning-toned body copy and a primary footer button (`recoveryHref` to Account → Security, default label **Set up passkey or 2FA**). Use this footer for OAuth consent, connected-app oversight, and admin session revocation. Focus Cancel when the dialog opens and restore focus when it closes. In the confirmation prompt for Security, accounts without a usable local credential can sign out and use the existing email-based password reset. The Security route and enrollment actions keep their confirmation guards. The account security page has no return URL today, so the user restarts the connection after enrolling a factor.
 
 ## Alternatives rejected
 
@@ -23,9 +23,10 @@ Adopt the shared `@qiick/step-up-dialog` blocked recovery: warning-toned body co
 
 ## Consequences
 
-Products re-pulling the registry item must pass `recoveryHref` instead of a `recovery` ReactNode. Fleet rule: app-ui ADR 0013 and UI rule 17.
+Products re-pulling the registry item must pass `recoveryHref` instead of a `recovery` ReactNode. Fleet rule: app-ui ADR 0015 and UI rule 17.
 
 ## Links
 
-- app-ui: `docs/adr/0015-modal-required-actions-as-footer-buttons.md`
+- Implementation: [Instituta #690](https://github.com/qiick-io/instituta-core/pull/690)
+- [App UI ADR 0015](https://github.com/qiick-io/app-ui/pull/469)
 - Call site: `resources/js/pages/oauth/authorize.tsx`
