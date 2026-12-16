@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import { useForm } from '@inertiajs/react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -137,6 +138,7 @@ function RequestForm({
                     variant="primary-outline"
                     disabled={form.processing}
                 >
+                    <X aria-hidden="true" />
                     {t('brain.proposals.publishing.rejectPolicy')}
                 </Button>
                 <Button type="submit" value="accept" disabled={form.processing}>

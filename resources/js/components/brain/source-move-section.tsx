@@ -1,3 +1,4 @@
+import { ArrowRightLeft } from 'lucide-react';
 import { useForm } from '@inertiajs/react';
 import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -143,6 +144,7 @@ export function SourceMoveSection({
                 disabled={disabled || !to || form.processing}
                 onClick={() => setIsConfirming(true)}
             >
+                <ArrowRightLeft aria-hidden="true" />
                 {t('brain.sources.scope.reviewMove')}
             </Button>
             {isSaveBlockedByPendingMove ? (

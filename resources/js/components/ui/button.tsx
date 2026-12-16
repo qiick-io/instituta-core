@@ -24,9 +24,8 @@ const buttonVariants = cva(
           "border border-destructive/30 bg-background text-destructive shadow-xs hover:bg-destructive/10 hover:text-destructive",
         "destructive-ghost":
           "text-destructive hover:bg-destructive/10 hover:text-destructive",
-        // Section actions in forms/drawers; fleet: app-ui Button primary-outline.
         "primary-outline":
-          "border border-primary bg-background text-primary shadow-xs hover:bg-primary/10 hover:text-primary",
+          "border border-primary bg-background text-primary shadow-xs underline-offset-4 hover:bg-primary/5 hover:underline",
         outline:
           "border border-input bg-background text-foreground shadow-xs hover:bg-accent hover:text-accent-foreground",
         secondary:

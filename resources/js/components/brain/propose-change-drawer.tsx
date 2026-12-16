@@ -469,6 +469,7 @@ export function ProposeChangeDrawer({
                                         }
                                         onClick={draftWithAi}
                                     >
+                                        <Sparkles aria-hidden="true" />
                                         {isDrafting
                                             ? t('brain.propose.aiDrafting')
                                             : t('brain.propose.aiDraft')}

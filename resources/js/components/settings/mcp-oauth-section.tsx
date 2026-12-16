@@ -142,7 +142,11 @@ export function McpOAuthSection({
                 </FieldLabel>
                 <div className="flex items-center gap-2">
                     <Input id={urlId} value={url} readOnly ref={urlField} />
-                    <Button type="button" variant="outline" onClick={copyUrl}>
+                    <Button
+                        type="button"
+                        variant="primary-outline"
+                        onClick={copyUrl}
+                    >
                         <Copy aria-hidden="true" />
                         {t('settings.integrations.mcpOAuth.copy')}
                     </Button>

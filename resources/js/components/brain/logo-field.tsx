@@ -89,7 +89,7 @@ export function LogoField({
                 />
                 <Button
                     type="button"
-                    variant="outline"
+                    variant="primary-outline"
                     onClick={() => inputRef.current?.click()}
                 >
                     <ImageUp />

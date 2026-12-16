@@ -1,3 +1,4 @@
+import { Save } from 'lucide-react';
 import { router } from '@inertiajs/react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -271,6 +272,7 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
                                 }
                             }}
                         >
+                            <Save aria-hidden="true" />
                             {t('brain.sources.trust.save')}
                         </Button>
                     </div>

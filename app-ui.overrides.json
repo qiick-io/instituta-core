@@ -8,5 +8,5 @@
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
     "resources/js/components/admin/filter-bar-menu.tsx": "Disables the drawer close button on the bottom Filters sheet (qiick-io/app-ui#408).",
     "resources/js/components/admin/combobox.tsx": "Optional leading slot on options and the trigger so company scope pickers can show UserAvatar next to the label (#679).",
-    "resources/js/components/ui/button.tsx": "Adds primary-outline for section actions in forms and drawers (primary border and text so enabled controls never read as grey). Drop when app-ui ships Button variant primary-outline."
+    "resources/js/components/ui/button.tsx": "Adopts the shared primary-outline form action variant ahead of this product’s registry pin. Remove this override when the pin contains the variant."
 }
