@@ -55,6 +55,8 @@ export default function ManagePasskeys({
                 id: passkey.id,
                 name: passkey.name,
                 createdAtDiff: passkey.created_at_diff,
+                lastUsedAtDiff: passkey.last_used_at_diff,
+                authenticator: passkey.authenticator,
             }))}
             isSupported={passkeysSupported}
             isRegistering={registeringPasskey}
