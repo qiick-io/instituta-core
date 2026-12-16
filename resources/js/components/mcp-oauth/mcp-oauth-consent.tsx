@@ -1,31 +1,25 @@
-import type { ReactNode } from 'react';
-import { useId } from 'react';
-import { useTranslation } from 'react-i18next';
-import type { ApiKeyScopeResource } from '@/components/api-keys/api-key-scope-picker';
-import { ApiKeyScopePicker } from '@/components/api-keys/api-key-scope-picker';
-import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Button } from '@/components/ui/button';
-import {
-    Field,
-    FieldDescription,
-    FieldError,
-    FieldGroup,
-    FieldLabel,
-} from '@/components/ui/field';
+import type { ReactNode } from "react";
+import { useId } from "react";
+import { useTranslation } from "react-i18next";
+import type { ApiKeyScopeResource } from "@/components/api-keys/api-key-scope-picker";
+import { ApiKeyScopePicker } from "@/components/api-keys/api-key-scope-picker";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from "@/components/ui/field";
 import {
     Select,
     SelectContent,
     SelectItem,
     SelectTrigger,
     SelectValue,
-} from '@/components/ui/select';
-import type { ApiKeyScopeAction } from '@/lib/api-key-scopes';
+} from "@/components/ui/select";
+import type { ApiKeyScopeAction } from "@/lib/api-key-scopes";
 import {
     apiKeyAccessLevel,
     highestGrantableApiKeyAccessLevel,
     isApiKeyScope,
     withApiKeyAccessLevel,
-} from '@/lib/api-key-scopes';
+} from "@/lib/api-key-scopes";
 
 /** One option from qiick/laravel-mcp-oauth's `ConsentOptionData`. */
 export type McpOAuthConsentOption = {
@@ -47,7 +41,7 @@ export type McpOAuthConsentClient = {
 };
 
 export type McpOAuthConsentErrors = Partial<
-    Record<'scopes' | 'organisation' | 'auth_token', string>
+    Record<"scopes" | "organisation" | "auth_token", string>
 >;
 
 export type McpOAuthConsentProps = {
@@ -95,10 +89,7 @@ export function mcpOAuthConsentResources(
             continue;
         }
 
-        const [resource, action] = option.value.split(':') as [
-            string,
-            ApiKeyScopeAction,
-        ];
+        const [resource, action] = option.value.split(":") as [string, ApiKeyScopeAction];
         const entry = offered.get(resource) ?? { actions: [], disabled: [] };
         entry.actions.push(action);
 
@@ -112,10 +103,8 @@ export function mcpOAuthConsentResources(
     const labelled = new Map(resources.map((row) => [row.resource, row]));
 
     return [...offered].map(([resource, { actions, disabled }]) => ({
-        ...(labelled.get(resource) ?? { resource, label: resource, description: '' }),
-        availableActions: (['read', 'write'] as const).filter((action) =>
-            actions.includes(action),
-        ),
+        ...(labelled.get(resource) ?? { resource, label: resource, description: "" }),
+        availableActions: (["read", "write"] as const).filter((action) => actions.includes(action)),
         disabledActions: disabled,
     }));
 }
@@ -140,31 +129,27 @@ export function mcpOAuthConsentDefaultScopes(
 }
 
 /** Who asks, where the approval returns, and the warnings the package requires. */
-function McpOAuthConsentClientSummary({
-    client,
-}: {
-    client: McpOAuthConsentClient;
-}) {
+function McpOAuthConsentClientSummary({ client }: { client: McpOAuthConsentClient }) {
     const { t } = useTranslation();
 
     return (
         <div className="grid gap-2 text-sm">
             <p>
-                {t('mcpOAuth.consent.client', {
+                {t("mcpOAuth.consent.client", {
                     name: client.name,
                     host: client.redirectHost,
                 })}
             </p>
             {client.metadataDocumentHost ? (
                 <p>
-                    {t('mcpOAuth.consent.metadataHost', {
+                    {t("mcpOAuth.consent.metadataHost", {
                         host: client.metadataDocumentHost,
                     })}
                 </p>
             ) : null}
             {client.operatorName ? (
                 <p>
-                    {t('mcpOAuth.consent.operator', {
+                    {t("mcpOAuth.consent.operator", {
                         name: client.operatorName,
                     })}
                 </p>
@@ -173,11 +158,9 @@ function McpOAuthConsentClientSummary({
                 <Alert>
                     <AlertDescription>
                         {client.isNameSelfAsserted ? (
-                            <p>{t('mcpOAuth.consent.claimedName')}</p>
+                            <p>{t("mcpOAuth.consent.claimedName")}</p>
                         ) : null}
-                        {client.isRedirectLoopback ? (
-                            <p>{t('mcpOAuth.consent.loopback')}</p>
-                        ) : null}
+                        {client.isRedirectLoopback ? <p>{t("mcpOAuth.consent.loopback")}</p> : null}
                     </AlertDescription>
                 </Alert>
             ) : null}
@@ -195,35 +178,26 @@ function McpOAuthConsentTenant({
     onOrganisationChange,
 }: Pick<
     McpOAuthConsentProps,
-    'organisations' | 'organisation' | 'workspaceName' | 'onOrganisationChange'
+    "organisations" | "organisation" | "workspaceName" | "onOrganisationChange"
 > & { error?: string; isDisabled: boolean }) {
     const { t } = useTranslation();
     const organisationId = useId();
-    const selected = organisations.find(
-        (option) => option.value === organisation,
-    );
+    const selected = organisations.find((option) => option.value === organisation);
 
     return (
         <FieldGroup className="gap-3">
             {organisations.length > 1 ? (
                 <Field data-invalid={error ? true : undefined}>
                     <FieldLabel htmlFor={organisationId}>
-                        {t('mcpOAuth.consent.organisation')} *
+                        {t("mcpOAuth.consent.organisation")} *
                     </FieldLabel>
                     <Select
                         value={organisation}
                         disabled={isDisabled}
                         onValueChange={onOrganisationChange}
                     >
-                        <SelectTrigger
-                            id={organisationId}
-                            aria-invalid={error ? true : undefined}
-                        >
-                            <SelectValue
-                                placeholder={t(
-                                    'mcpOAuth.consent.chooseOrganisation',
-                                )}
-                            />
+                        <SelectTrigger id={organisationId} aria-invalid={error ? true : undefined}>
+                            <SelectValue placeholder={t("mcpOAuth.consent.chooseOrganisation")} />
                         </SelectTrigger>
                         <SelectContent>
                             {organisations.map((option) => (
@@ -244,16 +218,12 @@ function McpOAuthConsentTenant({
                     className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1 text-sm"
                     data-test="mcp-oauth-tenant"
                 >
-                    <dt className="text-muted-foreground">
-                        {t('mcpOAuth.consent.organisation')}
-                    </dt>
-                    <dd className="font-medium">
-                        {(selected ?? organisations[0]).label}
-                    </dd>
+                    <dt className="text-muted-foreground">{t("mcpOAuth.consent.organisation")}</dt>
+                    <dd className="font-medium">{(selected ?? organisations[0]).label}</dd>
                     {workspaceName ? (
                         <>
                             <dt className="text-muted-foreground">
-                                {t('mcpOAuth.consent.workspace')}
+                                {t("mcpOAuth.consent.workspace")}
                             </dt>
                             <dd className="font-medium">{workspaceName}</dd>
                         </>
@@ -262,14 +232,12 @@ function McpOAuthConsentTenant({
             ) : null}
             {organisations.length !== 1 && workspaceName ? (
                 <p className="text-sm text-muted-foreground">
-                    {t('mcpOAuth.consent.workspaceLine', {
+                    {t("mcpOAuth.consent.workspaceLine", {
                         name: workspaceName,
                     })}
                 </p>
             ) : null}
-            {organisations.length <= 1 && error ? (
-                <FieldError>{error}</FieldError>
-            ) : null}
+            {organisations.length <= 1 && error ? <FieldError>{error}</FieldError> : null}
         </FieldGroup>
     );
 }
@@ -302,23 +270,19 @@ export function McpOAuthConsent({
     const { t } = useTranslation();
     const effectiveAccessTitleId = useId();
     const pickerResources = mcpOAuthConsentResources(resources, scopeOptions);
-    const sensitiveOptions = scopeOptions.filter(
-        (option) => option.isSensitive,
-    );
-    const hasBrainWrite = scopes.includes('brain:write');
+    const sensitiveOptions = scopeOptions.filter((option) => option.isSensitive);
+    const hasBrainWrite = scopes.includes("brain:write");
     const isOrganisationMissing = organisations.length > 1 && !organisation;
     const canApprove =
         canGrant &&
         !isProcessing &&
         !isOrganisationMissing &&
-        pickerResources.some(
-            (row) => apiKeyAccessLevel(scopes, row.resource) !== 'none',
-        );
+        pickerResources.some((row) => apiKeyAccessLevel(scopes, row.resource) !== "none");
 
     return (
         <form
             className="grid gap-6"
-            aria-label={t('mcpOAuth.consent.formLabel')}
+            aria-label={t("mcpOAuth.consent.formLabel")}
             data-test="mcp-oauth-consent"
             onSubmit={(event) => {
                 event.preventDefault();
@@ -348,24 +312,19 @@ export function McpOAuthConsent({
                     <ApiKeyScopePicker
                         resources={pickerResources}
                         value={scopes.filter(
-                            (scope) =>
-                                !sensitiveOptions.some(
-                                    (option) => option.value === scope,
-                                ),
+                            (scope) => !sensitiveOptions.some((option) => option.value === scope),
                         )}
                         error={errors.scopes}
                         isDisabled={isProcessing}
-                        legend={t('mcpOAuth.consent.access')}
-                        description={t('mcpOAuth.consent.accessDescription')}
+                        legend={t("mcpOAuth.consent.access")}
+                        description={t("mcpOAuth.consent.accessDescription")}
                         onChange={(selection) =>
                             onScopesChange(
-                                selection.includes('brain:write')
+                                selection.includes("brain:write")
                                     ? [
                                           ...selection,
                                           ...sensitiveOptions
-                                              .filter((option) =>
-                                                  scopes.includes(option.value),
-                                              )
+                                              .filter((option) => scopes.includes(option.value))
                                               .map((option) => option.value),
                                       ]
                                     : selection,
@@ -374,7 +333,7 @@ export function McpOAuthConsent({
                     />
                     {sensitiveOptions.length > 0 && !hasBrainWrite && (
                         <FieldDescription>
-                            {t('mcpOAuth.consent.sensitiveRequiresWrite')}
+                            {t("mcpOAuth.consent.sensitiveRequiresWrite")}
                         </FieldDescription>
                     )}
                     {sensitiveOptions.map((option) => {
@@ -386,66 +345,45 @@ export function McpOAuthConsent({
                                     id={inputId}
                                     className="size-4 accent-primary"
                                     checked={scopes.includes(option.value)}
-                                    disabled={
-                                        isProcessing ||
-                                        !option.isGrantable ||
-                                        !hasBrainWrite
-                                    }
+                                    disabled={isProcessing || !option.isGrantable || !hasBrainWrite}
                                     onChange={(event) =>
                                         onScopesChange(
                                             event.target.checked
                                                 ? [...scopes, option.value]
-                                                : scopes.filter(
-                                                      (scope) =>
-                                                          scope !==
-                                                          option.value,
-                                                  ),
+                                                : scopes.filter((scope) => scope !== option.value),
                                         )
                                     }
                                 />
                                 <FieldLabel htmlFor={inputId}>
-                                    {option.value === 'brain-publish:write'
-                                        ? t('mcpOAuth.consent.publishScope')
-                                        : t('mcpOAuth.consent.deleteScope')}
+                                    {option.value === "brain-publish:write"
+                                        ? t("mcpOAuth.consent.publishScope")
+                                        : t("mcpOAuth.consent.deleteScope")}
                                 </FieldLabel>
                             </Field>
                         );
                     })}
                     {children}
                     {effectiveAccess ? (
-                        <section
-                            className="grid gap-2"
-                            aria-labelledby={effectiveAccessTitleId}
-                        >
-                            <h3
-                                id={effectiveAccessTitleId}
-                                className="text-sm font-medium"
-                            >
-                                {t('mcpOAuth.consent.effectiveAccess')}
+                        <section className="grid gap-2" aria-labelledby={effectiveAccessTitleId}>
+                            <h3 id={effectiveAccessTitleId} className="text-sm font-medium">
+                                {t("mcpOAuth.consent.effectiveAccess")}
                             </h3>
                             {effectiveAccess}
                         </section>
                     ) : null}
                 </>
             ) : (
-                <FieldDescription>
-                    {t('mcpOAuth.consent.unavailable')}
-                </FieldDescription>
+                <FieldDescription>{t("mcpOAuth.consent.unavailable")}</FieldDescription>
             )}
 
             <FieldError>{errors.auth_token}</FieldError>
 
             <div className="flex flex-wrap justify-end gap-2">
-                <Button
-                    type="button"
-                    variant="outline"
-                    disabled={isProcessing}
-                    onClick={onDeny}
-                >
-                    {t('mcpOAuth.consent.deny')}
+                <Button type="button" variant="outline" disabled={isProcessing} onClick={onDeny}>
+                    {t("mcpOAuth.consent.deny")}
                 </Button>
                 <Button type="submit" disabled={!canApprove}>
-                    {t('mcpOAuth.consent.approve')}
+                    {t("mcpOAuth.consent.approve")}
                 </Button>
             </div>
         </form>
