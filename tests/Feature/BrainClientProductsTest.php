@@ -191,6 +191,32 @@ it('rejects an omitted product slug that derives to a duplicate', function (): v
         ->assertSessionHasErrors('slug');
 });
 
+it('rejects an explicitly null or non-string product slug', function (): void {
+    ['org' => $org, 'user' => $user] = clientProductsOwnerContext();
+
+    $client = Company::factory()->client()->create([
+        'organisation_id' => $org->id,
+    ]);
+
+    $this->actingAs($user)
+        ->from(route('clients.products.index', $client))
+        ->post(route('clients.products.store', $client), [
+            'name' => 'Null Slug',
+            'slug' => null,
+        ])
+        ->assertRedirect(route('clients.products.index', $client))
+        ->assertSessionHasErrors('slug');
+
+    $this->actingAs($user)
+        ->from(route('clients.products.index', $client))
+        ->post(route('clients.products.store', $client), [
+            'name' => 'Array Slug',
+            'slug' => ['not-a-string'],
+        ])
+        ->assertRedirect(route('clients.products.index', $client))
+        ->assertSessionHasErrors('slug');
+});
+
 it('creates a product under an own company or a client with inherit default true', function (bool $isOwn): void {
     ['org' => $org, 'user' => $user] = clientProductsOwnerContext();
 

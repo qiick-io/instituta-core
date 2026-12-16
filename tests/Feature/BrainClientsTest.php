@@ -272,6 +272,24 @@ it('rejects an omitted client slug that derives to a duplicate', function (): vo
         ->assertSessionHasErrors('slug');
 });
 
+it('rejects an explicitly null or non-string client slug', function (): void {
+    ['user' => $user] = clientsOwnerContext();
+
+    $this->actingAs($user)
+        ->post(route('clients.store'), [
+            'name' => 'Null Slug',
+            'slug' => null,
+        ])
+        ->assertSessionHasErrors('slug');
+
+    $this->actingAs($user)
+        ->post(route('clients.store'), [
+            'name' => 'Array Slug',
+            'slug' => ['not-a-string'],
+        ])
+        ->assertSessionHasErrors('slug');
+});
+
 it('includes client scopes in the shared shell payload for owners', function (): void {
     ['org' => $org, 'user' => $user] = clientsOwnerContext();
 
