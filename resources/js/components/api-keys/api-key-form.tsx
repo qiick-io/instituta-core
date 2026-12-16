@@ -14,10 +14,16 @@ import {
 import { FieldHelp } from '@/components/ui/field-help';
 import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
-import { dateFromWire, isDatePickerTimeZone } from '../../lib/date-picker';
-
-const DEFAULT_EXPIRY_DAYS = 90;
-const MAXIMUM_EXPIRY_DAYS = 365;
+import {
+    apiKeyExpiryBounds,
+    apiKeyExpiryInstant,
+    DEFAULT_EXPIRY_DAYS,
+    MAXIMUM_EXPIRY_DAYS,
+} from '@/lib/api-key-expiry';
+import type { ApiKeyExpirySettings } from '@/lib/api-key-expiry';
+import { isDatePickerTimeZone } from '@/lib/date-picker';
+import { scheduleFocusFirstInvalidField } from '@/lib/focus-first-invalid';
+import { STRING_LIMITS } from '@/lib/string-limits';
 
 /**
  * The baseline fields of a new key, keyed like the columns and the request payload
@@ -44,8 +50,10 @@ export type ApiKeyFormProps = {
         value: ApiKeyFormValues[FieldName],
     ) => void;
     onSubmit: (expiryInstant: Date) => void;
-    /** Server validation messages, keyed like the values. */
-    errors?: Partial<Record<keyof ApiKeyFormValues, string>>;
+    validate?: () => Record<string, string>;
+    onInvalid: (errors: Record<string, string>) => void;
+    /** Validation messages, including the fields provided by the product. */
+    errors?: Partial<Record<string, string>>;
     resources: readonly ApiKeyScopeResource[];
     isProcessing?: boolean;
     /** Omit when the key inherits its holder's role or the product only grants scopes. */
@@ -56,12 +64,7 @@ export type ApiKeyFormProps = {
         error?: string;
     };
     /** Date precision and the zone used to interpret the required expiry. */
-    expiry?: {
-        hasTime?: boolean;
-        timeZone?: string;
-        defaultDays?: number;
-        maximumDays?: number;
-    };
+    expiry?: ApiKeyExpirySettings;
     /** Hide restrictions the issuing endpoint does not accept. */
     hiddenRestrictions?: readonly ('ip_allowlist' | 'rate_limit_per_minute')[];
     /** The app's own fields (owner, tenancy, collections), after the name. */
@@ -72,98 +75,6 @@ export type ApiKeyFormProps = {
      */
     afterPermissions?: ReactNode;
 };
-
-/** Project an instant into the picker's locale-independent wall time. */
-function expiryWallTimeFormatter(timeZone: string) {
-    const format = new Intl.DateTimeFormat('en-GB', {
-        timeZone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-    });
-
-    return (instant: Date) => {
-        const parts = Object.fromEntries(
-            format
-                .formatToParts(instant)
-                .map(({ type, value }) => [type, value]),
-        );
-
-        return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
-    };
-}
-
-/** Apply elapsed-day limits to instants before projecting them into the picker's wall time. */
-export function apiKeyExpiryBounds(
-    reference: Date,
-    {
-        hasTime = true,
-        timeZone = 'UTC',
-        defaultDays = DEFAULT_EXPIRY_DAYS,
-        maximumDays = MAXIMUM_EXPIRY_DAYS,
-    }: NonNullable<ApiKeyFormProps['expiry']> = {},
-) {
-    const formatWallTime = expiryWallTimeFormatter(timeZone);
-    const wireValue = (instant: Date) =>
-        hasTime
-            ? formatWallTime(instant)
-            : formatWallTime(instant).slice(0, 10);
-    const expiresIn = (days: number) => {
-        const instant = new Date(reference);
-        instant.setUTCDate(instant.getUTCDate() + days);
-
-        return wireValue(instant);
-    };
-    const nextMinute = new Date(reference);
-    nextMinute.setUTCMinutes(nextMinute.getUTCMinutes() + 1);
-    const tomorrow = dateFromWire(wireValue(reference).slice(0, 10));
-    tomorrow?.setUTCDate(tomorrow.getUTCDate() + 1);
-
-    return {
-        initialValue: expiresIn(Math.min(defaultDays, maximumDays)),
-        min: hasTime
-            ? wireValue(nextMinute)
-            : tomorrow?.toISOString().slice(0, 10),
-        max: expiresIn(maximumDays),
-    };
-}
-
-/**
- * Find the instants whose wall time matches the picker. A DST gap has no match.
- * If an offset goes back, the earlier occurrence limits the key's lifetime.
- */
-function apiKeyExpiryInstant(
-    wallTime: string,
-    timeZone: string,
-): Date | undefined {
-    const wallDateTime = wallTime.includes('T')
-        ? wallTime
-        : `${wallTime}T00:00`;
-    const nominalTimestamp = Date.parse(`${wallDateTime}:00Z`);
-
-    if (!Number.isFinite(nominalTimestamp)) {
-        return undefined;
-    }
-
-    const formatWallTime = expiryWallTimeFormatter(timeZone);
-    const day = 86_400_000;
-    const [previous, next] = [nominalTimestamp - day, nominalTimestamp + day];
-    const matchingInstants = [previous, next]
-        .map((timestamp) => {
-            const wallTimestamp = Date.parse(
-                `${formatWallTime(new Date(timestamp))}:00Z`,
-            );
-
-            return new Date(nominalTimestamp - (wallTimestamp - timestamp));
-        })
-        .filter((instant) => formatWallTime(instant) === wallDateTime)
-        .sort((left, right) => left.getTime() - right.getTime());
-
-    return matchingInstants[0];
-}
 
 /** One titled block in the create form, separated from the next by a divider. */
 function ApiKeyFormSection({
@@ -191,7 +102,6 @@ function ApiKeyKeyDetailsSection({
     isProcessing,
     role,
     children,
-    onNameInvalid,
     onNameChange,
 }: {
     id: string;
@@ -200,7 +110,6 @@ function ApiKeyKeyDetailsSection({
     isProcessing: boolean;
     role?: ApiKeyFormProps['role'];
     children?: ReactNode;
-    onNameInvalid: () => void;
     onNameChange: (value: string) => void;
 }) {
     const { t } = useTranslation();
@@ -222,15 +131,16 @@ function ApiKeyKeyDetailsSection({
                 </div>
                 <Input
                     id={`${id}-name`}
+                    name="name"
                     value={name}
                     autoComplete="off"
                     disabled={isProcessing}
                     required
+                    maxLength={STRING_LIMITS.NAME}
                     aria-invalid={Boolean(nameError)}
                     aria-describedby={
                         nameError ? `${id}-name-error` : undefined
                     }
-                    onInvalid={onNameInvalid}
                     onChange={(event) => onNameChange(event.target.value)}
                 />
                 <FieldError id={`${id}-name-error`}>{nameError}</FieldError>
@@ -403,9 +313,11 @@ function ApiKeyRestrictionsSection({
                     </div>
                     <Input
                         id={`${id}-rate_limit_per_minute`}
+                        name="rate_limit_per_minute"
                         type="number"
                         inputMode="numeric"
-                        min={0}
+                        min={1}
+                        max={10000}
                         className="w-32"
                         value={values.rate_limit_per_minute}
                         disabled={isProcessing}
@@ -431,6 +343,46 @@ function ApiKeyRestrictionsSection({
     );
 }
 
+/** Use the native validity messages, including the date picker's localized draft errors. */
+function nativeFieldErrors(form: HTMLFormElement): Record<string, string> {
+    return Object.fromEntries(
+        Array.from(form.elements).flatMap((element) => {
+            if (
+                !(
+                    element instanceof HTMLInputElement ||
+                    element instanceof HTMLSelectElement ||
+                    element instanceof HTMLTextAreaElement
+                ) ||
+                !element.willValidate ||
+                element.validity.valid
+            ) {
+                return [];
+            }
+
+            const field =
+                element.name ||
+                (element.closest('[data-api-key-expiry]')
+                    ? 'expires_at'
+                    : 'form');
+
+            return [[field, element.validationMessage]];
+        }),
+    );
+}
+
+export function focusApiKeyFormError(
+    id: string,
+    errors: Record<string, string>,
+    summary: string,
+): void {
+    scheduleFocusFirstInvalidField({
+        getRoot: () => document.getElementById(id),
+        errors,
+        summary,
+        fallbackSelector: `#${id}-validation-summary`,
+    });
+}
+
 /**
  * Shared issuing fields and product-specific slots. Products pass data only; they
  * never fork this markup. The app supplies drawer chrome, the submit button and
@@ -442,6 +394,8 @@ export function ApiKeyForm({
     values,
     onFieldChange,
     onSubmit,
+    validate,
+    onInvalid,
     errors = {},
     resources,
     isProcessing = false,
@@ -452,8 +406,6 @@ export function ApiKeyForm({
     afterPermissions,
 }: ApiKeyFormProps) {
     const { t } = useTranslation();
-    const [shouldShowMissingName, setShouldShowMissingName] = useState(false);
-    const [invalidExpiry, setInvalidExpiry] = useState<string>();
     const [openedAt] = useState(() => new Date());
     const hasInitializedExpiry = useRef(false);
     const formRef = useRef<HTMLFormElement>(null);
@@ -503,15 +455,46 @@ export function ApiKeyForm({
         }
     }, [id]);
 
-    const nameError =
-        errors.name ||
-        (shouldShowMissingName && !values.name
-            ? t('apiKeys.form.nameRequired')
-            : undefined);
-
     const hasIpAllowlist = !hiddenRestrictions.includes('ip_allowlist');
     const hasRateLimit = !hiddenRestrictions.includes('rate_limit_per_minute');
     const hasRestrictions = hasIpAllowlist || hasRateLimit;
+    const errorMessages = Object.entries(errors).filter(
+        ([, message]) => message,
+    );
+    const errorSummary = t('a11y.fixHighlightedFields');
+
+    const submit = (event: FormEvent<HTMLFormElement>) => {
+        event.preventDefault();
+        if (isProcessing) {
+            return;
+        }
+
+        const messages = {
+            ...nativeFieldErrors(event.currentTarget),
+            ...validate?.(),
+        };
+        if (values.name.trim() === '') {
+            messages.name = t('apiKeys.form.nameRequired');
+        }
+
+        const expiryInstant = apiKeyExpiryInstant(
+            values.expires_at,
+            expiryTimeZone,
+        );
+        if (!expiryInstant && !messages.expires_at) {
+            messages.expires_at =
+                values.expires_at === ''
+                    ? t('datePicker.required')
+                    : t('apiKeys.form.expiryUnavailableTime');
+        }
+
+        if (Object.keys(messages).length > 0) {
+            onInvalid(messages);
+            focusApiKeyFormError(id, messages, errorSummary);
+        } else if (expiryInstant) {
+            onSubmit(expiryInstant);
+        }
+    };
 
     return (
         <form
@@ -519,41 +502,23 @@ export function ApiKeyForm({
             id={id}
             noValidate
             data-test="api-key-form"
-            onSubmit={(event: FormEvent<HTMLFormElement>) => {
-                event.preventDefault();
-
-                if (isProcessing) {
-                    return;
-                }
-
-                if (!event.currentTarget.checkValidity()) {
-                    event.currentTarget
-                        .querySelector<HTMLElement>(':invalid')
-                        ?.focus();
-
-                    return;
-                }
-
-                const expiryInstant = apiKeyExpiryInstant(
-                    values.expires_at,
-                    expiryTimeZone,
-                );
-
-                if (!expiryInstant) {
-                    setInvalidExpiry(values.expires_at);
-                    event.currentTarget
-                        .querySelector<HTMLElement>(
-                            '[data-api-key-expiry] input',
-                        )
-                        ?.focus();
-
-                    return;
-                }
-
-                onSubmit(expiryInstant);
-            }}
+            onSubmit={submit}
         >
             <FieldGroup className="gap-6">
+                {errorMessages.length > 0 && (
+                    <div
+                        id={`${id}-validation-summary`}
+                        tabIndex={-1}
+                        className="rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
+                    >
+                        <p className="font-medium">{errorSummary}</p>
+                        <ul className="mt-2 list-disc space-y-1 pl-5">
+                            {errorMessages.map(([field, message]) => (
+                                <li key={field}>{message}</li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
                 <p className="text-sm text-muted-foreground">
                     {t('apiKeys.form.requiredHint')}
                 </p>
@@ -561,14 +526,10 @@ export function ApiKeyForm({
                 <ApiKeyKeyDetailsSection
                     id={id}
                     name={values.name}
-                    nameError={nameError}
+                    nameError={errors.name}
                     isProcessing={isProcessing}
                     role={role}
-                    onNameInvalid={() => setShouldShowMissingName(true)}
-                    onNameChange={(value) => {
-                        setShouldShowMissingName(false);
-                        onFieldChange('name', value);
-                    }}
+                    onNameChange={(value) => onFieldChange('name', value)}
                 >
                     {children}
                 </ApiKeyKeyDetailsSection>
@@ -594,22 +555,14 @@ export function ApiKeyForm({
 
                 <ApiKeyExpirySection
                     value={values.expires_at}
-                    error={
-                        errors.expires_at ||
-                        (invalidExpiry === values.expires_at
-                            ? t('apiKeys.form.expiryUnavailableTime')
-                            : undefined)
-                    }
+                    error={errors.expires_at}
                     hasTime={hasExpiryTime}
                     timeZone={expiryTimeZone}
                     maximumDays={maximumExpiryDays}
                     min={expiryBounds?.min}
                     max={expiryBounds?.max}
                     isProcessing={isProcessing}
-                    onChange={(value) => {
-                        setInvalidExpiry(undefined);
-                        onFieldChange('expires_at', value);
-                    }}
+                    onChange={(value) => onFieldChange('expires_at', value)}
                 />
 
                 {hasRestrictions && (

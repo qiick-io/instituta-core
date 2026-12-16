@@ -45,6 +45,12 @@ final readonly class EffectivePermissionResolverService
         return $this->permissions->isActorSuperAdmin($user);
     }
 
+    /** Protects a target's global role even when its bypass is withheld or another user acts. */
+    public function holdsSuperAdminRole(User $user): bool
+    {
+        return $this->permissions->holdsSuperAdminRole($user);
+    }
+
     public function forget(User $user): void
     {
         $this->permissions->forget($user);

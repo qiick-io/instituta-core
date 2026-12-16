@@ -51,6 +51,7 @@ jobs:
           php artisan instituta:evals --no-interaction
           php artisan instituta:evals v2 --output=build/evals/retrieval --no-interaction
           php artisan instituta:evals v3 --output=build/evals/product-scope --no-interaction
+          php artisan instituta:evals v4 --output=build/evals/context-ranking --no-interaction
 
       - name: Publish job summary
         if: always() && hashFiles('build/evals/report.md') != ''
@@ -61,6 +62,9 @@ jobs:
           fi
           if [ -f build/evals/product-scope/report.md ]; then
             cat build/evals/product-scope/report.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -f build/evals/context-ranking/report.md ]; then
+            cat build/evals/context-ranking/report.md >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Upload reports
@@ -75,6 +79,8 @@ jobs:
             build/evals/retrieval/report.md
             build/evals/product-scope/report.json
             build/evals/product-scope/report.md
+            build/evals/context-ranking/report.json
+            build/evals/context-ranking/report.md
 
   tests:
     name: PHP ${{ matrix.php }}
@@ -320,6 +326,14 @@ jobs:
           cp .env.example .env
           php artisan key:generate --ansi
 
+      # MySQL's binary log otherwise requires SUPER to install the OAuth ownership trigger.
+      - name: Allow trigger creation on the MySQL test service
+        env:
+          MYSQL_SERVICE: ${{ job.services.mysql.id }}
+        run: >-
+          docker exec "$MYSQL_SERVICE" sh -ec
+          'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --user=root --execute="SET GLOBAL log_bin_trust_function_creators = 1"'
+
       - name: Pest frozen connector schema on MySQL
         env:
           DB_CONNECTION: mysql
@@ -340,6 +354,16 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/EmbeddingsTest.php tests/Feature/RedTeam453Test.php
 
+      - name: Pest source sync and scope moves on MySQL
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: php artisan test --compact tests/Feature/SourceSyncTest.php tests/Feature/Brain/MoveSourceTest.php
+
       - name: Pest package schema checks on MySQL
         env:
           DB_CONNECTION: mysql
@@ -358,10 +382,10 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php
+        run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Mysql
 
-      # Two sessions race on the credential lock order (CredentialLockService); SQLite serialises writers.
-      - name: Pest credential lock races on MySQL
+      # Credential locking and source-move recovery exercise independent committed sessions.
+      - name: Pest credential and source move races on MySQL
         env:
           DB_CONNECTION: mysql
           DB_HOST: 127.0.0.1

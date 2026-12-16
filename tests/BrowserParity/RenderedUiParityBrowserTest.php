@@ -35,7 +35,7 @@ it('preserves the shared rendered UI contract', function (string $scenario, stri
         'locale' => 'en',
         'timezone' => 'America/New_York',
     ]);
-    app(GrantOrganisationAccessAction::class)->execute($admin, Organisation::factory()->create(), RoleEnum::Owner);
+    app(GrantOrganisationAccessAction::class)->execute($admin, Organisation::factory()->create(['name' => 'Parity Studio']), RoleEnum::Owner);
     $this->actingAs($admin);
 
     $pending = visit(route('api-keys.index', absolute: false));
@@ -46,7 +46,7 @@ it('preserves the shared rendered UI contract', function (string $scenario, stri
     $page->page()->locator('[data-test="api-key-create-open"]')->first()->click();
     $page->page()->locator($root)->waitFor();
     // The initial live region is mounted before its preview request settles.
-    $page->page()->locator($root.' [role="status"]:has(p):not(:has(p[aria-hidden="true"]))')->waitFor();
+    $page->page()->locator($root.' [data-test="api-key-section-permissions"] [role="status"]:has(p):not(:has(p[aria-hidden="true"]))')->waitFor();
 
     $parity->assertRendered($page->page(), $scenario, $root);
 })->with([

@@ -20,7 +20,7 @@ final class MoveSourceController
         $actor = $request->user();
         abort_unless($actor instanceof User, 403);
 
-        $move->execute(
+        $isQueued = $move->execute(
             $actor,
             $sessions->requirePerimeter($request),
             $source,
@@ -30,6 +30,6 @@ final class MoveSourceController
             $request->boolean('keep_sharing'),
         );
 
-        return to_route('repositories.index')->with('success', __('sources.moved'));
+        return to_route('repositories.index')->with('success', __($isQueued ? 'sources.move_queued' : 'sources.moved'));
     }
 }

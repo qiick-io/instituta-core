@@ -9,6 +9,7 @@ use App\Jobs\Middleware\SetPermissionsTeamJobMiddleware;
 use App\Models\Source;
 use App\Models\VaultVersion;
 use App\Services\SourceSyncService;
+use App\Services\SourceWritePressureService;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -33,14 +34,11 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
     /** A timed-out worker must settle the sync before it exits. */
     public bool $failOnTimeout = true;
 
-    /** A promotion can wait out the 15-minute source sync lock. */
-    private const int TRUST_PROMOTION_ATTEMPTS = 65;
-
     private const int SYNC_BUSY_RETRY_SECONDS = 15;
 
     private const array RECONNECTION_BACKOFF_SECONDS = [90, 180, 360, 600];
 
-    /** Busy releases can use the promotion's longer lease without extending database failures. */
+    /** Laravel also counts releases as attempts. Only unhandled failures spend this budget. */
     public int $maxExceptions = 5;
 
     /** Older queued jobs restore the default when their payload has no promotion identifier. */
@@ -70,9 +68,7 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
 
     public function tries(): int
     {
-        return $this->trustPromotionId !== null || $this->shouldRebuild
-            ? self::TRUST_PROMOTION_ATTEMPTS
-            : count(self::RECONNECTION_BACKOFF_SECONDS) + 1;
+        return 0;
     }
 
     /** @return list<int> */
@@ -108,10 +104,35 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
+        if ($source->scope_rewrite_id !== null) {
+            $this->release(self::SYNC_BUSY_RETRY_SECONDS);
+
+            return;
+        }
+
+        if (app(SourceWritePressureService::class)->isUnderPressure()) {
+            $sync->recordDatabaseBusy($source->id, isRunning: false);
+            $this->releaseForDatabasePressure();
+
+            return;
+        }
+
         $report = $sync->sync($source, $this->isForced, $this->lockOwner(), $jobId, $this->shouldRebuild);
 
+        if (($report['reason'] ?? null) === 'database_busy') {
+            $this->releaseForDatabasePressure();
+
+            return;
+        }
+
+        if (($report['reason'] ?? null) === 'source_moving') {
+            $this->release(self::SYNC_BUSY_RETRY_SECONDS);
+
+            return;
+        }
+
         if (($report['reason'] ?? null) === 'sync_restarting') {
-            if ($this->attempts() < $this->tries() && ! $this->job instanceof SyncJob) {
+            if (! $this->job instanceof SyncJob) {
                 $this->release(self::SYNC_BUSY_RETRY_SECONDS);
             } else {
                 // Laravel dispatches the next job after releasing this job's uniqueness lock.
@@ -135,7 +156,7 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
 
         if ($this->trustPromotionId !== null || $this->shouldRebuild) {
             $this->release(self::SYNC_BUSY_RETRY_SECONDS);
-        } elseif ($this->attempts() > 1 && $this->attempts() < $this->tries()) {
+        } elseif ($this->attempts() > 1 && $this->attempts() <= count(self::RECONNECTION_BACKOFF_SECONDS)) {
             // A database-backed lease can survive a restart until it expires.
             $this->release(self::RECONNECTION_BACKOFF_SECONDS[$this->attempts() - 1]);
         }
@@ -149,6 +170,12 @@ final class SyncSourceJob implements ShouldBeUnique, ShouldQueue
         if ($owner !== null) {
             app(SourceSyncService::class)->recordInterruptedSync($this->sourceId, $owner);
         }
+    }
+
+    private function releaseForDatabasePressure(): void
+    {
+        $position = max(0, min($this->attempts() - 1, count(self::RECONNECTION_BACKOFF_SECONDS) - 1));
+        $this->release(self::RECONNECTION_BACKOFF_SECONDS[$position]);
     }
 
     private function lockOwner(): ?string

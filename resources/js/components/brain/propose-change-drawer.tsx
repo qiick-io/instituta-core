@@ -462,7 +462,7 @@ export function ProposeChangeDrawer({
                                     />
                                     <Button
                                         type="button"
-                                        variant="outline"
+                                        variant="primary-outline"
                                         disabled={
                                             isDrafting ||
                                             draftRequest.trim() === ''

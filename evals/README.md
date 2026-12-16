@@ -12,6 +12,8 @@ The command migrates and seeds a fresh in-memory database for each run. It index
 
 The public repository's **Deterministic MCP evals** CI job publishes the Markdown summary and uploads both reports. Locally they are `build/evals/report.md` and `build/evals/report.json`. Use `--output` to choose another directory.
 
+The MySQL search job runs v1–v4 with the same fixtures through both the complete authorized ranker and the indexed shortlist. It checks safety and the published retrieval baselines and compares the indexed metrics with the MySQL reference using the same 0.03 tolerance.
+
 ## Results for v1
 
 | Tool                | Cases |      MRR | Recall@1 | Recall@5 | Recall@10 |   nDCG@1 |   nDCG@5 |  nDCG@10 |
@@ -50,6 +52,17 @@ checks still run.
 
 The six policy scope cases cover search and context for a fleet rule, a product exception that outranks its fleet default, and the same query on a sibling product. Run `v3 --output=build/evals/product-scope` with the same test environment. The cases require the expected first result and scan the complete response for unrelated product content, including resolved and omitted entries.
 
+## Results for v4
+
+The seven context cases check answers under budget pressure, product rules declared in an organisation source, sibling product isolation, supersession from three declaration formats, governing sections ahead of evidence, preservation of a relevant `must` over a `should`, and exclusion of a `must` with an incidental keyword match. Run `v4 --output=build/evals/context-ranking` with the same test environment. The two policy budget and relevance cases fail on the original PR head with identical fixture revisions.
+
+| Dataset | Median estimated tokens before review changes | After |
+| ------- | --------------------------------------------: | ----: |
+| v1      |                                            75 |    75 |
+| v2      |                                         907.5 |   421 |
+| v3      |                                           553 |   511 |
+| v4      |                                           251 |   239 |
+
 ## How scoring works
 
 The runner uses the response order of `results` in search and `sections` in context for ranking.
@@ -76,6 +89,8 @@ Use the [v1 dataset](datasets/v1.yaml) as a template. Each case has a stable, un
 ```
 
 Use grades 1–3 for relevant sections, with 3 for the strongest answer. A citation case sets `revision` to the expected full commit. An injection case sets `evidence` to a literal excerpt of the expected untrusted text. Refusal cases omit `gold`. Pair new access denials with a permitted read when the fixture already has no equivalent positive control.
+
+Context cases can assert the exact first result with `first_section` and the ordered rule citations with `rule_paths`. Use `omitted_rule_paths` to check budget-deferred rules and their item IDs. Set `superseded_sections` to a map of `path.md#anchor` to successor stable key to check both lifecycle and evidence status.
 
 Use invented content and identities. Each Markdown fixture has a unique path and an `eval_canary` in its front matter. Include the same canary in the body so the perimeter check can detect a text-only disclosure. When changing the published corpus, copy the dataset, fixture tree, and baseline to a new version. Update its version and case counts and keep the previous retrieval metrics for the first comparison. The JSON report lists the indexed source revisions. Review changed citations and any score movement before committing a replacement baseline. To extract its values from a reviewed report, run `jq '{dataset: .metadata.dataset, case_counts, retrieval}' build/evals/report.json`. After the new version is accepted, update the Artisan default, the CI job, and the results table together.
 

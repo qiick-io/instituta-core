@@ -1,7 +1,11 @@
 import { router, usePage } from '@inertiajs/react';
-import { Building2, ChevronsUpDown, Package } from 'lucide-react';
+import { ChevronsUpDown } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import {
+    ScopeOptionLeading,
+    scopeLeadingKind,
+} from '@/components/brain/scope-option-leading';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
@@ -64,22 +68,44 @@ function scopeDisplayName(scopeOption: InstitutaScopeOption): string {
     return scopeOption.label;
 }
 
-function TypeIcon({ typeKey }: { typeKey: ScopeTypeKey }) {
-    if (typeKey === 'product') {
-        return (
-            <Package
-                data-test="scope-switcher-icon"
-                className="size-4 shrink-0 text-muted-foreground"
-            />
-        );
+/**
+ * Organisation-wide is a shared layer over every company: primary "All companies",
+ * not the organisation display name (which collides with the own-company row).
+ */
+function scopePrimaryLabel(
+    scopeOption: InstitutaScopeOption,
+    typeLabel: string,
+): string {
+    if (scopeOption.scope_type === 'organisation') {
+        return typeLabel;
     }
 
+    return scopeDisplayName(scopeOption);
+}
+
+/**
+ * Organisation name under "All companies" only disambiguates when the user can
+ * see more than one organisation; a single-org install often reuses that name
+ * for the own company and the subtitle then reads like a second company.
+ */
+function hasMultipleOrganisationScopes(
+    scopeOptions: InstitutaScopeOption[],
+): boolean {
     return (
-        <Building2
-            data-test="scope-switcher-icon"
-            className="size-4 shrink-0 text-muted-foreground"
-        />
+        scopeOptions.filter(
+            (scopeOption) => scopeOption.scope_type === 'organisation',
+        ).length > 1
     );
+}
+
+function organisationAccessibleName(
+    typeLabel: string,
+    organisationLabelWithType: string,
+    shouldShowOrganisationSubtitle: boolean,
+): string {
+    return shouldShowOrganisationSubtitle
+        ? organisationLabelWithType
+        : typeLabel;
 }
 
 /**
@@ -132,14 +158,19 @@ function TruncatingName({
  * Header control that switches the session brain perimeter.
  * Mirrors the app-ui org-switcher shell pattern: type labels, hide when there
  * is nothing to switch, and unique accessible names when display names collide.
- * Single-choice rows use the Select check mark at the end of the row (never a
- * radio dot) so icons and names stay aligned; type badges carry hierarchy.
+ * Organisation-wide uses "All companies" with a layers icon so it reads as the
+ * shared layer, not another company row. Company rows reuse UserAvatar (logo or
+ * initials) like the clients list. Single-choice rows use the Select check mark
+ * at the end of the row (never a radio dot) so icons and names stay aligned;
+ * company and product type badges carry hierarchy.
  */
 export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
     const { t } = useTranslation();
     const { instituta } = usePage().props;
     const scopes = instituta?.scopes ?? [];
     const perimeter = instituta?.perimeter;
+    const shouldShowOrganisationSubtitle =
+        hasMultipleOrganisationScopes(scopes);
 
     if (scopes.length === 0) {
         return (
@@ -158,11 +189,30 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
         scopes[0];
     const currentTypeKey = scopeTypeKey(currentScope);
     const currentTypeLabel = t(`brain.scope.types.${currentTypeKey}`);
-    const currentDisplayName = scopeDisplayName(currentScope);
-    const currentAccessibleName = t('brain.scope.optionName', {
-        name: currentScope.label,
-        type: currentTypeLabel,
-    });
+    const currentPrimaryLabel = scopePrimaryLabel(
+        currentScope,
+        currentTypeLabel,
+    );
+    const currentAccessibleName =
+        currentScope.scope_type === 'organisation'
+            ? organisationAccessibleName(
+                  currentTypeLabel,
+                  t('brain.scope.optionName', {
+                      name: currentTypeLabel,
+                      type: currentScope.label,
+                  }),
+                  shouldShowOrganisationSubtitle,
+              )
+            : t('brain.scope.optionName', {
+                  name: currentScope.label,
+                  type: currentTypeLabel,
+              });
+    const currentSecondaryLabel =
+        currentScope.scope_type === 'organisation'
+            ? shouldShowOrganisationSubtitle
+                ? currentScope.label
+                : null
+            : currentTypeLabel;
 
     if (scopes.length < 2) {
         return (
@@ -175,12 +225,14 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                 title={currentAccessibleName}
             >
                 <span className="font-medium text-foreground">
-                    {currentDisplayName}
+                    {currentPrimaryLabel}
                 </span>
-                <span className="text-muted-foreground">
-                    {' · '}
-                    {currentTypeLabel}
-                </span>
+                {currentSecondaryLabel !== null ? (
+                    <span className="text-muted-foreground">
+                        {' · '}
+                        {currentSecondaryLabel}
+                    </span>
+                ) : null}
             </p>
         );
     }
@@ -197,9 +249,14 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                     )}
                     data-test="scope-switcher"
                 >
-                    <TypeIcon typeKey={currentTypeKey} />
+                    <ScopeOptionLeading
+                        kind={scopeLeadingKind(currentScope)}
+                        scopeId={currentScope.scope_id}
+                        name={scopeDisplayName(currentScope)}
+                        logoUrl={currentScope.logo_url}
+                    />
                     <TruncatingName
-                        name={currentDisplayName}
+                        name={currentPrimaryLabel}
                         className="flex-1 text-left"
                     />
                     <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
@@ -236,15 +293,35 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                         );
                     }}
                 >
-                    {scopes.map((scopeOption) => {
+                    {scopes.flatMap((scopeOption, index) => {
                         const typeKey = scopeTypeKey(scopeOption);
                         const typeLabel = t(`brain.scope.types.${typeKey}`);
-                        const accessibleName = t('brain.scope.optionName', {
-                            name: scopeOption.label,
-                            type: typeLabel,
-                        });
+                        const primaryLabel = scopePrimaryLabel(
+                            scopeOption,
+                            typeLabel,
+                        );
+                        const isOrganisation =
+                            scopeOption.scope_type === 'organisation';
+                        const accessibleName = isOrganisation
+                            ? organisationAccessibleName(
+                                  typeLabel,
+                                  t('brain.scope.optionName', {
+                                      name: typeLabel,
+                                      type: scopeOption.label,
+                                  }),
+                                  shouldShowOrganisationSubtitle,
+                              )
+                            : t('brain.scope.optionName', {
+                                  name: scopeOption.label,
+                                  type: typeLabel,
+                              });
+                        const nextScope = scopes[index + 1];
+                        const shouldSeparateAfterOrganisation =
+                            isOrganisation &&
+                            nextScope !== undefined &&
+                            nextScope.scope_type !== 'organisation';
 
-                        return (
+                        const option = (
                             <DropdownMenuRadioItem
                                 key={scopeValue(scopeOption)}
                                 value={scopeValue(scopeOption)}
@@ -252,16 +329,45 @@ export function ScopeSwitcher({ isCompact = false }: { isCompact?: boolean }) {
                                 aria-label={accessibleName}
                                 data-test="scope-switcher-option"
                             >
-                                <TypeIcon typeKey={typeKey} />
-                                <span
-                                    data-test="scope-switcher-option-name"
-                                    className="min-w-0 flex-1 truncate"
-                                >
-                                    {scopeDisplayName(scopeOption)}
+                                <ScopeOptionLeading
+                                    kind={scopeLeadingKind(scopeOption)}
+                                    scopeId={scopeOption.scope_id}
+                                    name={scopeDisplayName(scopeOption)}
+                                    logoUrl={scopeOption.logo_url}
+                                />
+                                <span className="min-w-0 flex-1">
+                                    <span
+                                        data-test="scope-switcher-option-name"
+                                        className="block truncate"
+                                    >
+                                        {primaryLabel}
+                                    </span>
+                                    {isOrganisation &&
+                                    shouldShowOrganisationSubtitle ? (
+                                        <span
+                                            data-test="scope-switcher-option-secondary"
+                                            className="block truncate text-xs text-muted-foreground"
+                                        >
+                                            {scopeOption.label}
+                                        </span>
+                                    ) : null}
                                 </span>
-                                <Badge variant="muted">{typeLabel}</Badge>
+                                {isOrganisation ? null : (
+                                    <Badge variant="muted">{typeLabel}</Badge>
+                                )}
                             </DropdownMenuRadioItem>
                         );
+
+                        if (!shouldSeparateAfterOrganisation) {
+                            return [option];
+                        }
+
+                        return [
+                            option,
+                            <DropdownMenuSeparator
+                                key={`after-${scopeValue(scopeOption)}`}
+                            />,
+                        ];
                     })}
                 </DropdownMenuRadioGroup>
             </DropdownMenuContent>

@@ -1,5 +1,5 @@
 import { useForm } from '@inertiajs/react';
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import MoveSourceController from '@/actions/App/Http/Controllers/Brain/MoveSourceController';
 import { CollapsibleSection } from '@/components/collapsible-section';
@@ -21,6 +21,9 @@ export function SourceMoveSection({
     picker,
     disabled,
     canKeepSharing,
+    unsavedFieldLabels = [],
+    isSaveBlockedByPendingMove = false,
+    onPendingDestinationChange,
     onMoved,
 }: {
     source: { id: string; name: string };
@@ -28,6 +31,12 @@ export function SourceMoveSection({
     picker: SourceScopeOptions;
     disabled: boolean;
     canKeepSharing: boolean;
+    /** Translated labels of source-form fields that still need saving. */
+    unsavedFieldLabels?: string[];
+    /** True when Save was pressed while a destination was selected but not reviewed. */
+    isSaveBlockedByPendingMove?: boolean;
+    /** Notifies the drawer when a move destination is selected but not yet applied. */
+    onPendingDestinationChange?: (isPending: boolean) => void;
     onMoved: () => void;
 }) {
     const { t } = useTranslation();
@@ -48,9 +57,24 @@ export function SourceMoveSection({
     const to = options.find(
         (scope) => scope.id === form.data.scope_id && scope.id !== fromScopeId,
     );
+    const isPendingDestination = Boolean(to);
+
+    useEffect(() => {
+        onPendingDestinationChange?.(isPendingDestination);
+
+        return () => onPendingDestinationChange?.(false);
+    }, [isPendingDestination, onPendingDestinationChange]);
+
     if (!from || !options.some((scope) => scope.id !== fromScopeId)) {
         return null;
     }
+
+    const saveFirstHint =
+        unsavedFieldLabels.length > 0
+            ? t('brain.sources.scope.saveFirstFields', {
+                  fields: unsavedFieldLabels.join(', '),
+              })
+            : t('brain.sources.scope.saveFirst');
 
     const confirmMove = () => {
         if (!form.data.password) {
@@ -81,8 +105,9 @@ export function SourceMoveSection({
     return (
         <CollapsibleSection
             className="mt-4"
+            data-test="source-move-section"
             label={t('brain.sources.scope.moveTitle')}
-            hint={disabled ? t('brain.sources.scope.saveFirst') : undefined}
+            hint={disabled ? saveFirstHint : undefined}
         >
             <p className="text-sm text-muted-foreground">
                 {t('brain.sources.scope.current', {
@@ -113,12 +138,22 @@ export function SourceMoveSection({
             <Button
                 type="button"
                 className="justify-self-start"
-                variant="outline"
+                variant="primary-outline"
+                data-test="source-review-move"
                 disabled={disabled || !to || form.processing}
                 onClick={() => setIsConfirming(true)}
             >
                 {t('brain.sources.scope.reviewMove')}
             </Button>
+            {isSaveBlockedByPendingMove ? (
+                <p
+                    role="alert"
+                    className="text-sm text-destructive"
+                    data-test="pending-move-save-blocked"
+                >
+                    {t('brain.sources.scope.reviewMoveBeforeSave')}
+                </p>
+            ) : null}
             {to ? (
                 <ConfirmDestructiveDialog
                     open={isConfirming}

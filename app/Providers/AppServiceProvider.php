@@ -29,6 +29,7 @@ use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Dashboard\DashboardOverviewMetricsService;
 use App\Services\EmailTemplateService;
 use App\Services\Mcp\McpDatabaseBudgetService;
+use App\Services\MysqlKeywordIndexService;
 use App\Services\ReviewCountsService;
 use App\Services\Search\MysqlKeywordSearchDriver;
 use App\Services\Search\PgsqlFullTextSearchDriver;
@@ -104,6 +105,7 @@ class AppServiceProvider extends ServiceProvider
         $this->app->scoped(SessionBootstrapService::class);
         $this->app->scoped(DashboardOverviewMetricsService::class);
         $this->app->scoped(ReviewCountsService::class);
+        $this->app->scoped(MysqlKeywordIndexService::class);
 
         $this->app->bind(SearchIndexContract::class, function (): SearchIndexContract {
             return match (DB::connection()->getDriverName()) {

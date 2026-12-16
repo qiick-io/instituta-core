@@ -26,6 +26,7 @@ use App\Enums\SyncStatusEnum;
 use App\Exceptions\GitRemoteAuthException;
 use App\Exceptions\ItemIndexException;
 use App\Exceptions\QuotaExceededException;
+use App\Exceptions\SourceDatabaseBusyException;
 use App\Exceptions\SourceSyncChunkException;
 use App\Exceptions\SourceSyncSettingsChangedException;
 use App\Jobs\EmbedItemSectionJob;
@@ -35,6 +36,7 @@ use App\Models\ItemChange;
 use App\Models\ItemLink;
 use App\Models\ItemRevision;
 use App\Models\ItemSection;
+use App\Models\Product;
 use App\Models\Source;
 use App\Models\SourceVersion;
 use App\Models\StructuredRow;
@@ -82,6 +84,12 @@ final class SourceSyncService
     private const int ITEM_BYTE_LIMIT = 768 * 1024;
 
     private const int INDEX_ROW_LIMIT = 500;
+
+    private const int MYSQL_INDEX_ITEM_TARGET = 5;
+
+    private const int MYSQL_INDEX_ROW_TARGET = 125;
+
+    private const int MYSQL_INDEX_BYTE_TARGET = 1024 * 1024;
 
     private const int SNAPSHOT_BATCH_SIZE = 100;
 
@@ -137,6 +145,10 @@ final class SourceSyncService
                     return ['reason' => 'sync_not_supported'];
                 }
 
+                if ($current->scope_rewrite_id !== null) {
+                    return ['reason' => 'source_moving'];
+                }
+
                 return $this->syncLocked($current, $isForced, $jobId, $shouldRebuild);
             } finally {
                 try {
@@ -182,6 +194,22 @@ final class SourceSyncService
                 'versions_upserted' => 0,
             ]);
         }
+    }
+
+    /** Preserve the last publication and its declaration while reporting why the worker yielded. */
+    public function recordDatabaseBusy(string $sourceId, bool $isRunning): void
+    {
+        DB::transaction(static function () use ($sourceId, $isRunning): void {
+            $source = Source::query()->lockForUpdate()->find($sourceId);
+            if ($source === null || ($source->sync_status === SyncStatusEnum::Syncing) !== $isRunning || $source->scope_rewrite_id !== null) {
+                return;
+            }
+
+            $source->forceFill([
+                'sync_status' => $isRunning ? SyncStatusEnum::Restarting : $source->sync_status,
+                'last_sync_report' => [...($source->last_sync_report ?? []), 'reason' => 'database_busy'],
+            ])->save();
+        }, attempts: 3);
     }
 
     /** Shares the sync lease with source ownership moves. */
@@ -288,7 +316,8 @@ final class SourceSyncService
             }
 
             $skipped = array_map(static fn (SkippedFileData $skip): array => $skip->toArray(), $repo->skipped);
-            $issues = array_map(static fn (ValidationIssueData $issue): array => $issue->toArray(), [...$counts['issues'], ...$repo->issues]);
+            $issues = array_map(static fn (ValidationIssueData $issue): array => $issue->toArray(),
+                [...$counts['issues'], ...$repo->issues, ...$this->unregisteredProductWarnings($source)]);
             $report = [
                 'items_upserted' => $counts['items'],
                 'sections_upserted' => $counts['sections'],
@@ -313,12 +342,16 @@ final class SourceSyncService
                     ->whereIn('declared_visibility', array_column($source->default_visibility->widerLevels(), 'value'))->count(),
             ];
             $this->publish($source, $vault, $commit, $report, ($plan->preservedPaths ?? []) !== [], $snapshot);
-        } catch (SourceSyncSettingsChangedException $exception) {
-            Source::query()->whereKey($source->id)->where('sync_status', SyncStatusEnum::Syncing)
-                ->update(['sync_status' => SyncStatusEnum::Restarting]);
+        } catch (SourceSyncSettingsChangedException|SourceDatabaseBusyException $exception) {
+            if ($exception instanceof SourceDatabaseBusyException) {
+                $this->recordDatabaseBusy($source->id, isRunning: true);
+            } else {
+                Source::query()->whereKey($source->id)->where('sync_status', SyncStatusEnum::Syncing)
+                    ->update(['sync_status' => SyncStatusEnum::Restarting]);
+            }
 
             return [
-                'reason' => 'sync_restarting',
+                'reason' => $exception instanceof SourceDatabaseBusyException ? 'database_busy' : 'sync_restarting',
                 'message' => $exception->getMessage(),
                 'items_upserted' => $counts['items'],
                 'sections_upserted' => $counts['sections'],
@@ -466,10 +499,17 @@ final class SourceSyncService
                     ->select('memberships.item_id')->lazyById(self::SNAPSHOT_BATCH_SIZE, 'memberships.item_id', 'item_id')
                     ->pluck('item_id')->chunk(self::SNAPSHOT_BATCH_SIZE);
                 foreach ($memberships as $position => $ids) {
-                    $this->chunks->run($source, $vault, 'vault membership copy', $position + 1, fn () => DB::table('vault_version_items')
-                        ->insertUsing(['vault_version_id', 'item_id', 'item_revision_id'], DB::table('vault_version_items as previous')
-                            ->where('vault_version_id', $previous->id)->whereIn('item_id', $ids->all())
-                            ->selectRaw('? as vault_version_id, previous.item_id, previous.item_revision_id', [$vault->id])));
+                    $this->chunks->run($source, $vault, 'vault membership copy', $position + 1, function () use ($previous, $vault, $ids): void {
+                        // MySQL materialises a temporary table for INSERT SELECT on the same table.
+                        $rows = DB::table('vault_version_items')->useWritePdo()->where('vault_version_id', $previous->id)
+                            ->whereIn('item_id', $ids->all())->get(['item_id', 'item_revision_id'])
+                            ->map(static fn (object $row): array => [
+                                'vault_version_id' => $vault->id,
+                                'item_id' => $row->item_id,
+                                'item_revision_id' => $row->item_revision_id,
+                            ])->all();
+                        DB::table('vault_version_items')->insert($rows);
+                    });
                 }
             }
 
@@ -888,6 +928,42 @@ final class SourceSyncService
     }
 
     /**
+     * Check the index, including files retained by incremental sync. Product declarations
+     * narrow reads at query time and never change the source's item memberships.
+     *
+     * @return list<ValidationIssueData>
+     */
+    private function unregisteredProductWarnings(Source $source): array
+    {
+        $products = ['fleet' => true, '' => true];
+        foreach (Product::query()->useWritePdo()->whereHas('company', fn ($query) => $query
+            ->where('organisation_id', $source->organisation_id)
+            ->when($source->company_id !== null, fn ($query) => $query->whereKey($source->company_id)))
+            ->select(['id', 'slug'])->cursor() as $product) {
+            $products[$product->id] = $products[$product->slug] = true;
+        }
+
+        $issues = [];
+        $items = Item::query()->useWritePdo()->where('source_id', $source->id)->whereNotNull('frontmatter->product')
+            ->select(['id', 'path', 'frontmatter', 'personal_data_consent_id'])->lazyById();
+        foreach ($items as $item) {
+            $selector = $item->frontmatter['product'] ?? null;
+            if ($selector === null || (is_string($selector) && isset($products[$selector]))) {
+                continue;
+            }
+
+            $issues[] = new ValidationIssueData(
+                path: $item->personal_data_consent_id === null ? $item->path : '[sensitive path]',
+                code: 'unregistered_product',
+                message: 'The product declaration must match a registered product slug or UUID in the source scope, or use fleet.',
+                severity: 'warning',
+            );
+        }
+
+        return $issues;
+    }
+
+    /**
      * @param  array<string, ItemIdentity>  $identities
      * @param  array<string, string>  $currentKeysByPath
      * @return list<list<string>>
@@ -943,11 +1019,17 @@ final class SourceSyncService
      */
     private function indexBatches(array $groups, array $weights): iterable
     {
+        $isMysql = DB::getDriverName() === 'mysql';
+        $itemTarget = $isMysql ? self::MYSQL_INDEX_ITEM_TARGET : SourceSyncChunkService::ITEM_LIMIT;
+        $rowTarget = $isMysql ? self::MYSQL_INDEX_ROW_TARGET : self::INDEX_ROW_LIMIT;
+        $byteTarget = $isMysql ? self::MYSQL_INDEX_BYTE_TARGET : self::INDEX_BYTE_LIMIT;
         $batch = [];
         $items = $rows = $bytes = 0;
         foreach ($groups as $group) {
             $weight = $this->batchWeight($group, $weights);
-            if ($batch !== [] && $this->exceedsBatchLimit($items + count($group), $rows + $weight['rows'], $bytes + $weight['bytes'])) {
+            // Fulltext writes amplify the cost of each input row. An inseparable path swap still
+            // uses one transaction, subject to the existing hard item/row/byte validation.
+            if ($batch !== [] && ($items + count($group) > $itemTarget || $rows + $weight['rows'] > $rowTarget || $bytes + $weight['bytes'] > $byteTarget)) {
                 yield $batch;
                 $batch = [];
                 $items = $rows = $bytes = 0;
@@ -1043,7 +1125,8 @@ final class SourceSyncService
         $isItemChanged = $item->wasChanged(['content_hash', 'title', 'summary', 'area', 'visibility', 'status', 'superseded_by', 'trust_level', 'personal_data_consent_id'])
             || ($item->wasChanged('frontmatter')
                 && json_encode($item->getOriginal('frontmatter')) !== json_encode($item->frontmatter));
-        ['count' => $sectionCount, 'changed_anchors' => $changedAnchors] = $this->upsertSections($source, $item, $itemData->sections);
+        ['count' => $sectionCount, 'changed_anchors' => $changedAnchors] = $this->searchIndex
+            ->batchSections($item->id, fn (): array => $this->upsertSections($source, $item, $itemData->sections));
 
         if ($item->wasRecentlyCreated) {
             $this->recordChange($vault, $item, ItemChangeKindEnum::Created, null);
@@ -1359,7 +1442,9 @@ final class SourceSyncService
             $changedAnchors[] = (string) $removedAnchor;
         }
 
-        $removedSections->delete();
+        if ($removedSections->delete() > 0) {
+            $this->searchIndex->refreshAfterSectionDeletes($item->id);
+        }
 
         return ['count' => $count, 'changed_anchors' => $changedAnchors];
     }

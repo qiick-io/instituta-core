@@ -23,7 +23,7 @@ import { useReturnFocus } from '@/hooks/use-return-focus';
 import { apiKeyStatus } from '@/lib/api-key-scopes';
 
 type ApiKeyDetailDrawerProps = {
-    apiKey: ApiKeyListRow | null;
+    apiKey: (ApiKeyListRow & { scope_name: string }) | null;
     timeZone: string;
     onClose: () => void;
 };
@@ -80,6 +80,14 @@ export function ApiKeyDetailDrawer({
                             </dt>
                             <dd className="font-mono break-all">
                                 {apiKey.key_prefix}…
+                            </dd>
+                        </div>
+                        <div>
+                            <dt className="font-medium text-foreground">
+                                {t('brain.keys.colScope')}
+                            </dt>
+                            <dd className="wrap-break-word">
+                                {apiKey.scope_name}
                             </dd>
                         </div>
                         <div>

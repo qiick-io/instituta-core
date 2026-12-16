@@ -101,12 +101,14 @@ export function AreaLimitsFields({
                     placeholder={t('brain.access.pathPrefixPlaceholder')}
                     onChange={(event) => onPathPrefixChange(event.target.value)}
                     aria-invalid={pathPrefixError ? true : undefined}
-                    aria-describedby={`${idPrefix}-path-prefix-hint`}
+                    aria-describedby={`${idPrefix}-path-prefix-hint${pathPrefixError ? ` ${idPrefix}-path-prefix-error` : ''}`}
                 />
                 <FieldDescription id={`${idPrefix}-path-prefix-hint`}>
                     {t('brain.access.pathPrefixHint')}
                 </FieldDescription>
-                <FieldError>{pathPrefixError}</FieldError>
+                <FieldError id={`${idPrefix}-path-prefix-error`}>
+                    {pathPrefixError}
+                </FieldError>
             </Field>
         </>
     );

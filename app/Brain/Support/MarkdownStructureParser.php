@@ -12,9 +12,12 @@ use League\CommonMark\Environment\Environment;
 use League\CommonMark\Extension\CommonMark\CommonMarkCoreExtension;
 use League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
 use League\CommonMark\Extension\CommonMark\Node\Block\Heading;
+use League\CommonMark\Extension\CommonMark\Node\Block\ListBlock;
+use League\CommonMark\Extension\CommonMark\Node\Inline\Code;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Image;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\Node\Block\Paragraph;
+use League\CommonMark\Node\Inline\Newline;
 use League\CommonMark\Node\Inline\Text;
 use League\CommonMark\Node\Node;
 use League\CommonMark\Parser\MarkdownParser;
@@ -37,7 +40,7 @@ final class MarkdownStructureParser
     }
 
     /**
-     * @return array{sections: list<SectionData>, edges: list<LinkEdgeData>, issues: list<array{path: string, code: string, message: string}>}
+     * @return array{sections: list<SectionData>, edges: list<LinkEdgeData>, issues: list<array{path: string, code: string, message: string}>, superseded_by: string|null}
      */
     public function parse(string $body, string $path): array
     {
@@ -46,6 +49,7 @@ final class MarkdownStructureParser
         $sections = [];
         $edges = [];
         $issues = [];
+        $successor = null;
         $position = 0;
 
         $currentHeading = '';
@@ -77,18 +81,24 @@ final class MarkdownStructureParser
                 $this->recordSectionStart($sections, $sectionStartLines, $currentStartLine);
                 $currentStartLine = $child->getStartLine() ?? $currentStartLine;
 
-                $headingText = $this->plainText($child);
+                // Keep existing section anchors when a heading contains inline code.
+                $headingText = str_replace("\n", '', $this->plainText($child, includeCode: false));
                 $level = $child->getLevel();
                 $currentHeading = $headingText;
                 $currentLevel = $level;
                 $currentAnchorParts = array_slice($currentAnchorParts, 0, max(0, $level - 1));
                 $currentAnchorParts[] = $this->slug($headingText);
-                $currentBodyLines[] = str_repeat('#', $level).' '.$headingText;
+                $currentBodyLines[] = str_repeat('#', $level).' '.$this->plainText($child);
 
                 continue;
             }
 
             $currentBodyLines[] = $this->nodeSourceHint($child);
+            if ($currentLevel === 2 && strcasecmp($currentHeading, 'Relations') === 0
+                && $child instanceof ListBlock && $child->getListData()->type === ListBlock::TYPE_BULLET) {
+                $successor ??= $this->supersessionRelation($child);
+            }
+
             $sectionAnchor = $this->anchorFor(
                 $currentAnchorParts,
                 $currentHeading !== '' ? $currentHeading : 'body',
@@ -158,7 +168,23 @@ final class MarkdownStructureParser
             'sections' => $sections,
             'edges' => $this->uniqueEdges($edges),
             'issues' => $issues,
+            'superseded_by' => $successor,
         ];
+    }
+
+    /** The AST limits declarations to actual bullets in the Relations section. */
+    private function supersessionRelation(ListBlock $list): ?string
+    {
+        foreach ($list->children() as $item) {
+            $paragraph = $item->firstChild();
+            if ($paragraph instanceof Paragraph
+                && preg_match('/\Asuperseded_by\s+\[\[([^\]|]+)(?:\|[^\]]+)?\]\]/i', $this->plainText($paragraph), $match) === 1
+                && trim($match[1]) !== '') {
+                return trim($match[1]);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -210,22 +236,26 @@ final class MarkdownStructureParser
         return $withMarkdown;
     }
 
-    public function firstParagraphSummary(string $body, int $maxLength = 240): string
+    public function firstParagraphSummary(string $body, int $maxLength = 240, string $fallback = ''): string
     {
-        $trimmed = trim($body);
-        if ($trimmed === '') {
-            return '';
+        $walker = $this->parser->parse($body)->walker();
+        while (($event = $walker->next()) !== null) {
+            $block = $event->getNode();
+            if (! $event->isEntering() || ! $block instanceof Paragraph) {
+                continue;
+            }
+
+            $lines = explode("\n", $this->plainText($block));
+            $prose = explode("\n", $this->plainText($block, includeCode: false));
+            $descriptive = array_filter($lines, fn (string $line, int $index): bool => preg_match('/[\p{L}\p{N}]/u', $prose[$index] ?? '') === 1, ARRAY_FILTER_USE_BOTH);
+            $summary = trim(preg_replace('/\s+/', ' ', implode(' ', $descriptive)) ?? '');
+            if ($summary !== '') {
+                $fallback = $summary;
+                break;
+            }
         }
 
-        $withoutHeadings = preg_replace('/^#{1,6}\s+.*$/m', '', $trimmed) ?? $trimmed;
-        $paragraph = trim(explode("\n\n", trim($withoutHeadings), 2)[0]);
-        $paragraph = preg_replace('/\s+/', ' ', $paragraph) ?? $paragraph;
-
-        if (strlen($paragraph) <= $maxLength) {
-            return $paragraph;
-        }
-
-        return rtrim(mb_strcut($paragraph, 0, $maxLength - 1, 'UTF-8')).'…';
+        return strlen($fallback) <= $maxLength ? $fallback : rtrim(mb_strcut($fallback, 0, $maxLength - 1, 'UTF-8')).'…';
     }
 
     /**
@@ -309,16 +339,18 @@ final class MarkdownStructureParser
         return trim($slug, '-') ?: 'section';
     }
 
-    private function plainText(Node $node): string
+    private function plainText(Node $node, bool $includeCode = true): string
     {
         $parts = [];
-        $this->walk($node, function (Node $descendant) use (&$parts): void {
-            if ($descendant instanceof Text) {
+        $this->walk($node, function (Node $descendant) use (&$parts, $includeCode): void {
+            if ($descendant instanceof Text || ($includeCode && $descendant instanceof Code)) {
                 $parts[] = $descendant->getLiteral();
+            } elseif ($descendant instanceof Newline) {
+                $parts[] = "\n";
             }
         });
 
-        return trim(implode('', $parts));
+        return $node instanceof Paragraph ? implode('', $parts) : trim(implode('', $parts));
     }
 
     private function nodeSourceHint(Node $node): string

@@ -6,33 +6,28 @@ namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
-use App\Models\ItemRevision;
+use App\Jobs\RewriteSourceScopeJob;
 use App\Models\Organisation;
 use App\Models\Source;
-use App\Models\SourcePolicyRequest;
 use App\Models\User;
-use App\Services\ActivityEventLoggerService;
 use App\Services\PerimeterScopeColumnsService;
-use App\Services\SearchIndexWriterService;
 use App\Services\SourceScopeService;
 use App\Services\SourceSyncService;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
-/** Reassigns a source and its live and historical index under one transaction. */
+/** Stores a human-approved destination while the source retains its current ownership. */
 final readonly class MoveSourceAction
 {
     public function __construct(
         private SourceScopeService $scopes,
         private PerimeterScopeColumnsService $columns,
         private SourceSyncService $sync,
-        private SearchIndexWriterService $search,
-        private ActivityEventLoggerService $activity,
     ) {}
 
-    public function execute(User $actor, PerimeterData $session, Source $source, ScopeTypeEnum $destinationType, string $destinationId, string $originId, bool $shouldKeepSharing = false): void
+    public function execute(User $actor, PerimeterData $session, Source $source, ScopeTypeEnum $destinationType, string $destinationId, string $originId, bool $shouldKeepSharing = false): bool
     {
         $lock = $this->sync->lockFor($source->id);
         if (! $lock->get()) {
@@ -40,7 +35,7 @@ final readonly class MoveSourceAction
         }
 
         try {
-            DB::transaction(function () use ($actor, $session, $source, $destinationType, $destinationId, $originId, $shouldKeepSharing): void {
+            $rewriteId = DB::transaction(function () use ($actor, $session, $source, $destinationType, $destinationId, $originId, $shouldKeepSharing): ?string {
                 // Contract reads and client exports use this boundary to get a consistent index.
                 Organisation::query()->lockForUpdate()->findOrFail($source->organisation_id);
                 $current = Source::query()->lockForUpdate()->findOrFail($source->id);
@@ -53,75 +48,47 @@ final readonly class MoveSourceAction
                 }
 
                 if ($current->scope_type === $destinationType && $current->scopeId() === $destinationId) {
-                    return;
-                }
-
-                $wasShared = $current->is_shared;
-                if ($shouldKeepSharing) {
-                    Gate::forUser($actor)->authorize('manageDisclosure', Source::class);
-                    if (! $wasShared || $destinationType !== ScopeTypeEnum::Company) {
-                        throw ValidationException::withMessages(['keep_sharing' => __('sources.share_company_only')]);
-                    }
-
-                    app(ResetLegacySourceSharingAction::class)->execute();
-                    $current->refresh();
+                    return null;
                 }
 
                 [$organisationId, $companyId, $productId] = $this->columns->columnsFor($destination);
-                abort_unless($organisationId === $current->organisation_id, 403);
-                $previous = [...Arr::only($current->getRawOriginal(), Source::SCOPE_FIELDS), 'is_shared' => $wasShared];
-                $columns = ['organisation_id' => $organisationId, 'company_id' => $companyId, 'product_id' => $productId];
-                $newScope = [...$columns, 'scope_type' => $destinationType->value, 'is_shared' => $shouldKeepSharing];
-                $current->forceFill($newScope);
-                if ($current->isDirty('company_id')) {
-                    app(ResetSourceApprovalsAction::class)->execute($current, $actor);
-                } else {
-                    $current->save();
+                abort_unless($organisationId === $current->organisation_id && $companyId !== null, 403);
+
+                if ($current->scope_rewrite_id !== null && ($current->scope_rewrite_failed_reason === null
+                    || $current->scope_rewrite_company_id !== $companyId || $current->scope_rewrite_product_id !== $productId)) {
+                    throw ValidationException::withMessages(['scope_id' => __($current->scope_rewrite_failed_reason === null
+                        ? 'sources.move_in_progress' : 'sources.move_retry_destination')]);
                 }
 
-                $this->rewriteIndex($current, $columns);
-                SourcePolicyRequest::invalidate($current);
-                $this->activity->log('sources', 'source.moved', 'source.moved', $current, $actor, [
-                    'organisation_id' => $organisationId,
-                    'from' => $previous,
-                    'to' => $newScope,
-                    'is_sharing_reconfirmed' => $shouldKeepSharing,
-                ]);
+                if ($shouldKeepSharing) {
+                    Gate::forUser($actor)->authorize('manageDisclosure', Source::class);
+                    if (! $current->is_shared || $destinationType !== ScopeTypeEnum::Company) {
+                        throw ValidationException::withMessages(['keep_sharing' => __('sources.share_company_only')]);
+                    }
+                }
+
+                $rewriteId = Str::uuid7()->toString();
+                $current->forceFill([
+                    'scope_rewrite_id' => $rewriteId,
+                    'scope_rewrite_company_id' => $companyId,
+                    'scope_rewrite_product_id' => $productId,
+                    'scope_rewrite_actor_id' => $actor->id,
+                    'scope_rewrite_keeps_sharing' => $shouldKeepSharing,
+                    'scope_rewrite_deferrals' => 0,
+                    'scope_rewrite_failed_reason' => null,
+                ])->save();
+
+                return $rewriteId;
             }, attempts: 3);
         } finally {
             $lock->release();
         }
-    }
-
-    /** @param array{organisation_id: string, company_id: string|null, product_id: string|null} $columns */
-    private function rewriteIndex(Source $source, array $columns): void
-    {
-        $items = DB::table('items')->where('source_id', $source->id);
-        $itemIds = (clone $items)->select('id');
-        $items->update($columns);
-
-        // Revisions, aliases and changes can outlive their live item.
-        foreach (['item_aliases', 'item_changes'] as $table) {
-            DB::table($table)->where('source_id', $source->id)->update($columns);
-        }
-        ItemRevision::query()->where('source_id', $source->id)->eachById(static function (ItemRevision $revision) use ($columns): void {
-            $metadata = $revision->metadata;
-            $metadata['item'] = array_replace($metadata['item'], $columns);
-
-            // Snapshot reads hydrate directly from this payload and sync deduplicates by its hash.
-            $revision->forceFill([
-                ...$columns,
-                'metadata' => $metadata,
-                'revision_hash' => hash('sha256', json_encode($metadata, JSON_THROW_ON_ERROR)),
-            ])->save();
-        });
-
-        foreach (['item_sections', 'structured_tables', 'structured_rows'] as $table) {
-            DB::table($table)->whereIn('item_id', $itemIds)->update($columns);
+        if ($rewriteId === null) {
+            return false;
         }
 
-        // An edge belongs to its origin; incoming links retain their own source's scope.
-        DB::table('item_links')->whereIn('from_item_id', $itemIds)->update($columns);
-        $this->search->moveItems($itemIds, $columns);
+        RewriteSourceScopeJob::dispatch($source->id, $rewriteId)->afterCommit();
+
+        return true;
     }
 }

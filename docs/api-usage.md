@@ -6,6 +6,8 @@ Contract reference: [`CONTRACTS.md`](CONTRACTS.md) (approved working contract th
 
 API keys are bearer tokens (`Authorization: Bearer ik_…`). Keys are scoped to an organisation (or tighter company/product scope) with a role and max visibility. Create/list/revoke: `instituta:key:*` or the owner UI. Authenticated key traffic is rate-limited by each key's `rate_limit_per_minute` (form max 10000). `INSTITUTA_MCP_RATE_LIMIT` only throttles unauthenticated / keyless contract routes. Missing, unknown or invalid Bearer keys are limited per IP by `API_KEYS_FAILED_ATTEMPTS_PER_MINUTE` (default 20) on both `/api/v1` and `/mcp`.
 
+In **Settings → API keys → Create API key**, **Scope** starts with the organisation, company or product selected in the header when you can issue keys there. If you have no owner grant there, choose one of the eligible scopes. Changing the form scope keeps the header selection and refreshes the available permissions and areas. The key is issued for the chosen scope, whose name appears in the list and the key details. The server verifies the owner grant, requested limits and ability delegation for that scope at issuance. See [ADR 0011](adr/0011-explicit-api-key-issuance-scope.md).
+
 ## REST (`/api/v1`)
 
 OpenAPI: `GET /api/v1/openapi.json`.
@@ -28,7 +30,7 @@ curl -X POST "$URL/api/v1/gaps" -H "Authorization: Bearer $KEY" \
   -d '{"kind":"missing","summary":"No rule for PR size"}'
 ```
 
-MCP does not use the header: one `/mcp` endpoint carries reads, writes and session messages as JSON-RPC, so an HTTP-level key cannot name one tool call. An MCP client that is unsure whether `instituta_propose` went through lists its open proposals before proposing again.
+For MCP, only an `instituta_propose` call with `documents` accepts this header. Use a new UUID for each native batch and reuse it with the same documents in the same order on retry. For a single proposal, list open proposals before retrying an uncertain submission.
 
 ## MCP (HTTP `/mcp`)
 
@@ -43,6 +45,19 @@ Local stdio (`php artisan instituta:mcp --path=<folder>`) serves its existing of
 
 The [public MCP evals](../evals/README.md) show how to reproduce the HTTP server's retrieval and safety checks with synthetic data.
 
+To import several documents into one native store, call `instituta_propose` with:
+
+```json
+{
+  "documents": [
+    {"path": "AGENTS.md", "title": "AGENTS.md", "body": "Run the checks before publishing."},
+    {"path": "README.md", "title": "README.md", "body": "This project keeps team operating notes."}
+  ]
+}
+```
+
+Submit up to 10 documents at a time. Paths are saved in lowercase. The result states whether the batch was applied directly or queued under one review URL, why the store chose that route, and the result for each document. For a live lookup after publication, send `q` or `query` to `instituta_search` with `mode: "keyword"` and omit any session pinned before the import. See [the proposal contract](CONTRACTS.md#310-instituta_propose--post-proposals) for classification and size limits.
+
 ## MCP authentication
 
 Remote clients can connect using OAuth 2.1 with PKCE S256 and RFC 8707 resource binding. In **Settings → Instance → Integrations**, copy the MCP URL and follow the instructions for Claude.ai, ChatGPT, or Claude Code. The public issuer is the HTTPS `APP_URL`. Access tokens are scoped to `APP_URL/mcp` and expire after 15 minutes by default.
@@ -54,6 +69,10 @@ After deploying and migrating, run `php artisan mcp-oauth:check` to verify the i
 The consent screen offers the active brain scope. It defaults to `brain:read`. Users may grant proposal access (`brain:write`) when their current scope role may propose (owner or member). The connection is limited to Internal visibility or the user's lower ceiling. Grant removal takes effect on the next request. Signed-in users can list and revoke grants through the connected-app settings endpoints.
 
 CI can use a Bearer API key with a future expiry at most 365 days from issuance. Set `INSTITUTA_MCP_API_KEY_MAX_LIFETIME_DAYS` to enforce a shorter lifetime. Rotation preserves the original expiry. OAuth access tokens are accepted at MCP only. Proposal acceptance and rejection take place outside MCP.
+
+### Known issue: HTTP 403 with Cloudflare error 1010
+
+On Laravel Cloud and Cloudflare-fronted hosts, Browser Integrity Check can block non-browser MCP clients before Instituta sees the request. If the body is `error code: 1010`, the operator needs to turn off **Browser Integrity Check** for the Instituta environment. Use the [MCP troubleshooting page](troubleshooting.md#mcp-returns-http-403-with-cloudflare-error-1010) to identify the response and confirm the fix.
 
 ## Artisan
 

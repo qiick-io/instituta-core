@@ -27,7 +27,7 @@ use RuntimeException;
  * section reads.
  */
 #[Name('instituta_context')]
-#[Description('Start here for a task: one call returns context within a token budget. A product selector includes fleet policy and prefers applicable product policy for the same key. Relevant sections include markdown, anchor, status, citation and token_estimate. omitted lists what did not fit: fetch it with instituta_read.')]
+#[Description('Start here for a task. Context returns query-relevant rules and sections with citations. A product selector prefers applicable product policy for the same key. Relevant must statements can exceed the token budget. For omitted rules, pass their item ID to instituta_read.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -40,7 +40,8 @@ class InstitutaContextTool extends Tool
     {
         return [
             ...$this->brain->snapshotSchema($schema),
-            'q' => $schema->string()->description('The task or question, in words')->required(),
+            'q' => $schema->string()->description('The task or question, in words. Required if query is omitted.'),
+            'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
             'product_id' => $schema->string()->description('Optional product UUID to narrow the search and include resolved entries')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'budget' => $schema->integer()->description('Token budget (default 4000, 500 to 16000)')->nullable(),
@@ -87,10 +88,10 @@ class InstitutaContextTool extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        $query = $request->get('q');
+        $query = $request->get('q', $request->get('query'));
 
         if (! is_string($query) || trim($query) === '') {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('q is required.'));
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send non-empty text in q (or query).'));
         }
 
         $budget = $request->get('budget');

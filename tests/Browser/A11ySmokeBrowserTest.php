@@ -207,9 +207,10 @@ it('opens connected apps by keyboard and restores focus after cancelling revocat
     $page->keys($revoke, 'Enter')
         ->keys(exactA11yRole('button', 'Cancel'), 'Tab')
         ->keys(exactA11yRole('button', 'Revoke access', isFocused: true), 'Enter')
-        ->assertSee('No connected apps')
-        ->assertVisible('#main-content:focus')
-        ->assertNoAccessibilityIssues(1);
+        ->assertSee('Revoked · Revoked by you')
+        ->assertMissing($revoke)
+        ->assertVisible('#main-content:focus');
+    assertA11yAfterTransitions($page);
 })->with(['light', 'dark']);
 
 it('labels the AI client setting and supports keyboard toggling', function (string $mode): void {
@@ -566,6 +567,8 @@ it('holds one setup chain, recovers from a setup load error, and ignores late da
 });
 
 it('restarts cleared two-factor enrollment and prompts for expired password confirmation', function (): void {
+    // Fortify's back redirect must return to the page even when the browser omits Referer.
+    config(['security.referrer_policy' => 'no-referrer']);
     $user = User::factory()->create();
     $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()]);
     $dialog = exactA11yRole('dialog', 'Enable two-factor authentication');

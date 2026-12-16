@@ -41,13 +41,14 @@ final readonly class McpOAuthConsentService implements ConsentProviderContract
         $perimeter = $this->currentPerimeter($request, $user);
         $organisationId = $this->organisation($perimeter);
         $canGrant = $organisationId !== null && $perimeter !== null;
+        $canWrite = $this->canWrite($perimeter);
 
         return new ConsentOptionsData(
             scopes: [
                 new ConsentOptionData(ApiKeyScopeEnum::BrainRead->value, 'brain:read', $canGrant),
-                new ConsentOptionData(ApiKeyScopeEnum::BrainWrite->value, 'brain:write', $this->canWrite($perimeter)),
-                new ConsentOptionData(ApiKeyScopeEnum::BrainPublish->value, 'brain-publish:write', $this->canDelegate($user, $perimeter, ApiKeyScopeEnum::BrainPublish)),
-                new ConsentOptionData(ApiKeyScopeEnum::BrainDelete->value, 'brain-delete:write', $this->canDelegate($user, $perimeter, ApiKeyScopeEnum::BrainDelete)),
+                new ConsentOptionData(ApiKeyScopeEnum::BrainWrite->value, 'brain:write', $canWrite),
+                new ConsentOptionData(ApiKeyScopeEnum::BrainPublish->value, 'brain-publish:write', $canWrite && $this->canDelegate($user, $perimeter, ApiKeyScopeEnum::BrainPublish), isSensitive: true),
+                new ConsentOptionData(ApiKeyScopeEnum::BrainDelete->value, 'brain-delete:write', $canWrite && $this->canDelegate($user, $perimeter, ApiKeyScopeEnum::BrainDelete), isSensitive: true),
             ],
             roles: [],
             resources: $canGrant ? [

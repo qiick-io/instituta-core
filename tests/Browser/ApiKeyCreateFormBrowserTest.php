@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
+use App\Models\ApiKey;
+use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\User;
 
@@ -57,4 +59,49 @@ it('starts the create drawer on Name and opens field help by tap at 390px', func
         ->keys('[data-slot="popover-content"]', 'Escape')
         ->assertDontSee('Say what uses the key')
         ->assertNoJavaScriptErrors();
+});
+
+it('explains why creating an agent key is blocked and focuses the missing agent name', function () {
+    $account = User::factory()->create();
+    $organisation = Organisation::factory()->create();
+    $company = Company::factory()->for($organisation)->create(['name' => 'Header company']);
+    $target = Company::factory()->for($organisation)->create(['name' => 'Key company']);
+    app(GrantOrganisationAccessAction::class)->execute($account, $organisation, RoleEnum::Owner);
+    $this->actingAs($account)->withSession([
+        'instituta.scope_type' => 'company',
+        'instituta.scope_id' => $company->id,
+    ]);
+
+    $page = visit(route('api-keys.index', absolute: false))
+        ->click('[data-test="api-key-create-open"]')
+        ->assertSeeIn('#api-key-creation-scope', $company->name)
+        ->click('#api-key-creation-scope')
+        ->click('[role="option"]:has-text("Key company")')
+        ->assertSeeIn('#api-key-creation-scope', $target->name)
+        ->assertVisible('button[id$="-brain-publish"]')
+        ->fill('#api-key-create-form-name', 'Automation')
+        ->click('[data-test="api-key-set-all"]')
+        ->click('[role="option"]:has-text("Maximum available")')
+        ->click('[data-test="api-key-set-all"]')
+        ->click('[role="option"]:has-text("Maximum available")')
+        ->assertSeeIn('button[id$="-brain"]', 'Write')
+        ->assertSeeIn('button[id$="-sources"]', 'Read')
+        ->assertSeeIn('button[id$="-brain-publish"]', 'Write')
+        ->assertSeeIn('button[id$="-brain-delete"]', 'Write')
+        ->click('[data-test="api-key-create-submit"]');
+
+    $page->assertSeeIn('#api-key-agent-name-error', 'Enter a name for the agent.')
+        ->assertSeeIn('#api-key-create-form-validation-summary', 'Enter a name for the agent.')
+        ->assertScript('() => document.activeElement?.id === "api_key_agent_name"', true);
+    expect(ApiKey::query()->count())->toBe(0);
+
+    $page->fill('#api_key_agent_name', 'Company agent')
+        ->click('[data-test="api-key-create-submit"]')
+        ->assertVisible('[data-test="api-key-secret-dialog"]')
+        ->assertSeeIn('[data-test="scope-switcher-name"]', $company->name)
+        ->assertNoJavaScriptErrors();
+
+    $key = ApiKey::query()->sole();
+    expect($key->scope_id)->toBe($target->id)
+        ->and($key->scopes)->toEqualCanonicalizing(['brain:write', 'sources:read', 'brain-publish:write', 'brain-delete:write']);
 });

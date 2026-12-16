@@ -41,7 +41,11 @@ async function getSetupJson<ResponseBody>(
     const response = await fetch(url, {
         method: 'GET',
         credentials: 'same-origin',
-        headers: { Accept: 'application/json' },
+        headers: {
+            Accept: 'application/json',
+            // Keep these reads out of Laravel's previous-page tracking.
+            'X-Requested-With': 'XMLHttpRequest',
+        },
         signal,
     });
 

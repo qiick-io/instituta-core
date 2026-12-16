@@ -161,7 +161,7 @@ final class SessionPerimeterService
     }
 
     /**
-     * @return list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null}>
+     * @return list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null, logo_url: string|null}>
      */
     public function visibleScopes(Principal $principal): array
     {
@@ -174,6 +174,7 @@ final class SessionPerimeterService
                 'label' => $this->labelForGrant($grant),
                 'role' => $grant->role->value,
                 'kind' => null,
+                'logo_url' => $this->logoUrlForScope($grant->scopeType, $grant->scopeId),
             ];
 
             if ($grant->scopeType === ScopeTypeEnum::Organisation && $grant->role->value === 'owner') {
@@ -207,11 +208,12 @@ final class SessionPerimeterService
     }
 
     /**
-     * @return list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null}>
+     * @return list<array{scope_type: string, scope_id: string, label: string, role: string, kind: string|null, logo_url: string|null}>
      */
     private function childScopesUnderOrganisation(PerimeterData $perimeter): array
     {
         $children = [];
+        $logos = app(LogoStorageService::class);
 
         $queries = app(BrainPerimeterQueryService::class);
         $products = $queries->restrict(Product::query(), $perimeter)->select('products.id');
@@ -233,6 +235,7 @@ final class SessionPerimeterService
                 'label' => $company->name,
                 'role' => 'owner',
                 'kind' => $company->kind->value,
+                'logo_url' => $logos->url($company),
             ];
 
             foreach ($company->products as $product) {
@@ -242,6 +245,8 @@ final class SessionPerimeterService
                     'label' => $company->name.' / '.$product->name,
                     'role' => 'owner',
                     'kind' => $company->kind->value,
+                    // Product rows keep the package icon in the switcher; company logos stay on company rows.
+                    'logo_url' => null,
                 ];
             }
         }
@@ -249,22 +254,40 @@ final class SessionPerimeterService
         return $children;
     }
 
+    /** Company scopes carry the clients-list logo URL; organisation and product rows do not. */
+    private function logoUrlForScope(ScopeTypeEnum $scopeType, string $scopeId): ?string
+    {
+        if ($scopeType !== ScopeTypeEnum::Company) {
+            return null;
+        }
+
+        $company = Company::query()->whereKey($scopeId)->first();
+
+        return $company instanceof Company
+            ? app(LogoStorageService::class)->url($company)
+            : null;
+    }
+
     private function labelForGrant(BrainGrantData $grant): string
     {
-        return match ($grant->scopeType) {
-            ScopeTypeEnum::Organisation => (string) (Organisation::query()->whereKey($grant->scopeId)->value('name') ?? $grant->scopeId),
-            ScopeTypeEnum::Company => (string) (Company::query()->whereKey($grant->scopeId)->value('name') ?? $grant->scopeId),
-            ScopeTypeEnum::Product => (string) (Product::query()->whereKey($grant->scopeId)->value('name') ?? $grant->scopeId),
-        };
+        return $this->labelForScope($grant->scopeType, $grant->scopeId) ?? $grant->scopeId;
     }
 
     /** Human-readable name of an already authorized scope. */
     public function labelFor(PerimeterData $perimeter): string
     {
-        return match ($perimeter->scopeType) {
-            ScopeTypeEnum::Organisation => (string) (Organisation::query()->whereKey($perimeter->scopeId)->value('name') ?? $perimeter->scopeId),
-            ScopeTypeEnum::Company => (string) (Company::query()->whereKey($perimeter->scopeId)->value('name') ?? $perimeter->scopeId),
-            ScopeTypeEnum::Product => (string) (Product::query()->whereKey($perimeter->scopeId)->value('name') ?? $perimeter->scopeId),
+        return $this->labelForScope($perimeter->scopeType, $perimeter->scopeId) ?? $perimeter->scopeId;
+    }
+
+    /** Resolve the name of a scope whose access has already been checked. */
+    public function labelForScope(ScopeTypeEnum $scopeType, string $scopeId): ?string
+    {
+        $label = match ($scopeType) {
+            ScopeTypeEnum::Organisation => Organisation::query()->whereKey($scopeId)->value('name'),
+            ScopeTypeEnum::Company => Company::query()->whereKey($scopeId)->value('name'),
+            ScopeTypeEnum::Product => Product::query()->whereKey($scopeId)->value('name'),
         };
+
+        return is_string($label) && $label !== '' ? $label : null;
     }
 }

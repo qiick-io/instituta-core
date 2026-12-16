@@ -306,9 +306,45 @@
             "confirmTitle": "Revocare l’accesso per {{name}}?",
             "confirmDescription": "Per collegarsi di nuovo, questa app avrà bisogno della tua autorizzazione.",
             "tabApps": "Le tue app",
-            "tabClients": "Client",
-            "clientsEmptyTitle": "Nessun client registrato",
-            "clientsEmptyDescription": "I client OAuth e MCP in ingresso registrati per questa istanza appariranno qui."
+            "tabClients": "Autorizzazioni dell’organizzazione",
+            "refresh": "Aggiorna elenco",
+            "pending": "Revoca in corso",
+            "credentialsDisabled": "Le credenziali sono disabilitate. Aggiorna l’elenco per verificare quando la revoca è completata.",
+            "revokedWithReason": "Revocato · {{reason}}",
+            "revokeFailed": "Impossibile revocare l’accesso. Aggiorna l’elenco e riprova.",
+            "reasons": {
+                "user": "Revocato da te",
+                "admin": "Revocato da un amministratore",
+                "reuse": "Riutilizzo del token di aggiornamento",
+                "reconsent": "Nuova autorizzazione",
+                "owner": "Revocato dal proprietario",
+                "client": "Revocato dall’app",
+                "expired": "Scaduto",
+                "security": "Modifica di sicurezza",
+                "signed_out_everywhere": "Disconnessione dagli altri browser",
+                "two_factor_reset": "Ripristino dei codici di recupero",
+                "two_factor_disabled": "Autenticazione a due fattori disattivata",
+                "sessions_revoked": "Sessioni revocate",
+                "admin_grant": "Revocato da un amministratore",
+                "unknown": "Motivo non disponibile"
+            },
+            "admin": {
+                "client": "App",
+                "user": "Account",
+                "status": "Stato",
+                "active": "Attivi",
+                "revoked": "Revocati",
+                "userId": "ID account",
+                "clientId": "ID app",
+                "idHint": "Inserisci un ID app o account completo.",
+                "loadFailed": "Impossibile caricare le autorizzazioni dell’organizzazione.",
+                "counts": "{{active}} attivi · {{revoked}} revocati",
+                "empty": "Nessuna autorizzazione corrisponde ai filtri.",
+                "noOrganisations": "Questa istanza non ha organizzazioni.",
+                "previous": "Precedente",
+                "next": "Successivo",
+                "confirm": "Revoca l’accesso per {{name}}."
+            }
         },
         "sessions": {
             "breadcrumb": "Sessioni",
@@ -697,9 +733,9 @@
             "none": "Nessun ambito ancora",
             "clientLabel": "Cliente: {{name}}",
             "optionName": "{{name}}, {{type}}",
-            "help": "Tutta l'organizzazione copre tutto; La tua azienda è il brain dell'agenzia.",
+            "help": "Tutte le società è il livello condiviso per ogni azienda; La tua azienda è il brain dell'agenzia.",
             "types": {
-                "organisation": "Tutta l'organizzazione",
+                "organisation": "Tutte le società",
                 "company": "Azienda",
                 "ownCompany": "La tua azienda",
                 "client": "Cliente",
@@ -802,7 +838,7 @@
                 "allProducts": "Tutti i prodotti di questa azienda",
                 "ownCompany": "{{name}} (la tua azienda)",
                 "clientCompany": "{{name}} (cliente)",
-                "organisation": "{{name}} (intera organizzazione)",
+                "organisation": "Tutte le società ({{name}})",
                 "guidanceTitle": "Come organizzare le fonti",
                 "guidanceOwnCompany": "Assegna standard e decisioni condivisi alla tua azienda. Assegna i repository al rispettivo prodotto e il lavoro dei clienti alla rispettiva azienda cliente.",
                 "guidanceAgency": "Per un’agenzia, assegna standard e guide operative all’organizzazione. Assegna i materiali dei clienti al rispettivo cliente e i repository al cliente e al prodotto. Disattiva l’ereditarietà per i prodotti che devono restare separati dai materiali dell’agenzia. Condividi una singola fonte a livello di azienda solo quando serve alle altre aziende della stessa organizzazione.",
@@ -813,7 +849,9 @@
                 "moveTitle": "Sposta in un altro cliente o prodotto",
                 "current": "Attualmente collegata a {{scope}}",
                 "saveFirst": "Salva le impostazioni della fonte prima di spostarla.",
+                "saveFirstFields": "Salva le modifiche non salvate a {{fields}} prima di spostarla.",
                 "reviewMove": "Verifica lo spostamento",
+                "reviewMoveBeforeSave": "È selezionata una destinazione di spostamento. Premi Verifica lo spostamento per confermarla: Salva le modifiche non sposta questa fonte.",
                 "confirmTitle": "Spostare {{name}}?",
                 "confirmDescription": "Sposta questa fonte e tutti i suoi contenuti indicizzati da {{from}} a {{to}}. L’accesso seguirà l’ambito di destinazione. Conferma qui per mantenere la condivisione. Il trasferimento a un’altra azienda ripristina il livello di affidabilità predefinito e richiede una nuova autorizzazione per i dati personali.",
                 "keepSharing": "Continua a condividere questa fonte aziendale con l’organizzazione",
@@ -1103,6 +1141,12 @@
             "ownerOnly": "Solo gli owner possono vedere le chiavi API.",
             "empty": "Nessuna chiave API ancora.",
             "colScope": "Ambito",
+            "scopeHelpLabel": "Informazioni sull’ambito della chiave",
+            "scopeHelp": "La chiave funziona solo nell’ambito che scegli. La selezione nell’intestazione resta invariata.",
+            "selectScope": "Scegli un ambito per questa chiave.",
+            "scopeLoading": "Caricamento delle autorizzazioni per questo ambito…",
+            "scopeUnavailable": "Impossibile caricare le autorizzazioni per questo ambito. Riprova o scegli un altro ambito.",
+            "agentNameRequired": "Inserisci un nome per l’agente.",
             "searchPlaceholder": "Cerca chiavi…",
             "create": "Crea chiave API",
             "createDescription": "Dai alla chiave il nome del client che la usa, scegli cosa può fare e imposta una scadenza obbligatoria entro {{maximum}} giorni.",
@@ -1658,6 +1702,13 @@
             "groupsHint": "I ruoli dei gruppi si sommano ai ruoli diretti per i permessi di amministrazione.",
             "groupsPlaceholder": "Seleziona gruppi",
             "username": "Nome utente"
+        },
+        "sessions": {
+            "revoke": "Revoca sessioni",
+            "confirm": "Revoca tutte le sessioni dei browser e le app collegate per {{name}}.",
+            "revoked": "Sessioni dei browser e app collegate revocate.",
+            "appsIncomplete": "Le sessioni dei browser sono state revocate. La revoca delle app collegate è incompleta.",
+            "failed": "Impossibile revocare le sessioni dei browser."
         }
     },
     "roles": {
@@ -2380,7 +2431,13 @@
             "effectiveAccess": "Questo client può…",
             "unavailable": "Non hai accessi da condividere con questo client.",
             "deny": "Nega",
-            "approve": "Collega"
+            "approve": "Collega",
+            "topLevel": "Avvia l’autorizzazione in una scheda del browser principale.",
+            "stepUp": "Conferma la tua identità per collegare questa app.",
+            "manageFactors": "Gestisci passkey e autenticazione a due fattori",
+            "sensitiveRequiresWrite": "Seleziona l’accesso in scrittura per abilitare queste autorizzazioni aggiuntive.",
+            "publishScope": "Consenti la pubblicazione delle modifiche alla base di conoscenza",
+            "deleteScope": "Consenti le richieste di eliminazione degli elementi"
         }
     },
     "passwordInput": {
@@ -2407,5 +2464,25 @@
         "description": "Riprova a caricare questi risultati.",
         "retrying": "Nuovo tentativo…",
         "retry": "Riprova"
+    },
+    "stepUp": {
+        "title": "Conferma la tua identità",
+        "passkey": "Passkey",
+        "totp": "Codice di autenticazione",
+        "passwordAndTotp": "Password e codice di autenticazione",
+        "identityProvider": "Accedi di nuovo tramite il tuo provider",
+        "recoveryCode": "Codice di recupero",
+        "code": "Inserisci il codice di autenticazione",
+        "password": "Password attuale",
+        "confirm": "Conferma",
+        "anotherMethod": "Usa un altro metodo",
+        "loading": "Verifica dei metodi disponibili…",
+        "loadFailed": "Impossibile verificare i metodi di conferma disponibili.",
+        "blocked": "Non è disponibile un metodo di conferma per questa azione.",
+        "enrolMethod": "Aggiungi un metodo di conferma nelle impostazioni di sicurezza per continuare.",
+        "expired": "La conferma è scaduta. Conferma di nuovo per continuare.",
+        "invalid": "Impossibile verificare le credenziali. Riprova.",
+        "sessionEnded": "La sessione è terminata. Accedi di nuovo per continuare.",
+        "throttled": "Troppe richieste. Attendi un minuto prima di riprovare."
     }
 }

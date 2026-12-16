@@ -16,6 +16,15 @@ use Illuminate\Database\Eloquent\Builder;
  */
 trait AppliesPerimeterScopeTrait
 {
+    /** MySQL views expose the invisible index key in SELECT *, so keep it out of hydrated records. */
+    public function newFromBuilder($attributes = [], $connection = null)
+    {
+        $attributes = (array) $attributes;
+        unset($attributes['perimeter_record_key']);
+
+        return parent::newFromBuilder($attributes, $connection);
+    }
+
     /**
      * @param  Builder<static>  $query
      * @return Builder<static>

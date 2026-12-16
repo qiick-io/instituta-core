@@ -6,18 +6,38 @@ namespace App\Services;
 
 use App\Models\Item;
 use App\Models\ItemSection;
+use Closure;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Keeps SQLite FTS5 rows in sync with item_sections / items.
+ * Keeps SQLite and MySQL keyword projections in sync with item_sections / items.
  * Postgres uses a generated tsvector column — no writer work.
  */
 final class SearchIndexWriterService
 {
+    /**
+     * @template TResult
+     *
+     * @param  Closure(): TResult  $write
+     * @return TResult
+     */
+    public function batchSections(string $itemId, Closure $write): mixed
+    {
+        $index = $this->mysqlIndex();
+
+        return $index->isInstalled() ? $index->batchSections($itemId, $write) : $write();
+    }
+
     public function upsertSection(ItemSection $section): void
     {
+        if ($this->mysqlIndex()->isInstalled()) {
+            $this->mysqlIndex()->upsertSection($section);
+
+            return;
+        }
+
         if (! $this->sqliteFtsReady()) {
             return;
         }
@@ -44,8 +64,14 @@ final class SearchIndexWriterService
         ]);
     }
 
-    public function deleteSection(string $sectionId): void
+    public function deleteSection(string $sectionId, string $itemId): void
     {
+        if ($this->mysqlIndex()->isInstalled()) {
+            $this->mysqlIndex()->refreshStatistics($itemId);
+
+            return;
+        }
+
         if (! $this->sqliteFtsReady()) {
             return;
         }
@@ -60,15 +86,25 @@ final class SearchIndexWriterService
      */
     public function deleteByItemIds(array $itemIds): void
     {
-        if ($itemIds === [] || ! $this->sqliteFtsReady()) {
+        if ($itemIds === []) {
             return;
         }
 
-        DB::table('item_sections_fts')->whereIn('item_id', $itemIds)->delete();
+        if ($this->mysqlIndex()->isInstalled()) {
+            $this->mysqlIndex()->deleteByItemIds($itemIds);
+        } elseif ($this->sqliteFtsReady()) {
+            DB::table('item_sections_fts')->whereIn('item_id', $itemIds)->delete();
+        }
     }
 
     public function refreshItem(Item $item): void
     {
+        if ($this->mysqlIndex()->isInstalled()) {
+            $this->mysqlIndex()->refreshItem($item->id);
+
+            return;
+        }
+
         if (! $this->sqliteFtsReady()) {
             return;
         }
@@ -86,6 +122,19 @@ final class SearchIndexWriterService
         if ($this->sqliteFtsReady()) {
             DB::table('item_sections_fts')->whereIn('item_id', $itemIds)->update($columns);
         }
+    }
+
+    /** Bulk deletes bypass the section observer. The MySQL projection itself cascades. */
+    public function refreshAfterSectionDeletes(string $itemId): void
+    {
+        if ($this->mysqlIndex()->isInstalled()) {
+            $this->mysqlIndex()->refreshStatistics($itemId);
+        }
+    }
+
+    private function mysqlIndex(): MysqlKeywordIndexService
+    {
+        return app(MysqlKeywordIndexService::class);
     }
 
     private function sqliteFtsReady(): bool

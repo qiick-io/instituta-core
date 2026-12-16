@@ -8,17 +8,14 @@ use App\Actions\CreateBrainApiKeyAction;
 use App\Actions\RevokeApiKeyAction;
 use App\Actions\RotateApiKeyAction;
 use App\Data\CreateBrainApiKeyData;
-use App\Enums\ApiKeyScopeEnum;
 use App\Exceptions\ApiKeyScopeException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Brain\StoreApiKeyRequest;
 use App\Models\ApiKey;
 use App\Models\User;
 use App\Services\BrainKeysService;
-use App\Services\BrainWriteGateService;
 use App\Services\McpApiKeyLifetimeService;
-use App\Services\NativePublishingPolicyService;
-use App\Services\SessionPerimeterService;
+use App\Services\SessionBootstrapService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -38,29 +35,19 @@ final class KeysController extends Controller
 
     public function __construct(
         private readonly BrainKeysService $keys,
-        private readonly SessionPerimeterService $sessions,
         private readonly McpApiKeyLifetimeService $mcpLifetime,
     ) {}
 
-    public function index(Request $request, BrainWriteGateService $writes): Response
+    public function index(Request $request, SessionBootstrapService $sessions): Response
     {
         $user = $request->user();
         abort_unless($user instanceof User, 401);
 
         Gate::authorize('viewAny', ApiKey::class);
 
-        $perimeter = $this->sessions->optionalPerimeter($request);
-
         return Inertia::render('settings/api-keys', [
             ...$this->keys->listFor($user),
-            // The areas a new key can be limited to (#334).
-            'areaOptions' => $perimeter === null ? [] : $this->keys->areaOptionsFor($perimeter),
-            // Write keys follow the issuer's propose ceiling (owner/member), not a kill switch.
-            'canIssueWriteKey' => $perimeter !== null && $writes->perimeterMayPropose($perimeter),
-            'canIssuePublishKey' => $perimeter !== null && app(NativePublishingPolicyService::class)
-                ->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId, ApiKeyScopeEnum::BrainPublish),
-            'canIssueDeleteKey' => $perimeter !== null && app(NativePublishingPolicyService::class)
-                ->canDelegate($user, $perimeter->scopeType, $perimeter->scopeId, ApiKeyScopeEnum::BrainDelete),
+            'creationScopes' => $this->keys->creationScopes($sessions->forRequest($request)),
             'keyExpiry' => $this->mcpLifetime->issuanceOptions(),
         ]);
     }
@@ -70,8 +57,8 @@ final class KeysController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 401);
 
-        $perimeter = $this->sessions->requirePerimeter($request);
-        $owner = $this->sessions->personPrincipal($user);
+        $perimeter = $request->requireSelectedPerimeter();
+        $owner = $request->personPrincipal();
         abort_if($owner === null, 403);
 
         try {
@@ -82,7 +69,7 @@ final class KeysController extends Controller
                 $user,
             );
         } catch (ApiKeyScopeException $exception) {
-            return back()->withErrors(['scopes' => $exception->getMessage()]);
+            return back()->withErrors([$exception->field => $exception->getMessage()]);
         } catch (InvalidArgumentException $exception) {
             return back()->withErrors(['name' => $exception->getMessage()]);
         }

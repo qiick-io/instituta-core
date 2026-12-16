@@ -16,6 +16,11 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0006 | Source visibility is default and maximum          | 2026-12-14 | Accepted |
 | 0007 | Organisation principals and Spatie teams          | 2026-11-22 | Accepted |
 | 0008 | Public deterministic retrieval evals in CI        | 2026-12-14 | Accepted |
+| 0009 | Rank governing context before evidence            | 2026-12-15 | Accepted |
+| 0010 | Bound live MySQL keyword ranking                   | 2026-12-15 | Accepted |
+| 0011 | Explicit API key issuance scope                    | 2026-12-15 | Accepted |
+| 0012 | Native document imports over MCP                   | 2026-12-15 | Accepted |
+| 0013 | Bound source index writes                          | 2026-12-15 | Accepted |
 
 ## Fleet decisions implemented here
 

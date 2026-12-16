@@ -113,11 +113,12 @@ it('returns 404 when MCP is disabled', function (): void {
                 'Authorization' => 'Bearer '.$seed['plain']])->assertNotFound();
 });
 
-it('returns 401 without a bearer key when MCP is enabled', function (): void {
+it('returns an OAuth challenge for a non-browser client without a bearer key', function (): void {
     config(['instituta.mcp.enabled' => true]);
 
     $headers = mcpHeaders();
     unset($headers['Authorization']);
+    $headers['User-Agent'] = 'Python-urllib/3.13';
 
     $this->postJson('/mcp', [
         'jsonrpc' => '2.0',
@@ -126,7 +127,7 @@ it('returns 401 without a bearer key when MCP is enabled', function (): void {
         'params' => [
             'protocolVersion' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
             'capabilities' => [],
-            'clientInfo' => ['name' => 'test', 'version' => '0']]], $headers)->assertUnauthorized()->assertJsonPath('error.data.error', 'unauthenticated');
+            'clientInfo' => ['name' => 'test', 'version' => '0']]], $headers)->assertUnauthorized()->assertHeader('WWW-Authenticate')->assertJsonPath('error.data.error', 'unauthenticated');
 });
 
 it('returns a retryable MCP tool error without database details when a select times out', function (): void {
@@ -650,7 +651,7 @@ it('loads the graph neighbours with one perimeter query per link batch', functio
     $graph = json_decode($response, true, flags: JSON_THROW_ON_ERROR);
     expect(array_column($graph['nodes'], 'id'))->toEqualCanonicalizing([$root->id, ...$neighbours->modelKeys()])
         ->and($graph['edges'])->toHaveCount(5)
-        ->and(array_filter($queries, fn (array $entry): bool => preg_match('/\bfrom \(select \* from ["`]?items["`]?\s+where /i', $entry['query']) === 1))
+        ->and(array_filter($queries, fn (array $entry): bool => preg_match('/\bfrom \(select \* from ["`]brain_scoped_items["`] as ["`]items["`]\s+where /i', $entry['query']) === 1))
         ->toHaveCount(2);
 });
 
@@ -807,3 +808,12 @@ it('rejects keys without brain:read over HTTP', function (): void {
                 ...mcpHeaders(),
                 'Authorization' => 'Bearer '.$seed['plain']])->assertForbidden();
 });
+
+it('accepts query aliases and identifies missing MCP search inputs', function (string $tool): void {
+    $seed = seedOwnerKey();
+    $call = fn (array $arguments): TestResponse => mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => $arguments]);
+
+    $call(['query' => 'widget'])->assertJsonStructure(['result' => ['structuredContent']]);
+    $call([])->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', fn (string $message): bool => str_contains($message, 'q (or query)'));
+})->with(['instituta_search', 'instituta_context']);

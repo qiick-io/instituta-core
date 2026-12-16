@@ -13,6 +13,7 @@ use App\Enums\SourceAdapterEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\SyncSourceJob;
+use App\Models\Company;
 use App\Models\GitCredential;
 use App\Models\Item;
 use App\Models\ItemAlias;
@@ -22,6 +23,7 @@ use App\Models\ItemRevision;
 use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Source;
 use App\Models\SourceVersion;
 use App\Models\StructuredRow;
@@ -34,11 +36,13 @@ use App\Services\SectionHtmlRendererService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncBudgetService;
 use App\Services\SourceSyncService;
+use App\Services\SourceWritePressureService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Dotenv\Dotenv;
 use Illuminate\Contracts\Queue\Job;
 use Illuminate\Database\Events\TransactionCommitted;
+use Illuminate\Database\QueryException;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -122,6 +126,41 @@ it('syncs a local source and indexes fixture items', function (): void {
         ->and(SourceVersion::query()->where('source_id', $source->id)->where('label', 'HEAD')->exists())->toBeTrue()
         ->and(VaultVersion::query()->where('organisation_id', $organisation->id)->count())->toBe(1)
         ->and($source->last_sync_report)->toHaveKeys(['items_upserted', 'skipped', 'issues', 'commit']);
+});
+
+it('reports unregistered product selectors without changing item memberships', function (): void {
+    $workspace = storage_path('framework/testing/sync-product-selectors-'.Str::uuid7());
+    File::ensureDirectoryExists($workspace);
+
+    try {
+        $organisation = Organisation::factory()->create();
+        $company = Company::factory()->own()->create(['organisation_id' => $organisation->id]);
+        $product = Product::factory()->create(['company_id' => $company->id, 'slug' => 'paper-sail']);
+        $foreign = Product::factory()->create();
+        $declarations = [
+            'slug' => $product->slug,
+            'uuid' => $product->id,
+            'fleet' => 'fleet',
+            'typo' => 'paper-sails',
+            'foreign' => $foreign->id,
+        ];
+        foreach ($declarations as $name => $selector) {
+            File::put($workspace.'/'.$name.'.md', "---\nproduct: {$selector}\n---\n\n## Sail check\n\nCheck the paper sail.\n");
+        }
+
+        $source = app(SourceRegistryService::class)->add($organisation, 'Sail checks', SourceProviderEnum::Local, localPath: $workspace);
+        $report = app(SourceSyncService::class)->sync($source);
+        $issues = collect($report['issues'])->where('code', 'unregistered_product');
+
+        expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok)
+            ->and($report['items_upserted'])->toBe(count($declarations))
+            ->and($source->last_sync_report['issues'])->toEqual($report['issues'])
+            ->and($issues->pluck('path')->all())->toEqualCanonicalizing(['foreign.md', 'typo.md'])
+            ->and($issues->pluck('severity')->all())->toBe(['warning', 'warning'])
+            ->and(Item::query()->where('source_id', $source->id)->whereNotNull('product_id')->exists())->toBeFalse();
+    } finally {
+        File::deleteDirectory($workspace);
+    }
 });
 
 it('indexes ten nested and sibling headings with bounded identifiers and working section links', function (): void {
@@ -241,7 +280,14 @@ it('reports a failing item, rolls back its move and links and retries it on the 
         File::put($workspace.'/new.md', "---\nstable_key: guide\n---\n# New\n\n[Reject](broken-target.md)");
         File::put($workspace.'/original.md', "---\nstable_key: swap\n---\n# Swap");
         File::put($workspace.'/remaining.md', '# Updated');
-        DB::unprepared("CREATE TEMP TRIGGER reject_test_item_link BEFORE INSERT ON item_links WHEN NEW.target = 'broken-target.md' BEGIN SELECT RAISE(ABORT, 'fixture link rejected'); END");
+        $shouldReject = true;
+        $connection = DB::connection();
+        $connection->beforeExecuting(static function (string $sql, array $bindings) use ($connection, &$shouldReject): void {
+            if ($shouldReject && preg_match('/^insert into ["`]item_links["`]/', $sql) === 1
+                && in_array('broken-target.md', $bindings, true)) {
+                throw new QueryException($connection->getName(), $sql, $bindings, new PDOException('Fixture link rejected.', 23000));
+            }
+        });
 
         try {
             $report = $sync->sync($source);
@@ -262,7 +308,7 @@ it('reports a failing item, rolls back its move and links and retries it on the 
                 ->and(ItemRevision::query()->where('item_id', $guide->id)->count())->toBe(1)
                 ->and(Item::query()->where('source_id', $source->id)->pluck('title')->all())->toContain('First', 'Updated');
         } finally {
-            DB::unprepared('DROP TRIGGER reject_test_item_link');
+            $shouldReject = false;
         }
 
         expect($sync->sync($source, isForced: false))->toMatchArray(['items_upserted' => 4, 'links_upserted' => 1, 'issues' => []])
@@ -305,7 +351,7 @@ it('keeps earlier chunks and safely finishes the same commit once the database c
             'reason' => 'database_connection_lost',
             'is_retryable' => true,
             'phase' => 'item indexing',
-            'chunk' => 2,
+            'chunk' => DB::getDriverName() === 'mysql' ? 6 : 2,
             'items_upserted' => 25,
             'sections_upserted' => 25,
         ])->and($report['message'])->toContain('Retry the sync')->not->toContain('SQLSTATE')
@@ -975,6 +1021,32 @@ it('settles an interrupted queued sync only when the failed attempt owned the so
         ->and($source->last_sync_report)->toMatchArray(['reason' => 'sync_failed', 'items_upserted' => 0]);
 
     expect(Cache::lock('instituta.source-sync:'.$source->id)->get())->toBeFalse();
+});
+
+it('keeps the previous vault published when an import yields between committed chunks', function (): void {
+    $source = app(SourceRegistryService::class)->add(
+        Organisation::factory()->create(), 'Pressure fixture', SourceProviderEnum::Local,
+        localPath: base_path('tests/Unit/Brain/Fixtures/native'),
+    );
+    $sync = app(SourceSyncService::class);
+    $sync->sync($source);
+    $previous = VaultVersion::query()->where('organisation_id', $source->organisation_id)->whereNotNull('sequence')->sole();
+    $jobId = Str::uuid7()->toString();
+    $this->mock(SourceWritePressureService::class)->shouldReceive('isUnderPressure')->andReturn(false, true);
+
+    $report = $sync->sync($source, jobId: $jobId, shouldRebuild: true);
+
+    expect($report)->toMatchArray(['reason' => 'database_busy'])
+        ->and($report['items_upserted'])->toBeGreaterThan(0)
+        ->and($source->refresh()->sync_status)->toBe(SyncStatusEnum::Restarting)
+        ->and($source->last_sync_report['reason'])->toBe('database_busy')
+        ->and(VaultVersion::query()->where('organisation_id', $source->organisation_id)->whereNotNull('sequence')->sole()->id)->toBe($previous->id);
+
+    $this->instance(SourceWritePressureService::class, new SourceWritePressureService);
+    $sync->sync($source, jobId: $jobId, shouldRebuild: true);
+
+    expect($source->refresh()->sync_status)->toBe(SyncStatusEnum::Ok)
+        ->and(VaultVersion::query()->where('sync_job_id', $jobId)->whereNotNull('sequence')->exists())->toBeTrue();
 });
 
 it('persists structured tables and rows from a shadcn registry source', function (): void {

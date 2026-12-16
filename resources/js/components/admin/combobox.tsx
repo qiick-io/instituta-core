@@ -1,5 +1,5 @@
 import { Check, ChevronsUpDown } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import {
@@ -23,6 +23,8 @@ export type ComboboxOption = {
     label: string;
     /** Extra tokens cmdk matches when filtering (aliases, codes). */
     keywords?: string[];
+    /** Optional leading content (avatar, icon) shown in the list and on the trigger. */
+    leading?: ReactNode;
 };
 
 export type ComboboxProps = {
@@ -142,17 +144,18 @@ export function Combobox({
                         aria-required={required ? true : undefined}
                         disabled={disabled}
                         className={cn(
-                            'h-control w-full justify-between overflow-hidden font-normal focus-visible:ring-offset-0',
+                            'h-control w-full justify-between gap-2 overflow-hidden font-normal focus-visible:ring-offset-0',
                             FIELD_FOCUS_RING,
                             FIELD_OPEN_BORDER,
                             !selectedOption && 'text-muted-foreground',
                             className,
                         )}
                     >
-                        <span className="truncate text-left">
-                            {triggerLabel}
+                        <span className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                            {selectedOption?.leading}
+                            <span className="truncate">{triggerLabel}</span>
                         </span>
-                        <ChevronsUpDown className="ml-2 size-4 shrink-0 opacity-50" />
+                        <ChevronsUpDown className="size-4 shrink-0 opacity-50" />
                     </Button>
                 </PopoverTrigger>
                 <PopoverContent
@@ -208,6 +211,7 @@ export function Combobox({
                                                         setIsOpen(false);
                                                     }}
                                                 >
+                                                    {option.leading}
                                                     <span className="flex-1 truncate">
                                                         {option.label}
                                                     </span>
