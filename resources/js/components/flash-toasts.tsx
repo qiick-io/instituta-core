@@ -1,52 +1,30 @@
-import { usePage } from '@inertiajs/react';
-import { useEffect, useRef } from 'react';
+import { router } from '@inertiajs/react';
+import { useEffect } from 'react';
+import { flashToastFromEventDetail } from '@/lib/flash-delivery';
 import { toast } from '@/lib/toast';
 
-type FlashBag = {
-    success?: string | null;
-    error?: string | null;
-    warning?: string | null;
-};
-
 /**
- * Surfaces session flash success/error/warning as toasts after Inertia redirects.
+ * Surfaces Inertia `flash.toast` payloads through `@/lib/toast`.
  *
- * Copied from externa-core flash-toasts; toast only through `@/lib/toast`.
+ * Each `router.on('flash')` delivery announces once, so two operations with
+ * the same copy both toast and a remount cannot replay a spent delivery
+ * (docs/notifications.md FB1). Routine Settings saves keep their inline Saved
+ * signal and do not use this consumer.
  */
 export function FlashToasts() {
-    const flash = (usePage().props as { flash?: FlashBag }).flash;
-    const last = useRef<string>('');
-
     useEffect(() => {
-        const success =
-            typeof flash?.success === 'string' ? flash.success : null;
-        const error = typeof flash?.error === 'string' ? flash.error : null;
-        const warning =
-            typeof flash?.warning === 'string' ? flash.warning : null;
-        const key = `${success ?? ''}|${error ?? ''}|${warning ?? ''}`;
+        return router.on('flash', (event) => {
+            const flashToast = flashToastFromEventDetail(
+                (event as CustomEvent).detail,
+            );
 
-        if (!success && !error && !warning) {
-            return;
-        }
+            if (!flashToast) {
+                return;
+            }
 
-        if (key === last.current) {
-            return;
-        }
-
-        last.current = key;
-
-        if (success) {
-            toast.success(success);
-        }
-
-        if (error) {
-            toast.error(error);
-        }
-
-        if (warning) {
-            toast.warning(warning);
-        }
-    }, [flash?.success, flash?.error, flash?.warning]);
+            toast[flashToast.type](flashToast.message);
+        });
+    }, []);
 
     return null;
 }

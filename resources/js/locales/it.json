@@ -307,6 +307,7 @@
             "confirmDescription": "Per collegarsi di nuovo, questa app avrà bisogno della tua autorizzazione.",
             "tabApps": "Le tue app",
             "tabClients": "Autorizzazioni dell’organizzazione",
+            "tabsLabel": "Viste delle app collegate",
             "refresh": "Aggiorna elenco",
             "pending": "Revoca in corso",
             "credentialsDisabled": "Le credenziali sono disabilitate. Aggiorna l’elenco per verificare quando la revoca è completata.",
@@ -1709,7 +1710,9 @@
             "rolesLocked": "Non puoi cambiare i tuoi ruoli.",
             "groupsHint": "I ruoli dei gruppi si sommano ai ruoli diretti per i permessi di amministrazione.",
             "groupsPlaceholder": "Seleziona gruppi",
-            "username": "Nome utente"
+            "username": "Nome utente",
+            "create": "Crea utente",
+            "save": "Salva utente"
         },
         "sessions": {
             "revoke": "Revoca sessioni",
@@ -2040,8 +2043,13 @@
             "bulkForceDeleteTitle_many": "Eliminare definitivamente {{count}} gruppi selezionati?",
             "bulkForceDeleteTitle_other": "Eliminare definitivamente {{count}} gruppi selezionati?",
             "bulkForceDeleteDescription": "I gruppi selezionati verranno rimossi definitivamente. L’operazione non può essere annullata.",
+            "bulkForceDeletePhrase_one": "elimina definitivamente {{count}} gruppo",
+            "bulkForceDeletePhrase_many": "elimina definitivamente {{count}} gruppi",
+            "bulkForceDeletePhrase_other": "elimina definitivamente {{count}} gruppi",
             "forceDeleteTitle": "Eliminare definitivamente il gruppo “{{name}}”?",
-            "forceDeleteDescription": "Il gruppo verrà rimosso definitivamente. L’operazione non può essere annullata."
+            "forceDeleteDescription": "Il gruppo verrà rimosso definitivamente. L’operazione non può essere annullata.",
+            "actionFailed": "L’azione non è riuscita. Riprova o annulla.",
+            "restoreFailed": "Il ripristino non è riuscito. Riprova."
         },
         "title": "Gruppi",
         "newGroup": "Nuovo gruppo",

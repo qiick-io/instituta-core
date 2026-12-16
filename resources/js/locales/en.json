@@ -297,6 +297,7 @@
             "confirmDescription": "This app will need your permission to connect again.",
             "tabApps": "Your apps",
             "tabClients": "Organisation grants",
+            "tabsLabel": "Connected apps views",
             "refresh": "Refresh list",
             "pending": "Revocation pending",
             "credentialsDisabled": "Credentials are disabled. Refresh the list to check when revocation completes.",
@@ -1679,7 +1680,9 @@
             "rolesLocked": "You cannot change your own roles.",
             "groupsHint": "Group roles are added to the direct roles for admin permissions.",
             "groupsPlaceholder": "Select groups",
-            "username": "Username"
+            "username": "Username",
+            "create": "Create user",
+            "save": "Save user"
         },
         "sessions": {
             "revoke": "Revoke sessions",
@@ -2006,8 +2009,12 @@
             "bulkForceDeleteTitle_one": "Delete {{count}} selected group permanently?",
             "bulkForceDeleteTitle_other": "Delete {{count}} selected groups permanently?",
             "bulkForceDeleteDescription": "Selected groups will be permanently removed. This cannot be undone.",
+            "bulkForceDeletePhrase_one": "delete {{count}} group permanently",
+            "bulkForceDeletePhrase_other": "delete {{count}} groups permanently",
             "forceDeleteTitle": "Delete group “{{name}}” permanently?",
-            "forceDeleteDescription": "This group will be permanently removed. This cannot be undone."
+            "forceDeleteDescription": "This group will be permanently removed. This cannot be undone.",
+            "actionFailed": "The action failed. Try again or cancel.",
+            "restoreFailed": "The restore failed. Try again."
         },
         "title": "Groups",
         "newGroup": "New group",
