@@ -2434,7 +2434,6 @@
             "approve": "Collega",
             "topLevel": "Avvia l’autorizzazione in una scheda del browser principale.",
             "stepUp": "Conferma la tua identità per collegare questa app.",
-            "manageFactors": "Gestisci passkey e autenticazione a due fattori",
             "sensitiveRequiresWrite": "Seleziona l’accesso in scrittura per abilitare queste autorizzazioni aggiuntive.",
             "publishScope": "Consenti la pubblicazione delle modifiche alla base di conoscenza",
             "deleteScope": "Consenti le richieste di eliminazione degli elementi"
@@ -2480,6 +2479,7 @@
         "loadFailed": "Impossibile verificare i metodi di conferma disponibili.",
         "blocked": "Non è disponibile un metodo di conferma per questa azione.",
         "enrolMethod": "Aggiungi un metodo di conferma nelle impostazioni di sicurezza per continuare.",
+        "setUpMethod": "Configura passkey o 2FA",
         "expired": "La conferma è scaduta. Conferma di nuovo per continuare.",
         "invalid": "Impossibile verificare le credenziali. Riprova.",
         "sessionEnded": "La sessione è terminata. Accedi di nuovo per continuare.",

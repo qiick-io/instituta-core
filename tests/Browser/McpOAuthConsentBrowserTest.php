@@ -188,6 +188,32 @@ it('returns access_denied to the loopback client when the user denies', function
         ->and($response['state'] ?? null)->toBe('opaque-state');
 });
 
+it('offers a primary security footer when step-up has no eligible method', function (string $mode): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $owner = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
+    $this->actingAs($owner);
+    [, $authorize] = loopbackAuthorization();
+
+    $browser = visit($authorize);
+    $page = ($mode === 'dark' ? $browser->inDarkMode() : $browser->inLightMode())
+        ->waitForText('This client can read the brain and report gaps.');
+    $page->click('button[type="submit"]')
+        ->waitForText('Confirm it’s you')
+        ->assertSee('No eligible confirmation method is available for this action.')
+        ->assertDontSee('Manage passkeys and two-factor authentication')
+        ->assertSee('Set up passkey or 2FA')
+        ->assertSee('Cancel')
+        ->assertScript(<<<'JS'
+            () => {
+                const link = document.querySelector('[role="alertdialog"] a');
+                return link?.textContent?.trim() === 'Set up passkey or 2FA'
+                    && typeof link.getAttribute('href') === 'string'
+                    && link.getAttribute('href').includes('/settings/security');
+            }
+            JS, true);
+})->with(['light', 'dark']);
+
 it('keeps the consent controls unmounted inside a frame', function (): void {
     config([
         'security.x_frame_options' => 'SAMEORIGIN',

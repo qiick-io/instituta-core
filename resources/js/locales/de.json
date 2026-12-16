@@ -2396,7 +2396,6 @@
             "approve": "Verbinden",
             "topLevel": "Starte die Autorisierung in einem eigenständigen Browser-Tab.",
             "stepUp": "Bestätige deine Identität, um diese App zu verbinden.",
-            "manageFactors": "Passkeys und Zwei-Faktor-Authentifizierung verwalten",
             "sensitiveRequiresWrite": "Wähle Schreibzugriff, um diese zusätzlichen Berechtigungen zu aktivieren.",
             "publishScope": "Veröffentlichung von Änderungen an der Wissensbasis zulassen",
             "deleteScope": "Löschanfragen für Wissenseinträge zulassen"
@@ -2441,6 +2440,7 @@
         "loadFailed": "Verfügbare Bestätigungsmethoden konnten nicht geprüft werden.",
         "blocked": "Für diese Aktion ist keine geeignete Bestätigungsmethode verfügbar.",
         "enrolMethod": "Füge in den Sicherheitseinstellungen eine Bestätigungsmethode hinzu, um fortzufahren.",
+        "setUpMethod": "Passkey oder 2FA einrichten",
         "expired": "Deine Bestätigung ist abgelaufen. Bestätige deine Identität erneut.",
         "invalid": "Die Anmeldedaten konnten nicht geprüft werden. Versuche es erneut.",
         "sessionEnded": "Deine Sitzung ist beendet. Melde dich erneut an.",

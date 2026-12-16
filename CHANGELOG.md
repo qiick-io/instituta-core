@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Step-up “Confirm it’s you” blocked state: warning body and a primary **Set up passkey or 2FA** footer button to Account → Security instead of a plain body text link (adopts app-ui `@qiick/step-up-dialog` recoveryHref; Team Leader step-up modal item).
+
 ### Added
 
 - **MCP OAuth 1.0.0-rc.3.** Approving a connection requires a user-verified passkey or password plus authenticator code. Browser-bound consent requires HTTPS, including behind self-hosted proxies. Delegated publication and deletion require explicit selection. Connected apps shows pending revocations and 30 days of revoked grants, and gives organisation owners and instance super-administrators organisation-scoped oversight. Global browser sign-out, two-factor disable or reset, and administrator session revocation retire the affected account’s OAuth credentials. Refresh-token reuse is recorded in Activity. [Upgrade instructions](docs/upgrade.md#mcp-oauth-100-rc3)
