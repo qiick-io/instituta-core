@@ -42,6 +42,7 @@ use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Mcp\Enums\ProtocolVersion;
 use Spatie\Activitylog\Models\Activity;
+use Tests\Support\McpOutputSchemaAssertions;
 
 beforeEach(function (): void {
     config(['instituta.mcp.enabled' => true]);
@@ -121,15 +122,20 @@ it('lists an allowlisted status view without locations, reports or secrets', fun
         'last_sync_report' => [
             'reason' => 'sync_failed', 'message' => 'Denied token acme-secret in /srv/checkout', 'read_path' => '/srv/checkout',
             'items_upserted' => 3, 'sections_upserted' => 7, 'skipped' => [['path' => 'people/salaries.md']], 'issues' => [],
+            Source::DECLARED_TRUST_REPORT_KEY => TrustLevelEnum::Reference->value,
         ],
     ])->save();
     $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesRead->value]);
 
-    $result = sourceTool($plain, 'instituta_sources')->json('result.structuredContent');
+    $schemas = McpOutputSchemaAssertions::fromDiscovery(sourceMcp($plain, 'tools/list'));
+    $response = sourceTool($plain, 'instituta_sources');
+    $schemas->assertOutput('instituta_sources', $response);
+    $result = $response->json('result.structuredContent');
     $encoded = json_encode($result);
 
     expect($result['sources'][0])->toMatchArray(['id' => $this->source->id, 'host' => 'github.com', 'sync_status' => 'failed'])
         ->and($result['sources'][0]['last_sync']['reason'])->toBe('sync_failed')
+        ->and($result['sources'][0]['declared_trust_level'])->toBe('reference')
         ->and($result['connections'][0])->toBe([
             'id' => $this->connection->id, 'host' => 'github.com', 'kind' => 'github_fine_grained',
             'is_read_only' => (bool) $this->connection->is_read_only, 'expires_at' => $this->connection->expires_at->toIso8601String(),
@@ -138,6 +144,11 @@ it('lists an allowlisted status view without locations, reports or secrets', fun
     foreach (['Handbook', 'GitHub read', 'handbook-private-name', 'secret-folder', '/srv/checkout', 'acme-secret', 'salaries', $this->connection->secret, 'secret_hint'] as $hidden) {
         expect($encoded)->not->toContain($hidden);
     }
+
+    $this->source->forceFill(['remote_url' => 'https://github.com:invalid/repo'])->save();
+    $legacy = sourceTool($plain, 'instituta_sources', ['source_id' => $this->source->id])
+        ->assertJsonPath('result.structuredContent.sources.0.host', null);
+    $schemas->assertOutput('instituta_sources', $legacy);
 });
 
 it('refuses when the key creator lost the owner role or another organisation owns the source', function (): void {
@@ -307,7 +318,7 @@ it('refuses a denied repository at registration and fetch even when its path is 
 });
 
 it('runs the whole source flow over MCP', function (): void {
-    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value, ApiKeyScopeEnum::SourcesWrite->value]);
 
     sourceMcp($plain, 'initialize', [
         'protocolVersion' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
@@ -315,17 +326,37 @@ it('runs the whole source flow over MCP', function (): void {
         'clientInfo' => ['name' => 'test', 'version' => '0'],
     ])->assertOk()->assertJsonPath('result.instructions', fn (string $instructions): bool => str_contains($instructions, 'instituta_sources'));
 
-    $listed = sourceTool($plain, 'instituta_sources')->json('result.structuredContent');
-    $sourceId = $listed['sources'][0]['id'];
-    $updated = sourceTool($plain, 'instituta_source_update', ['source_id' => $sourceId, 'sync_interval_minutes' => 0])
-        ->json('result.structuredContent.source');
-    $synced = sourceTool($plain, 'instituta_source_sync', ['source_id' => $sourceId])->json('result.structuredContent');
-    $status = sourceTool($plain, 'instituta_sources', ['source_id' => $sourceId])->json('result.structuredContent.sources');
+    $discovery = sourceMcp($plain, 'tools/list');
+    $schemas = McpOutputSchemaAssertions::fromDiscovery($discovery);
+    expect($schemas->tools())->toEqualCanonicalizing([
+        'instituta_context', 'instituta_search', 'instituta_read', 'instituta_changes', 'instituta_propose',
+        'instituta_feedback', 'instituta_sources', 'instituta_source_update', 'instituta_source_sync',
+    ]);
+    $outputSchemas = array_column($discovery->json('result.tools'), 'outputSchema', 'name');
+    foreach ([
+        'instituta_sources' => ['sources.items', 'sources.items.properties.last_sync', 'sources.items.properties.pending_requests.items', 'connections.items', 'links'],
+        'instituta_source_update' => ['source', 'source.properties.last_sync', 'source.properties.pending_requests.items', 'links'],
+    ] as $tool => $objectPaths) {
+        foreach ($objectPaths as $path) {
+            expect(data_get($outputSchemas[$tool], 'properties.'.$path.'.additionalProperties'))->toBeFalse($tool.'.'.$path);
+        }
+    }
+    $listed = sourceTool($plain, 'instituta_sources');
+    $schemas->assertOutput('instituta_sources', $listed);
+    $sourceId = $listed->json('result.structuredContent.sources.0.id');
+    $updated = sourceTool($plain, 'instituta_source_update', ['source_id' => $sourceId, 'sync_interval_minutes' => 0]);
+    $schemas->assertOutput('instituta_source_update', $updated);
+    foreach (['requested', 'coalesced'] as $sync) {
+        $synced = sourceTool($plain, 'instituta_source_sync', ['source_id' => $sourceId])
+            ->assertJsonPath('result.structuredContent.sync', $sync);
+        $schemas->assertOutput('instituta_source_sync', $synced);
+    }
 
-    expect($listed['links']['add_source'])->toContain('new=1')
-        ->and($updated)->toMatchArray(['sync_interval_minutes' => null, 'default_visibility' => 'internal'])
-        ->and($synced['sync'])->toBe('requested')
-        ->and($status[0]['sync_status'])->toBe('queued');
+    $status = sourceTool($plain, 'instituta_sources', ['source_id' => $sourceId]);
+    $schemas->assertOutput('instituta_sources', $status);
+    expect($listed->json('result.structuredContent.links.add_source'))->toContain('new=1')
+        ->and($updated->json('result.structuredContent.source'))->toMatchArray(['sync_interval_minutes' => null, 'default_visibility' => 'internal'])
+        ->and($status->json('result.structuredContent.sources.0.sync_status'))->toBe('queued');
     Queue::assertPushed(SyncSourceJob::class);
 });
 
@@ -473,10 +504,15 @@ it('lists pending requests from several keys', function (): void {
     $other = Source::factory()->github()->shared()->create(['organisation_id' => $this->organisation->id]);
     $first = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
     $second = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
-    sourceTool($first, 'instituta_source_update', ['source_id' => $this->source->id, 'trust_level' => 'reference']);
-    sourceTool($second, 'instituta_source_update', ['source_id' => $other->id, 'allows_personal_data' => true]);
+    $schemas = McpOutputSchemaAssertions::fromDiscovery(sourceMcp($first, 'tools/list'));
+    $trustUpdate = sourceTool($first, 'instituta_source_update', ['source_id' => $this->source->id, 'trust_level' => 'reference']);
+    $personalDataUpdate = sourceTool($second, 'instituta_source_update', ['source_id' => $other->id, 'allows_personal_data' => true]);
+    $schemas->assertOutput('instituta_source_update', $trustUpdate);
+    $schemas->assertOutput('instituta_source_update', $personalDataUpdate);
 
-    $sources = sourceTool($first, 'instituta_sources')->json('result.structuredContent.sources');
+    $response = sourceTool($first, 'instituta_sources');
+    $schemas->assertOutput('instituta_sources', $response);
+    $sources = $response->json('result.structuredContent.sources');
 
     expect(collect($sources)->sum(fn (array $source): int => count($source['pending_requests'])))->toBe(2);
 });
