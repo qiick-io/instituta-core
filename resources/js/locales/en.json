@@ -2404,7 +2404,8 @@
             "stepUp": "Confirm your identity to connect this app.",
             "sensitiveRequiresWrite": "Select Write access to enable these additional permissions.",
             "publishScope": "Allow publishing brain changes",
-            "deleteScope": "Allow requesting deletion of brain items"
+            "deleteScope": "Allow requesting deletion of brain items",
+            "brainScopeDescription": "No access hides the brain. Read lists sources and items. Write changes brain data."
         }
     },
     "passwordInput": {

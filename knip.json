@@ -1,7 +1,12 @@
 {
     "$schema": "https://unpkg.com/knip@6/schema.json",
-    "entry": ["resources/js/app.tsx", "resources/js/pages/**/*.tsx"],
-    "project": ["resources/js/**/*.{ts,tsx}"],
+    "entry": [
+        "resources/js/app.tsx",
+        "resources/js/pages/**/*.tsx"
+    ],
+    "project": [
+        "resources/js/**/*.{ts,tsx}"
+    ],
     "ignore": [
         "resources/js/components/admin/data-table-faceted-filter.tsx",
         "resources/js/components/admin/page-load-state.tsx",
@@ -22,17 +27,37 @@
         "resources/js/types/auth.ts",
         "resources/js/types/ui.ts"
     ],
-    "ignoreDependencies": ["@inertiajs/core", "concurrently"],
-    "ignoreBinaries": ["oxlint"],
+    "ignoreDependencies": [
+        "@inertiajs/core",
+        "concurrently"
+    ],
+    "ignoreBinaries": [
+        "oxlint"
+    ],
     "ignoreExportsUsedInFile": true,
     "ignoreIssues": {
-        "resources/js/components/admin/data-table.tsx": ["exports"],
-        "resources/js/components/charts/kpi-tile.tsx": ["exports"],
-        "resources/js/lib/format.ts": ["exports"],
-        "resources/js/lib/slugify.ts": ["exports"],
-        "resources/js/types/auth.ts": ["types"],
-        "resources/js/types/ui.ts": ["types"],
-        "resources/js/lib/notifications-api.ts": ["exports", "types"],
+        "resources/js/components/admin/data-table.tsx": [
+            "exports"
+        ],
+        "resources/js/components/charts/kpi-tile.tsx": [
+            "exports"
+        ],
+        "resources/js/lib/format.ts": [
+            "exports"
+        ],
+        "resources/js/lib/slugify.ts": [
+            "exports"
+        ],
+        "resources/js/types/auth.ts": [
+            "types"
+        ],
+        "resources/js/types/ui.ts": [
+            "types"
+        ],
+        "resources/js/lib/notifications-api.ts": [
+            "exports",
+            "types"
+        ],
         "resources/js/components/notifications/notification-row.tsx": [
             "exports",
             "types"
@@ -40,6 +65,9 @@
         "resources/js/components/notifications/use-notifications-feed.ts": [
             "exports",
             "types"
+        ],
+        "resources/js/components/admin/data-table-content.tsx": [
+            "exports"
         ]
     }
 }

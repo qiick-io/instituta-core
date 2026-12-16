@@ -2404,7 +2404,8 @@
             "stepUp": "Bestätige deine Identität, um diese App zu verbinden.",
             "sensitiveRequiresWrite": "Wähle Schreibzugriff, um diese zusätzlichen Berechtigungen zu aktivieren.",
             "publishScope": "Veröffentlichung von Änderungen an der Wissensbasis zulassen",
-            "deleteScope": "Löschanfragen für Wissenseinträge zulassen"
+            "deleteScope": "Löschanfragen für Wissenseinträge zulassen",
+            "brainScopeDescription": "Kein Zugriff blendet den Brain aus. Lesen listet Quellen und Einträge. Schreiben ändert Brain-Daten."
         }
     },
     "passwordInput": {

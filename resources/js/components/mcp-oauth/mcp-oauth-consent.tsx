@@ -112,7 +112,7 @@ export function mcpOAuthConsentResources(
     const labelled = new Map(resources.map((row) => [row.resource, row]));
 
     return [...offered].map(([resource, { actions, disabled }]) => ({
-        ...(labelled.get(resource) ?? { resource, label: resource }),
+        ...(labelled.get(resource) ?? { resource, label: resource, description: '' }),
         availableActions: (['read', 'write'] as const).filter((action) =>
             actions.includes(action),
         ),

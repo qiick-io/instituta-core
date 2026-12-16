@@ -2442,7 +2442,8 @@
             "stepUp": "Conferma la tua identità per collegare questa app.",
             "sensitiveRequiresWrite": "Seleziona l’accesso in scrittura per abilitare queste autorizzazioni aggiuntive.",
             "publishScope": "Consenti la pubblicazione delle modifiche alla base di conoscenza",
-            "deleteScope": "Consenti le richieste di eliminazione degli elementi"
+            "deleteScope": "Consenti le richieste di eliminazione degli elementi",
+            "brainScopeDescription": "Nessun accesso nasconde il brain. Lettura elenca fonti e elementi. Scrittura modifica i dati del brain."
         }
     },
     "passwordInput": {

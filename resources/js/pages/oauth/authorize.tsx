@@ -141,6 +141,9 @@ export default function OAuthAuthorize({
                         {
                             resource: 'brain',
                             label: t('settingsNavigation.groups.domain'),
+                            description: t(
+                                'mcpOAuth.consent.brainScopeDescription',
+                            ),
                         },
                     ]}
                     organisations={options.organisations}
