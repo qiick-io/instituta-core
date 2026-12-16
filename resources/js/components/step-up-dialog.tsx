@@ -310,6 +310,7 @@ export function StepUpDialog({
                 onOpenAutoFocus={(event) => {
                     focus.rememberOpener();
                     event.preventDefault();
+
                     if (event.currentTarget instanceof HTMLElement) {
                         event.currentTarget
                             .querySelector<HTMLButtonElement>(

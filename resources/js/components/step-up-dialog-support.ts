@@ -30,11 +30,7 @@ export type AuthenticationResponseJSON = {
 };
 
 export type StepUpProblem =
-    | 'blocked'
-    | 'expired'
-    | 'invalid'
-    | 'session-ended'
-    | 'throttled';
+    'blocked' | 'expired' | 'invalid' | 'session-ended' | 'throttled';
 
 export type StepUpAttempt = {
     attempt: string;
@@ -126,8 +122,7 @@ function requestOptions(
             type: 'public-key',
             id: decodeBase64Url(credential.id),
             transports: credential.transports as
-                | AuthenticatorTransport[]
-                | undefined,
+                AuthenticatorTransport[] | undefined,
         })),
     };
 }
