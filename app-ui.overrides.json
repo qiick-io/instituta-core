@@ -5,8 +5,11 @@
     "resources/js/components/api-keys/api-key-effective-access.tsx": "Debounces selection changes on the OAuth consent page so the final selection fetches effective access. Drop this override when the registry supports an opt-in preview debounce.",
     "resources/js/components/api-keys/api-key-form.tsx": "Reports native and product-specific validation in the form summary and focuses the first invalid field. Revisit when the shared form handles validation of product slots.",
     "resources/js/components/app-sidebar-header.tsx": "Let the action row shrink beside the sidebar and search controls so narrow headers keep their actions reachable.",
-    "resources/js/components/mcp-oauth/mcp-oauth-consent.tsx": "Shows the client metadata document host and offers separate opt-ins for Instituta\u2019s native publication and deletion scopes.",
+    "resources/js/components/mcp-oauth/mcp-oauth-consent.tsx": "Shows the client metadata document host and offers separate opt-ins for Instituta’s native publication and deletion scopes.",
     "resources/js/components/step-up-dialog.tsx": "Adopts the blocked recovery footer and initial Cancel focus from qiick-io/app-ui#469 ahead of the registry pin. Drop when the pin includes the shared change and matches product formatting.",
     "resources/js/components/ui/button.tsx": "Adds primary-outline for section actions in forms and drawers (primary border and text so enabled controls never read as grey). Drop when app-ui ships Button variant primary-outline.",
-    "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open."
+    "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
+    "resources/js/components/admin/date-picker.tsx": "Temporary until app-ui#475 merges and the product is re-pinned: side lock disables flip after first place; short viewports scroll; horizontal clamp.",
+    "resources/js/components/admin/date-range-picker.tsx": "Temporary until app-ui#475 merges and the product is re-pinned: side lock disables flip after first place; short viewports scroll; horizontal clamp.",
+    "resources/js/lib/date-picker.ts": "Temporary until app-ui#475 merges and the product is re-pinned: side lock disables flip after first place; short viewports scroll; horizontal clamp."
 }

@@ -1134,7 +1134,7 @@
         },
         "keys": {
             "nativePublish": "Pubblica modifiche native",
-            "nativePublishDescription": "Scrittura è richiesta per pubblicare modifiche native ammissibili in modalità solo pubblicazione quando il creatore della chiave ha il permesso di pubblicazione live, e per operazioni su documenti autorevoli. In modalità Diretta, la sola Scrittura Brain può comunque pubblicare modifiche native ordinarie ammissibili senza questa concessione. Alcune modifiche vanno ancora in revisione. Nessun accesso significa che questa chiave non può usare la concessione di pubblicazione.",
+            "nativePublishDescription": "Scrittura è richiesta per pubblicare modifiche native ammissibili in modalità solo pubblicazione quando il creatore della chiave ha il permesso di pubblicazione live, e per modifiche protette a documenti autorevoli. In modalità Diretta, la sola Scrittura Brain può comunque pubblicare modifiche native ordinarie ammissibili senza questa concessione. Alcune modifiche vanno ancora in revisione. Con Nessun accesso, una Lettura Brain consentita può ancora interrogare materiale autorevole entro il suo perimetro, ma questa chiave non può usare la concessione di pubblicazione.",
             "nativeDelete": "Richiedi eliminazioni native",
             "nativeDeleteDescription": "Scrittura consente a questa chiave di richiedere la cancellazione di documenti nativi. Applicare la cancellazione richiede ancora un revisore connesso con diritti di cancellazione, Scrittura Brain sulla chiave, il permesso di cancellazione live del creatore e la concessione Pubblica quando la destinazione è autorevole. Non esiste Lettura per questa riga. Nessun accesso significa che questa chiave non può richiedere cancellazioni.",
             "title": "Chiavi API",
@@ -1166,7 +1166,8 @@
             "fieldMaxVisibility": "Visibilità massima",
             "colPrincipal": "Principal",
             "scopeRequired": "Scegli l’accesso in lettura o scrittura per il Brain.",
-            "scopeDescription": "Nessun accesso blocca gli strumenti Brain perché è richiesta almeno la Lettura. Lettura interroga il Brain via MCP e REST entro l’ambito e le restrizioni selezionati. Scrittura crea anche proposte entro quei limiti; la pubblicazione nativa segue ancora le concessioni Pubblica e Cancella e la modalità di pubblicazione dell’ambito. Alcune modifiche richiedono ancora un revisore connesso.",
+            "oauthScopeDescription": "Nessun accesso nasconde gli strumenti MCP del Brain per questo client. La lettura interroga il Brain via MCP entro l’organizzazione e i limiti scelti. La scrittura crea anche proposte entro quei limiti; la pubblicazione nativa segue ancora le concessioni Publish e Delete e la modalità di pubblicazione dello scope. Alcune modifiche richiedono ancora un revisore autenticato. Questa credenziale OAuth non può chiamare l’API REST.",
+            "scopeDescription": "Nessun accesso impedisce di emettere questa chiave perché è richiesta almeno la Lettura. Lettura interroga il Brain via MCP e REST entro l’ambito e le restrizioni selezionati. Scrittura crea anche proposte entro quei limiti; la pubblicazione nativa segue ancora le concessioni Pubblica e Cancella e la modalità di pubblicazione dell’ambito. Alcune modifiche richiedono ancora un revisore connesso.",
             "issuerWriteDisabled": "Le chiavi in scrittura richiedono un ruolo che possa proporre modifiche al Brain. Il tuo accesso attuale può emettere solo chiavi in lettura.",
             "guestWriteDisabled": "Le chiavi per ospiti possono consultare il Brain. Scegli un altro ruolo per consentire le proposte.",
             "rotateError": "Non è stato possibile ruotare la chiave API.",
@@ -1178,8 +1179,8 @@
             "brainAccessDescription": "Limita cosa può vedere questa chiave e per chi agisce nel Brain.",
             "sourcesResourceLabel": "Fonti (strumenti MCP)",
             "sourcesScopeDescription": "Nessun accesso nega gli strumenti di gestione delle fonti. Lettura elenca lo stato delle fonti nell’ambito e può elencare le connessioni utilizzabili per gli Owner. Scrittura non può aggiungere fonti. Può mettere in coda le sincronizzazioni, modificare le pianificazioni di sync del repository, ridurre la fiducia eleggibile del repository e richiedere modifiche protette. Scrittura richiede che chiave e creatore siano Owner dell’intero ambito, senza limiti di area o cartella. Le chiavi non gestiscono mai segreti; aumenti di fiducia e dati personali attendono la conferma di una persona.",
-            "scopeDescriptionGuest": "Nessun accesso blocca gli strumenti Brain perché è richiesta almeno la Lettura. Le chiavi Guest possono usare solo Lettura per interrogare entro l’ambito e le restrizioni selezionati. Scrittura non è disponibile per Guest.",
-            "scopeDescriptionIssuerReadOnly": "Nessun accesso blocca gli strumenti Brain perché è richiesta almeno la Lettura. Lettura interroga entro l’ambito e le restrizioni selezionati. Il tuo accesso attuale può emettere solo chiavi di Lettura, quindi Scrittura non è disponibile qui."
+            "scopeDescriptionGuest": "Nessun accesso impedisce di emettere questa chiave perché è richiesta almeno la Lettura. Le chiavi Guest possono usare solo Lettura per interrogare entro l’ambito e le restrizioni selezionati. Scrittura non è disponibile per Guest.",
+            "scopeDescriptionIssuerReadOnly": "Nessun accesso impedisce di emettere questa chiave perché è richiesta almeno la Lettura. Lettura interroga entro l’ambito e le restrizioni selezionati. Il tuo accesso attuale può emettere solo chiavi di Lettura, quindi Scrittura non è disponibile qui."
         },
         "clients": {
             "title": "Clienti",
