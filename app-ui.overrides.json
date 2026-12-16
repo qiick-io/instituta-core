@@ -9,8 +9,5 @@
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
     "resources/js/components/admin/filter-bar-menu.tsx": "Disables the drawer close button on the bottom Filters sheet (qiick-io/app-ui#408).",
     "resources/js/components/admin/combobox.tsx": "Optional leading slot on options and the trigger so company scope pickers can show UserAvatar next to the label (#679).",
-    "resources/js/components/ui/button.tsx": "Adopts the shared primary-outline form action variant ahead of this product\u2019s registry pin. Remove this override when the pin contains the variant.",
-    "resources/js/hooks/use-slug-autofill.ts": "Uses @qiick/slugify (Laravel Str::slug parity) from qiick-io/app-ui@2fe4f53c494bae1e1ca3d480729db76653a661cc ahead of the registry pin. Drop when the pin includes slugify and this hook.",
-    "resources/js/lib/slugify.ts": "Installs @qiick/slugify from qiick-io/app-ui@2fe4f53c494bae1e1ca3d480729db76653a661cc ahead of the next registry pin bump. Drop when the pin includes the Laravel Str::slug parity helper.",
-    "resources/js/lib/portable-ascii-en.ts": "Installs @qiick/slugify portable-ascii map from qiick-io/app-ui@2fe4f53c494bae1e1ca3d480729db76653a661cc ahead of the next registry pin bump. Drop when the pin includes the Laravel Str::slug parity helper."
+    "resources/js/components/step-up-dialog-support.ts": "Adopts the blocked recovery footer and initial Cancel focus from qiick-io/app-ui#469 ahead of the registry pin. Drop when the pin includes the shared change and matches product formatting."
 }
