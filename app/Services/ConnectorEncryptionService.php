@@ -16,18 +16,18 @@ final readonly class ConnectorEncryptionService
 
     public function __construct(private Encrypter $encrypter) {}
 
-    public function seal(string $organisationId, string $table, string $rowId, string $field, #[SensitiveParameter] string $secret): string
+    public function seal(string $organisationId, string $table, string $rowId, string $field, ?string $authority, #[SensitiveParameter] string $secret): string
     {
         $keyId = $this->keyId($this->encrypter->getKey());
-        $context = $this->context($keyId, $organisationId, $table, $rowId, $field);
+        $context = $this->context($keyId, $organisationId, $table, $rowId, $field, $authority);
 
         return $keyId.'.'.$this->encrypter->encryptString($context.$secret);
     }
 
-    public function open(string $organisationId, string $table, string $rowId, string $field, #[SensitiveParameter] string $envelope): string
+    public function open(string $organisationId, string $table, string $rowId, string $field, ?string $authority, #[SensitiveParameter] string $envelope): string
     {
         [$keyId, $ciphertext] = array_pad(explode('.', $envelope, 2), 2, '');
-        $context = $this->context($keyId, $organisationId, $table, $rowId, $field);
+        $context = $this->context($keyId, $organisationId, $table, $rowId, $field, $authority);
 
         foreach ($this->encrypter->getAllKeys() as $key) {
             if (hash_equals($this->keyId($key), $keyId)) {
@@ -48,8 +48,13 @@ final readonly class ConnectorEncryptionService
         return hash_hmac('sha256', 'instituta.connector.encryption.key-id', $key);
     }
 
-    private function context(string $keyId, string $organisationId, string $table, string $rowId, string $field): string
+    private function context(string $keyId, string $organisationId, string $table, string $rowId, string $field, ?string $authority): string
     {
-        return json_encode([self::VERSION, $keyId, $organisationId, $table, $rowId, $field], JSON_THROW_ON_ERROR)."\n";
+        $context = [self::VERSION, $keyId, $organisationId, $table, $rowId, $field];
+        if ($authority !== null) {
+            $context[] = $authority;
+        }
+
+        return json_encode($context, JSON_THROW_ON_ERROR)."\n";
     }
 }

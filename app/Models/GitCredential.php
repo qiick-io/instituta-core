@@ -149,7 +149,7 @@ class GitCredential extends Model
     private function readSlot(string $field): ?string
     {
         return isset($this->attributes[$field])
-            ? app(ConnectorEncryptionService::class)->open($this->organisation_id, $this->getTable(), $this->id, $field, (string) $this->attributes[$field])
+            ? app(ConnectorEncryptionService::class)->open($this->organisation_id, $this->getTable(), $this->id, $field, $this->host, (string) $this->attributes[$field])
             : null;
     }
 
@@ -157,7 +157,7 @@ class GitCredential extends Model
     private function writeSlot(string $field, #[SensitiveParameter] ?string $value): array
     {
         return [$field => $value === null ? null
-            : app(ConnectorEncryptionService::class)->seal($this->organisation_id, $this->getTable(), $this->id, $field, $value)];
+            : app(ConnectorEncryptionService::class)->seal($this->organisation_id, $this->getTable(), $this->id, $field, $this->host, $value)];
     }
 
     /**

@@ -47,7 +47,7 @@ final class SourceWebhookService
             $id = is_string($channelId) ? $channelId : Str::uuid7()->toString();
             $attributes = [
                 'state' => 'active',
-                self::VERIFIER => $this->encryption->seal($source->organisation_id, self::CHANNELS, $id, self::VERIFIER, $secret),
+                self::VERIFIER => $this->encryption->seal($source->organisation_id, self::CHANNELS, $id, self::VERIFIER, null, $secret),
                 'updated_at' => now(),
             ];
             if ($channelId === null) {
@@ -110,7 +110,7 @@ final class SourceWebhookService
         }
 
         try {
-            return $this->encryption->open($source->organisation_id, self::CHANNELS, $channel->id, self::VERIFIER, $channel->verification_config_ciphertext);
+            return $this->encryption->open($source->organisation_id, self::CHANNELS, $channel->id, self::VERIFIER, null, $channel->verification_config_ciphertext);
         } catch (DecryptException) {
             return null;
         }

@@ -7,9 +7,11 @@ namespace App\Http\Requests\Settings;
 use App\Enums\GitCredentialKindEnum;
 use App\Models\GitCredential;
 use App\Services\GitAllowedHostService;
+use App\Services\ResolveGitAuthService;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\ValidationException;
 use Illuminate\Validation\Validator;
 
 /**
@@ -66,7 +68,12 @@ final class TestGitCredentialRequest extends FormRequest
 
         if ($storedCredential !== null) {
             $payload['kind'] = $storedCredential->kind->value;
-            $payload['username'] = $storedCredential->username;
+            try {
+                $saved = app(ResolveGitAuthService::class)->fromCredential($storedCredential);
+                $payload['username'] = $storedCredential->kind === GitCredentialKindEnum::UsernameToken ? $saved->username : null;
+            } catch (\RuntimeException) {
+                throw ValidationException::withMessages(['secret' => __('git-credentials.test.secret_required')]);
+            }
         }
 
         return $payload;

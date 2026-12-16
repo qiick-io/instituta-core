@@ -12,9 +12,9 @@ Before the 1.0 schema freeze, Git still used a separate credential table and sto
 
 ## Decision
 
-Use the reserved connection and channel tables. Authenticate Git tokens, usernames and push verifiers against their organisation, row, table and field using Laravel's application encryption key ring. Keep the existing credential workflow and organise writes in the established organisation, source and dependent-row lock order. Revocation pauses bound sources and hides their indexed content until a successful sync after reconnect.
+Use the reserved connection and channel tables. Authenticate Git tokens, usernames and push verifiers against their organisation, row, table and field using Laravel's application encryption key ring. Git token and username envelopes also bind the remote host. Keep the existing credential workflow and organise writes in the established organisation, source and dependent-row lock order. Revocation pauses bound sources and hides their indexed content until a successful sync after reconnect.
 
-Qualify batch authors with the batch organisation. Credential revocation expires drafts and open batches tied to the revoked key. Actor erasure expires that actor's unfinished batches and removes their attribution. Removing or erasing a source explicitly purges its child proposals and batches in dependency order. A batch groups the source's writes and carries replay and author identifiers whose purpose ends with the source. Standalone proposal decisions and independent audit records follow their existing retention rules.
+Qualify batch authors with the batch organisation. Credential revocation expires drafts and open batches tied to the revoked key. Unfinished batches also expire when their key row disappears. Actor erasure expires that actor's unfinished batches and removes their attribution. Removing or erasing a source explicitly purges its child proposals and batches in dependency order. A batch groups the source's writes and carries replay and author identifiers whose purpose ends with the source. Standalone proposal decisions and independent audit records follow their existing retention rules.
 
 Run schema fixtures and the runtime fixtures for every registered source provider on SQLite, MySQL and PostgreSQL. Fixture execution may not change the schema.
 

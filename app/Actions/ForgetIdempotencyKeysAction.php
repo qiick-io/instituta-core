@@ -37,8 +37,18 @@ final class ForgetIdempotencyKeysAction
                 ->update(['idempotency_key' => null, 'idempotency_fingerprint' => null]);
         }
 
+        $this->expireBatches($apiKeyIds);
+    }
+
+    /**
+     * A batch cannot be resumed after a database cascade removes its initiating key.
+     *
+     * @param  list<string>  $apiKeyIds
+     */
+    public function expireBatches(array $apiKeyIds = []): void
+    {
         DB::table('proposal_batches')->whereIn('status', ['draft', 'open'])
-            ->whereIn('api_key_id', $apiKeyIds)
+            ->where(fn ($query) => $query->whereIn('api_key_id', $apiKeyIds)->orWhereNull('api_key_id'))
             ->update(['status' => 'expired', 'updated_at' => now('UTC')]);
     }
 

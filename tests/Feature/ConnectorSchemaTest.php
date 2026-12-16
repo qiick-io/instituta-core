@@ -665,12 +665,20 @@ it('erases credential and principal attribution while retaining proposals and ap
     $unkeyedBatchId = storeConnectorRow('proposal_batches', [
         ...$batch, 'request_id' => Str::uuid()->toString(), 'status' => 'open', 'api_key_id' => null,
     ]);
+    $otherKey = ApiKey::factory()->create(['owner_principal_id' => $principal->id]);
+    $otherBatchId = storeConnectorRow('proposal_batches', [
+        ...$batch, 'request_id' => Str::uuid()->toString(), 'status' => 'open', 'api_key_id' => $otherKey->id,
+    ]);
     $proposal = Proposal::factory()->accepted()->create(['proposed_by_principal_id' => $principal->id, 'source_id' => $sourceId, 'api_key_id' => $key->id]);
     DB::table('proposals')->where('id', $proposal->id)->update(['batch_id' => $acceptedBatchId]);
     $revisionId = storeConnectorRevision($organisationId, $sourceId, Str::uuid()->toString(), ['proposal_id' => $proposal->id]);
 
     app(RevokeApiKeyAction::class)->execute($key);
-    $this->assertDatabaseHas('proposal_batches', ['id' => $unkeyedBatchId, 'status' => 'open', 'api_key_id' => null]);
+    $this->assertDatabaseHas('proposal_batches', ['id' => $unkeyedBatchId, 'status' => 'expired', 'api_key_id' => null]);
+    $this->assertDatabaseHas('proposal_batches', ['id' => $otherBatchId, 'status' => 'open']);
+    DB::table('api_keys')->delete($otherKey->id);
+    app(ForgetIdempotencyKeysAction::class)->expireBatches();
+    $this->assertDatabaseHas('proposal_batches', ['id' => $otherBatchId, 'status' => 'expired', 'api_key_id' => null]);
     DB::table('api_keys')->delete($key->id);
     expect(fn () => DB::transaction(fn () => DB::table('principals')->delete($principal->id)))->toThrow(QueryException::class);
     DB::transaction(function () use ($principal): void {

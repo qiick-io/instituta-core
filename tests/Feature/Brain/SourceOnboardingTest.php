@@ -285,7 +285,7 @@ it('keeps pasted credentials permission gated, write only and encrypted after a 
     expect(Source::query()->exists())->toBeFalse();
 });
 
-it('rotates a verified token for the same host and owner without duplicating the read-only connection', function (): void {
+it('rotates a verified token for the same host and owner without duplicating the read-only connection', function (bool $hasUnreadableToken): void {
     assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
     $connectionName = 'gitlab.com · example';
     $manual = GitCredential::factory()->create([
@@ -314,13 +314,17 @@ it('rotates a verified token for the same host and owner without duplicating the
         'organisation_id' => $this->organisation->id,
         'connection_id' => $connectionId,
     ]);
-    GitCredential::query()->findOrFail($connectionId)->update(['expires_at' => now()->subDay()]);
+    if ($hasUnreadableToken) {
+        DB::table('source_connections')->where('id', $connectionId)->update(['access_token_ciphertext' => 'unreadable-fixture']);
+    } else {
+        GitCredential::query()->findOrFail($connectionId)->update(['expires_at' => now()->subDay()]);
+    }
 
     $replacement = [
         ...$payload,
         'remote_url' => 'https://gitlab.com/example/other.git',
         'secret' => 'fixture-replacement-token',
-        'expires_at' => now()->addMonths(2)->toDateString(),
+        'expires_at' => $hasUnreadableToken ? $payload['expires_at'] : now()->addMonths(2)->toDateString(),
     ];
     fakeSourceAccessProbe($replacement['secret']);
     $this->postJson(route('sources.check-access'), $replacement)
@@ -333,7 +337,7 @@ it('rotates a verified token for the same host and owner without duplicating the
         ->and($source->gitCredential?->expires_at->toDateString())->toBe($replacement['expires_at'])
         ->and($manual->refresh()->secret)->toBe('fixture-manual-token')
         ->and($foreign->refresh()->secret)->toBe('fixture-foreign-token');
-});
+})->with(['expired credential' => [false], 'unreadable credential' => [true]]);
 
 it('refuses a missing check, a changed location and unauthorised trust choices', function (): void {
     fakeSourceAccessProbe();

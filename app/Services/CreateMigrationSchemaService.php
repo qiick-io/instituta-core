@@ -35,6 +35,9 @@ final class CreateMigrationSchemaService
             $connection = $database->connection($connectionName);
             $schema = $connection->getSchemaBuilder();
             $liveTables = array_fill_keys($schema->getTableListing($schema->getCurrentSchemaName(), false), true);
+            if (isset($liveTables[$connection->getTablePrefix().'git_credentials'])) {
+                $problems[] = 'Retired Git credential table [git_credentials] is still present.';
+            }
 
             foreach ($tables as $table => $columns) {
                 // settings:check owns the expanded schema rather than the original create migration.
@@ -49,6 +52,11 @@ final class CreateMigrationSchemaService
                 }
 
                 $liveColumns = array_column($schema->getColumns($table), null, 'name');
+                if ($table === 'sources') {
+                    foreach (array_intersect(['git_credential_id', 'webhook_secret'], array_keys($liveColumns)) as $legacyColumn) {
+                        $problems[] = "Retired Git credential column [sources.{$legacyColumn}] is still present.";
+                    }
+                }
                 $legacyJsonColumns = null;
 
                 foreach ($columns as $column) {

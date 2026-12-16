@@ -9,8 +9,10 @@ use App\Enums\GitCredentialKindEnum;
 use App\Models\GitCredential;
 use App\Models\Organisation;
 use App\Models\User;
+use App\Services\ResolveGitAuthService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 /** Reuses the read-only connection for the generated host and owner name after an access check. */
 final readonly class SaveSourceConnectionAction
@@ -38,11 +40,17 @@ final readonly class SaveSourceConnectionAction
                 return $this->createCredential->execute($organisation, $data, $actor, isReadOnly: true);
             }
 
-            $username = $data->kind === GitCredentialKindEnum::UsernameToken ? $data->username : null;
-            if ($data->secret !== null && hash_equals($credential->secret ?? '', $data->secret)
-                && $credential->expires_at->getTimestamp() === $data->expiresAt->getTimestamp()
-                && $credential->kind === $data->kind && $credential->username === $username) {
-                return $credential;
+            if ($data->secret !== null && $credential->kind === $data->kind
+                && $credential->expires_at->getTimestamp() === $data->expiresAt->getTimestamp()) {
+                try {
+                    $saved = app(ResolveGitAuthService::class)->fromCredential($credential);
+                    $username = $data->kind === GitCredentialKindEnum::UsernameToken ? $data->username : 'x-access-token';
+                    if (hash_equals($saved->password, $data->secret) && $saved->username === $username) {
+                        return $credential;
+                    }
+                } catch (RuntimeException) {
+                    // A verified replacement can repair a connection whose original envelope is unreadable.
+                }
             }
 
             return $this->updateCredential->execute($credential, $data, $actor);

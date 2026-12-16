@@ -17,7 +17,9 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 | `notifications`                                                                                                                                     | In-app notifications                                                           | 30 days (`instituta:prune-notifications`), or erasure          |
 | `principals`: `name`; `grants`                                                                                                                      | The person's identity in each organisation and their brain access              | Anonymised and deactivated at erasure                          |
 | `api_keys`: `name`, `last_used_ip`, `created_by`                                                                                                    | Keys agents use on the person's behalf                                         | Revoked and renamed at erasure; the row stays as evidence      |
-| `git_credentials`: `name`, `username`, `secret` (encrypted), `secret_hint`, `created_by`, `last_used_at`                                              | Organisation Git remote tokens for source sync                                 | Until revoked or the organisation is removed; secret never exported |
+| `source_connections`: `name`, `authority`, `auth_options_ciphertext` (Git username), `access_token_ciphertext`, `secret_hint`, `created_by`, `last_used_at`, `access_expires_at` | Authenticate organisation Git fetches and permitted pushes against the configured host | Until the connection is revoked or removed during organisation cleanup |
+| `connector_channels`: `organisation_id`, `source_id`, `verification_config_ciphertext` | Authenticate incoming push webhooks for a registered source | The verifier is replaced on rotation or removed when the webhook is disabled or the source is removed |
+| `proposal_batches`: `source_id`, `proposed_by_principal_id`, `api_key_id`, `request_id`, `status`, `expires_at`, `submitted_at` | Group proposals, attribute submissions and recognise authorised retries | Until source removal or erasure. Unfinished batches expire when the actor or key is revoked or the key disappears; actor attribution is cleared at user erasure |
 | `proposals`, `gap_reports`, `context_freezes`                                                                                                       | Changes, gaps and freezes the person (or their agents) proposed or decided     | The organisation's lifetime; the author is a principal         |
 | `proposals`, `gap_reports`: `idempotency_key`, `idempotency_fingerprint`                                                                                | The client's random retry UUID and a SHA-256 of its request (#379); no request content | Cleared when the API key is revoked or deleted, or its owner (at any depth) deactivated or erased; otherwise the row's lifetime. Not exported: neither holds personal data |
 | `contract_calls`                                                                                                                                    | Which brain tools or endpoints a principal or key called, and when             | The organisation's lifetime                                    |
@@ -29,9 +31,11 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 Assistant prompts and responses are stored in the conversation tables. The current audit entries carry only public IDs and operational metadata. Older prompt previews are scrubbed during user erasure. Set `AI_CONVERSATIONS_RETENTION_DAYS` to a positive integer to enable the package's daily prune.
 
 **Outbound destinations.** An AI provider receives questions and brain excerpts only when the
-operator turns the assistant on (Settings → AI → Models). Source webhooks and Git remotes receive
-brain content, never user data. `qiick/laravel-outbound` signs and sends those requests and keeps
-no personal data of its own.
+operator turns the assistant on (Settings → AI → Models). An authenticated Git operation sends its
+Git credential to the allowlisted remote host. Incoming source webhooks present a signature that
+Instituta checks against the stored verifier. The verifier is shared with the sender when the
+operator sets up that route. Git credentials, push verifiers and their ciphertext are excluded from
+personal-data exports.
 Have I Been Pwned (`api.pwnedpasswords.com`) is contacted only when an admin turns on **Reject
 passwords found in known data breaches** in Settings → Authentication & security. It then receives
 the first five characters of a new password's SHA-1 hash (k-anonymity range request, padded),
@@ -136,3 +140,4 @@ becomes an anonymised, soft-deleted tombstone; principals are detached, deactiva
 their keys are revoked and renamed; sessions, notifications, password resets and assistant
 conversations are deleted; and the person's values are removed from the activity log payloads.
 Laravel Settings removes the person's own setting rows and clears their author reference from settings other people use.
+Native batch attribution is cleared for the person and their agents. Batch rows stay with their source until source removal or erasure.
