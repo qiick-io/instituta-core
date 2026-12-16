@@ -1,3 +1,4 @@
+import { ImageUp } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
@@ -90,13 +91,14 @@ export function BrandingFileField({
             <div className="flex gap-2">
                 <Button
                     type="button"
-                    variant="outline"
+                    variant="primary-outline"
                     // Visible text first, then the field: "Change file Project logo".
                     aria-labelledby={`${name}-choose ${name}-label`}
                     onClick={() => input.current?.click()}
                     aria-invalid={error ? true : undefined}
                     aria-describedby={error ? errorId : undefined}
                 >
+                    <ImageUp aria-hidden="true" />
                     <span id={`${name}-choose`}>
                         {preview
                             ? t('settings.appearance.changeFile')
