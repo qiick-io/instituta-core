@@ -6,6 +6,24 @@ Every secret this product uses: where it lives, what it protects, how to rotate 
 | ------------- | ---------------------------- | --------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------- | ------- |
 | `APP_KEY`     | the server's `.env` (sealed) | sessions, signed URLs, encrypted casts and stored secrets | new key in `APP_KEY`, the old one first in `APP_PREVIOUS_KEYS` | nothing while the old key is listed | on leak |
 | `DB_PASSWORD` | the server's `.env`          | the database                                              | change the database user's password, then `.env`, then restart | connections until the restart       | yearly  |
+| `PASSKEYS_USER_HANDLE_SECRET` | the server's sealed environment | stable WebAuthn user handles across app-key rotations | keep it stable during routine rotation and coordinate passkey re-enrolment if compromised | existing passkeys may need re-enrolment | on leak |
+| `ANTHROPIC_API_KEY` | the server's sealed environment | Anthropic calls and quota | Anthropic console, then redeploy | calls using the revoked key | on leak |
+| `AZURE_OPENAI_API_KEY` | the server's sealed environment | Azure OpenAI calls and quota | Azure resource keys, then redeploy | calls using the revoked key | on leak |
+| `AWS_BEARER_TOKEN_BEDROCK` | the server's sealed environment | Bedrock calls and quota | Bedrock API key console, then redeploy | calls using the revoked token | on leak |
+| `AWS_SESSION_TOKEN` | the server's sealed environment | temporary AWS session access | reissue the AWS temporary credential set, then redeploy | calls using the expired or revoked session | on expiry or leak |
+| `COHERE_API_KEY` | the server's sealed environment | Cohere calls and quota | Cohere console, then redeploy | calls using the revoked key | on leak |
+| `DEEPSEEK_API_KEY` | the server's sealed environment | DeepSeek calls and quota | DeepSeek console, then redeploy | calls using the revoked key | on leak |
+| `ELEVENLABS_API_KEY` | the server's sealed environment | ElevenLabs calls and quota | ElevenLabs console, then redeploy | calls using the revoked key | on leak |
+| `GEMINI_API_KEY` | the server's sealed environment | Gemini calls and quota | Google AI Studio, then redeploy | calls using the revoked key | on leak |
+| `GROQ_API_KEY` | the server's sealed environment | Groq calls and quota | Groq console, then redeploy | calls using the revoked key | on leak |
+| `JINA_API_KEY` | the server's sealed environment | Jina calls and quota | Jina console, then redeploy | calls using the revoked key | on leak |
+| `MISTRAL_API_KEY` | the server's sealed environment | Mistral calls and quota | Mistral console, then redeploy | calls using the revoked key | on leak |
+| `OLLAMA_API_KEY` | the server's sealed environment | authenticated Ollama calls | Ollama credential issuer, then redeploy | calls using the revoked key | on leak |
+| `OPENAI_API_KEY` | the server's sealed environment | OpenAI calls and quota | OpenAI project keys, then redeploy | calls using the revoked key | on leak |
+| `OPENROUTER_API_KEY` | the server's sealed environment | OpenRouter calls and quota | OpenRouter console, then redeploy | calls using the revoked key | on leak |
+| `TYPESAFE_API_KEY` | the server's sealed environment | Typesafe calls and quota | Typesafe console, then redeploy | calls using the revoked key | on leak |
+| `VOYAGEAI_API_KEY` | the server's sealed environment | Voyage AI calls and quota | Voyage AI console, then redeploy | calls using the revoked key | on leak |
+| `XAI_API_KEY` | the server's sealed environment | xAI calls and quota | xAI console, then redeploy | calls using the revoked key | on leak |
 
 ## After a leak
 

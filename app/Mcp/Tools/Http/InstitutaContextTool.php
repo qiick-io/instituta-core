@@ -54,7 +54,7 @@ class InstitutaContextTool extends Tool
             'q' => $schema->string()->required(),
             'area' => $schema->string()->nullable()->required(),
             'product_id' => $schema->string()->nullable()->required(),
-            'mode' => $schema->string()->enum(['keyword', 'hybrid', 'semantic'])->required(),
+            'mode' => $schema->string()->enum(['keyword', 'hybrid'])->required(),
             'budget' => $schema->integer()->required(),
             'token_estimate' => $schema->integer()->required(),
             'rules' => $schema->array()->items($schema->object([
@@ -66,20 +66,25 @@ class InstitutaContextTool extends Tool
                 'effective_date' => $schema->string()->nullable()->required(),
                 'citation' => $schema->object()->required(),
             ]))->required(),
-            'resolved' => $schema->array()->items($schema->object())->required(),
+            'resolved' => $schema->array()->items($schema->object([
+                'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
+            ]))->required(),
             'sections' => $schema->array()->items($schema->object([
                 'item' => $schema->string()->required(),
                 'anchor' => $schema->string()->required(),
                 'markdown' => $schema->string()->required(),
                 'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
                 'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
-                'policy_scope' => $schema->string()->enum(['fleet', 'product'])->nullable()->required(),
+                // JSON Schema intersects the type and enum constraints, so both must allow null.
+                'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
                 'overridden_for_product' => $schema->boolean()->required(),
                 'status' => $schema->string()->required(),
                 'superseded_by' => $schema->string()->nullable()->required(),
                 'citation' => $schema->object()->required(),
             ]))->required(),
-            'omitted' => $schema->array()->items($schema->object())->required(),
+            'omitted' => $schema->array()->items($schema->object([
+                'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
+            ]))->required(),
             'snapshot' => $schema->string(),
             'session' => $schema->string(),
             ...$this->brain->freezeOutputSchema($schema),

@@ -63,6 +63,20 @@ class InstitutaSourceUpdateTool extends Tool
         ];
     }
 
+    public function outputSchema(JsonSchema $schema): array
+    {
+        return [
+            'source' => $this->sourceStatusOutputSchema($schema)->required(),
+            'pending_confirmation' => $schema->array()->items($schema->string()->enum($this->sourcePolicyRequestKinds()))->required(),
+            'links' => $schema->object([
+                'add_source' => $schema->string()->required(),
+                'connections' => $schema->string()->required(),
+                'source' => $schema->string()->required(),
+                'review' => $schema->string(),
+            ])->withoutAdditionalProperties()->required(),
+        ];
+    }
+
     public function handle(Request $request): Response|ResponseFactory
     {
         return $this->runSourceTool($request, fn (McpSourceActorData $actor, array $arguments): array => DB::transaction(function () use ($actor, $arguments): array {

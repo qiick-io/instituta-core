@@ -49,6 +49,14 @@ class InstitutaSourceSyncTool extends Tool
         ];
     }
 
+    public function outputSchema(JsonSchema $schema): array
+    {
+        return [
+            'sync' => $schema->string()->enum(['requested', 'coalesced'])->required(),
+            'source_id' => $schema->string()->required(),
+        ];
+    }
+
     public function handle(Request $request): Response|ResponseFactory
     {
         return $this->runSourceTool($request, function (McpSourceActorData $actor, array $arguments): array {

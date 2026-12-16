@@ -272,7 +272,7 @@ final readonly class McpSourceManagementService
         return array_values($sources->map(fn (Source $source): array => [
             'id' => $source->id,
             'provider' => $source->provider->value,
-            'host' => $source->remote_url === null ? null : parse_url($source->remote_url, PHP_URL_HOST),
+            'host' => parse_url($source->remote_url ?? '', PHP_URL_HOST) ?: null,
             'adapter' => $source->adapter->value,
             'default_visibility' => $source->default_visibility->value,
             'sync_interval_minutes' => $source->sync_interval_minutes,

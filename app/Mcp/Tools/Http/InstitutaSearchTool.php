@@ -62,7 +62,7 @@ class InstitutaSearchTool extends Tool
                 'snippet' => $schema->string()->required(),
                 'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
                 'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
-                'policy_scope' => $schema->string()->enum(['fleet', 'product'])->nullable()->required(),
+                'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
                 'overridden_for_product' => $schema->boolean()->required(),
                 'status' => $schema->string()->required(),
                 'superseded_by' => $schema->string()->nullable()->required(),
