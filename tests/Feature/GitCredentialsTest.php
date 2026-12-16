@@ -11,6 +11,7 @@ use App\Enums\RoleEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
 use App\Models\GitCredential;
+use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
@@ -19,11 +20,11 @@ use App\Notifications\GitCredentialExpiringNotification;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\GitCredentialsService;
 use App\Services\ResolveGitAuthService;
+use App\Services\SourceSyncScheduleService;
 use App\Services\SourceSyncService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Process\PendingProcess;
-use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Process;
@@ -65,10 +66,10 @@ it('encrypts the secret at rest and never returns it in the UI payload', functio
     ])->assertRedirect(route('repositories.index', ['tab' => 'connections']));
 
     $credential = GitCredential::query()->sole();
-    $raw = DB::table('git_credentials')->where('id', $credential->id)->value('secret');
+    $raw = DB::table('source_connections')->where('id', $credential->id)->value('access_token_ciphertext');
 
     expect($raw)->not->toBe('ghs_super-secret-token-value')
-        ->and(Crypt::decryptString((string) $raw))->toBe('ghs_super-secret-token-value')
+        ->and($credential->secret)->toBe('ghs_super-secret-token-value')
         ->and($credential->secret_hint)->toBe('alue');
 
     $this->actingAs($seed['user'])->get(route('repositories.index', ['tab' => 'connections']))
@@ -160,7 +161,7 @@ it('fails sync when the linked credential is expired and keeps the secret out of
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisation->id,
         'remote_url' => 'https://github.com/acme/brain.git',
-        'git_credential_id' => $credential->id,
+        'connection_id' => $credential->id,
     ]);
 
     Process::fake();
@@ -172,6 +173,27 @@ it('fails sync when the linked credential is expired and keeps the secret out of
 
     Process::assertNothingRan();
 });
+
+it('authenticates Git ciphertext against the tenant, row and credential slot', function (bool $isSameTenant, string $field): void {
+    $original = GitCredential::factory()->create();
+    $target = GitCredential::factory()->create([
+        'organisation_id' => $isSameTenant ? $original->organisation_id : Organisation::factory(),
+        'kind' => GitCredentialKindEnum::UsernameToken,
+        'username' => 'fixture-user',
+    ]);
+    $source = Source::factory()->github()->for($target->organisation)->create(['connection_id' => $target->id]);
+    $ciphertext = DB::table('source_connections')
+        ->where('id', $field === 'access_token_ciphertext' ? $original->id : $target->id)
+        ->value('access_token_ciphertext');
+    DB::table('source_connections')->where('id', $target->id)->update([$field => $ciphertext]);
+
+    expect(fn () => app(ResolveGitAuthService::class)->forSource($source, 'github.com'))
+        ->toThrow(RuntimeException::class, 'could not be authenticated');
+})->with([
+    'same tenant, different row' => [true, 'access_token_ciphertext'],
+    'different tenant and row' => [false, 'access_token_ciphertext'],
+    'different field' => [true, 'auth_options_ciphertext'],
+]);
 
 it('passes GitHub auth through child-process env without the secret on argv', function (): void {
     config(['instituta.ingest.git_max_mib' => 1]);
@@ -185,7 +207,7 @@ it('passes GitHub auth through child-process env without the secret on argv', fu
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisation->id,
         'remote_url' => 'https://github.com/acme/brain.git',
-        'git_credential_id' => $credential->id,
+        'connection_id' => $credential->id,
     ]);
 
     $resolver = Mockery::mock(HostResolverContract::class);
@@ -213,7 +235,7 @@ it('passes GitHub auth through child-process env without the secret on argv', fu
             && ($process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] ?? null) === 'live-secret-token'
             && isset($process->environment['GIT_ASKPASS']);
     });
-});
+})->group('connector-runtime-github');
 
 it('notifies admins fourteen days and one day before credential expiry', function (): void {
     Notification::fake();
@@ -316,7 +338,7 @@ it('updates metadata without replacing the secret unless a new one is typed', fu
         ->and($credential->secret_hint)->toBe('oken');
 });
 
-it('revokes a credential, clears source links, and never audits the secret', function (): void {
+it('revokes a credential, hides and pauses its source, and never audits the secret', function (): void {
     $seed = gitCredentialsAdmin();
     $credential = GitCredential::factory()->create([
         'organisation_id' => $seed['organisation']->id,
@@ -325,15 +347,27 @@ it('revokes a credential, clears source links, and never audits the secret', fun
     ]);
     $source = Source::factory()->github()->create([
         'organisation_id' => $seed['organisation']->id,
-        'git_credential_id' => $credential->id,
+        'connection_id' => $credential->id,
+        'access_mode' => 'connection',
+        'content_state' => 'visible',
+        'sync_interval_minutes' => 15,
     ]);
+    $item = Item::factory()->for($source)->create();
+    $perimeterCandidates = DB::table('brain_items_candidates')->where('record_id', $item->id);
+    $perimeterRows = DB::table('brain_scoped_items')->where('id', $item->id);
+    expect($perimeterCandidates->exists())->toBeTrue()->and($perimeterRows->exists())->toBeTrue();
 
     $this->actingAs($seed['user'])
         ->delete(route('integrations.git-credentials.destroy', $credential))
         ->assertRedirect(route('repositories.index', ['tab' => 'connections']));
 
     expect(GitCredential::query()->find($credential->id))->toBeNull()
-        ->and($source->fresh()->git_credential_id)->toBeNull();
+        ->and($source->fresh()->connection_id)->toBeNull();
+    expect(fn () => app(ResolveGitAuthService::class)->forSource($source->fresh(), 'github.com'))
+        ->toThrow(RuntimeException::class, 'reconnect this source');
+    expect($perimeterCandidates->exists())->toBeFalse()
+        ->and($perimeterRows->exists())->toBeFalse()
+        ->and(app(SourceSyncScheduleService::class)->dueSources(now())->contains($source))->toBeFalse();
 
     $this->assertDatabaseHas('activity_log', [
         'log_name' => 'git-credentials',
@@ -346,7 +380,7 @@ it('revokes a credential, clears source links, and never audits the secret', fun
         ->value('properties');
 
     expect((string) $properties)->not->toContain('revoke-me-secret-token');
-});
+})->group('connector-runtime-github');
 
 it('stores a username-token credential and exposes active options for the host', function (): void {
     $seed = gitCredentialsAdmin();
@@ -391,7 +425,7 @@ it('refuses sync when the credential host does not match the remote', function (
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisation->id,
         'remote_url' => 'https://github.com/acme/brain.git',
-        'git_credential_id' => $credential->id,
+        'connection_id' => $credential->id,
     ]);
 
     Process::fake();
@@ -414,7 +448,7 @@ it('syncs anonymously without a linked credential even when an instance token is
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisation->id,
         'remote_url' => 'https://github.com/acme/brain.git',
-        'git_credential_id' => null,
+        'connection_id' => null,
     ]);
 
     $resolver = Mockery::mock(HostResolverContract::class);
@@ -651,7 +685,7 @@ it('records auth_required when git sync fails authentication', function (): void
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisation->id,
         'remote_url' => 'https://github.com/acme/private-brain.git',
-        'git_credential_id' => $credential->id,
+        'connection_id' => $credential->id,
     ]);
 
     $resolver = Mockery::mock(HostResolverContract::class);

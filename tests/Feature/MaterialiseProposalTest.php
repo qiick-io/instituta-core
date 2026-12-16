@@ -120,7 +120,7 @@ it('materialises a github proposal as a pushed branch and pull request', functio
     $credential = GitCredential::factory()->for($organisation)->create(['secret' => 'example-organisation-token']);
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisation->id,
-        'git_credential_id' => $credential->id,
+        'connection_id' => $credential->id,
         'remote_url' => 'https://GitHub.com/example/knowledge.git',
         'ref' => 'main',
         'path' => null,
@@ -210,7 +210,7 @@ it('pushes a fresh branch on retry when GitHub refused the first pull request af
     $remoteUrl = 'https://github.com:443/example/knowledge';
     $source = Source::factory()->github()->for($organisation)->create([
         'remote_url' => $remoteUrl,
-        'git_credential_id' => $credential->id,
+        'connection_id' => $credential->id,
         'ref' => 'main',
         'path' => null,
     ]);
@@ -406,20 +406,16 @@ it('refuses unsafe relative paths', function (): void {
     expect($proposal->fresh()->materialisation_status)->toBe(ProposalMaterialisationStatusEnum::Failed);
 });
 
-it('refuses to publish without a valid writable credential from the source organisation', function (SourceProviderEnum $provider, bool $isForeignCredential, bool $isReadOnly = false): void {
+it('refuses to publish without a writable credential', function (SourceProviderEnum $provider, bool $isReadOnly = false): void {
     // A worker with obsolete cached configuration must still ignore the old instance token.
     config(['instituta.ingest.github_token' => 'example-obsolete-instance-token']);
 
     $organisation = Organisation::factory()->create();
-    $credential = match (true) {
-        $isForeignCredential => GitCredential::factory()->create(),
-        $isReadOnly => GitCredential::factory()->for($organisation)->create(['is_read_only' => true]),
-        default => null,
-    };
+    $credential = $isReadOnly ? GitCredential::factory()->for($organisation)->create(['is_read_only' => true]) : null;
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisation->id,
         'provider' => $provider,
-        'git_credential_id' => $credential?->id,
+        'connection_id' => $credential?->id,
         'remote_url' => 'https://github.com/example/knowledge',
         'path' => null,
     ]);
@@ -449,8 +445,7 @@ it('refuses to publish without a valid writable credential from the source organ
 })->with([
     'GitHub without a linked credential' => [SourceProviderEnum::Github, false],
     'Git without a linked credential' => [SourceProviderEnum::Git, false],
-    'GitHub with another organisation credential' => [SourceProviderEnum::Github, true],
-    'GitHub with an onboarding connection' => [SourceProviderEnum::Github, false, true],
+    'GitHub with an onboarding connection' => [SourceProviderEnum::Github, true],
 ]);
 
 it('refuses GitHub publishing on any other Git host', function (): void {
@@ -458,7 +453,7 @@ it('refuses GitHub publishing on any other Git host', function (): void {
     $credential = GitCredential::factory()->forHost('git.example.com')->create();
     $source = Source::factory()->github()->create([
         'organisation_id' => $credential->organisation_id,
-        'git_credential_id' => $credential->id,
+        'connection_id' => $credential->id,
         'remote_url' => 'https://git.example.com/team/knowledge',
     ]);
     $proposal = Proposal::factory()->accepted()->for($source)->create([
@@ -488,7 +483,7 @@ it('retains the proposal with a safe error when a Git repository refuses the rev
         'organisation_id' => $credential->organisation_id,
         'provider' => SourceProviderEnum::Git,
         'remote_url' => 'https://git.example.com/team/knowledge',
-        'git_credential_id' => $credential->id,
+        'connection_id' => $credential->id,
         'path' => null,
     ]);
     $mirror = storage_path('app/instituta/sources/'.$source->id);

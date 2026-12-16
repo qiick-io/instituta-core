@@ -22,6 +22,7 @@ final class SourceSyncScheduleService
     {
         return Source::query()
             ->syncable()
+            ->where('ingest_state', 'active')
             ->whereNull('scope_rewrite_id')
             ->whereNotNull('sync_interval_minutes')
             ->whereNotIn('sync_status', [SyncStatusEnum::Syncing, ...SyncStatusEnum::AWAITING_WORKER])

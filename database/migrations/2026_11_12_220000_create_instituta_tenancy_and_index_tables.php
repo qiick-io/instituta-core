@@ -222,25 +222,6 @@ return new class extends Migration
             $table->unique(['name', 'version']);
         });
 
-        Schema::create('git_credentials', function (Blueprint $table): void {
-            $table->uuid('id')->primary();
-            $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
-            $table->string('name');
-            $table->string('host');
-            $table->string('kind');
-            $table->string('username')->nullable();
-            $table->text('secret');
-            $table->string('secret_hint', 4);
-            $table->boolean('is_read_only')->default(false);
-            $table->dateTime('expires_at');
-            $table->dateTime('last_used_at')->nullable();
-            $table->foreignId('created_by')->nullable()->index()->constrained('users')->nullOnDelete();
-            $table->datetimes();
-
-            $table->index(['organisation_id', 'host']);
-            $table->index('expires_at');
-        });
-
         $this->createConnectorRegistrations($uuidAsText);
 
         Schema::create('sources', function (Blueprint $table) use ($uuidAsText): void {
@@ -248,7 +229,6 @@ return new class extends Migration
             $table->foreignUuid('organisation_id')->constrained('organisations');
             $table->foreignUuid('company_id')->nullable()->index()->constrained('companies');
             $table->foreignUuid('product_id')->nullable()->index()->constrained('products');
-            $table->foreignUuid('git_credential_id')->nullable()->index()->constrained('git_credentials')->nullOnDelete();
             $table->string('scope_type');
             $table->string('name');
             $table->string('provider', 32);
@@ -256,7 +236,6 @@ return new class extends Migration
             $table->string('local_path')->nullable();
             $table->string('ref')->nullable();
             $table->unsignedSmallInteger('sync_interval_minutes')->nullable();
-            $table->text('webhook_secret')->nullable();
             $table->string('path')->nullable();
             $table->string('adapter');
             $table->string('default_visibility');
@@ -741,6 +720,8 @@ return new class extends Migration
             $table->index(['provider_app_id', 'push_account_key'], 'source_conn_app_push_account_index');
             $table->index(['grant_boundary_key', 'state'], 'source_conn_grant_boundary_index');
             $table->index(['owner_principal_id', 'state'], 'source_conn_owner_state_index');
+            $table->index(['organisation_id', 'provider', 'authority_key'], 'source_conn_org_authority_index');
+            $table->index(['provider', 'state', 'access_expires_at'], 'source_conn_access_expiry_index');
             $table->index(['state', 'next_refresh_at'], 'source_conn_refresh_index');
             $table->index(['state', 'rate_limited_until'], 'source_conn_backoff_index');
             $table->index(['revocation_state', 'revocation_due_at'], 'source_conn_revocation_index');
@@ -1198,7 +1179,6 @@ return new class extends Migration
         Schema::dropIfExists('sources');
         Schema::dropIfExists('source_connections');
         Schema::dropIfExists('provider_apps');
-        Schema::dropIfExists('git_credentials');
         Schema::dropIfExists('embedding_models');
         Schema::dropIfExists('api_keys');
         Schema::withoutForeignKeyConstraints(static fn () => Schema::dropIfExists('principals'));

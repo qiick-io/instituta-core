@@ -92,7 +92,8 @@ final class SourceSyncChunkService
     public function lockSource(Source $source): Source
     {
         $current = Source::query()->lockForUpdate()->findOrFail($source->id, [
-            'id', ...Source::SCOPE_FIELDS, ...Source::LOCATION_FIELDS, 'personal_data_consent_id', 'maximum_trust_level', 'trust_level', 'default_visibility',
+            'id', ...Source::SCOPE_FIELDS, ...Source::LOCATION_FIELDS, 'connection_id', 'access_mode',
+            'personal_data_consent_id', 'maximum_trust_level', 'trust_level', 'default_visibility',
         ]);
 
         if (Arr::only($source->getAttributes(), Source::LOCATION_FIELDS) !== Arr::only($current->getAttributes(), Source::LOCATION_FIELDS)) {
@@ -101,6 +102,10 @@ final class SourceSyncChunkService
 
         if ($source->only(Source::SCOPE_FIELDS) !== $current->only(Source::SCOPE_FIELDS)) {
             throw new SourceSyncSettingsChangedException('Source scope changed while preparing the sync.');
+        }
+
+        if ($source->connection_id !== $current->connection_id || $source->access_mode !== $current->access_mode) {
+            throw new SourceSyncSettingsChangedException('Source access changed while preparing the sync.');
         }
 
         // A fresh grant has a different UUID even if approval was revoked and granted again.

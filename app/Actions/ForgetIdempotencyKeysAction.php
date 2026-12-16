@@ -38,7 +38,7 @@ final class ForgetIdempotencyKeysAction
         }
 
         DB::table('proposal_batches')->whereIn('status', ['draft', 'open'])
-            ->where(fn ($query) => $query->whereIn('api_key_id', $apiKeyIds)->orWhereNull('api_key_id')->orWhereNull('proposed_by_principal_id'))
+            ->whereIn('api_key_id', $apiKeyIds)
             ->update(['status' => 'expired', 'updated_at' => now('UTC')]);
     }
 
@@ -66,5 +66,17 @@ final class ForgetIdempotencyKeysAction
             ->update(['status' => 'expired', 'updated_at' => now('UTC')]);
 
         return $ownerIds;
+    }
+
+    /**
+     * Scrubs batch attribution during erasure after forPrincipals has locked the actors
+     * and expired their unfinished batches. A principal can then be removed without deleting history.
+     *
+     * @param  list<string>  $principalIds
+     */
+    public function forgetBatchActors(array $principalIds): void
+    {
+        DB::table('proposal_batches')->whereIn('proposed_by_principal_id', $principalIds)
+            ->update(['proposed_by_principal_id' => null, 'updated_at' => now('UTC')]);
     }
 }

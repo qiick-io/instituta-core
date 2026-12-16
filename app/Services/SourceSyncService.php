@@ -520,6 +520,8 @@ final class SourceSyncService
 
                 $current->forceFill([
                     'trust_level' => $source->trust_level,
+                    'ingest_state' => 'active',
+                    'content_state' => 'visible',
                     'last_synced_commit' => $commit,
                     'sync_status' => SyncStatusEnum::Ok,
                     'last_synced_at' => now(),

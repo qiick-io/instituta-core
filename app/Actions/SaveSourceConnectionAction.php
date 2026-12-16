@@ -26,7 +26,7 @@ final readonly class SaveSourceConnectionAction
             // Serialize pastes for this organisation even when no connection exists to lock yet.
             Organisation::query()->lockForUpdate()->findOrFail($organisation->id);
             $matching = GitCredential::query()->where('organisation_id', $organisation->id)
-                ->where('host', $data->host)->where('is_read_only', true);
+                ->whereHost($data->host)->where('is_read_only', true);
             $isGithub = $data->host === 'github.com';
             $matching = $isGithub
                 ? $matching->whereRaw('LOWER(name) = ?', [Str::lower($data->name)])
@@ -39,7 +39,7 @@ final readonly class SaveSourceConnectionAction
             }
 
             $username = $data->kind === GitCredentialKindEnum::UsernameToken ? $data->username : null;
-            if ($data->secret !== null && hash_equals($credential->secret, $data->secret)
+            if ($data->secret !== null && hash_equals($credential->secret ?? '', $data->secret)
                 && $credential->expires_at->getTimestamp() === $data->expiresAt->getTimestamp()
                 && $credential->kind === $data->kind && $credential->username === $username) {
                 return $credential;

@@ -292,7 +292,7 @@ it('queues an unforced sync for a correctly signed push webhook only', function 
     $this->call('POST', $url, [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_HUB_SIGNATURE_256' => $sign($secret), 'HTTP_X_GITHUB_EVENT' => 'push', 'HTTP_X_GITHUB_DELIVERY' => 'delivery-push'], $payload)
         ->assertAccepted();
     Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id && ! $job->isForced);
-});
+})->group('connector-runtime-github');
 
 it('answers 404 for an unknown source or one without a webhook secret', function (): void {
     $source = Source::factory()->create();
@@ -549,7 +549,7 @@ it('accepts a valid Standard Webhook and rejects expired timestamps and replays'
     ], $payload)->assertOk()->assertJson(['status' => 'duplicate']);
 
     Queue::assertPushed(SyncSourceJob::class, 1);
-});
+})->group('connector-runtime-github');
 
 it('does not accept a captured Standard Webhook signature replayed through the GitHub HMAC path', function (): void {
     Queue::fake();
@@ -806,19 +806,22 @@ it('creates, stores encrypted and disables the webhook secret from the CLI', fun
     $output = Artisan::output();
 
     $source = $source->fresh();
-    $stored = DB::table('sources')->where('id', $source->id)->value('webhook_secret');
-    $standardSecret = app(SourceWebhookService::class)->standardWebhookSecret($source)->serialized();
+    $webhooks = app(SourceWebhookService::class);
+    $stored = DB::table('connector_channels')->where('source_id', $source->id)->value('verification_config_ciphertext');
+    $standardSecret = $webhooks->standardWebhookSecret($source)->serialized();
+    preg_match('/GitHub\/Gitea secret: +(\w{48})/', $output, $matches);
+    $secret = $matches[1] ?? '';
 
     expect($exitCode)->toBe(0)
         ->and($output)->toContain(route('webhooks.sources', $source->id))
-        ->and($output)->toContain('GitHub/Gitea secret:     '.$source->webhook_secret)
         ->and($output)->toContain('Standard Webhooks secret: '.$standardSecret)
-        ->and($source->webhook_secret)->toHaveLength(48)
-        ->and($stored)->not->toBe($source->webhook_secret)
+        ->and($secret)->toHaveLength(48)
+        ->and($stored)->toBeString()->not->toContain($secret)
+        ->and($webhooks->isSignatureValid($source, 'push', 'sha256='.hash_hmac('sha256', 'push', $secret)))->toBeTrue()
         ->and($standardSecret)->toStartWith('whsec_');
 
     $this->artisan('instituta:source:webhook', ['source' => $source->id, '--disable' => true])->assertSuccessful();
-    expect($source->fresh()->webhook_secret)->toBeNull();
+    expect($webhooks->hasSecret($source))->toBeFalse();
 });
 
 it('marks a materialised proposal merged once a sync finds its change in the source', function (): void {

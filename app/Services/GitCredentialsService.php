@@ -76,7 +76,7 @@ final class GitCredentialsService
             ->orderBy('name');
 
         if ($host !== null && $host !== '') {
-            $query->where('host', strtolower($host));
+            $query->whereHost(strtolower($host));
         }
 
         $rows = [];
@@ -95,6 +95,7 @@ final class GitCredentialsService
 
     public function markUsed(GitCredential $credential, ?CarbonInterface $moment = null): void
     {
-        $credential->forceFill(['last_used_at' => $moment ?? now()])->save();
+        GitCredential::query()->where('organisation_id', $credential->organisation_id)
+            ->whereKey($credential->id)->update(['last_used_at' => $moment ?? now()]);
     }
 }

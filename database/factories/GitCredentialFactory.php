@@ -9,6 +9,7 @@ use App\Models\GitCredential;
 use App\Models\Organisation;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Str;
 
 /**
  * @extends Factory<GitCredential>
@@ -25,6 +26,7 @@ class GitCredentialFactory extends Factory
         $secret = 'ghs_'.fake()->sha256();
 
         return [
+            'id' => Str::uuid7()->toString(),
             'organisation_id' => Organisation::factory(),
             'name' => fake()->words(2, true),
             'host' => 'github.com',

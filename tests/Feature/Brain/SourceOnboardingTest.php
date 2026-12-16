@@ -280,7 +280,7 @@ it('keeps pasted credentials permission gated, write only and encrypted after a 
     $connection = GitCredential::query()->sole();
     expect($connection->secret)->toBe($secret)
         ->and($connection->is_read_only)->toBeTrue()
-        ->and(DB::table('git_credentials')->where('id', $connection->id)->value('secret'))->not->toBe($secret)
+        ->and(DB::table('source_connections')->where('id', $connection->id)->value('access_token_ciphertext'))->not->toBe($secret)
         ->and($connection->expires_at->toDateString())->toBe(now()->addDays(12)->toDateString());
     expect(Source::query()->exists())->toBeFalse();
 });
@@ -312,7 +312,7 @@ it('rotates a verified token for the same host and owner without duplicating the
         ->assertOk()->assertJsonPath('status', 'ok')->json('connection.id');
     $source = Source::factory()->create([
         'organisation_id' => $this->organisation->id,
-        'git_credential_id' => $connectionId,
+        'connection_id' => $connectionId,
     ]);
     GitCredential::query()->findOrFail($connectionId)->update(['expires_at' => now()->subDay()]);
 
@@ -516,7 +516,7 @@ it('reconnects only the source covered by the access check and preserves its oth
 
     $this->postJson(route('sources.reconnect', $other), $replacement)->assertJsonValidationErrors('access_receipt');
     $this->post(route('sources.reconnect', $source), $replacement)->assertRedirect(route('repositories.index'));
-    expect($source->refresh()->git_credential_id)->toBe($connection->id)
+    expect($source->refresh()->connection_id)->toBe($connection->id)
         ->and($source->maximum_trust_level)->toBe(TrustLevelEnum::Reference)
         ->and($source->path)->toBe('policies')
         ->and($source->sync_status)->toBe(SyncStatusEnum::Queued);

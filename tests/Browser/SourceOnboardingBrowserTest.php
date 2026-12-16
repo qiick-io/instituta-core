@@ -260,7 +260,7 @@ it('checks and saves a private connection without leaving the Dashboard drawer',
         ->assertPathIs('/dashboard')
         ->assertNoJavaScriptErrors();
 
-    expect(Source::query()->sole()->git_credential_id)->toBe(GitCredential::query()->sole()->id);
+    expect(Source::query()->sole()->connection_id)->toBe(GitCredential::query()->sole()->id);
     $page->navigate(route('repositories.index', ['tab' => 'connections'], absolute: false))
         ->assertSee('github.com · example')
         ->assertSee('Team Handbook')

@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\DB;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Resources\ResourceRoleWriteContextService;
 use Spatie\Permission\Contracts\Role;
+use Tests\Support\ConnectorSchemaGuardService;
 use Tests\TestCase;
 
 /*
@@ -44,6 +45,14 @@ pest()->extend(TestCase::class)
         config(['instituta.ingest.local_source_roots' => [
             base_path('tests/Unit/Brain/Fixtures'), storage_path('framework/testing'), database_path('demo'),
         ]]);
+        if (array_any($this->groups(), static fn (string $group): bool => str_starts_with($group, 'connector-runtime-'))) {
+            $this->app->instance(ConnectorSchemaGuardService::class, new ConnectorSchemaGuardService);
+        }
+    })
+    ->afterEach(function (): void {
+        if ($this->app->bound(ConnectorSchemaGuardService::class)) {
+            $this->app->make(ConnectorSchemaGuardService::class)->finish();
+        }
     })
     ->in('Feature');
 

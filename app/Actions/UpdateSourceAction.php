@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Data\SourceFormData;
 use App\Enums\SourceProviderEnum;
+use App\Models\Organisation;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
 use App\Models\User;
@@ -50,14 +51,25 @@ final class UpdateSourceAction
             $this->denylist->assertAllowed($data->name, $data->remoteUrl, $localPath);
         } else {
             $paths->assertNetworkRemote($data->remoteUrl);
-            if ($source->remote_url !== $data->remoteUrl || $source->provider !== $data->provider || $source->git_credential_id !== $data->gitCredentialId) {
+            if ($source->remote_url !== $data->remoteUrl || $source->provider !== $data->provider || $source->connection_id !== $data->gitCredentialId) {
                 app(SourceCredentialRequirementService::class)->validate($data, $source->organisation_id);
             }
         }
 
         return DB::transaction(function () use ($source, $data, $isLocal, $localPath, $actor): Source {
-            $current = Source::query()->lockForUpdate()->findOrFail($source->id);
+            Organisation::query()->sharedLock()->findOrFail($source->organisation_id);
+            $current = Source::query()->where('organisation_id', $source->organisation_id)->lockForUpdate()->findOrFail($source->id);
             abort_if($current->provider === SourceProviderEnum::Native, 403);
+            $connectionId = $isLocal ? null : $data->gitCredentialId;
+            $accessMode = match (true) {
+                $isLocal => 'local',
+                $connectionId !== null => 'connection',
+                $current->connection_id === null && $current->remote_url === $data->remoteUrl => $current->access_mode,
+                default => 'anonymous',
+            };
+            if ($connectionId !== $current->connection_id || $data->remoteUrl !== $current->remote_url) {
+                app(SourceCredentialRequirementService::class)->validateBinding($current->organisation_id, $data->remoteUrl, $connectionId);
+            }
             $previousVisibility = $current->default_visibility;
             $wasShared = $current->is_shared;
             $isShared = $data->isShared ?? $wasShared;
@@ -84,7 +96,8 @@ final class UpdateSourceAction
                 'default_visibility' => $data->defaultVisibility,
                 'is_shared' => $isShared,
                 'sync_interval_minutes' => ($data->syncIntervalMinutes ?? 0) > 0 ? $data->syncIntervalMinutes : null,
-                'git_credential_id' => $isLocal ? null : $data->gitCredentialId,
+                'connection_id' => $connectionId,
+                'access_mode' => $accessMode,
             ]);
 
             $hasMoved = $current->isDirty(Source::LOCATION_FIELDS);
