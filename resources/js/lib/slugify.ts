@@ -98,7 +98,7 @@ export function slugifyInput(value: string): string {
 export function fieldKeyInput(value: string): string {
     const separator = '-';
     const shouldKeepTrailing = value.length > 0 && /[-_\s]$/.test(value);
-    const trailingSeparator = /_$/.test(value) ? '_' : separator;
+    const trailingSeparator = value.endsWith('_') ? '_' : separator;
     let title = asciiEnglish(value);
 
     title = title.replaceAll('@', `${separator}at${separator}`);
