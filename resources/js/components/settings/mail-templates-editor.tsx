@@ -1,3 +1,4 @@
+import { RotateCcw } from 'lucide-react';
 import { Form, usePage } from '@inertiajs/react';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -292,9 +293,10 @@ function MailTemplatesFields({
 
                         <Button
                             type="button"
-                            variant="outline"
+                            variant="primary-outline"
                             onClick={onRestoreDefaults}
                         >
+                            <RotateCcw aria-hidden="true" />
                             {t(
                                 'settings.instance.emailTemplates.restoreDefaults',
                             )}

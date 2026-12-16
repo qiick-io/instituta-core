@@ -1,3 +1,4 @@
+import { RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Combobox } from '@/components/admin/combobox';
@@ -162,10 +163,11 @@ export function ApiKeyCreationScopeField({
                     </p>
                     <Button
                         type="button"
-                        variant="outline"
+                        variant="primary-outline"
                         size="sm"
                         onClick={onRetry}
                     >
+                        <RefreshCw aria-hidden="true" />
                         {t('pageLoad.retry')}
                     </Button>
                 </div>

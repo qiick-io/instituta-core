@@ -1,3 +1,4 @@
+import { Plus } from 'lucide-react';
 import type { InertiaFormProps } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -49,7 +50,7 @@ export function SourceReviewScope({
     };
 
     return (
-        <section className="mb-6 grid gap-3">
+        <section className="@container mb-6 grid gap-3">
             {selected ? (
                 <p className="text-sm" aria-live="polite">
                     {t('brain.sources.scope.linkedTo', {
@@ -68,24 +69,34 @@ export function SourceReviewScope({
                 error={form.errors.scope_id ?? form.errors.scope_type}
                 disabled={form.processing}
             />
-            <div className="flex flex-wrap gap-2">
+            <div
+                className={
+                    picker.can_create_client && company
+                        ? 'grid gap-2 @sm:grid-cols-2'
+                        : 'grid gap-2'
+                }
+            >
                 {picker.can_create_client ? (
                     <Button
                         type="button"
-                        variant="outline"
+                        variant="primary-outline"
+                        className="h-auto min-h-control whitespace-normal"
                         disabled={form.processing}
                         onClick={() => setCreate({ company: null })}
                     >
+                        <Plus aria-hidden="true" />
                         {t('brain.clients.createTitle')}
                     </Button>
                 ) : null}
                 {company ? (
                     <Button
                         type="button"
-                        variant="outline"
+                        variant="primary-outline"
+                        className="h-auto min-h-control whitespace-normal"
                         disabled={form.processing}
                         onClick={() => setCreate({ company })}
                     >
+                        <Plus aria-hidden="true" />
                         {t('brain.products.createTitle')}
                     </Button>
                 ) : null}

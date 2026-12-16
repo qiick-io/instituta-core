@@ -151,10 +151,10 @@ export function datePickerDayValue(
 /** Placement sides Radix may choose for the calendar popover. */
 export type DatePickerPopoverSide = 'top' | 'bottom' | 'left' | 'right';
 
-const VIEWPORT_PADDING_PX = 8;
+export const DATE_PICKER_VIEWPORT_PADDING_PX = 16;
 
 export function isDatePickerPopoverSide(
-    side: string | null,
+    side: string | undefined,
 ): side is DatePickerPopoverSide {
     return (
         side === 'top' ||
@@ -165,40 +165,7 @@ export function isDatePickerPopoverSide(
 }
 
 /**
- * Viewport-bounded, keyboard-scrollable shell. Six week rows stay inside; a short
- * viewport scrolls rather than clipping day buttons.
+ * Use Radix's available space so all six week rows stay reachable on short viewports.
  */
 export const DATE_PICKER_POPOVER_CONTENT_CLASS =
-    'w-auto max-h-[min(100dvh-1rem,var(--radix-popper-available-height,100dvh))] overflow-y-auto overscroll-contain p-0';
-
-/**
- * After the side lock turns Radix collisions (and flip) off, shift the panel
- * horizontally into the viewport. Clears the margin on cleanup.
- */
-export function clampDatePickerPopoverHorizontally(
-    node: HTMLElement,
-): () => void {
-    const clamp = (): void => {
-        node.style.marginInlineStart = '';
-        const rect = node.getBoundingClientRect();
-        let shiftPx = 0;
-
-        if (rect.left < VIEWPORT_PADDING_PX) {
-            shiftPx = VIEWPORT_PADDING_PX - rect.left;
-        } else if (rect.right > window.innerWidth - VIEWPORT_PADDING_PX) {
-            shiftPx = window.innerWidth - VIEWPORT_PADDING_PX - rect.right;
-        }
-
-        if (shiftPx !== 0) {
-            node.style.marginInlineStart = `${String(shiftPx)}px`;
-        }
-    };
-
-    clamp();
-    window.addEventListener('resize', clamp);
-
-    return () => {
-        window.removeEventListener('resize', clamp);
-        node.style.marginInlineStart = '';
-    };
-}
+    'w-auto max-h-(--radix-popover-content-available-height) max-w-(--radix-popover-content-available-width) overflow-auto overscroll-contain p-0';

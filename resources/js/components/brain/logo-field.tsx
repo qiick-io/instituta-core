@@ -89,10 +89,10 @@ export function LogoField({
                 />
                 <Button
                     type="button"
-                    variant="outline"
+                    variant="primary-outline"
                     onClick={() => inputRef.current?.click()}
                 >
-                    <ImageUp />
+                    <ImageUp aria-hidden="true" />
                     {shownUrl
                         ? t('brain.logo.replace')
                         : t('brain.logo.upload')}

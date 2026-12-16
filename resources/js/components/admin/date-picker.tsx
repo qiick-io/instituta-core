@@ -1,5 +1,5 @@
 import { CalendarIcon } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { TZDate } from 'react-day-picker';
 import { de, enGB, enUS, it } from 'react-day-picker/locale';
 import { useTranslation } from 'react-i18next';
@@ -19,15 +19,15 @@ import {
 } from '@/components/ui/popover';
 import { appLocale } from '@/lib/format';
 import {
+    DATE_PICKER_POPOVER_CONTENT_CLASS,
+    DATE_PICKER_VIEWPORT_PADDING_PX,
     dateFromWire,
     datePickerDayValue,
     datePickerFormat,
-    isDatePickerTimeZone,
-    clampDatePickerPopoverHorizontally,
-    DATE_PICKER_POPOVER_CONTENT_CLASS,
-    type DatePickerPopoverSide,
     isDatePickerPopoverSide,
+    isDatePickerTimeZone,
 } from '../../lib/date-picker';
+import type { DatePickerPopoverSide } from '../../lib/date-picker';
 
 type DatePickerProps = {
     label: string;
@@ -92,12 +92,10 @@ export function DatePicker({
     const [edit, setEdit] = useState<DatePickerEdit | null>(null);
     const [isValidationVisible, setIsValidationVisible] = useState(false);
     const [today, setToday] = useState<Date>();
-    // Lock the first collision-chosen side, then turn collisions off so flip cannot change it mid-session.
-        const [lockedPopoverSide, setLockedPopoverSide] = useState<
+    const [preferredPopoverSide, setPreferredPopoverSide] = useState<
         DatePickerPopoverSide | undefined
     >();
-    const contentNodeRef = useRef<HTMLDivElement | null>(null);
-    const isSideCaptureActiveRef = useRef(false);
+    const contentNodeRef = useRef<HTMLDivElement>(null);
     // The regional locale orders the typed date; the calendar uses its closest translation.
     const language = appLocale(i18n.language);
     const locale = getCalendarLocale(language);
@@ -173,33 +171,9 @@ export function DatePicker({
     const hintId = `${inputId}-hint`;
     const errorId = `${inputId}-error`;
 
-    useEffect(() => {
-        if (!isOpen) {
-            isSideCaptureActiveRef.current = false;
-
-            return;
-        }
-
-        isSideCaptureActiveRef.current = true;
-
-        return () => {
-            isSideCaptureActiveRef.current = false;
-        };
-    }, [isOpen]);
-
-    useLayoutEffect(() => {
-        const node = contentNodeRef.current;
-
-        if (!isOpen || lockedPopoverSide === undefined || node === null) {
-            return;
-        }
-
-        return clampDatePickerPopoverHorizontally(node);
-    }, [isOpen, lockedPopoverSide]);
-
     const closePopover = (): void => {
         setToday(undefined);
-        setLockedPopoverSide(undefined);
+        setPreferredPopoverSide(undefined);
     };
 
     const handleOpenChange = (isNextOpen: boolean): void => {
@@ -224,19 +198,12 @@ export function DatePicker({
         );
     };
 
-    const capturePopoverSide = (): void => {
-        if (
-            !isSideCaptureActiveRef.current ||
-            lockedPopoverSide !== undefined ||
-            contentNodeRef.current === null
-        ) {
-            return;
-        }
-
-        const placedSide = contentNodeRef.current.getAttribute('data-side');
+    /** Prefer the displayed side before rendering the new month. */
+    const preservePopoverSide = (): void => {
+        const placedSide = contentNodeRef.current?.dataset.side;
 
         if (isDatePickerPopoverSide(placedSide)) {
-            setLockedPopoverSide(placedSide);
+            setPreferredPopoverSide(placedSide);
         }
     };
 
@@ -320,15 +287,14 @@ export function DatePicker({
                     </PopoverTrigger>
                 </div>
                 <PopoverContent
-                    ref={(node) => {
-                        contentNodeRef.current = node;
-                    }}
+                    ref={contentNodeRef}
                     aria-label={pickerLabel}
                     align="end"
-                    side={lockedPopoverSide}
-                    avoidCollisions={lockedPopoverSide === undefined}
-                    onPlaced={capturePopoverSide}
+                    side={preferredPopoverSide}
+                    collisionPadding={DATE_PICKER_VIEWPORT_PADDING_PX}
+                    sticky="always"
                     className={DATE_PICKER_POPOVER_CONTENT_CLASS}
+                    data-test="date-picker-popover"
                 >
                     <Calendar
                         {...DAY_PICKER_FOCUS}
@@ -339,6 +305,7 @@ export function DatePicker({
                         today={today}
                         selected={selectedDay}
                         defaultMonth={openingDay}
+                        onMonthChange={preservePopoverSide}
                         startMonth={minimumDay}
                         endMonth={maximumDay}
                         disabled={[
