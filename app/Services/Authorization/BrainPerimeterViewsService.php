@@ -169,19 +169,25 @@ final class BrainPerimeterViewsService
      * Product membership is shared by the persistent view and statement-local candidate sets.
      * The relation name is a code-owned SQL identifier with the brain candidate columns.
      */
-    public function productScopeSql(string $recordRelation): string
+    public function productScopeSql(string $recordRelation, bool $shouldUseRecordLookup = false): string
     {
-        return <<<SQL
+        $memberships = <<<SQL
             SELECT records.record_key, companies.organisation_id, products.id AS product_id
             FROM products INNER JOIN companies ON companies.id = products.company_id
-            INNER JOIN {$recordRelation} records ON records.organisation_id = companies.organisation_id AND records.product_id = products.id
-            UNION ALL
-            SELECT records.record_key, companies.organisation_id, products.id
-            FROM products INNER JOIN companies ON companies.id = products.company_id
-            INNER JOIN {$recordRelation} records ON records.organisation_id = companies.organisation_id AND records.product_id IS NULL
-                AND (records.company_id = companies.id OR records.company_id IS NULL)
-            WHERE products.inherits_from_parent = TRUE AND records.record_type IN ('items', 'item_aliases', 'item_changes', 'item_revisions', 'proposals')
+            INNER JOIN {$recordRelation} records ON records.organisation_id = companies.organisation_id
             SQL;
+        $direct = 'records.product_id = products.id';
+        $inherited = <<<'SQL'
+            records.product_id IS NULL AND (records.company_id = companies.id OR records.company_id IS NULL)
+            AND products.inherits_from_parent = TRUE AND records.record_type IN ('items', 'item_aliases', 'item_changes', 'item_revisions', 'proposals')
+            SQL;
+
+        if ($shouldUseRecordLookup) {
+            // A mergeable relation lets MySQL look up the record before expanding memberships.
+            return "{$memberships} AND ({$direct} OR ({$inherited}))";
+        }
+
+        return "{$memberships} AND {$direct} UNION ALL {$memberships} AND {$inherited}";
     }
 
     /**
