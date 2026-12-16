@@ -67,9 +67,7 @@ export function ManagePasskeys({
         <div
             id={sectionId}
             className={
-                sectionId === undefined
-                    ? 'space-y-6'
-                    : 'scroll-mt-4 space-y-6'
+                sectionId === undefined ? 'space-y-6' : 'scroll-mt-4 space-y-6'
             }
             data-test="passkeys-section"
         >
