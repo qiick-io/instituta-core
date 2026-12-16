@@ -21,10 +21,11 @@ export function slugify(value: string): string {
  * ponytail: trailing-sep UX ceiling — blur/submit should use {@link slugify} to match Laravel.
  */
 export function slugifyInput(value: string): string {
-    const keepTrailing = value.length > 0 && /[^A-Za-z0-9]$/.test(value);
+    const shouldKeepTrailing =
+        value.length > 0 && /[^A-Za-z0-9]$/.test(value);
     const slug = slugify(value);
 
-    if (keepTrailing && slug !== '') {
+    if (shouldKeepTrailing && slug !== '') {
         return `${slug}-`;
     }
 
