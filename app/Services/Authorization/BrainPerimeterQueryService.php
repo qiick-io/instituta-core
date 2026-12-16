@@ -11,8 +11,10 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Models\ItemRevision;
 use App\Models\Proposal;
 use App\Services\PerimeterScopeColumnsService;
+use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Grammar;
 use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Database\Query\JoinClause;
 use Illuminate\Support\Facades\DB;
@@ -43,11 +45,12 @@ final readonly class BrainPerimeterQueryService
         PerimeterData $perimeter,
         string $action = BrainResourceRegistryService::READ,
         bool $shouldMaterializeKeys = false,
+        bool $shouldUseRecordLookup = false,
     ): Builder {
         $table = $query->getModel()->getTable();
 
         // Restrict the input relation itself so caller disjunctions cannot escape it.
-        $query->fromSub($this->eligible($query->getModel(), $perimeter, $action, $shouldMaterializeKeys), $table)->useWritePdo();
+        $query->fromSub($this->eligible($query->getModel(), $perimeter, $action, $shouldMaterializeKeys, shouldUseRecordLookup: $shouldUseRecordLookup), $table)->useWritePdo();
 
         return $query;
     }
@@ -59,8 +62,14 @@ final readonly class BrainPerimeterQueryService
     }
 
     /** The authorized rows of the model's table, unwrapped so another query can nest it without a derived table. */
-    private function eligible(Model $model, PerimeterData $perimeter, string $action, bool $shouldMaterializeKeys, ?string $recordId = null): QueryBuilder
-    {
+    private function eligible(
+        Model $model,
+        PerimeterData $perimeter,
+        string $action,
+        bool $shouldMaterializeKeys,
+        ?string $recordId = null,
+        bool $shouldUseRecordLookup = false,
+    ): QueryBuilder {
         $request = $this->request($perimeter, $action);
         $table = $model->getTable();
         $connection = $model->getConnection();
@@ -84,6 +93,7 @@ final readonly class BrainPerimeterQueryService
             $authorized = $this->evaluator->constraintFor($request, $table)->query();
             $isMysql = $connection->getDriverName() === 'mysql';
             $hasIndexedKey = $isMysql && in_array($table, ['items', 'item_revisions'], true);
+            $shouldUseRecordLookup = $hasIndexedKey && ! $shouldMaterializeKeys && $shouldUseRecordLookup;
 
             if ($isMysql && (in_array($table, ['items', 'item_revisions', 'item_aliases', 'products'], true) || $recordId !== null)) {
                 $candidates = $connection->table($candidateTable)
@@ -95,7 +105,7 @@ final readonly class BrainPerimeterQueryService
                     $authorized->where('access_authorized.record_key', 'proposals:'.$recordId);
                 }
 
-                $productScope = $this->views->productScopeSql('brain_scoped_candidates');
+                $productScope = $this->views->productScopeSql('brain_scoped_candidates', $shouldUseRecordLookup);
                 // Every product check refers to the same typed, organisation-local relation in this statement.
                 $authorized = $connection->query()
                     ->fromSub("WITH brain_scoped_candidates AS ({$candidates->toSql()}), brain_perimeter_product_scope AS ({$productScope}) {$authorized->toSql()}", 'access_authorized')
@@ -124,17 +134,46 @@ final readonly class BrainPerimeterQueryService
             }
 
             $shared = $this->shared->itemKeys($perimeter, $request, $table, $candidateTable);
-            if ($shared === null) {
-                $eligible->whereExists($authorized);
+            $rows = $shared === null ? $eligible : $eligible->forNestedWhere();
+            if ($shouldUseRecordLookup) {
+                $this->whereRecordProof($rows, $authorized, $model, $request->scope);
             } else {
-                $eligible->where(fn (QueryBuilder $rows) => $rows->whereExists($authorized)
-                    ->orWhereIn($model->getQualifiedKeyName(), $shared));
+                $rows->whereExists($authorized);
+            }
+
+            if ($shared !== null) {
+                $eligible->addNestedWhereQuery($rows->orWhereIn($model->getQualifiedKeyName(), $shared));
             }
 
             $this->restrictPersonalData($eligible, $table, $perimeter, $action);
         }
 
         return $eligible;
+    }
+
+    private function whereRecordProof(QueryBuilder $rows, QueryBuilder $authorized, Model $model, ResourceScopeData $scope): void
+    {
+        // A scalar proof keeps MySQL from pulling the grant joins into a multiplying semijoin.
+        $proof = '('.$authorized->limit(1)->toSql().')';
+        $bindings = $authorized->getBindings();
+
+        // Check the effective scope after source moves before running the full proof.
+        // A different direct product cannot be inherited. Parent rows still need the evaluator.
+        if ($scope->kind === 'product-exact') {
+            $product = $rows->getGrammar()->wrap($model->qualifyColumn('product_id'));
+            $proof = "CASE WHEN {$product} IS NULL OR {$product} = ? THEN {$proof} END";
+            array_unshift($bindings, $scope->publicId);
+        }
+
+        $rows->whereRaw(new readonly class($proof) implements Expression
+        {
+            public function __construct(private string $proof) {}
+
+            public function getValue(Grammar $grammar): string
+            {
+                return $this->proof.' = 1';
+            }
+        }, $bindings);
     }
 
     /** Match the current approval on live and historical records before returning any content. */
