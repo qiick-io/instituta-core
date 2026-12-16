@@ -30,11 +30,6 @@ import {
 } from '@/components/ui/alert-dialog';
 import { useReturnFocus } from '@/hooks/use-return-focus';
 
-export type {
-    StepUpConfirmation,
-    StepUpMethod,
-} from '@/components/step-up-dialog-support';
-
 type StepUpFormProps = {
     transport: StepUpTransport;
     typedName?: string;
