@@ -1134,9 +1134,9 @@
         },
         "keys": {
             "nativePublish": "Pubblica modifiche native",
-            "nativePublishDescription": "Scrittura consente a questa chiave di pubblicare subito le modifiche ai documenti nativi quando le regole di pubblicazione e l’accesso live del creatore della chiave lo consentono. Senza Scrittura, le modifiche native richiedono ancora un revisore connesso. Nessun accesso significa che questa chiave non può pubblicare.",
+            "nativePublishDescription": "Scrittura è richiesta per pubblicare modifiche native ammissibili in modalità solo pubblicazione quando il creatore della chiave ha il permesso di pubblicazione live, e per operazioni su documenti autorevoli. In modalità Diretta, la sola Scrittura Brain può comunque pubblicare modifiche native ordinarie ammissibili senza questa concessione. Alcune modifiche vanno ancora in revisione. Nessun accesso significa che questa chiave non può usare la concessione di pubblicazione.",
             "nativeDelete": "Richiedi eliminazioni native",
-            "nativeDeleteDescription": "Scrittura consente a questa chiave di richiedere l’eliminazione di documenti nativi; una persona connessa con accesso di revisione ed eliminazione deve ancora applicarla. Nessun accesso significa che questa chiave non può richiedere eliminazioni.",
+            "nativeDeleteDescription": "Scrittura consente a questa chiave di richiedere la cancellazione di documenti nativi. Applicare la cancellazione richiede ancora un revisore connesso con diritti di cancellazione, Scrittura Brain sulla chiave, il permesso di cancellazione live del creatore e la concessione Pubblica quando la destinazione è autorevole. Non esiste Lettura per questa riga. Nessun accesso significa che questa chiave non può richiedere cancellazioni.",
             "title": "Chiavi API",
             "description": "Elenco in sola lettura delle chiavi di questo owner. Creazione e revoca restano in Artisan.",
             "artisanHint": "Crea una chiave per ogni agente; revocala qui quando l'agente deve smettere.",
@@ -1166,7 +1166,7 @@
             "fieldMaxVisibility": "Visibilità massima",
             "colPrincipal": "Principal",
             "scopeRequired": "Scegli l’accesso in lettura o scrittura per il Brain.",
-            "scopeDescription": "Lettura consente di interrogare il Brain via MCP e REST. Scrittura include Lettura. Le modifiche all’archivio nativo possono essere pubblicate subito negli ambiti con pubblicazione diretta. Altre modifiche possono richiedere la revisione di una persona che ha effettuato l’accesso.",
+            "scopeDescription": "Nessun accesso blocca gli strumenti Brain perché è richiesta almeno la Lettura. Lettura interroga il Brain via MCP e REST entro l’ambito e le restrizioni selezionati. Scrittura crea anche proposte entro quei limiti; la pubblicazione nativa segue ancora le concessioni Pubblica e Cancella e la modalità di pubblicazione dell’ambito. Alcune modifiche richiedono ancora un revisore connesso.",
             "issuerWriteDisabled": "Le chiavi in scrittura richiedono un ruolo che possa proporre modifiche al Brain. Il tuo accesso attuale può emettere solo chiavi in lettura.",
             "guestWriteDisabled": "Le chiavi per ospiti possono consultare il Brain. Scegli un altro ruolo per consentire le proposte.",
             "rotateError": "Non è stato possibile ruotare la chiave API.",
@@ -1177,7 +1177,9 @@
             "brainAccess": "Accesso al Brain",
             "brainAccessDescription": "Limita cosa può vedere questa chiave e per chi agisce nel Brain.",
             "sourcesResourceLabel": "Fonti (strumenti MCP)",
-            "sourcesScopeDescription": "Lettura elenca le fonti e il loro stato di sincronizzazione. Scrittura aggiunge anche fonti con una connessione esistente, ne modifica le impostazioni e avvia le sincronizzazioni, nei limiti dei tuoi permessi. Scrittura richiede il ruolo Owner. Le chiavi non gestiscono mai segreti; aumenti di fiducia e dati personali attendono la conferma di una persona."
+            "sourcesScopeDescription": "Nessun accesso nega gli strumenti di gestione delle fonti. Lettura elenca lo stato delle fonti nell’ambito e può elencare le connessioni utilizzabili per gli Owner. Scrittura non può aggiungere fonti. Può mettere in coda le sincronizzazioni, modificare le pianificazioni di sync del repository, ridurre la fiducia eleggibile del repository e richiedere modifiche protette. Scrittura richiede che chiave e creatore siano Owner dell’intero ambito, senza limiti di area o cartella. Le chiavi non gestiscono mai segreti; aumenti di fiducia e dati personali attendono la conferma di una persona.",
+            "scopeDescriptionGuest": "Nessun accesso blocca gli strumenti Brain perché è richiesta almeno la Lettura. Le chiavi Guest possono usare solo Lettura per interrogare entro l’ambito e le restrizioni selezionati. Scrittura non è disponibile per Guest.",
+            "scopeDescriptionIssuerReadOnly": "Nessun accesso blocca gli strumenti Brain perché è richiesta almeno la Lettura. Lettura interroga entro l’ambito e le restrizioni selezionati. Il tuo accesso attuale può emettere solo chiavi di Lettura, quindi Scrittura non è disponibile qui."
         },
         "clients": {
             "title": "Clienti",
@@ -2167,7 +2169,7 @@
         },
         "scopes": {
             "legend": "Permessi",
-            "description": "Ogni riga nomina una risorsa. Nessun accesso la nega. Lettura consente di visualizzare. Scrittura include Lettura e consente modifiche. La riga sotto ogni etichetta spiega cosa significa per quella risorsa, in linea con ciò che il server consente.",
+            "description": "Ogni riga nomina una risorsa. Nessun accesso nega il permesso di quella riga. Lettura consente le operazioni di visualizzazione della risorsa, se esistono. Scrittura include quelle operazioni di Lettura, se esistono, e consente le operazioni di modifica della risorsa. La riga sotto ogni etichetta corrisponde a ciò che il server consente per quella risorsa; alcune righe sono solo scrittura.",
             "none": "Nessun accesso",
             "unavailable": "Il tuo account non può concedere l’accesso a questa risorsa.",
             "unavailableLevel": "Il livello di accesso selezionato non è disponibile. Scegli un altro livello.",
@@ -2177,7 +2179,8 @@
             "setAll": "Imposta tutti a",
             "setAllPlaceholder": "Scegli un livello",
             "maximum": "Massimo disponibile",
-            "maximumAvailable": "Il massimo che puoi concedere: {{level}}."
+            "maximumAvailable": "Il massimo che puoi concedere: {{level}}.",
+            "missingDescription": "Non è stata fornita una descrizione del prodotto per questo permesso. Verifica cosa consente il server prima di concederlo."
         },
         "secret": {
             "createdTitle": "Copia la chiave per “{{name}}”",

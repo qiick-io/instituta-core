@@ -1114,9 +1114,9 @@
         },
         "keys": {
             "nativePublish": "Native Änderungen veröffentlichen",
-            "nativePublishDescription": "Schreiben lässt diesen Schlüssel native Dokumentänderungen sofort veröffentlichen, wenn die Veröffentlichungsregeln und der aktuelle Veröffentlichungszugriff des Schlüsselerstellers es erlauben. Ohne Schreiben brauchen native Änderungen weiterhin einen angemeldeten Prüfer. Kein Zugriff bedeutet, dass dieser Schlüssel nicht veröffentlichen kann.",
+            "nativePublishDescription": "Schreiben ist erforderlich, um berechtigte native Änderungen im Nur-Veröffentlichungsmodus zu veröffentlichen, wenn der Schlüsselersteller Live-Veröffentlichungsrechte hat, und für Vorgänge an maßgeblichen Dokumenten. Im Direktmodus kann Brain-Schreiben allein berechtigte gewöhnliche native Änderungen ohne diese Freigabe veröffentlichen. Manche Änderungen gehen weiterhin in die Prüfung. Kein Zugriff bedeutet, dass dieser Schlüssel die Veröffentlichungsfreigabe nicht nutzen kann.",
             "nativeDelete": "Native Löschungen beantragen",
-            "nativeDeleteDescription": "Schreiben lässt diesen Schlüssel die Löschung nativer Dokumente beantragen; eine angemeldete Person mit Prüf- und Löschzugriff muss sie weiterhin anwenden. Kein Zugriff bedeutet, dass dieser Schlüssel keine Löschungen beantragen kann.",
+            "nativeDeleteDescription": "Schreiben lässt diesen Schlüssel die Löschung nativer Dokumente beantragen. Das Anwenden der Löschung braucht weiterhin einen angemeldeten Prüfer mit Löschrechten, Brain-Schreiben auf dem Schlüssel, die Live-Löschberechtigung des Erstellers und die Veröffentlichungsfreigabe, wenn das Ziel maßgeblich ist. Für diese Zeile gibt es kein Lesen. Kein Zugriff bedeutet, dass dieser Schlüssel keine Löschungen beantragen kann.",
             "title": "API-Schlüssel",
             "description": "Schreibgeschützte Liste der Schlüssel dieses Owners. Erstellen und Widerrufen bleiben in Artisan.",
             "artisanHint": "Erstelle einen Schlüssel pro Agent; widerrufe ihn hier, wenn der Agent aufhören soll.",
@@ -1146,7 +1146,7 @@
             "fieldMaxVisibility": "Höchste Sichtbarkeit",
             "colPrincipal": "Principal",
             "scopeRequired": "Wähle Lese- oder Schreibzugriff für das Brain.",
-            "scopeDescription": "Lesen erlaubt Abfragen im Brain über MCP und REST. Schreiben schließt Lesen ein. Änderungen im nativen Speicher können bei der Einstellung „Direkt“ sofort veröffentlicht werden. Andere Änderungen benötigen gegebenenfalls die Prüfung durch eine angemeldete Person.",
+            "scopeDescription": "Kein Zugriff blockiert Brain-Werkzeuge, weil mindestens Lesen erforderlich ist. Lesen fragt das Brain über MCP und REST innerhalb des gewählten Bereichs und der Einschränkungen ab. Schreiben erzeugt auch Vorschläge innerhalb dieser Grenzen; die native Veröffentlichung folgt weiterhin den Freigaben Veröffentlichen und Löschen sowie dem Veröffentlichungsmodus des Bereichs. Manche Änderungen brauchen weiterhin einen angemeldeten Prüfer.",
             "issuerWriteDisabled": "Schreibschlüssel brauchen eine Rolle, die Brain-Änderungen vorschlagen darf. Dein aktueller Zugang kann nur Lese-Schlüssel ausstellen.",
             "guestWriteDisabled": "Gastschlüssel können das Brain lesen. Wähle eine andere Rolle, um Vorschläge zu erlauben.",
             "rotateError": "Der API-Schlüssel konnte nicht rotiert werden.",
@@ -1156,7 +1156,9 @@
             "brainAccess": "Brain-Zugriff",
             "brainAccessDescription": "Begrenzt, was dieser Schlüssel im Brain sehen und als wen er handeln darf.",
             "sourcesResourceLabel": "Quellen (MCP-Tools)",
-            "sourcesScopeDescription": "Lesen listet Quellen und ihren Sync-Status. Schreiben fügt außerdem Quellen mit einer bestehenden Verbindung hinzu, ändert ihre Einstellungen und startet Syncs, im Rahmen deiner eigenen Berechtigungen. Schreiben erfordert die Rolle Owner. Schlüssel verarbeiten nie Geheimnisse; höheres Vertrauen und personenbezogene Daten bestätigt eine Person."
+            "sourcesScopeDescription": "Kein Zugriff verweigert die Quellverwaltungs-Werkzeuge. Lesen listet den Quellstatus im Bereich und kann für Owner nutzbare Verbindungen auflisten. Schreiben kann keine Quellen hinzufügen. Es kann Syncs einreihen, Repository-Sync-Zeitpläne ändern, berechtigtes Repository-Vertrauen senken und geschützte Änderungen beantragen. Schreiben erfordert, dass Schlüssel und Ersteller Owner des gesamten Bereichs sind, ohne Bereichs- oder Ordnergrenzen. Schlüssel verarbeiten nie Geheimnisse; höheres Vertrauen und personenbezogene Daten bestätigt eine Person.",
+            "scopeDescriptionGuest": "Kein Zugriff blockiert Brain-Werkzeuge, weil mindestens Lesen erforderlich ist. Gastschlüssel können nur Lesen nutzen, um innerhalb des gewählten Bereichs und der Einschränkungen abzufragen. Schreiben ist für Gäste nicht verfügbar.",
+            "scopeDescriptionIssuerReadOnly": "Kein Zugriff blockiert Brain-Werkzeuge, weil mindestens Lesen erforderlich ist. Lesen fragt innerhalb des gewählten Bereichs und der Einschränkungen ab. Ihr aktueller Zugriff kann nur Leseschlüssel ausstellen, daher ist Schreiben hier nicht verfügbar."
         },
         "clients": {
             "title": "Kunden",
@@ -2130,7 +2132,7 @@
         },
         "scopes": {
             "legend": "Berechtigungen",
-            "description": "Jede Zeile benennt eine Ressource. Kein Zugriff verweigert sie. Lesen erlaubt Anzeigen. Schreiben schließt Lesen ein und erlaubt Änderungen. Die Zeile unter jeder Bezeichnung sagt, was das für die Ressource bedeutet, genau wie der Server es erlaubt.",
+            "description": "Jede Zeile benennt eine Ressource. Kein Zugriff verweigert die Berechtigung dieser Zeile. Lesen erlaubt die Anzeigevorgänge der Ressource, sofern vorhanden. Schreiben schließt diese Lesevorgänge ein, sofern vorhanden, und erlaubt die Änderungsvorgänge der Ressource. Die Zeile unter jeder Bezeichnung entspricht dem, was der Server für die Ressource erlaubt; manche Zeilen sind nur Schreiben.",
             "none": "Kein Zugriff",
             "unavailable": "Mit Ihrem Konto können Sie keinen Zugriff auf diese Ressource gewähren.",
             "unavailableLevel": "Die gewählte Zugriffsstufe ist nicht verfügbar. Wählen Sie eine andere Stufe.",
@@ -2140,7 +2142,8 @@
             "setAll": "Alle setzen auf",
             "setAllPlaceholder": "Stufe wählen",
             "maximum": "Maximal verfügbar",
-            "maximumAvailable": "Höchste gewährbare Stufe: {{level}}."
+            "maximumAvailable": "Höchste gewährbare Stufe: {{level}}.",
+            "missingDescription": "Für diese Berechtigung liegt keine Produktbeschreibung vor. Prüfen Sie, was der Server erlaubt, bevor Sie sie gewähren."
         },
         "secret": {
             "createdTitle": "Schlüssel für „{{name}}“ kopieren",

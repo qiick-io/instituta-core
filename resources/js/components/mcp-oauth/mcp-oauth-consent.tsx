@@ -84,6 +84,7 @@ export type McpOAuthConsentProps = {
 export function mcpOAuthConsentResources(
     resources: readonly ApiKeyScopeResource[],
     scopeOptions: readonly McpOAuthConsentOption[],
+    missingDescription: string,
 ): ApiKeyScopeResource[] {
     const offered = new Map<
         string,
@@ -117,9 +118,7 @@ export function mcpOAuthConsentResources(
         return {
             resource,
             label: labelledRow?.label ?? resource,
-            description:
-                labelledRow?.description ??
-                `Access to ${resource}. No access withholds it. Read allows viewing. Write includes Read and allows changes.`,
+            description: labelledRow?.description ?? missingDescription,
             availableActions: (['read', 'write'] as const).filter((action) =>
                 actions.includes(action),
             ),
@@ -132,7 +131,7 @@ export function mcpOAuthConsentResources(
 export function mcpOAuthConsentDefaultScopes(
     scopeOptions: readonly McpOAuthConsentOption[],
 ): string[] {
-    return mcpOAuthConsentResources([], scopeOptions).reduce<string[]>(
+    return mcpOAuthConsentResources([], scopeOptions, '').reduce<string[]>(
         (scopes, row) =>
             withApiKeyAccessLevel(
                 scopes,
@@ -309,7 +308,11 @@ export function McpOAuthConsent({
 }: McpOAuthConsentProps) {
     const { t } = useTranslation();
     const effectiveAccessTitleId = useId();
-    const pickerResources = mcpOAuthConsentResources(resources, scopeOptions);
+    const pickerResources = mcpOAuthConsentResources(
+        resources,
+        scopeOptions,
+        t('apiKeys.scopes.missingDescription'),
+    );
     const sensitiveOptions = scopeOptions.filter(
         (option) => option.isSensitive,
     );

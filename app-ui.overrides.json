@@ -1,17 +1,12 @@
 {
     "resources/js/components/admin/combobox.tsx": "Optional leading slot on options and the trigger so company scope pickers can show UserAvatar next to the label (#679).",
-    "resources/js/components/admin/date-picker.tsx": "Temporary until app-ui#475 merges and the registry is re-synced: fixedWeeks calendar, locked date-picker popover side, required permission-row descriptions.",
-    "resources/js/components/admin/date-range-picker.tsx": "Temporary until app-ui#475 merges and the registry is re-synced: fixedWeeks calendar, locked date-picker popover side, required permission-row descriptions.",
     "resources/js/components/admin/filter-bar-menu.tsx": "Disables the drawer close button on the bottom Filters sheet (qiick-io/app-ui#408).",
     "resources/js/components/api-keys/api-key-detail-drawer.tsx": "Shows the named Brain scope assigned at issuance as an additional metadata field.",
     "resources/js/components/api-keys/api-key-effective-access.tsx": "Debounces selection changes on the OAuth consent page so the final selection fetches effective access. Drop this override when the registry supports an opt-in preview debounce.",
     "resources/js/components/api-keys/api-key-form.tsx": "Reports native and product-specific validation in the form summary and focuses the first invalid field. Revisit when the shared form handles validation of product slots.",
-    "resources/js/components/api-keys/api-key-scope-picker.tsx": "Temporary until app-ui#475 merges and the registry is re-synced: fixedWeeks calendar, locked date-picker popover side, required permission-row descriptions.",
     "resources/js/components/app-sidebar-header.tsx": "Let the action row shrink beside the sidebar and search controls so narrow headers keep their actions reachable.",
     "resources/js/components/mcp-oauth/mcp-oauth-consent.tsx": "Shows the client metadata document host and offers separate opt-ins for Instituta\u2019s native publication and deletion scopes.",
     "resources/js/components/step-up-dialog.tsx": "Adopts the blocked recovery footer and initial Cancel focus from qiick-io/app-ui#469 ahead of the registry pin. Drop when the pin includes the shared change and matches product formatting.",
     "resources/js/components/ui/button.tsx": "Adds primary-outline for section actions in forms and drawers (primary border and text so enabled controls never read as grey). Drop when app-ui ships Button variant primary-outline.",
-    "resources/js/components/ui/calendar.tsx": "Temporary until app-ui#475 merges and the registry is re-synced: fixedWeeks calendar, locked date-picker popover side, required permission-row descriptions.",
-    "resources/js/components/ui/popover.tsx": "Temporary until app-ui#475 merges and the registry is re-synced: fixedWeeks calendar, locked date-picker popover side, required permission-row descriptions.",
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open."
 }

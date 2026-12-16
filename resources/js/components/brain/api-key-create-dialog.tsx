@@ -100,9 +100,9 @@ function permissionResources(
     const canGrantWrite = canIssueWriteKey && values.role !== 'guest';
     const scopeDescription =
         values.role === 'guest'
-            ? t('brain.keys.guestWriteDisabled')
+            ? t('brain.keys.scopeDescriptionGuest')
             : !canIssueWriteKey
-              ? t('brain.keys.issuerWriteDisabled')
+              ? t('brain.keys.scopeDescriptionIssuerReadOnly')
               : t('brain.keys.scopeDescription');
 
     return [
