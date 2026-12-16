@@ -61,9 +61,13 @@ export function ManagePasskeys({
     const registerErrorId = `${instanceId}-passkey-register-error`;
     const unsupportedMessageId = `${instanceId}-passkey-unsupported`;
     const [passkeyName, setPasskeyName] = useState('');
-    const [passkeyPendingDelete, setPasskeyPendingDelete] =
-        useState<ManagePasskeysItem | null>(null);
+    const [passkeyPendingDeleteId, setPasskeyPendingDeleteId] = useState<
+        number | null
+    >(null);
     const previousPasskeyCountRef = useRef(passkeys.length);
+    const passkeyPendingDelete =
+        passkeys.find((passkey) => passkey.id === passkeyPendingDeleteId) ??
+        null;
 
     // Clear the name only after a successful add (list grew), never on cancel or error.
     useEffect(() => {
@@ -73,16 +77,6 @@ export function ManagePasskeys({
 
         previousPasskeyCountRef.current = passkeys.length;
     }, [passkeys.length]);
-
-    // Close the dialog if the listed passkey disappeared (e.g. deleted elsewhere).
-    useEffect(() => {
-        if (
-            passkeyPendingDelete !== null &&
-            !passkeys.some((passkey) => passkey.id === passkeyPendingDelete.id)
-        ) {
-            setPasskeyPendingDelete(null);
-        }
-    }, [passkeys, passkeyPendingDelete]);
 
     const unsupportedMessage =
         unsupportedReason === 'https'
@@ -161,7 +155,7 @@ export function ManagePasskeys({
                                     disabled={deletingPasskeyId === passkey.id}
                                     data-test="delete-passkey-button"
                                     onClick={() => {
-                                        setPasskeyPendingDelete(passkey);
+                                        setPasskeyPendingDeleteId(passkey.id);
                                     }}
                                 >
                                     {deletingPasskeyId === passkey.id && (
@@ -237,7 +231,7 @@ export function ManagePasskeys({
                 open={passkeyPendingDelete !== null}
                 onOpenChange={(isOpen) => {
                     if (!isOpen) {
-                        setPasskeyPendingDelete(null);
+                        setPasskeyPendingDeleteId(null);
                     }
                 }}
                 title={t('managePasskeys.deleteConfirmTitle')}
@@ -256,7 +250,7 @@ export function ManagePasskeys({
                     }
 
                     onDelete(passkeyPendingDelete.id);
-                    setPasskeyPendingDelete(null);
+                    setPasskeyPendingDeleteId(null);
                 }}
             />
         </div>
