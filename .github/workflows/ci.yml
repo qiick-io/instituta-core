@@ -396,7 +396,7 @@ jobs:
         run: php artisan test --compact tests/Concurrency
 
       # Root: setting sql_require_primary_key per session and creating the scratch database need it.
-      # Last in the job: views a root migration defines cannot be dropped by the app user afterwards.
+      # After the app-user steps: views a root migration defines cannot be dropped by the app user.
       - name: Pest primary keys on MySQL (sql_require_primary_key)
         env:
           DB_CONNECTION: mysql
@@ -406,3 +406,43 @@ jobs:
           DB_USERNAME: root
           DB_PASSWORD: root-secret
         run: php artisan test --compact tests/Feature/DatabasePrimaryKeysTest.php
+
+      - name: Setup Node for HTTP smoke
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: MCP and REST query budgets on MySQL 8.4
+        env:
+          APP_ENV: testing
+          APP_DEBUG: 'false'
+          APP_URL: http://127.0.0.1:8137
+          DB_CONNECTION: mysql
+          DB_URL: ''
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: instituta_perf_ci
+          DB_USERNAME: root
+          DB_PASSWORD: root-secret
+          CACHE_STORE: array
+          SESSION_DRIVER: array
+          QUEUE_CONNECTION: sync
+          MAIL_MAILER: array
+        run: |
+          MYSQL_PWD="$DB_PASSWORD" mysql --host="$DB_HOST" --port="$DB_PORT" --user="$DB_USERNAME" \
+            -e 'SET GLOBAL sql_require_primary_key = ON; CREATE DATABASE instituta_perf_ci;'
+          php artisan migrate --no-interaction
+          work_dir="$(mktemp -d)"
+          php scripts/performance/seed.php "$work_dir/fixture.json" 352 2
+          set -m
+          PHP_CLI_SERVER_WORKERS=2 php -d opcache.enable_cli=1 -S 127.0.0.1:8137 -t public scripts/performance/http.php \
+            > "$work_dir/server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill -- "-$server_pid" 2>/dev/null || true' EXIT
+          if ! node scripts/performance/load.mjs "$APP_URL" "$work_dir/fixture.json" smoke > "$work_dir/report.json"; then
+            cat "$work_dir/report.json"
+            tail -80 "$work_dir/server.log"
+            exit 1
+          fi
+          node -e 'for (const stage of require(process.argv[1]).stages) console.log(stage.surface, stage.tools)' "$work_dir/report.json"
