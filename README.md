@@ -29,7 +29,7 @@ Day-to-day local development uses Laravel Herd (`https://instituta-core.test` af
 For a fresh install (once Packagist publish is allowed by the maintainer):
 
 ```bash
-composer create-project qiick/instituta-core
+composer create-project --no-dev qiick/instituta-core
 cd instituta-core
 php artisan instituta:install
 php artisan instituta:setup-link
