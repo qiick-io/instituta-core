@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\PublishVaultSnapshotAction;
+use App\Actions\ResetLegacySourceSharingAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
@@ -21,19 +23,25 @@ use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\BrainRequestScopeService;
 use App\Services\VaultSnapshotService;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\Contracts\PrincipalDirectoryContract;
+use Qiick\Access\Enums\DeactivationReasonEnum;
+use Qiick\Access\Principals\Principal as AccessPrincipal;
 use Qiick\Access\Resources\PerimeterEvaluatorService;
 use Qiick\Access\Resources\WriteResourceGrantAction;
 
-it('matches the full evaluator for revision keys and bodies across credential scopes', function (): void {
+beforeEach(function (): void {
     if (DB::getDriverName() !== 'mysql') {
         $this->markTestSkipped('This parity test exercises the MySQL revision plan.');
     }
+});
 
+it('matches the full evaluator for revision keys and bodies across credential scopes', function (): void {
     $organisation = Organisation::factory()->create();
     $company = Company::factory()->for($organisation)->create();
     $otherCompany = Company::factory()->for($organisation)->create();
     $inheriting = Product::factory()->for($company)->inheriting()->create();
     $isolated = Product::factory()->for($company)->create(['inherits_from_parent' => false]);
+    $otherProduct = Product::factory()->for($otherCompany)->create();
     $source = Source::factory()->for($organisation)->create();
     $movingSource = Source::factory()->for($organisation)->for($company)->for($inheriting)->create([
         'scope_type' => ScopeTypeEnum::Product,
@@ -50,6 +58,7 @@ it('matches the full evaluator for revision keys and bodies across credential sc
         // A physically rewritten row stays in the source's original scope until the move commits.
         'moving' => ['source_id' => $movingSource->id, 'company_id' => $company->id, 'product_id' => $isolated->id],
         'sibling' => ['company_id' => $otherCompany->id],
+        'other-product' => ['company_id' => $otherCompany->id, 'product_id' => $otherProduct->id],
         'foreign' => ['source_id' => $foreignSource->id, 'organisation_id' => $foreignSource->organisation_id],
         'restricted' => ['visibility' => VisibilityEnum::Restricted],
         'historical' => [],
@@ -77,7 +86,7 @@ it('matches the full evaluator for revision keys and bodies across credential sc
     $access = app(BrainPerimeterQueryService::class);
 
     foreach ([
-        [ScopeTypeEnum::Organisation, $organisation->id, ['organisation', 'company', 'inheriting', 'isolated', 'moving', 'sibling', 'historical']],
+        [ScopeTypeEnum::Organisation, $organisation->id, ['organisation', 'company', 'inheriting', 'isolated', 'moving', 'sibling', 'other-product', 'historical']],
         [ScopeTypeEnum::Company, $company->id, ['company', 'inheriting', 'isolated', 'moving']],
         [ScopeTypeEnum::Product, $inheriting->id, ['organisation', 'company', 'inheriting', 'moving', 'historical']],
         [ScopeTypeEnum::Product, $isolated->id, ['isolated']],
@@ -124,3 +133,96 @@ it('matches the full evaluator for revision keys and bodies across credential sc
         expect($visible())->toBe([[], [], [], []]);
     }
 });
+
+it('unions eligible shared revisions with direct product revisions while inheritance is enabled', function (): void {
+    $organisation = Organisation::factory()->create();
+    $publisher = Company::factory()->for($organisation)->create();
+    $recipient = Company::factory()->for($organisation)->create();
+    $product = Product::factory()->for($recipient)->inheriting()->create();
+    app(ResetLegacySourceSharingAction::class)->execute();
+
+    $shared = Source::factory()->shared()->for($organisation)->create([
+        'company_id' => $publisher->id,
+        'scope_type' => ScopeTypeEnum::Company,
+    ]);
+    $unshared = Source::factory()->for($organisation)->for($publisher)->create(['scope_type' => ScopeTypeEnum::Company]);
+    $localSource = Source::factory()->for($organisation)->for($recipient)->for($product)->create(['scope_type' => ScopeTypeEnum::Product]);
+    $visible = Item::factory()->for($shared)->for($publisher)->create();
+    $restricted = Item::factory()->for($shared)->for($publisher)->restricted()->create();
+    $hidden = Item::factory()->for($unshared)->for($publisher)->create();
+    $local = Item::factory()->for($localSource)->for($recipient)->for($product)->create();
+    $vault = VaultVersion::factory()->for($organisation)->create();
+    app(PublishVaultSnapshotAction::class)->writeRevisions($vault, [$local->id, $visible->id, $restricted->id, $hidden->id]);
+
+    $principal = Principal::factory()->for($organisation)->create();
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Product, 'scope_id' => $product->id]);
+    $key = app(CreateApiKeyAction::class)->execute(
+        $principal, 'Shared revision reader', ScopeTypeEnum::Product, $product->id, RoleEnum::Member, VisibilityEnum::Internal,
+    )['key'];
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($key);
+
+    app(BrainPerimeterActorResolverService::class)->forConsoleCredential($key, function () use ($perimeter, $vault, $local, $visible, $product, $shared): void {
+        $pinned = fn () => app(VaultSnapshotService::class)->revisions($perimeter, $vault);
+        expect($pinned()->toSql())->toContain('CASE WHEN `item_revisions`.`product_id` IS NULL', '`shared_source_records`')
+            ->and($pinned()->pluck('item_revisions.item_id')->all())->toEqualCanonicalizing([$local->id, $visible->id]);
+
+        $product->update(['inherits_from_parent' => false]);
+        expect($pinned()->pluck('item_revisions.item_id')->all())->toBe([$local->id]);
+
+        $product->update(['inherits_from_parent' => true]);
+        $shared->update(['is_shared' => false]);
+        expect($pinned()->pluck('item_revisions.item_id')->all())->toBe([$local->id]);
+    });
+});
+
+it('limits a delegated product key to its selected product and current owner grant', function (string $boundaryChange): void {
+    $organisation = Organisation::factory()->create();
+    $company = Company::factory()->for($organisation)->create();
+    $product = Product::factory()->for($company)->create(['inherits_from_parent' => false]);
+    $sibling = Product::factory()->for($company)->create();
+    $source = Source::factory()->for($organisation)->for($company)->create(['scope_type' => ScopeTypeEnum::Company]);
+    $localSource = Source::factory()->for($organisation)->for($company)->for($product)->create([
+        'scope_type' => ScopeTypeEnum::Product,
+        'default_visibility' => VisibilityEnum::Restricted,
+    ]);
+    $siblingSource = Source::factory()->for($organisation)->for($company)->for($sibling)->create(['scope_type' => ScopeTypeEnum::Product]);
+    $local = Item::factory()->for($localSource)->for($company)->for($product)->restricted()->create();
+    $other = Item::factory()->for($siblingSource)->for($company)->for($sibling)->create();
+    $parent = Item::factory()->for($source)->for($company)->create();
+    $vault = VaultVersion::factory()->for($organisation)->create();
+    app(PublishVaultSnapshotAction::class)->writeRevisions($vault, [$local->id, $other->id, $parent->id]);
+
+    $owner = Principal::factory()->for($organisation)->create();
+    $agent = Principal::factory()->agent()->for($organisation)->create(['owner_principal_id' => $owner->id]);
+    $companyGrant = ['scope_type' => ScopeTypeEnum::Company, 'scope_id' => $company->id];
+    $expiresAt = now()->addHour();
+    createBrainGrant([...$companyGrant, 'principal_id' => $owner->id, 'expires_at' => $expiresAt], isOwner: true);
+    createBrainGrant(['principal_id' => $agent->id, 'scope_type' => ScopeTypeEnum::Product, 'scope_id' => $product->id], isOwner: true);
+    $key = app(CreateApiKeyAction::class)->execute(
+        $agent, 'Delegated revision reader', ScopeTypeEnum::Product, $product->id, RoleEnum::Owner, VisibilityEnum::Restricted,
+    )['key'];
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($key);
+
+    app(BrainPerimeterActorResolverService::class)->forConsoleCredential($key, function () use ($perimeter, $vault, $local, $key, $expiresAt, $owner, $agent, $boundaryChange): void {
+        $pinned = fn () => app(VaultSnapshotService::class)->revisions($perimeter, $vault);
+        expect($pinned()->toSql())->toContain('CASE WHEN `item_revisions`.`product_id` IS NULL')
+            ->and($pinned()->pluck('item_revisions.item_id')->all())->toBe([$local->id]);
+
+        if ($boundaryChange === 'expiry') {
+            $this->travelTo($expiresAt, function () use ($key, $pinned): void {
+                expect($key->refresh()->expires_at->isFuture())->toBeTrue()
+                    ->and($pinned()->pluck('item_revisions.item_id')->all())->toBe([]);
+            });
+
+            return;
+        }
+
+        $principal = $boundaryChange === 'owner' ? $owner : $agent;
+        app(PrincipalDirectoryContract::class)->deactivate(AccessPrincipal::query()->findOrFail($principal->id), DeactivationReasonEnum::Admin);
+        expect($pinned()->pluck('item_revisions.item_id')->all())->toBe([]);
+    });
+})->with([
+    'company grant expires' => 'expiry',
+    'owner principal is deactivated' => 'owner',
+    'agent principal is deactivated' => 'agent',
+]);
