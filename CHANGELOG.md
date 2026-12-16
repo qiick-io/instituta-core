@@ -27,6 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Laravel Boost fleet alignment** (Team Leader item, 2026-12-16). `laravel/boost` constraint is `^2.10` in `require-dev`, with the shared `boost.json` (`guidelines: false`, `mcp: true`) so install/update never rewrites `AGENTS.md` / `CLAUDE.md`.
+
 - **API key issuance scope** (#671). Choose an organisation, company or product in the create form. Unauthorised scope selections return HTTP 422 with a scope field error for JSON clients, replacing the previous HTTP 403 response. The web form displays the field error on return, and the keys list and drawer show the scope name.
 
 - **Context rule selection** (#665). Context returns query-relevant rules in severity and relevance order. Relevant `must` statements survive budget pressure, and other rules deferred for budget appear in `omitted` with their item IDs. Callers that need every applicable rule can use authorised policy reads. [Context contract](docs/CONTRACTS.md#321-instituta_context--get-context)
