@@ -24,11 +24,8 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0014 | Read the vault from one MySQL snapshot              | 2026-12-16 | Accepted |
 | 0015 | Laravel Boost fleet agent tooling standard          | 2026-12-16 | Accepted |
 | 0016 | Bind Git secrets and native batch attribution to their organisation | 2026-12-16 | Accepted |
-<<<<<<< HEAD
 | 0017 | Validate MCP tool output schemas                   | 2026-12-16 | Accepted |
-=======
-| 0017 | Adopt shared Passkeys security section            | 2026-12-16 | Accepted |
->>>>>>> 64380e3d (fix(settings): align Passkeys section with shared manage-passkeys)
+| 0018 | Adopt shared Passkeys security section            | 2026-12-16 | Accepted |
 
 ## Fleet decisions implemented here
 
