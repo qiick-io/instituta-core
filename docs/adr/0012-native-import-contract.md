@@ -26,6 +26,8 @@ Clients use the returned canonical path, inspect the outcome and select a fresh 
 
 ## Amendment dated 2026-12-16
 
+[MCP write consistency pull request](https://github.com/qiick-io/instituta-core/pull/701)
+
 Database-backed response preparation and the keyword index commit with the proposal. Embedding dispatch happens after commit and reports failures through Laravel's exception handler while the publication stays successful. Rollback removes the proposal and its index if the response cannot be prepared.
 
 A single native create returns the existing proposal for the same credential, destination, title, area, classification and Markdown while the draft is open or its create revision is current. The retry rechecks live authorisation and erasure rules. Batch replay continues to use the request's `Idempotency-Key`.
