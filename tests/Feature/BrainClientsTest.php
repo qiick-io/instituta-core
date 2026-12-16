@@ -51,6 +51,7 @@ it('lists client companies and links the own company to its products', function 
         'name' => 'Own Co',
         'slug' => 'own-co',
     ]);
+    $ownProduct = Product::factory()->create(['company_id' => $own->id]);
 
     $client = Company::factory()->client()->create([
         'organisation_id' => $org->id,
@@ -77,7 +78,11 @@ it('lists client companies and links the own company to its products', function 
             ->component('brain/clients')
             ->where('is_owner', true)
             ->has('clients', 1)
-            ->where('own_companies', [['id' => $own->id, 'name' => 'Own Co']])
+            ->has('own_companies', 1)
+            ->where('own_companies.0.id', $own->id)
+            ->where('own_companies.0.name', 'Own Co')
+            ->where('own_companies.0.slug', 'own-co')
+            ->where('own_companies.0.products.0.id', $ownProduct->id)
             ->where('clients.0.id', $client->id)
             ->where('clients.0.name', 'Acme Client')
             ->where('clients.0.products.0.id', $product->id));

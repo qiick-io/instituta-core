@@ -44,7 +44,8 @@ it('refuses Save when a move destination is selected but not reviewed', function
     $moveTrigger = '[data-test="source-move-section"] [data-slot="collapsible-trigger"]';
     $reviewMove = '[data-test="source-review-move"]';
 
-    $page->click('button[aria-label="Edit"]')
+    $page->click('tbody button[aria-label="More actions"]')
+        ->click('[role="menuitem"]:has-text("Edit")')
         ->assertSee('Edit source')
         ->click($moveTrigger)
         ->assertAttribute($moveTrigger, 'aria-expanded', 'true')
