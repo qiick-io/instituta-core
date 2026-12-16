@@ -66,9 +66,14 @@ class InstitutaSourceUpdateTool extends Tool
     public function outputSchema(JsonSchema $schema): array
     {
         return [
-            'source' => $schema->object()->required(),
-            'pending_confirmation' => $schema->array()->items($schema->string())->required(),
-            'links' => $schema->object()->required(),
+            'source' => $this->sourceStatusOutputSchema($schema)->required(),
+            'pending_confirmation' => $schema->array()->items($schema->string()->enum($this->sourcePolicyRequestKinds()))->required(),
+            'links' => $schema->object([
+                'add_source' => $schema->string()->required(),
+                'connections' => $schema->string()->required(),
+                'source' => $schema->string()->required(),
+                'review' => $schema->string(),
+            ])->withoutAdditionalProperties()->required(),
         ];
     }
 

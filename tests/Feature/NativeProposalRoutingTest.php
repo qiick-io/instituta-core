@@ -427,7 +427,15 @@ it('keeps native visibility requests inert until an authorised signed-in person 
         maxVisibility: VisibilityEnum::Restricted,
         scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value],
     );
-    $this->postJson('/mcp', [
+    $headers = [
+        'Authorization' => 'Bearer '.$issued['plain'],
+        'Accept' => 'application/json, text/event-stream',
+        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
+    ];
+    $schemas = McpOutputSchemaAssertions::fromDiscovery($this->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list',
+    ], $headers));
+    $updated = $this->postJson('/mcp', [
         'jsonrpc' => '2.0',
         'id' => 1,
         'method' => 'tools/call',
@@ -435,11 +443,10 @@ it('keeps native visibility requests inert until an authorised signed-in person 
             'name' => 'instituta_source_update',
             'arguments' => ['source_id' => $this->native->id, 'default_visibility' => 'restricted'],
         ],
-    ], [
-        'Authorization' => 'Bearer '.$issued['plain'],
-        'Accept' => 'application/json, text/event-stream',
-        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
-    ])->assertOk()->assertJsonPath('result.structuredContent.pending_confirmation.0', 'visibility');
+    ], $headers)->assertOk()
+        ->assertJsonPath('result.structuredContent.pending_confirmation.0', 'visibility')
+        ->assertJsonPath('result.structuredContent.links.review', route('review.proposals.index'));
+    $schemas->assertOutput('instituta_source_update', $updated);
 
     $request = SourcePolicyRequest::query()->sole();
     expect($this->native->refresh()->default_visibility)->toBe(VisibilityEnum::Internal)

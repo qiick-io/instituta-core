@@ -54,7 +54,7 @@ final readonly class McpOutputSchemaAssertions
     {
         // Fail when a new validation keyword needs support instead of silently ignoring it.
         Assert::assertSame([], array_values(array_diff(array_keys(get_object_vars($schema)), [
-            'type', 'enum', 'properties', 'required', 'items', 'description',
+            'type', 'enum', 'properties', 'required', 'items', 'description', 'additionalProperties',
         ])), $path);
         if (isset($schema->type)) {
             $type = match (true) {
@@ -75,6 +75,10 @@ final readonly class McpOutputSchemaAssertions
         }
 
         if ($value instanceof stdClass) {
+            if (($schema->additionalProperties ?? true) === false) {
+                Assert::assertSame([], array_diff_key(get_object_vars($value), get_object_vars($schema->properties ?? new stdClass)), $path.' has unexpected properties');
+            }
+
             foreach ($schema->required ?? [] as $property) {
                 Assert::assertObjectHasProperty($property, $value, $path);
             }

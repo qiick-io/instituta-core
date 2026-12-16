@@ -4,17 +4,26 @@ declare(strict_types=1);
 
 namespace App\Mcp\Concerns;
 
+use App\Actions\ManageNativeSourcePolicyAction;
+use App\Brain\Enums\TrustLevelEnum;
+use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Data\McpSourceActorData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
+use App\Enums\SourceAdapterEnum;
+use App\Enums\SourceProviderEnum;
+use App\Enums\SyncStatusEnum;
 use App\Exceptions\ContractException;
 use App\Mcp\Support\HttpBrainContext;
+use App\Models\SourcePolicyRequest;
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use App\Services\Mcp\McpSecretArgumentGuardService;
 use App\Services\Mcp\McpSourceManagementService;
 use Closure;
+use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\JsonSchema\Types\ObjectType;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -39,6 +48,49 @@ trait ManagesSourcesTrait
 
     /** @return array<string, mixed> Laravel validation rules for the tool's arguments. */
     abstract protected function argumentRules(): array;
+
+    /** @return list<string> */
+    protected function sourcePolicyRequestKinds(): array
+    {
+        return [...array_keys(ManageNativeSourcePolicyAction::FIELDS), SourcePolicyRequest::KIND_PERSONAL_DATA];
+    }
+
+    /** The same allowlisted status object is returned by source listing and updates. */
+    protected function sourceStatusOutputSchema(JsonSchema $schema): ObjectType
+    {
+        $nullableTrust = [...array_column(TrustLevelEnum::cases(), 'value'), null];
+
+        return $schema->object([
+            'id' => $schema->string()->required(),
+            'provider' => $schema->string()->enum(SourceProviderEnum::class)->required(),
+            'host' => $schema->string()->nullable()->required(),
+            'adapter' => $schema->string()->enum(SourceAdapterEnum::class)->required(),
+            'default_visibility' => $schema->string()->enum(VisibilityEnum::class)->required(),
+            'sync_interval_minutes' => $schema->integer()->nullable()->required(),
+            'connection_id' => $schema->string()->nullable()->required(),
+            'sync_status' => $schema->string()->enum(SyncStatusEnum::class)->required(),
+            'last_synced_at' => $schema->string()->nullable()->required(),
+            'last_sync' => $schema->object([
+                'reason' => $schema->string()->nullable()->required(),
+                'items_upserted' => $schema->integer()->nullable()->required(),
+                'sections_upserted' => $schema->integer()->nullable()->required(),
+                'issue_count' => $schema->integer()->nullable()->required(),
+                'skipped_count' => $schema->integer()->nullable()->required(),
+            ])->withoutAdditionalProperties()->nullable()->required(),
+            'maximum_trust_level' => $schema->string()->enum(TrustLevelEnum::class)->required(),
+            'declared_trust_level' => $schema->string()->enum($nullableTrust)->nullable()->required(),
+            'trust_level' => $schema->string()->enum(TrustLevelEnum::class)->required(),
+            'allows_personal_data' => $schema->boolean()->required(),
+            'pending_requests' => $schema->array()->items($schema->object([
+                'id' => $schema->string()->required(),
+                'kind' => $schema->string()->enum($this->sourcePolicyRequestKinds())->required(),
+                'trust_level' => $schema->string()->enum($nullableTrust)->nullable()->required(),
+                'allows_personal_data' => $schema->boolean()->nullable()->required(),
+                'requested_at' => $schema->string()->nullable()->required(),
+            ])->withoutAdditionalProperties())->required(),
+            'manage_url' => $schema->string()->required(),
+        ])->withoutAdditionalProperties();
+    }
 
     /** Hide the tool from discovery for keys without its scope; calls still get the contract error. */
     public function shouldRegister(HttpBrainContext $brain): bool

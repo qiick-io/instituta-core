@@ -6,6 +6,7 @@ namespace App\Mcp\Tools\Http;
 
 use App\Data\McpSourceActorData;
 use App\Enums\ApiKeyScopeEnum;
+use App\Enums\GitCredentialKindEnum;
 use App\Mcp\Concerns\ManagesSourcesTrait;
 use App\Services\Mcp\McpSourceManagementService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
@@ -43,9 +44,19 @@ class InstitutaSourcesTool extends Tool
     public function outputSchema(JsonSchema $schema): array
     {
         return [
-            'sources' => $schema->array()->items($schema->object())->required(),
-            'connections' => $schema->array()->items($schema->object())->required(),
-            'links' => $schema->object()->required(),
+            'sources' => $schema->array()->items($this->sourceStatusOutputSchema($schema))->required(),
+            'connections' => $schema->array()->items($schema->object([
+                'id' => $schema->string()->required(),
+                'host' => $schema->string()->required(),
+                'kind' => $schema->string()->enum(GitCredentialKindEnum::class)->required(),
+                'is_read_only' => $schema->boolean()->required(),
+                'expires_at' => $schema->string()->required(),
+            ])->withoutAdditionalProperties())->required(),
+            'links' => $schema->object([
+                'add_source' => $schema->string()->required(),
+                'connections' => $schema->string()->required(),
+                'source' => $schema->union(['null'])->required(),
+            ])->withoutAdditionalProperties()->required(),
         ];
     }
 
