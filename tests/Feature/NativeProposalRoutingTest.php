@@ -42,9 +42,11 @@ use Qiick\Access\Data\ResourceScopeData;
 use Qiick\Access\Enums\GrantEffectEnum;
 use Qiick\Access\Enums\GrantSubjectEnum;
 use Qiick\Access\Resources\WriteResourceGrantAction;
+use Tests\Support\McpOutputSchemaAssertions;
 
 beforeEach(function (): void {
     config(['instituta.mcp.enabled' => true, 'instituta.ingest.git_allowed_hosts' => 'github.com:443']);
+    $this->nativeProposalSchemas = null;
     $this->organisation = Organisation::factory()->create();
     $this->organisation->forceFill(['native_publish_mode' => 'always_review'])->save();
     $this->owner = User::factory()->create();
@@ -67,7 +69,13 @@ beforeEach(function (): void {
  */
 function nativeRoutingCall(string $key, array $arguments = [], string $tool = 'instituta_propose', array $headers = []): TestResponse
 {
-    return test()->postJson('/mcp', [
+    $mcpHeaders = [
+        ...$headers,
+        'Authorization' => 'Bearer '.$key,
+        'Accept' => 'application/json, text/event-stream',
+        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
+    ];
+    $response = test()->postJson('/mcp', [
         'jsonrpc' => '2.0',
         'id' => 1,
         'method' => 'tools/call',
@@ -81,12 +89,15 @@ function nativeRoutingCall(string $key, array $arguments = [], string $tool = 'i
                 ...$arguments,
             ],
         ],
-    ], [
-        ...$headers,
-        'Authorization' => 'Bearer '.$key,
-        'Accept' => 'application/json, text/event-stream',
-        'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
-    ])->assertOk();
+    ], $mcpHeaders)->assertOk();
+    if ($tool === 'instituta_propose' && ! $response->json('result.isError')) {
+        $schemas = test()->nativeProposalSchemas ??= McpOutputSchemaAssertions::fromDiscovery(test()->postJson('/mcp', [
+            'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/list',
+        ], $mcpHeaders));
+        $schemas->assertOutput($tool, $response);
+    }
+
+    return $response;
 }
 
 it('opens an explicitly native draft without making it eligible for repository materialisation', function (): void {
@@ -724,6 +735,14 @@ it('projects explicitly trusted native rules and refuses elevation by a write-on
     $this->native->forceFill(['maximum_trust_level' => 'untrusted', 'trust_level' => 'untrusted'])->save();
     $context()->assertJsonCount(0, 'result.structuredContent.rules')
         ->assertJsonPath('result.structuredContent.sections.0.authority', 'evidence');
+
+    $this->native->forceFill(['maximum_trust_level' => 'authoritative', 'trust_level' => 'authoritative'])->save();
+    nativeRoutingCall($publisher['plain'], ['documents' => [
+        ['title' => 'Delivery reference', 'path' => 'delivery-reference.md', 'body' => 'Delivery background.', 'type' => 'reference', 'trust' => 'reference'],
+        [...$typed, 'path' => 'rules/second-delivery.md'],
+    ]])->assertJsonPath('result.structuredContent.trust', 'reference')
+        ->assertJsonPath('result.structuredContent.documents.0.trust', 'reference')
+        ->assertJsonPath('result.structuredContent.documents.1.trust', 'authoritative');
 });
 
 it('discards the whole native batch when the second document contains screened content', function (bool $isSecret): void {

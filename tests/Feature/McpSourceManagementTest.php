@@ -42,6 +42,7 @@ use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Mcp\Enums\ProtocolVersion;
 use Spatie\Activitylog\Models\Activity;
+use Tests\Support\McpOutputSchemaAssertions;
 
 beforeEach(function (): void {
     config(['instituta.mcp.enabled' => true]);
@@ -307,7 +308,7 @@ it('refuses a denied repository at registration and fetch even when its path is 
 });
 
 it('runs the whole source flow over MCP', function (): void {
-    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value, ApiKeyScopeEnum::SourcesWrite->value]);
 
     sourceMcp($plain, 'initialize', [
         'protocolVersion' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
@@ -315,17 +316,27 @@ it('runs the whole source flow over MCP', function (): void {
         'clientInfo' => ['name' => 'test', 'version' => '0'],
     ])->assertOk()->assertJsonPath('result.instructions', fn (string $instructions): bool => str_contains($instructions, 'instituta_sources'));
 
-    $listed = sourceTool($plain, 'instituta_sources')->json('result.structuredContent');
-    $sourceId = $listed['sources'][0]['id'];
-    $updated = sourceTool($plain, 'instituta_source_update', ['source_id' => $sourceId, 'sync_interval_minutes' => 0])
-        ->json('result.structuredContent.source');
-    $synced = sourceTool($plain, 'instituta_source_sync', ['source_id' => $sourceId])->json('result.structuredContent');
-    $status = sourceTool($plain, 'instituta_sources', ['source_id' => $sourceId])->json('result.structuredContent.sources');
+    $schemas = McpOutputSchemaAssertions::fromDiscovery(sourceMcp($plain, 'tools/list'));
+    expect($schemas->tools())->toEqualCanonicalizing([
+        'instituta_context', 'instituta_search', 'instituta_read', 'instituta_changes', 'instituta_propose',
+        'instituta_feedback', 'instituta_sources', 'instituta_source_update', 'instituta_source_sync',
+    ]);
+    $listed = sourceTool($plain, 'instituta_sources');
+    $schemas->assertOutput('instituta_sources', $listed);
+    $sourceId = $listed->json('result.structuredContent.sources.0.id');
+    $updated = sourceTool($plain, 'instituta_source_update', ['source_id' => $sourceId, 'sync_interval_minutes' => 0]);
+    $schemas->assertOutput('instituta_source_update', $updated);
+    foreach (['requested', 'coalesced'] as $sync) {
+        $synced = sourceTool($plain, 'instituta_source_sync', ['source_id' => $sourceId])
+            ->assertJsonPath('result.structuredContent.sync', $sync);
+        $schemas->assertOutput('instituta_source_sync', $synced);
+    }
 
-    expect($listed['links']['add_source'])->toContain('new=1')
-        ->and($updated)->toMatchArray(['sync_interval_minutes' => null, 'default_visibility' => 'internal'])
-        ->and($synced['sync'])->toBe('requested')
-        ->and($status[0]['sync_status'])->toBe('queued');
+    $status = sourceTool($plain, 'instituta_sources', ['source_id' => $sourceId]);
+    $schemas->assertOutput('instituta_sources', $status);
+    expect($listed->json('result.structuredContent.links.add_source'))->toContain('new=1')
+        ->and($updated->json('result.structuredContent.source'))->toMatchArray(['sync_interval_minutes' => null, 'default_visibility' => 'internal'])
+        ->and($status->json('result.structuredContent.sources.0.sync_status'))->toBe('queued');
     Queue::assertPushed(SyncSourceJob::class);
 });
 

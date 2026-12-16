@@ -40,6 +40,15 @@ class InstitutaSourcesTool extends Tool
         ];
     }
 
+    public function outputSchema(JsonSchema $schema): array
+    {
+        return [
+            'sources' => $schema->array()->items($schema->object())->required(),
+            'connections' => $schema->array()->items($schema->object())->required(),
+            'links' => $schema->object()->required(),
+        ];
+    }
+
     public function handle(Request $request): Response|ResponseFactory
     {
         return $this->runSourceTool($request, function (McpSourceActorData $actor, array $arguments): array {
