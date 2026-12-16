@@ -1,4 +1,4 @@
-# 0018 Step-up blocked recovery footer
+# 0019 Step-up blocked recovery footer
 
 ## Status
 
@@ -23,10 +23,10 @@ Adopt the shared `@qiick/step-up-dialog` blocked recovery: warning-toned body co
 
 ## Consequences
 
-Products re-pulling the registry item must pass `recoveryHref` instead of a `recovery` ReactNode. Fleet rule: app-ui ADR 0015 and UI rule 17.
+Products re-pulling the registry item must pass `recoveryHref` instead of a `recovery` ReactNode. Fleet rule: app-ui ADR 0016 and UI rule 17.
 
 ## Links
 
 - Implementation: [Instituta #690](https://github.com/qiick-io/instituta-core/pull/690)
-- [App UI ADR 0015](https://github.com/qiick-io/app-ui/pull/469)
+- [App UI ADR 0016](https://github.com/qiick-io/app-ui/pull/469)
 - Call site: `resources/js/pages/oauth/authorize.tsx`

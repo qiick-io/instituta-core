@@ -2487,5 +2487,21 @@
         "invalid": "Impossibile verificare le credenziali. Riprova.",
         "sessionEnded": "La sessione è terminata. Accedi di nuovo per continuare.",
         "throttled": "Troppe richieste. Attendi un minuto prima di riprovare."
+    },
+    "managePasskeys": {
+        "title": "Passkey",
+        "description": "Gestisci le passkey per l'accesso senza password.",
+        "empty": "Nessuna passkey",
+        "name": "Nome passkey",
+        "namePlaceholder": "es. MacBook Pro",
+        "created": "Aggiunta {{date}}",
+        "lastUsed": "Ultimo uso {{date}}",
+        "add": "Aggiungi passkey",
+        "delete": "Elimina",
+        "deleteConfirmTitle": "Rimuovi passkey",
+        "deleteConfirmDescription": "Rimuovere la passkey \"{{name}}\"? Non potrai più usarla per accedere.",
+        "deleteConfirm": "Rimuovi passkey",
+        "unsupported": "Le passkey non sono supportate in questo browser.",
+        "needHttps": "Le passkey richiedono HTTPS."
     }
 }
