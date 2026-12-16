@@ -43,7 +43,7 @@ it('keeps move enabled when opening a source that only needs host credential nor
         'product_id' => null,
         'name' => 'App Ui',
         'remote_url' => 'https://github.com/qiick-io/app-ui',
-        'git_credential_id' => null,
+        'connection_id' => null,
         'sync_interval_minutes' => null,
     ]);
 

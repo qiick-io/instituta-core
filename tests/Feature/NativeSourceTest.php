@@ -55,7 +55,6 @@ it('reconciles all live scope types with safe defaults and stable identities', f
             'maximum_trust_level' => 'untrusted',
             'personal_data_consent_id' => null,
             'connection_id' => null,
-            'git_credential_id' => null,
             'remote_url' => null,
             'local_path' => null,
             'sync_interval_minutes' => null,

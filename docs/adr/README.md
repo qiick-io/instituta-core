@@ -23,7 +23,8 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0013 | Bound source index writes                          | 2026-12-15 | Accepted |
 | 0014 | Read the vault from one MySQL snapshot              | 2026-12-16 | Accepted |
 | 0015 | Laravel Boost fleet agent tooling standard          | 2026-12-16 | Accepted |
-| 0016 | Step-up blocked recovery footer                     | 2026-12-16 | Accepted |
+| 0016 | Bind Git secrets and native batch attribution to their organisation | 2026-12-16 | Accepted |
+| 0017 | Step-up blocked recovery footer                     | 2026-12-16 | Accepted |
 
 ## Fleet decisions implemented here
 

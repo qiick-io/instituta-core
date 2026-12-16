@@ -637,10 +637,12 @@ return [
     },
 
     'assertEncryptedCasts' => static function () use ($assert): void {
-        $source = Source::factory()->create(['webhook_secret' => 'plain-webhook-secret']);
-        $rawSecret = DB::table('sources')->where('id', $source->id)->value('webhook_secret');
-        $assert($rawSecret !== 'plain-webhook-secret', 'Webhook secrets must be encrypted at rest.');
-        $assert($source->fresh()->webhook_secret === 'plain-webhook-secret', 'The encrypted cast must decrypt webhook secrets.');
+        $source = Source::factory()->create();
+        $webhooks = app(\App\Services\SourceWebhookService::class);
+        $secret = $webhooks->rotateSecret($source);
+        $rawSecret = DB::table('connector_channels')->where('source_id', $source->id)->value('verification_config_ciphertext');
+        $assert(is_string($rawSecret) && ! str_contains($rawSecret, $secret), 'Webhook secrets must be encrypted at rest.');
+        $assert($webhooks->isSignatureValid($source, 'push', 'sha256='.hash_hmac('sha256', 'push', $secret)), 'The stored verifier must authenticate source webhooks.');
 
         $user = User::factory()->withTwoFactor()->create();
         $rawTwoFactorSecret = DB::table('users')->where('id', $user->id)->value('two_factor_secret');

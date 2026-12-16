@@ -24,7 +24,7 @@ final readonly class SourceCredentialRequirementService
 
         $names = GitCredential::query()->active()
             ->where('organisation_id', $organisationId)
-            ->where('host', strtolower((string) parse_url($form->remoteUrl, PHP_URL_HOST)))
+            ->whereHost(strtolower((string) parse_url($form->remoteUrl, PHP_URL_HOST)))
             ->limit(2)
             ->pluck('name');
 
@@ -33,5 +33,21 @@ final readonly class SourceCredentialRequirementService
             : __('sources.credential_required');
 
         throw ValidationException::withMessages(['git_credential_id' => $message]);
+    }
+
+    /** Recheck a binding against current data after locking the organisation and any existing source. */
+    public function validateBinding(string $organisationId, ?string $remoteUrl, ?string $credentialId): void
+    {
+        if ($credentialId === null) {
+            return;
+        }
+
+        $credential = GitCredential::query()->active()->where('organisation_id', $organisationId)
+            ->whereHost(strtolower((string) parse_url($remoteUrl ?? '', PHP_URL_HOST)))
+            ->sharedLock()->find($credentialId);
+
+        if ($credential === null) {
+            throw ValidationException::withMessages(['git_credential_id' => __('sources.check_again')]);
+        }
     }
 }

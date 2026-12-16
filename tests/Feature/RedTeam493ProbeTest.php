@@ -16,6 +16,7 @@ use App\Services\ResolveGitAuthService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Contracts\Process\ProcessResult;
+use Illuminate\Database\QueryException;
 use Illuminate\Encryption\Encrypter;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Crypt;
@@ -235,7 +236,7 @@ it('P10 keeps the secret out of the activity log, JSON, and source payloads', fu
     ])->assertRedirect();
 
     $audit = (string) json_encode(DB::table('activity_log')->get());
-    $raw = DB::table('git_credentials')->value('secret');
+    $raw = DB::table('source_connections')->value('access_token_ciphertext');
     expect($audit)->not->toContain('secret-value-xyz')
         ->and($audit)->not->toContain((string) $raw)
         ->and(json_encode($credential->fresh()))->not->toContain('secret-value-xyz');
@@ -243,7 +244,7 @@ it('P10 keeps the secret out of the activity log, JSON, and source payloads', fu
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisation->id,
         'remote_url' => 'https://github.com/acme/brain.git',
-        'git_credential_id' => $credential->id,
+        'connection_id' => $credential->id,
     ]);
     expect(json_encode($source->load('gitCredential')))->not->toContain('secret-value-xyz');
 
@@ -251,18 +252,20 @@ it('P10 keeps the secret out of the activity log, JSON, and source payloads', fu
     expect($page)->not->toContain('secret-value-xyz');
 });
 
-it('P11 refuses sync with a credential from another organisation even if linked directly in the DB', function (): void {
+it('P11 rejects a foreign organisation connection at the database and credential resolution boundaries', function (): void {
     $organisationA = Organisation::factory()->create();
     $organisationB = Organisation::factory()->create();
     $credential = GitCredential::factory()->create(['organisation_id' => $organisationB->id, 'host' => 'github.com']);
     $source = Source::factory()->github()->create([
         'organisation_id' => $organisationA->id,
         'remote_url' => 'https://github.com/acme/brain.git',
-        'git_credential_id' => $credential->id,
     ]);
 
+    expect(fn () => DB::transaction(fn () => DB::table('sources')->where('id', $source->id)->update(['connection_id' => $credential->id])))
+        ->toThrow(QueryException::class);
+    $source->connection_id = $credential->id;
     expect(fn () => app(ResolveGitAuthService::class)->forSource($source, 'github.com'))
-        ->toThrow(RuntimeException::class, 'another organisation');
+        ->toThrow(RuntimeException::class, 'no longer exists');
 });
 
 it('P12 an expired credential cannot be linked to a source', function (): void {

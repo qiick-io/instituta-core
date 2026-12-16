@@ -276,7 +276,7 @@ final readonly class McpSourceManagementService
             'adapter' => $source->adapter->value,
             'default_visibility' => $source->default_visibility->value,
             'sync_interval_minutes' => $source->sync_interval_minutes,
-            'connection_id' => $source->git_credential_id,
+            'connection_id' => $source->connection_id,
             'sync_status' => $source->sync_status->value,
             'last_synced_at' => $source->last_synced_at?->toIso8601String(),
             'last_sync' => $this->reportStatus($source->last_sync_report, $canReadReports),

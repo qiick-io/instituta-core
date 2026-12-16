@@ -2259,7 +2259,8 @@
         },
         "badge": {
             "expired": "Abgelaufen",
-            "expiring": "Läuft {{when}} ab"
+            "expiring": "Läuft {{when}} ab",
+            "unusable": "Token ersetzen"
         },
         "kinds": {
             "github_fine_grained": "GitHub Fine-grained-Token",

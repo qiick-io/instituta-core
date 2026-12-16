@@ -7,8 +7,10 @@ namespace App\Actions;
 use App\Data\GitCredentialFormData;
 use App\Enums\GitCredentialKindEnum;
 use App\Models\GitCredential;
+use App\Models\Organisation;
 use App\Models\User;
 use App\Services\GitAllowedHostService;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -25,6 +27,21 @@ final class UpdateGitCredentialAction
         $this->assertKindRules($data);
         $this->hosts->assertHostAllowed($data->host);
 
+        return DB::transaction(function () use ($credential, $data, $actor): GitCredential {
+            Organisation::query()->lockForUpdate()->findOrFail($credential->organisation_id);
+            $current = GitCredential::query()->where('organisation_id', $credential->organisation_id)
+                ->lockForUpdate()->findOrFail($credential->id);
+
+            if ($current->host !== $data->host && ($data->secret === null || $data->secret === '')) {
+                throw new InvalidArgumentException('A replacement secret is required when changing the credential host.');
+            }
+
+            return $this->store($current, $data, $actor);
+        }, attempts: 3);
+    }
+
+    private function store(GitCredential $credential, GitCredentialFormData $data, User $actor): GitCredential
+    {
         $attributes = [
             'name' => $data->name,
             'host' => $data->host,

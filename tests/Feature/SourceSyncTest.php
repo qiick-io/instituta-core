@@ -126,7 +126,7 @@ it('syncs a local source and indexes fixture items', function (): void {
         ->and(SourceVersion::query()->where('source_id', $source->id)->where('label', 'HEAD')->exists())->toBeTrue()
         ->and(VaultVersion::query()->where('organisation_id', $organisation->id)->count())->toBe(1)
         ->and($source->last_sync_report)->toHaveKeys(['items_upserted', 'skipped', 'issues', 'commit']);
-});
+})->group('connector-runtime-local');
 
 it('reports unregistered product selectors without changing item memberships', function (): void {
     $workspace = storage_path('framework/testing/sync-product-selectors-'.Str::uuid7());
@@ -766,7 +766,7 @@ it('indexes a Git mirror with sanitised config, proxy and credential variables a
         ->and(Item::query()->where('source_id', $source->id)->count())->toBeGreaterThan(0)
         ->and(SourceVersion::query()->where('source_id', $source->id)->where('label', 'v1.0.0')->exists())->toBeTrue()
         ->and(VaultVersion::query()->where('organisation_id', $organisation->id)->exists())->toBeTrue();
-});
+})->group('connector-runtime-git');
 
 it('gives Docker Git syncs time to finish before the database queue retries them', function (): void {
     $entrypoint = File::get(base_path('docker/entrypoint.sh'));
@@ -809,7 +809,7 @@ it('pins the first GitHub resolution, then refuses a changed private answer on t
         'organisation_id' => $credential->organisation_id,
         'provider' => SourceProviderEnum::Github,
         'remote_url' => 'https://github.com/qiick/brain.git',
-        'git_credential_id' => $credential->id,
+        'connection_id' => $credential->id,
     ]);
     $resolver = Mockery::mock(HostResolverContract::class);
     $resolver->shouldReceive('resolve')->with('github.com')->twice()->andReturn(['2606:4700:4700::1111'], ['127.0.0.1']);
@@ -999,7 +999,7 @@ it('syncs a public GitHub repository without credentials and reports remote fail
         'fatal: The requested URL returned error: 503',
         ['reason' => 'sync_failed', 'message' => 'Git source operation failed. Check the repository, ref, Git credentials and size limit.'],
     ],
-]);
+])->group('connector-runtime-github');
 
 it('settles an interrupted queued sync only when the failed attempt owned the source lock', function (): void {
     $source = Source::factory()->syncing()->create();

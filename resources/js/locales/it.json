@@ -2297,7 +2297,8 @@
         },
         "badge": {
             "expired": "Scaduta",
-            "expiring": "Scade {{when}}"
+            "expiring": "Scade {{when}}",
+            "unusable": "Sostituisci token"
         },
         "kinds": {
             "github_fine_grained": "Token fine-grained GitHub",

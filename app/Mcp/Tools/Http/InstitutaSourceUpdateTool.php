@@ -149,7 +149,7 @@ class InstitutaSourceUpdateTool extends Tool
             'adapter' => $source->adapter->value,
             'default_visibility' => $source->default_visibility->value,
             'sync_interval_minutes' => $source->sync_interval_minutes ?? 0,
-            'git_credential_id' => $source->git_credential_id,
+            'git_credential_id' => $source->connection_id,
             ...$changes,
         ]);
     }
