@@ -27,5 +27,5 @@ Products re-pulling the registry item must pass `recoveryHref` instead of a `rec
 
 ## Links
 
-- app-ui: `docs/adr/0013-modal-required-actions-as-footer-buttons.md`
+- app-ui: `docs/adr/0015-modal-required-actions-as-footer-buttons.md`
 - Call site: `resources/js/pages/oauth/authorize.tsx`
