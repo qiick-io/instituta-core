@@ -153,6 +153,44 @@ it('rejects a duplicate product slug with a clear uniqueness error', function ()
         ->assertSessionHasErrors('slug');
 });
 
+it('rejects an explicitly malformed product slug', function (): void {
+    ['org' => $org, 'user' => $user] = clientProductsOwnerContext();
+
+    $client = Company::factory()->client()->create([
+        'organisation_id' => $org->id,
+    ]);
+
+    $this->actingAs($user)
+        ->from(route('clients.products.index', $client))
+        ->post(route('clients.products.store', $client), [
+            'name' => 'Slash Path',
+            'slug' => 'a/b',
+        ])
+        ->assertRedirect(route('clients.products.index', $client))
+        ->assertSessionHasErrors('slug');
+});
+
+it('rejects an omitted product slug that derives to a duplicate', function (): void {
+    ['org' => $org, 'user' => $user] = clientProductsOwnerContext();
+
+    $client = Company::factory()->client()->create([
+        'organisation_id' => $org->id,
+    ]);
+    Product::factory()->create([
+        'company_id' => $client->id,
+        'name' => 'Existing',
+        'slug' => 'filegrant',
+    ]);
+
+    $this->actingAs($user)
+        ->from(route('clients.products.index', $client))
+        ->post(route('clients.products.store', $client), [
+            'name' => 'FileGrant',
+        ])
+        ->assertRedirect(route('clients.products.index', $client))
+        ->assertSessionHasErrors('slug');
+});
+
 it('creates a product under an own company or a client with inherit default true', function (bool $isOwn): void {
     ['org' => $org, 'user' => $user] = clientProductsOwnerContext();
 
