@@ -1,4 +1,4 @@
-import { Head, Link, useForm } from '@inertiajs/react';
+import { Head, useForm } from '@inertiajs/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { canRenderConsentPage } from '../../../../vendor/qiick/laravel-mcp-oauth/resources/js/consent-frame.mjs';
@@ -198,11 +198,7 @@ export default function OAuthAuthorize({
                     description={t('mcpOAuth.consent.stepUp')}
                     expired={confirmation === 'expired'}
                     transport={transport}
-                    recovery={
-                        <Link href={security.url()}>
-                            {t('mcpOAuth.consent.manageFactors')}
-                        </Link>
-                    }
+                    recoveryHref={security.url()}
                     onCancel={() => setConfirmation(null)}
                     onConfirmed={({ proof }) => {
                         setConfirmation(null);

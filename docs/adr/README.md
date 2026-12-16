@@ -26,6 +26,7 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0016 | Bind Git secrets and native batch attribution to their organisation | 2026-12-16 | Accepted |
 | 0017 | Validate MCP tool output schemas                   | 2026-12-16 | Accepted |
 | 0018 | Adopt shared Passkeys security section            | 2026-12-16 | Accepted |
+| 0019 | Step-up blocked recovery footer                     | 2026-12-16 | Accepted |
 
 ## Fleet decisions implemented here
 

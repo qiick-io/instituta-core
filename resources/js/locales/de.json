@@ -1833,6 +1833,8 @@
             "submit": "Passwort zurücksetzen"
         },
         "confirmPassword": {
+            "recoverAccount": "Abmelden und Passwort zurücksetzen",
+            "recoveryHelp": "Wenn du deine Identität nicht bestätigen kannst, setze dein Passwort per E-Mail zurück. Melde dich danach erneut an, um eine Bestätigungsmethode einzurichten.",
             "title": "Passwort bestätigen",
             "description": "Dies ist ein geschützter Bereich. Bitte bestätigen Sie Ihr Passwort, um fortzufahren.",
             "head": "Passwort bestätigen",
@@ -2397,7 +2399,6 @@
             "approve": "Verbinden",
             "topLevel": "Starte die Autorisierung in einem eigenständigen Browser-Tab.",
             "stepUp": "Bestätige deine Identität, um diese App zu verbinden.",
-            "manageFactors": "Passkeys und Zwei-Faktor-Authentifizierung verwalten",
             "sensitiveRequiresWrite": "Wähle Schreibzugriff, um diese zusätzlichen Berechtigungen zu aktivieren.",
             "publishScope": "Veröffentlichung von Änderungen an der Wissensbasis zulassen",
             "deleteScope": "Löschanfragen für Wissenseinträge zulassen"
@@ -2442,6 +2443,7 @@
         "loadFailed": "Verfügbare Bestätigungsmethoden konnten nicht geprüft werden.",
         "blocked": "Für diese Aktion ist keine geeignete Bestätigungsmethode verfügbar.",
         "enrolMethod": "Füge in den Sicherheitseinstellungen eine Bestätigungsmethode hinzu, um fortzufahren.",
+        "setUpMethod": "Passkey oder 2FA einrichten",
         "expired": "Deine Bestätigung ist abgelaufen. Bestätige deine Identität erneut.",
         "invalid": "Die Anmeldedaten konnten nicht geprüft werden. Versuche es erneut.",
         "sessionEnded": "Deine Sitzung ist beendet. Melde dich erneut an.",

@@ -23,6 +23,7 @@ import {
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { toast } from '@/lib/toast';
 import { destroy, index } from '@/routes/mcp-oauth/admin/grants';
+import { edit as security } from '@/routes/security';
 
 type Grant = {
     id: string;
@@ -411,6 +412,7 @@ export function ConnectedAppsAdmin({
                         name: selected.clientName,
                     })}
                     expired={isExpired}
+                    recoveryHref={security.url()}
                     transport={transport}
                     onCancel={() => setSelected(null)}
                     onConfirmed={({ proof }) => void revoke(selected, proof)}

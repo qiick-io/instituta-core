@@ -6,6 +6,7 @@ import { StepUpDialog } from '@/components/step-up-dialog';
 import { oauthRequest, oauthResponseStatus, oauthStepUpTransport } from '@/lib/mcp-oauth-http';
 import { toast } from '@/lib/toast';
 import { destroy } from '@/routes/users/sessions';
+import { edit as security } from '@/routes/security';
 import type { AdminUserRow } from '@/types';
 
 export function RevokeUserSessions({ user }: { user: AdminUserRow }) {
@@ -56,6 +57,7 @@ export function RevokeUserSessions({ user }: { user: AdminUserRow }) {
                     open
                     description={t('users.sessions.confirm', { name: user.name })}
                     expired={confirmation === 'expired'}
+                    recoveryHref={security.url()}
                     transport={transport}
                     onCancel={() => setConfirmation(null)}
                     onConfirmed={({ proof }) => void revoke(proof)}

@@ -1833,6 +1833,8 @@
             "submit": "Reset password"
         },
         "confirmPassword": {
+            "recoverAccount": "Sign out and reset password",
+            "recoveryHelp": "If you cannot confirm, reset your password by email. Then sign in again to set up a confirmation method.",
             "title": "Confirm your password",
             "description": "This is a secure area of the application. Please confirm your password before continuing.",
             "head": "Confirm password",
@@ -2397,7 +2399,6 @@
             "approve": "Connect",
             "topLevel": "Start authorization in a top-level browser tab.",
             "stepUp": "Confirm your identity to connect this app.",
-            "manageFactors": "Manage passkeys and two-factor authentication",
             "sensitiveRequiresWrite": "Select Write access to enable these additional permissions.",
             "publishScope": "Allow publishing brain changes",
             "deleteScope": "Allow requesting deletion of brain items"
@@ -2442,6 +2443,7 @@
         "loadFailed": "Could not check the available confirmation methods.",
         "blocked": "No eligible confirmation method is available for this action.",
         "enrolMethod": "Add a confirmation method in your security settings to continue.",
+        "setUpMethod": "Set up passkey or 2FA",
         "expired": "Your confirmation expired. Confirm again to continue.",
         "invalid": "We couldn’t verify your credentials. Try again.",
         "sessionEnded": "Your session ended. Sign in again to continue.",
