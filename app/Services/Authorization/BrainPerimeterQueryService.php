@@ -9,6 +9,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Models\ItemRevision;
+use App\Models\Proposal;
 use App\Services\PerimeterScopeColumnsService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -51,14 +52,24 @@ final readonly class BrainPerimeterQueryService
         return $query;
     }
 
+    /** A notification checks one known proposal, including its current consent and history restrictions. */
+    public function canReadProposal(PerimeterData $perimeter, Proposal $proposal): bool
+    {
+        return $this->eligible($proposal, $perimeter, BrainResourceRegistryService::READ, false, $proposal->id)->exists();
+    }
+
     /** The authorized rows of the model's table, unwrapped so another query can nest it without a derived table. */
-    private function eligible(Model $model, PerimeterData $perimeter, string $action, bool $shouldMaterializeKeys): QueryBuilder
+    private function eligible(Model $model, PerimeterData $perimeter, string $action, bool $shouldMaterializeKeys, ?string $recordId = null): QueryBuilder
     {
         $request = $this->request($perimeter, $action);
         $table = $model->getTable();
         $connection = $model->getConnection();
         $eligible = $connection->table(BrainPerimeterViewsService::sourceScopedTable($table))->useWritePdo();
         $candidateTable = $this->registry->find(BrainResourceRegistryService::RESOURCE)?->candidateTables[$table] ?? null;
+
+        if ($recordId !== null) {
+            $eligible->where($model->getQualifiedKeyName(), $recordId);
+        }
 
         if ($request === null || $candidateTable === null) {
             $eligible->whereRaw('1 = 0');
@@ -74,10 +85,16 @@ final readonly class BrainPerimeterQueryService
             $isMysql = $connection->getDriverName() === 'mysql';
             $hasIndexedKey = $isMysql && in_array($table, ['items', 'item_revisions'], true);
 
-            if ($isMysql && in_array($table, ['items', 'item_revisions', 'item_aliases', 'products'], true)) {
+            if ($isMysql && (in_array($table, ['items', 'item_revisions', 'item_aliases', 'products'], true) || $recordId !== null)) {
                 $candidates = $connection->table($candidateTable)
                     ->select('record_key', 'record_type', 'organisation_id', 'company_id', 'product_id')
                     ->where('organisation_id', $request->organisationId);
+                if ($recordId !== null) {
+                    // This point probe needs product memberships for only the proposal being sent.
+                    $candidates->where('record_id', $recordId);
+                    $authorized->where('access_authorized.record_key', 'proposals:'.$recordId);
+                }
+
                 $productScope = $this->views->productScopeSql('brain_scoped_candidates');
                 // Every product check refers to the same typed, organisation-local relation in this statement.
                 $authorized = $connection->query()
@@ -255,7 +272,7 @@ final readonly class BrainPerimeterQueryService
             ScopeTypeEnum::Company => 'companies',
             ScopeTypeEnum::Product => 'products',
         });
-        $candidate = DB::table($locationTable)->where('record_key', $this->scopeRecordKey($perimeter))
+        $candidate = DB::table($locationTable)->where('record_id', $perimeter->scopeId)
             ->select(['record_key', 'organisation_id', 'company_id', 'product_id'])
             ->selectRaw('? as area, ? as path, ? as visibility', [$area, $path, $visibility->value]);
 
@@ -263,7 +280,7 @@ final readonly class BrainPerimeterQueryService
             [$organisationId, $companyId, $productId] = $this->scopeColumns->columnsFor($perimeter);
             $sourceCandidate = $this->resources->candidateTable('sources');
             $candidate->whereExists(fn ($records) => $records->from("{$sourceCandidate} as source_records")
-                ->where('source_records.record_key', 'sources:'.$sourceId)->where('source_records.organisation_id', $organisationId)
+                ->where('source_records.record_id', $sourceId)->where('source_records.organisation_id', $organisationId)
                 ->where('source_records.company_id', $companyId)->where('source_records.product_id', $productId));
         }
 

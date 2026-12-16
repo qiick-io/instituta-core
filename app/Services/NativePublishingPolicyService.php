@@ -163,7 +163,7 @@ final readonly class NativePublishingPolicyService
         if ($person === null || ! $person->is_active || $selected === null || $selected->role === RoleEnum::Guest
             || $personPrincipal->getRawOriginal('type') !== Principal::HUMAN_TYPE
             || ! $this->actors->forRecipient($person, fn (): bool => $this->allows($selected, $proposal, $source, $current, Resource::WRITE)
-                && $this->allows($selected, $proposal, $source, $current, $action))) {
+                && ($action === Resource::WRITE || $this->allows($selected, $proposal, $source, $current, $action)))) {
             throw $this->forbidden();
         }
 
