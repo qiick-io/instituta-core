@@ -24,6 +24,7 @@ use App\Services\Mcp\McpSourceManagementService;
 use Closure;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\JsonSchema\Types\ObjectType;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\ValidationException;
 use InvalidArgumentException;
@@ -102,7 +103,7 @@ trait ManagesSourcesTrait
     /**
      * @param  Closure(McpSourceActorData, array<string, mixed>): array<string, mixed>  $handle
      */
-    protected function runSourceTool(Request $request, Closure $handle): Response|ResponseFactory
+    protected function runSourceTool(Request $request, Closure $handle, bool $shouldCommitWithAudit = false): Response|ResponseFactory
     {
         $brain = app(HttpBrainContext::class);
         $sources = app(McpSourceManagementService::class);
@@ -130,10 +131,21 @@ trait ManagesSourcesTrait
                 $sources->hitWriteLimit($actor);
             }
 
-            $result = $handle($actor, $validator->validated());
+            $validated = $validator->validated();
+            $respond = function () use ($handle, $actor, $validated, $brain, $shouldCommitWithAudit): ResponseFactory {
+                $response = Response::structured($handle($actor, $validated));
+
+                // A source update and its audit must commit together.
+                if ($shouldCommitWithAudit) {
+                    $this->auditCall($brain, $actor, 'ok');
+                }
+
+                return $response;
+            };
+            $response = $shouldCommitWithAudit ? DB::transaction($respond) : $respond();
             $outcome = 'ok';
 
-            return Response::structured($result);
+            return $response;
         } catch (ContractException $exception) {
             $outcome = $exception->errorCode->value;
 
@@ -144,7 +156,12 @@ trait ManagesSourcesTrait
 
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('The source changed or the change is not allowed. Review it in Instituta (links.source).'));
         } finally {
-            $this->auditCall($brain, $actor, $outcome);
+            if ($outcome === 'ok' && $this->requiredScope() === ApiKeyScopeEnum::SourcesRead) {
+                $this->auditCall($brain, $actor, $outcome);
+            } elseif (! $shouldCommitWithAudit || $outcome !== 'ok') {
+                // A sync may already be queued, and a failed audit must preserve an earlier operation error.
+                rescue(fn () => $this->auditCall($brain, $actor, $outcome));
+            }
         }
     }
 
@@ -154,7 +171,7 @@ trait ManagesSourcesTrait
         // A refusal before the actor resolves (lost role, missing scope) still names the key's creator.
         $creator = $actor !== null ? $actor->person : ($key->created_by === null ? null : User::withTrashed()->find($key->created_by));
 
-        app(ActivityEventLoggerService::class)->log('sources', 'source.mcp_call', 'source.mcp_call', null, $creator, [
+        app(ActivityEventLoggerService::class)->logDurably('sources', 'source.mcp_call', 'source.mcp_call', $creator, [
             'organisation_id' => $key->organisation_id,
             'api_key_id' => $key->id,
             'creator_id' => $key->created_by,

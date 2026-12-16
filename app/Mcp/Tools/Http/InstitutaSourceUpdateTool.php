@@ -20,7 +20,6 @@ use App\Models\Source;
 use App\Services\Mcp\McpSourceManagementService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -79,7 +78,7 @@ class InstitutaSourceUpdateTool extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->runSourceTool($request, fn (McpSourceActorData $actor, array $arguments): array => DB::transaction(function () use ($actor, $arguments): array {
+        return $this->runSourceTool($request, function (McpSourceActorData $actor, array $arguments): array {
             // Authorised under the row lock, so the checked source is the one that changes.
             $source = $this->sources->manageableSource($actor, $arguments['source_id'], allowsNativePolicy: true);
             $this->auditedSourceId = $source->id;
@@ -130,7 +129,7 @@ class InstitutaSourceUpdateTool extends Tool
                 'pending_confirmation' => $pending,
                 'links' => $this->sources->links($source->id),
             ];
-        }));
+        }, shouldCommitWithAudit: true);
     }
 
     protected function requiredScope(): ApiKeyScopeEnum

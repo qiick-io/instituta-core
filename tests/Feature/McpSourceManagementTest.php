@@ -35,6 +35,7 @@ use Illuminate\Queue\SyncQueue;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
@@ -268,6 +269,30 @@ it('lowers trust directly only for a creator with the trust permission', functio
     expect(sourceToolError(sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'sync_interval_minutes' => 0, 'trust_level' => 'untrusted'])))
         ->toStartWith('[forbidden]')
         ->and($this->source->refresh()->sync_interval_minutes)->toBe(60);
+});
+
+it('rolls a source update back if its success audit cannot be stored', function (): void {
+    $this->source->update(['sync_interval_minutes' => 60]);
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    Exceptions::fake();
+    $connection = DB::connection();
+    $activityInsert = 'insert into '.$connection->getQueryGrammar()->wrapTable((new Activity)->getTable());
+    $shouldFail = true;
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($activityInsert, &$shouldFail): void {
+        if ($shouldFail && str_starts_with($query, $activityInsert) && in_array('source.mcp_call', $bindings, true)) {
+            $shouldFail = false;
+
+            throw new PDOException('The source call audit was unavailable.');
+        }
+    });
+
+    sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'sync_interval_minutes' => 30])
+        ->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database request failed.');
+
+    expect($this->source->refresh()->sync_interval_minutes)->toBe(60)
+        ->and(Activity::query()->where('event', 'source.mcp_call')->sole()->properties->get('outcome'))->toBe('error');
+    Exceptions::assertReported(PDOException::class);
 });
 
 it('caps source writes per key and audits every call with its outcome', function (): void {

@@ -139,6 +139,7 @@ it('returns an OAuth challenge for a non-browser client without a bearer key', f
 it('returns a retryable MCP tool error without database details when a select times out', function (): void {
     config(['instituta.mcp.enabled' => true, 'app.debug' => false]);
     $seed = seedOwnerKey();
+    Exceptions::fake();
     $connection = DB::connection();
     $grammar = $connection->getQueryGrammar();
     $organisationRead = 'select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ';
@@ -163,6 +164,7 @@ it('returns a retryable MCP tool error without database details when a select ti
         ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.')
         ->assertDontSee('Private database details.');
 
+    Exceptions::assertReported(fn (QueryException $exception): bool => $exception->errorInfo[1] === 3024);
     $call()->assertOk()->assertJsonPath('result.isError', false);
 });
 
@@ -219,6 +221,26 @@ it('reports database details server-side and returns a generic MCP tool error', 
     'context deadlocked' => ['instituta_context', ['q' => 'brand'], 1213],
     'changes failed' => ['instituta_changes', ['since' => '2026-01-01T00:00:00Z'], 1028],
 ]);
+
+it('reports unexpected failures from an MCP tool in debug mode without exposing their details', function (): void {
+    config(['instituta.mcp.enabled' => true, 'app.debug' => true]);
+    $seed = seedOwnerKey();
+    Exceptions::fake();
+    $connection = DB::connection();
+    $organisationRead = 'select '.$connection->getQueryGrammar()->wrap('id').' from '.$connection->getQueryGrammar()->wrapTable('organisations').' where ';
+    $connection->beforeExecuting(static function (string $query) use ($organisationRead): void {
+        if (str_starts_with($query, $organisationRead)) {
+            throw new LogicException('Private tool implementation details.');
+        }
+    });
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_changes', 'arguments' => ['since' => '2026-01-01T00:00:00Z']])
+        ->assertOk()->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP tool request failed.')
+        ->assertDontSee('Private tool implementation details.');
+
+    Exceptions::assertReported(LogicException::class);
+});
 
 it('stops starting database statements at the ten-second MCP window', function (): void {
     $connection = DB::connection();

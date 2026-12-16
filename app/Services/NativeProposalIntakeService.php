@@ -19,7 +19,8 @@ final class NativeProposalIntakeService
 
     private const int MAX_PATH_BYTES = 255;
 
-    public function validate(#[\SensitiveParameter] ProposeBrainChangeData $payload, Source $source, ?Item $item): void
+    /** Returns the current occupant of a create path, so the caller can distinguish a replay from a conflict. */
+    public function validate(#[\SensitiveParameter] ProposeBrainChangeData $payload, Source $source, ?Item $item): ?Item
     {
         if ($source->getRawOriginal('ingest_state') !== 'active' || $source->getRawOriginal('content_state') !== 'visible') {
             throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'No writable source is available for this destination.');
@@ -32,9 +33,9 @@ final class NativeProposalIntakeService
         $this->assertBodySize($payload->body ?? '');
 
         if ($payload->action === ProposalActionEnum::Create) {
-            $this->assertCreate($payload, $source);
+            $this->assertCreate($payload);
 
-            return;
+            return Item::query()->useWritePdo()->where('source_id', $source->id)->where('path', $payload->pathFor(true))->first();
         }
 
         if ($payload->sourceId === null) {
@@ -51,6 +52,8 @@ final class NativeProposalIntakeService
             ->where('revision_generation', $item->getRawOriginal('revision_generation'))->whereNull('withdrawn_at')->exists()) {
             throw new ContractException(ContractErrorCodeEnum::StaleBase, 'The native item revision changed. Re-read the item before proposing.');
         }
+
+        return null;
     }
 
     public function assertBodySize(string $body): void
@@ -60,7 +63,7 @@ final class NativeProposalIntakeService
         }
     }
 
-    private function assertCreate(ProposeBrainChangeData $payload, Source $source): void
+    private function assertCreate(ProposeBrainChangeData $payload): void
     {
         $path = $payload->pathFor(true);
         if (strlen($path) > self::MAX_PATH_BYTES
@@ -71,10 +74,6 @@ final class NativeProposalIntakeService
 
         if (trim($payload->body ?? '') === '') {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A native create needs Markdown content.');
-        }
-
-        if (Item::query()->useWritePdo()->where('source_id', $source->id)->where('path', $path)->exists()) {
-            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The proposal conflicts with the current destination.');
         }
     }
 }

@@ -30,6 +30,7 @@ use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalContentScreeningService;
 use App\Services\SearchIndexWriterService;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Normalizer;
@@ -121,7 +122,9 @@ final readonly class PublishNativeProposalAction
                 ]);
                 // Replacement sections have new identities, so a delayed job cannot index the old generation.
                 if (config('ai.embeddings.enabled')) {
-                    EmbedItemSectionJob::dispatch($stored->id)->afterCommit();
+                    // Queue failures after the keyword index commits must leave the publication successful.
+                    $embeddingJob = (new EmbedItemSectionJob($stored->id))->beforeCommit();
+                    DB::afterCommit(static fn () => rescue(static fn () => Bus::dispatch($embeddingJob)));
                 }
             }
         });

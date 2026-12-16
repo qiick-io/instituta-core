@@ -112,6 +112,8 @@ class InstitutaSearchTool extends Tool
         } catch (McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {
+            report($exception);
+
             return Response::error(ContractErrorCodeEnum::SearchUnsupported->mcpText($exception->getMessage()));
         } catch (Throwable $exception) {
             report($exception);
