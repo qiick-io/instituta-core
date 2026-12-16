@@ -4,7 +4,7 @@ Status Accepted
 
 Date 2026-12-16
 
-[Implementation pull request](https://github.com/qiick-io/instituta-core/pulls?q=is%3Apr+head%3Afix%2F633-connector-release-gates)
+[Implementation pull request](https://github.com/qiick-io/instituta-core/pull/689)
 
 ## Context
 
