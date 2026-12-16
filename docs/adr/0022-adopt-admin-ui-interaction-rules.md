@@ -16,7 +16,7 @@ App-ui [ADR 0021](https://github.com/qiick-io/app-ui/blob/develop/docs/adr/0021-
 
 - Use `FormFooterActions` on the Users create/edit drawer with verb + object submit labels (`Create user` / `Save user`).
 - Give Connected apps personal and admin tabs their own URLs (`?tab=clients`) so reload, share and back restore the view; Space and Enter activate the Link-backed tabs.
-- Announce redirect flash toasts from each Inertia `router.on('flash')` delivery, so two same-copy operations both toast and a remount cannot replay a spent delivery.
+- Announce redirect flash toasts from each Inertia `router.on('flash')` delivery (structured toast and legacy success/error/warning), so two same-copy operations both toast and a remount cannot replay a spent delivery; routine Settings saves keep only the inline Saved signal.
 - Require a localized phrase that includes the count for permanent bulk Groups deletion; keep actionable failures inside the open confirmation for retry or cancel.
 
 ## Alternatives considered

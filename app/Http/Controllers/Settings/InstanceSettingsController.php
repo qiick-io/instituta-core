@@ -57,8 +57,6 @@ final class InstanceSettingsController extends Controller
         $this->settings->save($values);
         $this->logInstanceSettingsUpdate($request, 'general', $values + $renamedOrganisation);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Settings saved.')]);
-
         return to_route('instance.edit');
     }
 }

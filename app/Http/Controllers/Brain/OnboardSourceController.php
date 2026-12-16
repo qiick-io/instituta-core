@@ -14,6 +14,7 @@ use App\Services\SessionPerimeterService;
 use App\Services\SourceOnboardingService;
 use App\Services\SourceScopeService;
 use Illuminate\Http\RedirectResponse;
+use Inertia\Inertia;
 use InvalidArgumentException;
 
 /** Registers the checked draft and returns to the view that opened onboarding. */
@@ -36,8 +37,12 @@ final class OnboardSourceController
         }
 
         $request->session()->put(BrainSourcesService::FIRST_SYNC_SOURCE_SESSION_KEY, $source->id);
+
         if ($perimeter->scopeType !== ScopeTypeEnum::Organisation && $perimeter->scopeId !== $destination->scopeId) {
-            $request->session()->flash('success', __('sources.added_to_destination'));
+            Inertia::flash('toast', [
+                'type' => 'success',
+                'message' => __('sources.added_to_destination'),
+            ]);
         }
 
         return to_route(match ($request->validated('return_to')) {

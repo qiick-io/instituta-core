@@ -39,8 +39,6 @@ final class AiModelsSettingsController extends Controller
         abort_unless($administrator instanceof User, 403);
         $action->execute($request->boolean('is_enabled'), $administrator);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Settings saved.')]);
-
         return to_route('ai-settings.models.edit');
     }
 }
