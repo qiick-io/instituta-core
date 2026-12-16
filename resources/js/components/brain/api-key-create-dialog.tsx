@@ -138,6 +138,10 @@ function permissionResources(
             .map(([resource, label]) => ({
                 resource,
                 label,
+                description:
+                    resource === 'brain-publish'
+                        ? t('brain.keys.nativePublishDescription')
+                        : t('brain.keys.nativeDeleteDescription'),
                 availableActions: ['write'] as const,
                 disabledActions:
                     canGrantWrite &&

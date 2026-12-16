@@ -1114,7 +1114,9 @@
         },
         "keys": {
             "nativePublish": "Publish native changes",
+            "nativePublishDescription": "Write lets this key publish native document edits immediately when publishing rules and the key creator's live publish access allow it. Without Write, native edits still need a signed-in reviewer. No access means this key cannot publish.",
             "nativeDelete": "Request native deletions",
+            "nativeDeleteDescription": "Write lets this key request deletion of native documents; a signed-in person with review and delete access must still apply it. No access means this key cannot request deletions.",
             "title": "API keys",
             "description": "Read-only list of keys for this owner. Create and revoke stay in Artisan.",
             "artisanHint": "Create a key for each agent; revoke it here when the agent should stop.",
@@ -2128,7 +2130,7 @@
         },
         "scopes": {
             "legend": "Permissions",
-            "description": "What the key can do with each resource. Write includes read.",
+            "description": "Each row names one resource. No access withholds it. Read allows viewing. Write includes Read and allows changes. The line under each label says what that means for the resource, matching what the server allows.",
             "none": "No access",
             "unavailable": "Your account cannot grant access to this resource.",
             "unavailableLevel": "The selected access level is unavailable. Choose another level.",

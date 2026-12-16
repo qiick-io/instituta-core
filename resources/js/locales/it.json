@@ -1134,7 +1134,9 @@
         },
         "keys": {
             "nativePublish": "Pubblica modifiche native",
+            "nativePublishDescription": "Scrittura consente a questa chiave di pubblicare subito le modifiche ai documenti nativi quando le regole di pubblicazione e l’accesso live del creatore della chiave lo consentono. Senza Scrittura, le modifiche native richiedono ancora un revisore connesso. Nessun accesso significa che questa chiave non può pubblicare.",
             "nativeDelete": "Richiedi eliminazioni native",
+            "nativeDeleteDescription": "Scrittura consente a questa chiave di richiedere l’eliminazione di documenti nativi; una persona connessa con accesso di revisione ed eliminazione deve ancora applicarla. Nessun accesso significa che questa chiave non può richiedere eliminazioni.",
             "title": "Chiavi API",
             "description": "Elenco in sola lettura delle chiavi di questo owner. Creazione e revoca restano in Artisan.",
             "artisanHint": "Crea una chiave per ogni agente; revocala qui quando l'agente deve smettere.",
@@ -2165,7 +2167,7 @@
         },
         "scopes": {
             "legend": "Permessi",
-            "description": "Cosa può fare la chiave con ogni risorsa. La scrittura include la lettura.",
+            "description": "Ogni riga nomina una risorsa. Nessun accesso la nega. Lettura consente di visualizzare. Scrittura include Lettura e consente modifiche. La riga sotto ogni etichetta spiega cosa significa per quella risorsa, in linea con ciò che il server consente.",
             "none": "Nessun accesso",
             "unavailable": "Il tuo account non può concedere l’accesso a questa risorsa.",
             "unavailableLevel": "Il livello di accesso selezionato non è disponibile. Scegli un altro livello.",

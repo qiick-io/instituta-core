@@ -33,7 +33,12 @@ export type ApiKeyScopeResource = {
     /** The resource half of the scope (`posts` in `posts:read`). */
     resource: string;
     label: string;
-    description?: string;
+    /**
+     * One-line plain-language explanation under the label: what the agent or client can do
+     * with this resource, matching server-side authorization exactly, and what No access /
+     * Read / Write mean for this row (omit levels the select does not offer).
+     */
+    description: string;
     /** The actions the product offers on it; a resource that cannot be written passes `['read']`. */
     availableActions?: readonly ApiKeyScopeAction[];
     /**
@@ -204,12 +209,13 @@ export function ApiKeyScopePicker({
                         level !== 'none' && !choosableActions.includes(level);
                     const maximumLevel =
                         highestGrantableApiKeyAccessLevel(choosableActions);
+                    // When nothing is grantable, the shared unavailable copy explains why;
+                    // otherwise the product description (required) names what each level does.
                     const description = isLevelUnavailable
                         ? t('apiKeys.scopes.unavailableLevel')
                         : hasActions
                           ? scopeResource.description
-                          : (scopeResource.description ??
-                            t('apiKeys.scopes.unavailable'));
+                          : t('apiKeys.scopes.unavailable');
 
                     return (
                         <Field

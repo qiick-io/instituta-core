@@ -1114,7 +1114,9 @@
         },
         "keys": {
             "nativePublish": "Native Änderungen veröffentlichen",
+            "nativePublishDescription": "Schreiben lässt diesen Schlüssel native Dokumentänderungen sofort veröffentlichen, wenn die Veröffentlichungsregeln und der aktuelle Veröffentlichungszugriff des Schlüsselerstellers es erlauben. Ohne Schreiben brauchen native Änderungen weiterhin einen angemeldeten Prüfer. Kein Zugriff bedeutet, dass dieser Schlüssel nicht veröffentlichen kann.",
             "nativeDelete": "Native Löschungen beantragen",
+            "nativeDeleteDescription": "Schreiben lässt diesen Schlüssel die Löschung nativer Dokumente beantragen; eine angemeldete Person mit Prüf- und Löschzugriff muss sie weiterhin anwenden. Kein Zugriff bedeutet, dass dieser Schlüssel keine Löschungen beantragen kann.",
             "title": "API-Schlüssel",
             "description": "Schreibgeschützte Liste der Schlüssel dieses Owners. Erstellen und Widerrufen bleiben in Artisan.",
             "artisanHint": "Erstelle einen Schlüssel pro Agent; widerrufe ihn hier, wenn der Agent aufhören soll.",
@@ -2128,7 +2130,7 @@
         },
         "scopes": {
             "legend": "Berechtigungen",
-            "description": "Was der Schlüssel mit jeder Ressource tun darf. Schreiben schließt Lesen ein.",
+            "description": "Jede Zeile benennt eine Ressource. Kein Zugriff verweigert sie. Lesen erlaubt Anzeigen. Schreiben schließt Lesen ein und erlaubt Änderungen. Die Zeile unter jeder Bezeichnung sagt, was das für die Ressource bedeutet, genau wie der Server es erlaubt.",
             "none": "Kein Zugriff",
             "unavailable": "Mit Ihrem Konto können Sie keinen Zugriff auf diese Ressource gewähren.",
             "unavailableLevel": "Die gewählte Zugriffsstufe ist nicht verfügbar. Wählen Sie eine andere Stufe.",

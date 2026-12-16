@@ -111,13 +111,21 @@ export function mcpOAuthConsentResources(
 
     const labelled = new Map(resources.map((row) => [row.resource, row]));
 
-    return [...offered].map(([resource, { actions, disabled }]) => ({
-        ...(labelled.get(resource) ?? { resource, label: resource }),
-        availableActions: (['read', 'write'] as const).filter((action) =>
-            actions.includes(action),
-        ),
-        disabledActions: disabled,
-    }));
+    return [...offered].map(([resource, { actions, disabled }]) => {
+        const labelledRow = labelled.get(resource);
+
+        return {
+            resource,
+            label: labelledRow?.label ?? resource,
+            description:
+                labelledRow?.description ??
+                `Access to ${resource}. No access withholds it. Read allows viewing. Write includes Read and allows changes.`,
+            availableActions: (['read', 'write'] as const).filter((action) =>
+                actions.includes(action),
+            ),
+            disabledActions: disabled,
+        };
+    });
 }
 
 /** The starting selection uses only the requested, non-sensitive permission levels. */
