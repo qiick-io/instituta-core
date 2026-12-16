@@ -4,7 +4,7 @@ Status Accepted
 
 Date 2026-12-16
 
-[Implementation pull request](https://github.com/qiick-io/instituta-core/pulls?q=is%3Apr+head%3Aperf%2F290-mcp-concurrent)
+[Implementation pull request](https://github.com/qiick-io/instituta-core/pull/686)
 
 ## Context
 
@@ -22,4 +22,4 @@ Holding the organisation fence for every read serializes retrieval against publi
 
 ## Consequences
 
-Retrieval can execute while a publisher holds the organisation row. Audit foreign keys still coordinate with writes, and the Access evaluator still checks for authorization changes. InnoDB full-text uses committed postings, so a section replaced after the read snapshot began can be absent from that read until the next request.
+Retrieval can execute while a writer holds the exclusive organisation row lock. Once a reader has established its snapshot, it can finish with the earlier view after that writer commits. The previous shared lock serialized retrieval and those writes. A later request reads from its own snapshot. Audit foreign keys still coordinate with writes, and the Access evaluator still checks for authorization changes. InnoDB full-text uses committed postings, so a section replaced after the read snapshot began can be absent from that read until the next request.

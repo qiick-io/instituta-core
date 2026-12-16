@@ -3,20 +3,25 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\PublishVaultSnapshotAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\BrainGrantData;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Source;
+use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\MysqlKeywordIndexService;
 use App\Services\SearchIndexWriterService;
+use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
+use Qiick\Access\Resources\WriteResourceGrantAction;
 use Qiick\Access\SuperAdminMutex;
 
 beforeEach(function (): void {
@@ -27,13 +32,13 @@ beforeEach(function (): void {
     config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
 });
 
-/** @return array{Source, string} */
+/** @return array{Source, string, Principal, BrainGrantData} */
 function mysqlKeywordEvalScope(): array
 {
     $organisation = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
     $source = Source::factory()->create(['organisation_id' => $organisation->id]);
-    createBrainGrant([
+    $grant = createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
@@ -49,7 +54,7 @@ function mysqlKeywordEvalScope(): array
         maxVisibility: VisibilityEnum::Internal,
     );
 
-    return [$source, $credential['plain']];
+    return [$source, $credential['plain'], $principal, $grant];
 }
 
 function mysqlKeywordEvalSearch(string $key, string $query): TestResponse
@@ -65,7 +70,7 @@ function mysqlKeywordEvalSearch(string $key, string $query): TestResponse
     ])->assertOk()->assertJsonPath('result.isError', false);
 }
 
-it('keeps the complete MySQL MCP result stable when hidden matches exceed the shortlist', function (): void {
+it('keeps MySQL MCP results stable when hidden matches overflow small and large perimeters', function (): void {
     [$source, $key] = mysqlKeywordEvalScope();
     $primary = Item::factory()->for($source)->create(['title' => 'Prismatic reactor']);
     $secondary = Item::factory()->for($source)->create(['title' => 'Workshop record']);
@@ -88,12 +93,12 @@ it('keeps the complete MySQL MCP result stable when hidden matches exceed the sh
     expect($plan->EXPLAIN)->toContain('Full-text index search');
 
     $hidden = Item::factory()->for($source)->restricted()->create(['title' => 'Private prismatic reactor']);
-    ItemSection::factory()->for($hidden)->count(270)->sequence(fn ($sequence): array => [
+    app(SearchIndexWriterService::class)->batchSections($hidden->id, fn () => ItemSection::factory()->for($hidden)->count(270)->sequence(fn ($sequence): array => [
         'anchor' => 'hidden-'.$sequence->index,
         'heading' => 'Prismatic reactor',
         'body' => 'Hidden prismatic reactor canary.',
         'token_estimate' => 5,
-    ])->create();
+    ])->create());
 
     DB::connection()->enableQueryLog();
     try {
@@ -101,6 +106,28 @@ it('keeps the complete MySQL MCP result stable when hidden matches exceed the sh
         $queries = array_column(DB::connection()->getQueryLog(), 'query');
         expect(collect($queries)->contains(fn (string $sql): bool => str_contains($sql, 'MATCH(mysql_keyword_sections.words)')
             && str_contains($sql, '`mysql_keyword_sections`.`item_id` in')))->toBeTrue();
+    } finally {
+        DB::connection()->disableQueryLog();
+        DB::connection()->flushQueryLog();
+    }
+
+    // These items need no sections. Their only role is to exceed the eligible-ID cutoff.
+    Item::factory()->for($source)->count(1023)->sequence(fn (Sequence $sequence): array => [
+        'id' => Str::uuid7()->toString(),
+        'organisation_id' => $source->organisation_id,
+        'path' => 'notes/filler-'.$sequence->index.'.md',
+        'stable_key' => 'filler-'.$sequence->index,
+    ])->make()->map(fn (Item $item): array => $item->getAttributes())->chunk(100)
+        ->each(fn ($items) => DB::table('items')->insert($items->all()));
+
+    DB::connection()->enableQueryLog();
+    try {
+        expect($request()->json('result.structuredContent.results'))->toBe($before);
+        $queries = collect(array_column(DB::connection()->getQueryLog(), 'query'));
+        expect($queries->contains(fn (string $sql): bool => str_ends_with($sql, 'limit 1025')))->toBeTrue();
+        $probes = $queries->filter(fn (string $sql): bool => str_contains($sql, 'MATCH(mysql_keyword_sections.words)'));
+        expect($probes->contains(fn (string $sql): bool => str_contains($sql, 'as `allowed_items`')))->toBeTrue()
+            ->and($probes->contains(fn (string $sql): bool => str_contains($sql, '`mysql_keyword_sections`.`item_id` in')))->toBeFalse();
     } finally {
         DB::connection()->disableQueryLog();
         DB::connection()->flushQueryLog();
@@ -134,7 +161,7 @@ it('keeps a longer full-coverage section ahead of a full shortlist of short part
         ->assertJsonPath('result.structuredContent.results.0.id', $procedure->id);
 });
 
-it('searches the committed view while a writer holds the publication locks', function (): void {
+it('finishes an in-flight repeatable read from the earlier view when the publication writer commits', function (): void {
     [$source, $key] = mysqlKeywordEvalScope();
     $item = Item::factory()->for($source)->create(['title' => 'Reactor notes']);
     ItemSection::factory()->for($item)->create(['body' => 'Reactor calibration.']);
@@ -173,4 +200,59 @@ it('searches the committed view while a writer holds the publication locks', fun
         $writer->rollBack();
         DB::purge('publication_writer');
     }
+});
+
+it('takes the shared organisation lock and serves the published fallback at read committed', function (): void {
+    [$source, $key] = mysqlKeywordEvalScope();
+    $item = Item::factory()->for($source)->create(['title' => 'Reactor notes']);
+    ItemSection::factory()->for($item)->create(['body' => 'Reactor calibration.']);
+    DB::transaction(function () use ($source, $item): void {
+        $publication = app(PublishVaultSnapshotAction::class);
+        $draft = $publication->begin($source, null);
+        $publication->writeRevisions($draft, [$item->id]);
+        expect($publication->complete($draft, $source, (string) $item->commit, null))->toBeTrue();
+        $publication->begin($source, null);
+    });
+    $liveOnly = Item::factory()->for($source)->create(['title' => 'Unpublished reactor change']);
+    ItemSection::factory()->for($liveOnly)->create(['body' => 'Reactor calibration.']);
+
+    $reader = DB::connection();
+    $isolation = $reader->scalar('select @@transaction_isolation');
+    $reader->statement('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
+    $reader->enableQueryLog();
+    try {
+        mysqlKeywordEvalSearch($key, 'reactor calibration')
+            ->assertJsonCount(1, 'result.structuredContent.results')
+            ->assertJsonPath('result.structuredContent.results.0.id', $item->id);
+        $queries = collect(array_column($reader->getQueryLog(), 'query'));
+        expect($queries->contains(fn (string $sql): bool => str_contains($sql, 'from `organisations`')
+            && str_ends_with($sql, 'lock in share mode')))->toBeTrue();
+    } finally {
+        $reader->disableQueryLog();
+        $reader->flushQueryLog();
+        $reader->statement('SET SESSION transaction_isolation = ?', [$isolation]);
+    }
+});
+
+it('excludes items from a revoked owner grant on the next repeatable read', function (): void {
+    [$source, $key, $principal, $grant] = mysqlKeywordEvalScope();
+    $visible = Item::factory()->for($source)->create(['area' => 'notes']);
+    $revoked = Item::factory()->for($source)->create(['area' => 'style']);
+    foreach ([$visible, $revoked] as $item) {
+        ItemSection::factory()->for($item)->create(['body' => 'Reactor calibration.']);
+    }
+
+    $search = fn (): array => array_column(mysqlKeywordEvalSearch($key, 'reactor calibration')->json('result.structuredContent.results'), 'id');
+    expect($search())->toEqualCanonicalizing([$visible->id, $revoked->id]);
+    createBrainGrant([
+        'principal_id' => $principal->id,
+        'scope_id' => $source->organisation_id,
+        'role' => RoleEnum::Owner,
+        'max_visibility' => VisibilityEnum::Restricted,
+        'areas' => ['notes'],
+    ]);
+    expect(app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteResourceGrantAction::class)
+        ->revoke($grant->publicId, $source->organisation_id, 'narrow-owner-access')))->toBeTrue();
+
+    expect($search())->toBe([$visible->id]);
 });

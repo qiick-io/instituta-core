@@ -215,6 +215,8 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             return array_values($visible->take($limit)->map(static fn (object $section): string => (string) $section->section_id)->all());
         }
 
+        // The live index can also run in autocommit. Reuse IDs only inside a single repeatable-read
+        // transaction, and probe the connection's isolation only when a page falls short.
         if ($allowedItemIds === null && $allowedItems->limit === null && $allowedItems->offset === null
             && $allowedItems->unions === null && DB::transactionLevel() === 1
             && DB::connection()->scalar('select @@transaction_isolation', [], false) === 'REPEATABLE-READ') {
