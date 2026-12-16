@@ -2446,5 +2446,17 @@
         "invalid": "We couldn’t verify your credentials. Try again.",
         "sessionEnded": "Your session ended. Sign in again to continue.",
         "throttled": "Too many requests. Wait a minute before trying again."
+    },
+    "managePasskeys": {
+        "title": "Passkeys",
+        "description": "Manage your passkeys for passwordless sign-in.",
+        "empty": "No passkeys yet",
+        "name": "Passkey name",
+        "namePlaceholder": "e.g. MacBook Pro",
+        "created": "Added {{date}}",
+        "add": "Add passkey",
+        "delete": "Delete",
+        "unsupported": "Passkeys are not supported in this browser.",
+        "needHttps": "Passkeys need HTTPS."
     }
 }

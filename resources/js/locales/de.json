@@ -2446,5 +2446,17 @@
         "invalid": "Die Anmeldedaten konnten nicht geprüft werden. Versuche es erneut.",
         "sessionEnded": "Deine Sitzung ist beendet. Melde dich erneut an.",
         "throttled": "Zu viele Anfragen. Warte eine Minute und versuche es erneut."
+    },
+    "managePasskeys": {
+        "title": "Passkeys",
+        "description": "Passkeys für die Anmeldung ohne Passwort verwalten.",
+        "empty": "Noch keine Passkeys",
+        "name": "Passkey-Name",
+        "namePlaceholder": "z. B. MacBook Pro",
+        "created": "Hinzugefügt {{date}}",
+        "add": "Passkey hinzufügen",
+        "delete": "Löschen",
+        "unsupported": "Passkeys werden in diesem Browser nicht unterstützt.",
+        "needHttps": "Passkeys benötigen HTTPS."
     }
 }
