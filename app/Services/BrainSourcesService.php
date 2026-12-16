@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -24,6 +25,33 @@ use Illuminate\Support\Facades\Gate;
 final class BrainSourcesService
 {
     public const string FIRST_SYNC_SOURCE_SESSION_KEY = 'instituta.first_sync_source';
+
+    public function canView(Source $source, PerimeterData $perimeter): bool
+    {
+        return $this->visibleSources($perimeter)->whereKey($source->id)->exists();
+    }
+
+    /**
+     * A visible source does not grant access to all of its items. Apply the item perimeter
+     * before searching and paginating so hidden files never contribute rows or totals.
+     *
+     * @return LengthAwarePaginator<int, Item>
+     */
+    public function items(Source $source, PerimeterData $perimeter, string $search, int $perPage): LengthAwarePaginator
+    {
+        return Item::query()
+            ->withinPerimeter($perimeter)
+            ->where('items.source_id', $source->id)
+            ->when($search !== '', fn (Builder $items) => $items->where(
+                fn (Builder $matchingItems) => $matchingItems
+                    ->whereLike('items.title', '%'.$search.'%')
+                    ->orWhereLike('items.path', '%'.$search.'%'),
+            ))
+            ->orderBy('items.path')
+            ->orderBy('items.id')
+            ->paginate($perPage, ['items.id', 'items.title', 'items.path'])
+            ->withQueryString();
+    }
 
     /**
      * Options are only sent to a user who can register a source in this scope.

@@ -1,12 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, Link, router } from '@inertiajs/react';
-import {
-    ArrowLeft,
-    ArrowRightLeft,
-    ListChecks,
-    Package,
-    Plus,
-} from 'lucide-react';
+import { ArrowRightLeft, ListChecks, Package, Plus } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { TruncatedText } from '@/components/admin/truncated-text';
@@ -172,22 +166,12 @@ export default function BrainClientProducts({ client, products }: Props) {
 
     const layoutProps = {
         breadcrumbs,
-        headerActions: (
-            <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" variant="outline" asChild>
-                    <Link href={clientsRoutes.index.url()}>
-                        <ArrowLeft className="mr-1 size-4" />
-                        {t('brain.products.backToClients')}
-                    </Link>
-                </Button>
-                {!isFirstUse ? (
-                    <Button type="button" onClick={openCreate}>
-                        <Plus className="mr-1 size-4" />
-                        {t('brain.products.create')}
-                    </Button>
-                ) : null}
-            </div>
-        ),
+        headerActions: !isFirstUse ? (
+            <Button type="button" onClick={openCreate}>
+                <Plus className="mr-1 size-4" />
+                {t('brain.products.create')}
+            </Button>
+        ) : undefined,
     };
 
     const columns: ColumnDef<ProductRow>[] = [

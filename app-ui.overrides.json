@@ -1,4 +1,5 @@
 {
+    "resources/js/components/admin/data-table.tsx": "Adopts native parent-row links ahead of the registry pin (qiick-io/app-ui#473). Drop when the pin covers the shared row navigation.",
     "resources/js/components/api-keys/api-key-detail-drawer.tsx": "Shows the named Brain scope assigned at issuance as an additional metadata field.",
     "resources/js/components/api-keys/api-key-form.tsx": "Reports native and product-specific validation in the form summary and focuses the first invalid field. Revisit when the shared form handles validation of product slots.",
     "resources/js/components/api-keys/api-key-effective-access.tsx": "Debounces selection changes on the OAuth consent page so the final selection fetches effective access. Drop this override when the registry supports an opt-in preview debounce.",

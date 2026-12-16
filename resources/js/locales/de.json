@@ -1183,7 +1183,6 @@
             "saveCreate": "Kunde anlegen",
             "saveEdit": "Änderungen speichern",
             "cancel": "Abbrechen",
-            "manageProducts": "Produkte",
             "export": "Exportieren",
             "downloadExport": "Export herunterladen",
             "erase": "Löschen",
@@ -1209,7 +1208,6 @@
             "create": "Neues Produkt",
             "edit": "Bearbeiten",
             "switchProduct": "Zum Produkt wechseln",
-            "backToClients": "Zurück zu Kunden",
             "createTitle": "Neues Produkt",
             "createDescription": "Produkt unter {{client}} hinzufügen.",
             "editTitle": "Produkt bearbeiten",
@@ -1475,6 +1473,11 @@
                 "converted": "Vorgeschlagen",
                 "dismissed": "Verworfen"
             }
+        },
+        "sourceItems": {
+            "path": "Pfad",
+            "emptyTitle": "Keine Dateien in dieser Quelle",
+            "emptyDescription": "Dateien erscheinen hier, sobald die Quelle lesbare Inhalte enthält."
         },
         "explorer": {
             "searchPlaceholder": "Datei finden…",

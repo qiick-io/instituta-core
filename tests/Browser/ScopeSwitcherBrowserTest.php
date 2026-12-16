@@ -44,6 +44,34 @@ function scopeSwitcherBrowserSeed(): array
     return compact('user', 'organisation', 'ownCompany', 'client', 'product');
 }
 
+it('opens company products from their rows, keeps Edit in the menu and links back through the breadcrumb', function (string $scheme): void {
+    $seed = scopeSwitcherBrowserSeed();
+    $this->actingAs($seed['user']);
+    $clients = route('clients.index', absolute: false);
+    $ownProducts = route('clients.products.index', $seed['ownCompany'], false);
+    $clientProducts = route('clients.products.index', $seed['client'], false);
+    $pending = visit($clients);
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $parentBreadcrumb = 'nav[aria-label="Breadcrumb"] a[href="'.$clients.'"]';
+
+    $page->assertSeeIn('tbody tr:first-child', 'Your company')
+        ->keys('tbody button[aria-label="More actions"]', 'Enter')
+        ->keys('[role="menuitem"]:has-text("Edit")', 'Enter')
+        ->assertSeeIn('[role="dialog"]', 'Edit client')
+        ->keys('[role="dialog"]', 'Escape')
+        ->assertMissing('header a[href="'.$ownProducts.'"]')
+        ->click('tbody tr:first-child td:nth-child(2)')
+        ->assertPathIs($ownProducts)
+        ->assertMissing('[aria-label="Page actions"] a[href="'.$clients.'"]')
+        ->click($parentBreadcrumb)
+        ->keys('tbody a[href="'.$clientProducts.'"]', 'Enter')
+        ->assertPathIs($clientProducts)
+        ->assertSee('Portal')
+        ->keys('tbody tr[tabindex="0"]', 'Enter')
+        ->assertSeeIn('[role="dialog"]', 'Edit product')
+        ->assertNoJavaScriptErrors();
+})->with(['light', 'dark']);
+
 it('names organisation-wide as All companies with layers, and companies with UserAvatar', function (string $scheme): void {
     $seed = scopeSwitcherBrowserSeed();
     $this->actingAs($seed['user']);

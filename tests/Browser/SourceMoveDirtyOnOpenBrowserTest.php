@@ -51,7 +51,8 @@ it('keeps move enabled when opening a source that only needs host credential nor
     $page = visit(route('repositories.index', absolute: false))->inLightMode();
     $moveTrigger = '[data-test="source-move-section"] [data-slot="collapsible-trigger"]';
     $companyCombobox = '[data-test="source-move-section"] [role="combobox"]';
-    $page->click('button[aria-label="Edit"]')
+    $page->click('tbody button[aria-label="More actions"]')
+        ->click('[role="menuitem"]:has-text("Edit")')
         ->assertSee('Edit source')
         ->click($moveTrigger)
         ->assertAttribute($moveTrigger, 'aria-expanded', 'true')

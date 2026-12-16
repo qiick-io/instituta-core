@@ -24,6 +24,12 @@ use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Lists and authorises client companies for the agency portal (case 4).
+ *
+ * @phpstan-type CompanyRow array{
+ *    id: string, name: string, slug: string, logo_url: string|null,
+ *    latest_export_id: string|null, latest_export_status: string|null,
+ *    products: list<array{id: string, name: string, slug: string}>
+ * }
  */
 final class BrainClientsService
 {
@@ -88,19 +94,7 @@ final class BrainClientsService
     }
 
     /**
-     * @return array{
-     *     is_owner: bool,
-     *     own_companies: list<array{id: string, name: string}>,
-     *     clients: list<array{
-     *         id: string,
-     *         name: string,
-     *         slug: string,
-     *         logo_url: string|null,
-     *         latest_export_id: string|null,
-     *         latest_export_status: string|null,
-     *         products: list<array{id: string, name: string, slug: string}>
-     *     }>
-     * }
+     * @return array{is_owner: bool, own_companies: list<CompanyRow>, clients: list<CompanyRow>}
      */
     public function listFor(User $user): array
     {
@@ -130,39 +124,40 @@ final class BrainClientsService
             ->unique('company_id')
             ->keyBy('company_id');
 
-        /** @var list<array{id: string, name: string, slug: string, logo_url: string|null, latest_export_id: string|null, latest_export_status: string|null, products: list<array{id: string, name: string, slug: string}>}> $rows */
-        $rows = [];
-        foreach ($clients as $client) {
-            /** @var list<array{id: string, name: string, slug: string}> $products */
-            $products = [];
-            foreach ($client->products as $product) {
-                $products[] = [
-                    'id' => $product->id,
-                    'name' => $product->name,
-                    'slug' => $product->slug,
-                ];
-            }
-
-            $latest = $latestExports->get($client->id);
-            $status = $latest?->status;
-
-            $rows[] = [
-                'id' => $client->id,
-                'name' => $client->name,
-                'slug' => $client->slug,
-                'logo_url' => app(LogoStorageService::class)->url($client),
-                'latest_export_id' => $latest?->id,
-                'latest_export_status' => $status instanceof OffboardingStatusEnum
-                    ? $status->value
-                    : null,
-                'products' => $products,
-            ];
-        }
-
         $ownCompanies = $this->visibleCompanies($user, $organisationId, BrainResourceRegistryService::MANAGE)
-            ->own()->orderBy('name')->get(['id', 'name'])
-            ->map(static fn (Company $company): array => ['id' => $company->id, 'name' => $company->name])->all();
+            ->own()
+            ->with(['products' => fn ($query) => $query->whereIn('products.id', $products)->orderBy('name')])
+            ->orderBy('name')
+            ->get();
 
-        return ['is_owner' => true, 'clients' => $rows, 'own_companies' => array_values($ownCompanies)];
+        return [
+            'is_owner' => true,
+            'clients' => array_values($clients->map(fn (Company $client): array => $this->row($client, $latestExports->get($client->id)))->all()),
+            'own_companies' => array_values($ownCompanies->map(fn (Company $company): array => $this->row($company))->all()),
+        ];
+    }
+
+    /**
+     * Products must be eager loaded through the reader's perimeter. Export actions apply only to clients.
+     *
+     * @return CompanyRow
+     */
+    private function row(Company $company, ?OffboardingRequest $latestExport = null): array
+    {
+        $status = $latestExport?->status;
+
+        return [
+            'id' => $company->id,
+            'name' => $company->name,
+            'slug' => $company->slug,
+            'logo_url' => app(LogoStorageService::class)->url($company),
+            'latest_export_id' => $latestExport?->id,
+            'latest_export_status' => $status instanceof OffboardingStatusEnum ? $status->value : null,
+            'products' => array_values($company->products->map(static fn (Product $product): array => [
+                'id' => $product->id,
+                'name' => $product->name,
+                'slug' => $product->slug,
+            ])->all()),
+        ];
     }
 }

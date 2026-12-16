@@ -34,6 +34,7 @@ use App\Http\Controllers\Brain\ResolvedController;
 use App\Http\Controllers\Brain\ScopeSwitcherController;
 use App\Http\Controllers\Brain\SessionReplayController;
 use App\Http\Controllers\Brain\SourceAccessController;
+use App\Http\Controllers\Brain\SourceItemsController;
 use App\Http\Controllers\Brain\SourcePersonalDataController;
 use App\Http\Controllers\Brain\SourcesController;
 use App\Http\Controllers\Brain\SourceSyncController;
@@ -136,6 +137,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Brain settings: the repositories the brain reads and the API keys agents use.
     Route::get('settings/sources', [SourcesController::class, 'index'])->name('repositories.index');
+    Route::get('settings/sources/{source}/items', SourceItemsController::class)->name('repositories.items.index');
     Route::get('settings/repositories', fn (Request $request) => to_route('repositories.index', $request->query()));
     Route::post('settings/sources/check-access', SourceAccessController::class)->middleware('throttle:10,1')->name('sources.check-access');
     Route::post('settings/sources', OnboardSourceController::class)->middleware(['throttle:source-sync', 'throttle:6,1,source-confirmation'])->name('sources.store');
