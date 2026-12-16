@@ -22,5 +22,5 @@ Dashboard card tables match Excuba/Externa/app-ui. Drop the local copy when Inst
 
 ## Links
 
-- PR: (this change)
+- PR: https://github.com/qiick-io/instituta-core/pull/702
 - Fleet ADR: https://github.com/qiick-io/app-ui/blob/develop/docs/adr/0022-internally-scrolling-tables-sticky-header.md
