@@ -27,6 +27,13 @@ it('shows the passkeys empty state once in light and dark', function (string $sc
         ->assertPresent('[data-test="passkeys-section"]')
         ->assertPresent('[data-test="passkey-name-input"]')
         ->assertPresent('[data-test="add-passkey-button"]')
+        ->assertDisabled('[data-test="add-passkey-button"]')
+        ->fill('[data-test="passkey-name-input"]', '   ')
+        ->assertDisabled('[data-test="add-passkey-button"]')
+        ->fill('[data-test="passkey-name-input"]', 'Laptop')
+        ->assertEnabled('[data-test="add-passkey-button"]')
+        ->fill('[data-test="passkey-name-input"]', '')
+        ->assertDisabled('[data-test="add-passkey-button"]')
         ->assertDontSee('Register passkey')
         ->assertNoJavaScriptErrors();
 
