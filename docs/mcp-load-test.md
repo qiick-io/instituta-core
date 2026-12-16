@@ -60,6 +60,19 @@ The MySQL memory settings allow internal temporary tables to spill to disk and b
 
 The existing MySQL PR job uses 352 sections, two principals and one workload cycle per surface. Run the same check locally with an empty fixture database, `CACHE_STORE=array`, two PHP workers and `smoke` in place of `full`. The smoke run requires one keyword ranking query per context or search, caps the total queries per tool and requires a session for each pinned batch. The query counter covers Laravel query events. HTTP timing and the slow log include MySQL work outside those events.
 
+The ceilings use the highest query count seen across both surfaces on the indexed 352-section fixture, plus a small allowance for request variation.
+
+| Tool | Observed maximum | Allowance | Ceiling |
+| --- | ---: | ---: | ---: |
+| Context | 98 | 5 | 103 |
+| Search | 92 | 5 | 97 |
+| Read | 56 | 6 | 62 |
+| Propose | 155 | 5 | 160 |
+
+After an intentional query-path change, run the smoke test against a fresh fixture and save its JSON output. Inspect each stage's `tools.*.maxQueries` and the per-sample counts to explain the difference. Update the table and `smokeQueryCeilings` in `scripts/performance/load.mjs` together if the new query count needs a different ceiling. Keep the one-ranking-query and pinned-session assertions in place and rerun the smoke test to verify the change.
+
+Store local manifests outside the repository as shown above. If you keep one inside the worktree, use `.instituta-perf/fixture.json` in the ignored `.instituta-perf/` directory.
+
 ## Agency workload
 
 Seed the full fixture and start the same HTTP server, then run `agency` against six developer principals with six to twelve sessions in the first fixture organisation. The three phases measure the read-only control, daily load and first import. Daily load schedules 693 MCP reads and seven staff operations across native proposal creation, reviewer acceptance, source sync and small imports. The first import ingests 2,000 invented Markdown files through the local source synchroniser with readers active.

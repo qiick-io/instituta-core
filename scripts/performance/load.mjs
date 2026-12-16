@@ -21,7 +21,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 const incidentQuestion =
     'Find harbor release checklist requirements, including staging deployment verification, rollback approval, credential rotation, incident escalation, cache invalidation, database restore, accessibility review, and contract compatibility.';
-// Small allowance above the indexed 352-section request baselines, including candidate and frequency lookups.
+// Measured maxima and the recalibration steps are in docs/mcp-load-test.md.
 const smokeQueryCeilings = { context: 103, search: 97, read: 62, propose: 160 };
 
 if (
