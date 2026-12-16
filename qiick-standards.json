@@ -9,7 +9,7 @@
     "uiParity": {
         "divergences": {
             "api-keys/create": {
-                "reason": "Instituta issues Brain keys. The permission picker includes Brain and Sources, defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields (including Public / Internal / Restricted radio cards with one-line meanings, #649) and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked. The Key details slot contains the independent issuance Scope selector from ADR 0011 (#671). Organisation-wide scope is labelled All companies (#673).",
+                "reason": "Instituta issues Brain keys. The permission picker includes Brain and Sources, defaults Brain to Read, and exposes delegated native publishing and delete requests. The afterPermissions slot contains Brain access fields (including Public / Internal / Restricted radio cards with one-line meanings, #649) and the summary reflects Brain permissions. Externa selects a CMS owner and role and can restrict collections. The shared section titles, Set all to and field order are still checked. The Key details slot contains the independent issuance Scope selector from ADR 0011 (#671). Organisation-wide scope is labelled All companies (#673). Permission descriptions explain each offered access level (app-ui #475).",
                 "decision": "https://github.com/qiick-io/instituta-core/issues/677",
                 "review_by": "2027-01-31",
                 "changes": {
@@ -172,7 +172,7 @@
                                 "placeholder": null,
                                 "descriptions": [
                                     {
-                                        "text": "Read queries the Brain over MCP and REST. Write includes Read. Native changes can publish immediately in a Direct scope. Other changes may require a signed-in reviewer.",
+                                        "text": "No access prevents issuing this key because at least Read is required. Read queries the Brain over MCP and REST within the selected scope and restrictions. Write also creates proposals within those bounds; native publishing still follows the Publish and Delete grants and the scope’s publishing mode. Some changes still need a signed-in reviewer.",
                                         "key": null
                                     }
                                 ]
@@ -187,7 +187,7 @@
                                 "placeholder": null,
                                 "descriptions": [
                                     {
-                                        "text": "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
+                                        "text": "No access withholds the source-management tools. Read lists source status within scope and can list usable connections for owners. Write cannot add sources. It can queue syncs, change repository sync schedules, lower eligible repository trust and request protected changes. Write requires the key and creator to be Owners of the whole scope, without area or folder limits. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
                                         "key": null
                                     },
                                     {
@@ -391,11 +391,11 @@
                                 "key": null
                             },
                             {
-                                "text": "Read queries the Brain over MCP and REST. Write includes Read. Native changes can publish immediately in a Direct scope. Other changes may require a signed-in reviewer.",
+                                "text": "No access prevents issuing this key because at least Read is required. Read queries the Brain over MCP and REST within the selected scope and restrictions. Write also creates proposals within those bounds; native publishing still follows the Publish and Delete grants and the scope’s publishing mode. Some changes still need a signed-in reviewer.",
                                 "key": null
                             },
                             {
-                                "text": "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
+                                "text": "No access withholds the source-management tools. Read lists source status within scope and can list usable connections for owners. Write cannot add sources. It can queue syncs, change repository sync schedules, lower eligible repository trust and request protected changes. Write requires the key and creator to be Owners of the whole scope, without area or folder limits. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
                                 "key": null
                             },
                             {
@@ -461,8 +461,8 @@
                         "actual": [
                             "Name the key after the client that uses it, pick what it may do, and set a required expiry within 365 days.",
                             "Fields marked with * are required.",
-                            "Read queries the Brain over MCP and REST. Write includes Read. Native changes can publish immediately in a Direct scope. Other changes may require a signed-in reviewer.",
-                            "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
+                            "No access prevents issuing this key because at least Read is required. Read queries the Brain over MCP and REST within the selected scope and restrictions. Write also creates proposals within those bounds; native publishing still follows the Publish and Delete grants and the scope’s publishing mode. Some changes still need a signed-in reviewer.",
+                            "No access withholds the source-management tools. Read lists source status within scope and can list usable connections for owners. Write cannot add sources. It can queue syncs, change repository sync schedules, lower eligible repository trust and request protected changes. Write requires the key and creator to be Owners of the whole scope, without area or folder limits. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
                             "Highest you can grant: Read.",
                             "Your account cannot grant access to this resource.",
                             "Your account cannot grant access to this resource.",
