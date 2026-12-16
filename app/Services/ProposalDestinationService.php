@@ -40,7 +40,7 @@ final readonly class ProposalDestinationService
 
         if ($payload->target !== 'native') {
             $candidateId = null;
-            foreach ((clone $sources)->syncable()->with('gitCredential')->lazyById() as $candidate) {
+            foreach ((clone $sources)->syncable()->lazyById() as $candidate) {
                 if (! $this->allowsCreate($perimeter, $payload, $candidate) || ! $this->canWriteRepository($candidate)) {
                     continue;
                 }

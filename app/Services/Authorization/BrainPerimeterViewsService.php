@@ -140,16 +140,18 @@ final class BrainPerimeterViewsService
                     ? $table.'.perimeter_record_key'
                     : $keyFor($table, $table.'.id');
                 $scope = $this->moveScopeColumn($table, 'company_id').', '.$this->moveScopeColumn($table, 'product_id');
+                $sourceScope = $this->moveScopeJoin($table)." WHERE (moving_source.id IS NULL
+                    OR moving_source.ingest_state <> 'paused' OR moving_source.content_state <> 'hidden')";
                 $branches[$table] = "SELECT {$key} AS record_key, {$table}.id AS record_id, '{$table}' AS record_type,
                     {$table}.organisation_id, {$scope}, {$table}.path, {$table}.area, {$table}.visibility
-                    FROM {$table} ".$this->moveScopeJoin($table);
+                    FROM {$table} ".$sourceScope;
 
                 $base = $table === 'item_changes' ? 'published_item_changes' : $table;
                 $fields = array_map(fn (string $column): string => in_array($column, ['company_id', 'product_id'], true)
                     ? $this->moveScopeColumn($table, $column)
                     : $table.'.'.DB::connection()->getQueryGrammar()->wrap($column), Schema::getColumnListing($table));
                 DB::statement('CREATE VIEW '.self::sourceScopedView($table).' AS SELECT '.implode(', ', $fields)
-                    ." FROM {$base} AS {$table} ".$this->moveScopeJoin($table));
+                    ." FROM {$base} AS {$table} ".$sourceScope);
             }
         }
 
@@ -259,12 +261,11 @@ final class BrainPerimeterViewsService
     private function moveScopeJoin(string $table): string
     {
         return "LEFT JOIN sources AS moving_source
-            ON moving_source.id = {$table}.source_id AND moving_source.organisation_id = {$table}.organisation_id
-            AND moving_source.scope_rewrite_id IS NOT NULL";
+            ON moving_source.id = {$table}.source_id AND moving_source.organisation_id = {$table}.organisation_id";
     }
 
     private function moveScopeColumn(string $table, string $column): string
     {
-        return "CASE WHEN moving_source.id IS NULL THEN {$table}.{$column} ELSE moving_source.{$column} END AS {$column}";
+        return "CASE WHEN moving_source.scope_rewrite_id IS NULL THEN {$table}.{$column} ELSE moving_source.{$column} END AS {$column}";
     }
 }

@@ -33,7 +33,7 @@ class InstitutaSourceWebhookCommand extends Command
         }
 
         if ((bool) $this->option('disable')) {
-            $source->forceFill(['webhook_secret' => null])->save();
+            $webhooks->disable($source);
             $this->info("Webhook disabled for {$source->name}.");
 
             return self::SUCCESS;

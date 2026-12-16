@@ -78,13 +78,15 @@ Existing imports keep any narrower visibility until their next sync. That sync r
 
 ## Recreate an earlier beta database
 
-The 1.0 connector and native publishing schema is folded into the existing create migrations. Confirm the database is disposable before following the reset procedure below. Recreate existing source registrations and Git credentials after resetting and reimport their content.
+The 1.0 connector and native publishing schema is folded into the existing create migrations. A database that ran the legacy Git schema requires a reset before this version can serve requests or run workers. There is no in-place converter for the old Git credentials, source registrations, webhook verifiers or native batch history. Confirm the database is disposable before following the reset procedure below.
 
-Pre-release schema changes such as `proposals.materialisation_attempt` are folded into their create migrations. `instituta:check` validates live table and column names, supported native base types, and nullability for ordinary columns even when those migrations are already recorded. Type comparisons ignore string length limits, and generated columns are checked for presence and base type. An upgrade exits with `beta schema drift: reset the database (docs/upgrade.md)` if this check fails. Run `php artisan instituta:check` directly to identify the differences.
+Pre-release schema changes such as `proposals.materialisation_attempt` are folded into their create migrations. `instituta:check` validates live table and column names, supported native base types, and nullability for ordinary columns even when those migrations are already recorded. It also rejects the retired `git_credentials` table and the `sources.git_credential_id` and `sources.webhook_secret` columns. Type comparisons ignore string length limits, and generated columns are checked for presence and base type. An upgrade exits with `beta schema drift: reset the database (docs/upgrade.md)` if this check fails. Run `php artisan instituta:check` directly to identify the differences.
 
 After installing the new code and Composer dependencies, confirm that `.env` points to the disposable beta database, then run `php artisan migrate:fresh --drop-views --seed`, `php artisan instituta:upgrade` and `php artisan api-keys:check`. Use `--drop-views` so MySQL also drops leftover brain perimeter views.
 
-Recreation deletes every table and all data in that database. Reimport sources, re-enter Git credentials under Settings → Integrations, issue fresh API keys, and reconnect OAuth clients on the new installation. An installation that must keep its data needs a verified conversion before deploy.
+Recreation deletes every table and all data in that database. Before cutting over, stop old workers and verify backups and any needed exports, especially native content. Keep the backup and its encryption keys in separate protected stores. An installation that must keep its original source or batch identities needs a verified conversion before deploying this version.
+
+After resetting, recreate sources and enter Git credentials under Settings → Sources → Connections. Reconfigure each signed push webhook with the new source URL and secret from `php artisan instituta:source:webhook <source>`. Issue fresh API keys and reconnect OAuth clients. Rollback requires restoring the matching database backup and application version before resuming workers.
 
 ### Idempotency-Key columns (#379)
 

@@ -7,6 +7,7 @@ use App\Models\Source;
 use App\Models\VaultVersion;
 use Illuminate\Database\MySqlConnection;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Schema;
@@ -60,6 +61,29 @@ it('blocks an upgrade when a folded create migration left the live schema stale'
         ->doesntExpectOutputToContain('Running instituta:sync-permissions')
         ->doesntExpectOutputToContain('Automated subset done.')
         ->assertExitCode(3);
+});
+
+it('rejects retired Git credential storage in a populated beta database', function (): void {
+    Schema::create('git_credentials', function (Blueprint $table): void {
+        $table->id();
+        $table->text('secret');
+    });
+    Schema::table('sources', function (Blueprint $table): void {
+        $table->uuid('git_credential_id')->nullable();
+        $table->text('webhook_secret')->nullable();
+    });
+    $legacySecret = Crypt::encryptString('fixture-token');
+    DB::table('git_credentials')->insert(['secret' => $legacySecret]);
+    $source = Source::factory()->github()->create();
+    DB::table('sources')->where('id', $source->id)->update(['webhook_secret' => $legacySecret]);
+
+    $this->artisan('instituta:check')
+        ->expectsOutputToContain('[git_credentials] is still present.')
+        ->expectsOutputToContain('[sources.git_credential_id] is still present.')
+        ->expectsOutputToContain('[sources.webhook_secret] is still present.')
+        ->expectsOutputToContain('beta schema drift: reset the database (docs/upgrade.md)')
+        ->doesntExpectOutputToContain($legacySecret)
+        ->assertFailed();
 });
 
 it('reports missing tables as well as altered column types and nullability', function (): void {

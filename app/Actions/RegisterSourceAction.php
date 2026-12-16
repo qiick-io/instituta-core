@@ -64,6 +64,7 @@ final readonly class RegisterSourceAction
         $this->credentialRequirement->validate($form, $organisation->id);
 
         return DB::transaction(function () use ($organisation, $companyId, $productId, $perimeter, $form, $policy, $isShared, $changesDisclosure, $disclosureActor): Source {
+            Organisation::query()->sharedLock()->findOrFail($organisation->id);
             if ($isShared) {
                 app(ResetLegacySourceSharingAction::class)->execute();
             }

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\RemoveSourceAction;
 use App\Actions\RevokeApiKeyAction;
 use App\Models\ApiKey;
@@ -16,37 +17,8 @@ use App\Models\Source;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
-
-/**
- * Compare names, types, keys, checks and view definitions independently of the DDL guard.
- *
- * @return array<string, mixed>
- */
-function connectorSchemaSnapshot(): array
-{
-    $snapshot = [];
-
-    foreach (Schema::getTableListing(schemaQualified: false) as $table) {
-        $snapshot['tables'][$table] = [
-            'columns' => Schema::getColumns($table),
-            'indexes' => Schema::getIndexes($table),
-            'foreign_keys' => Schema::getForeignKeys($table),
-        ];
-    }
-
-    $snapshot['views'] = Schema::getViews();
-    $snapshot['checks'] = match (DB::connection()->getDriverName()) {
-        'sqlite' => DB::select("select name, sql from sqlite_master where type = 'table' order by name"),
-        'pgsql' => DB::select("select conrelid::regclass::text as table_name, conname, pg_get_constraintdef(oid) as definition
-            from pg_constraint where contype = 'c' and connamespace = current_schema()::regnamespace order by table_name, conname"),
-        'mysql' => DB::select('select constraint_name, check_clause from information_schema.check_constraints
-            where constraint_schema = database() order by constraint_name'),
-    };
-
-    return $snapshot;
-}
+use Tests\Support\ConnectorSchemaGuardService;
 
 /**
  * Insert the persisted shape without relying on connector models or adapters to prepare the schema.
@@ -166,14 +138,7 @@ it('resumes an interrupted page and publishes its records once using the frozen 
 ): void {
     $organisationId = Organisation::factory()->create()->id;
     $instant = '2040-01-02 03:04:05';
-    $schema = connectorSchemaSnapshot();
-    $migrationCount = DB::table('migrations')->count();
-    $guardDdl = true;
-    DB::connection()->beforeExecuting(static function (string $sql) use (&$guardDdl): void {
-        if ($guardDdl && preg_match('/^\s*(create|alter|drop|rename|truncate)\b/i', $sql) === 1) {
-            throw new LogicException('Connector fixtures may only use the frozen schema.');
-        }
-    });
+    $schemaGuard = new ConnectorSchemaGuardService;
 
     try {
         $appId = storeConnectorRow('provider_apps', [
@@ -285,11 +250,9 @@ it('resumes an interrupted page and publishes its records once using the frozen 
             ->and((int) DB::table('source_cursor_bindings')->where('id', $bindingId)->value('applied_sequence'))->toBe(2)
             ->and(DB::table('connector_sync_work')->where('id', $workId)->value('state'))->toBe('applied')
             ->and(Crypt::decryptString($revisionRecord->external_id_ciphertext))->toBe($externalId)
-            ->and(json_decode($revisionRecord->metadata, true, flags: JSON_THROW_ON_ERROR))->toEqual(['schema_version' => 1, ...$provenance])
-            ->and(DB::table('migrations')->count())->toBe($migrationCount)
-            ->and(connectorSchemaSnapshot())->toEqual($schema);
+            ->and(json_decode($revisionRecord->metadata, true, flags: JSON_THROW_ON_ERROR))->toEqual(['schema_version' => 1, ...$provenance]);
     } finally {
-        $guardDdl = false;
+        $schemaGuard->finish();
     }
 })->with('connected provider records');
 
@@ -695,15 +658,37 @@ it('erases credential and principal attribution while retaining proposals and ap
     ];
     $acceptedBatchId = storeConnectorRow('proposal_batches', [...$batch, 'request_id' => Str::uuid()->toString(), 'status' => 'accepted']);
     $draftBatchId = storeConnectorRow('proposal_batches', [...$batch, 'request_id' => Str::uuid()->toString(), 'status' => 'draft']);
+    $foreignPrincipal = Principal::factory()->create();
+    expect(fn () => DB::transaction(fn () => storeConnectorRow('proposal_batches', [
+        ...$batch, 'request_id' => Str::uuid()->toString(), 'status' => 'draft', 'proposed_by_principal_id' => $foreignPrincipal->id,
+    ])))->toThrow(QueryException::class);
+    $unkeyedBatchId = storeConnectorRow('proposal_batches', [
+        ...$batch, 'request_id' => Str::uuid()->toString(), 'status' => 'open', 'api_key_id' => null,
+    ]);
+    $otherKey = ApiKey::factory()->create(['owner_principal_id' => $principal->id]);
+    $otherBatchId = storeConnectorRow('proposal_batches', [
+        ...$batch, 'request_id' => Str::uuid()->toString(), 'status' => 'open', 'api_key_id' => $otherKey->id,
+    ]);
     $proposal = Proposal::factory()->accepted()->create(['proposed_by_principal_id' => $principal->id, 'source_id' => $sourceId, 'api_key_id' => $key->id]);
     DB::table('proposals')->where('id', $proposal->id)->update(['batch_id' => $acceptedBatchId]);
     $revisionId = storeConnectorRevision($organisationId, $sourceId, Str::uuid()->toString(), ['proposal_id' => $proposal->id]);
 
     app(RevokeApiKeyAction::class)->execute($key);
+    $this->assertDatabaseHas('proposal_batches', ['id' => $unkeyedBatchId, 'status' => 'expired', 'api_key_id' => null]);
+    $this->assertDatabaseHas('proposal_batches', ['id' => $otherBatchId, 'status' => 'open']);
+    DB::table('api_keys')->delete($otherKey->id);
+    app(ForgetIdempotencyKeysAction::class)->expireBatches();
+    $this->assertDatabaseHas('proposal_batches', ['id' => $otherBatchId, 'status' => 'expired', 'api_key_id' => null]);
     DB::table('api_keys')->delete($key->id);
-    DB::table('principals')->delete($principal->id);
+    expect(fn () => DB::transaction(fn () => DB::table('principals')->delete($principal->id)))->toThrow(QueryException::class);
+    DB::transaction(function () use ($principal): void {
+        $forget = app(ForgetIdempotencyKeysAction::class);
+        $forget->forgetBatchActors($forget->forPrincipals([$principal->id]));
+        DB::table('principals')->delete($principal->id);
+    });
 
     $this->assertDatabaseHas('proposal_batches', ['id' => $draftBatchId, 'status' => 'expired', 'api_key_id' => null, 'proposed_by_principal_id' => null]);
+    $this->assertDatabaseHas('proposal_batches', ['id' => $unkeyedBatchId, 'status' => 'expired', 'api_key_id' => null, 'proposed_by_principal_id' => null]);
     $this->assertDatabaseHas('proposal_batches', ['id' => $acceptedBatchId, 'status' => 'accepted', 'api_key_id' => null, 'proposed_by_principal_id' => null]);
     $this->assertDatabaseHas('proposals', ['id' => $proposal->id, 'batch_id' => $acceptedBatchId, 'api_key_id' => null, 'proposed_by_principal_id' => null]);
     $this->assertDatabaseHas('item_revisions', ['id' => $revisionId, 'proposal_id' => $proposal->id]);

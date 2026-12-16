@@ -4,15 +4,19 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Enums\GitCredentialKindEnum;
 use App\Models\GitCredential;
 use App\Models\Organisation;
 use Carbon\CarbonInterface;
+use RuntimeException;
 
 /**
  * Read models for the Integrations Git credentials UI (#492). Never returns the secret.
  */
 final class GitCredentialsService
 {
+    public function __construct(private readonly ResolveGitAuthService $auth) {}
+
     /**
      * @return list<array{
      *     id: string,
@@ -26,6 +30,7 @@ final class GitCredentialsService
      *     last_used_at: string|null,
      *     is_expired: bool,
      *     is_expiring_soon: bool,
+     *     is_unusable: bool,
      *     sources_count: int
      * }>
      */
@@ -43,18 +48,30 @@ final class GitCredentialsService
                 ->orderBy('name')
                 ->get() as $credential
         ) {
+            $username = null;
+            $isUnusable = false;
+            try {
+                $auth = $this->auth->fromCredential($credential);
+                if ($credential->kind === GitCredentialKindEnum::UsernameToken) {
+                    $username = $auth->username;
+                }
+            } catch (RuntimeException) {
+                $isUnusable = true;
+            }
+
             $rows[] = [
                 'id' => $credential->id,
                 'name' => $credential->name,
                 'host' => $credential->host,
                 'kind' => $credential->kind->value,
-                'username' => $credential->username,
+                'username' => $username,
                 'secret_hint' => $credential->secret_hint,
                 'is_read_only' => $credential->is_read_only,
                 'expires_at' => $credential->expires_at->toIso8601String(),
                 'last_used_at' => $credential->last_used_at?->toIso8601String(),
                 'is_expired' => $credential->isExpired($now),
                 'is_expiring_soon' => ! $credential->isExpired($now) && $credential->expires_at->lte($soon),
+                'is_unusable' => $isUnusable,
                 'sources_count' => (int) $credential->sources_count,
             ];
         }
@@ -76,7 +93,7 @@ final class GitCredentialsService
             ->orderBy('name');
 
         if ($host !== null && $host !== '') {
-            $query->where('host', strtolower($host));
+            $query->whereHost(strtolower($host));
         }
 
         $rows = [];
@@ -95,6 +112,7 @@ final class GitCredentialsService
 
     public function markUsed(GitCredential $credential, ?CarbonInterface $moment = null): void
     {
-        $credential->forceFill(['last_used_at' => $moment ?? now()])->save();
+        GitCredential::query()->where('organisation_id', $credential->organisation_id)
+            ->whereKey($credential->id)->update(['last_used_at' => $moment ?? now()]);
     }
 }

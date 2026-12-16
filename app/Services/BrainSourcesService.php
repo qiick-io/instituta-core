@@ -165,6 +165,9 @@ final class BrainSourcesService
         $query = $this->visibleSources($perimeter)->select('sources.*')
             ->selectSub(Source::query()->fromSub($directSources, 'direct_sources')->select('direct_sources.id')
                 ->whereColumn('direct_sources.id', 'sources.id'), 'authorized_source_id')
+            ->selectSub(app(SourceWebhookService::class)->activeChannels()->select('id')
+                ->whereColumn('connector_channels.organisation_id', 'sources.organisation_id')
+                ->whereColumn('connector_channels.source_id', 'sources.id')->limit(1), 'webhook_channel_id')
             ->orderBy('name');
 
         /** @var list<Source> $sources */
@@ -204,8 +207,8 @@ final class BrainSourcesService
                 'default_visibility' => $source->default_visibility->value,
                 'is_shared' => $source->is_shared,
                 'sync_interval_minutes' => $source->sync_interval_minutes,
-                'has_webhook' => $source->webhook_secret !== null,
-                'git_credential_id' => $canReadSource ? $source->git_credential_id : null,
+                'has_webhook' => $source->getAttribute('webhook_channel_id') !== null,
+                'git_credential_id' => $canReadSource ? $source->connection_id : null,
                 ...$trust->state($source),
                 'trust_configuration' => $canReadSource && $canManageSourceTrust ? $source->trustConfigurationFingerprint() : null,
                 'allows_personal_data' => $canReadSource ? $source->personal_data_consent_id !== null : null,

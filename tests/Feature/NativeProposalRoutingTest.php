@@ -240,7 +240,7 @@ it('publishes an Explorer edit pinned to the displayed native revision', functio
     ])->assertRedirect()->assertSessionDoesntHaveErrors();
     expect($item->refresh()->citation()['revision_id'])->not->toBe($currentRevision)
         ->and($item->sections()->sole()->body)->toContain('Decisions confirmed.');
-});
+})->group('connector-runtime-native');
 
 it('keeps credential drafts in review unless a publisher delegated direct publication', function (): void {
     $this->organisation->forceFill(['native_publish_mode' => null])->save();
@@ -450,7 +450,7 @@ it('keeps native visibility requests inert until an authorised signed-in person 
 
 it('uses the single writable repository or falls back to native in the exact scope', function (): void {
     $readOnly = GitCredential::factory()->for($this->organisation)->create(['host' => 'github.com', 'is_read_only' => true]);
-    $git = Source::factory()->github()->for($this->organisation)->create(['git_credential_id' => $readOnly->id]);
+    $git = Source::factory()->github()->for($this->organisation)->create(['connection_id' => $readOnly->id]);
     $company = Company::factory()->for($this->organisation)->create();
     Source::factory()->for($this->organisation)->for($company)->create(['scope_type' => ScopeTypeEnum::Company]);
 
@@ -645,7 +645,7 @@ it('returns a revision for every direct batch document and rolls back an invalid
     ]])->assertJsonPath('result.structuredContent.outcome', 'applied_directly')
         ->assertJsonStructure(['result' => ['structuredContent' => ['documents' => [['revision_id'], ['revision_id']]]]]);
     $this->assertDatabaseCount('items', 2);
-});
+})->group('connector-runtime-native');
 
 it('projects explicitly trusted native rules and refuses elevation by a write-only credential', function (): void {
     $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();

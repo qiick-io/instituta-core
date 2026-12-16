@@ -12,6 +12,7 @@ use App\Enums\SyncStatusEnum;
 use App\Jobs\SyncSourceJob;
 use App\Models\Organisation;
 use App\Models\Source;
+use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 
 /**
@@ -70,11 +71,13 @@ final class SourceRegistryService
             $paths->assertNetworkRemote($remoteUrl);
         }
 
-        $source = Source::query()->create([
+        $connectionId = $provider === SourceProviderEnum::Local ? null : $gitCredentialId;
+        $attributes = [
             'organisation_id' => $organisation->id,
             'company_id' => $companyId,
             'product_id' => $productId,
-            'git_credential_id' => $provider === SourceProviderEnum::Local ? null : $gitCredentialId,
+            'connection_id' => $connectionId,
+            'access_mode' => $provider === SourceProviderEnum::Local ? 'local' : ($connectionId === null ? 'anonymous' : 'connection'),
             'scope_type' => $scopeType,
             'name' => $name,
             'provider' => $provider,
@@ -91,7 +94,14 @@ final class SourceRegistryService
             'default_visibility' => $defaultVisibility,
             'is_shared' => $isShared,
             'sync_status' => $shouldQueueInitialSync ? SyncStatusEnum::Queued : SyncStatusEnum::Idle,
-        ]);
+        ];
+
+        $source = DB::transaction(function () use ($organisation, $remoteUrl, $connectionId, $attributes): Source {
+            Organisation::query()->sharedLock()->findOrFail($organisation->id);
+            app(SourceCredentialRequirementService::class)->validateBinding($organisation->id, $remoteUrl, $connectionId);
+
+            return Source::query()->create($attributes);
+        });
 
         app(ActivityEventLoggerService::class)->sourceAdded($source);
 

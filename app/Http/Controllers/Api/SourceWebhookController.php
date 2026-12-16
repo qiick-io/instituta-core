@@ -32,7 +32,7 @@ final class SourceWebhookController extends Controller
         // Native UUID columns reject non-UUID binds on PostgreSQL; unknown shapes are 404.
         abort_unless(Str::isUuid($source), 404);
         $model = Source::query()->find($source);
-        abort_if($model === null || $model->webhook_secret === null, 404);
+        abort_if($model === null || ! $this->webhooks->hasSecret($model), 404);
 
         $payload = $request->getContent();
 

@@ -4,19 +4,27 @@ declare(strict_types=1);
 
 use App\Models\Source;
 use App\Models\User;
+use App\Services\SourceWebhookService;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Fleet core hardening: secrets at rest use Laravel encryption (encrypted cast or Fortify).
  */
-it('stores source webhook secrets with the encrypted cast', function (): void {
-    $source = Source::factory()->create(['webhook_secret' => 'plain-webhook-secret']);
+it('stores webhook verifiers encrypted and refuses a verifier copied into another source channel', function (): void {
+    $source = Source::factory()->create();
+    $other = Source::factory()->create();
+    $webhooks = app(SourceWebhookService::class);
+    $secret = $webhooks->rotateSecret($source);
+    $webhooks->rotateSecret($other);
+    $raw = DB::table('connector_channels')->where('source_id', $source->id)->value('verification_config_ciphertext');
+    $signature = 'sha256='.hash_hmac('sha256', 'fixture body', $secret);
 
-    $raw = DB::table('sources')->where('id', $source->id)->value('webhook_secret');
+    DB::table('connector_channels')->where('source_id', $other->id)->update(['verification_config_ciphertext' => $raw]);
 
-    expect($raw)->not->toBe('plain-webhook-secret')
-        ->and($source->fresh()->webhook_secret)->toBe('plain-webhook-secret');
+    expect($raw)->toBeString()->not->toContain($secret)
+        ->and($webhooks->isSignatureValid($source, 'fixture body', $signature))->toBeTrue()
+        ->and($webhooks->isSignatureValid($other, 'fixture body', $signature))->toBeFalse();
 });
 
 it('stores fortify two-factor secrets encrypted at rest', function (): void {

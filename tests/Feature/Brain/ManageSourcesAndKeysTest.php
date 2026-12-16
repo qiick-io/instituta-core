@@ -192,7 +192,7 @@ it('allows public Git repositories and blocks an anonymous authentication challe
         expect(Source::query()->count())->toBe(0);
     } else {
         $response->assertRedirect(route('repositories.index'));
-        expect(Source::query()->sole()->git_credential_id)->toBeNull();
+        expect(Source::query()->sole()->connection_id)->toBeNull();
     }
 
     Process::assertRan(fn (PendingProcess $process): bool => in_array('ls-remote', (array) $process->command, true));
@@ -254,7 +254,7 @@ it('limits source creation and manual sync to a shared budget per owner', functi
 it('lets owners edit, sync and remove a source, and nobody else', function (): void {
     Queue::fake();
     $credential = GitCredential::factory()->create(['organisation_id' => $this->organisation->id, 'host' => 'github.com']);
-    $source = Source::factory()->github()->create(['organisation_id' => $this->organisation->id, 'sync_interval_minutes' => 15, 'git_credential_id' => $credential->id]);
+    $source = Source::factory()->github()->create(['organisation_id' => $this->organisation->id, 'sync_interval_minutes' => 15, 'connection_id' => $credential->id]);
     $item = Item::factory()->create(['organisation_id' => $this->organisation->id, 'source_id' => $source->id]);
     $outsider = User::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($outsider, Organisation::factory()->create(), RoleEnum::Owner);

@@ -51,8 +51,12 @@ it('creates folded columns on a fresh migrate', function (): void {
         'last_sync_report',
         'scope_rewrite_id',
         'sync_interval_minutes',
-        'webhook_secret',
+        'connection_id',
     ]))->toBeTrue();
+    expect(Schema::hasTable('git_credentials'))->toBeFalse()
+        ->and(Schema::hasColumn('sources', 'git_credential_id'))->toBeFalse()
+        ->and(Schema::hasColumn('sources', 'webhook_secret'))->toBeFalse()
+        ->and(Schema::hasColumn('connector_channels', 'verification_config_ciphertext'))->toBeTrue();
     expect(Schema::hasIndex('sources', ['scope_rewrite_company_id']))->toBeTrue()
         ->and(Schema::hasIndex('sources', ['scope_rewrite_product_id']))->toBeTrue();
     expect(Schema::hasColumns('items', ['status', 'superseded_by', 'token_estimate']))->toBeTrue();

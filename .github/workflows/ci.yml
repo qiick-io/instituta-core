@@ -150,6 +150,14 @@ jobs:
       - name: Pest
         run: php artisan test
 
+      - name: Connector schema and provider runtime fixtures on SQLite
+        if: matrix.php == '8.4'
+        env:
+          DB_CONNECTION: sqlite
+          DB_DATABASE: ':memory:'
+          DB_URL: ''
+        run: bash scripts/test-connector-runtime.sh
+
       # Browser regressions for first-run, administration, and command palette interactions.
       - name: Install Playwright Chromium
         if: matrix.php == '8.4'
@@ -257,7 +265,7 @@ jobs:
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/CheckCommandTest.php --filter='accepts a nullable stored generated column'
 
-      - name: Pest frozen connector schema on PostgreSQL
+      - name: Connector schema and provider runtime fixtures on PostgreSQL
         env:
           DB_CONNECTION: pgsql
           DB_HOST: 127.0.0.1
@@ -265,7 +273,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/ConnectorSchemaTest.php
+        run: bash scripts/test-connector-runtime.sh
 
       - name: Pest model-specific embeddings on PostgreSQL
         env:
@@ -334,7 +342,7 @@ jobs:
           docker exec "$MYSQL_SERVICE" sh -ec
           'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysql --user=root --execute="SET GLOBAL log_bin_trust_function_creators = 1"'
 
-      - name: Pest frozen connector schema on MySQL
+      - name: Connector schema and provider runtime fixtures on MySQL
         env:
           DB_CONNECTION: mysql
           DB_HOST: 127.0.0.1
@@ -342,7 +350,7 @@ jobs:
           DB_DATABASE: instituta_core
           DB_USERNAME: instituta
           DB_PASSWORD: secret
-        run: php artisan test --compact tests/Feature/ConnectorSchemaTest.php
+        run: bash scripts/test-connector-runtime.sh
 
       - name: Pest model-specific embeddings on MySQL
         env:

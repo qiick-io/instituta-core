@@ -98,8 +98,13 @@ final readonly class SourceOnboardingService
             return ['status' => $result['status']];
         }
 
-        foreach (GitCredential::query()->where('organisation_id', $organisation->id)->where('host', $host)->active()->orderBy('id')->cursor() as $credential) {
-            $result = $this->tester->check($location, $this->credentialProbe($credential, $location), shouldInspect: true);
+        foreach (GitCredential::query()->useWritePdo()->where('organisation_id', $organisation->id)->whereHost($host)->active()->orderBy('id')->cursor() as $credential) {
+            try {
+                $probe = $this->credentialProbe($credential, $location);
+            } catch (\RuntimeException) {
+                continue;
+            }
+            $result = $this->tester->check($location, $probe, shouldInspect: true);
             if ($result['status'] === 'ok') {
                 return $this->review($perimeter, $actor, $request->provider, $location, $name, $credential, $result);
             }
@@ -128,8 +133,15 @@ final readonly class SourceOnboardingService
         }
 
         $this->denylist->assertAllowed(remoteUrl: $location);
-        $credential = $form->gitCredentialId === null ? null : GitCredential::query()->active()->findOrFail($form->gitCredentialId);
-        $result = $this->tester->check($location, $credential === null ? null : $this->credentialProbe($credential, $location),
+        $credential = $form->gitCredentialId === null ? null : GitCredential::query()->useWritePdo()->active()
+            ->where('organisation_id', $this->scopeColumns->columnsFor($perimeter)[0])
+            ->whereHost((string) parse_url($location, PHP_URL_HOST))->findOrFail($form->gitCredentialId);
+        try {
+            $probe = $credential === null ? null : $this->credentialProbe($credential, $location);
+        } catch (\RuntimeException) {
+            throw ValidationException::withMessages(['git_credential_id' => __('sources.check_again')]);
+        }
+        $result = $this->tester->check($location, $probe,
             shouldInspect: true, ref: $effectiveRef, path: $form->path);
 
         if ($result['status'] !== 'ok') {
@@ -297,7 +309,9 @@ final readonly class SourceOnboardingService
 
     private function credentialProbe(GitCredential $credential, string $location): TestGitCredentialConnectionData
     {
-        return new TestGitCredentialConnectionData($credential->host, $credential->kind, $credential->username, $credential->secret, $location);
+        $auth = app(ResolveGitAuthService::class)->fromCredential($credential);
+
+        return new TestGitCredentialConnectionData($credential->host, $credential->kind, $auth->username, $auth->password, $location);
     }
 
     /**
