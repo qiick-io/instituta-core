@@ -498,6 +498,7 @@
         "page-layout",
         "page-header",
         "page-empty-state",
+        "use-debounced-search",
         "empty",
         "settings-navigation",
         "settings-form-actions",
