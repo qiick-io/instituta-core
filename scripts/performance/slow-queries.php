@@ -40,7 +40,7 @@ $size = $database->selectOne('SELECT SUM(DATA_LENGTH) AS data_bytes, SUM(INDEX_L
 $plans = [];
 $occurrences = [];
 
-foreach ($database->select(<<<'SQL'
+foreach ($database->cursor(<<<'SQL'
     SELECT start_time, TIME_TO_SEC(query_time) * 1000 + MICROSECOND(query_time) / 1000 AS query_ms,
            TIME_TO_SEC(lock_time) * 1000 + MICROSECOND(lock_time) / 1000 AS lock_ms,
            thread_id, rows_examined, rows_sent, sql_text

@@ -1,24 +1,34 @@
 import { randomUUID } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { setTimeout as delay } from 'node:timers/promises';
+import { runAgency } from './agency.mjs';
 
 const [origin, manifestPath, mode = 'full', configuration, repetitions] =
     process.argv.slice(2);
 const isSmoke = mode === 'smoke';
-const concurrencyLevels = isSmoke
-    ? [2]
-    : (configuration ?? '10,25,50').split(',').map(Number);
+const isFirstImportOnly = mode === 'agency-import';
+const isAgency = mode === 'agency' || isFirstImportOnly;
+const concurrencyLevels = isAgency
+    ? [Number(configuration ?? 12)]
+    : isSmoke
+      ? [2]
+      : (configuration ?? '10,25,50').split(',').map(Number);
 const cycles = Number(repetitions ?? (isSmoke ? 1 : 3));
 const runId = randomUUID().slice(0, 8);
+const interruption = new AbortController();
+for (const signal of ['SIGINT', 'SIGTERM']) {
+    process.once(signal, () => interruption.abort());
+}
 const incidentQuestion =
     'Find harbor release checklist requirements, including staging deployment verification, rollback approval, credential rotation, incident escalation, cache invalidation, database restore, accessibility review, and contract compatibility.';
-// Small allowance above the 352-section organisation and product request baselines.
-const smokeQueryCeilings = { context: 89, search: 82, read: 62, propose: 160 };
+// Small allowance above the indexed 352-section request baselines, including candidate and frequency lookups.
+const smokeQueryCeilings = { context: 103, search: 97, read: 62, propose: 160 };
 
 if (
     !/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(origin ?? '') ||
     !manifestPath ||
-    !['full', 'smoke'].includes(mode) ||
+    !['full', 'smoke', 'agency', 'agency-import'].includes(mode) ||
+    (isAgency && (concurrencyLevels[0] < 6 || concurrencyLevels[0] > 12)) ||
     !Number.isInteger(cycles) ||
     cycles < 1 ||
     cycles > 20 ||
@@ -27,7 +37,7 @@ if (
     )
 ) {
     throw new Error(
-        'Usage: node scripts/performance/load.mjs http://127.0.0.1:<port> <fixture.json> [full|smoke] [concurrency csv] [cycles]',
+        'Usage: node scripts/performance/load.mjs http://127.0.0.1:<port> <fixture.json> [full|smoke|agency|agency-import] [concurrency csv] [cycles]',
     );
 }
 
@@ -44,7 +54,10 @@ async function fixtureIsReady(timeoutMs) {
     try {
         const response = await fetch(`${origin}/__instituta_performance`, {
             redirect: 'error',
-            signal: AbortSignal.timeout(timeoutMs),
+            signal: AbortSignal.any([
+                AbortSignal.timeout(timeoutMs),
+                interruption.signal,
+            ]),
         });
         const ready = await response.json();
         return (
@@ -58,7 +71,11 @@ async function fixtureIsReady(timeoutMs) {
 }
 
 let isReady = false;
-for (let attempt = 0; attempt < 30 && !isReady; attempt++) {
+for (
+    let attempt = 0;
+    attempt < 30 && !isReady && !interruption.signal.aborted;
+    attempt++
+) {
     isReady = await fixtureIsReady(1000);
 
     if (!isReady) {
@@ -269,13 +286,17 @@ async function call(surface, agent, scenario, session, requestId) {
     let keywordRankings;
     let httpStatus;
     const started = performance.now();
+    const startedAtMs = Date.now();
 
     try {
         const response = await fetch(`${origin}${path}`, {
             method: body ? 'POST' : 'GET',
             body: body && JSON.stringify(body),
             redirect: 'error',
-            signal: AbortSignal.timeout(30_000),
+            signal: AbortSignal.any([
+                AbortSignal.timeout(30_000),
+                interruption.signal,
+            ]),
             headers: {
                 Authorization: `Bearer ${agent.key}`,
                 Accept:
@@ -324,7 +345,7 @@ async function call(surface, agent, scenario, session, requestId) {
             outcome = 'unexpected_response';
         }
     } catch (error) {
-        outcome = error.name;
+        outcome = interruption.signal.aborted ? 'interrupted' : error.name;
     }
 
     const milliseconds = performance.now() - started;
@@ -337,6 +358,7 @@ async function call(surface, agent, scenario, session, requestId) {
             scenario: scenarioName,
             tool: scenario.tool,
             scope: agent.scopeType,
+            startedAtMs,
             milliseconds,
             httpStatus,
             peakBytes,
@@ -396,25 +418,49 @@ function describe(samples) {
 
 let requestId = 0;
 
-async function runStage(surface, concurrency, stageCycles) {
+async function runStage(surface, concurrency, stageCycles, options = {}) {
     const startedAt = new Date().toISOString();
-    const agents = manifest.agents.slice(0, concurrency);
+    const agents = options.agents ?? manifest.agents.slice(0, concurrency);
+    const stageCases = options.isReadOnly
+        ? cases.filter((scenario) => scenario.tool !== 'propose')
+        : cases;
+    let issued = 0;
     const results = await Promise.all(
         agents.map(async (agent, position) => {
             const samples = [];
 
-            for (let cycle = 0; cycle < stageCycles; cycle++) {
+            workload: for (
+                let cycle = 0;
+                !interruption.signal.aborted &&
+                (cycle < stageCycles || options.keepReading?.());
+                cycle++
+            ) {
                 let session = null;
                 // Rotate the agent's starting pair to avoid a fleet of synchronized, identical requests.
                 const offset = (position % 5) * 2;
 
-                for (let index = 0; index < cases.length; index++) {
-                    const scenario = cases[(index + offset) % cases.length];
+                for (
+                    let index = 0;
+                    index < stageCases.length && !interruption.signal.aborted;
+                    index++
+                ) {
+                    const scenario =
+                        stageCases[(index + offset) % stageCases.length];
 
                     if (scenario.tool === 'propose' && !agent.canPropose) {
                         continue;
                     }
 
+                    if (
+                        options.maximumReads !== undefined &&
+                        issued >= options.maximumReads &&
+                        !options.keepReading?.()
+                    ) {
+                        break workload;
+                    }
+
+                    options.onRequest?.(issued);
+                    issued++;
                     const result = await call(
                         surface,
                         agent,
@@ -427,6 +473,10 @@ async function runStage(surface, concurrency, stageCycles) {
                     if (scenario.name === 'product-context') {
                         session = result.session;
                     }
+                }
+
+                if (options.burstPauseMs) {
+                    await delay(options.burstPauseMs);
                 }
             }
 
@@ -458,16 +508,39 @@ const startedAt = new Date().toISOString();
 const stages = [];
 const failures = [];
 
-measure: for (const surface of ['mcp', 'api']) {
+if (isAgency) {
+    stages.push(
+        ...(await runAgency({
+            origin,
+            manifest,
+            runId,
+            concurrency: concurrencyLevels[0],
+            isFirstImportOnly,
+            runStage,
+            describe,
+            signal: interruption.signal,
+        })),
+    );
+}
+
+measure: for (const surface of isAgency ? [] : ['mcp', 'api']) {
     if (mode === 'full') {
         await runStage(surface, Math.min(2, ...concurrencyLevels), 1);
     }
 
     for (const concurrency of concurrencyLevels) {
+        if (interruption.signal.aborted) {
+            break measure;
+        }
+
         process.stderr.write(
             `Measuring ${surface} at ${concurrency} concurrent agents\n`,
         );
         stages.push(await runStage(surface, concurrency, cycles));
+
+        if (interruption.signal.aborted) {
+            break measure;
+        }
 
         if (!(await fixtureIsReady(5000))) {
             failures.push(
@@ -478,7 +551,21 @@ measure: for (const surface of ['mcp', 'api']) {
     }
 }
 
+if (interruption.signal.aborted) {
+    failures.push(
+        'The run was interrupted. The last stage may contain partial measurements.',
+    );
+}
+
 for (const stage of stages) {
+    for (const write of stage.writes ?? []) {
+        if (write.outcome !== 'ok') {
+            failures.push(
+                `${stage.workload}/${write.operation}: ${write.message}`,
+            );
+        }
+    }
+
     for (const [tool, measurements] of Object.entries(stage.tools)) {
         if (measurements.errors > 0) {
             failures.push(

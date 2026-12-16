@@ -21,26 +21,28 @@ docker run --name "$mysql_container" --memory=3g -d \
   --log-output=TABLE,FILE --log-slow-extra=ON --slow-query-log-file=/var/lib/mysql/instituta-perf-slow.log \
   --long-query-time=0.1 --max-digest-length=32768 \
   --innodb-buffer-pool-size=128M --temptable-max-ram=128M --temptable-max-mmap=0 --tmp-table-size=8M \
-  --connection-memory-limit=256M --global-connection-memory-tracking=ON --global-connection-memory-limit=1536M
+  --connection-memory-limit=96M --global-connection-memory-tracking=ON --global-connection-memory-limit=1536M
 ```
 
-Wait for MySQL's final `ready for connections` message after database initialization. Run the migrations and seed the database. The default fixture has 30,000 sections and 50 distinct key principals. Choose 20,000–50,000 sections in multiples of four for a full run.
+Wait for MySQL's final `ready for connections` message after database initialization. Set the benchmark memory limits, then run the migrations and seed the database. The seeder defaults to 30,000 sections and 50 distinct key principals. Choose 20,000–50,000 sections in multiples of four for a full run.
 
 ```bash
 docker logs "$mysql_container" --tail 20
+docker exec -e MYSQL_PWD="$mysql_admin_password" "$mysql_container" mysql -u root -e \
+  'SET GLOBAL innodb_buffer_pool_size=536870912; SET GLOBAL connection_memory_limit=268435456;'
 php artisan migrate --no-interaction
-php scripts/performance/seed.php "$work_dir/fixture.json" 30000 50
+php scripts/performance/seed.php "$work_dir/fixture.json" 24000 50
 ```
 
 The fixture has four organisations, eight companies, 24 products and 88 indexed sources. It varies trust, visibility, item status, section length and product inheritance, and publishes one revision snapshot per organisation. Each agent has an organisation, company or product credential. Writers open review proposals through the native store. The runner uses a product context followed by a pinned section batch alongside scope-wide and area-filtered searches, single-section and whole-item reads, and review proposals. Keyword retrieval runs without an embedding provider.
 
 Organisation-wide context and search also run a long natural-language query that exercises the ranking path from the eight-second incident. [PR #666](https://github.com/qiick-io/instituta-core/pull/666)
 
-Run the server and benchmark in Bash. The development server's worker count is part of the measurement. Run with enough workers to accept the highest tested concurrency without a PHP accept queue.
+Run the server and benchmark in Bash. Keep the same PHP worker count across compared revisions. If agent concurrency exceeds the worker count, the measured latency includes the server queue.
 
 ```bash
 set -m
-PHP_CLI_SERVER_WORKERS=50 php -d opcache.enable_cli=1 -S 127.0.0.1:8137 -t public scripts/performance/http.php \
+PHP_CLI_SERVER_WORKERS=10 php -d opcache.enable_cli=1 -S 127.0.0.1:8137 -t public scripts/performance/http.php \
   > "$work_dir/server.log" 2>&1 &
 server_pid=$!
 trap 'kill -- "-$server_pid" 2>/dev/null || true' EXIT
@@ -57,6 +59,30 @@ DB_USERNAME=root DB_PASSWORD="$mysql_admin_password" \
 The MySQL memory settings allow internal temporary tables to spill to disk and bound the memory tracked for the fixture user. If MySQL exits during a stage, the client retains the partial results and skips later stages. Keep the stopped container until the evidence is collected. Copy the file log with `docker cp "$mysql_container:/var/lib/mysql/instituta-perf-slow.log" "$work_dir/slow.log"` or restart the same container to read its log table and collect plans. See [MySQL internal temporary tables](https://dev.mysql.com/doc/refman/8.4/en/internal-temporary-tables.html).
 
 The existing MySQL PR job uses 352 sections, two principals and one workload cycle per surface. Run the same check locally with an empty fixture database, `CACHE_STORE=array`, two PHP workers and `smoke` in place of `full`. The smoke run requires one keyword ranking query per context or search, caps the total queries per tool and requires a session for each pinned batch. The query counter covers Laravel query events. HTTP timing and the slow log include MySQL work outside those events.
+
+## Agency workload
+
+Seed the full fixture and start the same HTTP server, then run `agency` against six developer principals with six to twelve sessions in the first fixture organisation. The three phases measure the read-only control, daily load and first import. Daily load schedules 693 MCP reads and seven staff operations across native proposal creation, reviewer acceptance, source sync and small imports. The first import ingests 2,000 invented Markdown files through the local source synchroniser with readers active.
+
+```bash
+run_evals() {
+  for dataset in v1 v2 v3 v4; do
+    DB_CONNECTION=sqlite DB_DATABASE=:memory: DB_URL= CACHE_STORE=array \
+      php artisan instituta:evals "$dataset" --no-interaction --output="$work_dir/evals-$1/$dataset" || return
+  done
+}
+
+run_evals before
+INSTITUTA_PERF_MYSQL_ADMIN_USER=root INSTITUTA_PERF_MYSQL_ADMIN_PASSWORD="$mysql_admin_password" \
+  node scripts/performance/load.mjs "$APP_URL" "$work_dir/fixture.json" agency 12 > "$work_dir/agency.json"
+DB_USERNAME=root DB_PASSWORD="$mysql_admin_password" \
+  php scripts/performance/slow-queries.php "$work_dir/agency.json" > "$work_dir/agency-slow.json"
+run_evals after
+```
+
+Each phase reports read percentiles and InnoDB row lock waits, wait time and deadlocks. The report also measures reads that overlap actual writes, proposal and ingestion latency, and time to the first successful keyword lookup after a publish or sync. The first import checks its boundary documents. Search freshness probes are separate from the 693 daily workload reads. Run the deterministic MCP eval datasets before and after the agency workload. Each eval runs against its own in-memory fixture.
+
+Use `agency-import 6` in place of `agency 12` to run a fresh six-session read control and first import.
 
 Stop the server started above, preserve any reports needed for analysis and remove the disposable MySQL instance and credential manifest.
 

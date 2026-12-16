@@ -26,7 +26,9 @@ $app->afterBootstrapping(RegisterProviders::class, static function () use (&$que
     performanceDatabase();
     DB::listen(static function (QueryExecuted $query) use (&$queryCount, &$keywordRankingCount): void {
         $queryCount++;
-        $keywordRankingCount += (int) str_contains($query->sql, 'as `keyword_scores`');
+        // The compatibility path ranks in SQL, while the indexed path loads shortlisted bodies for PHP ranking.
+        $keywordRankingCount += (int) (str_contains($query->sql, 'as `keyword_scores`')
+            || str_contains($query->sql, 'END AS short_body'));
     });
 });
 

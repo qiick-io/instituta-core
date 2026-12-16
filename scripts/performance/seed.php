@@ -9,7 +9,8 @@ require __DIR__.'/database.php';
 require __DIR__.'/SeedBrainFixtureAction.php';
 
 $app = require __DIR__.'/../../bootstrap/app.php';
-$app->make(Kernel::class)->bootstrap();
+$kernel = $app->make(Kernel::class);
+$kernel->bootstrap();
 restore_exception_handler();
 $database = performanceDatabase();
 $manifestPath = $argv[1] ?? '';
@@ -20,7 +21,7 @@ $minimumSections = SeedBrainFixtureAction::ORGANISATIONS * SeedBrainFixtureActio
 if ($manifestPath === '' || file_exists($manifestPath) || $sectionCount === false || $sectionCount < $minimumSections
     || $sectionCount > 50_000 || $sectionCount % SeedBrainFixtureAction::SECTIONS_PER_ITEM !== 0
     || $principalCount === false || $principalCount < 2 || $principalCount > 50) {
-    throw new InvalidArgumentException("Usage: php scripts/performance/seed.php <new-manifest.json> [$minimumSections–50000 sections, multiple of 4] [2–50 principals]");
+    throw new InvalidArgumentException("Usage: php scripts/performance/seed.php <new-manifest.json> [{$minimumSections}-50000 sections, multiple of 4] [2-50 principals]");
 }
 
 $server = $database->selectOne('SELECT DATABASE() AS selected_database, VERSION() AS version, @@sql_require_primary_key AS requires_primary_key');
@@ -39,6 +40,17 @@ if ($manifestFile === false) {
 
 try {
     $manifest = (new SeedBrainFixtureAction)->execute($sectionCount, $principalCount);
+
+    // Fresh migrations may mark the empty projection ready before bulk fixture writes bypass its observers.
+    $indexCommand = 'instituta:index-mysql-keywords';
+    if (isset($kernel->all()[$indexCommand])) {
+        if ($kernel->call($indexCommand, ['--invalidate' => true, '--no-interaction' => true]) !== 0
+            || $kernel->call($indexCommand, ['--no-interaction' => true]) !== 0
+            || $database->table('mysql_keyword_sections')->count() !== $sectionCount) {
+            throw new RuntimeException('The MySQL keyword index does not contain all fixture sections.');
+        }
+    }
+
     fwrite($manifestFile, json_encode($manifest, JSON_PRETTY_PRINT | JSON_THROW_ON_ERROR).PHP_EOL);
 } finally {
     fclose($manifestFile);
