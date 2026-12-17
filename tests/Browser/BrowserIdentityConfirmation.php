@@ -17,8 +17,12 @@ function confirmBrowserIdentity(mixed $page, bool $isDialog = true, string $valu
     $id = $page->page()->locator($password)->getAttribute('id');
     expect($id)->not->toBeNull();
     $currentPrompt = '[id="'.addcslashes($id, '"\\').'"]';
-    $page->fill($currentPrompt, $value)
-        ->click('form:has('.$currentPrompt.') button[type="submit"]');
+    try { // DBG708
+        $page->fill($currentPrompt, $value)
+            ->click('form:has('.$currentPrompt.') button[type="submit"]');
+    } catch (Throwable $exception) {
+        throw new RuntimeException('DBG708 '.json_encode(dbg708($page)), 0, $exception);
+    }
     $page->page()->locator($currentPrompt)->waitFor(['state' => 'detached']);
 
     return $page;
@@ -49,4 +53,23 @@ function browserAuthenticatorCode(User $user): string
     ])->save();
 
     return (new Google2FA)->oathTotp($secret, intdiv(now()->getTimestamp(), 30));
+}
+
+function dbg708(mixed $page): mixed
+{
+    return $page->script(<<<'JS'
+        () => {
+            const button = document.querySelector('[role="alertdialog"] button[type="submit"]');
+            const box = button?.getBoundingClientRect();
+            const top = box ? document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) : null;
+            return {
+                viewport: [innerWidth, innerHeight],
+                dialogs: [...document.querySelectorAll('[role="dialog"],[role="alertdialog"]')].map((d) => [d.getAttribute('role'), getComputedStyle(d).pointerEvents, d.innerText.slice(0, 300)]),
+                button: button ? [button.disabled, button.outerHTML.slice(0, 200)] : null,
+                top: top ? top.outerHTML.slice(0, 300) : null,
+                bodyPointer: getComputedStyle(document.body).pointerEvents,
+                text: document.body.innerText.slice(-700),
+            };
+        }
+        JS);
 }
