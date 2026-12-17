@@ -79,8 +79,6 @@ it('explains why creating an agent key is blocked and focuses the missing agent 
         ->click('[role="option"]:has-text("Key company")')
         ->assertSeeIn('#api-key-creation-scope', $target->name)
         ->assertVisible('button[id$="-brain-publish"]')
-        ->assertSee('Write is required to publish eligible native edits in publisher-only mode')
-        ->assertSee('Write lets this key request deletion of native documents')
         ->fill('#api-key-create-form-name', 'Automation')
         ->click('[data-test="api-key-set-all"]')
         ->click('[role="option"]:has-text("Maximum available")')
@@ -90,6 +88,8 @@ it('explains why creating an agent key is blocked and focuses the missing agent 
         ->assertSeeIn('button[id$="-sources"]', 'Read')
         ->assertSeeIn('button[id$="-brain-publish"]', 'Write')
         ->assertSeeIn('button[id$="-brain-delete"]', 'Write')
+        ->assertSeeIn('[id$="-brain-publish-description"]', 'Write is required to publish eligible native edits in publisher-only mode')
+        ->assertSeeIn('[id$="-brain-delete-description"]', 'Write lets this key request deletion of native documents')
         ->click('[data-test="api-key-create-submit"]');
 
     $page->assertSeeIn('#api-key-agent-name-error', 'Enter a name for the agent.')
