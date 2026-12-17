@@ -125,19 +125,22 @@ function permissionResources(
                 [
                     'brain-publish',
                     t('brain.keys.nativePublish'),
+                    t('brain.keys.nativePublishDescription'),
                     canIssuePublishKey,
                 ],
                 [
                     'brain-delete',
                     t('brain.keys.nativeDelete'),
+                    t('brain.keys.nativeDeleteDescription'),
                     canIssueDeleteKey,
                 ],
             ] as const
         )
-            .filter(([, , isAllowed]) => isAllowed)
-            .map(([resource, label]) => ({
+            .filter(([, , , isAllowed]) => isAllowed)
+            .map(([resource, label, description]) => ({
                 resource,
                 label,
+                description,
                 availableActions: ['write'] as const,
                 disabledActions:
                     canGrantWrite &&

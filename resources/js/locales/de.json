@@ -1154,7 +1154,9 @@
             "brainAccess": "Brain-Zugriff",
             "brainAccessDescription": "Begrenzt, was dieser Schlüssel im Brain sehen und als wen er handeln darf.",
             "sourcesResourceLabel": "Quellen (MCP-Tools)",
-            "sourcesScopeDescription": "Lesen listet Quellen und ihren Sync-Status. Schreiben fügt außerdem Quellen mit einer bestehenden Verbindung hinzu, ändert ihre Einstellungen und startet Syncs, im Rahmen deiner eigenen Berechtigungen. Schreiben erfordert die Rolle Owner. Schlüssel verarbeiten nie Geheimnisse; höheres Vertrauen und personenbezogene Daten bestätigt eine Person."
+            "sourcesScopeDescription": "Lesen listet Quellen und ihren Sync-Status. Schreiben fügt außerdem Quellen mit einer bestehenden Verbindung hinzu, ändert ihre Einstellungen und startet Syncs, im Rahmen deiner eigenen Berechtigungen. Schreiben erfordert die Rolle Owner. Schlüssel verarbeiten nie Geheimnisse; höheres Vertrauen und personenbezogene Daten bestätigt eine Person.",
+            "nativePublishDescription": "Schreiben veröffentlicht native Brain-Änderungen, wenn der Scope es erlaubt. Erfordert Schreiben auf der Brain-Ressource.",
+            "nativeDeleteDescription": "Schreiben beantragt native Löschungen, wenn der Scope es erlaubt. Erfordert Schreiben auf der Brain-Ressource."
         },
         "clients": {
             "title": "Kunden",

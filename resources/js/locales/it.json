@@ -1175,7 +1175,9 @@
             "brainAccess": "Accesso al Brain",
             "brainAccessDescription": "Limita cosa può vedere questa chiave e per chi agisce nel Brain.",
             "sourcesResourceLabel": "Fonti (strumenti MCP)",
-            "sourcesScopeDescription": "Lettura elenca le fonti e il loro stato di sincronizzazione. Scrittura aggiunge anche fonti con una connessione esistente, ne modifica le impostazioni e avvia le sincronizzazioni, nei limiti dei tuoi permessi. Scrittura richiede il ruolo Owner. Le chiavi non gestiscono mai segreti; aumenti di fiducia e dati personali attendono la conferma di una persona."
+            "sourcesScopeDescription": "Lettura elenca le fonti e il loro stato di sincronizzazione. Scrittura aggiunge anche fonti con una connessione esistente, ne modifica le impostazioni e avvia le sincronizzazioni, nei limiti dei tuoi permessi. Scrittura richiede il ruolo Owner. Le chiavi non gestiscono mai segreti; aumenti di fiducia e dati personali attendono la conferma di una persona.",
+            "nativePublishDescription": "Scrittura pubblica le modifiche native del Brain quando lo scope lo consente. Richiede Scrittura sulla risorsa Brain.",
+            "nativeDeleteDescription": "Scrittura richiede eliminazioni native quando lo scope lo consente. Richiede Scrittura sulla risorsa Brain."
         },
         "clients": {
             "title": "Clienti",

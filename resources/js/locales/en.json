@@ -1154,7 +1154,9 @@
             "brainAccess": "Brain access",
             "brainAccessDescription": "Limit what this key can see and who it acts as inside the Brain.",
             "sourcesResourceLabel": "Sources (MCP tools)",
-            "sourcesScopeDescription": "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm."
+            "sourcesScopeDescription": "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
+            "nativePublishDescription": "Write publishes native Brain changes when the scope allows. Needs Write on the Brain resource.",
+            "nativeDeleteDescription": "Write requests native deletions when the scope allows. Needs Write on the Brain resource."
         },
         "clients": {
             "title": "Clients",
