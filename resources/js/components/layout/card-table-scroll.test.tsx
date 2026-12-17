@@ -69,6 +69,6 @@ describe('CardTableScroll', () => {
         expect(html).toContain('scroll-pt-10');
         expect(html).toContain('<thead');
         // `label` is a supported prop (TypeScript). SSR does not run the scroll
-        // hook's ref callback that would write aria-label onto the node.
+        // hook ref callback that would write aria-label onto the node.
     });
 });
