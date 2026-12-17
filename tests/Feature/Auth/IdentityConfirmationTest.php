@@ -249,3 +249,26 @@ it('keeps the Fortify password confirmation endpoint on the shared verifier', fu
     $this->post(route('password.confirm.store'), ['password' => 'password'])->assertRedirect();
     $this->get(route('sessions.index'))->assertOk();
 });
+
+it('returns a later back redirect to the confirmed page, not to the confirmation page', function (): void {
+    $this->signInForConfirmation(User::factory()->create());
+    $this->get(route('security.edit'))->assertRedirect(route('password.confirm'));
+    $this->get(route('password.confirm'))->assertOk();
+
+    // The Inertia visit to the page itself is not tracked as the previous URL.
+    $this->get(route('identity-confirmation.finish'), ['X-Requested-With' => 'XMLHttpRequest'])
+        ->assertRedirect(route('security.edit'));
+
+    expect(session()->previousUrl())->toBe(route('security.edit'));
+});
+
+it('asks for a proof to read authenticator setup secrets only once an enrollment exists', function (): void {
+    $user = User::factory()->create();
+    $this->signInForConfirmation($user);
+
+    $this->getJson(route('two-factor.secret-key'))->assertNotFound();
+
+    $user->forceFill(['two_factor_secret' => Fortify::currentEncrypter()->encrypt('JBSWY3DPEHPK3PXP')])->save();
+    $this->getJson(route('two-factor.secret-key'))->assertStatus(423);
+    $this->getJson(route('two-factor.qr-code'))->assertStatus(423);
+});

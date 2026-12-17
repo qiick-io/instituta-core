@@ -43,8 +43,13 @@ Route::middleware(['auth'])->group(function () {
 // Identity confirmation is attached by route name in IdentityConfirmationServiceProvider (StepUpActionService lists).
 Route::middleware(['auth'])->group(function () {
     // The confirmation page returns to the protected page that asked for it.
-    Route::get('user/identity-confirmation/finish', fn () => redirect()->intended(route('dashboard')))
-        ->name('identity-confirmation.finish');
+    Route::get('user/identity-confirmation/finish', function () {
+        $response = redirect()->intended(route('dashboard'));
+        // Inertia visits are not tracked, so a later back() without a Referer would return to the confirmation page.
+        session()->setPreviousUrl($response->getTargetUrl());
+
+        return $response;
+    })->name('identity-confirmation.finish');
     // A sign-in with a saved recovery code lands here to restore an authenticator or a passkey.
     Route::get('settings/passkeys/recover', [IdentityRecoveryController::class, 'show'])
         ->name('identity-confirmation.recover-passkey');

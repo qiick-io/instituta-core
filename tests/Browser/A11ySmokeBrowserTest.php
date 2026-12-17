@@ -14,11 +14,14 @@ use App\Models\Proposal;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Facades\Cache;
 use Laravel\Fortify\Actions\DisableTwoFactorAuthentication;
 use Laravel\Passport\ClientRepository;
 use Pest\Browser\Api\AwaitableWebpage;
 use Pest\Browser\Support\Selector;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
+
+require_once __DIR__.'/BrowserIdentityConfirmation.php';
 
 /**
  * Axe smoke for key pages (#52), as in excubia-app: fails on critical or serious
@@ -206,7 +209,8 @@ it('opens connected apps by keyboard and restores focus after cancelling revocat
 
     $page->keys($revoke, 'Enter')
         ->keys(exactA11yRole('button', 'Cancel'), 'Tab')
-        ->keys(exactA11yRole('button', 'Revoke access', isFocused: true), 'Enter')
+        ->keys(exactA11yRole('button', 'Revoke access', isFocused: true), 'Enter');
+    confirmBrowserIdentity($page)
         ->assertSee('Revoked · Revoked by you')
         ->assertMissing($revoke)
         ->assertVisible('#main-content:focus');
@@ -368,16 +372,17 @@ it('returns from keyboard help, command palette, notifications and the disabled 
 })->with(['light', 'dark']);
 
 it('names the two-factor setup controls and returns keyboard focus when dismissed', function (string $mode): void {
-    $this->actingAs(User::factory()->create())
-        ->withSession(['auth.password_confirmed_at' => time()]);
+    $this->actingAs(User::factory()->create());
     $continue = exactA11yRole('button', 'Continue', isFocused: true);
     $setupKey = exactA11yRole('textbox', 'Setup key');
     $setupTrigger = '#two-factor-setup-trigger';
 
     // Enable loads the QR/secret before opening the dialog; wait for the Setup
     // key (not only the dialog title) so the assertion tracks that response.
-    $page = visitA11y(route('security.edit', absolute: false), $mode)
-        ->keys(exactA11yRole('button', 'Enable 2FA'), 'Enter')
+    $page = visitA11y(route('security.edit', absolute: false), $mode);
+    confirmBrowserIdentity($page, isDialog: false)
+        ->keys(exactA11yRole('button', 'Enable 2FA'), 'Enter');
+    confirmBrowserTwoFactorSetup($page)
         ->assertVisible(exactA11yRole('dialog', 'Enable two-factor authentication'))
         ->assertVisible($setupKey)
         ->assertVisible(exactA11yRole('button', 'Copy'));
@@ -391,16 +396,15 @@ it('names the two-factor setup controls and returns keyboard focus when dismisse
 })->with(['light', 'dark']);
 
 it('holds one setup chain, recovers from a setup load error, and ignores late data after cancel', function (): void {
-    $this->actingAs(User::factory()->create())
-        ->withSession(['auth.password_confirmed_at' => time()]);
+    $this->actingAs(User::factory()->create());
 
     $dialog = exactA11yRole('dialog', 'Enable two-factor authentication');
     $setupKey = exactA11yRole('textbox', 'Setup key');
     $enable = exactA11yRole('button', 'Enable 2FA');
     $setupTrigger = '#two-factor-setup-trigger';
 
-    $page = visitA11y(route('security.edit', absolute: false), 'light')
-        ->assertVisible($enable);
+    $page = visitA11y(route('security.edit', absolute: false), 'light');
+    confirmBrowserIdentity($page, isDialog: false)->assertVisible($enable);
 
     // Hold secret-key until release. Count QR/secret requests while held so a
     // second Enable press cannot start another chain (counts must stay at 1).
@@ -445,7 +449,9 @@ it('holds one setup chain, recovers from a setup load error, and ignores late da
         }
         JS);
 
-    $page->keys($enable, 'Enter')
+    // Only the enrollment itself reaches the server here: the stubbed reads answer without a challenge.
+    $page->keys($enable, 'Enter');
+    confirmBrowserIdentity($page)
         ->assertScript('() => window.__twoFactorTest.qrAttempts() === 1')
         ->assertScript('() => window.__twoFactorTest.secretAttempts() === 1')
         ->assertMissing($dialog);
@@ -566,18 +572,18 @@ it('holds one setup chain, recovers from a setup load error, and ignores late da
         ->assertEnabled($setupTrigger);
 });
 
-it('restarts cleared two-factor enrollment and prompts for expired password confirmation', function (): void {
+it('restarts cleared two-factor enrollment and asks to confirm identity for every enrollment', function (): void {
     // Fortify's back redirect must return to the page even when the browser omits Referer.
     config(['security.referrer_policy' => 'no-referrer']);
     $user = User::factory()->create();
-    $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()]);
+    $this->actingAs($user);
     $dialog = exactA11yRole('dialog', 'Enable two-factor authentication');
     $setupKey = exactA11yRole('textbox', 'Setup key');
     $setupTrigger = '#two-factor-setup-trigger';
 
-    $page = visitA11y(route('security.edit', absolute: false), 'light')
-        ->keys($setupTrigger, 'Enter')
-        ->assertVisible($setupKey);
+    $page = visitA11y(route('security.edit', absolute: false), 'light');
+    confirmBrowserIdentity($page, isDialog: false)->keys($setupTrigger, 'Enter');
+    confirmBrowserTwoFactorSetup($page)->assertVisible($setupKey);
 
     assertA11yAfterTransitions($page)
         ->keys($dialog, 'Escape')
@@ -585,6 +591,8 @@ it('restarts cleared two-factor enrollment and prompts for expired password conf
 
     // This is the action Fortify runs when another Security visit clears setup.
     app(DisableTwoFactorAuthentication::class)($user->refresh());
+    // Two enrollments in one minute exceed the package's per-account confirmation limit.
+    Cache::flush();
 
     // Hold the restart POST so Retry can be checked while the form is processing.
     $page->script(<<<'JS'
@@ -607,16 +615,16 @@ it('restarts cleared two-factor enrollment and prompts for expired password conf
         ->assertScript('() => typeof window.releaseTwoFactorRestart === "function"')
         ->assertDisabled(exactA11yRole('button', 'Retry setup'));
     $page->script('() => window.releaseTwoFactorRestart()');
-    $page->assertVisible($setupKey);
+    confirmBrowserTwoFactorSetup($page)->assertVisible($setupKey);
 
     assertA11yAfterTransitions($page)
         ->keys($dialog, 'Escape')
         ->assertMissing($dialog);
 
-    config(['auth.password_timeout' => -1]);
-
+    // An earlier confirmation never carries over to the next enrollment.
     $page->keys($setupTrigger, 'Enter')
-        ->assertPathIs(route('password.confirm', absolute: false));
+        ->waitForText('Confirm it’s you')
+        ->assertPathIs(route('security.edit', absolute: false));
 });
 
 it('announces assistant status without announcing streaming fragments', function (string $mode): void {

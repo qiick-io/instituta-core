@@ -104,6 +104,8 @@ final class StepUpActionService
             'sources.store' => $this->raisesTrust($request, null) || $request->boolean('allows_personal_data'),
             'repositories.trust.update' => $source instanceof Source && $this->raisesTrust($request, $source),
             'repositories.personal-data.update' => $request->boolean('allows_personal_data'),
+            // Without a pending or confirmed enrollment there is no secret to protect: Fortify answers empty.
+            'two-factor.qr-code', 'two-factor.secret-key' => $user->two_factor_secret !== null,
             default => true,
         };
     }
