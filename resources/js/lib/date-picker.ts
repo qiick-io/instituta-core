@@ -147,3 +147,25 @@ export function datePickerDayValue(
 
     return next;
 }
+
+/** Placement sides Radix may choose for the calendar popover. */
+export type DatePickerPopoverSide = 'top' | 'bottom' | 'left' | 'right';
+
+export const DATE_PICKER_VIEWPORT_PADDING_PX = 16;
+
+export function isDatePickerPopoverSide(
+    side: string | undefined,
+): side is DatePickerPopoverSide {
+    return (
+        side === 'top' ||
+        side === 'bottom' ||
+        side === 'left' ||
+        side === 'right'
+    );
+}
+
+/**
+ * Use Radix's available space so all six week rows stay reachable on short viewports.
+ */
+export const DATE_PICKER_POPOVER_CONTENT_CLASS =
+    'w-auto max-h-(--radix-popover-content-available-height) max-w-(--radix-popover-content-available-width) overflow-auto overscroll-contain p-0';

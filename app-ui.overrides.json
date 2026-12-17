@@ -1,5 +1,4 @@
 {
-    "resources/js/components/admin/data-table.tsx": "Adopts native parent-row links ahead of the registry pin (qiick-io/app-ui#473). Drop when the pin covers the shared row navigation.",
     "resources/js/components/api-keys/api-key-detail-drawer.tsx": "Shows the named Brain scope assigned at issuance as an additional metadata field.",
     "resources/js/components/api-keys/api-key-form.tsx": "Reports native and product-specific validation in the form summary and focuses the first invalid field. Revisit when the shared form handles validation of product slots.",
     "resources/js/components/api-keys/api-key-effective-access.tsx": "Debounces selection changes on the OAuth consent page so the final selection fetches effective access. Drop this override when the registry supports an opt-in preview debounce.",
@@ -9,5 +8,5 @@
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
     "resources/js/components/admin/filter-bar-menu.tsx": "Disables the drawer close button on the bottom Filters sheet (qiick-io/app-ui#408).",
     "resources/js/components/admin/combobox.tsx": "Optional leading slot on options and the trigger so company scope pickers can show UserAvatar next to the label (#679).",
-    "resources/js/components/ui/button.tsx": "Adopts the shared primary-outline form action variant ahead of this product’s registry pin. Remove this override when the pin contains the variant."
+    "resources/js/components/step-up-dialog-support.ts": "Oxfmt wraps the failure code and authenticator transport unions. The types and behavior match the registry."
 }

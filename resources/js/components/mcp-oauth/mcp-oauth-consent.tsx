@@ -84,6 +84,7 @@ export type McpOAuthConsentProps = {
 export function mcpOAuthConsentResources(
     resources: readonly ApiKeyScopeResource[],
     scopeOptions: readonly McpOAuthConsentOption[],
+    missingDescription: string,
 ): ApiKeyScopeResource[] {
     const offered = new Map<
         string,
@@ -111,20 +112,26 @@ export function mcpOAuthConsentResources(
 
     const labelled = new Map(resources.map((row) => [row.resource, row]));
 
-    return [...offered].map(([resource, { actions, disabled }]) => ({
-        ...(labelled.get(resource) ?? { resource, label: resource }),
-        availableActions: (['read', 'write'] as const).filter((action) =>
-            actions.includes(action),
-        ),
-        disabledActions: disabled,
-    }));
+    return [...offered].map(([resource, { actions, disabled }]) => {
+        const labelledRow = labelled.get(resource);
+
+        return {
+            resource,
+            label: labelledRow?.label ?? resource,
+            description: labelledRow?.description ?? missingDescription,
+            availableActions: (['read', 'write'] as const).filter((action) =>
+                actions.includes(action),
+            ),
+            disabledActions: disabled,
+        };
+    });
 }
 
 /** The starting selection uses only the requested, non-sensitive permission levels. */
 export function mcpOAuthConsentDefaultScopes(
     scopeOptions: readonly McpOAuthConsentOption[],
 ): string[] {
-    return mcpOAuthConsentResources([], scopeOptions).reduce<string[]>(
+    return mcpOAuthConsentResources([], scopeOptions, '').reduce<string[]>(
         (scopes, row) =>
             withApiKeyAccessLevel(
                 scopes,
@@ -301,7 +308,11 @@ export function McpOAuthConsent({
 }: McpOAuthConsentProps) {
     const { t } = useTranslation();
     const effectiveAccessTitleId = useId();
-    const pickerResources = mcpOAuthConsentResources(resources, scopeOptions);
+    const pickerResources = mcpOAuthConsentResources(
+        resources,
+        scopeOptions,
+        t('apiKeys.scopes.missingDescription'),
+    );
     const sensitiveOptions = scopeOptions.filter(
         (option) => option.isSensitive,
     );

@@ -141,6 +141,7 @@ export default function OAuthAuthorize({
                         {
                             resource: 'brain',
                             label: t('settingsNavigation.groups.domain'),
+                            description: t('brain.keys.oauthScopeDescription'),
                         },
                     ]}
                     organisations={options.organisations}
