@@ -1,11 +1,19 @@
 import { useState } from 'react';
+import { slugify } from '@/lib/slugify';
 
 type SlugAutofillOptions = {
+    /** When false (edit mode), never overwrite the slug from the name. */
     isCreate?: boolean;
+    /** Optional max length applied after slugify (trailing hyphens trimmed again). */
     maximumLength?: number;
 };
 
-/** Suggests a slug on name changes until the user edits the slug. */
+/**
+ * Derives a slug from the name on create until the user edits the slug field.
+ * Suggestions are always the canonical {@link slugify} result (Laravel `Str::slug`
+ * parity). Use {@link slugifyInput} on the slug field while typing, and
+ * {@link slugify} again on blur/submit.
+ */
 export function useSlugAutofill({
     isCreate = true,
     maximumLength,
@@ -17,14 +25,13 @@ export function useSlugAutofill({
             return undefined;
         }
 
-        return name
-            .normalize('NFD')
-            .replace(/\p{M}/gu, '')
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, '-')
-            .replace(/^-+/, '')
-            .slice(0, maximumLength)
-            .replace(/-+$/, '');
+        let suggestion = slugify(name);
+
+        if (maximumLength !== undefined) {
+            suggestion = suggestion.slice(0, maximumLength).replace(/-+$/, '');
+        }
+
+        return suggestion;
     }
 
     return { suggestSlug, setHasEditedSlug };

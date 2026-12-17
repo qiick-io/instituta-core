@@ -29,6 +29,7 @@
         "resources/js/components/admin/data-table.tsx": ["exports"],
         "resources/js/components/charts/kpi-tile.tsx": ["exports"],
         "resources/js/lib/format.ts": ["exports"],
+        "resources/js/lib/slugify.ts": ["exports"],
         "resources/js/types/auth.ts": ["types"],
         "resources/js/types/ui.ts": ["types"],
         "resources/js/lib/notifications-api.ts": ["exports", "types"],
@@ -39,6 +40,7 @@
         "resources/js/components/notifications/use-notifications-feed.ts": [
             "exports",
             "types"
-        ]
+        ],
+        "resources/js/components/admin/data-table-content.tsx": ["exports"]
     }
 }
