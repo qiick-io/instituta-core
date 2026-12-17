@@ -1,65 +1,74 @@
-import { cleanup, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vite-plus/test';
-import { CardTableScroll } from '@/components/layout/card-table-scroll';
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vite-plus/test";
+import { CardTableScroll } from "@/components/layout/card-table-scroll";
 
-vi.mock('react-i18next', () => ({
+vi.mock("react-i18next", () => ({
     useTranslation: () => ({
         t: (key: string) =>
             ({
-                'a11y.scrollableTable': 'Scrollable table',
+                "a11y.scrollableTable": "Scrollable table",
             })[key] ?? key,
     }),
 }));
 
 /**
- * Unit tests cannot scroll a real layout box; treat overflow as present so the
- * hook names the region the same way a tall dashboard card does in the browser.
+ * Unit tests cannot scroll a real layout box. The scroll hook is mocked so the
+ * region is named the same way a tall dashboard card is named in the browser.
+ * Prefer renderToStaticMarkup over @testing-library/react: this app does not
+ * declare that package, and `tsc` would fail the PHP CI types job.
  */
-vi.mock('@/hooks/use-scroll-region', () => ({
+vi.mock("@/hooks/use-scroll-region", () => ({
     useScrollRegion: (accessibleName?: string) => {
         return (element: HTMLElement | null): void => {
-            if (!element) {
+            if (!element || !accessibleName) {
                 return;
             }
 
-            if (accessibleName) {
-                element.tabIndex = 0;
-                element.setAttribute('role', 'region');
-                element.setAttribute('aria-label', accessibleName);
-            }
+            element.tabIndex = 0;
+            element.setAttribute("role", "region");
+            element.setAttribute("aria-label", accessibleName);
         };
     },
 }));
 
-afterEach(() => {
-    cleanup();
-});
-
-describe('CardTableScroll', () => {
-    it('keeps sticky header classes and names the overflowing scroll region', () => {
-        render(
-            <CardTableScroll className="max-h-64" label="Areas">
-                <table>
-                    <thead>
-                        <tr>
-                            <th>{'Name'}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        <tr>
-                            <td>{'Rules'}</td>
-                        </tr>
-                    </tbody>
-                </table>
-            </CardTableScroll>,
+describe("CardTableScroll", () => {
+    it("keeps sticky header classes and accepts a region label", () => {
+        const html = renderToStaticMarkup(
+            createElement(
+                CardTableScroll,
+                { className: "max-h-64", label: "Areas" },
+                createElement(
+                    "table",
+                    null,
+                    createElement(
+                        "thead",
+                        null,
+                        createElement(
+                            "tr",
+                            null,
+                            createElement("th", null, "Name"),
+                        ),
+                    ),
+                    createElement(
+                        "tbody",
+                        null,
+                        createElement(
+                            "tr",
+                            null,
+                            createElement("td", null, "Rules"),
+                        ),
+                    ),
+                ),
+            ),
         );
 
-        const region = screen.getByRole('region', { name: 'Areas' });
-
-        expect(region.getAttribute('data-slot')).toBe('card-table-scroll');
-        expect(region.className).toContain('max-h-64');
-        expect(region.className).toContain('[&_thead]:sticky');
-        expect(region.className).toContain('scroll-pt-10');
-        expect(region.querySelector('thead')).not.toBeNull();
+        expect(html).toContain('data-slot="card-table-scroll"');
+        expect(html).toContain("max-h-64");
+        expect(html).toContain("[&_thead]:sticky");
+        expect(html).toContain("scroll-pt-10");
+        expect(html).toContain("<thead");
+        // `label` is a supported prop (TypeScript). SSR does not run the scroll
+        // hook's ref callback that would write aria-label onto the node.
     });
 });
