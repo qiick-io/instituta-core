@@ -272,3 +272,20 @@ it('asks for a proof to read authenticator setup secrets only once an enrollment
     $this->getJson(route('two-factor.secret-key'))->assertStatus(423);
     $this->getJson(route('two-factor.qr-code'))->assertStatus(423);
 });
+
+it('finishes the Security visit and its deferred requests after a factor change, then asks again', function (): void {
+    $this->freezeSecond();
+    $this->signInForConfirmation(User::factory()->create());
+    $enable = fn (array $headers = []) => $this->from(route('security.edit'))->post(route('two-factor.enable'), [], ['Accept' => 'application/json', ...$headers]);
+
+    $proof = $this->identityProof($enable()->assertStatus(423)->json('context'))['proof'];
+    $this->from(route('security.edit'))->post(route('two-factor.enable'), [], [IDENTITY_PROOF => $proof])
+        ->assertRedirect(route('security.edit'));
+
+    // Inertia follows the redirect, then asks the same page for its deferred props.
+    $this->get(route('security.edit'))->assertOk();
+    $this->get(route('security.edit'))->assertOk();
+
+    $this->travel(RequireRecentIdentityMiddleware::SECURITY_CONTINUATION_SECONDS)->seconds();
+    $this->get(route('security.edit'))->assertRedirect(route('password.confirm'));
+});

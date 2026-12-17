@@ -14,13 +14,16 @@ final readonly class RequireRecentIdentityMiddleware
 {
     public const string SECURITY_CONTINUATION = 'identity_confirmation.security_continuation';
 
+    /** Covers the redirect to Security and the deferred prop requests Inertia sends right after it. */
+    public const int SECURITY_CONTINUATION_SECONDS = 10;
+
     public function __construct(private StepUpProtectionService $protection) {}
 
     /** @param Closure(Request): Response $next */
     public function handle(Request $request, Closure $next): Response
     {
         if ($this->protection->hasRecentConfirmation($request)
-            || ($request->routeIs('security.edit') && $request->session()->pull(self::SECURITY_CONTINUATION) === true)) {
+            || ($request->routeIs('security.edit') && $request->session()->get(self::SECURITY_CONTINUATION, 0) > now()->getTimestamp())) {
             return $next($request);
         }
 

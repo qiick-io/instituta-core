@@ -71,11 +71,14 @@ final readonly class RequireIdentityConfirmationMiddleware
                         throw new HttpResponseException($response);
                     }
 
-                    // A factor change invalidates existing confirmations. Finish its Security visit once.
+                    // A factor change invalidates existing confirmations. Let its Security visit finish.
                     if ($request->routeIs('user-password.update', 'two-factor.enable', 'two-factor.confirm', 'two-factor.disable', 'two-factor.regenerate-recovery-codes', 'passkey.destroy')
                         && $response->isRedirection()
                         && parse_url((string) $response->headers->get('Location'), PHP_URL_PATH) === route('security.edit', absolute: false)) {
-                        $request->session()->flash(RequireRecentIdentityMiddleware::SECURITY_CONTINUATION, true);
+                        $request->session()->put(
+                            RequireRecentIdentityMiddleware::SECURITY_CONTINUATION,
+                            now()->getTimestamp() + RequireRecentIdentityMiddleware::SECURITY_CONTINUATION_SECONDS,
+                        );
                     }
 
                     return $response;

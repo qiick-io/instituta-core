@@ -61,8 +61,8 @@ it('preserves pending two-factor enrollment during deferred sidebar reloads', fu
         ->get(route('security.edit'))
         ->assertInertia(function (Assert $page) use ($user): void {
             app(EnableTwoFactorAuthentication::class)($user);
-            // Enabling changes the account's factors: the interface continues its Security visit once.
-            $this->withSession(['two_factor_confirming_at' => time() - 1, RequireRecentIdentityMiddleware::SECURITY_CONTINUATION => true]);
+            // Enabling changes the account's factors: the interface finishes its Security visit.
+            $this->withSession(['two_factor_confirming_at' => time() - 1, RequireRecentIdentityMiddleware::SECURITY_CONTINUATION => time() + 10]);
 
             $page->reloadOnly(['review', 'notifications'], fn (Assert $partial) => $partial
                 ->has('review')
