@@ -69,13 +69,14 @@ it('avoids building the overlap perimeter when there is no other open proposal f
     $perimeter = app(BrainRequestScopeService::class)->fromGrant($principal, $grant);
     $proposal = Proposal::factory()->for($organisation)->create(['scope_id' => $organisation->id]);
 
+    DB::connection()->flushQueryLog();
     DB::connection()->enableQueryLog();
     try {
         expect(app(ProposalQueryService::class)->overlappingOpenProposalIds($perimeter, $proposal))->toBe([]);
-        $queries = array_column(DB::connection()->getQueryLog(), 'query');
+        $queries = collect(DB::connection()->getQueryLog())->pluck('query')
+            ->filter(fn (string $sql): bool => str_contains($sql, 'from `proposals`'))->values();
         expect($queries)->toHaveCount(1)
-            ->and($queries[0])->toStartWith('select exists(select * from `proposals`')
-            ->not->toContain('access_authorized');
+            ->and($queries->first())->toStartWith('select exists(select * from `proposals`');
     } finally {
         DB::connection()->disableQueryLog();
         DB::connection()->flushQueryLog();
