@@ -466,12 +466,8 @@ it('holds one setup chain, recovers from a setup load error, and ignores late da
         ->assertMissing($dialog);
 
     $page->script('() => window.__twoFactorTest.releaseSecret()');
-    try { // DBG708
-        $page->assertVisible($dialog)
-            ->assertVisible($setupKey);
-    } catch (Throwable $exception) {
-        throw new RuntimeException('DBG708 '.json_encode(dbg708($page)), 0, $exception);
-    }
+    $page->assertVisible($dialog)
+        ->assertVisible($setupKey);
 
     assertA11yAfterTransitions($page)
         ->keys($dialog, 'Escape')
