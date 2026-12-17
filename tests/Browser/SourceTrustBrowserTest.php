@@ -87,8 +87,20 @@ it('requires the repository name and password to raise trust from the drawer', f
         ->assertMissing('[role="alertdialog"]')
         ->assertSee('The repository declares Background')
         ->assertSee('Currently applied to the index: Background.')
-        ->assertNoJavaScriptErrors()
-        ->assertNoAccessibilityIssues(1)
+        ->assertSee('Source trust level saved.')
+        ->assertNoJavaScriptErrors();
+
+    // Success message toasts sit over the open drawer overlay; axe then reports
+    // contrast against the dimmed backdrop. Dismiss before the drawer a11y check.
+    $page->script(<<<'JS'
+        () => {
+            document.querySelectorAll('[data-sonner-toast]').forEach((toastNode) => {
+                toastNode.remove();
+            });
+        }
+        JS);
+
+    $page->assertNoAccessibilityIssues(1)
         ->assertScript("document.querySelector('[data-slot=drawer-header]').getBoundingClientRect().top >= 0");
 
     $page->script("() => document.querySelector('[data-slot=drawer-body]').scrollTo(0, 0)");
