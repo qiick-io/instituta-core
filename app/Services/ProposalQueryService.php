@@ -16,6 +16,7 @@ use App\Models\Proposal;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\MySqlConnection;
 use Illuminate\Support\Collection;
 
 /**
@@ -321,8 +322,7 @@ final class ProposalQueryService
      */
     public function overlappingOpenProposalIds(PerimeterData $perimeter, Proposal $proposal): array
     {
-        /** @var list<string> $ids */
-        $ids = Proposal::query()->visibleIn($perimeter)
+        $matches = Proposal::query()
             ->where('organisation_id', $proposal->organisation_id)
             ->where('source_id', $proposal->source_id)
             ->where('stable_key', $proposal->stable_key)
@@ -330,7 +330,15 @@ final class ProposalQueryService
             ->whereKeyNot($proposal->id)
             ->when($proposal->section_anchor !== null, fn ($query) => $query->where(function ($inner) use ($proposal): void {
                 $inner->whereNull('section_anchor')->orWhere('section_anchor', $proposal->section_anchor);
-            }))
+            }));
+
+        // MySQL otherwise materializes the proposal perimeter even for a new path with no rivals.
+        if ($matches->getConnection() instanceof MySqlConnection && ! $matches->getQuery()->useWritePdo()->exists()) {
+            return [];
+        }
+
+        /** @var list<string> $ids */
+        $ids = $matches->visibleIn($perimeter)
             ->orderBy('created_at')
             ->pluck('id')
             ->all();

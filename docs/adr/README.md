@@ -31,6 +31,7 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0021 | Use indexed perimeter lookups for scoped vault reads | 2026-12-16 | Accepted |
 | 0022 | Adopt admin UI interaction rules                    | 2026-12-16 | Accepted |
 | 0023 | Internally scrolling card tables sticky header      | 2026-12-16 | Accepted |
+| 0024 | Bound MySQL perimeter work and recover queue polling | 2026-12-17 | Accepted |
 
 ## Fleet decisions implemented here
 
