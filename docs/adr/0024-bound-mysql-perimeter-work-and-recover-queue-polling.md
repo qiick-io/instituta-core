@@ -10,9 +10,9 @@ Concurrent keyword reads repeatedly evaluated the same eligible item set while M
 
 ## Decision
 
-Reuse the full eligible item set for one keyword search when it contains at most 1,024 IDs and the search runs in the same repeatable-read transaction. Larger searches use the database to enforce the existing perimeter. Check whether any overlap candidate exists before building the proposal perimeter. Every returned proposal still goes through that perimeter.
+If an overfetched page contains too few visible results, try once to reuse the full eligible item set when it contains at most 1,024 IDs and the search runs in the same repeatable-read transaction. Larger searches use the database to enforce the existing perimeter. Check whether any overlap candidate exists before building the proposal perimeter. Every returned proposal still goes through that perimeter.
 
-Use Laravel’s existing queue daemon, reservation and retry rules. Retain the last restart signal through recognized MySQL disconnects, and keep the daemon polling. Leave migrations in the deployment command and stop background processors before recreating a disposable database.
+Use Laravel’s existing queue daemon, reservation and retry rules. Keep the last readable restart signal through a disconnect and honor a changed or cleared signal once the cache responds. Pause reservations if a MySQL disconnect leaves the maintenance state unknown. Back off and exit after eight failed iterations if the database stays unreachable. Leave migrations in the deployment command and stop background processors before recreating a disposable database.
 
 ## Alternatives considered
 
@@ -20,7 +20,7 @@ Repeating authorization for each shortlist repeats work inside one read snapshot
 
 ## Consequences
 
-The application sends fewer perimeter queries in the measured workload. MySQL still needs enough headroom for concurrent full-text work, statement preparation and its server caches. Database service tuning belongs to the operator.
+Large searches skip repeated attempts to build a bounded ID list. A newly proposed item can skip the overlap perimeter when no candidate exists. MySQL still needs enough headroom for concurrent full-text work, statement preparation and server caches. Database service tuning belongs to the operator.
 
 ## Links
 

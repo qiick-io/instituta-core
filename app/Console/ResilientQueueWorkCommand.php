@@ -5,18 +5,19 @@ declare(strict_types=1);
 namespace App\Console;
 
 use Illuminate\Cache\DatabaseStore;
-use Illuminate\Cache\Repository;
 use Illuminate\Database\MySqlConnection;
 use Illuminate\Queue\Console\WorkCommand;
-use Illuminate\Queue\Worker;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
-use PDOException;
 
 /** Keeps Laravel's daemon polling through a MySQL outage without replaying a reserved job. */
 final class ResilientQueueWorkCommand extends WorkCommand
 {
-    /** MySQL client connection loss and the proxy's upstream connect timeout. */
-    private const array LOST_CONNECTION_ERRORS = [2002, 2003, 2006, 2013, 2055, 9001];
+    protected function downForMaintenance(): bool
+    {
+        // The daemon performs its own guarded check, including at startup.
+        return (bool) $this->option('once') && parent::downForMaintenance();
+    }
 
     protected function runWorker($connection, $queue): ?int
     {
@@ -24,59 +25,28 @@ final class ResilientQueueWorkCommand extends WorkCommand
             return parent::runWorker($connection, $queue);
         }
 
-        $cache = $this->cache;
-        $store = $cache->getStore();
-        $hasMysqlCache = $store instanceof DatabaseStore && $store->getConnection() instanceof MySqlConnection;
+        $hasMysqlCache = $this->isMysqlStore($this->cache->getStore());
         $hasMysqlQueue = config("queue.connections.$connection.driver") === 'database'
             && DB::connection(config("queue.connections.$connection.connection")) instanceof MySqlConnection;
+        $hasMysqlMaintenance = config('app.maintenance.driver') === 'cache'
+            && $this->isMysqlStore(Cache::store(config('app.maintenance.store') ?: null)->getStore());
 
-        if (! $hasMysqlCache && ! $hasMysqlQueue) {
+        if (! $hasMysqlCache && ! $hasMysqlQueue && ! $hasMysqlMaintenance) {
             return parent::runWorker($connection, $queue);
         }
 
-        if ($hasMysqlCache) {
-            $this->cache = new class($store, now()->getTimestamp() - 1, self::LOST_CONNECTION_ERRORS) extends Repository
-            {
-                private const string RESTART_KEY = 'illuminate:queue:restart';
-
-                /** @param list<int> $lostConnectionErrors */
-                public function __construct(DatabaseStore $store, private int $restartTimestamp, private readonly array $lostConnectionErrors)
-                {
-                    parent::__construct($store);
-                }
-
-                /** @param \UnitEnum|array<array-key, string>|string $key */
-                public function get($key, $default = null): mixed
-                {
-                    if ($key !== self::RESTART_KEY) {
-                        return parent::get($key, $default);
-                    }
-
-                    try {
-                        // Ignore a restart from before this daemon even if its first cache read failed.
-                        $this->restartTimestamp = max($this->restartTimestamp, (int) parent::get($key, $default));
-                    } catch (PDOException $exception) {
-                        if (! in_array((int) ($exception->errorInfo[1] ?? 0), $this->lostConnectionErrors, true)) {
-                            throw $exception;
-                        }
-                    }
-
-                    return $this->restartTimestamp;
-                }
-            };
-        }
-
-        // Laravel already catches failed queue polls and sleeps between them. Keep its
-        // reservation, attempt and timeout handling so an interrupted job is never replayed here.
-        $shouldStopOnLostConnection = Worker::$stopOnLostConnection;
-        Worker::$stopOnLostConnection = false;
+        $worker = $this->worker;
+        $this->worker = new ResilientQueueWorkerService($worker);
 
         try {
             return parent::runWorker($connection, $queue);
         } finally {
-            $this->cache = $cache;
-            $this->worker->setCache($cache);
-            Worker::$stopOnLostConnection = $shouldStopOnLostConnection;
+            $this->worker = $worker;
         }
+    }
+
+    private function isMysqlStore(mixed $store): bool
+    {
+        return $store instanceof DatabaseStore && $store->getConnection() instanceof MySqlConnection;
     }
 }

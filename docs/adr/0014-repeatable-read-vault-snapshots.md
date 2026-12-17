@@ -14,7 +14,7 @@ A brain read held a shared organisation row lock throughout retrieval. A publica
 
 Use the committed transaction snapshot for top-level MySQL reads at repeatable-read isolation. Read the draft marker, published vault and visible content within that snapshot. Keep the existing organisation fence on other paths. Hydrate citations with a null commit when the revision has no Git commit. [MySQL consistent nonlocking reads](https://dev.mysql.com/doc/refman/8.4/en/innodb-consistent-read.html)
 
-Keep publication authorization inside the existing credential and Access lock order. Reuse a complete, bounded set of eligible item IDs for one keyword search. The same full-text order, item perimeter and ranking rules determine the results. [ADR 0024](0024-bound-mysql-perimeter-work-and-recover-queue-polling.md)
+Keep publication authorization inside the existing credential and Access lock order. Probe once for a complete, bounded set of eligible item IDs if the shortlist needs more authorized matches from the same full-text tier. The same full-text order, item perimeter and ranking rules determine the results. [ADR 0024](0024-bound-mysql-perimeter-work-and-recover-queue-polling.md)
 
 ## Alternatives considered
 

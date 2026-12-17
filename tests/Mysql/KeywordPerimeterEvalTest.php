@@ -84,7 +84,7 @@ it('keeps MySQL MCP results stable when hidden matches overflow small and large 
         $before = $request()->json('result.structuredContent.results');
         $queries = collect(DB::connection()->getQueryLog());
         $ranking = $queries->first(fn (array $entry): bool => str_contains($entry['query'], 'MATCH(mysql_keyword_sections.words)'));
-        expect($queries->filter(fn (array $entry): bool => str_ends_with($entry['query'], 'limit 1025')))->toHaveCount(1);
+        expect($queries->filter(fn (array $entry): bool => str_ends_with($entry['query'], 'limit 1025')))->toBeEmpty();
     } finally {
         DB::connection()->disableQueryLog();
         DB::connection()->flushQueryLog();
@@ -126,7 +126,7 @@ it('keeps MySQL MCP results stable when hidden matches overflow small and large 
     try {
         expect($request()->json('result.structuredContent.results'))->toBe($before);
         $queries = collect(array_column(DB::connection()->getQueryLog(), 'query'));
-        expect($queries->contains(fn (string $sql): bool => str_ends_with($sql, 'limit 1025')))->toBeTrue();
+        expect($queries->filter(fn (string $sql): bool => str_ends_with($sql, 'limit 1025')))->toHaveCount(1);
         $probes = $queries->filter(fn (string $sql): bool => str_contains($sql, 'MATCH(mysql_keyword_sections.words)'));
         expect($probes->contains(fn (string $sql): bool => str_contains($sql, 'as `allowed_items`')))->toBeTrue()
             ->and($probes->contains(fn (string $sql): bool => str_contains($sql, '`mysql_keyword_sections`.`item_id` in')))->toBeFalse();
