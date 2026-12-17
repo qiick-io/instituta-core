@@ -6,6 +6,7 @@ namespace App\Http\Requests\Brain;
 
 use App\Brain\Enums\TrustLevelEnum;
 use App\Data\SourceTrustConfirmationData;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\SessionPerimeterService;
@@ -33,7 +34,6 @@ final class UpdateSourceTrustRequest extends FormRequest
             'trust_configuration' => ['required', 'string', 'size:64'],
             'confirmed' => ['sometimes', 'boolean'],
             'source_name_confirmation' => ['nullable', 'string', 'max:255'],
-            'password' => ['bail', 'nullable', 'string', 'max:1024', 'current_password:web'],
             'policy_request_id' => ['nullable', 'uuid'],
         ];
     }
@@ -52,7 +52,7 @@ final class UpdateSourceTrustRequest extends FormRequest
             actor: $actor,
             fingerprint: (string) $this->validated('trust_configuration'),
             isConfirmed: $this->boolean('confirmed'),
-            hasConfirmedPassword: $this->filled('password'),
+            hasConfirmedIdentity: $this->attributes->get(RequireIdentityConfirmationMiddleware::APPROVED_ACTION) === $this->route()?->getName(),
             sourceName: $this->validated('source_name_confirmation'),
             policyRequestId: $this->validated('policy_request_id'),
         );

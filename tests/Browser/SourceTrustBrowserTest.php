@@ -15,6 +15,8 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Queue;
 
+require_once __DIR__.'/BrowserIdentityConfirmation.php';
+
 it('opens a source contents list from its row and links back to Sources', function (string $scheme): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     $organisation = Organisation::factory()->create();
@@ -36,7 +38,7 @@ it('opens a source contents list from its row and links back to Sources', functi
         ->assertNoJavaScriptErrors();
 })->with(['light', 'dark']);
 
-it('requires the repository name and password to raise trust from the drawer', function (string $scheme): void {
+it('requires the repository name and identity confirmation to raise trust from the drawer', function (string $scheme): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     Queue::fake();
     $organisation = Organisation::factory()->create(['name' => 'Example organisation']);
@@ -80,10 +82,8 @@ it('requires the repository name and password to raise trust from the drawer', f
 
     $page->press('Save agent use')
         ->fill('[data-test="confirm-destructive-typed"]', 'Operating Handbook')
-        ->press('Raise trust')
-        ->assertSee('Enter your current password to confirm.')
-        ->fill('[autocomplete="current-password"]', 'password')
-        ->press('Raise trust')
+        ->press('Raise trust');
+    confirmBrowserIdentity($page)
         ->assertMissing('[role="alertdialog"]')
         ->assertSee('The repository declares Background')
         ->assertSee('Currently applied to the index: Background.')

@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\StepUp\StepUpService;
 
 /**
  * Sign one of the user's other browsers out by deleting its session row.
@@ -22,5 +23,7 @@ final class RevokeBrowserSessionAction
             ->where('user_id', $user->getKey())
             ->where('id', $sessionId)
             ->delete();
+        // A revoked browser loses its identity confirmations with its session.
+        app(StepUpService::class)->invalidateSession((string) $user->getKey(), $sessionId);
     }
 }

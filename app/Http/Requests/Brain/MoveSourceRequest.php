@@ -11,7 +11,7 @@ use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\Rule;
 
-/** A move changes who can use the entire source, so reconfirm the human session. */
+/** A move changes who can use the entire source, so the route consumes a fresh identity confirmation. */
 final class MoveSourceRequest extends FormRequest
 {
     public function authorize(SessionPerimeterService $sessions): bool
@@ -31,7 +31,6 @@ final class MoveSourceRequest extends FormRequest
             'from_scope_id' => ['required', 'uuid'],
             'confirmed' => ['required', 'accepted'],
             'keep_sharing' => ['sometimes', 'boolean'],
-            'password' => ['bail', 'required', 'string', 'max:1024', 'current_password:web'],
         ];
     }
 }

@@ -12,12 +12,13 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
-use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
 use Pest\Browser\Support\Selector;
 use Qiick\McpOAuth\Contracts\GrantStoreContract;
 use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 use Qiick\McpOAuth\McpOAuthServer;
 use Qiick\McpOAuth\Services\PendingRevocationsService;
+
+require_once __DIR__.'/BrowserIdentityConfirmation.php';
 
 beforeEach(function (): void {
     // CI has no storage/oauth-*.key files.
@@ -139,8 +140,8 @@ function loopbackAuthorization(): array
 
 it('connects a loopback client and returns a code the client exchanges for a token', function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    $owner = User::factory()->withTwoFactor()->create();
-    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
+    $owner = User::factory()->create();
+    $code = browserAuthenticatorCode($owner);
     app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
     $this->actingAs($owner);
     [$client, $authorize, $verifier, $callback] = loopbackAuthorization();
@@ -151,7 +152,7 @@ it('connects a loopback client and returns a code the client exchanges for a tok
         ->assertDontSee('Confirm it’s you')
         ->click('button[type="submit"]')->waitForText('Confirm it’s you')
         ->fill('[role="alertdialog"] input[type="password"]', 'password')
-        ->fill('[role="alertdialog"] input[autocomplete="one-time-code"]', '654321')
+        ->fill('[role="alertdialog"] input[autocomplete="one-time-code"]', $code)
         ->click('[role="alertdialog"] button[type="submit"]')
         ->waitForText('Loopback callback');
 
@@ -210,28 +211,28 @@ it('offers a primary security footer when step-up has no eligible method', funct
                 const warning = dialog.querySelector('[role="status"]');
                 return document.activeElement === cancel
                     && link.parentElement === cancel.parentElement
-                    && link.textContent.trim() === 'Set up passkey or 2FA'
+                    && link.textContent.trim() === 'Account recovery'
                     && link.classList.contains('bg-primary')
                     && warning.classList.contains('text-warning')
-                    && link.href === new URL('/settings/security', window.location.origin).href;
+                    && link.href === new URL('/settings/passkeys/recover', window.location.origin).href;
             }
             JS, true);
 
     $page->page()->locator(':focus')->press('Tab');
-    $page->assertScript('() => document.activeElement?.textContent.trim()', 'Set up passkey or 2FA');
+    $page->assertScript('() => document.activeElement?.textContent.trim()', 'Account recovery');
     $page->page()->locator(':focus')->press('Enter');
-    $page->waitForText('Confirm your password')->assertPathIs('/user/confirm-password');
+    $page->waitForText('Account recovery')->assertPathIs('/settings/passkeys/recover');
 
     if ($mode === 'dark') {
-        $page->press('Sign out and reset password')
-            ->waitForText('Forgot password')
-            ->assertPathIs('/forgot-password');
+        // An account with no password and no factor has nothing to confirm with.
+        $page->assertSee('Contact your Instituta administrator to restore a confirmation method.');
 
         return;
     }
 
-    $page->fill('password', 'password')->press('Confirm password')
-        ->assertPathIs('/settings/security');
+    $page->assertSee('Open Security to set up a passkey or an authenticator app.')
+        ->click('a:has-text("Security")');
+    confirmBrowserIdentity($page, isDialog: false)->assertPathIs('/settings/security');
 })->with(['light', 'dark']);
 
 it('keeps the consent controls unmounted inside a frame', function (): void {
@@ -272,8 +273,8 @@ it('shows a refused authorization request as a page, never JSON', function (): v
 
 it('shows a stale consent form as the refusal page, never JSON', function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    $owner = User::factory()->withTwoFactor()->create();
-    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
+    $owner = User::factory()->create();
+    $code = browserAuthenticatorCode($owner);
     app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
     $this->actingAs($owner);
     [, $authorize] = loopbackAuthorization();
@@ -303,7 +304,7 @@ it('shows a stale consent form as the refusal page, never JSON', function (): vo
 
     $page->click('button[type="submit"]')->waitForText('Confirm it’s you')
         ->fill('[role="alertdialog"] input[type="password"]', 'password')
-        ->fill('[role="alertdialog"] input[autocomplete="one-time-code"]', '654321')
+        ->fill('[role="alertdialog"] input[autocomplete="one-time-code"]', $code)
         ->click('[role="alertdialog"] button[type="submit"]')
         ->waitForText('You do not have permission')
         ->assertPathIs('/oauth/authorize')
@@ -321,7 +322,8 @@ it('keeps a pending Connected app visible and updates its reason after refresh',
     $grant = app(GrantStoreContract::class)->find($credential->id);
     PendingRevocationsService::ensureClientLock($client);
     PendingRevocationsService::claim($grant, RevocationReasonEnum::User, fn (): bool => true);
-    $page->click('button[aria-label="Revoke access for Loopback client"]')->click('[data-test="confirm-destructive"]')
+    $page->click('button[aria-label="Revoke access for Loopback client"]')->click('[data-test="confirm-destructive"]');
+    confirmBrowserIdentity($page)
         ->waitForText('Revocation pending')->assertSee('Credentials are disabled.')
         ->assertSee('Loopback client')->assertDontSee('Revoked · Revoked by you');
 
@@ -333,10 +335,10 @@ it('keeps a pending Connected app visible and updates its reason after refresh',
 
 it('lets an organisation owner open grant oversight and confirm a revocation', function (): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    $owner = User::factory()->withTwoFactor()->create();
+    $owner = User::factory()->create();
+    $code = browserAuthenticatorCode($owner);
     $organisation = Organisation::factory()->create(['name' => 'Team workspace']);
     app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
-    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
     $this->actingAs($owner);
     $user = User::factory()->create(['first_name' => 'Test', 'last_name' => 'Account']);
     [$client] = loopbackAuthorization();
@@ -353,7 +355,7 @@ it('lets an organisation owner open grant oversight and confirm a revocation', f
     $page->click(Selector::getByRoleSelector('button', ['name' => 'Revoke access', 'exact' => true]))
         ->waitForText('Confirm it’s you')
         ->fill('[role="alertdialog"] input[type="password"]', 'password')
-        ->fill('[role="alertdialog"] input[autocomplete="one-time-code"]', '654321')
+        ->fill('[role="alertdialog"] input[autocomplete="one-time-code"]', $code)
         ->click('[role="alertdialog"] button[type="submit"]')
         ->waitForText('0 active · 1 revoked')->assertSee('Revoked by an administrator');
 

@@ -56,7 +56,6 @@ function RequestForm({
         policy_request_id: request.id,
         scope_id: scopeId,
         accepted: false,
-        password: '',
         source_name_confirmation: '',
     });
     const requiresName =
@@ -81,9 +80,9 @@ function RequestForm({
                     ...data,
                     accepted: button?.getAttribute('value') === 'accept',
                 }));
+                // The server challenges the decision and the shared dialog confirms the reviewer.
                 form.patch(NativeSourcePolicyController.url(), {
                     preserveScroll: true,
-                    onFinish: () => form.reset('password'),
                 });
             }}
         >
@@ -92,21 +91,6 @@ function RequestForm({
                     value,
                 })}
             </h3>
-            <Label htmlFor={`${id}-password`}>
-                {t('brain.proposals.publishing.password')}
-            </Label>
-            <Input
-                id={`${id}-password`}
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                value={form.data.password}
-                onChange={(event) =>
-                    form.setData('password', event.target.value)
-                }
-            />
-            <InputError message={form.errors.password} />
             {requiresName && (
                 <>
                     <Label htmlFor={`${id}-source-name`}>

@@ -7,6 +7,7 @@ use App\Http\Controllers\Settings\AiToolsSettingsController;
 use App\Http\Controllers\Settings\AppearanceSettingsController;
 use App\Http\Controllers\Settings\BrowserSessionController;
 use App\Http\Controllers\Settings\ConnectedAppsController;
+use App\Http\Controllers\Settings\IdentityRecoveryController;
 use App\Http\Controllers\Settings\InstanceLocalizationSettingsController;
 use App\Http\Controllers\Settings\InstanceSecuritySettingsController;
 use App\Http\Controllers\Settings\InstanceSettingsController;
@@ -14,8 +15,8 @@ use App\Http\Controllers\Settings\IntegrationsSettingsController;
 use App\Http\Controllers\Settings\JobsSettingsController;
 use App\Http\Controllers\Settings\LocaleController;
 use App\Http\Controllers\Settings\MailSettingsController;
-use App\Http\Controllers\Settings\McpOAuthStepUpController;
 use App\Http\Controllers\Settings\NotificationPreferencesController;
+use App\Http\Controllers\Settings\PasskeyRecoveryOptionsController;
 use App\Http\Controllers\Settings\PerformanceSettingsController;
 use App\Http\Controllers\Settings\PersonalDataExportController;
 use App\Http\Controllers\Settings\ProfileController;
@@ -23,7 +24,6 @@ use App\Http\Controllers\Settings\SecurityController;
 use App\Http\Controllers\Settings\SidebarSettingsController;
 use App\Http\Controllers\Settings\SystemSettingsController;
 use App\Models\Setting;
-use Illuminate\Auth\Middleware\RequirePassword;
 use Illuminate\Support\Facades\Route;
 use Qiick\McpOAuth\McpOAuthAdminRoutes;
 use Qiick\McpOAuth\McpOAuthSettingsRoutes;
@@ -40,41 +40,47 @@ Route::middleware(['auth'])->group(function () {
     Route::patch('settings/locale', [LocaleController::class, 'update'])->name('locale.update');
 });
 
+// Identity confirmation is attached by route name in IdentityConfirmationServiceProvider (StepUpActionService lists).
+Route::middleware(['auth'])->group(function () {
+    // The confirmation page returns to the protected page that asked for it.
+    Route::get('user/identity-confirmation/finish', fn () => redirect()->intended(route('dashboard')))
+        ->name('identity-confirmation.finish');
+    // A sign-in with a saved recovery code lands here to restore an authenticator or a passkey.
+    Route::get('settings/passkeys/recover', [IdentityRecoveryController::class, 'show'])
+        ->name('identity-confirmation.recover-passkey');
+    Route::get('settings/passkeys/recover/options', PasskeyRecoveryOptionsController::class)
+        ->middleware('throttle:passkeys')->name('identity-confirmation.recovery-options');
+    Route::prefix('settings/passkeys/recover')->name('identity-confirmation.')->middleware('throttle:10,1,factor-recovery')->group(function () {
+        Route::post('totp', [IdentityRecoveryController::class, 'beginTotp'])->name('begin-recovered-totp');
+        Route::post('totp/verify', [IdentityRecoveryController::class, 'completeTotp'])->name('complete-recovered-totp');
+        Route::get('passkey', [IdentityRecoveryController::class, 'beginPasskey'])->name('begin-recovered-passkey');
+        Route::post('passkey', [IdentityRecoveryController::class, 'completePasskey'])->name('complete-recovered-passkey');
+    });
+});
+
 Route::middleware(['auth', 'verified'])->group(function () {
     // Keep the package's revoke route and serve its list in the product's settings shell.
     McpOAuthSettingsRoutes::register();
     // The package checks the requested organisation through its live oversight adapter.
     McpOAuthAdminRoutes::registerGrantOversight('auth');
     Route::get('settings/connected-apps', ConnectedAppsController::class)->name('mcp-oauth.connected-apps.index');
-    Route::post('settings/connected-apps/step-up', [McpOAuthStepUpController::class, 'begin'])
-        ->middleware('throttle:12,1,mcp-oauth-step-up-begin')->name('mcp-oauth.step-up.begin');
-    Route::post('settings/connected-apps/step-up/verify', [McpOAuthStepUpController::class, 'verify'])
-        ->middleware('throttle:6,1,mcp-oauth-step-up-verify')->name('mcp-oauth.step-up.verify');
 
     Route::delete('settings/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 
-    // The file holds everything Instituta knows about the person: password again, and few per hour (as Excubia).
+    // The file holds everything Instituta knows about the person: a recent identity confirmation, and few per hour.
     Route::get('settings/profile/export', PersonalDataExportController::class)
-        ->middleware([RequirePassword::class, 'throttle:5,60'])
+        ->middleware('throttle:5,60')
         ->name('profile.export');
 
-    Route::get('settings/security', [SecurityController::class, 'edit'])
-        ->middleware(RequirePassword::class)
-        ->name('security.edit');
+    Route::get('settings/security', [SecurityController::class, 'edit'])->name('security.edit');
 
     Route::put('settings/password', [SecurityController::class, 'update'])
-        ->middleware('throttle:6,1')
+        ->middleware('throttle:sensitive-action')
         ->name('user-password.update');
 
-    Route::get('settings/sessions', [BrowserSessionController::class, 'index'])
-        ->middleware(RequirePassword::class)
-        ->name('sessions.index');
-    Route::delete('settings/sessions/others', [BrowserSessionController::class, 'destroyOthers'])
-        ->middleware(RequirePassword::class)
-        ->name('sessions.destroy-others');
-    Route::delete('settings/sessions/{publicId}', [BrowserSessionController::class, 'destroy'])
-        ->middleware(RequirePassword::class)
-        ->name('sessions.destroy');
+    Route::get('settings/sessions', [BrowserSessionController::class, 'index'])->name('sessions.index');
+    Route::delete('settings/sessions/others', [BrowserSessionController::class, 'destroyOthers'])->name('sessions.destroy-others');
+    Route::delete('settings/sessions/{publicId}', [BrowserSessionController::class, 'destroy'])->name('sessions.destroy');
 
     // Keep previous personal appearance URLs working through the controller redirect.
     Route::get('settings/appearance', [AppearanceSettingsController::class, 'edit'])->name('appearance.edit');
@@ -98,9 +104,9 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('settings/instance/performance', [PerformanceSettingsController::class, 'edit'])->name('instance.performance.edit');
         Route::get('settings/instance/integrations', [IntegrationsSettingsController::class, 'edit'])->name('instance.integrations.edit');
         Route::put('settings/instance/integrations/mcp-oauth', [IntegrationsSettingsController::class, 'updateMcpOAuth'])
-            ->middleware(RequirePassword::class)->name('instance.integrations.mcp-oauth.update');
+            ->name('instance.integrations.mcp-oauth.update');
         Route::put('settings/instance/integrations/mcp-oauth/cimd', [IntegrationsSettingsController::class, 'updateCimd'])
-            ->middleware(RequirePassword::class)->name('instance.integrations.mcp-oauth.cimd.update');
+            ->name('instance.integrations.mcp-oauth.cimd.update');
 
         Route::put('settings/appearance', [AppearanceSettingsController::class, 'update'])->name('appearance.update');
 

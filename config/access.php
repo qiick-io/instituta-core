@@ -21,6 +21,12 @@ return [
         'schedule' => true,
     ],
 
+    // Shared identity confirmation for protected pages and sensitive actions (docs/identity-confirmation.md).
+    'step_up' => [
+        'enabled' => true,
+        'guard' => 'web',
+    ],
+
     'passwords' => [
         // Product words a password may not be built from (NIST SP 800-63B-4 context-specific words).
         'context_words' => ['instituta', 'qiick'],

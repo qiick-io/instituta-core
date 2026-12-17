@@ -42,7 +42,7 @@ $application = Application::configure(basePath: dirname(__DIR__))
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->trimStrings(except: ['source_name_confirmation']);
+        $middleware->trimStrings(except: ['source_name_confirmation', 'typed_name']);
 
         $middleware->encryptCookies(except: [
             'appearance',
@@ -82,7 +82,7 @@ $application = Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['setup_token', 'secret', 'auth_token', 'target', 'attempt', 'code', 'assertion']);
+        $exceptions->dontFlash(['setup_token', 'secret', 'auth_token', 'target', 'attempt', 'code', 'assertion', 'credential', 'recovery_code', 'typed_name']);
 
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),

@@ -8,6 +8,7 @@ use App\Models\User;
 use App\Services\ActivityEventLoggerService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Qiick\Access\StepUp\StepUpService;
 use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 
 /**
@@ -25,11 +26,15 @@ final readonly class RevokeBrowserSessionsAction
         $reason = $currentSessionId === null ? RevocationReasonEnum::SessionsRevoked : RevocationReasonEnum::SignedOutEverywhere;
 
         $user->getConnection()->transaction(function () use ($user, $currentSessionId, $actor, $reason): void {
-            DB::connection(config('session.connection'))
+            $sessions = DB::connection(config('session.connection'))
                 ->table((string) config('session.table'))
                 ->where('user_id', $user->getKey())
-                ->when($currentSessionId !== null, fn ($sessions) => $sessions->where('id', '!=', $currentSessionId))
-                ->delete();
+                ->when($currentSessionId !== null, fn ($sessions) => $sessions->where('id', '!=', $currentSessionId));
+            // Revoked browsers lose their identity confirmations with their sessions.
+            foreach ((clone $sessions)->pluck('id') as $sessionId) {
+                app(StepUpService::class)->invalidateSession((string) $user->getKey(), (string) $sessionId);
+            }
+            $sessions->delete();
 
             $user->setRememberToken(Str::random(60));
             $user->save();

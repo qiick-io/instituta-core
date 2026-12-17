@@ -119,12 +119,19 @@ it('rejects a promotion confirmed against a ceiling that changed meanwhile', fun
     expect($this->source->fresh()->maximum_trust_level)->toBe(TrustLevelEnum::Untrusted);
 });
 
-it('refuses blank, array and wrong passwords for a promotion', function (mixed $password): void {
-    $this->actingAs($this->owner)->patchJson(route('repositories.trust.update', $this->source), [...repositoryTrustPromotionPayload($this->source), 'password' => $password])
-        ->assertUnprocessable()->assertJsonValidationErrors('password');
+it('refuses a promotion whose identity confirmation fails, whatever password the form carries', function (mixed $password): void {
+    $url = route('repositories.trust.update', $this->source);
+    $draft = [...repositoryTrustPromotionPayload($this->source), 'password' => $password];
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($this->owner);
+
+    $context = $this->patchJson($url, $draft)->assertStatus(423)->json('context');
+    $attempt = $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'password'])->assertOk()->json('attempt');
+    $this->postJson(route('access.step-up.verify'), ['attempt' => $attempt, 'password' => 'Password'])->assertUnprocessable();
+    $this->patchJson($url, $draft)->assertStatus(423);
+
     expect($this->source->fresh()->maximum_trust_level)->toBe(TrustLevelEnum::Untrusted);
     Queue::assertNothingPushed();
-})->with(['blank' => '', 'spaces' => '   ', 'array' => [['password']], 'wrong' => 'Password']);
+})->with(['blank' => '', 'spaces' => '   ', 'array' => [['password']], 'correct' => 'password']);
 
 it('keeps password and typed name out of the audit record and names the actor', function (): void {
     $this->actingAs($this->owner)->patch(route('repositories.trust.update', $this->source), repositoryTrustPromotionPayload($this->source))

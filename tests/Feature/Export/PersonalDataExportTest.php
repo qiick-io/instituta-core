@@ -130,9 +130,9 @@ it('exports the person\'s data in every organisation in the F37 shape', function
     expect($instituta['users']['rows'][0])->toMatchArray(['basis' => 'provided', 'email' => 'export-me@example.test', 'first_name' => 'Exporta'])
         ->and($instituta['users']['rows'][1])->toMatchArray(['basis' => 'observed', 'last_login_ip' => '198.51.100.7'])
         ->and(array_slice($instituta['users']['rows'], 2))->toBe([
-            ['basis' => 'provided', 'field' => 'password', 'value' => null, 'secret' => true],
-            ['basis' => 'provided', 'field' => 'two_factor_secret', 'value' => null, 'secret' => true],
-            ['basis' => 'provided', 'field' => 'two_factor_recovery_codes', 'value' => null, 'secret' => true],
+            ['basis' => 'provided', 'field' => 'password', 'value' => null, 'is_secret' => true],
+            ['basis' => 'provided', 'field' => 'two_factor_secret', 'value' => null, 'is_secret' => true],
+            ['basis' => 'provided', 'field' => 'two_factor_recovery_codes', 'value' => null, 'is_secret' => true],
         ])
         ->and(collect($instituta['principals']['rows'])->pluck('organisation_id')->sort()->values()->all())
         ->toBe(collect([$this->organisationA->id, $this->organisationB->id])->sort()->values()->all())
@@ -215,14 +215,16 @@ it('writes nothing but one audit entry without the content', function (): void {
         ->and(Activity::query()->count())->toBe($activityCount + 1);
 });
 
-it('lets only the signed-in person download their own data after confirming the password', function (): void {
+it('lets only the signed-in person download their own data after confirming their identity', function (): void {
     $user = exportSubject($this->organisationA);
     $other = otherPerson($this->organisationA);
 
     $this->get(route('profile.export'))->assertRedirect(route('login'));
-    $this->actingAs($user)->get(route('profile.export'))->assertRedirect(route('password.confirm'));
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])
+        ->get(route('profile.export'))->assertRedirect(route('password.confirm'));
 
-    $response = $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])->get(route('profile.export'));
+    $this->identityProof('recent');
+    $response = $this->get(route('profile.export'));
 
     $response->assertOk()
         ->assertHeader('Cache-Control', 'no-store, private')
@@ -233,7 +235,8 @@ it('lets only the signed-in person download their own data after confirming the 
 
 it('throttles the download', function (): void {
     $user = exportSubject($this->organisationA);
-    $request = fn () => $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])->get(route('profile.export'));
+    $this->actingAs($user)->identityProof('recent');
+    $request = fn () => $this->get(route('profile.export'));
 
     foreach (range(1, 5) as $attempt) {
         $request()->assertOk();

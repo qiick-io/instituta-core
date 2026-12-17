@@ -2503,7 +2503,29 @@
         "expired": "La conferma è scaduta. Conferma di nuovo per continuare.",
         "invalid": "Impossibile verificare le credenziali. Riprova.",
         "sessionEnded": "La sessione è terminata. Accedi di nuovo per continuare.",
-        "throttled": "Troppe richieste. Attendi un minuto prima di riprovare."
+        "throttled": "Troppe richieste. Attendi un minuto prima di riprovare.",
+        "changeEmailDescription": "Conferma per cambiare l’indirizzo email del tuo account.",
+        "changePasswordDescription": "Conferma per cambiare la password locale.",
+        "removePasskeyDescription": "Conferma per rimuovere questa passkey dal tuo account.",
+        "connectAppDescription": "Conferma per concedere all’app gli accessi selezionati.",
+        "revokeSessionsDescription": "Nei browser selezionati sarà necessario accedere di nuovo.",
+        "continueDescription": "Conferma la tua identità per continuare.",
+        "replacePasskey": "Sostituisci una passkey smarrita",
+        "replacePasskeyDescription": "Usa un codice di recupero per registrare una passkey sostitutiva.",
+        "recovery": {
+            "title": "Recupero dell’account",
+            "restore": "Configura un’app di autenticazione o aggiungi una passkey per poter effettuare di nuovo modifiche sensibili.",
+            "useTotp": "Configura un’app di autenticazione",
+            "totpCode": "Codice di autenticazione a sei cifre",
+            "localSetup": "Apri Sicurezza per configurare una passkey o un’app di autenticazione.",
+            "operatorHelp": "Contatta l’amministratore di Instituta per ripristinare un metodo di conferma.",
+            "restored": "Il metodo di conferma è stato ripristinato. Salva questi nuovi codici di recupero. I codici precedenti non sono più validi.",
+            "codesLabel": "Nuovi codici di recupero",
+            "verifyTitle": "Verifica l’app di autenticazione",
+            "setupKey": "Chiave di configurazione"
+        },
+        "passkeyName": "Nome della passkey",
+        "deleteAccountDescription": "Conferma per eliminare definitivamente il tuo account. L’operazione non può essere annullata."
     },
     "managePasskeys": {
         "title": "Passkey",

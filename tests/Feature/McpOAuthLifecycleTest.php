@@ -5,24 +5,22 @@ declare(strict_types=1);
 use App\Actions\Fortify\ResetUserPassword;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Brain\Enums\RoleEnum;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Jobs\RetryAccountMcpOAuthRevocationJob;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\User;
-use App\Services\Mcp\McpOAuthStepUpService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
-use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
 use Qiick\McpOAuth\Contracts\AccountGrantStoreContract;
 use Qiick\McpOAuth\Contracts\GrantStoreContract;
 use Qiick\McpOAuth\Events\McpRefreshTokenReusedEvent;
-use Symfony\Component\HttpKernel\Exception\HttpException;
 
 function lifecycleGrant(User $user, Organisation $organisation, ?string $client = null): ApiKey
 {
@@ -45,17 +43,12 @@ function lifecycleGrant(User $user, Organisation $organisation, ?string $client 
     return $grant;
 }
 
-function lifecycleProof(string $purpose, string $target): string
+/** Challenges the request as the signed-in administrator and returns the header that confirms it. */
+function lifecycleConfirmation(User $actor, string $url): array
 {
-    $begin = test()->postJson(route('mcp-oauth.step-up.begin'), [
-        'purpose' => $purpose, 'target' => $target, 'method' => 'password_and_totp',
-    ])->assertOk();
-    $session = $begin->getCookie(config('session.cookie'));
+    $context = test()->deleteJson($url)->assertStatus(423)->assertJsonPath('code', 'identity_confirmation_required')->json('context');
 
-    return test()->withCredentials()->withCookie($session->getName(), $session->getValue())
-        ->postJson(route('mcp-oauth.step-up.verify'), [
-            'attempt' => $begin->json('attempt'), 'password' => 'password', 'code' => '654321',
-        ])->assertOk()->json('proof');
+    return [RequireIdentityConfirmationMiddleware::PROOF => test()->identityProofWithAuthenticator($context, $actor)['proof']];
 }
 
 it('revokes access and refresh tokens across organisations after account security changes', function (string $method, string $route, string $reason, array $parameters): void {
@@ -63,9 +56,14 @@ it('revokes access and refresh tokens across organisations after account securit
     $first = lifecycleGrant($user, Organisation::factory()->create());
     $second = lifecycleGrant($user, Organisation::factory()->create());
     $foreign = lifecycleGrant(User::factory()->create(), Organisation::factory()->create());
-    $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()]);
+    $this->withoutAutomaticIdentityConfirmation()->signInForConfirmation($user);
+    $context = $this->json($method, route($route), $parameters)->assertStatus(423)->json('context');
+    $proof = $route === 'sessions.destroy-others'
+        ? $this->identityProof($context)['proof']
+        : $this->identityProofWithAuthenticator($context, $user)['proof'];
 
-    $this->call($method, route($route), $parameters)->assertRedirect();
+    $changed = $this->json($method, route($route), $parameters, [RequireIdentityConfirmationMiddleware::PROOF => $proof]);
+    expect($changed->status())->toBeIn([200, 302]);
 
     foreach ([$first, $second] as $grant) {
         expect($grant->fresh()->oauth_revocation_reason)->toBe($reason)
@@ -92,7 +90,7 @@ it('keeps existing grants when the user enrolls their first authenticator', func
 
 it('reports incomplete session cleanup and queues an OAuth retry', function (): void {
     $user = User::factory()->create();
-    $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()]);
+    $this->signInForConfirmation($user)->identityProof('recent');
     Bus::fake([RetryAccountMcpOAuthRevocationJob::class]);
     $store = Mockery::mock(AccountGrantStoreContract::class);
     $store->shouldReceive('activeAcrossOrganisationsForUser')->once()->andThrow(new RuntimeException('Store temporarily unavailable'));
@@ -151,12 +149,14 @@ it('filters and counts grants in the selected organisation and gates administrat
     $this->getJson($index.'?status=revoked')->assertOk()->assertJsonPath('grants.0.revocationReason', 'security');
     $this->deleteJson($revoke($protected))->assertForbidden();
     $this->deleteJson($revoke($foreign))->assertNotFound();
-    $this->deleteJson($revoke($active))->assertStatus(423);
+    $this->withoutAutomaticIdentityConfirmation()->signInForConfirmation($admin);
+    $confirmation = lifecycleConfirmation($admin, $revoke($active));
     expect($active->fresh()->revoked_at)->toBeNull();
 
-    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
-    $proof = lifecycleProof('mcp-oauth.admin-revoke', $organisation->id.'/'.$active->id);
-    $this->deleteJson($revoke($active), headers: ['X-Mcp-OAuth-Step-Up' => $proof])->assertNoContent();
+    // The proof is bound to one grant and works once.
+    $this->deleteJson($revoke($revoked), headers: $confirmation)->assertNotFound();
+    $this->deleteJson($revoke($active), headers: $confirmation)->assertNoContent();
+    $this->deleteJson($revoke($active), headers: $confirmation)->assertNotFound();
     expect($active->fresh()->oauth_revocation_reason)->toBe('admin_grant');
     expect($protected->fresh()->revoked_at)->toBeNull();
 });
@@ -168,14 +168,10 @@ it('invalidates administrator-revoked sessions and their connected app tokens wi
     $grant = lifecycleGrant($user, Organisation::factory()->create());
     DB::table('sessions')->insert(['id' => 'target-session', 'user_id' => $user->id, 'payload' => '', 'last_activity' => time()]);
     $url = route('users.sessions.destroy', $user);
-    $this->actingAs($admin)->deleteJson($url)->assertForbidden();
     config(['session.driver' => 'database']);
     $this->app->make('session')->forgetDrivers();
-    $this->actingAs($admin)->deleteJson($url)->assertStatus(423);
-
-    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
-    $proof = lifecycleProof('sessions.admin-revoke', $user->public_id);
-    $this->deleteJson($url, headers: ['X-Mcp-OAuth-Step-Up' => $proof])->assertNoContent();
+    $this->withoutAutomaticIdentityConfirmation()->signInForConfirmation($admin);
+    $this->deleteJson($url, headers: lifecycleConfirmation($admin, $url))->assertNoContent();
     expect(DB::table('sessions')->where('id', 'target-session')->exists())->toBeFalse()
         ->and($grant->fresh()->oauth_revocation_reason)->toBe('sessions_revoked')
         ->and((bool) DB::table('oauth_refresh_tokens')->where('id', $grant->id)->value('revoked'))->toBeTrue();
@@ -201,101 +197,61 @@ it('allows owners to oversee grants only in the organisations they own', functio
     $this->getJson($index($owned))->assertOk()->assertJsonPath('grants.0.id', $ownGrant->id);
     $this->getJson($index($other))->assertForbidden();
     $this->deleteJson($revoke($otherGrant))->assertForbidden();
-    $this->postJson(route('mcp-oauth.step-up.begin'), [
-        'purpose' => 'mcp-oauth.admin-revoke',
-        'target' => $other->id.'/'.$otherGrant->id,
-        'method' => 'password_and_totp',
-    ])->assertForbidden();
 
-    $this->deleteJson($revoke($ownGrant))->assertStatus(423);
-    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
-    $proof = lifecycleProof('mcp-oauth.admin-revoke', $owned->id.'/'.$ownGrant->id);
-    $this->deleteJson($revoke($ownGrant), headers: ['X-Mcp-OAuth-Step-Up' => $proof])->assertNoContent();
+    $this->withoutAutomaticIdentityConfirmation()->signInForConfirmation($owner);
+    $this->deleteJson($revoke($ownGrant), headers: lifecycleConfirmation($owner, $revoke($ownGrant)))->assertNoContent();
     expect($ownGrant->fresh()->oauth_revocation_reason)->toBe('admin_grant')
         ->and($otherGrant->fresh()->revoked_at)->toBeNull();
 });
 
-it('expires step-up proofs after a password change or reset while preserving existing grants', function (bool $isReset): void {
-    $user = User::factory()->withTwoFactor()->create();
-    $grant = lifecycleGrant($user, Organisation::factory()->create());
-    $target = Str::random(40);
-    $this->actingAs($user)->withSession(['authToken' => $target]);
-    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->once()->andReturnTrue();
-    $proof = lifecycleProof('mcp-oauth.approve', $target);
-    $request = request();
+it('refuses an administrator proof after a password reset, on replay, from another browser, when expired and while impersonating', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $admin = grantInstanceSuperAdmin(User::factory()->create());
+    $organisation = Organisation::factory()->create();
+    $grant = lifecycleGrant(User::factory()->create(), $organisation);
+    $url = route('mcp-oauth.admin.grants.destroy', [$organisation->id, $grant->id]);
+    $this->withoutAutomaticIdentityConfirmation()->signInForConfirmation($admin);
 
-    $password = ['password' => 'new-password-phrase', 'password_confirmation' => 'new-password-phrase'];
-    if ($isReset) {
-        app(ResetUserPassword::class)->reset($user, $password);
-    } else {
-        $this->put(route('user-password.update'), [...$password, 'current_password' => 'password'])->assertSessionHasNoErrors();
-    }
+    $afterReset = lifecycleConfirmation($admin, $url);
+    app(ResetUserPassword::class)->reset($admin, ['password' => 'new-password-phrase', 'password_confirmation' => 'new-password-phrase']);
+    $this->deleteJson($url, headers: $afterReset)->assertStatus(423);
+    $admin->forceFill(['password' => 'password'])->save();
 
-    $request->headers->set('X-Mcp-OAuth-Step-Up', $proof);
-    expect(fn () => app(McpOAuthStepUpService::class)->ensureConfirmed($request, $user, 'mcp-oauth.approve', $target))
-        ->toThrow(fn (HttpException $error) => expect($error->getStatusCode())->toBe(423));
-    expect($grant->fresh()->revoked_at)->toBeNull()
-        ->and((bool) DB::table('oauth_refresh_tokens')->where('id', $grant->id)->value('revoked'))->toBeFalse();
-})->with(['change' => [false], 'reset' => [true]]);
-
-it('refuses stale, replayed, impersonated and wrong-session step-up proofs', function (): void {
-    $user = User::factory()->withTwoFactor()->create();
-    $target = Str::random(40);
-    $this->actingAs($user)->withSession(['authToken' => $target]);
-    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->twice()->andReturnTrue();
-    $proof = lifecycleProof('mcp-oauth.approve', $target);
-    $request = request();
-    $request->headers->set('X-Mcp-OAuth-Step-Up', $proof);
-    $stepUp = app(McpOAuthStepUpService::class);
-    $assertStatus = function (int $status, string $action = 'mcp-oauth.approve') use ($stepUp, $request, $user, $target): void {
-        try {
-            $stepUp->ensureConfirmed($request, $user, $action, $target);
-            test()->fail('An ineligible proof was accepted.');
-        } catch (HttpException $error) {
-            expect($error->getStatusCode())->toBe($status);
-        }
-    };
-
-    $assertStatus(423, 'mcp-oauth.admin-revoke');
-    $sessionId = $request->session()->getId();
-    $request->session()->setId(Str::random(40));
-    $assertStatus(423);
-    $request->session()->setId($sessionId);
-    $request->session()->put('impersonated_by', 1);
-    $assertStatus(403);
-    $this->postJson(route('mcp-oauth.step-up.begin'), ['purpose' => 'mcp-oauth.approve', 'target' => $target])->assertForbidden();
-    request()->session()->forget('impersonated_by');
-    $request->session()->forget('impersonated_by');
-    $stepUp->ensureConfirmed($request, $user, 'mcp-oauth.approve', $target);
-    $assertStatus(423);
-
-    request()->session()->save();
-    $next = lifecycleProof('mcp-oauth.approve', $target);
-    $request = request();
-    $request->headers->set('X-Mcp-OAuth-Step-Up', $next);
+    $expired = lifecycleConfirmation($admin, $url);
     $this->travel(5)->minutes();
-    expect(fn () => $stepUp->ensureConfirmed($request, $user, 'mcp-oauth.approve', $target))
-        ->toThrow(HttpException::class);
+    $this->deleteJson($url, headers: $expired)->assertStatus(423);
+
+    $otherBrowser = lifecycleConfirmation($admin, $url);
+    $this->withCookie(config()->string('session.cookie'), Str::random(40));
+    $this->deleteJson($url, headers: $otherBrowser)->assertStatus(423);
+
+    $this->signInForConfirmation($admin);
+    $impersonated = lifecycleConfirmation($admin, $url);
+    $this->withSession(['impersonated_by' => 1]);
+    $this->deleteJson($url, headers: $impersonated)->assertForbidden();
+    $this->postJson(route('access.step-up.begin'), ['context' => 'recent'])->assertForbidden();
+
+    expect($grant->fresh()->revoked_at)->toBeNull();
 });
 
 it('only offers enrolled strong confirmation methods and requests passkey user verification', function (): void {
-    $user = User::factory()->create();
-    $target = Str::random(40);
-    $context = ['purpose' => 'mcp-oauth.approve', 'target' => $target, 'can_use_passkey' => true];
-    $this->actingAs($user)->withSession(['authToken' => $target]);
-    $this->postJson(route('mcp-oauth.step-up.begin'), $context)->assertJsonPath('methods', []);
-    $this->postJson(route('mcp-oauth.step-up.begin'), [...$context, 'method' => 'password'])->assertUnprocessable();
-    $user->passkeys()->create([
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $admin = grantInstanceSuperAdmin(User::factory()->create());
+    $organisation = Organisation::factory()->create();
+    $grant = lifecycleGrant(User::factory()->create(), $organisation);
+    $this->withoutAutomaticIdentityConfirmation()->signInForConfirmation($admin);
+    $context = $this->deleteJson(route('mcp-oauth.admin.grants.destroy', [$organisation->id, $grant->id]))->assertStatus(423)->json('context');
+
+    // A password alone never revokes another person's app.
+    $this->postJson(route('access.step-up.begin'), ['context' => $context])->assertForbidden();
+    $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'password'])->assertForbidden();
+    $admin->passkeys()->create([
         'name' => 'Passkey', 'credential_id' => 'dGVzdC1jcmVkZW50aWFs', 'credential' => ['type' => 'public-key'],
     ]);
 
-    $this->postJson(route('mcp-oauth.step-up.begin'), $context)->assertJsonPath('methods', ['passkey']);
-    $begin = $this->postJson(route('mcp-oauth.step-up.begin'), [...$context, 'method' => 'passkey'])
+    $this->postJson(route('access.step-up.begin'), ['context' => $context])->assertOk()->assertJsonPath('methods', ['passkey']);
+    $begin = $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'passkey'])
         ->assertOk()->assertJsonPath('public_key.userVerification', 'required');
-    $session = $begin->getCookie(config('session.cookie'));
-    $this->withCredentials()->withCookie($session->getName(), $session->getValue())
-        ->postJson(route('mcp-oauth.step-up.verify'), [
-            'attempt' => $begin->json('attempt'),
-            'assertion' => ['type' => 'public-key'],
-        ])->assertUnprocessable()->assertJsonMissingPath('proof');
+    $this->postJson(route('access.step-up.verify'), ['attempt' => $begin->json('attempt'), 'assertion' => ['type' => 'public-key']])
+        ->assertUnprocessable()->assertJsonMissingPath('proof');
 });

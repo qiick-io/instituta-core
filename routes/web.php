@@ -128,7 +128,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::post('review/proposals', [ProposalsController::class, 'store'])->name('review.proposals.store');
     Route::patch('review/proposals/publishing', NativePublishingRuleController::class)->name('review.proposals.publishing.update');
     Route::patch('review/proposals/native-source-policy', NativeSourcePolicyController::class)
-        ->middleware('throttle:6,1,native-source-policy')->name('review.proposals.source-policy.update');
+        ->middleware('throttle:sensitive-action')->name('review.proposals.source-policy.update');
     Route::get('review/proposals/{proposal}', [ProposalsController::class, 'show'])->name('review.proposals.show');
     Route::patch('review/proposals/{proposal}', [ProposalsController::class, 'update'])->name('review.proposals.update');
     Route::post('review/proposals/{proposal}/retry', [ProposalsController::class, 'retry'])->name('review.proposals.retry');
@@ -140,10 +140,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('settings/sources/{source}/items', SourceItemsController::class)->name('repositories.items.index');
     Route::get('settings/repositories', fn (Request $request) => to_route('repositories.index', $request->query()));
     Route::post('settings/sources/check-access', SourceAccessController::class)->middleware('throttle:10,1')->name('sources.check-access');
-    Route::post('settings/sources', OnboardSourceController::class)->middleware(['throttle:source-sync', 'throttle:6,1,source-confirmation'])->name('sources.store');
+    Route::post('settings/sources', OnboardSourceController::class)->middleware(['throttle:source-sync', 'throttle:sensitive-action'])->name('sources.store');
     Route::post('settings/sources/{source}/reconnect', ReconnectSourceController::class)->middleware('throttle:source-sync')->name('sources.reconnect');
     Route::patch('settings/sources/{source}/scope', MoveSourceController::class)
-        ->middleware('throttle:6,1,source-move')->name('sources.move');
+        ->middleware('throttle:sensitive-action')->name('sources.move');
     Route::post('settings/repositories', [SourcesController::class, 'store'])
         ->middleware('throttle:source-sync')
         ->name('repositories.store');
@@ -153,10 +153,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->middleware('throttle:source-sync')
         ->name('repositories.sync');
     Route::patch('settings/repositories/{source}/trust', SourceTrustController::class)
-        ->middleware('throttle:6,1,source-trust')
+        ->middleware('throttle:sensitive-action')
         ->name('repositories.trust.update');
     Route::patch('settings/repositories/{source}/personal-data', SourcePersonalDataController::class)
-        ->middleware('throttle:6,1,source-personal-data')
+        ->middleware('throttle:sensitive-action')
         ->name('repositories.personal-data.update');
     Route::get('settings/api-keys', [KeysController::class, 'index'])->name('api-keys.index');
     Route::get('settings/api-keys/scope-options', ApiKeyScopeOptionsController::class)->name('api-keys.scope-options');

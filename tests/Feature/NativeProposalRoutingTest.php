@@ -461,8 +461,10 @@ it('keeps native visibility requests inert until an authorised signed-in person 
     $this->actingAs($this->owner)->patch(route('review.proposals.source-policy.update'), $parameters + ['password' => 'password'], [
         'Authorization' => 'Bearer '.$issued['plain'],
     ])->assertForbidden();
-    $this->actingAs($this->owner)->patch(route('review.proposals.source-policy.update'), $parameters + ['password' => 'wrong'])
-        ->assertSessionHasErrors('password');
+    $this->withoutAutomaticIdentityConfirmation()->patchJson(route('review.proposals.source-policy.update'), $parameters)
+        ->assertStatus(423)->assertJsonPath('purpose', 'review.proposals.source-policy.update');
+    expect($this->native->refresh()->default_visibility)->toBe(VisibilityEnum::Internal);
+    $this->withoutAutomaticIdentityConfirmation(false);
     $this->actingAs($this->owner)->patch(route('review.proposals.source-policy.update'), $parameters + ['password' => 'password'])
         ->assertRedirect()->assertSessionDoesntHaveErrors();
     expect($this->native->refresh()->default_visibility)->toBe(VisibilityEnum::Restricted)

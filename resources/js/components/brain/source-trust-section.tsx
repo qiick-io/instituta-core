@@ -6,7 +6,6 @@ import SourceTrustController from '@/actions/App/Http/Controllers/Brain/SourceTr
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
 import { SourcePersonalDataSection } from '@/components/brain/source-personal-data-section';
 import type { SourcePersonalDataRow } from '@/components/brain/source-personal-data-section';
-import { PasswordInput } from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import {
     DrawerBody,
@@ -79,15 +78,12 @@ export function SourceTrustDrawer({
 export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
     const { t } = useTranslation();
     const labelId = useId();
-    const passwordId = useId();
     const requested = source.trust_request?.trust_level ?? null;
     const [selectedLevel, setSelectedLevel] = useState<TrustLevel | null>(
         requested,
     );
     const [promotion, setPromotion] = useState<PendingPromotion | null>(null);
     const [isSaving, setIsSaving] = useState(false);
-    const [password, setPassword] = useState('');
-    const [passwordError, setPasswordError] = useState<string>();
     const [trustError, setTrustError] = useState<string>();
 
     const ceiling = source.maximum_trust_level;
@@ -111,8 +107,6 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
 
     const closeConfirmation = (): void => {
         setPromotion(null);
-        setPassword('');
-        setPasswordError(undefined);
     };
 
     const saveTrust = (confirmedPromotion?: PendingPromotion): void => {
@@ -128,21 +122,16 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
             return;
         }
 
-        if (confirmedPromotion && password === '') {
-            setPasswordError(t('brain.sources.trust.passwordRequired'));
-            return;
-        }
-
         setIsSaving(true);
         setTrustError(undefined);
-        setPasswordError(undefined);
 
         router.patch(
             SourceTrustController.url(source.id),
             {
                 trust_level: level,
                 trust_configuration: configuration,
-                ...(confirmedPromotion ? { confirmed: true, password } : {}),
+                // The server challenges a trust raise and the shared dialog confirms the operator.
+                ...(confirmedPromotion ? { confirmed: true } : {}),
                 // Names the request captured when the dialog opened, never a newer one.
                 ...(confirmedPromotion?.requestId
                     ? { policy_request_id: confirmedPromotion.requestId }
@@ -162,14 +151,8 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
                     setSelectedLevel(null);
                 },
                 onError: (errors) => {
-                    setPassword('');
-
-                    if (errors.password) {
-                        setPasswordError(errors.password);
-                    } else {
-                        closeConfirmation();
-                        setTrustError(Object.values(errors)[0]);
-                    }
+                    closeConfirmation();
+                    setTrustError(Object.values(errors)[0]);
                 },
                 onFinish: () => setIsSaving(false),
             },
@@ -306,36 +289,6 @@ export function SourceTrustSection({ source }: { source: SourceTrustRow }) {
                                     `brain.sources.trust.meanings.${promotion.level}`,
                                 )}
                             </p>
-                            <Field
-                                data-invalid={passwordError ? true : undefined}
-                            >
-                                <FieldLabel htmlFor={passwordId}>
-                                    {t('brain.sources.trust.password')}
-                                </FieldLabel>
-                                <PasswordInput
-                                    id={passwordId}
-                                    name="password"
-                                    autoComplete="current-password"
-                                    disabled={isSaving}
-                                    aria-required="true"
-                                    aria-invalid={
-                                        passwordError ? true : undefined
-                                    }
-                                    aria-describedby={
-                                        passwordError
-                                            ? `${passwordId}-error`
-                                            : undefined
-                                    }
-                                    value={password}
-                                    onChange={(event) => {
-                                        setPassword(event.target.value);
-                                        setPasswordError(undefined);
-                                    }}
-                                />
-                                <FieldError id={`${passwordId}-error`}>
-                                    {passwordError}
-                                </FieldError>
-                            </Field>
                         </div>
                     }
                     typedConfirmation={

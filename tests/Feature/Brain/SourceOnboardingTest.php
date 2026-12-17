@@ -357,7 +357,7 @@ it('refuses a missing check, a changed location and unauthorised trust choices',
     expect(Source::query()->exists())->toBeFalse();
 });
 
-it('requires the current password and exact name before committing policy and queueing one sync', function (): void {
+it('requires identity confirmation and the exact name before committing policy and queueing one sync', function (): void {
     assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
     fakeSourceAccessProbe();
     $receipt = (string) $this->postJson(route('sources.check-access'), [
@@ -371,9 +371,10 @@ it('requires the current password and exact name before committing policy and qu
         'source_name_confirmation' => 'Team Handbook',
     ]);
 
-    $this->postJson(route('sources.store'), $fields)->assertJsonValidationErrors('password');
-    $this->postJson(route('sources.store'), [...$fields, 'password' => 'wrong-password'])->assertJsonValidationErrors('password');
-    $this->postJson(route('sources.store'), [...$fields, 'password' => 'password', 'source_name_confirmation' => 'Team handbook'])
+    $this->withoutAutomaticIdentityConfirmation()->postJson(route('sources.store'), $fields)
+        ->assertStatus(423)->assertJsonPath('purpose', 'sources.store');
+    $this->withoutAutomaticIdentityConfirmation(false);
+    $this->postJson(route('sources.store'), [...$fields, 'source_name_confirmation' => 'Team handbook'])
         ->assertJsonValidationErrors('source_name_confirmation');
     expect(Source::query()->exists())->toBeFalse();
     Queue::assertNothingPushed();

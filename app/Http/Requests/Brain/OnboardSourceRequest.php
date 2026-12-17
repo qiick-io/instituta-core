@@ -7,6 +7,7 @@ namespace App\Http\Requests\Brain;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Data\InitialSourcePolicyData;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\SessionPerimeterService;
@@ -37,9 +38,6 @@ final class OnboardSourceRequest extends StoreSourceRequest
             'trust_level' => ['required', Rule::enum(TrustLevelEnum::class)],
             'allows_personal_data' => ['required', 'boolean'],
             'source_name_confirmation' => ['nullable', 'required_if:trust_level,authoritative', 'string', 'max:255'],
-            'password' => $this->isRaisingTrust() || $this->boolean('allows_personal_data')
-                ? ['bail', 'required', 'string', 'max:1024', 'current_password:web']
-                : ['prohibited'],
         ];
     }
 
@@ -52,7 +50,7 @@ final class OnboardSourceRequest extends StoreSourceRequest
             $actor,
             TrustLevelEnum::from((string) $this->validated('trust_level')),
             $this->boolean('allows_personal_data'),
-            $this->filled('password'),
+            $this->attributes->get(RequireIdentityConfirmationMiddleware::APPROVED_ACTION) === $this->route()?->getName(),
             $this->validated('source_name_confirmation'),
         );
     }

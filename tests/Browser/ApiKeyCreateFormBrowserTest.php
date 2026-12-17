@@ -9,6 +9,8 @@ use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\User;
 
+require_once __DIR__.'/BrowserIdentityConfirmation.php';
+
 /**
  * Shared create form shape after app-ui#429: section titles, Set all to, and Maximum
  * available never exceeds the levels the current issuer may grant.
@@ -98,7 +100,8 @@ it('explains why creating an agent key is blocked and focuses the missing agent 
     expect(ApiKey::query()->count())->toBe(0);
 
     $page->fill('#api_key_agent_name', 'Company agent')
-        ->click('[data-test="api-key-create-submit"]')
+        ->click('[data-test="api-key-create-submit"]');
+    confirmBrowserIdentity($page)
         ->assertVisible('[data-test="api-key-secret-dialog"]')
         ->assertSeeIn('[data-test="scope-switcher-name"]', $company->name)
         ->assertNoJavaScriptErrors();

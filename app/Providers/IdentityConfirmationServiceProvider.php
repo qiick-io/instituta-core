@@ -1,0 +1,144 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Providers;
+
+use App\Http\Controllers\Settings\SavedRecoveryCodesController;
+use App\Http\Controllers\Settings\TwoFactorSignInController;
+use App\Http\Middleware\ConfirmLegacyIdentityMiddleware;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
+use App\Http\Middleware\RequireRecentIdentityMiddleware;
+use App\Models\User;
+use App\Notifications\AccountConfirmationChangedNotification;
+use App\Services\StepUp\InstitutaStepUpService;
+use App\Services\StepUp\StepUpActionService;
+use Illuminate\Auth\Events\Login;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
+use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
+use Laravel\Fortify\Events\RecoveryCodesGenerated;
+use Laravel\Fortify\Events\TwoFactorAuthenticationConfirmed;
+use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
+use Laravel\Fortify\Fortify;
+use Laravel\Fortify\Http\Controllers\RecoveryCodeController;
+use Laravel\Fortify\Http\Controllers\TwoFactorAuthenticatedSessionController;
+use Laravel\Fortify\RecoveryCode;
+use Laravel\Passkeys\Events\PasskeyDeleted;
+use Laravel\Passkeys\Events\PasskeyRegistered;
+use Laravel\Passkeys\Events\PasskeyVerified;
+use Qiick\Access\Contracts\StepUpProductContract;
+use Qiick\Access\Enums\StepUpMethodEnum;
+use Qiick\Access\StepUp\StepUpService;
+use Symfony\Component\HttpFoundation\Response;
+
+/** Secures the named Fortify and product routes without replacing their domain actions. */
+final class IdentityConfirmationServiceProvider extends ServiceProvider
+{
+    private const int SENSITIVE_ACTIONS_PER_MINUTE = 6;
+
+    public function register(): void
+    {
+        $this->app->scoped(StepUpProductContract::class, InstitutaStepUpService::class);
+        $this->app->bind(TwoFactorAuthenticatedSessionController::class, TwoFactorSignInController::class);
+        $this->app->bind(RecoveryCodeController::class, SavedRecoveryCodesController::class);
+    }
+
+    public function boot(): void
+    {
+        // The confirmation challenge is not an attempt: only the request that reaches the action counts.
+        RateLimiter::for('sensitive-action', static fn (Request $request): Limit => Limit::perMinute(self::SENSITIVE_ACTIONS_PER_MINUTE)
+            ->by($request->route()?->getName().'|'.($request->user()?->getAuthIdentifier() ?? $request->ip()))
+            ->after(static fn (Response $response): bool => $response->getStatusCode() !== Response::HTTP_LOCKED));
+
+        $this->app->booted(function (): void {
+            $routes = Route::getRoutes();
+            $routes->refreshNameLookups();
+
+            foreach (StepUpActionService::RECENT as $name) {
+                $routes->getByName($name)?->middleware(RequireRecentIdentityMiddleware::class);
+            }
+
+            foreach (StepUpActionService::PROTECTED as $name) {
+                $routes->getByName($name)?->middleware(RequireIdentityConfirmationMiddleware::class);
+            }
+
+            foreach (['password.confirm.store', 'passkey.confirm-options', 'passkey.confirm'] as $name) {
+                $routes->getByName($name)?->middleware(ConfirmLegacyIdentityMiddleware::class);
+            }
+        });
+
+        Event::listen(RecoveryCodesGenerated::class, static function (RecoveryCodesGenerated $event): void {
+            DB::table('user_recovery_code_generations')->upsert(
+                ['user_id' => $event->user->getAuthIdentifier(), 'generation' => (string) Str::uuid()],
+                ['user_id'],
+                ['generation'],
+            );
+        });
+
+        Event::listen(PasskeyRegistered::class, static function (PasskeyRegistered $event): void {
+            $user = $event->user;
+            if (! $user instanceof User) {
+                return;
+            }
+
+            $request = app(Request::class);
+            if ($request->routeIs('identity-confirmation.complete-recovered-passkey')) {
+                return; // The enrollment rotates the full batch before it commits.
+            }
+            $codes = $user->fresh()?->recoveryCodes() ?? [];
+            if ($request->attributes->get(RequireIdentityConfirmationMiddleware::CONFIRMED_METHOD) === StepUpMethodEnum::RecoveryCode) {
+                $codes[] = RecoveryCode::generate();
+                $user->forceFill([
+                    'two_factor_recovery_codes' => Fortify::currentEncrypter()->encrypt(json_encode($codes, JSON_THROW_ON_ERROR)),
+                ])->save();
+            } elseif ($codes === []) {
+                app(GenerateNewRecoveryCodes::class)($user);
+            }
+        });
+
+        Event::listen(PasskeyVerified::class, static function (PasskeyVerified $event): void {
+            $request = app(Request::class);
+            if ($request->routeIs('passkey.login')) {
+                $request->attributes->set('identity_confirmation.sign_in_passkey', $event->passkey->credential_id);
+            }
+        });
+
+        Event::listen(Login::class, static function (Login $event): void {
+            if ($event->guard !== 'web' || ! $event->user instanceof User) {
+                return;
+            }
+
+            $request = app(Request::class);
+            $userId = (string) $event->user->id;
+            $passkey = $request->attributes->get('identity_confirmation.sign_in_passkey');
+            if (is_string($passkey) && $request->routeIs('passkey.login')) {
+                app(StepUpService::class)->resetAuthenticator($userId, StepUpMethodEnum::Passkey, $passkey);
+            } elseif ($request->routeIs('login.store', 'two-factor.login.store')) {
+                app(StepUpService::class)->resetAuthenticator($userId, StepUpMethodEnum::Password);
+            }
+        });
+
+        Event::listen(
+            [PasskeyRegistered::class, PasskeyDeleted::class, TwoFactorAuthenticationConfirmed::class, TwoFactorAuthenticationDisabled::class, RecoveryCodesGenerated::class],
+            static function (object $event): void {
+                if (isset($event->user) && $event->user instanceof User
+                    && ! ($event instanceof PasskeyRegistered && app(Request::class)->routeIs('identity-confirmation.complete-recovered-passkey'))) {
+                    $event->user->notify(new AccountConfirmationChangedNotification);
+                }
+            },
+        );
+
+        Event::listen(TwoFactorAuthenticationDisabled::class, static function (TwoFactorAuthenticationDisabled $event): void {
+            if ($event->user->passkeys()->exists()) {
+                app(GenerateNewRecoveryCodes::class)($event->user);
+            }
+        });
+    }
+}

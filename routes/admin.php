@@ -48,12 +48,12 @@ Route::middleware(['auth', 'verified'])->group(function (): void {
     Route::post('users/{user}/password-reset', UserPasswordResetController::class)
         ->middleware([
             'permission:'.PermissionEnum::CanEditUsers->value,
-            'throttle:6,1',
+            'throttle:sensitive-action',
         ])
         ->name('users.password-reset');
 
     Route::delete('users/{user}/sessions', RevokeUserSessionsController::class)
-        ->middleware(['permission:'.PermissionEnum::CanEditUsers->value, 'throttle:6,1'])
+        ->middleware(['permission:'.PermissionEnum::CanEditUsers->value, 'throttle:sensitive-action'])
         ->name('users.sessions.destroy');
 
     Route::get('invitations', [OrganisationInvitationController::class, 'index'])

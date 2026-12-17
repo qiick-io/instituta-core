@@ -1,6 +1,7 @@
 import { useHttp } from '@inertiajs/react';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { identityFetch } from '@/lib/identity-confirmation';
 import { qrCode, recoveryCodes, secretKey } from '@/routes/two-factor';
 
 type SetupLoadResult = 'loaded' | 'failed' | 'cancelled' | 'restart';
@@ -38,7 +39,7 @@ async function getSetupJson<ResponseBody>(
     url: string,
     signal: AbortSignal,
 ): Promise<ResponseBody> {
-    const response = await fetch(url, {
+    const response = await identityFetch(url, {
         method: 'GET',
         credentials: 'same-origin',
         headers: {

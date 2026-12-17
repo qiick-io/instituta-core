@@ -88,7 +88,6 @@ const EMPTY_REVIEW: SourceReview = {
     trust_level: 'untrusted',
     allows_personal_data: false,
     source_name_confirmation: '',
-    password: '',
     access_receipt: '',
 };
 
@@ -122,7 +121,7 @@ function availableSourceKinds(options: SourceCreationOptions): SourceKind[] {
     return kinds;
 }
 
-/** Coordinates wizard focus with validation after the password prompt releases it. */
+/** Coordinates wizard focus with validation after the confirmation prompt releases it. */
 function useSourceDrawerFocus(
     form: { errors: Record<string, unknown>; processing: boolean },
     {

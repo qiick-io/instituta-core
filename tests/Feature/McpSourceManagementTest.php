@@ -18,6 +18,7 @@ use App\Enums\RoleEnum as ApplicationRoleEnum;
 use App\Enums\SyncStatusEnum;
 use App\Exceptions\ApiKeyScopeException;
 use App\Exceptions\ContractException;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Jobs\SyncSourceJob;
 use App\Models\ApiKey;
 use App\Models\GitCredential;
@@ -457,6 +458,28 @@ function trustDecision(Source $source, string $level, ?string $requestId): array
         ...($requestId === null ? [] : ['policy_request_id' => $requestId]),
     ];
 }
+
+it('binds the identity confirmation to the pending request the person reviewed', function (): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $requestId = sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'trust_level' => 'reference'])
+        ->json('result.structuredContent.source.pending_requests.0.id');
+    $url = route('repositories.trust.update', $this->source);
+    $decision = trustDecision($this->source, 'reference', $requestId);
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($this->owner);
+
+    $context = $this->patchJson($url, $decision)->assertStatus(423)->json('context');
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+
+    // The same request ID with different stored content is another request.
+    SourcePolicyRequest::query()->whereKey($requestId)->update(['trust_level' => 'authoritative']);
+    $this->patchJson($url, $decision, $proof)->assertStatus(423);
+    expect($this->source->refresh()->maximum_trust_level)->toBe(TrustLevelEnum::Untrusted);
+
+    SourcePolicyRequest::query()->whereKey($requestId)->update(['trust_level' => 'reference']);
+    $this->patch($url, $decision, $proof)->assertSessionHasNoErrors();
+    expect($this->source->refresh()->maximum_trust_level)->toBe(TrustLevelEnum::Reference)
+        ->and(SourcePolicyRequest::query()->exists())->toBeFalse();
+});
 
 it('refuses a replaced, replayed, mismatched or unauthorised request id and keeps every state', function (): void {
     $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Models\User;
 use Inertia\Testing\AssertableInertia as Assert;
-use Laravel\Fortify\Features;
 
 it('confirm password screen can be rendered', function () {
     $user = User::factory()->create();
@@ -15,8 +14,7 @@ it('confirm password screen can be rendered', function () {
 
     $response->assertInertia(fn (Assert $page) => $page
         ->component('auth/confirm-password')
-        ->where('canManagePasskeys', Features::canManagePasskeys())
-        ->where('hasPasskeys', false),
+        ->where('canRecoverAccount', false),
     );
 });
 

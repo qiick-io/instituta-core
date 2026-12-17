@@ -36,6 +36,40 @@ Remove the other retired variables from Laravel Cloud and any build or worker ov
 
 After the deploy, confirm that `php artisan mcp-oauth:check` shows the saved OAuth and CIMD state.
 
+### Package release candidates of 17 December 2026
+
+This release moves Laravel Access to `1.0.0-rc.4`, MCP OAuth to `1.0.0-rc.4`, Settings to `1.0.0-rc.3`, API Keys, HTTP Basics and Outbound to `1.0.0-rc.2`. Apart from the identity confirmation tables described below, there is no schema or configuration change. Outbound now needs Guzzle 7.19.1 or later, which Instituta already ships.
+
+The personal data export changes shape. Every cell is now a scalar or `null`:
+
+- In `packages."qiick/laravel-settings"`, `value` and `metadata` are JSON text. Pass them to a JSON parser to read their structure. A secret setting is `"value": null` with `"is_secret": true`.
+- In `packages.instituta.users`, the withheld password and two-factor rows carry `"is_secret": true` in place of `"secret": true`.
+
+Update any script that reads the downloaded file or the output of `instituta:export-personal-data`.
+
+### Shared identity confirmation (Laravel Access 1.0.0-rc.4)
+
+Run `php artisan migrate` before serving requests with the new version. The migrations add the `access_step_up_states` and `user_recovery_code_generations` tables. Existing accounts, authenticators and browser sessions keep their data. All application nodes must share the application key, the database, a server-side session store and the rate limiter store. `SESSION_DRIVER=cookie` is not supported.
+
+What changes for people:
+
+- **Settings → Security**, **Settings → Sessions** and the personal data export ask for confirmation again the first time after the upgrade. A confirmation lasts five minutes. `AUTH_PASSWORD_TIMEOUT` is capped at 300 seconds.
+- Sensitive actions ask for a fresh confirmation when submitted. The list and the accepted methods are in [Confirm your identity](identity-confirmation.md).
+- Accounts with a passkey or an authenticator app can no longer confirm an email change, a password change, account deletion or a source trust decision with the password alone. Accounts with only a password still can.
+- Account deletion asks for the typed account name in place of the password.
+- Source trust, source moves, personal-data approval and requests from agents no longer have a password field. The typed source name for **Rules to follow** stays.
+- A sign-in with a recovery code opens **Account recovery**. The person must set up an authenticator app again or add a passkey before sensitive pages and actions work. Finishing replaces the recovery codes and disconnects connected apps.
+- Passkey-only accounts get recovery codes when they add their next passkey, and can replace a lost passkey with one of them.
+- Instituta emails the account after an email or confirmation-method change, and after signing a browser out for five failed confirmations. Check that outgoing mail works.
+
+Approving an app, revoking another person's app and revoking another person's sessions still need a passkey, or the password with an authenticator code. An administrator who has only a password must set up one of these under **Settings → Security** first.
+
+Instituta has no single sign-on. If you add a linked identity provider later, its sign-in only counts for these actions when the ID token carries `mfa` or `hwk` in `amr`, or an `acr` value agreed for that issuer in `access.step_up.oidc_mfa_acr`. Accounts whose provider sends no such evidence, and that have no local passkey or authenticator app, lose access to the sensitive actions above until one is configured.
+
+A reverse proxy may keep using HTTP Basic authentication in front of Instituta. Requests that carry a bearer token or an `X-Api-Key` header are refused on these pages and actions.
+
+To roll back, deploy the previous code and dependencies together and leave the two new tables in place.
+
 ### MCP OAuth 1.0.0-rc.3
 
 Browser-bound consent requires a public HTTPS `APP_URL`. The Docker example's HTTP URL is for local setup. Before using Connected apps on a self-hosted install, terminate TLS at a reverse proxy, preserve the public host, and configure `TRUSTED_PROXIES` with the proxy's literal IP addresses as seen by Laravel. Use a comma-separated list. Keep the application listener private and have the edge replace incoming forwarding headers with its own, including `X-Forwarded-Proto: https`. Laravel Cloud uses Laravel's managed ingress handling when `TRUSTED_PROXIES` is unset. Restart authorizations opened before the upgrade.

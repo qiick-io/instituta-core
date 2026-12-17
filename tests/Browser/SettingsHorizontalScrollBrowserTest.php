@@ -12,6 +12,8 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
 use Pest\Browser\Api\PendingAwaitablePage;
 
+require_once __DIR__.'/BrowserIdentityConfirmation.php';
+
 /**
  * The shell can clip overflow before it reaches the document. Check the
  * header and table pages for clipped controls as well as page-level scrolling.
@@ -110,6 +112,10 @@ it('keeps settings pages from scrolling horizontally at desktop and 390px', func
     $pending = visit($paths[$pathName]);
     $page = $mode === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
 
+    if ($pathName === 'sessions') {
+        confirmBrowserIdentity($page, isDialog: false);
+    }
+
     $page->resize(1728, 1117)
         ->assertPresent('[data-test="settings-content"]');
     assertSettingsPaneDoesNotScrollSideways($page);
@@ -122,6 +128,10 @@ it('keeps settings pages from scrolling horizontally at desktop and 390px', func
 it('keeps the first and last columns visible while settings tables scroll inside their panels', function (string $mode, string $route): void {
     $pending = visit(route($route, absolute: false));
     $page = $mode === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    if ($route === 'sessions.index') {
+        confirmBrowserIdentity($page, isDialog: false);
+    }
+
     $page->resize(390, 844)
         ->assertPresent('[data-slot="table-panel-scroll"] tbody tr');
     assertSettingsPaneDoesNotScrollSideways($page);
