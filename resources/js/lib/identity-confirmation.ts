@@ -3,7 +3,6 @@ import type {
     StepUpConfirmation,
     StepUpTransport,
 } from '@/components/step-up-dialog-support';
-import { csrfHeaders } from '@/lib/notifications-api';
 import { begin, verify } from '@/routes/access/step-up';
 
 type IdentityChallenge = {
@@ -268,4 +267,19 @@ export async function identityFetch(
     }
 
     return response;
+}
+
+/** The registry's notification client keeps its own copy private, so confirmation requests carry theirs. */
+export function csrfHeaders(): Record<string, string> {
+    const cookieMatch = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+
+    if (cookieMatch) {
+        return { 'X-XSRF-TOKEN': decodeURIComponent(cookieMatch[1]) };
+    }
+
+    const metaToken = document
+        .querySelector('meta[name="csrf-token"]')
+        ?.getAttribute('content');
+
+    return metaToken ? { 'X-CSRF-TOKEN': metaToken } : {};
 }

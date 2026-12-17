@@ -1,5 +1,4 @@
-import { csrfHeaders } from '@/lib/notifications-api';
-import { identityFetch } from '@/lib/identity-confirmation';
+import { csrfHeaders, identityFetch } from '@/lib/identity-confirmation';
 import {
     beginRecoveredPasskey,
     completeRecoveredPasskey,

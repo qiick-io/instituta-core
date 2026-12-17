@@ -460,6 +460,8 @@ function trustDecision(Source $source, string $level, ?string $requestId): array
 }
 
 it('binds the identity confirmation to the pending request the person reviewed', function (): void {
+    // The proof covers the stored row, timestamps included: the restoring update must not cross a second.
+    $this->freezeSecond();
     $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
     $requestId = sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'trust_level' => 'reference'])
         ->json('result.structuredContent.source.pending_requests.0.id');

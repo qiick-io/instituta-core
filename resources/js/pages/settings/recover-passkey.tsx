@@ -7,7 +7,7 @@ import InputError from '@/components/input-error';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import AuthLayout from '@/layouts/auth-layout';
-import { csrfHeaders } from '@/lib/notifications-api';
+import { csrfHeaders } from '@/lib/identity-confirmation';
 import { registerPasskey } from '@/lib/register-passkey';
 import { dashboard } from '@/routes';
 import {

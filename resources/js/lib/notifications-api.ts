@@ -108,7 +108,7 @@ function notificationPageUrl(indexUrl: string, page: number): string {
  * Laravel accepts the `XSRF-TOKEN` cookie back as `X-XSRF-TOKEN`; the
  * `csrf-token` meta tag is the fallback for apps without the cookie.
  */
-export function csrfHeaders(): Record<string, string> {
+function csrfHeaders(): Record<string, string> {
     const cookieMatch = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
 
     if (cookieMatch) {
