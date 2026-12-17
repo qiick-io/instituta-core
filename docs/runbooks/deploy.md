@@ -24,11 +24,13 @@ For an existing instance, use `php artisan instituta:upgrade --force --no-intera
 
 For a new instance, run migrations in the deploy pipeline and use `php artisan instituta:setup-link` in Cloud Commands. Open the link and follow [First run](../installation.md#first-run). Manage the database connection and `APP_URL` in the Cloud environment. The installer refuses to modify the serving replica's `.env` unless explicitly passed `--write-env`.
 
+For a disposable beta database reset, stop the existing queue workers and scheduler before resetting the database. Start them again after the deploy command has finished and `php artisan instituta:check` succeeds. The existing release may keep running while the deploy command prepares the next one.
+
 ### MySQL flex suspend / “server has gone away”
 
 The shared MySQL flex cluster can suspend after about 300 seconds idle. The first request after wake can hit a stale PDO handle (`SQLSTATE[HY000]: General error: 2006 MySQL server has gone away`), often from `Illuminate\Cache\DatabaseStore` inside `PreventRequestsDuringMaintenance` when `APP_MAINTENANCE_DRIVER=cache` and `CACHE_STORE=database` (sessions and the queue use the same database store by default).
 
-Instituta keeps Laravel's stock lost-connection handling (one reconnect, then one query retry, never inside a Laravel-managed transaction) and does not add a custom multi-retry layer. MySQL and MariaDB PDO options set `ATTR_PERSISTENT=false` and `PDO::ATTR_TIMEOUT` from `DB_TIMEOUT_SECONDS` (default 15) so the reconnect dial can wait for the flex cluster to finish waking. On Cloud, set `DB_TIMEOUT_SECONDS` explicitly on web and worker instances and verify it after `config:cache`. Prefer a non-suspending database tier when idle wake latency is unacceptable; a short connect timeout will still 500 while the cluster is down.
+Individual statements use Laravel's lost-connection handling, which reconnects once outside managed transactions. A daemon with a MySQL-backed queue or cache keeps polling after a failed reservation or a recognized disconnect while reading the queue restart signal. A reserved job follows the queue's existing retry and reservation rules. Schema errors still surface. MySQL and MariaDB PDO options set `ATTR_PERSISTENT=false` and `PDO::ATTR_TIMEOUT` from `DB_TIMEOUT_SECONDS` (default 15) so the reconnect dial can wait for the flex cluster to wake. On Cloud, set `DB_TIMEOUT_SECONDS` explicitly on web and worker instances and verify it after `config:cache`.
 
 ### Private object storage
 

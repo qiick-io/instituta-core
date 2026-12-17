@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Console\ResilientQueueWorkCommand;
 use App\Contracts\SearchIndexContract;
 use App\Enums\EmailTemplateTypeEnum;
 use App\Models\Activity;
@@ -48,6 +49,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
+use Illuminate\Queue\Console\WorkCommand;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
@@ -85,6 +87,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->extend(WorkCommand::class, fn (): WorkCommand => new ResilientQueueWorkCommand(
+            $this->app->make('queue.worker'), $this->app->make('cache.store'),
+        ));
         $this->app->singleton(SettingsRepositoryService::class);
         $this->app->tag(SettingsRepositoryService::class, SettingsSchemaContract::class);
         $this->app->singleton(AccessSupportService::class);

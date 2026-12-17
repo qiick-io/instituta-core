@@ -13,6 +13,7 @@ use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\BrainRequestScopeService;
+use App\Services\ProposalQueryService;
 use Illuminate\Support\Facades\DB;
 
 it('matches listing visibility when checking a notification for one proposal', function (): void {
@@ -51,4 +52,32 @@ it('matches listing visibility when checking a notification for one proposal', f
 
         expect($visible)->toBe([$proposals->first()->id])->toBe($listed);
     });
+});
+
+it('avoids building the overlap perimeter when there is no other open proposal for the same item', function (): void {
+    if (DB::getDriverName() !== 'mysql') {
+        $this->markTestSkipped('This regression exercises the MySQL overlap plan.');
+    }
+
+    $organisation = Organisation::factory()->create();
+    $principal = Principal::factory()->for($organisation)->create();
+    $grant = createBrainGrant([
+        'principal_id' => $principal->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $organisation->id,
+    ]);
+    $perimeter = app(BrainRequestScopeService::class)->fromGrant($principal, $grant);
+    $proposal = Proposal::factory()->for($organisation)->create(['scope_id' => $organisation->id]);
+
+    DB::connection()->enableQueryLog();
+    try {
+        expect(app(ProposalQueryService::class)->overlappingOpenProposalIds($perimeter, $proposal))->toBe([]);
+        $queries = array_column(DB::connection()->getQueryLog(), 'query');
+        expect($queries)->toHaveCount(1)
+            ->and($queries[0])->toStartWith('select exists(select * from `proposals`')
+            ->not->toContain('access_authorized');
+    } finally {
+        DB::connection()->disableQueryLog();
+        DB::connection()->flushQueryLog();
+    }
 });

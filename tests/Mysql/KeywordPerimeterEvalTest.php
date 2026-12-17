@@ -82,7 +82,10 @@ it('keeps MySQL MCP results stable when hidden matches overflow small and large 
     DB::connection()->enableQueryLog();
     try {
         $before = $request()->json('result.structuredContent.results');
-        $ranking = collect(DB::connection()->getQueryLog())->first(fn (array $entry): bool => str_contains($entry['query'], 'MATCH(mysql_keyword_sections.words)'));
+        $queries = collect(DB::connection()->getQueryLog());
+        $ranking = $queries->first(fn (array $entry): bool => str_contains($entry['query'], 'MATCH(mysql_keyword_sections.words)'));
+        expect($queries->filter(fn (array $entry): bool => str_ends_with($entry['query'], 'limit 1025')))->toHaveCount(1)
+            ->and($ranking['query'] ?? '')->toContain('`mysql_keyword_sections`.`item_id` in');
     } finally {
         DB::connection()->disableQueryLog();
         DB::connection()->flushQueryLog();

@@ -173,6 +173,20 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     {
         $sectionIds = [];
         $allowedItemIds = null;
+        // The entire eligible set can be reused only inside the same consistent snapshot.
+        // A broad scope still uses SQL authorization before limiting its results.
+        if ($allowedItems->limit === null && $allowedItems->offset === null && $allowedItems->unions === null
+            && DB::transactionLevel() === 1 && DB::connection()->scalar('select @@transaction_isolation', [], false) === 'REPEATABLE-READ') {
+            $itemIds = (clone $allowedItems)->distinct()->limit(self::ITEM_FILTER_LIMIT + 1)->pluck('id');
+            if ($itemIds->count() <= self::ITEM_FILTER_LIMIT) {
+                $allowedItemIds = array_values($itemIds->map(static fn (mixed $itemId): string => (string) $itemId)->all());
+            }
+        }
+
+        if ($allowedItemIds === []) {
+            return [];
+        }
+
         foreach (MysqlKeywordLexemesService::relevanceQueries($organisationId, $words) as $booleanQuery) {
             $sectionIds = [...$sectionIds, ...$this->shortlist($booleanQuery, $allowedItems, $sectionIds, $allowedItemIds)];
             if (count($sectionIds) === self::CANDIDATE_LIMIT) {
@@ -192,7 +206,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
      * @param  list<string>|null  $allowedItemIds
      * @return list<string>
      */
-    private function shortlist(string $booleanQuery, Builder $allowedItems, array $selectedSectionIds, ?array &$allowedItemIds): array
+    private function shortlist(string $booleanQuery, Builder $allowedItems, array $selectedSectionIds, ?array $allowedItemIds): array
     {
         $limit = self::CANDIDATE_LIMIT - count($selectedSectionIds);
         $matching = DB::table('mysql_keyword_sections')->useWritePdo()
@@ -201,50 +215,30 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             ->select(['mysql_keyword_sections.section_id', 'mysql_keyword_sections.item_id'])
             ->orderBy('mysql_keyword_sections.tokens')->orderBy('mysql_keyword_sections.section_id');
 
+        if ($allowedItemIds !== null) {
+            return array_values($matching->whereIn('mysql_keyword_sections.item_id', $allowedItemIds)
+                ->limit($limit)->pluck('mysql_keyword_sections.section_id')->all());
+        }
+
         $page = (clone $matching)->limit(self::OVERFETCH_LIMIT)->get();
         if ($page->isEmpty()) {
             return [];
         }
 
-        $allowedKeys = array_fill_keys($allowedItemIds !== null && count($allowedItemIds) <= self::ITEM_FILTER_LIMIT
-            ? $allowedItemIds
-            : (clone $allowedItems)->whereIn('items.id', $page->pluck('item_id')->unique()->all())->pluck('id')->all(), true);
+        $allowedKeys = array_fill_keys(
+            (clone $allowedItems)->whereIn('items.id', $page->pluck('item_id')->unique()->all())->pluck('id')->all(),
+            true,
+        );
         $visible = $page->filter(static fn (object $section): bool => isset($allowedKeys[$section->item_id]));
 
         if ($visible->count() >= $limit || $page->count() < self::OVERFETCH_LIMIT) {
             return array_values($visible->take($limit)->map(static fn (object $section): string => (string) $section->section_id)->all());
         }
 
-        // The live index can also run in autocommit. Reuse IDs only inside a single repeatable-read
-        // transaction, and probe the connection's isolation only when a page falls short.
-        if ($allowedItemIds === null && $allowedItems->limit === null && $allowedItems->offset === null
-            && $allowedItems->unions === null && DB::transactionLevel() === 1
-            && DB::connection()->scalar('select @@transaction_isolation', [], false) === 'REPEATABLE-READ') {
-            // An incomplete list cannot fence a shortlist. Larger scopes keep using
-            // the SQL perimeter directly without allocating their entire corpus.
-            $allowedItemIds = array_values((clone $allowedItems)->distinct()
-                ->limit(self::ITEM_FILTER_LIMIT + 1)->pluck('id')
-                ->map(static fn (mixed $itemId): string => (string) $itemId)->all());
-        }
-
-        if ($allowedItemIds !== null && count($allowedItemIds) <= self::ITEM_FILTER_LIMIT) {
-            return $this->filteredSectionIds($matching, $allowedItemIds, $limit);
-        }
-
         $authorized = $matching->joinSub((clone $allowedItems)->distinct(), 'allowed_items', 'allowed_items.id', '=', 'mysql_keyword_sections.item_id')
             ->limit($limit)->get();
 
         return array_values($authorized->map(static fn (object $section): string => (string) $section->section_id)->all());
-    }
-
-    /**
-     * @param  list<string>  $allowedItemIds
-     * @return list<string>
-     */
-    private function filteredSectionIds(Builder $matching, array $allowedItemIds, int $limit): array
-    {
-        return array_values($matching->whereIn('mysql_keyword_sections.item_id', $allowedItemIds)
-            ->limit($limit)->pluck('mysql_keyword_sections.section_id')->all());
     }
 
     /**
