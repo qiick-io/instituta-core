@@ -215,24 +215,22 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             ->select(['mysql_keyword_sections.section_id', 'mysql_keyword_sections.item_id'])
             ->orderBy('mysql_keyword_sections.tokens')->orderBy('mysql_keyword_sections.section_id');
 
-        if ($allowedItemIds !== null) {
-            return array_values($matching->whereIn('mysql_keyword_sections.item_id', $allowedItemIds)
-                ->limit($limit)->pluck('mysql_keyword_sections.section_id')->all());
-        }
-
         $page = (clone $matching)->limit(self::OVERFETCH_LIMIT)->get();
         if ($page->isEmpty()) {
             return [];
         }
 
-        $allowedKeys = array_fill_keys(
-            (clone $allowedItems)->whereIn('items.id', $page->pluck('item_id')->unique()->all())->pluck('id')->all(),
-            true,
-        );
+        $allowedKeys = array_fill_keys($allowedItemIds
+            ?? (clone $allowedItems)->whereIn('items.id', $page->pluck('item_id')->unique()->all())->pluck('id')->all(), true);
         $visible = $page->filter(static fn (object $section): bool => isset($allowedKeys[$section->item_id]));
 
         if ($visible->count() >= $limit || $page->count() < self::OVERFETCH_LIMIT) {
             return array_values($visible->take($limit)->map(static fn (object $section): string => (string) $section->section_id)->all());
+        }
+
+        if ($allowedItemIds !== null) {
+            return array_values($matching->whereIn('mysql_keyword_sections.item_id', $allowedItemIds)
+                ->limit($limit)->pluck('mysql_keyword_sections.section_id')->all());
         }
 
         $authorized = $matching->joinSub((clone $allowedItems)->distinct(), 'allowed_items', 'allowed_items.id', '=', 'mysql_keyword_sections.item_id')
