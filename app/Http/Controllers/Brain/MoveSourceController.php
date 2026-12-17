@@ -11,6 +11,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\RedirectResponse;
+use Inertia\Inertia;
 
 /** Source moves are available from the human Sources settings only. */
 final class MoveSourceController
@@ -30,6 +31,11 @@ final class MoveSourceController
             $request->boolean('keep_sharing'),
         );
 
-        return to_route('repositories.index')->with('success', __($isQueued ? 'sources.move_queued' : 'sources.moved'));
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => __($isQueued ? 'sources.move_queued' : 'sources.moved'),
+        ]);
+
+        return to_route('repositories.index');
     }
 }

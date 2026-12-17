@@ -44,8 +44,6 @@ final class IntegrationsSettingsController extends Controller
             return back()->withErrors(['is_allowed' => $exception->getMessage()]);
         }
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Settings saved.')]);
-
         return to_route('instance.integrations.edit');
     }
 
@@ -54,8 +52,6 @@ final class IntegrationsSettingsController extends Controller
         $administrator = $request->user();
         abort_unless($administrator instanceof User, 403);
         $action->updateCimd($request->boolean('is_allowed'), $administrator);
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Settings saved.')]);
 
         return to_route('instance.integrations.edit');
     }

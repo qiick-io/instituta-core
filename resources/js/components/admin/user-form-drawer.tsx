@@ -6,6 +6,7 @@ import {
     withSelectedRoles,
 } from '@/components/admin/role-multi-select';
 import { UserGroupMultiSelect } from '@/components/admin/user-group-multi-select';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import { PasswordInput } from '@/components/password-input';
 import { Button } from '@/components/ui/button';
 import {
@@ -420,18 +421,27 @@ export function UserFormDrawer({
                     </FieldGroup>
                 </DrawerBody>
 
-                <DrawerFooter className="flex flex-row justify-end gap-2">
-                    <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => onCancel?.()}
-                    >
-                        {t('common.cancel')}
-                    </Button>
-                    {!readOnly && (
-                        <Button type="submit" disabled={form.processing}>
-                            {editing ? t('common.save') : t('common.create')}
+                <DrawerFooter>
+                    {readOnly ? (
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => onCancel?.()}
+                        >
+                            {t('common.cancel')}
                         </Button>
+                    ) : (
+                        <FormFooterActions
+                            primaryLabel={
+                                editing
+                                    ? t('users.form.save')
+                                    : t('users.form.create')
+                            }
+                            primaryType="submit"
+                            isProcessing={form.processing}
+                            onCancel={() => onCancel?.()}
+                            data-test="user-form-footer"
+                        />
                     )}
                 </DrawerFooter>
             </form>

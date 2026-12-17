@@ -297,6 +297,7 @@
             "confirmDescription": "Diese App benötigt deine Erlaubnis, um sich erneut zu verbinden.",
             "tabApps": "Ihre Apps",
             "tabClients": "Freigaben der Organisation",
+            "tabsLabel": "Ansichten verbundener Apps",
             "refresh": "Liste aktualisieren",
             "pending": "Widerruf läuft",
             "credentialsDisabled": "Die Zugangsdaten sind deaktiviert. Aktualisiere die Liste, um den Abschluss des Widerrufs zu prüfen.",
@@ -1679,7 +1680,9 @@
             "rolesLocked": "Sie können Ihre eigenen Rollen nicht ändern.",
             "groupsHint": "Gruppenrollen werden für Admin-Berechtigungen mit den direkten Rollen vereint.",
             "groupsPlaceholder": "Gruppen auswählen",
-            "username": "Benutzername"
+            "username": "Benutzername",
+            "create": "Benutzer erstellen",
+            "save": "Benutzer speichern"
         },
         "sessions": {
             "revoke": "Sitzungen widerrufen",
@@ -2006,8 +2009,12 @@
             "bulkForceDeleteTitle_one": "{{count}} ausgewählte Gruppe endgültig löschen?",
             "bulkForceDeleteTitle_other": "{{count}} ausgewählte Gruppen endgültig löschen?",
             "bulkForceDeleteDescription": "Ausgewählte Gruppen werden dauerhaft entfernt. Das kann nicht rückgängig gemacht werden.",
+            "bulkForceDeletePhrase_one": "{{count}} Gruppe endgültig löschen",
+            "bulkForceDeletePhrase_other": "{{count}} Gruppen endgültig löschen",
             "forceDeleteTitle": "Gruppe „{{name}}“ endgültig löschen?",
-            "forceDeleteDescription": "Diese Gruppe wird dauerhaft entfernt. Das kann nicht rückgängig gemacht werden."
+            "forceDeleteDescription": "Diese Gruppe wird dauerhaft entfernt. Das kann nicht rückgängig gemacht werden.",
+            "actionFailed": "Die Aktion ist fehlgeschlagen. Erneut versuchen oder abbrechen.",
+            "restoreFailed": "Die Wiederherstellung ist fehlgeschlagen. Erneut versuchen."
         },
         "title": "Gruppen",
         "newGroup": "Neue Gruppe",

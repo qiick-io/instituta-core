@@ -113,7 +113,10 @@ it('registers the explicitly chosen product after creating a client and product 
     $this->post(route('sources.store'), onboardingSourceFields($receipt, [
         'scope_type' => 'product', 'scope_id' => $product,
     ]))->assertRedirect(route('repositories.index'))->assertSessionHasNoErrors()
-        ->assertSessionHas('success', __('sources.added_to_destination'));
+        ->assertInertiaFlash('toast', [
+            'type' => 'success',
+            'message' => __('sources.added_to_destination'),
+        ]);
     $this->assertDatabaseHas('sources', [
         'scope_type' => 'product', 'organisation_id' => $this->organisation->id, 'company_id' => $client, 'product_id' => $product, 'provider' => 'github',
     ]);

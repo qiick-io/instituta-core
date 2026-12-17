@@ -34,8 +34,6 @@ final class SidebarSettingsController extends Controller
         $this->settings->save($values);
         $this->logInstanceSettingsUpdate($request, 'sidebar', $values);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Settings saved.')]);
-
         return to_route('instance.sidebar.edit');
     }
 }

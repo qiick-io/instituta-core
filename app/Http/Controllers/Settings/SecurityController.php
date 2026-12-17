@@ -73,8 +73,6 @@ class SecurityController extends Controller
 
         app(ActivityEventLoggerService::class)->settingsUpdated($user, ['password']);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Password updated.')]);
-
         return back();
     }
 }

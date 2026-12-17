@@ -44,8 +44,6 @@ final class InstanceSecuritySettingsController extends Controller
         $this->settings->save($values);
         $this->logInstanceSettingsUpdate($request, 'security', $values);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Settings saved.')]);
-
         return to_route('instance.security.edit');
     }
 }

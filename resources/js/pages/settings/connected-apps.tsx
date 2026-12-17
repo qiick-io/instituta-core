@@ -1,4 +1,4 @@
-import { Head, router, usePage } from '@inertiajs/react';
+import { Head, Link, router, usePage } from '@inertiajs/react';
 import { AppWindow } from 'lucide-react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,6 +13,10 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { useCan } from '@/hooks/use-can';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
+import {
+    activateLinkedTabOnSpace,
+    connectedAppsTabFromUrl,
+} from '@/lib/connected-apps-tab';
 import { oauthRequest, oauthResponseStatus } from '@/lib/mcp-oauth-http';
 import { toast } from '@/lib/toast';
 import connectedAppRoutes from '@/routes/mcp-oauth/connected-apps';
@@ -44,7 +48,11 @@ export default function ConnectedApps({
     const title = t('settingsNavigation.items.connected-apps');
     const canManageClients =
         Boolean(auth.canManageSettings) || adminOrganisations.length > 0;
-    const initialTab = url.includes('tab=clients') ? 'clients' : 'apps';
+    const activeTab = connectedAppsTabFromUrl(url);
+    const appsTabHref = connectedAppRoutes.index.url();
+    const clientsTabHref = connectedAppRoutes.index.url({
+        query: { tab: 'clients' },
+    });
     const appName = (app: ConnectedApp) =>
         app.client.name || t('settings.connectedApps.unknownClient');
     const pending = new Set([...pendingGrantIds, ...pendingResponses]);
@@ -177,13 +185,44 @@ export default function ConnectedApps({
                         description={t('settings.connectedApps.description')}
                     />
                     {canManageClients ? (
-                        <Tabs defaultValue={initialTab}>
-                            <TabsList>
-                                <TabsTrigger value="apps">
-                                    {t('settings.connectedApps.tabApps')}
+                        <Tabs
+                            value={activeTab}
+                            activationMode="manual"
+                            className="overflow-x-auto border-b"
+                        >
+                            <TabsList
+                                variant="line"
+                                aria-label={t(
+                                    'settings.connectedApps.tabsLabel',
+                                )}
+                            >
+                                <TabsTrigger
+                                    value="apps"
+                                    asChild
+                                    aria-controls={undefined}
+                                >
+                                    <Link
+                                        href={appsTabHref}
+                                        preserveScroll
+                                        preserveState
+                                        onKeyDown={activateLinkedTabOnSpace}
+                                    >
+                                        {t('settings.connectedApps.tabApps')}
+                                    </Link>
                                 </TabsTrigger>
-                                <TabsTrigger value="clients">
-                                    {t('settings.connectedApps.tabClients')}
+                                <TabsTrigger
+                                    value="clients"
+                                    asChild
+                                    aria-controls={undefined}
+                                >
+                                    <Link
+                                        href={clientsTabHref}
+                                        preserveScroll
+                                        preserveState
+                                        onKeyDown={activateLinkedTabOnSpace}
+                                    >
+                                        {t('settings.connectedApps.tabClients')}
+                                    </Link>
                                 </TabsTrigger>
                             </TabsList>
                             <TabsContent value="apps" className="mt-6">

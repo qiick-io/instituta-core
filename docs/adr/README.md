@@ -29,6 +29,7 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0019 | Step-up blocked recovery footer                     | 2026-12-16 | Accepted |
 | 0020 | Company and source list navigation                  | 2026-12-16 | Accepted |
 | 0021 | Use indexed perimeter lookups for scoped vault reads | 2026-12-16 | Accepted |
+| 0022 | Adopt admin UI interaction rules                    | 2026-12-16 | Accepted |
 
 ## Fleet decisions implemented here
 
