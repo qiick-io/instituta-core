@@ -35,10 +35,10 @@ vi.mock('@/hooks/use-scroll-region', () => ({
 describe('CardTableScroll', () => {
     it('keeps sticky header classes and accepts a region label', () => {
         const html = renderToStaticMarkup(
-            createElement(
-                CardTableScroll,
-                { className: 'max-h-64', label: 'Areas' },
-                createElement(
+            createElement(CardTableScroll, {
+                className: 'max-h-64',
+                label: 'Areas',
+                children: createElement(
                     'table',
                     null,
                     createElement(
@@ -60,7 +60,7 @@ describe('CardTableScroll', () => {
                         ),
                     ),
                 ),
-            ),
+            }),
         );
 
         expect(html).toContain('data-slot="card-table-scroll"');
