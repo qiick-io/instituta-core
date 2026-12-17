@@ -30,6 +30,7 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0020 | Company and source list navigation                  | 2026-12-16 | Accepted |
 | 0021 | Use indexed perimeter lookups for scoped vault reads | 2026-12-16 | Accepted |
 | 0022 | Adopt admin UI interaction rules                    | 2026-12-16 | Accepted |
+| 0023 | Internally scrolling card tables sticky header      | 2026-12-16 | Accepted |
 
 ## Fleet decisions implemented here
 
