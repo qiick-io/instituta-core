@@ -65,7 +65,7 @@ cp .env.docker.example .env
 docker compose up --build -d
 ```
 
-Multi-arch bake (no push): `docker buildx bake -f docker-bake.hcl production`. Publishing to GHCR is **maintainer-only** on a `v*` tag; agents never push images.
+Multi-arch bake (no push): `docker buildx bake -f docker-bake.hcl production`. CI pulls Docker Hub base and service images through `mirror.gcr.io`. Publishing to GHCR is **maintainer-only** on a `v*` tag; agents never push images.
 
 ## Contract surfaces
 
