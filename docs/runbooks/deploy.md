@@ -24,7 +24,7 @@ For an existing instance, use `php artisan instituta:upgrade --force --no-intera
 
 For a new instance, run migrations in the deploy pipeline and use `php artisan instituta:setup-link` in Cloud Commands. Open the link and follow [First run](../installation.md#first-run). Manage the database connection and `APP_URL` in the Cloud environment. The installer refuses to modify the serving replica's `.env` unless explicitly passed `--write-env`.
 
-For a disposable beta database reset, stop the existing queue workers and scheduler before resetting the database. Start them again after the deploy command has finished and `php artisan instituta:check` succeeds. The existing release may keep running while the deploy command prepares the next one.
+For a disposable beta database reset, stop the existing queue workers and scheduler before resetting the database. Start them again after the deploy command has finished and `php artisan instituta:check` succeeds. The existing release may keep running while the deploy command prepares the next one. [Laravel Cloud deployment lifecycle](https://laravel.com/cloud/docs/deployments#introduction)
 
 ### MySQL flex suspend / “server has gone away”
 
