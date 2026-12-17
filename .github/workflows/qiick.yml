@@ -33,7 +33,7 @@ jobs:
       phpstan-max-advisory: true
 
   conformance:
-    uses: qiick-io/app-ui/.github/workflows/conformance.yml@0d97ae1429a856411c76e6de1ec258cae0eabab6 # v0.15.0
+    uses: qiick-io/app-ui/.github/workflows/conformance.yml@5f6a3fc9e61119ca4d6ba02f25c17ff9f99896d4 # app-ui develop after #480
 
   ui-quality:
     uses: qiick-io/app-ui/.github/workflows/ui-quality.yml@0d97ae1429a856411c76e6de1ec258cae0eabab6 # v0.15.0
