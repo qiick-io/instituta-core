@@ -1114,7 +1114,9 @@
         },
         "keys": {
             "nativePublish": "Publish native changes",
+            "nativePublishDescription": "Write is required to publish eligible native edits in publisher-only mode when the key creator has live publish permission, and for protected changes to authoritative documents. In Direct mode, Brain Write alone can still publish eligible ordinary native changes without this grant. Some changes still route to review. With No access, a permitted Brain Read can still query authoritative material within its perimeter, but this key cannot use the publish grant.",
             "nativeDelete": "Request native deletions",
+            "nativeDeleteDescription": "Write lets this key request deletion of native documents. Applying the deletion still needs a signed-in reviewer with delete rights, Brain Write on the key, the creator’s live delete permission, and the Publish grant when the target is authoritative. There is no Read for this row. No access means this key cannot request deletions.",
             "title": "API keys",
             "description": "Read-only list of keys for this owner. Create and revoke stay in Artisan.",
             "artisanHint": "Create a key for each agent; revoke it here when the agent should stop.",
@@ -1144,7 +1146,10 @@
             "fieldMaxVisibility": "Widest visibility",
             "colPrincipal": "Principal",
             "scopeRequired": "Choose Read or Write access for the Brain.",
-            "scopeDescription": "Read queries the Brain over MCP and REST. Write includes Read. Native changes can publish immediately in a Direct scope. Other changes may require a signed-in reviewer.",
+            "oauthScopeDescription": "No access withholds Brain MCP tools for this client. Read queries the Brain over MCP within the selected organisation and restrictions. Write also creates proposals within those bounds; native publishing still follows the Publish and Delete grants and the scope’s publishing mode. Some changes still need a signed-in reviewer. This OAuth credential cannot call the REST API.",
+            "scopeDescription": "No access prevents issuing this key because at least Read is required. Read queries the Brain over MCP and REST within the selected scope and restrictions. Write also creates proposals within those bounds; native publishing still follows the Publish and Delete grants and the scope’s publishing mode. Some changes still need a signed-in reviewer.",
+            "scopeDescriptionGuest": "No access prevents issuing this key because at least Read is required. Guest keys can only use Read to query within the selected scope and restrictions. Write is not available for Guest.",
+            "scopeDescriptionIssuerReadOnly": "No access prevents issuing this key because at least Read is required. Read queries within the selected scope and restrictions. Your current access can only issue Read keys, so Write is unavailable here.",
             "issuerWriteDisabled": "Write keys need a role that can propose Brain changes. Your current access can only issue Read keys.",
             "guestWriteDisabled": "Guest keys can read the Brain. Choose a different role to allow proposals.",
             "rotateError": "The API key could not be rotated.",
@@ -1154,9 +1159,7 @@
             "brainAccess": "Brain access",
             "brainAccessDescription": "Limit what this key can see and who it acts as inside the Brain.",
             "sourcesResourceLabel": "Sources (MCP tools)",
-            "sourcesScopeDescription": "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm.",
-            "nativePublishDescription": "Write publishes native Brain changes when the scope allows. Needs Write on the Brain resource.",
-            "nativeDeleteDescription": "Write requests native deletions when the scope allows. Needs Write on the Brain resource."
+            "sourcesScopeDescription": "No access withholds the source-management tools. Read lists source status within scope and can list usable connections for owners. Write cannot add sources. It can queue syncs, change repository sync schedules, lower eligible repository trust and request protected changes. Write requires the key and creator to be Owners of the whole scope, without area or folder limits. Keys never handle secrets; trust increases and personal data wait for a person to confirm."
         },
         "clients": {
             "title": "Clients",
@@ -2133,7 +2136,7 @@
         },
         "scopes": {
             "legend": "Permissions",
-            "description": "What the key can do with each resource. Write includes read.",
+            "description": "Each row names one resource. No access withholds that row’s permission. Read allows the resource’s view operations where they exist. Write includes those Read operations where they exist, and allows the resource’s change operations. The line under each label matches what the server allows for that resource; some rows are write-only.",
             "none": "No access",
             "unavailable": "Your account cannot grant access to this resource.",
             "unavailableLevel": "The selected access level is unavailable. Choose another level.",
@@ -2143,7 +2146,8 @@
             "setAll": "Set all to",
             "setAllPlaceholder": "Choose a level",
             "maximum": "Maximum available",
-            "maximumAvailable": "Highest you can grant: {{level}}."
+            "maximumAvailable": "Highest you can grant: {{level}}.",
+            "missingDescription": "No product description was provided for this permission. Confirm what the server allows before granting it."
         },
         "secret": {
             "createdTitle": "Copy the key for “{{name}}”",
@@ -2406,8 +2410,7 @@
             "stepUp": "Confirm your identity to connect this app.",
             "sensitiveRequiresWrite": "Select Write access to enable these additional permissions.",
             "publishScope": "Allow publishing brain changes",
-            "deleteScope": "Allow requesting deletion of brain items",
-            "brainScopeDescription": "No access hides the brain. Read lists sources and items. Write changes brain data."
+            "deleteScope": "Allow requesting deletion of brain items"
         }
     },
     "passwordInput": {

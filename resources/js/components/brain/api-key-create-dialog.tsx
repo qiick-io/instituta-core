@@ -100,9 +100,9 @@ function permissionResources(
     const canGrantWrite = canIssueWriteKey && values.role !== 'guest';
     const scopeDescription =
         values.role === 'guest'
-            ? t('brain.keys.guestWriteDisabled')
+            ? t('brain.keys.scopeDescriptionGuest')
             : !canIssueWriteKey
-              ? t('brain.keys.issuerWriteDisabled')
+              ? t('brain.keys.scopeDescriptionIssuerReadOnly')
               : t('brain.keys.scopeDescription');
 
     return [
@@ -125,22 +125,23 @@ function permissionResources(
                 [
                     'brain-publish',
                     t('brain.keys.nativePublish'),
-                    t('brain.keys.nativePublishDescription'),
                     canIssuePublishKey,
                 ],
                 [
                     'brain-delete',
                     t('brain.keys.nativeDelete'),
-                    t('brain.keys.nativeDeleteDescription'),
                     canIssueDeleteKey,
                 ],
             ] as const
         )
-            .filter(([, , , isAllowed]) => isAllowed)
-            .map(([resource, label, description]) => ({
+            .filter(([, , isAllowed]) => isAllowed)
+            .map(([resource, label]) => ({
                 resource,
                 label,
-                description,
+                description:
+                    resource === 'brain-publish'
+                        ? t('brain.keys.nativePublishDescription')
+                        : t('brain.keys.nativeDeleteDescription'),
                 availableActions: ['write'] as const,
                 disabledActions:
                     canGrantWrite &&
