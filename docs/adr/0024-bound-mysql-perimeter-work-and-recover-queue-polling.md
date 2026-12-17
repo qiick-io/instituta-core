@@ -26,4 +26,4 @@ The application sends fewer perimeter queries in the measured workload. MySQL st
 
 - [Bound live MySQL keyword ranking](0010-bound-mysql-keyword-candidates.md)
 - [Read the vault from one MySQL snapshot](0014-repeatable-read-vault-snapshots.md)
-- [Implementation pull request](https://github.com/qiick-io/instituta-core/pulls?q=is%3Apr+head%3Afix%2Fmysql-memory-and-worker-recovery)
+- [Implementation pull request](https://github.com/qiick-io/instituta-core/pull/706)
