@@ -10,6 +10,31 @@ use PragmaRX\Google2FA\Google2FA;
 /** Complete the shared password prompt, on its own page or over a submitted draft. */
 function confirmBrowserIdentity(mixed $page, bool $isDialog = true, string $value = 'password'): mixed
 {
+    $page->script(<<<'JS'
+        () => {
+            if (window.__dbg) { return; }
+            window.__dbg = [];
+            const t0 = performance.now();
+            let last = '';
+            const origFetch = window.fetch;
+            window.fetch = (...a) => { const u = typeof a[0] === 'string' ? a[0] : a[0].url; return origFetch(...a).then((r) => { window.__dbg.push([Math.round(performance.now() - t0), 'fetch', new URL(u, location.href).pathname, r.status]); return r; }); };
+            const open = XMLHttpRequest.prototype.open;
+            XMLHttpRequest.prototype.open = function (m, u, ...o) { this.addEventListener('loadend', () => window.__dbg.push([Math.round(performance.now() - t0), 'xhr', m, new URL(u, location.href).pathname, this.status])); return open.call(this, m, u, ...o); };
+            setInterval(() => {
+                const now = JSON.stringify([...document.querySelectorAll('[role="alertdialog"],[role="dialog"]')].map((d) => [d.getAttribute('role'), d.getAttribute('data-state'), [...d.querySelectorAll('input')].map((i) => [i.id, i.autocomplete, i.value.length]), d.innerText.slice(0, 80)]));
+                if (now !== last) { last = now; window.__dbg.push([Math.round(performance.now() - t0), now]); }
+            }, 25);
+        }
+        JS);
+    try {
+        return confirmBrowserIdentityInner($page, $isDialog, $value);
+    } catch (Throwable $exception) {
+        throw new RuntimeException('DBG708 '.json_encode($page->script('() => window.__dbg')), 0, $exception);
+    }
+}
+
+function confirmBrowserIdentityInner(mixed $page, bool $isDialog = true, string $value = 'password'): mixed
+{
     $passwordInput = 'input[autocomplete="current-password"]';
     $form = ($isDialog ? '[role="alertdialog"] ' : '').'form:has('.$passwordInput.')';
     $password = $form.' '.$passwordInput;
