@@ -7,7 +7,7 @@ ARG PHP_VERSION=8.4.27
 # Pin phpredis; install from GitHub tarball (bypass flaky pecl.php.net channel lookups).
 ARG PHPREDIS_VERSION=6.3.0
 
-FROM php:${PHP_VERSION}-fpm-bookworm AS php-base
+FROM mirror.gcr.io/library/php:${PHP_VERSION}-fpm-bookworm AS php-base
 
 ARG PHPREDIS_VERSION
 
@@ -26,7 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && apt-get purge -y --auto-remove $PHPIZE_DEPS \
     && rm -rf /var/lib/apt/lists/*
 
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+COPY --from=mirror.gcr.io/library/composer:2 /usr/bin/composer /usr/bin/composer
 WORKDIR /var/www/html
 
 # -----------------------------------------------------------------------------
@@ -37,8 +37,8 @@ FROM php-base AS node-base
 # The Node binary copied from node:26-bookworm links against libatomic.
 RUN apt-get update && apt-get install -y --no-install-recommends libatomic1 \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=node:26-bookworm /usr/local/bin/node /usr/local/bin/node
-COPY --from=node:26-bookworm /usr/local/lib/node_modules /usr/local/lib/node_modules
+COPY --from=mirror.gcr.io/library/node:26-bookworm /usr/local/bin/node /usr/local/bin/node
+COPY --from=mirror.gcr.io/library/node:26-bookworm /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
     && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
 
