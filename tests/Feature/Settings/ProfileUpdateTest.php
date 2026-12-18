@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -10,6 +11,8 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use Laravel\Fortify\Fortify;
+use PragmaRX\Google2FA\Google2FA;
 use Spatie\Activitylog\Models\Activity;
 
 it('profile page is displayed', function (): void {
@@ -214,9 +217,19 @@ it('user deletion erases personal data from app tables', function (): void {
         'old' => ['name' => 'Old key'],
     ])->event('updated')->log('updated');
 
-    $this->actingAs($user)->delete(route('profile.destroy'), [
+    // An account with an authenticator app needs the password and a code together to delete itself.
+    $this->withoutAutomaticIdentityConfirmation()->signInForConfirmation($user);
+    $context = $this->deleteJson(route('profile.destroy'))->assertStatus(423)->json('context');
+    $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'password'])->assertForbidden();
+    $secret = 'JBSWY3DPEHPK3PXP';
+    $user->forceFill(['two_factor_secret' => Fortify::currentEncrypter()->encrypt($secret)])->save();
+    $proof = $this->identityProof($context, 'password_and_totp', [
         'password' => 'password',
-    ])->assertRedirect(route('home'));
+        'code' => (new Google2FA)->oathTotp($secret, intdiv(now()->getTimestamp(), 30)),
+        'typed_name' => 'Jane Doe',
+    ])['proof'];
+    $this->delete(route('profile.destroy'), ['typed_name' => 'Jane Doe'], [RequireIdentityConfirmationMiddleware::PROOF => $proof])
+        ->assertRedirect(route('home'));
 
     $erasedUser = User::withTrashed()->findOrFail($user->id);
     expect($erasedUser->email)->not->toBe('jane.doe@example.com')
@@ -247,29 +260,16 @@ it('user deletion erases personal data from app tables', function (): void {
     }
 });
 
-it('correct password must be provided to delete account', function (): void {
+it('keeps the account when the identity confirmation fails', function (): void {
     $user = User::factory()->create();
+    $this->withoutAutomaticIdentityConfirmation()->signInForConfirmation($user);
+    $url = route('profile.destroy');
 
-    $response = $this
-        ->actingAs($user)
-        ->from(route('profile.edit'))
-        ->delete(route('profile.destroy'), [
-            'password' => 'wrong-password',
-        ]);
-
-    $response
-        ->assertSessionHasErrors('password')
-        ->assertRedirect(route('profile.edit'));
-
-    $this->assertNotNull($user->fresh());
-});
-
-it('rejects a malformed password before deleting an account', function (mixed $password): void {
-    $user = User::factory()->create();
-
-    $this->actingAs($user)->deleteJson(route('profile.destroy'), [
-        'password' => $password,
-    ])->assertUnprocessable()->assertJsonValidationErrors('password');
+    $context = $this->deleteJson($url)->assertStatus(423)->json('context');
+    $attempt = $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'password'])->assertOk()->json('attempt');
+    $this->postJson(route('access.step-up.verify'), ['attempt' => $attempt, 'password' => 'wrong-password', 'typed_name' => $user->name])
+        ->assertUnprocessable()->assertJsonMissingPath('proof');
+    $this->deleteJson($url, ['typed_name' => $user->name])->assertStatus(423);
 
     $this->assertNotSoftDeleted($user);
-})->with(['whitespace' => ['   '], 'array' => [['password']]]);
+});

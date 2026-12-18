@@ -11,6 +11,8 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Route;
 
+require_once __DIR__.'/BrowserIdentityConfirmation.php';
+
 it('shows a guest permission error title and description once', function (string $scheme): void {
     Route::middleware('web')->get('/__test/guest-forbidden', fn () => abort(403));
 
@@ -133,7 +135,8 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
     expect(ApiKey::query()->count())->toBe(0);
 
     $page->type($expiry, $expiryText)
-        ->click($submit)
+        ->click($submit);
+    confirmBrowserIdentity($page)
         ->waitForText('Copy the key for “Calendar expiry test”')
         ->assertAttribute($secretDialog, 'role', 'alertdialog')
         ->assertVisible($secretDialog.' button[aria-label="Copy the key"]')
@@ -177,7 +180,8 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
     $browserPage->locator(':focus')->press('Escape');
     $detail->waitFor(['state' => 'detached']);
 
-    $page->click('[data-test="api-key-rotate"]')
+    $page->click('[data-test="api-key-rotate"]');
+    confirmBrowserIdentity($page)
         ->waitForText('Copy the new secret for “Calendar expiry test”')
         ->assertDisabled($done)
         ->click($acknowledge)
@@ -186,6 +190,7 @@ it('issues, rotates and revokes an agent key with one-time secrets and a fresh c
         ->click('[data-test="api-key-revoke"]')
         ->waitForText('Revoke “Calendar expiry test”?')
         ->click('Revoke');
+    confirmBrowserIdentity($page);
     $revokedBadge = $page->page()->locator('tbody')->getByText('Revoked', true);
     $revokedBadge->waitFor();
 

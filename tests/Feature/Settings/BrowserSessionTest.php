@@ -5,6 +5,9 @@ declare(strict_types=1);
 use App\Models\User;
 use App\Services\BrowserSessionService;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\StepUp\StepUpSessionService;
+use Qiick\Access\StepUp\StepUpStateService;
+use Qiick\Access\StepUp\StepUpStoreService;
 
 /**
  * Insert a session row as the database session driver would.
@@ -21,6 +24,15 @@ function insertSessionRow(User $user, string $sessionId, string $userAgent, int 
     ]);
 }
 
+/** The revoked browser's confirmations are ended in the state the consumed proof was written to. */
+function hasEndedConfirmations(User $user, string $sessionId): bool
+{
+    return app(StepUpStoreService::class)->write(
+        (string) $user->getKey(),
+        fn (StepUpStateService $state): bool => $state->get(StepUpSessionService::prefix($sessionId).'terminated') === true,
+    );
+}
+
 beforeEach(function () {
     config(['session.driver' => 'database']);
 
@@ -28,10 +40,9 @@ beforeEach(function () {
     $this->actingAs($this->user)->withSession(['auth.password_confirmed_at' => time()]);
 });
 
-test('the sessions page needs a recent password confirmation', function () {
-    $this->flushSession();
-
-    $this->get(route('sessions.index'))
+test('the sessions page needs a recent identity confirmation', function () {
+    // Laravel's password timestamp alone no longer opens the page.
+    $this->withoutAutomaticIdentityConfirmation()->get(route('sessions.index'))
         ->assertRedirect(route('password.confirm'));
 });
 
@@ -43,11 +54,11 @@ test('the sessions page lists the user browsers without raw session ids', functi
 
     $response->assertInertia(fn ($page) => $page
         ->component('settings/sessions')
-        ->has('sessions', 1)
-        ->where('sessions.0.browser', 'Chrome')
-        ->where('sessions.0.platform', 'Windows')
-        ->where('sessions.0.ipAddress', '203.0.113.7')
-        ->where('sessions.0.publicId', hash('sha256', 'other-session-id')));
+        // The browser that confirmed its identity is listed next to the other one.
+        ->has('sessions', 2)
+        ->where('sessions', fn ($sessions): bool => collect($sessions)->contains(fn (array $session): bool => $session['browser'] === 'Chrome'
+            && $session['platform'] === 'Windows' && $session['ipAddress'] === '203.0.113.7'
+            && $session['publicId'] === hash('sha256', 'other-session-id'))));
 
     expect($response->getContent())->not->toContain('other-session-id')
         ->and($response->getContent())->not->toContain('someone-else');
@@ -59,7 +70,8 @@ test('a user signs out one of their other browsers', function () {
     $this->delete(route('sessions.destroy', hash('sha256', 'other-session-id')))
         ->assertRedirect(route('sessions.index'));
 
-    expect(DB::table('sessions')->where('id', 'other-session-id')->exists())->toBeFalse();
+    expect(DB::table('sessions')->where('id', 'other-session-id')->exists())->toBeFalse()
+        ->and(hasEndedConfirmations($this->user, 'other-session-id'))->toBeTrue();
 });
 
 test('a user cannot sign out a browser of another user', function () {
@@ -91,13 +103,17 @@ test('signing out all other browsers keeps the current one and cycles the rememb
     $this->delete(route('sessions.destroy-others'))->assertRedirect(route('sessions.index'));
 
     expect(DB::table('sessions')->where('user_id', $this->user->getKey())->whereIn('id', ['other-session-a', 'other-session-b'])->exists())->toBeFalse()
-        ->and($this->user->refresh()->remember_token)->not->toBe('old-remember-token');
+        ->and($this->user->refresh()->remember_token)->not->toBe('old-remember-token')
+        ->and(hasEndedConfirmations($this->user, 'other-session-a'))->toBeTrue()
+        ->and(hasEndedConfirmations($this->user, 'other-session-b'))->toBeTrue();
 });
 
 test('the user agent is reduced to browser and platform', function (string $userAgent, string $browser, string $platform) {
     insertSessionRow($this->user, 'agent-session', $userAgent, time());
 
-    $session = app(BrowserSessionService::class)->sessionsFor($this->user, 'current')[0];
+    // The signed-in test browser has its own row, so find the inserted one.
+    $session = collect(app(BrowserSessionService::class)->sessionsFor($this->user, 'current'))
+        ->firstWhere('publicId', hash('sha256', 'agent-session'));
 
     expect($session->browser)->toBe($browser)
         ->and($session->platform)->toBe($platform);

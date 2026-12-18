@@ -1,68 +1,48 @@
 import { LogOut } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
-import { StepUpDialog } from '@/components/step-up-dialog';
-import { oauthRequest, oauthResponseStatus, oauthStepUpTransport } from '@/lib/mcp-oauth-http';
+import { oauthRequest, oauthResponseStatus } from '@/lib/mcp-oauth-http';
 import { toast } from '@/lib/toast';
 import { destroy } from '@/routes/users/sessions';
-import { edit as security } from '@/routes/security';
 import type { AdminUserRow } from '@/types';
 
+/** The server challenges the request and the shared dialog confirms the administrator. */
 export function RevokeUserSessions({ user }: { user: AdminUserRow }) {
     const { t } = useTranslation();
-    const [confirmation, setConfirmation] = useState<'new' | 'expired' | null>(null);
     const [isRevoking, setIsRevoking] = useState(false);
-    const transport = useMemo(() => oauthStepUpTransport('sessions.admin-revoke', user.id), [user.id]);
 
-    async function revoke(proof?: string) {
-        setConfirmation(null);
+    async function revoke() {
         setIsRevoking(true);
         try {
-            await oauthRequest({
-                ...destroy(user.id),
-                headers: { 'X-Mcp-OAuth-Step-Up': proof ?? '' },
-            });
+            await oauthRequest({ ...destroy(user.id) });
             toast.success(t('users.sessions.revoked'));
         } catch (error) {
-            switch (oauthResponseStatus(error)) {
-                case 423:
-                    setConfirmation('expired');
-                    break;
-                case 409:
-                    toast.error(t('users.sessions.appsIncomplete'));
-                    break;
-                default:
-                    toast.error(t('users.sessions.failed'));
+            if (error instanceof DOMException && error.name === 'AbortError') {
+                return;
             }
+            toast.error(
+                t(
+                    oauthResponseStatus(error) === 409
+                        ? 'users.sessions.appsIncomplete'
+                        : 'users.sessions.failed',
+                ),
+            );
         } finally {
             setIsRevoking(false);
         }
     }
 
     return (
-        <>
-            <HeaderIconButton
-                type="button"
-                variant="outline"
-                size="icon-sm"
-                label={t('users.sessions.revoke')}
-                disabled={isRevoking}
-                onClick={() => setConfirmation('new')}
-            >
-                <LogOut className="size-3.5" />
-            </HeaderIconButton>
-            {confirmation && (
-                <StepUpDialog
-                    open
-                    description={t('users.sessions.confirm', { name: user.name })}
-                    expired={confirmation === 'expired'}
-                    recoveryHref={security.url()}
-                    transport={transport}
-                    onCancel={() => setConfirmation(null)}
-                    onConfirmed={({ proof }) => void revoke(proof)}
-                />
-            )}
-        </>
+        <HeaderIconButton
+            type="button"
+            variant="outline"
+            size="icon-sm"
+            label={t('users.sessions.revoke')}
+            disabled={isRevoking}
+            onClick={() => void revoke()}
+        >
+            <LogOut className="size-3.5" />
+        </HeaderIconButton>
     );
 }

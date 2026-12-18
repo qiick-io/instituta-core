@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\RequireRecentIdentityMiddleware;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -33,7 +34,7 @@ it('security page is displayed', function (): void {
         );
 });
 
-it('security page requires password confirmation when enabled', function (): void {
+it('security page requires a recent identity confirmation', function (): void {
     $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
 
     $user = User::factory()->create();
@@ -43,9 +44,11 @@ it('security page requires password confirmation when enabled', function (): voi
         'confirmPassword' => true,
     ]);
 
-    $response = $this->actingAs($user)
+    $response = $this->withoutAutomaticIdentityConfirmation()->actingAs($user)
+        ->withSession(['auth.password_confirmed_at' => time()])
         ->get(route('security.edit'));
 
+    // Laravel's password timestamp alone no longer opens the page.
     $response->assertRedirect(route('password.confirm'));
 });
 
@@ -58,7 +61,8 @@ it('preserves pending two-factor enrollment during deferred sidebar reloads', fu
         ->get(route('security.edit'))
         ->assertInertia(function (Assert $page) use ($user): void {
             app(EnableTwoFactorAuthentication::class)($user);
-            $this->withSession(['two_factor_confirming_at' => time() - 1]);
+            // Enabling changes the account's factors: the interface finishes its Security visit.
+            $this->withSession(['two_factor_confirming_at' => time() - 1, RequireRecentIdentityMiddleware::SECURITY_CONTINUATION => ['expires' => time() + 10, 'page' => true]]);
 
             $page->reloadOnly(['review', 'notifications'], fn (Assert $partial) => $partial
                 ->has('review')

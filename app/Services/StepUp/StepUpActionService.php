@@ -1,0 +1,319 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\StepUp;
+
+use App\Brain\Enums\TrustLevelEnum;
+use App\Enums\NativePublishingModeEnum;
+use App\Models\Role;
+use App\Models\Source;
+use App\Models\SourcePolicyRequest;
+use App\Models\User;
+use App\Services\NativePublishingPolicyService;
+use App\Services\SessionPerimeterService;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Str;
+use Laravel\Passkeys\Passkey;
+use Qiick\Access\Data\StepUpActionData;
+use Qiick\Access\Enums\StepUpRequirementEnum as Requirement;
+use Qiick\Access\StepUp\StepUpService;
+
+/** Resolves assurance from named routes and binds each proof to the original action and draft. */
+final class StepUpActionService
+{
+    /**
+     * Pages and reads that reuse one confirmation for five minutes.
+     *
+     * @var list<string>
+     */
+    public const array RECENT = [
+        'security.edit', 'profile.export', 'sessions.index', 'passkey.registration-options',
+    ];
+
+    /**
+     * Writes and secret reads that consume a single-use proof bound to the submitted request.
+     *
+     * @var list<string>
+     */
+    public const array PROTECTED = [
+        'profile.update', 'profile.destroy', 'user-password.update', 'sessions.destroy', 'sessions.destroy-others',
+        'passkey.store', 'passkey.destroy', 'two-factor.enable', 'two-factor.confirm', 'two-factor.disable',
+        'two-factor.qr-code', 'two-factor.secret-key', 'two-factor.recovery-codes', 'two-factor.regenerate-recovery-codes',
+        'api-keys.store', 'api-keys.rotate', 'api-keys.destroy',
+        'users.store', 'users.update', 'users.destroy', 'users.password-reset', 'users.sessions.destroy',
+        'invitations.store', 'invitations.update',
+        'groups.store', 'groups.update', 'groups.destroy', 'groups.restore', 'groups.force-delete', 'groups.bulk-actions',
+        'roles.store', 'roles.update', 'roles.destroy', 'permissions.sync',
+        'passport.authorizations.approve', 'mcp-oauth.admin.grants.destroy', 'mcp-oauth.connected-apps.destroy',
+        'instance.integrations.mcp-oauth.update', 'instance.integrations.mcp-oauth.cimd.update', 'instance.security.update',
+        'sources.store', 'sources.move', 'repositories.trust.update', 'repositories.personal-data.update',
+        'review.proposals.source-policy.update', 'review.proposals.publishing.update',
+        'integrations.git-credentials.update',
+    ];
+
+    public const string REUSABLE = 'recent';
+
+    private const string CONTEXTS = 'identity_confirmation.contexts';
+
+    private const int REMEMBERED_CONTEXTS = 10;
+
+    public function __construct(
+        private readonly StepUpAuthorizationService $authorization,
+        private readonly SessionPerimeterService $sessions,
+        private readonly NativePublishingPolicyService $publishing,
+    ) {}
+
+    public function resolve(Request $request, User $user, ?string $reference): ?StepUpActionData
+    {
+        if ($reference === self::REUSABLE) {
+            return $this->recent();
+        }
+
+        if ($reference !== null) {
+            return $this->remembered($request, $user, $reference);
+        }
+
+        $name = $request->route()?->getName();
+        if (in_array($name, self::RECENT, true)) {
+            return $this->recent();
+        }
+
+        if (! in_array($name, self::PROTECTED, true) || ! $this->requiresProof($request, $user)
+            || ! $this->authorization->allowsRequest($request, $user)) {
+            return null;
+        }
+
+        $parameters = [];
+        foreach ($request->route()->parameters() as $key => $value) {
+            $parameters[$key] = $value instanceof Model ? $this->boundState($value) : $value;
+        }
+
+        return new StepUpActionData(
+            purpose: $name,
+            fingerprint: hash_hmac('sha256', serialize([
+                $user->id, $request->method(), $parameters,
+                $this->normalise($request->except(['_token', '_method', 'typed_name', ...array_keys($request->allFiles())])),
+                $this->policyRequestDigest($request),
+                $this->submittedRoles($request),
+            ]), Crypt::getKey()),
+            requirement: $this->requirement($name, $request, $user),
+            requiresSingleUse: true,
+            typedName: $name === 'profile.destroy' ? $user->name : null,
+        );
+    }
+
+    /** A proof is needed only for the part of a route that is sensitive. */
+    public function requiresProof(Request $request, User $user): bool
+    {
+        $source = $request->route('source');
+
+        return match ($request->route()?->getName()) {
+            'profile.update' => is_string($request->input('email')) && User::normaliseEmail($request->input('email')) !== $user->email,
+            'sources.store' => $this->raisesTrust($request, null) || $request->boolean('allows_personal_data'),
+            'repositories.trust.update' => $source instanceof Source && $this->raisesTrust($request, $source),
+            'repositories.personal-data.update' => $request->boolean('allows_personal_data'),
+            'review.proposals.publishing.update' => $this->removesFourEyes($request),
+            // Renaming a credential or moving its expiry keeps the stored secret.
+            'integrations.git-credentials.update' => $request->filled('secret'),
+            // Without a pending or confirmed enrollment there is no secret to protect: Fortify answers empty.
+            'two-factor.qr-code', 'two-factor.secret-key' => $user->two_factor_secret !== null,
+            default => true,
+        };
+    }
+
+    public function remember(Request $request, User $user, StepUpActionData $action): string
+    {
+        $reference = bin2hex(random_bytes(24));
+        $contexts = $request->session()->get(self::CONTEXTS, []);
+        $contexts[$reference] = [
+            'purpose' => $action->purpose,
+            'fingerprint' => $action->fingerprint,
+            'requirement' => $action->requirement->name,
+            'typed_name' => $action->typedName,
+            'user' => $user->id,
+            'expires' => now()->getTimestamp() + StepUpService::FRESHNESS,
+            'pending' => $this->pendingConsentDigest($request),
+        ];
+        $request->session()->put(self::CONTEXTS, array_slice($contexts, -self::REMEMBERED_CONTEXTS, preserve_keys: true));
+
+        return $reference;
+    }
+
+    /** The browser's opaque reference resolves to the action the server challenged, while it is still allowed. */
+    private function remembered(Request $request, User $user, string $reference): ?StepUpActionData
+    {
+        if (preg_match('/\A[0-9a-f]{48}\z/D', $reference) !== 1) {
+            return null;
+        }
+
+        $entry = $request->session()->get(self::CONTEXTS.'.'.$reference);
+        if (! is_array($entry) || $entry['user'] !== $user->id || $entry['expires'] <= now()->getTimestamp()
+            || ! $this->authorization->allowsPurpose($entry['purpose'], $user)
+            || ($entry['purpose'] === 'passport.authorizations.approve' && $entry['pending'] !== $this->pendingConsentDigest($request))) {
+            return null;
+        }
+
+        $requirement = array_column(Requirement::cases(), null, 'name')[$entry['requirement']] ?? null;
+
+        return $requirement === null ? null : new StepUpActionData(
+            purpose: $entry['purpose'],
+            fingerprint: $entry['fingerprint'],
+            requirement: $requirement,
+            requiresSingleUse: true,
+            typedName: $entry['typed_name'],
+        );
+    }
+
+    private function requirement(string $name, Request $request, User $user): Requirement
+    {
+        return match ($name) {
+            'profile.update', 'profile.destroy', 'user-password.update',
+            'sources.move', 'repositories.personal-data.update' => Requirement::StrongOrPasswordOnly,
+            // Rules to follow need a passkey, or the password with an authenticator code. Other trust
+            // and personal-data decisions keep working for local password-only accounts.
+            'sources.store', 'repositories.trust.update', 'review.proposals.source-policy.update' => $this->promotesToAuthoritative($request)
+                ? Requirement::Strong
+                : Requirement::StrongOrPasswordOnly,
+            'users.update' => $this->userUpdateRequirement($request, $user),
+            'passkey.store' => $request->boolean('replace_lost_passkey') ? Requirement::ReplacePasskey : Requirement::FirstFactor,
+            'two-factor.enable', 'two-factor.confirm', 'two-factor.qr-code', 'two-factor.secret-key' => Requirement::FirstFactor,
+            'passkey.destroy', 'two-factor.disable', 'two-factor.recovery-codes', 'two-factor.regenerate-recovery-codes',
+            // Every app approval keeps Instituta's rule: a passkey, or the password with an authenticator code.
+            'passport.authorizations.approve', 'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy' => Requirement::Strong,
+            default => Requirement::Recent,
+        };
+    }
+
+    /** Changing another account's sign-in details, or one's own account, is as sensitive as the profile routes. */
+    private function userUpdateRequirement(Request $request, User $actor): Requirement
+    {
+        $target = $request->route('user');
+        $email = $request->input('email');
+        $changesCredentials = $request->filled('password')
+            || ($target instanceof User && is_string($email) && User::normaliseEmail($email) !== $target->email);
+
+        return ($target instanceof User && $target->is($actor)) || $changesCredentials
+            ? Requirement::StrongOrPasswordOnly
+            : Requirement::Recent;
+    }
+
+    /**
+     * A person's own choice arrives in the form. A delegated request is read from the stored row,
+     * so the submitted form cannot lower the assurance an agent's request needs.
+     */
+    private function promotesToAuthoritative(Request $request): bool
+    {
+        if ($request->input('trust_level') === TrustLevelEnum::Authoritative->value) {
+            return true;
+        }
+
+        return Str::isUuid($request->input('policy_request_id'))
+            && SourcePolicyRequest::query()->useWritePdo()->whereKey($request->input('policy_request_id'))
+                ->where('trust_level', TrustLevelEnum::Authoritative->value)->exists();
+    }
+
+    /** Only the change that drops the second reviewer needs a proof: other rule edits stay unprompted. */
+    private function removesFourEyes(Request $request): bool
+    {
+        $perimeter = $this->sessions->optionalPerimeter($request);
+        $settings = $perimeter === null ? null : $this->publishing->settings($perimeter);
+
+        return $settings !== null && $settings['canSetRule'] && $settings['fourEyes']
+            && ! ($request->input('mode') === NativePublishingModeEnum::AlwaysReview->value && $request->boolean('four_eyes'));
+    }
+
+    /**
+     * The stored state a proof stays bound to. A passkey updates its own counter and last use when
+     * it confirms, so it is bound by identity. A role is bound with the permissions it grants.
+     *
+     * @return array<array-key, mixed>
+     */
+    private function boundState(Model $model): array
+    {
+        if ($model instanceof Passkey) {
+            return [$model->getKey(), $model->getRawOriginal('user_id'), $model->getRawOriginal('credential_id')];
+        }
+
+        return $model instanceof Role ? [$model->getRawOriginal(), $this->permissionIds($model)] : $model->getRawOriginal();
+    }
+
+    /**
+     * Binds a role assignment to the role definitions the write will resolve: a role replaced
+     * under the same name, or one whose permissions changed, is another assignment.
+     *
+     * @return list<array{int, string, string|null, list<int>}>
+     */
+    private function submittedRoles(Request $request): array
+    {
+        $names = array_values(array_filter((array) $request->input('roles', []), is_string(...)));
+        if ($names === []) {
+            return [];
+        }
+
+        $organisationId = getPermissionsTeamId();
+
+        return array_values(Role::query()->where('guard_name', 'web')->whereIn('name', $names)
+            ->where(fn ($definitions) => $definitions->whereNull('organisation_id')->orWhere('organisation_id', $organisationId))
+            ->orderBy('id')->get()
+            ->map(fn (Role $role): array => [(int) $role->id, $role->name, $role->organisation_id, $this->permissionIds($role)])
+            ->all());
+    }
+
+    /** @return list<int> */
+    private function permissionIds(Role $role): array
+    {
+        return array_values($role->permissions()->orderBy('permissions.id')->pluck('permissions.id')->map(static fn (mixed $id): int => (int) $id)->all());
+    }
+
+    private function raisesTrust(Request $request, ?Source $source): bool
+    {
+        $requested = TrustLevelEnum::tryFrom((string) $request->input('trust_level'));
+        $current = $source === null ? TrustLevelEnum::Untrusted : $source->maximum_trust_level;
+
+        return $requested !== null && $current->cappedBy($requested) !== $requested;
+    }
+
+    private function recent(): StepUpActionData
+    {
+        return new StepUpActionData(self::REUSABLE, self::REUSABLE, Requirement::Recent);
+    }
+
+    /**
+     * Binds a proof to the delegated source policy request as it was stored when the person reviewed
+     * it: a replaced or already answered request no longer matches.
+     */
+    private function policyRequestDigest(Request $request): ?string
+    {
+        if (! Str::isUuid($request->input('policy_request_id'))) {
+            return null;
+        }
+
+        $pending = SourcePolicyRequest::query()->useWritePdo()->find($request->input('policy_request_id'));
+
+        return $pending === null ? null : hash_hmac('sha256', json_encode($pending->getRawOriginal(), JSON_THROW_ON_ERROR), Crypt::getKey());
+    }
+
+    /** A confirmation started for one pending OAuth consent is refused once another consent replaced it. */
+    private function pendingConsentDigest(Request $request): ?string
+    {
+        $token = $request->session()->get('authToken');
+
+        return is_string($token) ? hash_hmac('sha256', $token, Crypt::getKey()) : null;
+    }
+
+    private function normalise(mixed $value): mixed
+    {
+        if (is_array($value)) {
+            if (! array_is_list($value)) {
+                ksort($value);
+            }
+
+            return array_map($this->normalise(...), $value);
+        }
+
+        return $value;
+    }
+}

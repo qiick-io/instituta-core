@@ -3,7 +3,6 @@ import { router } from '@inertiajs/react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import SourcePersonalDataController from '@/actions/App/Http/Controllers/Brain/SourcePersonalDataController';
-import { PasswordInput } from '@/components/password-input';
 import {
     AlertDialog,
     AlertDialogCancel,
@@ -14,7 +13,7 @@ import {
     AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 import { Button } from '@/components/ui/button';
-import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import { FieldError } from '@/components/ui/field';
 import { useReturnFocus } from '@/hooks/use-return-focus';
 
 export type SourcePersonalDataRow = {
@@ -36,7 +35,7 @@ export function SourcePersonalDataSection({
 }) {
     const { t } = useTranslation();
     const buttonId = useId();
-    const passwordId = useId();
+    const errorId = useId();
     const returnFocus = useReturnFocus(`[id="${buttonId}"]`);
     const [confirmation, setConfirmation] = useState<string | null>(null);
     // The agent request shown when the decision started; a newer one is never answered by it.
@@ -46,13 +45,11 @@ export function SourcePersonalDataSection({
         allowsPersonalData
             ? source.personal_data_request.id
             : null;
-    const [password, setPassword] = useState('');
     const [error, setError] = useState<string>();
     const [isSaving, setIsSaving] = useState(false);
 
     const closeConfirmation = (): void => {
         setConfirmation(null);
-        setPassword('');
         setError(undefined);
     };
 
@@ -69,7 +66,8 @@ export function SourcePersonalDataSection({
             {
                 personal_data_configuration: configuration,
                 allows_personal_data: allowsPersonalData,
-                ...(allowsPersonalData ? { confirmed: true, password } : {}),
+                // The server challenges the opt-in and the shared dialog confirms the operator.
+                ...(allowsPersonalData ? { confirmed: true } : {}),
                 ...(answeredRequestId
                     ? { policy_request_id: answeredRequestId }
                     : {}),
@@ -78,10 +76,8 @@ export function SourcePersonalDataSection({
                 preserveScroll: true,
                 onSuccess: closeConfirmation,
                 onError: (errors) => {
-                    setPassword('');
                     setError(
-                        errors.password ??
-                            errors.personal_data_configuration ??
+                        errors.personal_data_configuration ??
                             errors.confirmed ??
                             t('brain.sources.personalData.saveError'),
                     );
@@ -170,30 +166,7 @@ export function SourcePersonalDataSection({
                             }
                         }}
                     >
-                        <Field data-invalid={error !== undefined}>
-                            <FieldLabel htmlFor={passwordId}>
-                                {t('brain.sources.personalData.password')}
-                            </FieldLabel>
-                            <PasswordInput
-                                id={passwordId}
-                                autoComplete="current-password"
-                                name="password"
-                                value={password}
-                                required
-                                aria-invalid={error !== undefined}
-                                aria-describedby={
-                                    error === undefined
-                                        ? undefined
-                                        : `${passwordId}-error`
-                                }
-                                onChange={(event) =>
-                                    setPassword(event.target.value)
-                                }
-                            />
-                            <FieldError id={`${passwordId}-error`}>
-                                {error}
-                            </FieldError>
-                        </Field>
+                        <FieldError id={errorId}>{error}</FieldError>
                         <AlertDialogFooter>
                             <AlertDialogCancel disabled={isSaving}>
                                 {t('common.cancel')}

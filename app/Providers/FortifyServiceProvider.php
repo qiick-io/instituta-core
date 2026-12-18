@@ -116,19 +116,11 @@ class FortifyServiceProvider extends ServiceProvider
 
         Fortify::twoFactorChallengeView(fn () => Inertia::render('auth/two-factor-challenge'));
 
-        Fortify::confirmPasswordView(function (Request $request) {
-            $canManagePasskeys = Features::canManagePasskeys();
-            $user = auth()->user();
-
-            return Inertia::render('auth/confirm-password', [
-                'canRecoverAccount' => Features::enabled(Features::resetPasswords())
-                    && $request->session()->get('url.intended') === route('security.edit'),
-                'canManagePasskeys' => $canManagePasskeys,
-                'hasPasskeys' => $canManagePasskeys
-                    && $user !== null
-                    && $user->hasPasskeysEnabled(),
-            ]);
-        });
+        // The page renders the shared confirmation form, which asks the server for the eligible methods.
+        Fortify::confirmPasswordView(fn (Request $request) => Inertia::render('auth/confirm-password', [
+            'canRecoverAccount' => Features::enabled(Features::resetPasswords())
+                && in_array($request->session()->get('url.intended'), [route('security.edit'), route('security.edit', absolute: false)], true),
+        ]));
     }
 
     /**

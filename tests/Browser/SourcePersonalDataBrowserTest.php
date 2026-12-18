@@ -17,7 +17,9 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Str;
 
-it('confirms the policy with a password and labels the indexed item in the explorer', function (string $scheme): void {
+require_once __DIR__.'/BrowserIdentityConfirmation.php';
+
+it('confirms the policy with identity confirmation and labels the indexed item in the explorer', function (string $scheme): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     Queue::fake();
     $organisation = Organisation::factory()->create(['name' => 'Example organisation']);
@@ -44,8 +46,7 @@ it('confirms the policy with a password and labels the indexed item in the explo
             ->assertSee('Files containing personal data are skipped.')
             ->press('Allow personal data')
             ->assertSee('Allow personal data in Operating Handbook?')
-            ->assertSee('Secrets are always skipped.')
-            ->assertSee('Current password');
+            ->assertSee('Secrets are always skipped.');
         $page->script(<<<'JS'
             async () => {
                 const dialog = document.querySelector('[role="alertdialog"]');
@@ -54,8 +55,8 @@ it('confirms the policy with a password and labels the indexed item in the explo
             JS);
         $page->assertNoAccessibilityIssues(1)
             ->screenshotElement('[role="alertdialog"]', 'source-personal-data-confirm-'.$scheme)
-            ->fill('[role="alertdialog"] [autocomplete="current-password"]', 'password')
-            ->click('[role="alertdialog"] button[type="submit"]')
+            ->click('[role="alertdialog"] button[type="submit"]');
+        confirmBrowserIdentity($page)
             ->assertMissing('[role="alertdialog"]')
             ->assertSee('Disabling hides affected items immediately.')
             ->screenshotElement('div:has(> p:text-is("This source may contain personal data"))', 'source-personal-data-enabled-'.$scheme);

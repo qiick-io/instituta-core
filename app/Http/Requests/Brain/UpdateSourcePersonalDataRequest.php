@@ -11,7 +11,7 @@ use App\Services\SessionPerimeterService;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\Gate;
 
-/** Verifies the session and requests a fresh password for every enable operation. */
+/** Verifies the session. The route consumes a fresh identity confirmation for every enable operation. */
 final class UpdateSourcePersonalDataRequest extends FormRequest
 {
     public function authorize(SessionPerimeterService $sessions): bool
@@ -32,7 +32,6 @@ final class UpdateSourcePersonalDataRequest extends FormRequest
             'allows_personal_data' => ['required', 'boolean'],
             'personal_data_configuration' => ['required', 'string', 'size:64'],
             'confirmed' => $isEnabling ? ['required', 'accepted'] : ['prohibited'],
-            'password' => $isEnabling ? ['bail', 'required', 'string', 'max:1024', 'current_password:web'] : ['prohibited'],
             'policy_request_id' => ['nullable', 'uuid'],
         ];
     }

@@ -44,7 +44,7 @@ final readonly class ApplyMcpSourcePolicyAction
                 throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Lowering trust needs the source trust permission on the person who created this key.');
             } else {
                 $this->sources->asPerson($actor, fn () => $this->setTrust->execute($source, $trust, new SourceTrustConfirmationData(
-                    $actor->person, $source->trustConfigurationFingerprint(), isConfirmed: false, hasConfirmedPassword: false, sourceName: null,
+                    $actor->person, $source->trustConfigurationFingerprint(), isConfirmed: false, hasConfirmedIdentity: false, sourceName: null,
                 )));
                 $this->sources->log($actor, 'source.trust_lowered', $source, ['from' => $current->value, 'to' => $trust->value]);
             }

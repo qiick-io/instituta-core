@@ -36,7 +36,6 @@ export type SourceReview = SourceForm & {
     trust_level: Trust;
     allows_personal_data: boolean;
     source_name_confirmation: string;
-    password: string;
     access_receipt: string;
 };
 

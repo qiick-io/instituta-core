@@ -46,9 +46,19 @@ final class SetPermissionsTeamFromOrganisationMiddleware
         $context = app(AccessContext::class);
         $context->push(new ActorContextData(ActorKindEnum::WebSession, $actor));
 
+        // HTTP Basic at a reverse proxy is not application authentication, so identity confirmation ignores it.
+        $authorization = $request->header('Authorization');
+        $usesProxyBasic = is_string($authorization) && preg_match('~\ABasic[ \t]+[A-Za-z0-9+/]+={0,2}\z~iD', $authorization) === 1;
+        if ($usesProxyBasic) {
+            $request->headers->remove('Authorization');
+        }
+
         try {
             return $next($request);
         } finally {
+            if ($usesProxyBasic) {
+                $request->headers->set('Authorization', $authorization);
+            }
             $context->pop();
         }
     }

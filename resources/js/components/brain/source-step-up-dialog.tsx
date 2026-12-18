@@ -3,7 +3,6 @@ import { useCallback, useId, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import OnboardSourceController from '@/actions/App/Http/Controllers/Brain/OnboardSourceController';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { PasswordInput } from '@/components/password-input';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import type { SourceReturnTo } from './add-source-drawer';
@@ -13,19 +12,20 @@ const SOURCE_REVIEW_SUBMIT_SELECTOR =
     'form:has(#add-source-name) button[type="submit"]';
 
 /**
- * Drops the step-up secrets from form data. Inertia snapshots the form as its
- * new defaults right after `onSuccess`, so clearing them there keeps a later
- * `reset()` from restoring the password.
+ * Drops the typed source name from form data. Inertia snapshots the form as its
+ * new defaults right after `onSuccess`, so clearing it there keeps a later
+ * `reset()` from restoring it.
  */
 export function withoutStepUpSecrets<
-    Data extends { password: string; source_name_confirmation: string },
+    Data extends { source_name_confirmation: string },
 >(data: Data): Data {
-    return { ...data, password: '', source_name_confirmation: '' };
+    return { ...data, source_name_confirmation: '' };
 }
 
 /**
  * Submits the review step. A trust raise or personal-data opt-in first opens the
- * step-up dialog; password errors keep it open, other errors close it.
+ * review dialog; the server then challenges the request and the shared dialog
+ * confirms the operator. Typed-name errors keep the review dialog open.
  * Field focus after rejection is owned by useFocusFirstInvalid on the drawer.
  */
 export function useSourceCreation(
@@ -52,7 +52,6 @@ export function useSourceCreation(
         form.transform((payload) => ({
             ...payload,
             return_to: returnTo,
-            password: needsStepUp ? payload.password : '',
             // Send what the user typed; the server compares it with the name.
             source_name_confirmation:
                 payload.trust_level === 'authoritative'
@@ -66,10 +65,8 @@ export function useSourceCreation(
                 form.setData(withoutStepUpSecrets);
                 onCreated();
             },
-            // Never keep the password in form state, whatever the outcome.
-            onFinish: () => form.setData('password', ''),
             onError: (errors) => {
-                if (!errors.password && !errors.source_name_confirmation) {
+                if (!errors.source_name_confirmation) {
                     setIsConfirming(false);
                 }
                 if (
@@ -99,20 +96,16 @@ export function useSourceCreation(
             onConfirm: create,
             onCancel: () => {
                 setIsConfirming(false);
-                form.setData((data) => ({
-                    ...data,
-                    password: '',
-                    source_name_confirmation: '',
-                }));
-                form.clearErrors('password', 'source_name_confirmation');
+                form.setData('source_name_confirmation', '');
+                form.clearErrors('source_name_confirmation');
             },
         },
     };
 }
 
 /**
- * Asks for the current password, and the typed source name for "Rules to follow",
- * only at confirmation time, so the review step never shows step-up fields inline.
+ * Asks for the typed source name for "Rules to follow" only at confirmation time,
+ * so the review step never shows confirmation fields inline.
  * The typed name is sent as entered so the server, not the client, decides it matches.
  */
 export function SourceStepUpDialog({
@@ -127,10 +120,8 @@ export function SourceStepUpDialog({
     onConfirm: () => void;
 }) {
     const { t } = useTranslation();
-    const passwordId = useId();
     const nameId = useId();
     const isAuthoritative = form.data.trust_level === 'authoritative';
-    const error = form.errors.password;
     const nameError = form.errors.source_name_confirmation;
 
     return (
@@ -161,30 +152,6 @@ export function SourceStepUpDialog({
                     {form.data.allows_personal_data ? (
                         <p>{t('brain.sources.wizard.stepUp.personalData')}</p>
                     ) : null}
-                    <Field data-invalid={error ? true : undefined}>
-                        <FieldLabel htmlFor={passwordId}>
-                            {t('brain.sources.wizard.password')}
-                        </FieldLabel>
-                        <PasswordInput
-                            id={passwordId}
-                            name="password"
-                            autoComplete="current-password"
-                            disabled={form.processing}
-                            aria-required="true"
-                            aria-invalid={error ? true : undefined}
-                            aria-describedby={
-                                error ? `${passwordId}-error` : undefined
-                            }
-                            value={form.data.password}
-                            onChange={(event) => {
-                                form.setData('password', event.target.value);
-                                form.clearErrors('password');
-                            }}
-                        />
-                        <FieldError id={`${passwordId}-error`}>
-                            {error}
-                        </FieldError>
-                    </Field>
                     {isAuthoritative ? (
                         <Field data-invalid={nameError ? true : undefined}>
                             <FieldLabel htmlFor={nameId}>
@@ -223,18 +190,7 @@ export function SourceStepUpDialog({
             confirmLabel={t('brain.sources.wizard.stepUp.confirm')}
             confirming={form.processing}
             returnFocusTargetSelector={SOURCE_REVIEW_SUBMIT_SELECTOR}
-            onConfirm={() => {
-                if (form.data.password === '') {
-                    form.setError(
-                        'password',
-                        t('brain.sources.trust.passwordRequired'),
-                    );
-
-                    return;
-                }
-
-                onConfirm();
-            }}
+            onConfirm={onConfirm}
         />
     );
 }

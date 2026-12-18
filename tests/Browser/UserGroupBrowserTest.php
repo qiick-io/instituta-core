@@ -16,6 +16,8 @@ use App\Services\Authorization\BrainGrantService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 
+require_once __DIR__.'/BrowserIdentityConfirmation.php';
+
 /**
  * An admin reaches Groups from the sidebar, creates a group in the drawer and finds it in the
  * list (#258). Runs in the `ui-quality` browser job, not in `php artisan test`.
@@ -35,7 +37,8 @@ it('creates a user group from the drawer, in light and dark', function (string $
         ->click('New group')
         ->fill('#group_name', 'Content editors')
         ->fill('#group_description', 'Writes the brand pages')
-        ->press('Create')
+        ->press('Create');
+    confirmBrowserIdentity($page)
         ->assertSee('Content editors')
         ->assertNoJavaScriptErrors();
 
@@ -64,7 +67,7 @@ it('searches company scopes and saves the selected Brain grant', function (): vo
     $search->fill('Acme');
     $browserPage->getByRole('option', ['name' => 'Client: Acme', 'exact' => true])->click();
 
-    $page->press('Create')->waitForText('Acme editors');
+    confirmBrowserIdentity($page->press('Create'))->waitForText('Acme editors');
 
     $group = UserGroup::query()->where('name', 'Acme editors')->sole();
     $grant = app(BrainGrantService::class)->forGroup($group)->sole();
@@ -162,7 +165,8 @@ it('keeps permanent bulk delete confirmation interactive through phrase, pending
     $page->script('() => { window.__delayBulkActions = true; }');
     $page->fill('[data-test="confirm-destructive-typed"]', 'delete 1 group permanently')
         ->assertEnabled('[data-test="confirm-destructive"]')
-        ->click('[data-test="confirm-destructive"]')
+        ->click('[data-test="confirm-destructive"]');
+    confirmBrowserIdentity($page)
         ->assertDisabled('button:has-text("Cancel")')
         ->keys('[data-test="confirm-destructive-typed"]', 'Escape')
         ->assertPresent('[role="alertdialog"]')
@@ -170,7 +174,8 @@ it('keeps permanent bulk delete confirmation interactive through phrase, pending
         ->assertPresent('[data-test="confirm-destructive-error"]')
         ->assertSee('Locked vault');
 
-    expect($page->script('() => window.__bulkActionPosts'))->toBe(1)
+    // The challenged request and its confirmed retry.
+    expect($page->script('() => window.__bulkActionPosts'))->toBe(2)
         ->and(UserGroup::withTrashed()->whereKey($group->id)->exists())->toBeTrue();
 
     $page->click('Cancel')

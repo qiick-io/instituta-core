@@ -97,7 +97,7 @@ final readonly class RegisterSourceAction
                     $policy->actor,
                     $source->trustConfigurationFingerprint(),
                     isConfirmed: true,
-                    hasConfirmedPassword: $policy->hasConfirmedPassword,
+                    hasConfirmedIdentity: $policy->hasConfirmedIdentity,
                     sourceName: $policy->sourceNameConfirmation,
                 ), shouldQueuePromotion: false);
             }

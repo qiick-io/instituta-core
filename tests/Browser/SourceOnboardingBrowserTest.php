@@ -28,6 +28,8 @@ use Qiick\Outbound\Http\PinnedHttpClient;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Qiick\Outbound\Testing\FakeOutboundHttpFactory;
 
+require_once __DIR__.'/BrowserIdentityConfirmation.php';
+
 /** @return array{User, Organisation} */
 function sourceOnboardingAccount(RoleEnum $role): array
 {
@@ -190,8 +192,8 @@ it('creates a client and its product in Review and moves the source with confirm
         ->click('[role="option"]:has-text("Second Client")')
         ->press('Review move')
         ->assertSee('Access will follow the destination scope')
-        ->fill('[role="alertdialog"] input[autocomplete="current-password"]', 'password')
-        ->click('[role="alertdialog"] button:has-text("Move source")')
+        ->click('[role="alertdialog"] button:has-text("Move source")');
+    confirmBrowserIdentity($page)
         ->assertMissing('[role="alertdialog"]')
         ->assertNoJavaScriptErrors();
 
@@ -445,18 +447,17 @@ function openSourceReviewForStepUp(string $declaredTrust = 'reference'): mixed
         ->assertVisible('[role="dialog"] h3:text-is("Access / connection")');
 }
 
-it('asks for the password only in the confirmation dialog when trust is raised', function (): void {
+it('asks to confirm identity only after the confirmation dialog when trust is raised', function (): void {
     $page = openSourceReviewForStepUp()
         ->click('[role="dialog"] label:has-text("Background")')
-        ->assertMissing('input[name="password"]')
+        ->assertMissing('input[autocomplete="current-password"]')
         ->click('[role="dialog"] button:has-text("Add source")')
         ->assertVisible('[role="alertdialog"]')
         ->assertSee('Confirm settings for Team Handbook')
-        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
-        ->assertSee('Enter your current password to confirm.')
-        ->fill('[role="alertdialog"] input[name="password"]', 'password')
         ->assertNoAccessibilityIssues(1)
         ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->waitForText('Confirm it’s you');
+    confirmBrowserIdentity($page)
         ->waitForText('First sync queued')
         ->assertMissing('[role="alertdialog"]')
         ->assertNoJavaScriptErrors();
@@ -469,7 +470,6 @@ it('saves nothing when the step-up confirmation is cancelled', function (): void
         ->click('[role="dialog"] label:has-text("Include with Restricted access only")')
         ->click('[role="dialog"] button:has-text("Add source")')
         ->assertVisible('[role="alertdialog"]')
-        ->fill('[role="alertdialog"] input[name="password"]', 'password')
         ->click('[role="alertdialog"] button:has-text("Cancel")')
         ->assertMissing('[role="alertdialog"]')
         ->assertVisible('[role="dialog"] button:has-text("Add source")')
@@ -478,37 +478,41 @@ it('saves nothing when the step-up confirmation is cancelled', function (): void
     expect(Source::query()->count())->toBe(0);
 });
 
-it('shows a rejected password inside the step-up dialog', function (): void {
+it('shows a rejected password inside the identity confirmation dialog', function (): void {
     openSourceReviewForStepUp()
         ->click('[role="dialog"] label:has-text("Include with Restricted access only")')
         ->click('[role="dialog"] button:has-text("Add source")')
-        ->fill('[role="alertdialog"] input[name="password"]', 'not-the-password')
         ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
-        ->waitForText('The password is incorrect.')
-        ->assertVisible('[role="alertdialog"] [data-slot="field-error"]')
-        ->assertValue('[role="alertdialog"] input[name="password"]', '');
+        ->waitForText('Confirm it’s you')
+        ->fill('[role="alertdialog"] input[autocomplete="current-password"]', 'not-the-password')
+        ->click('[role="alertdialog"] form:has(input[autocomplete="current-password"]) button[type="submit"]')
+        ->waitForText('We couldn’t verify your credentials. Try again.');
 
     expect(Source::query()->count())->toBe(0);
 });
 
 it('sends the typed source name so the server rejects a mismatch', function (): void {
-    $page = openSourceReviewForStepUp('authoritative')
-        ->click('[role="dialog"] label:has-text("Rules to follow")')
+    $page = openSourceReviewForStepUp('authoritative');
+    // Rules to follow refuses the password alone, and each confirmation needs a code of its own.
+    $user = auth()->user();
+    expect($user)->toBeInstanceOf(User::class);
+    $code = browserAuthenticatorCode($user);
+    $page->click('[role="dialog"] label:has-text("Rules to follow")')
         ->assertMissing('input[name="source_name_confirmation"]')
         ->click('[role="dialog"] button:has-text("Add source")')
-        ->fill('[role="alertdialog"] input[name="password"]', 'password')
         ->fill('[role="alertdialog"] input[name="source_name_confirmation"]', 'Team Handbok')
-        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")');
+    confirmBrowserIdentityStrongly($page, $code)
         ->waitForText('Type the exact repository name to confirm.')
         ->assertVisible('[role="alertdialog"]')
-        ->assertValue('[role="alertdialog"] input[name="password"]', '')
         ->assertValue('[role="alertdialog"] input[name="source_name_confirmation"]', 'Team Handbok');
 
     expect(Source::query()->count())->toBe(0);
 
-    $page->fill('[role="alertdialog"] input[name="password"]', 'password')
-        ->fill('[role="alertdialog"] input[name="source_name_confirmation"]', 'Team Handbook')
-        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+    // The corrected draft is a different request, so it is confirmed again.
+    $page->fill('[role="alertdialog"] input[name="source_name_confirmation"]', 'Team Handbook')
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")');
+    confirmBrowserIdentityStrongly($page, browserAuthenticatorCode($user, 1))
         ->waitForText('First sync queued')
         ->assertMissing('[role="alertdialog"]')
         ->assertNoJavaScriptErrors();
@@ -589,8 +593,8 @@ it('focuses the branch field after step-up when the server rejects the ref', fun
 
     $page->click('[role="dialog"] button:has-text("Add source")')
         ->assertVisible('[role="alertdialog"]')
-        ->fill('[role="alertdialog"] input[name="password"]', 'password')
-        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")');
+    confirmBrowserIdentity($page)
         ->waitForText('Choose a branch or tag that exists in this repository.')
         ->assertMissing('[role="alertdialog"]')
         ->assertSee('Fix the highlighted fields')
@@ -633,14 +637,14 @@ it('focuses the branch field after step-up when the server rejects the ref', fun
 });
 
 it('submits a blank Branch or tag and keeps the checked default', function (): void {
-    openSourceReviewForStepUp()
+    $page = openSourceReviewForStepUp()
         ->assertValue('input[name="ref"]', 'docs')
         ->fill('input[name="ref"]', '')
         ->click('[role="dialog"] label:has-text("Background")')
         ->click('[role="dialog"] button:has-text("Add source")')
         ->assertVisible('[role="alertdialog"]')
-        ->fill('[role="alertdialog"] input[name="password"]', 'password')
-        ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
+        ->click('[role="alertdialog"] button:has-text("Confirm and add source")');
+    confirmBrowserIdentity($page)
         ->waitForText('First sync queued')
         ->assertMissing('[role="alertdialog"]')
         ->assertNoJavaScriptErrors();

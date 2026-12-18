@@ -1,0 +1,117 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\StepUp;
+
+use App\Models\GitCredential;
+use App\Models\Source;
+use App\Models\User;
+use App\Services\Authorization\EffectivePermissionResolverService;
+use App\Services\Mcp\McpOAuthGrantService;
+use App\Services\SessionPerimeterService;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
+use Laravel\Passkeys\Passkey;
+
+/**
+ * Refuses a challenge the caller could not use. The protected route still runs its own
+ * middleware, form request and policy when the proof is consumed.
+ */
+final readonly class StepUpAuthorizationService
+{
+    public function __construct(
+        private EffectivePermissionResolverService $permissions,
+        private SessionPerimeterService $sessions,
+        private McpOAuthGrantService $grants,
+    ) {}
+
+    /** Checks the live target before the browser is asked to confirm. */
+    public function allowsRequest(Request $request, User $actor): bool
+    {
+        $name = (string) $request->route()?->getName();
+        if (! $this->allowsPurpose($name, $actor)) {
+            return false;
+        }
+
+        $passkey = $request->route('passkey');
+        if ($name === 'passkey.destroy') {
+            return Passkey::query()->whereKey($passkey instanceof Passkey ? $passkey->getKey() : $passkey)
+                ->where('user_id', $actor->id)->exists();
+        }
+
+        if ($name === 'mcp-oauth.admin.grants.destroy') {
+            return $this->canRevokeGrant($actor, (string) $request->route('organisationId'), (string) $request->route('grantId'));
+        }
+
+        $credential = $request->route('gitCredential');
+        if ($name === 'integrations.git-credentials.update') {
+            return $credential instanceof GitCredential && Gate::forUser($actor)->allows('update', $credential);
+        }
+
+        $target = $request->route('user');
+        if ($name === 'users.sessions.destroy') {
+            return $target instanceof User && Gate::forUser($actor)->allows('revokeSessions', $target);
+        }
+
+        $ability = match ($name) {
+            'repositories.trust.update' => 'manageTrust',
+            'repositories.personal-data.update' => 'managePersonalData',
+            'sources.move' => 'move',
+            default => null,
+        };
+        if ($ability === null) {
+            return true;
+        }
+
+        $source = $request->route('source');
+        $perimeter = $this->sessions->optionalPerimeter($request);
+
+        return $source instanceof Source && $perimeter !== null
+            && Gate::forUser($actor)->allows($ability, [$source, $perimeter]);
+    }
+
+    /** Mirrors the package's own checks so an outsider learns nothing from a challenge. */
+    private function canRevokeGrant(User $actor, string $organisation, string $grantId): bool
+    {
+        if (! Str::isUuid($organisation) || ! Str::isUuid($grantId) || ! $this->grants->canManageOrganisation($actor, $organisation)) {
+            return false;
+        }
+
+        $grant = $this->grants->findInOrganisation($organisation, $grantId);
+        abort_if($grant === null || $grant->isRevoked, 404);
+
+        return ! $this->grants->isProtectedUser($grant->userIdentifier);
+    }
+
+    /** Re-reads the permissions the named route declares, so a revoked role ends a pending confirmation. */
+    public function allowsPurpose(string $purpose, User $actor): bool
+    {
+        $route = Route::getRoutes()->getByName($purpose);
+        if ($route === null || ! $actor->is_active) {
+            return false;
+        }
+
+        foreach ($route->gatherMiddleware() as $middleware) {
+            if (! is_string($middleware)) {
+                continue;
+            }
+
+            if (str_starts_with($middleware, 'permission:') && ! $this->permissions->hasPermission($actor, substr($middleware, 11))) {
+                return false;
+            }
+
+            if (str_starts_with($middleware, 'can:')) {
+                $parts = explode(',', substr($middleware, 4), 2);
+                // Abilities bound to a route parameter are checked by the route itself.
+                if (isset($parts[1]) && class_exists($parts[1]) && ! Gate::forUser($actor)->allows($parts[0], $parts[1])) {
+                    return false;
+                }
+            }
+        }
+
+        return true;
+    }
+}

@@ -78,8 +78,8 @@ final class SetSourceTrustAction
             $errors['source_name_confirmation'] = __('Type the exact repository name to confirm.');
         }
 
-        if (! $confirmation->hasConfirmedPassword) {
-            $errors['password'] = __('Confirm your current password to raise trust.');
+        if (! $confirmation->hasConfirmedIdentity) {
+            $errors['confirmed'] = __('Confirm your identity to raise trust.');
         }
 
         if ($errors !== []) {
