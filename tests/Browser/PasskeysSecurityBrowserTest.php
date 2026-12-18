@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\User;
 use Laravel\Fortify\Features;
+use Spatie\Activitylog\Models\Activity;
 
 require_once __DIR__.'/BrowserIdentityConfirmation.php';
 
@@ -94,3 +95,22 @@ it('cancels passkey deletion without removing the credential in light and dark',
 
     expect($user->fresh()->passkeys()->count())->toBe(1);
 })->with(['light', 'dark']);
+
+it('downloads the personal data export after confirming on the confirmation page', function (): void {
+    $this->actingAs(User::factory()->create());
+    $exported = fn (): bool => Activity::query()->where('event', 'personal_data.exported')->exists();
+
+    // The link is a native navigation: the server sends it to the confirmation page first.
+    $page = visit(route('profile.edit', absolute: false));
+    $page->click('[data-test="export-personal-data-button"]');
+    confirmBrowserIdentity($page, isDialog: false);
+
+    // Back on the profile page the browser saves the file and stays where it is.
+    $page->waitForText('Download my data')->assertPathIs(route('profile.edit', absolute: false));
+    for ($attempt = 0; $attempt < 50 && ! $exported(); $attempt++) {
+        usleep(100_000);
+    }
+
+    expect($exported())->toBeTrue();
+    $page->assertPathIs(route('profile.edit', absolute: false))->assertNoJavaScriptErrors();
+});

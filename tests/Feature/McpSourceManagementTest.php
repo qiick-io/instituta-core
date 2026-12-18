@@ -483,6 +483,21 @@ it('binds the identity confirmation to the pending request the person reviewed',
         ->and(SourcePolicyRequest::query()->exists())->toBeFalse();
 });
 
+it('needs more than a password to apply an agent’s request for Rules to follow, whatever the form submits', function (string $submitted): void {
+    $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
+    $requestId = sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'trust_level' => 'authoritative'])
+        ->json('result.structuredContent.source.pending_requests.0.id');
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($this->owner);
+
+    // The level the agent asked for is read from the stored request, not from the form.
+    $context = $this->patchJson(route('repositories.trust.update', $this->source), trustDecision($this->source, $submitted, $requestId))
+        ->assertStatus(423)->json('context');
+    $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'password'])->assertForbidden();
+
+    expect($this->source->refresh()->maximum_trust_level)->toBe(TrustLevelEnum::Untrusted)
+        ->and(SourcePolicyRequest::query()->whereKey($requestId)->exists())->toBeTrue();
+})->with(['authoritative', 'reference']);
+
 it('refuses a replaced, replayed, mismatched or unauthorised request id and keeps every state', function (): void {
     $plain = sourceKey($this->owner, [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::SourcesWrite->value]);
     $request = fn (string $level): string => sourceTool($plain, 'instituta_source_update', ['source_id' => $this->source->id, 'trust_level' => $level])

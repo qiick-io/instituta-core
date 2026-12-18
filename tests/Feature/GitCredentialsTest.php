@@ -10,6 +10,7 @@ use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\GitCredential;
 use App\Models\Item;
 use App\Models\Organisation;
@@ -806,4 +807,29 @@ it('refuses username_token tests without a username and when git lacks curloptRe
         ])
         ->assertOk()
         ->assertJsonPath('status', 'unavailable');
+});
+
+it('asks for an identity confirmation before replacing a stored secret, and only then', function (): void {
+    $seed = gitCredentialsAdmin();
+    $credential = GitCredential::factory()->create(['organisation_id' => $seed['organisation']->id, 'secret' => 'original-secret-token']);
+    $foreign = GitCredential::factory()->create(['organisation_id' => Organisation::factory()->create()->id, 'secret' => 'foreign-secret-token']);
+    $draft = ['name' => 'Renamed credential', 'host' => 'github.com', 'kind' => 'github_fine_grained', 'expires_at' => now()->addMonth()->toDateString()];
+    $replacement = [...$draft, 'secret' => 'replacement-secret-token'];
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($seed['user']);
+
+    // Renaming keeps the secret and needs no confirmation.
+    $this->put(route('integrations.git-credentials.update', $credential), $draft)->assertRedirect();
+
+    $context = $this->putJson(route('integrations.git-credentials.update', $credential), $replacement)->assertStatus(423)->json('context');
+    expect($credential->refresh()->secret)->toBe('original-secret-token');
+
+    // Another organisation's credential is refused without offering a confirmation.
+    $this->putJson(route('integrations.git-credentials.update', $foreign), $replacement)->assertForbidden();
+
+    // The proof covers this credential and this draft only.
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+    $this->putJson(route('integrations.git-credentials.update', $credential), [...$replacement, 'secret' => 'another-secret-token'], $proof)->assertStatus(423);
+    $this->put(route('integrations.git-credentials.update', $credential), $replacement, $proof)->assertRedirect();
+    expect($credential->refresh()->secret)->toBe('replacement-secret-token')
+        ->and($foreign->refresh()->secret)->toBe('foreign-secret-token');
 });

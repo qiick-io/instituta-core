@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\StepUp;
 
+use App\Models\GitCredential;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\EffectivePermissionResolverService;
@@ -43,6 +44,11 @@ final readonly class StepUpAuthorizationService
 
         if ($name === 'mcp-oauth.admin.grants.destroy') {
             return $this->canRevokeGrant($actor, (string) $request->route('organisationId'), (string) $request->route('grantId'));
+        }
+
+        $credential = $request->route('gitCredential');
+        if ($name === 'integrations.git-credentials.update') {
+            return $credential instanceof GitCredential && Gate::forUser($actor)->allows('update', $credential);
         }
 
         $target = $request->route('user');

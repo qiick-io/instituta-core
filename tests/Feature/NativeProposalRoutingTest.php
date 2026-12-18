@@ -15,6 +15,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Jobs\MaterialiseProposalJob;
 use App\Models\Activity;
 use App\Models\ApiKey;
@@ -419,6 +420,25 @@ it('lets only an owner save the current scope’s rule and its overrides', funct
     $this->assertDatabaseHas('organisations', ['id' => $this->organisation->id, 'native_publish_mode' => 'publishers']);
     $this->assertDatabaseHas('sources', ['id' => $this->native->id, 'native_always_review' => true]);
     $this->assertDatabaseHas('native_review_areas', ['organisation_id' => $this->organisation->id, 'area' => 'policy']);
+});
+
+it('asks for an identity confirmation before dropping the second reviewer, and for no other rule change', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'always_review', 'native_four_eyes' => true])->save();
+    $rule = ['scope_id' => $this->organisation->id, 'mode' => 'always_review', 'four_eyes' => true, 'source_override' => false, 'areas' => []];
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($this->owner);
+
+    $this->patch(route('review.proposals.publishing.update'), [...$rule, 'areas' => ['policy']])->assertRedirect();
+
+    foreach ([[...$rule, 'four_eyes' => false], [...$rule, 'mode' => 'publishers']] as $weaker) {
+        $this->patchJson(route('review.proposals.publishing.update'), $weaker)->assertStatus(423);
+        $this->assertDatabaseHas('organisations', ['id' => $this->organisation->id, 'native_four_eyes' => true]);
+    }
+
+    $weaker = [...$rule, 'four_eyes' => false];
+    $context = $this->patchJson(route('review.proposals.publishing.update'), $weaker)->assertStatus(423)->json('context');
+    $this->patch(route('review.proposals.publishing.update'), $weaker, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']])
+        ->assertRedirect();
+    $this->assertDatabaseHas('organisations', ['id' => $this->organisation->id, 'native_four_eyes' => false]);
 });
 
 it('keeps native visibility requests inert until an authorised signed-in person confirms', function (): void {

@@ -2,9 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
+use App\Http\Controllers\Settings\ProfileController;
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Http\Middleware\RequireRecentIdentityMiddleware;
+use App\Models\Role;
 use App\Models\User;
 use App\Services\StepUp\InstitutaStepUpService;
 use App\Services\StepUp\StepUpActionService;
@@ -13,8 +17,10 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Routing\RedirectController;
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Laravel\Fortify\Fortify;
+use Laravel\Passkeys\Actions\DeletePasskey;
 use PragmaRX\Google2FA\Google2FA;
 use Qiick\Access\StepUp\StepUpService;
 
@@ -30,14 +36,14 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'identity-confirmation.complete-recovered-totp',
     'instance.localization.update', 'instance.mail.update', 'instance.sidebar.update', 'instance.update',
     'integrations.git-credentials.destroy', 'integrations.git-credentials.store',
-    'integrations.git-credentials.test', 'integrations.git-credentials.update',
+    'integrations.git-credentials.test',
     'invitations.destroy', 'invitations.passkey.store', 'invitations.password',
     'locale.update', 'logout', 'notification-preferences.update', 'notifications.read', 'notifications.unread',
     // Fortify's confirmation endpoints, served by the shared verifier.
     'passkey.confirm', 'password.confirm.store',
     'passport.authorizations.deny',
     'repositories.destroy', 'repositories.store', 'repositories.sync', 'repositories.update',
-    'review.gaps.destroy', 'review.proposals.publishing.update', 'review.proposals.retry',
+    'review.gaps.destroy', 'review.proposals.retry',
     'review.proposals.store', 'review.proposals.update',
     'scope.update', 'sources.check-access', 'sources.reconnect', 'verification.send',
 ];
@@ -273,19 +279,89 @@ it('asks for a proof to read authenticator setup secrets only once an enrollment
     $this->getJson(route('two-factor.qr-code'))->assertStatus(423);
 });
 
-it('finishes the Security visit and its deferred requests after a factor change, then asks again', function (): void {
+it('lets the Security page finish loading after a factor change and challenges any other visit', function (): void {
     $this->freezeSecond();
     $this->signInForConfirmation(User::factory()->create());
-    $enable = fn (array $headers = []) => $this->from(route('security.edit'))->post(route('two-factor.enable'), [], ['Accept' => 'application/json', ...$headers]);
 
-    $proof = $this->identityProof($enable()->assertStatus(423)->json('context'))['proof'];
-    $this->from(route('security.edit'))->post(route('two-factor.enable'), [], [IDENTITY_PROOF => $proof])
+    $context = $this->from(route('security.edit'))->postJson(route('two-factor.enable'))->assertStatus(423)->json('context');
+    $this->from(route('security.edit'))->post(route('two-factor.enable'), [], [IDENTITY_PROOF => $this->identityProof($context)['proof']])
         ->assertRedirect(route('security.edit'));
 
-    // Inertia follows the redirect, then asks the same page for its deferred props.
-    $this->get(route('security.edit'))->assertOk();
-    $this->get(route('security.edit'))->assertOk();
+    $partial = fn (string $props): array => [
+        'X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+        'X-Inertia-Partial-Component' => 'settings/security', 'X-Inertia-Partial-Data' => $props,
+    ];
+
+    // Inertia follows the redirect, then asks the same page for its deferred shared props.
+    $page = $this->get(route('security.edit'))->assertOk();
+    expect($page->viewData('page')['deferredProps']['default'])->toEqualCanonicalizing(RequireRecentIdentityMiddleware::DEFERRED_SHARED_PROPS);
+    $this->get(route('security.edit'), $partial(implode(',', RequireRecentIdentityMiddleware::DEFERRED_SHARED_PROPS)))->assertOk();
+
+    // Neither another full visit nor a request for the page's own data rides on the allowance.
+    $this->get(route('security.edit'))->assertRedirect(route('password.confirm'));
+    $this->get(route('security.edit'), $partial('passkeys'))->assertStatus(423);
 
     $this->travel(RequireRecentIdentityMiddleware::SECURITY_CONTINUATION_SECONDS)->seconds();
-    $this->get(route('security.edit'))->assertRedirect(route('password.confirm'));
+    $this->get(route('security.edit'), $partial('review'))->assertStatus(423);
+});
+
+it('removes a passkey with a proof although confirming with it rewrote its stored counter', function (): void {
+    $user = User::factory()->create();
+    $passkey = $user->passkeys()->create(['name' => 'Work', 'credential_id' => 'work-passkey', 'credential' => []]);
+    $this->signInForConfirmation($user);
+
+    $context = $this->deleteJson(route('passkey.destroy', $passkey))->assertStatus(423)->json('context');
+    $proof = $this->identityProofWithAuthenticator($context, $user)['proof'];
+    // Laravel Passkeys writes the assertion counter and the last use on every verification.
+    $passkey->forceFill(['credential' => ['counter' => 9], 'last_used_at' => now()])->save();
+
+    $this->deleteJson(route('passkey.destroy', $passkey), [], [IDENTITY_PROOF => $proof])->assertSuccessful();
+    expect($user->passkeys()->exists())->toBeFalse();
+});
+
+it('keeps the only passkey of an account that has no password', function (): void {
+    $user = User::factory()->create(['password' => null]);
+    $only = $user->passkeys()->create(['name' => 'Only', 'credential_id' => 'only-passkey', 'credential' => []]);
+
+    expect(fn () => app(DeletePasskey::class)($user, $only))->toThrow(ValidationException::class)
+        ->and($user->passkeys()->count())->toBe(1);
+
+    $user->passkeys()->create(['name' => 'Spare', 'credential_id' => 'spare-passkey', 'credential' => []]);
+    app(DeletePasskey::class)($user, $only);
+    expect($user->passkeys()->pluck('name')->all())->toBe(['Spare']);
+});
+
+it('refuses a role assignment proof once the role it names grants something else', function (bool $isReplaced): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $actor = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin);
+    $target = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader);
+    $this->signInForConfirmation($actor);
+    $draft = ['roles' => [RoleEnum::Reader->value]];
+
+    $context = $this->putJson(route('users.update', $target), $draft)->assertStatus(423)->json('context');
+    $proof = [IDENTITY_PROOF => $this->identityProof($context)['proof']];
+
+    $role = Role::query()->where('name', RoleEnum::Reader->value)->firstOrFail();
+    if ($isReplaced) {
+        // Another definition now answers to the confirmed name.
+        $role->forceFill(['name' => 'former-reader'])->save();
+        Role::query()->create(['name' => RoleEnum::Reader->value, 'guard_name' => 'web', 'organisation_id' => getPermissionsTeamId()]);
+    } else {
+        $role->givePermissionTo(PermissionEnum::CanManageGitCredentials->value);
+    }
+
+    $this->putJson(route('users.update', $target), $draft, $proof)->assertStatus(423);
+})->with([[true], [false]]);
+
+it('hands a confirmed personal data export back to the profile page for a native download', function (): void {
+    $this->signInForConfirmation(User::factory()->create());
+
+    $this->get(route('profile.export'))->assertRedirect(route('password.confirm'));
+    $this->identityProof('recent');
+
+    // The confirmation page continues with an Inertia visit, which cannot save a file.
+    $this->get(route('identity-confirmation.finish'), ['X-Requested-With' => 'XMLHttpRequest'])
+        ->assertRedirect(route('profile.edit'))->assertSessionHas('status', ProfileController::EXPORT_READY);
+    $this->get(route('profile.edit'))->assertInertia(fn ($page) => $page->where('status', ProfileController::EXPORT_READY));
+    $this->get(route('profile.export'))->assertOk()->assertDownload();
 });

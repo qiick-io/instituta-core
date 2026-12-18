@@ -55,6 +55,8 @@ it('requires the repository name and identity confirmation to raise trust from t
         'trust_level' => TrustLevelEnum::Reference,
     ]);
 
+    // Rules to follow refuses the password alone.
+    $code = browserAuthenticatorCode($owner);
     $this->actingAs($owner);
     $pending = visit(route('repositories.index', absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
@@ -83,7 +85,7 @@ it('requires the repository name and identity confirmation to raise trust from t
     $page->press('Save agent use')
         ->fill('[data-test="confirm-destructive-typed"]', 'Operating Handbook')
         ->press('Raise trust');
-    confirmBrowserIdentity($page)
+    confirmBrowserIdentityStrongly($page, $code)
         ->assertMissing('[role="alertdialog"]')
         ->assertSee('The repository declares Background')
         ->assertSee('Currently applied to the index: Background.')

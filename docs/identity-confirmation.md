@@ -1,6 +1,6 @@
 # Confirm your identity
 
-Instituta asks you to confirm your identity when you open **Settings → Security** or **Settings → Sessions**, when you download your personal data, and for sensitive actions. These include changing your email address or password, managing passkeys and your authenticator app, deleting your account, creating or revoking an API key, changing users, groups, roles and permissions, approving or revoking a connected app, changing the instance security settings, and raising the trust of a source, moving it or letting it read personal data.
+Instituta asks you to confirm your identity when you open **Settings → Security** or **Settings → Sessions**, when you download your personal data, and for sensitive actions. These include changing your email address or password, managing passkeys and your authenticator app, deleting your account, creating or revoking an API key, changing users, groups, roles and permissions, approving or revoking a connected app, changing the instance security settings, replacing the secret of a Git connection, removing the second reviewer from a publishing rule, and raising the trust of a source, moving it or letting it read personal data.
 
 A confirmation for the Security and Sessions pages can be reused for five minutes. Every sensitive action asks again when you submit it, and the confirmation only applies to what you submitted. Your form stays open while you confirm.
 
@@ -13,10 +13,13 @@ Some actions accept fewer methods:
 | Action | Account with only a password | Account with a passkey or an authenticator app |
 | --- | --- | --- |
 | Change your email or password, delete your account | Password | Passkey, or password and authenticator code together |
-| Raise a source's trust, move it, allow personal data, apply a request from an agent | Password | Passkey, or password and authenticator code together |
+| Raise a source to **Background**, move it, allow personal data, apply such a request from an agent | Password | Passkey, or password and authenticator code together |
+| Raise a source to **Rules to follow**, or apply an agent's request for it | Not available: set up a passkey or an authenticator app first | Passkey, or password and authenticator code together |
 | Remove a passkey, turn off the authenticator app, show or replace recovery codes | Not applicable | Passkey, or password and authenticator code together |
 | Approve an app, revoke another person's app or browser sessions | Not available: set up a passkey or an authenticator app first | Passkey, or password and authenticator code together |
 | Everything else in the list above | Password | Passkey, authenticator code or password |
+
+You cannot remove your only passkey while the account has no password. Add another passkey or set a password first.
 
 Deleting your account also asks you to type your account name. Raising a source to **Rules to follow** still asks you to type the source name.
 

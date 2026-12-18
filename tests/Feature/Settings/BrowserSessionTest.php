@@ -5,6 +5,9 @@ declare(strict_types=1);
 use App\Models\User;
 use App\Services\BrowserSessionService;
 use Illuminate\Support\Facades\DB;
+use Qiick\Access\StepUp\StepUpSessionService;
+use Qiick\Access\StepUp\StepUpStateService;
+use Qiick\Access\StepUp\StepUpStoreService;
 
 /**
  * Insert a session row as the database session driver would.
@@ -19,6 +22,15 @@ function insertSessionRow(User $user, string $sessionId, string $userAgent, int 
         'payload' => '',
         'last_activity' => $lastActivity,
     ]);
+}
+
+/** The revoked browser's confirmations are ended in the state the consumed proof was written to. */
+function hasEndedConfirmations(User $user, string $sessionId): bool
+{
+    return app(StepUpStoreService::class)->write(
+        (string) $user->getKey(),
+        fn (StepUpStateService $state): bool => $state->get(StepUpSessionService::prefix($sessionId).'terminated') === true,
+    );
 }
 
 beforeEach(function () {
@@ -58,7 +70,8 @@ test('a user signs out one of their other browsers', function () {
     $this->delete(route('sessions.destroy', hash('sha256', 'other-session-id')))
         ->assertRedirect(route('sessions.index'));
 
-    expect(DB::table('sessions')->where('id', 'other-session-id')->exists())->toBeFalse();
+    expect(DB::table('sessions')->where('id', 'other-session-id')->exists())->toBeFalse()
+        ->and(hasEndedConfirmations($this->user, 'other-session-id'))->toBeTrue();
 });
 
 test('a user cannot sign out a browser of another user', function () {
@@ -90,7 +103,9 @@ test('signing out all other browsers keeps the current one and cycles the rememb
     $this->delete(route('sessions.destroy-others'))->assertRedirect(route('sessions.index'));
 
     expect(DB::table('sessions')->where('user_id', $this->user->getKey())->whereIn('id', ['other-session-a', 'other-session-b'])->exists())->toBeFalse()
-        ->and($this->user->refresh()->remember_token)->not->toBe('old-remember-token');
+        ->and($this->user->refresh()->remember_token)->not->toBe('old-remember-token')
+        ->and(hasEndedConfirmations($this->user, 'other-session-a'))->toBeTrue()
+        ->and(hasEndedConfirmations($this->user, 'other-session-b'))->toBeTrue();
 });
 
 test('the user agent is reduced to browser and platform', function (string $userAgent, string $browser, string $platform) {

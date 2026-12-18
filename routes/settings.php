@@ -44,7 +44,10 @@ Route::middleware(['auth'])->group(function () {
 Route::middleware(['auth'])->group(function () {
     // The confirmation page returns to the protected page that asked for it.
     Route::get('user/identity-confirmation/finish', function () {
-        $response = redirect()->intended(route('dashboard'));
+        $target = redirect()->intended(route('dashboard'))->getTargetUrl();
+        // A file download needs a native navigation, which the profile page starts.
+        $isExport = parse_url($target, PHP_URL_PATH) === route('profile.export', absolute: false);
+        $response = $isExport ? to_route('profile.edit')->with('status', ProfileController::EXPORT_READY) : redirect($target);
         // Inertia visits are not tracked, so a later back() without a Referer would return to the confirmation page.
         session()->setPreviousUrl($response->getTargetUrl());
 

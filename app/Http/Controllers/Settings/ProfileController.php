@@ -25,6 +25,9 @@ use Inertia\Response;
  */
 class ProfileController extends Controller
 {
+    /** Session status that makes the profile page start the personal data download. */
+    public const string EXPORT_READY = 'personal-data-export-ready';
+
     /**
      * Show the user's profile settings page.
      */

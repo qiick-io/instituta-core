@@ -62,7 +62,10 @@ What changes for people:
 - Passkey-only accounts get recovery codes when they add their next passkey, and can replace a lost passkey with one of them.
 - Instituta emails the account after an email or confirmation-method change, and after signing a browser out for five failed confirmations. Check that outgoing mail works.
 
-Approving an app, revoking another person's app and revoking another person's sessions still need a passkey, or the password with an authenticator code. An administrator who has only a password must set up one of these under **Settings → Security** first.
+- Replacing the secret of a Git connection and removing the second reviewer from a publishing rule ask for confirmation. Other edits to a connection or a rule do not.
+- An account without a password cannot remove its only passkey.
+
+Raising a source to **Rules to follow**, including an agent's request for it, approving an app, revoking another person's app and revoking another person's sessions need a passkey, or the password with an authenticator code. An administrator who has only a password must set up one of these under **Settings → Security** first.
 
 Instituta has no single sign-on. If you add a linked identity provider later, its sign-in only counts for these actions when the ID token carries `mfa` or `hwk` in `amr`, or an `acr` value agreed for that issuer in `access.step_up.oidc_mfa_acr`. Accounts whose provider sends no such evidence, and that have no local passkey or authenticator app, lose access to the sensitive actions above until one is configured.
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Middleware;
 
 use App\Models\User;
+use App\Services\StepUp\SessionConfirmationRevocationService;
 use App\Services\StepUp\StepUpActionService;
 use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -33,6 +34,7 @@ final readonly class RequireIdentityConfirmationMiddleware
         private StepUpProductContract $product,
         private StepUpActionService $actions,
         private StepUpProtectionService $protection,
+        private SessionConfirmationRevocationService $revocations,
     ) {}
 
     /** @param Closure(Request): Response $next */
@@ -77,14 +79,14 @@ final readonly class RequireIdentityConfirmationMiddleware
                         && parse_url((string) $response->headers->get('Location'), PHP_URL_PATH) === route('security.edit', absolute: false)) {
                         $request->session()->put(
                             RequireRecentIdentityMiddleware::SECURITY_CONTINUATION,
-                            now()->getTimestamp() + RequireRecentIdentityMiddleware::SECURITY_CONTINUATION_SECONDS,
+                            ['expires' => now()->getTimestamp() + RequireRecentIdentityMiddleware::SECURITY_CONTINUATION_SECONDS, 'page' => true],
                         );
                     }
 
                     return $response;
                 };
 
-                return $this->protection->consume($request, $proof, $apply);
+                return $this->revocations->afterProof(fn (): Response => $this->protection->consume($request, $proof, $apply));
             } catch (Throwable $exception) {
                 if ($exception instanceof HttpResponseException) {
                     return $exception->getResponse();

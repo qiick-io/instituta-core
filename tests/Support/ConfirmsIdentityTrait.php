@@ -10,6 +10,7 @@ use Illuminate\Contracts\Auth\Authenticatable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Testing\TestResponse;
 use Laravel\Fortify\Fortify;
+use PHPUnit\Framework\ExpectationFailedException;
 use PragmaRX\Google2FA\Google2FA;
 
 /**
@@ -79,7 +80,7 @@ trait ConfirmsIdentityTrait
      *
      * @return array<string, mixed>
      */
-    public function identityProofWithAuthenticator(string $context, User $user): array
+    public function identityProofWithAuthenticator(string $context, User $user, ?string $typedName = null): array
     {
         $secret = (new Google2FA)->generateSecretKey();
         $user->forceFill([
@@ -90,6 +91,7 @@ trait ConfirmsIdentityTrait
         return $this->identityProof($context, 'password_and_totp', [
             'password' => 'password',
             'code' => (new Google2FA)->oathTotp($secret, intdiv(now()->getTimestamp(), 30)),
+            'typed_name' => $typedName,
         ]);
     }
 
@@ -114,11 +116,25 @@ trait ConfirmsIdentityTrait
                 'attempt' => $begun->json('attempt'), 'password' => 'password', 'typed_name' => $typedName,
             ]) : null;
 
-            if ($verified?->status() !== 200) {
+            // A reusable confirmation returns no proof: the retried request passes on the confirmation itself.
+            $proof = $verified?->status() === 200 ? ($verified->json('proof') ?? '') : null;
+
+            // An action that refuses the password alone is confirmed with an authenticator code as well.
+            if ($begun->status() === 403) {
+                try {
+                    $proof = $this->identityProofWithAuthenticator($context, $user, $typedName)['proof'] ?? null;
+                } catch (ExpectationFailedException) {
+                    $proof = null;
+                } finally {
+                    $this->isConfirmingIdentity = true;
+                }
+            }
+
+            if (! is_string($proof)) {
                 return $response;
             }
 
-            $server['HTTP_X_IDENTITY_CONFIRMATION'] = $verified->json('proof') ?? '';
+            $server['HTTP_X_IDENTITY_CONFIRMATION'] = $proof;
             if (is_string($typedName)) {
                 $server[RequireIdentityConfirmationMiddleware::NAME_SERVER_KEY] = rawurlencode($typedName);
             }

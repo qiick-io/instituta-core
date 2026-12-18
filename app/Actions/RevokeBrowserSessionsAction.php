@@ -6,9 +6,9 @@ namespace App\Actions;
 
 use App\Models\User;
 use App\Services\ActivityEventLoggerService;
+use App\Services\StepUp\SessionConfirmationRevocationService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use Qiick\Access\StepUp\StepUpService;
 use Qiick\McpOAuth\Enums\RevocationReasonEnum;
 
 /**
@@ -32,7 +32,7 @@ final readonly class RevokeBrowserSessionsAction
                 ->when($currentSessionId !== null, fn ($sessions) => $sessions->where('id', '!=', $currentSessionId));
             // Revoked browsers lose their identity confirmations with their sessions.
             foreach ((clone $sessions)->pluck('id') as $sessionId) {
-                app(StepUpService::class)->invalidateSession((string) $user->getKey(), (string) $sessionId);
+                app(SessionConfirmationRevocationService::class)->revoke((string) $user->getKey(), (string) $sessionId);
             }
             $sessions->delete();
 

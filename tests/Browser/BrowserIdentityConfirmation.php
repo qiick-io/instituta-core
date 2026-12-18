@@ -51,8 +51,24 @@ function chooseBrowserPassword(mixed $page): mixed
         ->click(Selector::getByRoleSelector('button', ['name' => 'Current password', 'exact' => true]));
 }
 
-/** Gives the account a real authenticator secret and returns the code that is valid right now. */
-function browserAuthenticatorCode(User $user): string
+/**
+ * Confirm with the password and an authenticator code, for actions that refuse the password alone.
+ * The account needs its secret before the page asks which methods it may offer.
+ */
+function confirmBrowserIdentityStrongly(mixed $page, string $code): mixed
+{
+    $codeInput = '[role="alertdialog"] input[autocomplete="one-time-code"]';
+    $page->assertVisible($codeInput)
+        ->fill('[role="alertdialog"] input[type="password"]', 'password')
+        ->fill($codeInput, $code)
+        ->click('[role="alertdialog"] form:has(input[autocomplete="one-time-code"]) button[type="submit"]');
+    $page->page()->locator($codeInput)->waitFor(['state' => 'detached']);
+
+    return $page;
+}
+
+/** Gives the account a real authenticator secret and returns the code that is valid right now, or a later one. */
+function browserAuthenticatorCode(User $user, int $stepsAhead = 0): string
 {
     $secret = 'JBSWY3DPEHPK3PXP';
     $user->forceFill([
@@ -60,5 +76,5 @@ function browserAuthenticatorCode(User $user): string
         'two_factor_confirmed_at' => now(),
     ])->save();
 
-    return (new Google2FA)->oathTotp($secret, intdiv(now()->getTimestamp(), 30));
+    return (new Google2FA)->oathTotp($secret, intdiv(now()->getTimestamp(), 30) + $stepsAhead);
 }

@@ -5,13 +5,18 @@ declare(strict_types=1);
 namespace App\Services\StepUp;
 
 use App\Brain\Enums\TrustLevelEnum;
+use App\Enums\NativePublishingModeEnum;
+use App\Models\Role;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
 use App\Models\User;
+use App\Services\NativePublishingPolicyService;
+use App\Services\SessionPerimeterService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Str;
+use Laravel\Passkeys\Passkey;
 use Qiick\Access\Data\StepUpActionData;
 use Qiick\Access\Enums\StepUpRequirementEnum as Requirement;
 use Qiick\Access\StepUp\StepUpService;
@@ -45,7 +50,8 @@ final class StepUpActionService
         'passport.authorizations.approve', 'mcp-oauth.admin.grants.destroy', 'mcp-oauth.connected-apps.destroy',
         'instance.integrations.mcp-oauth.update', 'instance.integrations.mcp-oauth.cimd.update', 'instance.security.update',
         'sources.store', 'sources.move', 'repositories.trust.update', 'repositories.personal-data.update',
-        'review.proposals.source-policy.update',
+        'review.proposals.source-policy.update', 'review.proposals.publishing.update',
+        'integrations.git-credentials.update',
     ];
 
     public const string REUSABLE = 'recent';
@@ -54,7 +60,11 @@ final class StepUpActionService
 
     private const int REMEMBERED_CONTEXTS = 10;
 
-    public function __construct(private readonly StepUpAuthorizationService $authorization) {}
+    public function __construct(
+        private readonly StepUpAuthorizationService $authorization,
+        private readonly SessionPerimeterService $sessions,
+        private readonly NativePublishingPolicyService $publishing,
+    ) {}
 
     public function resolve(Request $request, User $user, ?string $reference): ?StepUpActionData
     {
@@ -78,7 +88,7 @@ final class StepUpActionService
 
         $parameters = [];
         foreach ($request->route()->parameters() as $key => $value) {
-            $parameters[$key] = $value instanceof Model ? $value->getRawOriginal() : $value;
+            $parameters[$key] = $value instanceof Model ? $this->boundState($value) : $value;
         }
 
         return new StepUpActionData(
@@ -87,6 +97,7 @@ final class StepUpActionService
                 $user->id, $request->method(), $parameters,
                 $this->normalise($request->except(['_token', '_method', 'typed_name', ...array_keys($request->allFiles())])),
                 $this->policyRequestDigest($request),
+                $this->submittedRoles($request),
             ]), Crypt::getKey()),
             requirement: $this->requirement($name, $request, $user),
             requiresSingleUse: true,
@@ -104,6 +115,9 @@ final class StepUpActionService
             'sources.store' => $this->raisesTrust($request, null) || $request->boolean('allows_personal_data'),
             'repositories.trust.update' => $source instanceof Source && $this->raisesTrust($request, $source),
             'repositories.personal-data.update' => $request->boolean('allows_personal_data'),
+            'review.proposals.publishing.update' => $this->removesFourEyes($request),
+            // Renaming a credential or moving its expiry keeps the stored secret.
+            'integrations.git-credentials.update' => $request->filled('secret'),
             // Without a pending or confirmed enrollment there is no secret to protect: Fortify answers empty.
             'two-factor.qr-code', 'two-factor.secret-key' => $user->two_factor_secret !== null,
             default => true,
@@ -157,9 +171,12 @@ final class StepUpActionService
     {
         return match ($name) {
             'profile.update', 'profile.destroy', 'user-password.update',
-            // Trust and personal-data decisions keep working for local password-only accounts.
-            'sources.store', 'sources.move', 'repositories.trust.update', 'repositories.personal-data.update',
-            'review.proposals.source-policy.update' => Requirement::StrongOrPasswordOnly,
+            'sources.move', 'repositories.personal-data.update' => Requirement::StrongOrPasswordOnly,
+            // Rules to follow need a passkey, or the password with an authenticator code. Other trust
+            // and personal-data decisions keep working for local password-only accounts.
+            'sources.store', 'repositories.trust.update', 'review.proposals.source-policy.update' => $this->promotesToAuthoritative($request)
+                ? Requirement::Strong
+                : Requirement::StrongOrPasswordOnly,
             'users.update' => $this->userUpdateRequirement($request, $user),
             'passkey.store' => $request->boolean('replace_lost_passkey') ? Requirement::ReplacePasskey : Requirement::FirstFactor,
             'two-factor.enable', 'two-factor.confirm', 'two-factor.qr-code', 'two-factor.secret-key' => Requirement::FirstFactor,
@@ -181,6 +198,74 @@ final class StepUpActionService
         return ($target instanceof User && $target->is($actor)) || $changesCredentials
             ? Requirement::StrongOrPasswordOnly
             : Requirement::Recent;
+    }
+
+    /**
+     * A person's own choice arrives in the form. A delegated request is read from the stored row,
+     * so the submitted form cannot lower the assurance an agent's request needs.
+     */
+    private function promotesToAuthoritative(Request $request): bool
+    {
+        if ($request->input('trust_level') === TrustLevelEnum::Authoritative->value) {
+            return true;
+        }
+
+        return Str::isUuid($request->input('policy_request_id'))
+            && SourcePolicyRequest::query()->useWritePdo()->whereKey($request->input('policy_request_id'))
+                ->where('trust_level', TrustLevelEnum::Authoritative->value)->exists();
+    }
+
+    /** Only the change that drops the second reviewer needs a proof: other rule edits stay unprompted. */
+    private function removesFourEyes(Request $request): bool
+    {
+        $perimeter = $this->sessions->optionalPerimeter($request);
+        $settings = $perimeter === null ? null : $this->publishing->settings($perimeter);
+
+        return $settings !== null && $settings['canSetRule'] && $settings['fourEyes']
+            && ! ($request->input('mode') === NativePublishingModeEnum::AlwaysReview->value && $request->boolean('four_eyes'));
+    }
+
+    /**
+     * The stored state a proof stays bound to. A passkey updates its own counter and last use when
+     * it confirms, so it is bound by identity. A role is bound with the permissions it grants.
+     *
+     * @return array<array-key, mixed>
+     */
+    private function boundState(Model $model): array
+    {
+        if ($model instanceof Passkey) {
+            return [$model->getKey(), $model->getRawOriginal('user_id'), $model->getRawOriginal('credential_id')];
+        }
+
+        return $model instanceof Role ? [$model->getRawOriginal(), $this->permissionIds($model)] : $model->getRawOriginal();
+    }
+
+    /**
+     * Binds a role assignment to the role definitions the write will resolve: a role replaced
+     * under the same name, or one whose permissions changed, is another assignment.
+     *
+     * @return list<array{int, string, string|null, list<int>}>
+     */
+    private function submittedRoles(Request $request): array
+    {
+        $names = array_values(array_filter((array) $request->input('roles', []), is_string(...)));
+        if ($names === []) {
+            return [];
+        }
+
+        $organisationId = getPermissionsTeamId();
+
+        return array_values(Role::query()->where('guard_name', 'web')->whereIn('name', $names)
+            ->where(fn ($definitions) => $definitions->whereNull('organisation_id')->orWhere('organisation_id', $organisationId))
+            ->orderBy('id')->get()
+            ->map(fn (Role $role): array => [(int) $role->id, $role->name, $role->organisation_id, $this->permissionIds($role)])
+            ->all());
+    }
+
+    /** @return list<int> */
+    private function permissionIds(Role $role): array
+    {
+        return array_values($role->permissions()->orderBy('permissions.id')->pluck('permissions.id')->map(static fn (mixed $id): int => (int) $id)->all());
     }
 
     private function raisesTrust(Request $request, ?Source $source): bool

@@ -492,13 +492,17 @@ it('shows a rejected password inside the identity confirmation dialog', function
 });
 
 it('sends the typed source name so the server rejects a mismatch', function (): void {
-    $page = openSourceReviewForStepUp('authoritative')
-        ->click('[role="dialog"] label:has-text("Rules to follow")')
+    $page = openSourceReviewForStepUp('authoritative');
+    // Rules to follow refuses the password alone, and each confirmation needs a code of its own.
+    $user = auth()->user();
+    expect($user)->toBeInstanceOf(User::class);
+    $code = browserAuthenticatorCode($user);
+    $page->click('[role="dialog"] label:has-text("Rules to follow")')
         ->assertMissing('input[name="source_name_confirmation"]')
         ->click('[role="dialog"] button:has-text("Add source")')
         ->fill('[role="alertdialog"] input[name="source_name_confirmation"]', 'Team Handbok')
         ->click('[role="alertdialog"] button:has-text("Confirm and add source")');
-    confirmBrowserIdentity($page)
+    confirmBrowserIdentityStrongly($page, $code)
         ->waitForText('Type the exact repository name to confirm.')
         ->assertVisible('[role="alertdialog"]')
         ->assertValue('[role="alertdialog"] input[name="source_name_confirmation"]', 'Team Handbok');
@@ -508,7 +512,7 @@ it('sends the typed source name so the server rejects a mismatch', function (): 
     // The corrected draft is a different request, so it is confirmed again.
     $page->fill('[role="alertdialog"] input[name="source_name_confirmation"]', 'Team Handbook')
         ->click('[role="alertdialog"] button:has-text("Confirm and add source")');
-    confirmBrowserIdentity($page)
+    confirmBrowserIdentityStrongly($page, browserAuthenticatorCode($user, 1))
         ->waitForText('First sync queued')
         ->assertMissing('[role="alertdialog"]')
         ->assertNoJavaScriptErrors();

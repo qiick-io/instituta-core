@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Actions\DeletePasskeyAction;
 use App\Http\Controllers\Settings\SavedRecoveryCodesController;
 use App\Http\Controllers\Settings\TwoFactorSignInController;
 use App\Http\Middleware\ConfirmLegacyIdentityMiddleware;
@@ -12,6 +13,7 @@ use App\Http\Middleware\RequireRecentIdentityMiddleware;
 use App\Models\User;
 use App\Notifications\AccountConfirmationChangedNotification;
 use App\Services\StepUp\InstitutaStepUpService;
+use App\Services\StepUp\SessionConfirmationRevocationService;
 use App\Services\StepUp\StepUpActionService;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Cache\RateLimiting\Limit;
@@ -30,6 +32,7 @@ use Laravel\Fortify\Fortify;
 use Laravel\Fortify\Http\Controllers\RecoveryCodeController;
 use Laravel\Fortify\Http\Controllers\TwoFactorAuthenticatedSessionController;
 use Laravel\Fortify\RecoveryCode;
+use Laravel\Passkeys\Actions\DeletePasskey;
 use Laravel\Passkeys\Events\PasskeyDeleted;
 use Laravel\Passkeys\Events\PasskeyRegistered;
 use Laravel\Passkeys\Events\PasskeyVerified;
@@ -46,6 +49,8 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->scoped(StepUpProductContract::class, InstitutaStepUpService::class);
+        $this->app->scoped(SessionConfirmationRevocationService::class);
+        $this->app->bind(DeletePasskey::class, DeletePasskeyAction::class);
         $this->app->bind(TwoFactorAuthenticatedSessionController::class, TwoFactorSignInController::class);
         $this->app->bind(RecoveryCodeController::class, SavedRecoveryCodesController::class);
     }
