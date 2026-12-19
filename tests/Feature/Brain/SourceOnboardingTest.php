@@ -9,6 +9,7 @@ use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\RoleEnum as AppRoleEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Jobs\SyncSourceJob;
 use App\Models\Company;
 use App\Models\GitCredential;
@@ -18,6 +19,7 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
+use App\Providers\AppServiceProvider;
 use App\Services\SessionPerimeterService;
 use App\Services\SourceSyncProgressService;
 use Database\Seeders\PermissionSeeder;
@@ -27,6 +29,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Inertia\Testing\AssertableInertia as Assert;
+use Qiick\Access\StepUp\StepUpService;
 use Qiick\Outbound\Contracts\HostResolverContract;
 use Qiick\Outbound\Http\PinnedHttpClient;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
@@ -530,3 +533,80 @@ it('reconnects only the source covered by the access check and preserves its oth
         ->and($source->sync_status)->toBe(SyncStatusEnum::Queued);
     Queue::assertPushed(SyncSourceJob::class, 1);
 })->with([SourceProviderEnum::Github, SourceProviderEnum::Git]);
+
+it('asks once for the whole flow of adding a private repository, and for nothing beyond it', function (): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook.git', 'secret' => $secret];
+    $dated = [...$check, 'expires_at' => now()->addMonth()->toDateString()];
+    $this->freezeSecond();
+    $this->withoutAutomaticIdentityConfirmation();
+
+    // The first step that carries the token is confirmed.
+    $context = $this->postJson(route('sources.check-access'), $check)->assertStatus(423)->json('context');
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+    $this->postJson(route('sources.check-access'), $check, $proof)->assertOk()->assertJsonPath('status', 'needs_expiry');
+
+    // The same proof covers the expiry step, which saves the credential, and binding it to the new source.
+    $checked = $this->postJson(route('sources.check-access'), $dated)->assertOk()->assertJsonPath('status', 'ok');
+    $connection = GitCredential::query()->sole();
+    $source = onboardingSourceFields($checked->json('receipt'), [
+        'provider' => 'git', 'remote_url' => $check['remote_url'], 'git_credential_id' => $connection->id,
+    ]);
+
+    // It covers nothing else: another token, another repository, another credential, a trust raise.
+    $this->postJson(route('sources.check-access'), [...$dated, 'secret' => 'fixture-another-token'])->assertStatus(423);
+    $this->postJson(route('sources.check-access'), [...$dated, 'remote_url' => 'https://gitlab.com/example/other.git'])->assertStatus(423);
+    $other = GitCredential::factory()->create(['organisation_id' => $this->organisation->id, 'host' => 'gitlab.com']);
+    $this->postJson(route('sources.store'), [...$source, 'git_credential_id' => $other->id])->assertStatus(423);
+    $this->postJson(route('sources.store'), [...$source, 'trust_level' => 'reference'])->assertStatus(423);
+    $this->putJson(route('integrations.git-credentials.update', $connection), ['name' => 'Renamed'])->assertStatus(423);
+
+    $this->post(route('sources.store'), $source)->assertSessionHasNoErrors()->assertRedirect();
+    expect(Source::query()->sole()->connection_id)->toBe($connection->id);
+
+    // Binding the credential was covered once.
+    $this->postJson(route('sources.store'), [...$source, 'name' => 'Second', 'remote_url' => 'https://gitlab.com/example/second.git'])->assertStatus(423);
+});
+
+it('ends the private repository confirmation with the browser, the person and the window', function (string $change): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook.git', 'secret' => $secret];
+    $this->freezeSecond();
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->postJson(route('sources.check-access'), $check)->assertStatus(423)->json('context');
+    $this->postJson(route('sources.check-access'), $check, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']])->assertOk();
+    $this->postJson(route('sources.check-access'), $check)->assertOk();
+
+    if ($change === 'window') {
+        $this->travel(StepUpService::FRESHNESS)->seconds();
+    } elseif ($change === 'browser') {
+        $this->app['session.store']->setId(null);
+        $this->actingAs($this->owner);
+    } else {
+        $other = User::factory()->create();
+        app(GrantOrganisationAccessAction::class)->execute($other, $this->organisation, RoleEnum::Owner);
+        $this->actingAs(assignOrganisationRole($other, AppRoleEnum::Admin, $this->organisation->id));
+    }
+
+    $this->postJson(route('sources.check-access'), $check)->assertStatus(423);
+})->with(['window', 'browser', 'person']);
+
+it('does not count identity confirmation challenges against the access check budget', function (): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    fakeSourceAccessProbe();
+    $this->withoutAutomaticIdentityConfirmation();
+    $remote = ['provider' => 'github', 'remote_url' => 'https://github.com/example/team-handbook'];
+
+    foreach (range(1, AppServiceProvider::SOURCE_ACCESS_CHECKS_PER_MINUTE + 1) as $ignored) {
+        $this->postJson(route('sources.check-access'), [...$remote, 'secret' => 'github_pat_fixture_token'])->assertStatus(423);
+    }
+
+    foreach (range(1, AppServiceProvider::SOURCE_ACCESS_CHECKS_PER_MINUTE) as $ignored) {
+        $this->postJson(route('sources.check-access'), $remote)->assertOk();
+    }
+    $this->postJson(route('sources.check-access'), $remote)->assertTooManyRequests();
+});

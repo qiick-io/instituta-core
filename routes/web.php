@@ -139,7 +139,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     Route::get('settings/sources', [SourcesController::class, 'index'])->name('repositories.index');
     Route::get('settings/sources/{source}/items', SourceItemsController::class)->name('repositories.items.index');
     Route::get('settings/repositories', fn (Request $request) => to_route('repositories.index', $request->query()));
-    Route::post('settings/sources/check-access', SourceAccessController::class)->middleware('throttle:10,1')->name('sources.check-access');
+    Route::post('settings/sources/check-access', SourceAccessController::class)->middleware('throttle:source-access-check')->name('sources.check-access');
     Route::post('settings/sources', OnboardSourceController::class)->middleware(['throttle:source-sync', 'throttle:sensitive-action'])->name('sources.store');
     Route::post('settings/sources/{source}/reconnect', ReconnectSourceController::class)->middleware('throttle:source-sync')->name('sources.reconnect');
     Route::patch('settings/sources/{source}/scope', MoveSourceController::class)

@@ -6,6 +6,7 @@ namespace App\Http\Middleware;
 
 use App\Models\User;
 use App\Services\StepUp\SessionConfirmationRevocationService;
+use App\Services\StepUp\SourceOnboardingConfirmationService;
 use App\Services\StepUp\StepUpActionService;
 use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
@@ -35,6 +36,7 @@ final readonly class RequireIdentityConfirmationMiddleware
         private StepUpActionService $actions,
         private StepUpProtectionService $protection,
         private SessionConfirmationRevocationService $revocations,
+        private SourceOnboardingConfirmationService $onboarding,
     ) {}
 
     /** @param Closure(Request): Response $next */
@@ -48,7 +50,10 @@ final readonly class RequireIdentityConfirmationMiddleware
         }
 
         if (! $this->actions->requiresProof($request, $user)) {
-            return $next($request);
+            $response = $next($request);
+            $this->onboarding->after($request, $user, $response);
+
+            return $response;
         }
 
         $typedName = $request->header(self::TYPED_NAME);
@@ -63,7 +68,12 @@ final readonly class RequireIdentityConfirmationMiddleware
                     $request->attributes->set(self::CONFIRMED_METHOD, $confirmation->method);
                     $request->attributes->set(self::APPROVED_ACTION, $request->route()?->getName());
 
+                    if ($request->routeIs('sources.check-access')) {
+                        $this->onboarding->begin($request, $user);
+                    }
+
                     $response = $next($request);
+                    $this->onboarding->after($request, $user, $response);
                     // Sessions and grants are already revoked when only the follow-up revocation is still pending.
                     $isPendingRevocation = $response->getStatusCode() === 409
                         && $request->routeIs('mcp-oauth.connected-apps.destroy', 'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy');

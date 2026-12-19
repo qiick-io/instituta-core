@@ -83,6 +83,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public const int SOURCE_SYNC_REQUESTS_PER_MINUTE = 10;
 
+    public const int SOURCE_ACCESS_CHECKS_PER_MINUTE = 10;
+
     /**
      * Register any application services.
      */
@@ -179,6 +181,11 @@ class AppServiceProvider extends ServiceProvider
 
             return Limit::perMinute(10)->by((string) $id);
         });
+
+        // The identity confirmation challenge of a check that carries a token is not an attempt.
+        RateLimiter::for('source-access-check', static fn (Request $request): Limit => Limit::perMinute(self::SOURCE_ACCESS_CHECKS_PER_MINUTE)
+            ->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip() ?? 'anonymous'))
+            ->after(static fn (Response $response): bool => $response->getStatusCode() !== Response::HTTP_LOCKED));
 
         RateLimiter::for('source-sync', function (Request $request) {
             $id = $request->user()?->getAuthIdentifier() ?? $request->ip() ?? 'anonymous';

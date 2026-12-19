@@ -248,22 +248,20 @@ it('checks and saves a private connection without leaving the Dashboard drawer',
         ->screenshot(false, 'guided-source-private-'.$mode)
         ->fill('input[name="secret"]', 'github_pat_fixture_read_only')
         ->press('Check access');
-    // A check that carries a token may save it as a credential, so it is confirmed.
+    // A check that carries a token may save it as a credential: the flow is confirmed here, once.
     confirmBrowserIdentity($page)->waitForText('Token expiration date');
 
     expect(GitCredential::query()->exists())->toBeFalse();
-    $page->press('Check access');
-    confirmBrowserIdentity($page)
+    $page->press('Check access')
         ->waitForText('Instituta can read Team Handbook using github.com · example')
         ->assertMissing('input[name="secret"]')
         ->press('Continue')
         ->assertSee('How agents use it')
         ->assertSee('Rules to follow')
         ->assertSee('The source declares Background')
-        ->click('[role="dialog"] button:has-text("Add source")');
-    // Binding the new credential to the source is confirmed as well.
-    confirmBrowserIdentity($page)
+        ->click('[role="dialog"] button:has-text("Add source")')
         ->waitForText('First sync queued')
+        ->assertMissing('[role="alertdialog"]')
         ->assertPathIs('/dashboard')
         ->assertNoJavaScriptErrors();
 

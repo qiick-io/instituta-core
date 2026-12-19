@@ -62,7 +62,7 @@ What changes for people:
 - Passkey-only accounts get recovery codes when they add their next passkey, and can replace a lost passkey with one of them.
 - Instituta emails the account after an email or confirmation-method change, and after signing a browser out for five failed confirmations. Check that outgoing mail works.
 
-- Adding, editing or removing a Git connection asks for confirmation, and so does attaching, changing or detaching the connection of a source. Adding a private repository therefore asks when the token is checked and again when the source is added.
+- Adding, editing or removing a Git connection asks for confirmation, and so does attaching, changing or detaching the connection of a source. Adding a private repository asks once, when the token is first checked: that confirmation also covers the expiry step and adding the source with the new connection, in the same browser for five minutes.
 - Removing the second reviewer from a publishing rule asks for confirmation. Other edits to a rule do not.
 - An account without a password cannot remove its only passkey.
 

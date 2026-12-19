@@ -66,6 +66,7 @@ final class StepUpActionService
         private readonly StepUpAuthorizationService $authorization,
         private readonly SessionPerimeterService $sessions,
         private readonly NativePublishingPolicyService $publishing,
+        private readonly SourceOnboardingConfirmationService $onboarding,
     ) {}
 
     public function resolve(Request $request, User $user, ?string $reference): ?StepUpActionData
@@ -114,10 +115,11 @@ final class StepUpActionService
 
         return match ($request->route()?->getName()) {
             'profile.update' => is_string($request->input('email')) && User::normaliseEmail($request->input('email')) !== $user->email,
+            // The check that saved a credential already confirmed binding it. Trust and personal data are never covered.
             'sources.store' => $this->raisesTrust($request, null) || $request->boolean('allows_personal_data')
-                || $this->rebindsCredential($request, null),
+                || ($this->rebindsCredential($request, null) && ! $this->onboarding->coversBinding($request, $user)),
             // An access check that carries a token saves it as a Git credential once the token works.
-            'sources.check-access' => $request->filled('secret'),
+            'sources.check-access' => $request->filled('secret') && ! $this->onboarding->coversCheck($request, $user),
             // Other source edits stay unprompted: only the credential a source reads with is confirmed.
             'repositories.store' => $this->rebindsCredential($request, null),
             'repositories.update', 'sources.reconnect' => $source instanceof Source && $this->rebindsCredential($request, $source),
