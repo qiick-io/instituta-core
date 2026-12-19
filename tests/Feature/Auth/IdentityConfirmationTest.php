@@ -36,17 +36,17 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'identity-confirmation.begin-recovered-totp', 'identity-confirmation.complete-recovered-passkey',
     'identity-confirmation.complete-recovered-totp',
     'instance.localization.update', 'instance.mail.update', 'instance.sidebar.update', 'instance.update',
-    'integrations.git-credentials.destroy', 'integrations.git-credentials.store',
+    // An ephemeral probe: the secret it carries is never stored.
     'integrations.git-credentials.test',
     'invitations.destroy', 'invitations.passkey.store', 'invitations.password',
     'locale.update', 'logout', 'notification-preferences.update', 'notifications.read', 'notifications.unread',
     // Fortify's confirmation endpoints, served by the shared verifier.
     'passkey.confirm', 'password.confirm.store',
     'passport.authorizations.deny',
-    'repositories.destroy', 'repositories.store', 'repositories.sync', 'repositories.update',
+    'repositories.destroy', 'repositories.sync',
     'review.gaps.destroy', 'review.proposals.retry',
     'review.proposals.store', 'review.proposals.update',
-    'scope.update', 'sources.check-access', 'sources.reconnect', 'verification.send',
+    'scope.update', 'sources.check-access', 'verification.send',
 ];
 
 beforeEach(function (): void {

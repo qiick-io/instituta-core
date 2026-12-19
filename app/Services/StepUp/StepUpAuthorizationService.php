@@ -9,6 +9,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\Mcp\McpOAuthGrantService;
+use App\Services\PerimeterScopeColumnsService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -26,6 +27,7 @@ final readonly class StepUpAuthorizationService
         private EffectivePermissionResolverService $permissions,
         private SessionPerimeterService $sessions,
         private McpOAuthGrantService $grants,
+        private PerimeterScopeColumnsService $scopeColumns,
     ) {}
 
     /** Checks the live target before the browser is asked to confirm. */
@@ -47,8 +49,25 @@ final readonly class StepUpAuthorizationService
         }
 
         $credential = $request->route('gitCredential');
-        if ($name === 'integrations.git-credentials.update') {
-            return $credential instanceof GitCredential && Gate::forUser($actor)->allows('update', $credential);
+        if ($name === 'integrations.git-credentials.update' || $name === 'integrations.git-credentials.destroy') {
+            return $credential instanceof GitCredential
+                && Gate::forUser($actor)->allows($name === 'integrations.git-credentials.update' ? 'update' : 'delete', $credential);
+        }
+
+        // A credential of another organisation is never offered a confirmation.
+        $submitted = $request->input('git_credential_id');
+        if (in_array($name, ['sources.store', 'repositories.store', 'repositories.update', 'sources.reconnect'], true) && is_string($submitted) && $submitted !== '') {
+            $perimeter = $this->sessions->optionalPerimeter($request);
+            $organisationId = $perimeter === null ? null : $this->scopeColumns->columnsFor($perimeter)[0];
+            if (! Str::isUuid($submitted) || ! is_string($organisationId)
+                || ! GitCredential::query()->whereKey($submitted)->where('organisation_id', $organisationId)->exists()) {
+                return false;
+            }
+        }
+
+        $edited = $request->route('source');
+        if ($name === 'repositories.update' || $name === 'sources.reconnect') {
+            return $edited instanceof Source && Gate::forUser($actor)->allows('update', $edited);
         }
 
         $target = $request->route('user');

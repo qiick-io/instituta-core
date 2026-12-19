@@ -52,7 +52,8 @@ final class StepUpActionService
         'instance.integrations.mcp-oauth.update', 'instance.integrations.mcp-oauth.cimd.update', 'instance.security.update',
         'sources.store', 'sources.move', 'repositories.trust.update', 'repositories.personal-data.update',
         'review.proposals.source-policy.update', 'review.proposals.publishing.update',
-        'integrations.git-credentials.update',
+        'integrations.git-credentials.store', 'integrations.git-credentials.update', 'integrations.git-credentials.destroy',
+        'repositories.store', 'repositories.update', 'sources.reconnect',
     ];
 
     public const string REUSABLE = 'recent';
@@ -113,12 +114,14 @@ final class StepUpActionService
 
         return match ($request->route()?->getName()) {
             'profile.update' => is_string($request->input('email')) && User::normaliseEmail($request->input('email')) !== $user->email,
-            'sources.store' => $this->raisesTrust($request, null) || $request->boolean('allows_personal_data'),
+            'sources.store' => $this->raisesTrust($request, null) || $request->boolean('allows_personal_data')
+                || $this->rebindsCredential($request, null),
+            // Other source edits stay unprompted: only the credential a source reads with is confirmed.
+            'repositories.store' => $this->rebindsCredential($request, null),
+            'repositories.update', 'sources.reconnect' => $source instanceof Source && $this->rebindsCredential($request, $source),
             'repositories.trust.update' => $source instanceof Source && $this->raisesTrust($request, $source),
             'repositories.personal-data.update' => $request->boolean('allows_personal_data'),
             'review.proposals.publishing.update' => $this->removesFourEyes($request),
-            // Renaming a credential or moving its expiry keeps the stored secret.
-            'integrations.git-credentials.update' => $request->filled('secret'),
             // Without a pending or confirmed enrollment there is no secret to protect: Fortify answers empty.
             'two-factor.qr-code', 'two-factor.secret-key' => $user->two_factor_secret !== null,
             default => true,
@@ -286,6 +289,14 @@ final class StepUpActionService
         // A locking read returns the committed state, also inside a transaction with an older snapshot.
         return array_values(DB::table('role_has_permissions')->where('role_id', $role->id)->orderBy('permission_id')
             ->lockForUpdate()->pluck('permission_id')->map(static fn (mixed $id): int => (int) $id)->all());
+    }
+
+    /** Attaching, swapping or detaching the Git credential a source reads with. */
+    private function rebindsCredential(Request $request, ?Source $source): bool
+    {
+        $submitted = $request->input('git_credential_id');
+
+        return (is_string($submitted) && $submitted !== '' ? $submitted : null) !== $source?->connection_id;
     }
 
     private function raisesTrust(Request $request, ?Source $source): bool
