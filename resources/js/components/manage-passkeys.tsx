@@ -7,7 +7,9 @@ import type { ManagePasskeysItem } from '@/components/auth/manage-passkeys';
 import { canUsePasskey } from '@/components/step-up-dialog-support';
 import TwoFactorRecoveryCodes from '@/components/two-factor-recovery-codes';
 import { useTwoFactorAuth } from '@/hooks/use-two-factor-auth';
+import { firstInertiaError } from '@/lib/first-inertia-error';
 import { registerPasskey } from '@/lib/register-passkey';
+import { toast } from '@/lib/toast';
 import { recoverPasskey } from '@/routes/identity-confirmation';
 import type { Passkey } from '@/types/auth';
 
@@ -91,6 +93,15 @@ export default function ManagePasskeys({
                     setDeletingPasskeyId(passkeyId);
                     router.delete(destroy.url(passkeyId), {
                         preserveScroll: true,
+                        // The server refuses to remove the only way an account can sign in.
+                        onError: (errors) => {
+                            toast.error(
+                                firstInertiaError(
+                                    errors,
+                                    t('settings.security.passkeyRemoveFailed'),
+                                ),
+                            );
+                        },
                         onFinish: () => {
                             setDeletingPasskeyId(null);
                         },

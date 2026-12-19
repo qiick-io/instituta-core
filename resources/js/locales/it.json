@@ -294,7 +294,8 @@
             "passkeysEmpty": "Nessuna passkey registrata.",
             "description": "Gestisci la password, le passkey e l’autenticazione a due fattori.",
             "savePassword": "Salva password",
-            "passkeyNamePlaceholder": "es. MacBook Pro, iPhone"
+            "passkeyNamePlaceholder": "es. MacBook Pro, iPhone",
+            "passkeyRemoveFailed": "Impossibile rimuovere la passkey."
         },
         "connectedApps": {
             "description": "Controlla quali app hai autorizzato ad accedere a Instituta.",

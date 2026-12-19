@@ -284,7 +284,8 @@
             "passkeysEmpty": "Noch keine Passkeys registriert.",
             "description": "Verwalte dein Passwort, deine Passkeys und die Zwei-Faktor-Authentifizierung.",
             "savePassword": "Passwort speichern",
-            "passkeyNamePlaceholder": "z. B. MacBook Pro, iPhone"
+            "passkeyNamePlaceholder": "z. B. MacBook Pro, iPhone",
+            "passkeyRemoveFailed": "Der Passkey konnte nicht entfernt werden."
         },
         "connectedApps": {
             "description": "Prüfe, welchen Apps du Zugriff auf Instituta erteilt hast.",

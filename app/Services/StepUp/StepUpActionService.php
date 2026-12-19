@@ -15,6 +15,7 @@ use App\Services\SessionPerimeterService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Crypt;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Laravel\Passkeys\Passkey;
 use Qiick\Access\Data\StepUpActionData;
@@ -250,24 +251,31 @@ final class StepUpActionService
         return $model instanceof Role ? [$model->getRawOriginal(), $this->permissionIds($model)] : $model->getRawOriginal();
     }
 
+    /** @return list<array{int, string, string|null, list<int>}> */
+    private function submittedRoles(Request $request): array
+    {
+        $names = array_values(array_filter((array) $request->input('roles', []), is_string(...)));
+        $organisationId = getPermissionsTeamId();
+
+        return $names === [] ? [] : $this->roleBinding($names, is_string($organisationId) ? $organisationId : null);
+    }
+
     /**
      * Binds a role assignment to the role definitions the write will resolve: a role replaced
      * under the same name, or one whose permissions changed, is another assignment.
      *
+     * The rows and their permissions are read with a lock that SaveRoleAction takes too. While
+     * the proof is consumed the lock is held until the assignment commits, so the names resolve
+     * to the bound definitions.
+     *
+     * @param  list<string>  $names
      * @return list<array{int, string, string|null, list<int>}>
      */
-    private function submittedRoles(Request $request): array
+    public function roleBinding(array $names, ?string $organisationId): array
     {
-        $names = array_values(array_filter((array) $request->input('roles', []), is_string(...)));
-        if ($names === []) {
-            return [];
-        }
-
-        $organisationId = getPermissionsTeamId();
-
         return array_values(Role::query()->where('guard_name', 'web')->whereIn('name', $names)
             ->where(fn ($definitions) => $definitions->whereNull('organisation_id')->orWhere('organisation_id', $organisationId))
-            ->orderBy('id')->get()
+            ->orderBy('id')->lockForUpdate()->get()
             ->map(fn (Role $role): array => [(int) $role->id, $role->name, $role->organisation_id, $this->permissionIds($role)])
             ->all());
     }
@@ -275,7 +283,9 @@ final class StepUpActionService
     /** @return list<int> */
     private function permissionIds(Role $role): array
     {
-        return array_values($role->permissions()->orderBy('permissions.id')->pluck('permissions.id')->map(static fn (mixed $id): int => (int) $id)->all());
+        // A locking read returns the committed state, also inside a transaction with an older snapshot.
+        return array_values(DB::table('role_has_permissions')->where('role_id', $role->id)->orderBy('permission_id')
+            ->lockForUpdate()->pluck('permission_id')->map(static fn (mixed $id): int => (int) $id)->all());
     }
 
     private function raisesTrust(Request $request, ?Source $source): bool

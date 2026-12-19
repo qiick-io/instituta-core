@@ -7,18 +7,21 @@ use App\Actions\DeleteUserAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\RotateApiKeyAction;
+use App\Actions\SaveRoleAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\OffboardingStatusEnum;
+use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum as ApplicationRoleEnum;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\OffboardingRequest;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Role;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
 use App\Models\User;
@@ -27,6 +30,7 @@ use App\Services\ClientErasureService;
 use App\Services\ClientExportService;
 use App\Services\Mcp\McpOAuthGrantService;
 use App\Services\PrincipalLifecycleService;
+use App\Services\StepUp\StepUpActionService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
@@ -429,4 +433,26 @@ it('lets a Connected apps revoke of a client without metadata that waited on an 
         ->and(DB::table('oauth_access_tokens')->where('id', $connection['token_id'])->exists())->toBeFalse()
         // The erasure deleted the revoke's operation, and the revoke, finding the grant revoked by it, recorded nothing.
         ->and(DB::table('oauth_pending_revocations')->whereNotNull('grant_id')->exists())->toBeFalse();
+});
+
+it('makes a role change wait for the role assignment that is being confirmed', function (): void {
+    test()->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $role = Role::query()->where('name', ApplicationRoleEnum::Reader->value)->whereNull('organisation_id')->firstOrFail();
+    $bound = null;
+
+    $result = raceSessions(
+        // The proof of an assignment is consumed in the transaction that writes it: the binding holds the role.
+        function () use (&$bound): void {
+            $bound = app(StepUpActionService::class)->roleBinding([ApplicationRoleEnum::Reader->value], null);
+        },
+        fn () => app(SaveRoleAction::class)->execute($role, $role->name, [PermissionEnum::CanManageGitCredentials->value])->id,
+        // Until the assignment commits, the names still resolve to the definitions it was confirmed for.
+        function () use (&$bound): void {
+            expect(app(StepUpActionService::class)->roleBinding([ApplicationRoleEnum::Reader->value], null))->toBe($bound);
+        },
+    );
+
+    expect($result['outcome'])->toStartWith('ok:')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and(app(StepUpActionService::class)->roleBinding([ApplicationRoleEnum::Reader->value], null))->not->toBe($bound);
 });
