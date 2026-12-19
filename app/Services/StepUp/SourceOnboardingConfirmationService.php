@@ -23,6 +23,8 @@ final class SourceOnboardingConfirmationService
 {
     private const string PREFIX = 'source_onboarding_confirmation:';
 
+    private const string CLAIMED = ':claimed';
+
     /** A confirmed access check of this token and repository is still fresh. */
     public function coversCheck(Request $request, User $user): bool
     {
@@ -34,7 +36,26 @@ final class SourceOnboardingConfirmationService
     {
         $credentialId = $request->input('git_credential_id');
 
-        return is_string($credentialId) && Cache::has($this->bindingKey($request, $user, $credentialId));
+        return is_string($credentialId) && Cache::has($key = $this->bindingKey($request, $user, $credentialId))
+            && ! Cache::has($key.self::CLAIMED);
+    }
+
+    /**
+     * Takes the single use of the binding allowance. Cache::add is atomic, so of two simultaneous
+     * requests of the same browser only one adds the source without a proof: the other is challenged.
+     */
+    public function claimBinding(Request $request, User $user): bool
+    {
+        $credentialId = $request->input('git_credential_id');
+        if (! $request->routeIs('sources.store') || ! is_string($credentialId)
+            || ! Cache::has($key = $this->bindingKey($request, $user, $credentialId))) {
+            return true;
+        }
+
+        $isClaimed = Cache::add($key.self::CLAIMED, true, StepUpService::FRESHNESS);
+        $request->attributes->set(self::CLAIMED, $isClaimed);
+
+        return $isClaimed;
     }
 
     /** Called when the proof of an access check that carries a token is consumed. */
@@ -46,20 +67,26 @@ final class SourceOnboardingConfirmationService
     /** Carries the confirmation from the check to the credential it saved, and ends it once that is bound. */
     public function after(Request $request, User $user, Response $response): void
     {
-        if (! $response->isSuccessful() && ! $response->isRedirection()) {
-            return;
-        }
+        $isDone = $response->isSuccessful() || $response->isRedirection();
+        $bound = $request->input('git_credential_id');
 
-        if ($request->routeIs('sources.check-access') && $request->filled('secret') && $this->coversCheck($request, $user)) {
-            $credentialId = $response instanceof JsonResponse ? data_get($response->getData(true), 'connection.id') : null;
-            if (is_string($credentialId)) {
-                Cache::put($this->bindingKey($request, $user, $credentialId), true, StepUpService::FRESHNESS);
+        if ($request->routeIs('sources.store') && is_string($bound)) {
+            $key = $this->bindingKey($request, $user, $bound);
+            if ($isDone) {
+                // The claim stays until it expires: a request that read the allowance before this one finished is refused.
+                Cache::forget($key);
+            } elseif ($request->attributes->get(self::CLAIMED) === true) {
+                // A rejected draft did not bind anything: its corrected resubmission may still use the allowance.
+                Cache::forget($key.self::CLAIMED);
             }
         }
 
-        $bound = $request->input('git_credential_id');
-        if ($request->routeIs('sources.store') && is_string($bound)) {
-            Cache::forget($this->bindingKey($request, $user, $bound));
+        if ($isDone && $request->routeIs('sources.check-access') && $request->filled('secret') && $this->coversCheck($request, $user)) {
+            $credentialId = $response instanceof JsonResponse ? data_get($response->getData(true), 'connection.id') : null;
+            if (is_string($credentialId)) {
+                Cache::put($this->bindingKey($request, $user, $credentialId), true, StepUpService::FRESHNESS);
+                Cache::forget($this->bindingKey($request, $user, $credentialId).self::CLAIMED);
+            }
         }
     }
 

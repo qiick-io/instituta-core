@@ -49,7 +49,8 @@ final readonly class RequireIdentityConfirmationMiddleware
             abort(403);
         }
 
-        if (! $this->actions->requiresProof($request, $user)) {
+        // A simultaneous request may take the single-use allowance first: then this one needs a proof.
+        if (! $this->actions->requiresProof($request, $user) && $this->onboarding->claimBinding($request, $user)) {
             $response = $next($request);
             $this->onboarding->after($request, $user, $response);
 

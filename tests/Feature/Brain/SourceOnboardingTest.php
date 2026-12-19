@@ -22,12 +22,15 @@ use App\Models\User;
 use App\Providers\AppServiceProvider;
 use App\Services\SessionPerimeterService;
 use App\Services\SourceSyncProgressService;
+use App\Services\StepUp\SourceOnboardingConfirmationService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Http\Request;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Route;
 use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\Access\StepUp\StepUpService;
 use Qiick\Outbound\Contracts\HostResolverContract;
@@ -609,4 +612,39 @@ it('does not count identity confirmation challenges against the access check bud
         $this->postJson(route('sources.check-access'), $remote)->assertOk();
     }
     $this->postJson(route('sources.check-access'), $remote)->assertTooManyRequests();
+});
+
+it('gives the binding allowance of a private repository to one of two simultaneous requests', function (): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook.git', 'secret' => $secret, 'expires_at' => now()->addMonth()->toDateString()];
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->postJson(route('sources.check-access'), $check)->assertStatus(423)->json('context');
+    $checked = $this->postJson(route('sources.check-access'), $check, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']])
+        ->assertOk()->assertJsonPath('status', 'ok');
+    $source = onboardingSourceFields($checked->json('receipt'), [
+        'provider' => 'git', 'remote_url' => $check['remote_url'], 'git_credential_id' => GitCredential::query()->sole()->id,
+    ]);
+
+    // Two requests of the same browser reach the allowance before either has finished.
+    $inFlight = fn (): Request => tap(Request::create(route('sources.store'), 'POST', $source), function (Request $request): void {
+        $request->setLaravelSession($this->app['session.store']);
+        $request->setRouteResolver(fn () => Route::getRoutes()->getByName('sources.store'));
+    });
+    $allowance = app(SourceOnboardingConfirmationService::class);
+    $first = $inFlight();
+    expect($allowance->coversBinding($first, $this->owner))->toBeTrue()
+        ->and($allowance->claimBinding($first, $this->owner))->toBeTrue()
+        ->and($allowance->claimBinding($inFlight(), $this->owner))->toBeFalse();
+
+    // While the first is running, any other is challenged.
+    $this->postJson(route('sources.store'), $source)->assertStatus(423);
+    expect(Source::query()->exists())->toBeFalse();
+
+    // A rejected draft bound nothing and gives the allowance back. A stored source ends it.
+    $allowance->after($first, $this->owner, response()->json([], 422));
+    $this->post(route('sources.store'), $source)->assertSessionHasNoErrors()->assertRedirect();
+    expect(Source::query()->count())->toBe(1);
+    $this->postJson(route('sources.store'), [...$source, 'name' => 'Second', 'remote_url' => 'https://gitlab.com/example/second.git'])->assertStatus(423);
 });
