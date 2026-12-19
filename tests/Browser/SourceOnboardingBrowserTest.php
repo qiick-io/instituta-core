@@ -247,18 +247,22 @@ it('checks and saves a private connection without leaving the Dashboard drawer',
         ->assertAttributeContains('a:has-text("Open GitHub token form")', 'href', 'contents=read')
         ->screenshot(false, 'guided-source-private-'.$mode)
         ->fill('input[name="secret"]', 'github_pat_fixture_read_only')
-        ->press('Check access')
-        ->waitForText('Token expiration date');
+        ->press('Check access');
+    // A check that carries a token may save it as a credential, so it is confirmed.
+    confirmBrowserIdentity($page)->waitForText('Token expiration date');
 
     expect(GitCredential::query()->exists())->toBeFalse();
-    $page->press('Check access')
+    $page->press('Check access');
+    confirmBrowserIdentity($page)
         ->waitForText('Instituta can read Team Handbook using github.com · example')
         ->assertMissing('input[name="secret"]')
         ->press('Continue')
         ->assertSee('How agents use it')
         ->assertSee('Rules to follow')
         ->assertSee('The source declares Background')
-        ->click('[role="dialog"] button:has-text("Add source")')
+        ->click('[role="dialog"] button:has-text("Add source")');
+    // Binding the new credential to the source is confirmed as well.
+    confirmBrowserIdentity($page)
         ->waitForText('First sync queued')
         ->assertPathIs('/dashboard')
         ->assertNoJavaScriptErrors();
@@ -453,8 +457,15 @@ it('asks to confirm identity only after the confirmation dialog when trust is ra
         ->assertMissing('input[autocomplete="current-password"]')
         ->click('[role="dialog"] button:has-text("Add source")')
         ->assertVisible('[role="alertdialog"]')
-        ->assertSee('Confirm settings for Team Handbook')
-        ->assertNoAccessibilityIssues(1)
+        ->assertSee('Confirm settings for Team Handbook');
+    // Axe reads the colours of a dialog that is still fading in as too faint.
+    $page->script(<<<'JS'
+        async () => {
+            const dialog = document.querySelector('[role="alertdialog"]');
+            await Promise.all(dialog.getAnimations({ subtree: true }).map((animation) => animation.finished));
+        }
+        JS);
+    $page->assertNoAccessibilityIssues(1)
         ->click('[role="alertdialog"] button:has-text("Confirm and add source")')
         ->waitForText('Confirm it’s you');
     confirmBrowserIdentity($page)

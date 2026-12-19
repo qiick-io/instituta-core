@@ -46,7 +46,7 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'repositories.destroy', 'repositories.sync',
     'review.gaps.destroy', 'review.proposals.retry',
     'review.proposals.store', 'review.proposals.update',
-    'scope.update', 'sources.check-access', 'verification.send',
+    'scope.update', 'verification.send',
 ];
 
 beforeEach(function (): void {

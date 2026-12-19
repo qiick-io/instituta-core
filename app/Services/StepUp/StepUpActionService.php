@@ -53,7 +53,7 @@ final class StepUpActionService
         'sources.store', 'sources.move', 'repositories.trust.update', 'repositories.personal-data.update',
         'review.proposals.source-policy.update', 'review.proposals.publishing.update',
         'integrations.git-credentials.store', 'integrations.git-credentials.update', 'integrations.git-credentials.destroy',
-        'repositories.store', 'repositories.update', 'sources.reconnect',
+        'repositories.store', 'repositories.update', 'sources.reconnect', 'sources.check-access',
     ];
 
     public const string REUSABLE = 'recent';
@@ -116,6 +116,8 @@ final class StepUpActionService
             'profile.update' => is_string($request->input('email')) && User::normaliseEmail($request->input('email')) !== $user->email,
             'sources.store' => $this->raisesTrust($request, null) || $request->boolean('allows_personal_data')
                 || $this->rebindsCredential($request, null),
+            // An access check that carries a token saves it as a Git credential once the token works.
+            'sources.check-access' => $request->filled('secret'),
             // Other source edits stay unprompted: only the credential a source reads with is confirmed.
             'repositories.store' => $this->rebindsCredential($request, null),
             'repositories.update', 'sources.reconnect' => $source instanceof Source && $this->rebindsCredential($request, $source),

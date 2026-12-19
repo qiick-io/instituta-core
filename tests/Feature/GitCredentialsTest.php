@@ -873,7 +873,11 @@ it('asks for an identity confirmation before a source is bound to another Git cr
     $this->postJson(route('sources.reconnect', $source), ['access_receipt' => 'receipt', 'git_credential_id' => $replacement->id])->assertStatus(423);
     $this->postJson(route('repositories.store'), [...$form, 'name' => 'Second', 'remote_url' => 'https://github.com/acme/second', 'git_credential_id' => $replacement->id])->assertStatus(423);
     $this->postJson(route('sources.store'), ['git_credential_id' => $replacement->id])->assertStatus(423);
-    expect($source->refresh()->connection_id)->toBe($bound->id)->and(Source::query()->count())->toBe(1);
+    // An access check with a token would save it as a credential.
+    $this->postJson(route('sources.check-access'), ['provider' => 'github', 'remote_url' => 'https://github.com/acme/private', 'secret' => 'github_pat_fixture_token'])
+        ->assertStatus(423);
+    expect($source->refresh()->connection_id)->toBe($bound->id)->and(Source::query()->count())->toBe(1)
+        ->and(GitCredential::query()->count())->toBe(3);
 
     // Another organisation's credential is refused without offering a confirmation.
     $this->putJson(route('repositories.update', $source), [...$form, 'git_credential_id' => $foreign->id])->assertForbidden();
