@@ -16,6 +16,7 @@ use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Routing\RedirectController;
 use Illuminate\Routing\Route as RoutingRoute;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
@@ -279,30 +280,47 @@ it('asks for a proof to read authenticator setup secrets only once an enrollment
     $this->getJson(route('two-factor.qr-code'))->assertStatus(423);
 });
 
-it('lets the Security page finish loading after a factor change and challenges any other visit', function (): void {
+it('lets only the redirect of a factor change load Security, once, with its deferred props once', function (): void {
     $this->freezeSecond();
     $this->signInForConfirmation(User::factory()->create());
 
     $context = $this->from(route('security.edit'))->postJson(route('two-factor.enable'))->assertStatus(423)->json('context');
-    $this->from(route('security.edit'))->post(route('two-factor.enable'), [], [IDENTITY_PROOF => $this->identityProof($context)['proof']])
-        ->assertRedirect(route('security.edit'));
+    $proof = [IDENTITY_PROOF => $this->identityProof($context)['proof']];
+    $this->from(route('security.edit'))->post(route('two-factor.enable'), [], $proof)->assertRedirect(route('security.edit'));
 
-    $partial = fn (string $props): array => [
+    $deferred = [
         'X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
-        'X-Inertia-Partial-Component' => 'settings/security', 'X-Inertia-Partial-Data' => $props,
+        'X-Inertia-Partial-Component' => 'settings/security',
+        'X-Inertia-Partial-Data' => implode(',', RequireRecentIdentityMiddleware::DEFERRED_SHARED_PROPS),
     ];
 
-    // Inertia follows the redirect, then asks the same page for its deferred shared props.
-    $page = $this->get(route('security.edit'))->assertOk();
-    expect($page->viewData('page')['deferredProps']['default'])->toEqualCanonicalizing(RequireRecentIdentityMiddleware::DEFERRED_SHARED_PROPS);
-    $this->get(route('security.edit'), $partial(implode(',', RequireRecentIdentityMiddleware::DEFERRED_SHARED_PROPS)))->assertOk();
-
-    // Neither another full visit nor a request for the page's own data rides on the allowance.
+    // An unrelated visit cannot take the allowance, and deferred props are not served before the page.
     $this->get(route('security.edit'))->assertRedirect(route('password.confirm'));
-    $this->get(route('security.edit'), $partial('passkeys'))->assertStatus(423);
+    $this->get(route('security.edit'), $deferred)->assertStatus(423);
+
+    // The browser follows the redirect with the headers of the request that carried the proof.
+    $page = $this->get(route('security.edit'), $proof)->assertOk();
+    expect($page->viewData('page')['deferredProps']['default'])->toEqualCanonicalizing(RequireRecentIdentityMiddleware::DEFERRED_SHARED_PROPS);
+    $this->get(route('security.edit'), $deferred)->assertOk();
+
+    // Neither claim can be repeated, and the page's own data is never part of it.
+    $this->get(route('security.edit'), $proof)->assertRedirect(route('password.confirm'));
+    $this->get(route('security.edit'), $deferred)->assertStatus(423);
+    $this->get(route('security.edit'), [...$deferred, 'X-Inertia-Partial-Data' => 'passkeys'])->assertStatus(423);
+});
+
+it('does not let another account or a later moment use a factor change’s Security allowance', function (): void {
+    $this->freezeSecond();
+    $this->signInForConfirmation(User::factory()->create());
+    $context = $this->from(route('security.edit'))->postJson(route('two-factor.enable'))->assertStatus(423)->json('context');
+    $proof = [IDENTITY_PROOF => $this->identityProof($context)['proof']];
+    $this->from(route('security.edit'))->post(route('two-factor.enable'), [], $proof)->assertRedirect(route('security.edit'));
+
+    $this->signInForConfirmation(User::factory()->create());
+    $this->get(route('security.edit'), $proof)->assertRedirect(route('password.confirm'));
 
     $this->travel(RequireRecentIdentityMiddleware::SECURITY_CONTINUATION_SECONDS)->seconds();
-    $this->get(route('security.edit'), $partial('review'))->assertStatus(423);
+    expect(Cache::get(RequireRecentIdentityMiddleware::SECURITY_CONTINUATION.':'.hash('sha256', $proof[IDENTITY_PROOF])))->toBeNull();
 });
 
 it('removes a passkey with a proof although confirming with it rewrote its stored counter', function (): void {

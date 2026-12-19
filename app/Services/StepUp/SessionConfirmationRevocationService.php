@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Services\StepUp;
 
 use Closure;
+use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\StepUp\StepUpService;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpException;
 
 /**
  * Ends the identity confirmations of revoked browsers.
@@ -35,6 +38,26 @@ final class SessionConfirmationRevocationService
     }
 
     /**
+     * Deletes session rows with the proof. A separate session connection cannot join the proof's
+     * transaction, so its rows go once that commits: a rolled-back revocation changes nothing.
+     *
+     * @param  Closure(ConnectionInterface): mixed  $delete
+     */
+    public function deleteSessions(Closure $delete): void
+    {
+        $sessions = DB::connection(config('session.connection'));
+
+        if ($sessions->getName() === DB::connection()->getName()) {
+            $delete($sessions);
+        } else {
+            DB::afterCommit(static fn (): mixed => $delete($sessions));
+        }
+    }
+
+    /**
+     * Only for the routes that revoke browsers. A refused proof changes nothing, so its audit
+     * entry is committed and the refusal is raised afterwards.
+     *
      * @template TResult
      *
      * @param  Closure(): TResult  $consumeProof
@@ -42,7 +65,7 @@ final class SessionConfirmationRevocationService
      */
     public function afterProof(Closure $consumeProof): mixed
     {
-        return DB::transaction(function () use ($consumeProof): mixed {
+        $outcome = DB::transaction(function () use ($consumeProof): array {
             $this->deferred = [];
 
             try {
@@ -52,10 +75,14 @@ final class SessionConfirmationRevocationService
                     $this->stepUp->invalidateSession($userId, $sessionId);
                 }
 
-                return $result;
+                return ['result' => $result];
+            } catch (HttpException $exception) {
+                return $exception->getStatusCode() === Response::HTTP_LOCKED ? ['refusal' => $exception] : throw $exception;
             } finally {
                 $this->deferred = null;
             }
         });
+
+        return array_key_exists('refusal', $outcome) ? throw $outcome['refusal'] : $outcome['result'];
     }
 }

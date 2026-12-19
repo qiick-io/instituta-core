@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Models\User;
 use Closure;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Qiick\Access\StepUp\StepUpProtectionService;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -46,32 +48,47 @@ final readonly class RequireRecentIdentityMiddleware
         return to_route('password.confirm')->header('Cache-Control', 'no-store');
     }
 
+    /** Remembers the proof whose factor change redirects to Security. */
+    public static function continueSecurityVisit(User $user, #[\SensitiveParameter] string $proof): void
+    {
+        Cache::put(self::SECURITY_CONTINUATION.':'.hash('sha256', $proof), (string) $user->id, self::SECURITY_CONTINUATION_SECONDS);
+    }
+
     /**
-     * A factor change ends the confirmation that opened Security. The page it redirects to may
-     * load once, with its deferred shared props: any other visit is challenged again.
+     * A factor change ends the confirmation that opened Security. The browser follows its redirect
+     * with the headers of the request that carried the proof, so only that visit loads the page,
+     * once, and then its deferred shared props, once. Each claim is atomic across requests.
      */
     private function continuesSecurityVisit(Request $request): bool
     {
-        $session = $request->session();
-        $continuation = $session->get(self::SECURITY_CONTINUATION);
-
-        if (! $request->routeIs('security.edit') || ! is_array($continuation)
-            || ($continuation['expires'] ?? 0) <= now()->getTimestamp()) {
+        $user = $request->user('web');
+        if (! $request->routeIs('security.edit') || ! $user instanceof User) {
             return false;
         }
 
+        $browser = self::SECURITY_CONTINUATION.':deferred:'.hash('sha256', $user->id.'|'.$request->session()->getId());
         $requested = array_filter(explode(',', (string) $request->header('X-Inertia-Partial-Data')));
         if ($request->header('X-Inertia-Partial-Component') === 'settings/security'
             && $requested !== [] && array_diff($requested, self::DEFERRED_SHARED_PROPS) === []) {
-            return true;
+            $visit = Cache::get($browser);
+
+            return is_string($visit) && $this->claims($visit.':deferred');
         }
 
-        if (($continuation['page'] ?? false) !== true) {
+        $proof = $request->header(RequireIdentityConfirmationMiddleware::PROOF);
+        $visit = is_string($proof) ? self::SECURITY_CONTINUATION.':'.hash('sha256', $proof) : null;
+        if ($visit === null || Cache::get($visit) !== (string) $user->id || ! $this->claims($visit.':page')) {
             return false;
         }
 
-        $session->put(self::SECURITY_CONTINUATION, ['expires' => $continuation['expires'], 'page' => false]);
+        Cache::put($browser, $visit, self::SECURITY_CONTINUATION_SECONDS);
 
         return true;
+    }
+
+    /** Cache::add is atomic: of two concurrent requests only one gets the slot. */
+    private function claims(string $slot): bool
+    {
+        return Cache::add($slot, true, self::SECURITY_CONTINUATION_SECONDS);
     }
 }

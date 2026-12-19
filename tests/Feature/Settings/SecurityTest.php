@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Http\Middleware\RequireRecentIdentityMiddleware;
+use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\User;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -57,20 +57,16 @@ it('preserves pending two-factor enrollment during deferred sidebar reloads', fu
     Features::twoFactorAuthentication(['confirm' => true, 'confirmPassword' => true]);
     $user = User::factory()->create();
 
-    $this->actingAs($user)->withSession(['auth.password_confirmed_at' => time()])
-        ->get(route('security.edit'))
-        ->assertInertia(function (Assert $page) use ($user): void {
-            app(EnableTwoFactorAuthentication::class)($user);
-            // Enabling changes the account's factors: the interface finishes its Security visit.
-            $this->withSession(['two_factor_confirming_at' => time() - 1, RequireRecentIdentityMiddleware::SECURITY_CONTINUATION => ['expires' => time() + 10, 'page' => true]]);
+    $this->actingAs($user)->get(route('security.edit'))->assertOk();
+    app(EnableTwoFactorAuthentication::class)($user);
+    $this->withSession(['two_factor_confirming_at' => time() - 1]);
 
-            $page->reloadOnly(['review', 'notifications'], fn (Assert $partial) => $partial
-                ->has('review')
-                ->has('notifications')
-                ->missing('twoFactorEnabled'));
-
-            expect($user->refresh()->two_factor_secret)->not->toBeNull();
-        });
+    // The deferred request of the page, as Inertia sends it.
+    $this->get(route('security.edit'), [
+        'X-Inertia' => 'true', 'X-Inertia-Version' => (string) app(HandleInertiaRequests::class)->version(request()),
+        'X-Inertia-Partial-Component' => 'settings/security', 'X-Inertia-Partial-Data' => 'review,notifications',
+    ])->assertOk()->assertJsonStructure(['props' => ['review', 'notifications']])->assertJsonMissingPath('props.twoFactorEnabled');
+    expect($user->refresh()->two_factor_secret)->not->toBeNull();
 
     $this->get(route('security.edit'))->assertOk();
     expect($user->refresh()->two_factor_secret)->toBeNull();

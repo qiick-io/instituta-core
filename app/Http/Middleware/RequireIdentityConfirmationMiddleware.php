@@ -59,7 +59,7 @@ final readonly class RequireIdentityConfirmationMiddleware
         $proof = $request->header(self::PROOF);
         if (is_string($proof) && preg_match('/\A[0-9a-f]{64}\z/D', $proof) === 1) {
             try {
-                $apply = function (StepUpConfirmationData $confirmation) use ($request, $next): Response {
+                $apply = function (StepUpConfirmationData $confirmation) use ($request, $next, $user, $proof): Response {
                     $request->attributes->set(self::CONFIRMED_METHOD, $confirmation->method);
                     $request->attributes->set(self::APPROVED_ACTION, $request->route()?->getName());
 
@@ -77,16 +77,16 @@ final readonly class RequireIdentityConfirmationMiddleware
                     if ($request->routeIs('user-password.update', 'two-factor.enable', 'two-factor.confirm', 'two-factor.disable', 'two-factor.regenerate-recovery-codes', 'passkey.destroy')
                         && $response->isRedirection()
                         && parse_url((string) $response->headers->get('Location'), PHP_URL_PATH) === route('security.edit', absolute: false)) {
-                        $request->session()->put(
-                            RequireRecentIdentityMiddleware::SECURITY_CONTINUATION,
-                            ['expires' => now()->getTimestamp() + RequireRecentIdentityMiddleware::SECURITY_CONTINUATION_SECONDS, 'page' => true],
-                        );
+                        RequireRecentIdentityMiddleware::continueSecurityVisit($user, $proof);
                     }
 
                     return $response;
                 };
 
-                return $this->revocations->afterProof(fn (): Response => $this->protection->consume($request, $proof, $apply));
+                // Revoking a browser also ends its confirmations, which has to follow the proof in one transaction.
+                return $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy')
+                    ? $this->revocations->afterProof(fn (): Response => $this->protection->consume($request, $proof, $apply))
+                    : $this->protection->consume($request, $proof, $apply);
             } catch (Throwable $exception) {
                 if ($exception instanceof HttpResponseException) {
                     return $exception->getResponse();

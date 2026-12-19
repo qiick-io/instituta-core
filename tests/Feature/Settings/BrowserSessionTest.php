@@ -2,12 +2,18 @@
 
 declare(strict_types=1);
 
+use App\Actions\RevokeBrowserSessionAction;
+use App\Actions\RevokeBrowserSessionsAction;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\User;
 use App\Services\BrowserSessionService;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Qiick\Access\StepUp\StepUpSessionService;
 use Qiick\Access\StepUp\StepUpStateService;
 use Qiick\Access\StepUp\StepUpStoreService;
+use Spatie\Activitylog\Models\Activity;
 
 /**
  * Insert a session row as the database session driver would.
@@ -123,3 +129,35 @@ test('the user agent is reduced to browser and platform', function (string $user
     'firefox on linux' => ['Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0', 'Firefox', 'Linux'],
     'unknown' => ['curl/8.0', 'Unknown', 'Unknown'],
 ]);
+
+test('a refused proof stays in the audit trail, on a browser revocation as on any other action', function (string $route) {
+    $this->withoutAutomaticIdentityConfirmation()
+        ->deleteJson(route($route), [], [RequireIdentityConfirmationMiddleware::PROOF => str_repeat('a', 64)])
+        ->assertStatus(423);
+
+    expect(Activity::query()->where('event', 'identity_confirmation')->get()
+        ->where('properties.outcome', 'protected.proof_denied')->where('properties.purpose', $route)->count())->toBe(1);
+})->with(['sessions.destroy-others', 'profile.destroy']);
+
+test('a separate session connection keeps the browser signed in when its revocation is rolled back', function () {
+    config(['database.connections.browser_sessions' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => ''], 'session.connection' => 'browser_sessions']);
+    Schema::connection('browser_sessions')->create('sessions', function (Blueprint $table): void {
+        $table->string('id')->primary();
+        $table->string('user_id')->nullable();
+    });
+    $sessions = DB::connection('browser_sessions')->table('sessions');
+    $sessions->insert([['id' => 'one-browser', 'user_id' => $this->user->getKey()], ['id' => 'another-browser', 'user_id' => $this->user->getKey()]]);
+    $revoke = function (bool $fails): void {
+        DB::transaction(function () use ($fails): void {
+            app(RevokeBrowserSessionAction::class)->execute($this->user, 'one-browser');
+            app(RevokeBrowserSessionsAction::class)->execute($this->user, 'current-browser', $this->user);
+            throw_if($fails, RuntimeException::class, 'The proof transaction failed after the revocation ran.');
+        });
+    };
+
+    expect(fn () => $revoke(true))->toThrow(RuntimeException::class)
+        ->and((clone $sessions)->count())->toBe(2);
+
+    $revoke(false);
+    expect((clone $sessions)->count())->toBe(0);
+});

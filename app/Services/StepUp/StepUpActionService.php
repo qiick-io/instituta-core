@@ -215,14 +215,24 @@ final class StepUpActionService
                 ->where('trust_level', TrustLevelEnum::Authoritative->value)->exists();
     }
 
-    /** Only the change that drops the second reviewer needs a proof: other rule edits stay unprompted. */
+    /**
+     * Only the change that drops the second reviewer needs a proof: other rule edits stay
+     * unprompted. The reviewer may come from a parent scope, so the effective rule is read.
+     */
     private function removesFourEyes(Request $request): bool
     {
         $perimeter = $this->sessions->optionalPerimeter($request);
         $settings = $perimeter === null ? null : $this->publishing->settings($perimeter);
+        $source = $perimeter === null ? null : $this->publishing->sourceForSettings($perimeter);
 
-        return $settings !== null && $settings['canSetRule'] && $settings['fourEyes']
-            && ! ($request->input('mode') === NativePublishingModeEnum::AlwaysReview->value && $request->boolean('four_eyes'));
+        if ($settings === null || $source === null || ! $settings['canSetRule'] || ! $this->publishing->rule($source)['fourEyes']) {
+            return false;
+        }
+
+        // A scope that inherits and keeps inheriting changes nothing. Returning to the parent's rule is confirmed.
+        return $request->input('mode') === null
+            ? $settings['mode'] !== 'inherit'
+            : ! ($request->input('mode') === NativePublishingModeEnum::AlwaysReview->value && $request->boolean('four_eyes'));
     }
 
     /**
