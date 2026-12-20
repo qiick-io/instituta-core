@@ -100,15 +100,19 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
             if ($request->routeIs('identity-confirmation.complete-recovered-passkey')) {
                 return; // The enrollment rotates the full batch before it commits.
             }
-            $codes = $user->fresh()?->recoveryCodes() ?? [];
-            if ($request->attributes->get(RequireIdentityConfirmationMiddleware::CONFIRMED_METHOD) === StepUpMethodEnum::RecoveryCode) {
-                $codes[] = RecoveryCode::generate();
-                $user->forceFill([
-                    'two_factor_recovery_codes' => Fortify::currentEncrypter()->encrypt(json_encode($codes, JSON_THROW_ON_ERROR)),
-                ])->save();
-            } elseif ($codes === []) {
-                app(GenerateNewRecoveryCodes::class)($user);
-            }
+            // The account's row lock, as the cleanup of an abandoned authenticator setup takes it: the codes
+            // are read after a cleanup that ran first, and one that runs later sees this passkey.
+            DB::transaction(static function () use ($user, $request): void {
+                $codes = User::query()->whereKey($user->id)->lockForUpdate()->first()?->recoveryCodes() ?? [];
+                if ($request->attributes->get(RequireIdentityConfirmationMiddleware::CONFIRMED_METHOD) === StepUpMethodEnum::RecoveryCode) {
+                    $codes[] = RecoveryCode::generate();
+                    $user->forceFill([
+                        'two_factor_recovery_codes' => Fortify::currentEncrypter()->encrypt(json_encode($codes, JSON_THROW_ON_ERROR)),
+                    ])->save();
+                } elseif ($codes === []) {
+                    app(GenerateNewRecoveryCodes::class)($user);
+                }
+            });
         });
 
         Event::listen(PasskeyVerified::class, static function (PasskeyVerified $event): void {

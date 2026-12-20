@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\ClearAbandonedAuthenticatorEnrollmentAction;
 use App\Actions\CreateApiKeyAction;
 use App\Actions\DeleteUserAction;
 use App\Actions\ForgetIdempotencyKeysAction;
@@ -42,6 +43,7 @@ use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
 use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
 use Laravel\Fortify\Fortify;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Laravel\Passkeys\Events\PasskeyRegistered;
 use Laravel\Passport\Client;
 use Laravel\Passport\Database\Factories\ClientFactory;
 use PragmaRX\Google2FA\Google2FA;
@@ -514,4 +516,30 @@ it('verifies an authenticator code against the committed account, not against an
     }
 
     expect($user->fresh()->two_factor_confirmed_at)->toBeNull();
+});
+
+it('keeps the recovery codes of a passkey that is being registered while an abandoned setup is cleaned up', function (): void {
+    $user = User::factory()->create();
+    app(EnableTwoFactorAuthentication::class)($user);
+    $user->refresh();
+    $secret = (string) $user->getRawOriginal('two_factor_secret');
+
+    $result = raceSessions(
+        // The registration finds the code batch of the pending setup and keeps it for the new passkey.
+        function () use ($user): void {
+            $passkey = $user->passkeys()->create(['name' => 'Work', 'credential_id' => 'work-passkey', 'credential' => []]);
+            PasskeyRegistered::dispatch($user, $passkey);
+        },
+        // Opening Security meanwhile: the cleanup waits, and then sees the passkey that needs the codes.
+        function () use ($user, $secret): string {
+            app(ClearAbandonedAuthenticatorEnrollmentAction::class)->execute($user, $secret);
+
+            return 'cleaned';
+        },
+    );
+
+    expect($result['outcome'])->toBe('ok:cleaned')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and($user->fresh()->two_factor_secret)->toBeNull()
+        ->and($user->fresh()->recoveryCodes())->not->toBe([]);
 });
