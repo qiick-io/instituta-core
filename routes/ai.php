@@ -25,6 +25,7 @@ Mcp::web('/mcp', HttpBrainServer::class)
         AuthenticateMcpMiddleware::class,
         SetPermissionsTeamFromOrganisationMiddleware::class,
         'throttle:instituta-api',
-    ]);
+    ])
+    ->name('mcp.server');
 
 McpOAuthRoutes::register(PreviewMcpOAuthConsentController::class);
