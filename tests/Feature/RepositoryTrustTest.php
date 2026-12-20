@@ -80,14 +80,16 @@ it('allows organisation admins and refuses ordinary readers and cross-organisati
         ->assertRedirect($list)->assertSessionHasNoErrors();
 });
 
-it('requires explicit confirmation and a fresh password check for either promotion', function (TrustLevelEnum $level): void {
+it('requires explicit confirmation and a fresh identity confirmation for either promotion', function (TrustLevelEnum $level): void {
     $this->actingAs($this->owner);
     $target = route('repositories.trust.update', $this->source);
     $payload = sourceTrustPayload($this->source->refresh(), $level, ['source_name_confirmation' => $this->source->name]);
 
-    $this->patchJson($target, $payload)->assertUnprocessable()->assertJsonValidationErrors(['confirmed', 'password']);
-    $this->patchJson($target, [...$payload, 'confirmed' => true, 'password' => 'incorrect'])
-        ->assertUnprocessable()->assertJsonValidationErrors('password');
+    $this->patchJson($target, $payload)->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+    // A password in the form no longer raises trust: the route asks for a bound identity confirmation.
+    $this->withoutAutomaticIdentityConfirmation()->patchJson($target, [...$payload, 'confirmed' => true, 'password' => 'password'])
+        ->assertStatus(423)->assertJsonPath('purpose', 'repositories.trust.update');
+    $this->withoutAutomaticIdentityConfirmation(false);
 
     expect($this->source->fresh()->maximum_trust_level)->toBe(TrustLevelEnum::Untrusted);
     Queue::assertNothingPushed();

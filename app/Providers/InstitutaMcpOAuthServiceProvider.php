@@ -10,8 +10,8 @@ use App\Services\Mcp\McpOAuthAuditService;
 use App\Services\Mcp\McpOAuthConsentService;
 use App\Services\Mcp\McpOAuthCredentialService;
 use App\Services\Mcp\McpOAuthGrantService;
-use App\Services\Mcp\McpOAuthStepUpService;
 use App\Services\SettingsRepositoryService;
+use App\Services\StepUp\McpConsentConfirmationService;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\ServiceProvider;
 use Inertia\Inertia;
@@ -42,7 +42,7 @@ final class InstitutaMcpOAuthServiceProvider extends ServiceProvider
     {
         $this->app->bind(AuditLoggerContract::class, McpOAuthAuditService::class);
         $this->app->bind(ConsentProviderContract::class, McpOAuthConsentService::class);
-        $this->app->bind(ConsentStepUpContract::class, McpOAuthStepUpService::class);
+        $this->app->bind(ConsentStepUpContract::class, McpConsentConfirmationService::class);
         $this->app->scoped(McpOAuthGrantService::class);
         $this->app->alias(McpOAuthGrantService::class, GrantCeilingContract::class);
         $this->app->alias(McpOAuthGrantService::class, GrantStoreContract::class);

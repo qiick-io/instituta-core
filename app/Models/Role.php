@@ -8,6 +8,8 @@ use App\Services\Authorization\PermissionsTeamContextService;
 use App\Traits\LogsApplicationActivityTrait;
 use Illuminate\Database\Eloquent\Attributes\Scope;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
+use Qiick\Access\SuperAdminMutex;
 use Spatie\Permission\Models\Role as SpatieRole;
 
 /**
@@ -47,6 +49,26 @@ class Role extends SpatieRole
         $query->where(fn (Builder $roles) => $roles
             ->whereNull('organisation_id')
             ->orWhere('organisation_id', $organisationId));
+    }
+
+    /**
+     * Call first in the transaction that changes what roles grant. A role assignment being
+     * confirmed holds the same rows, in the same order (by ID, before any permission row), so
+     * the two wait for each other and never deadlock.
+     *
+     * @param  list<string>|null  $names  null locks every role of the guard
+     */
+    public static function lockDefinitions(?array $names = null, int|string|null $id = null, string $guard = 'web'): void
+    {
+        // The lock group and membership writers take first: a role is given to groups under it.
+        if (DB::transactionLevel() > 0) {
+            SuperAdminMutex::acquire(DB::connection(), shouldAdvance: false);
+        }
+
+        self::query()->where('guard_name', $guard)
+            ->when($names !== null, fn (Builder $roles) => $roles->where(fn (Builder $named) => $named
+                ->whereIn('name', $names)->when($id !== null, fn (Builder $existing) => $existing->orWhere('id', $id))))
+            ->orderBy('id')->lockForUpdate()->get(['id']);
     }
 
     /**

@@ -4,12 +4,16 @@ declare(strict_types=1);
 
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\Organisation;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Services\StepUp\StepUpActionService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\Access\Testing\PerimeterConformanceService;
 
@@ -310,3 +314,102 @@ it('protects the last super-admin when it holds the role through a group', funct
     expect($owners->users()->pluck('users.id')->all())->toBe([$owner->id])
         ->and($owners->fresh()?->trashed())->toBeFalse();
 });
+
+it('refuses a proof for a group once the group grants something else', function (string $action): void {
+    $organisation = Organisation::factory()->create();
+    $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin, $organisation->id);
+    $target = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader, $organisation->id);
+    $reader = Role::query()->where('name', RoleEnum::Reader->value)->whereNull('organisation_id')->firstOrFail();
+    $this->actingAs($admin)->post(route('groups.store'), ['name' => 'Content', 'role_ids' => []])->assertRedirect();
+    $group = UserGroup::query()->where('name', 'Content')->sole();
+    if ($action === 'restore') {
+        $this->delete(route('groups.destroy', $group))->assertRedirect();
+    }
+    $this->withoutAutomaticIdentityConfirmation();
+    $request = fn (array $headers = []) => $action === 'restore'
+        ? $this->postJson(route('groups.restore', $group), [], $headers)
+        : $this->putJson(route('users.update', $target), ['group_ids' => [$group->id]], $headers);
+
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($request()->assertStatus(423)->json('context'))['proof']];
+
+    // Someone gives the group a role after the person confirmed what membership of it means.
+    DB::table('user_group_role')->insert(['user_group_id' => $group->id, 'role_id' => $reader->id, 'created_at' => now(), 'updated_at' => now()]);
+
+    $request($proof)->assertStatus(423);
+    expect($action === 'restore' ? $group->fresh()->trashed() : $target->groups()->doesntExist())->toBeTrue();
+})->with(['restore', 'membership']);
+
+it('refuses a proof once the seats it would remove or the memberships it would restore have changed', function (string $case): void {
+    $organisation = Organisation::factory()->create();
+    $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin, $organisation->id);
+    $target = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader, $organisation->id);
+    $this->actingAs($admin);
+    foreach (['Content', 'Later'] as $name) {
+        $this->post(route('groups.store'), ['name' => $name, 'user_ids' => $name === 'Content' ? [$target->public_id] : []])->assertRedirect();
+    }
+    [$content, $later] = [UserGroup::query()->where('name', 'Content')->sole(), UserGroup::query()->where('name', 'Later')->sole()];
+
+    if ($case === 'restored membership') {
+        $this->delete(route('groups.destroy', $content))->assertRedirect();
+    }
+    $this->withoutAutomaticIdentityConfirmation();
+    // An empty replacement removes every seat the person holds when the proof is used.
+    $request = fn (array $headers = []) => $case === 'restored membership'
+        ? $this->postJson(route('groups.restore', $content), [], $headers)
+        : $this->putJson(route('users.update', $target), ['group_ids' => []], $headers);
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($request()->assertStatus(423)->json('context'))['proof']];
+
+    if ($case === 'restored membership') {
+        // Restoring gives access to the members whose seat is in force: its expiry is part of what was confirmed.
+        DB::table('user_group_user')->where('user_group_id', $content->id)->update(['expires_at' => now()->addYear()]);
+    } else {
+        DB::table('user_group_user')->insert(['user_group_id' => $later->id, 'user_id' => $target->id, 'created_at' => now(), 'updated_at' => now()]);
+    }
+
+    $request($proof)->assertStatus(423);
+    expect($case === 'restored membership' ? $content->fresh()->trashed() : $target->groups()->count() === 2)->toBeTrue();
+})->with(['seat added since', 'restored membership']);
+
+it('removes only the seats it confirmed when a seat is added while the proof is being used', function (): void {
+    $organisation = Organisation::factory()->create();
+    $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin, $organisation->id);
+    $target = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader, $organisation->id);
+    $this->actingAs($admin);
+    foreach (['Content', 'Later'] as $name) {
+        $this->post(route('groups.store'), ['name' => $name, 'user_ids' => $name === 'Content' ? [$target->public_id] : []])->assertRedirect();
+    }
+    $later = UserGroup::query()->where('name', 'Later')->sole();
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->putJson(route('users.update', $target), ['group_ids' => []])->assertStatus(423)->json('context');
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+
+    // Another administrator seats the person in a second group just before this request gets the
+    // lock that every membership writer takes. The seats are read after it, so the proof no longer fits.
+    $isSeated = false;
+    DB::listen(function (QueryExecuted $query) use (&$isSeated, $later, $target): void {
+        if (! $isSeated && str_contains($query->sql, 'access_locks')) {
+            $isSeated = true;
+            DB::table('user_group_user')->insert(['user_group_id' => $later->id, 'user_id' => $target->id, 'created_at' => now(), 'updated_at' => now()]);
+        }
+    });
+
+    $this->putJson(route('users.update', $target), ['group_ids' => []], $proof)->assertStatus(423);
+    expect($isSeated)->toBeTrue()->and($target->groups()->count())->toBe(2);
+});
+
+it('takes the writers’ lock before any role row, also when a confirmation or a role change names only roles', function (string $path): void {
+    $role = Role::query()->where('name', RoleEnum::Reader->value)->firstOrFail();
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = $query->sql;
+    });
+
+    match ($path) {
+        'confirmation' => app(StepUpActionService::class)->accessBinding([], roleNames: [RoleEnum::Reader->value]),
+        'role change' => Role::lockDefinitions([$role->name], $role->id),
+    };
+
+    $writers = collect($statements)->search(fn (string $sql): bool => str_contains($sql, 'access_locks'));
+    $roles = collect($statements)->search(fn (string $sql): bool => str_contains($sql, 'from "roles"'));
+    expect($writers)->toBeInt()->and($roles)->toBeInt()->and($writers)->toBeLessThan($roles);
+})->with(['confirmation', 'role change']);

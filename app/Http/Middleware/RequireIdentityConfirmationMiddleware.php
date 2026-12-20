@@ -1,0 +1,142 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Middleware;
+
+use App\Models\User;
+use App\Services\StepUp\SessionConfirmationRevocationService;
+use App\Services\StepUp\SourceOnboardingConfirmationService;
+use App\Services\StepUp\StepUpActionService;
+use Closure;
+use Illuminate\Http\Exceptions\HttpResponseException;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Qiick\Access\Contracts\StepUpProductContract;
+use Qiick\Access\Data\StepUpConfirmationData;
+use Qiick\Access\StepUp\StepUpProtectionService;
+use Symfony\Component\HttpFoundation\Response;
+use Symfony\Component\HttpKernel\Exception\HttpException;
+use Throwable;
+
+/** Challenges browser writes, then consumes a proof around the existing route's mutation. */
+final readonly class RequireIdentityConfirmationMiddleware
+{
+    public const string PROOF = 'X-Identity-Confirmation';
+
+    public const string TYPED_NAME = 'X-Identity-Confirmation-Name';
+
+    public const string NAME_SERVER_KEY = 'HTTP_X_IDENTITY_CONFIRMATION_NAME';
+
+    public const string CONFIRMED_METHOD = 'identity_confirmation.verified_method';
+
+    public const string APPROVED_ACTION = 'identity_confirmation.approved_action';
+
+    public function __construct(
+        private StepUpProductContract $product,
+        private StepUpActionService $actions,
+        private StepUpProtectionService $protection,
+        private SessionConfirmationRevocationService $revocations,
+        private SourceOnboardingConfirmationService $onboarding,
+    ) {}
+
+    /** @param Closure(Request): Response $next */
+    public function handle(Request $request, Closure $next): Response
+    {
+        $user = $request->user('web');
+        if (! $user instanceof User || ! $this->product->allowsBrowserSession($request)
+            || $request->bearerToken() !== null || $request->headers->has('X-Api-Key')) {
+            $this->product->audit($request, 'protected.caller_denied', null);
+            abort(403);
+        }
+
+        if (! $this->actions->requiresProof($request, $user)) {
+            if (! $this->onboarding->continues($request)) {
+                return $next($request);
+            }
+
+            // A step covered by an earlier proof is fenced like one that carries a proof: the account
+            // lock, then this browser's session row, so a revocation waits for it or it is refused.
+            $response = DB::transaction(function () use ($request, $next, $user): ?Response {
+                $this->revocations->lockAccount((string) $user->id);
+                abort_unless($this->actions->hasLiveBrowserSession($request, $user), 403);
+
+                // The cover is read again now that the lock is held: while this request waited, the
+                // confirmation may have expired, the account's factors may have changed, or a
+                // simultaneous request may have taken the single use. Then this one needs a proof.
+                return $this->actions->requiresProof($request, $user) || ! $this->onboarding->claimBinding($request, $user)
+                    ? null
+                    : $next($request);
+            });
+
+            if ($response !== null) {
+                $this->onboarding->publish($request, $user, $response, null);
+
+                return $response;
+            }
+        }
+
+        $typedName = $request->header(self::TYPED_NAME);
+        if (is_string($typedName)) {
+            $request->merge(['typed_name' => rawurldecode($typedName)]);
+        }
+
+        $proof = $request->header(self::PROOF);
+        if (is_string($proof) && preg_match('/\A[0-9a-f]{64}\z/D', $proof) === 1) {
+            try {
+                $confirmed = null;
+                $apply = function (StepUpConfirmationData $confirmation) use ($request, $next, $user, $proof, &$confirmed): Response {
+                    $request->attributes->set(self::CONFIRMED_METHOD, $confirmation->method);
+                    $request->attributes->set(self::APPROVED_ACTION, $request->route()?->getName());
+
+                    $confirmed = $confirmation;
+                    $response = $next($request);
+                    // Sessions and grants are already revoked when only the follow-up revocation is still pending.
+                    $isPendingRevocation = $response->getStatusCode() === 409
+                        && $request->routeIs('mcp-oauth.connected-apps.destroy', 'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy');
+                    // Inertia sends an external redirect, such as the return to an OAuth client, as 409 with a location.
+                    $isExternalRedirect = $response->getStatusCode() === 409 && $response->headers->has('X-Inertia-Location');
+                    if (! $isPendingRevocation && ! $isExternalRedirect && ($response->isClientError() || $response->isServerError() || ($response->exception ?? null) !== null)) {
+                        throw new HttpResponseException($response);
+                    }
+
+                    // A factor change invalidates existing confirmations. Let its Security visit finish.
+                    if ($request->routeIs('user-password.update', 'two-factor.enable', 'two-factor.confirm', 'two-factor.disable', 'two-factor.regenerate-recovery-codes', 'passkey.destroy')
+                        && $response->isRedirection()
+                        && parse_url((string) $response->headers->get('Location'), PHP_URL_PATH) === route('security.edit', absolute: false)) {
+                        RequireRecentIdentityMiddleware::continueSecurityVisit($request, $user, $proof);
+                    }
+
+                    return $response;
+                };
+
+                // Revoking a browser also ends its confirmations, which has to follow the proof in one transaction.
+                $response = $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy')
+                    ? $this->revocations->afterProof(fn (): Response => $this->protection->consume($request, $proof, $apply))
+                    : $this->protection->consume($request, $proof, $apply);
+                // The proof is consumed and committed: only now may it cover the next step of its flow.
+                $this->onboarding->publish($request, $user, $response, $confirmed);
+
+                return $response;
+            } catch (Throwable $exception) {
+                if ($exception instanceof HttpResponseException) {
+                    return $exception->getResponse();
+                }
+
+                if (! $exception instanceof HttpException || $exception->getStatusCode() !== 423) {
+                    throw $exception;
+                }
+            }
+        }
+
+        $action = $this->actions->resolve($request, $user, null);
+        abort_if($action === null, 403);
+
+        return response()->json([
+            'code' => 'identity_confirmation_required',
+            'context' => $this->actions->remember($request, $user, $action),
+            'purpose' => $action->purpose,
+            'typed_name' => $action->typedName,
+        ], 423)->header('Cache-Control', 'no-store');
+    }
+}

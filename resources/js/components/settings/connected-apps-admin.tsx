@@ -1,9 +1,8 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { DataTable } from '@/components/admin/data-table';
 import { FilterBar } from '@/components/admin/filter-bar';
-import { StepUpDialog } from '@/components/step-up-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -15,15 +14,10 @@ import {
     SelectTrigger,
     SelectValue,
 } from '@/components/ui/select';
-import {
-    oauthRequest,
-    oauthResponseStatus,
-    oauthStepUpTransport,
-} from '@/lib/mcp-oauth-http';
+import { oauthRequest, oauthResponseStatus } from '@/lib/mcp-oauth-http';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { toast } from '@/lib/toast';
 import { destroy, index } from '@/routes/mcp-oauth/admin/grants';
-import { edit as security } from '@/routes/security';
 
 type Grant = {
     id: string;
@@ -177,17 +171,7 @@ export function ConnectedAppsAdmin({
     const [overview, setOverview] = useState<Overview | null>(null);
     const [isLoading, setIsLoading] = useState(true);
     const [hasLoadError, setHasLoadError] = useState(false);
-    const [selected, setSelected] = useState<Grant | null>(null);
-    const [isExpired, setIsExpired] = useState(false);
     const [isRevoking, setIsRevoking] = useState(false);
-    const transport = useMemo(
-        () =>
-            oauthStepUpTransport(
-                'mcp-oauth.admin-revoke',
-                `${organisation}/${selected?.id ?? ''}`,
-            ),
-        [organisation, selected],
-    );
 
     useEffect(() => {
         const controller = new AbortController();
@@ -217,21 +201,15 @@ export function ConnectedAppsAdmin({
         setVersion((previous) => previous + 1);
     }
 
-    async function revoke(grant: Grant, proof?: string) {
+    /** The server challenges the request and the shared dialog confirms the administrator. */
+    async function revoke(grant: Grant) {
         setIsRevoking(true);
-        setSelected(null);
         try {
-            await oauthRequest({
-                ...destroy([organisation, grant.id]),
-                headers: { 'X-Mcp-OAuth-Step-Up': proof ?? '' },
-            });
+            await oauthRequest({ ...destroy([organisation, grant.id]) });
             refresh();
         } catch (failure) {
             const status = oauthResponseStatus(failure);
-            if (status === 423) {
-                setIsExpired(true);
-                setSelected(grant);
-            } else if (status === 409) {
+            if (status === 409) {
                 setOverview(
                     (current) =>
                         current && {
@@ -301,8 +279,7 @@ export function ConnectedAppsAdmin({
                         variant="destructive-outline"
                         disabled={isLoading || isRevoking}
                         onClick={() => {
-                            setIsExpired(false);
-                            setSelected(row.original);
+                            void revoke(row.original);
                         }}
                     >
                         {t('settings.connectedApps.revoke')}
@@ -404,19 +381,6 @@ export function ConnectedAppsAdmin({
                         {t('settings.connectedApps.admin.next')}
                     </Button>
                 </div>
-            )}
-            {selected && (
-                <StepUpDialog
-                    open
-                    description={t('settings.connectedApps.admin.confirm', {
-                        name: selected.clientName,
-                    })}
-                    expired={isExpired}
-                    recoveryHref={security.url()}
-                    transport={transport}
-                    onCancel={() => setSelected(null)}
-                    onConfirmed={({ proof }) => void revoke(selected, proof)}
-                />
             )}
         </div>
     );

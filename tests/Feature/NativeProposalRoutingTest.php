@@ -15,6 +15,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Jobs\MaterialiseProposalJob;
 use App\Models\Activity;
 use App\Models\ApiKey;
@@ -421,6 +422,51 @@ it('lets only an owner save the current scope’s rule and its overrides', funct
     $this->assertDatabaseHas('native_review_areas', ['organisation_id' => $this->organisation->id, 'area' => 'policy']);
 });
 
+it('asks for an identity confirmation before dropping the second reviewer, and for no other rule change', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'always_review', 'native_four_eyes' => true])->save();
+    $rule = ['scope_id' => $this->organisation->id, 'mode' => 'always_review', 'four_eyes' => true, 'source_override' => false, 'areas' => []];
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($this->owner);
+
+    $this->patch(route('review.proposals.publishing.update'), [...$rule, 'areas' => ['policy']])->assertRedirect();
+
+    foreach ([[...$rule, 'four_eyes' => false], [...$rule, 'mode' => 'publishers']] as $weaker) {
+        $this->patchJson(route('review.proposals.publishing.update'), $weaker)->assertStatus(423);
+        $this->assertDatabaseHas('organisations', ['id' => $this->organisation->id, 'native_four_eyes' => true]);
+    }
+
+    $weaker = [...$rule, 'four_eyes' => false];
+    $context = $this->patchJson(route('review.proposals.publishing.update'), $weaker)->assertStatus(423)->json('context');
+    $this->patch(route('review.proposals.publishing.update'), $weaker, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']])
+        ->assertRedirect();
+    $this->assertDatabaseHas('organisations', ['id' => $this->organisation->id, 'native_four_eyes' => false]);
+});
+
+it('refuses to drop a second reviewer that came into force after the request passed without a confirmation', function (): void {
+    $rule = ['scope_id' => $this->organisation->id, 'mode' => 'always_review', 'four_eyes' => false, 'source_override' => false, 'areas' => []];
+    // The request was classified while no second reviewer was in force, so it carries no proof.
+    $this->organisation->forceFill(['native_publish_mode' => 'always_review', 'native_four_eyes' => true])->save();
+
+    $this->actingAs($this->owner)->withoutMiddleware(RequireIdentityConfirmationMiddleware::class)
+        ->patch(route('review.proposals.publishing.update'), $rule)->assertSessionHasErrors('mode');
+    $this->assertDatabaseHas('organisations', ['id' => $this->organisation->id, 'native_four_eyes' => true]);
+});
+
+it('asks for an identity confirmation before a client replaces the second reviewer it inherits', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'always_review', 'native_four_eyes' => true])->save();
+    $company = Company::factory()->client()->for($this->organisation)->create();
+    app(ProvisionNativeSourceAction::class)->execute($company, $this->owner);
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($this->owner);
+    $this->post(route('scope.update'), ['scope_type' => 'company', 'scope_id' => $company->id])->assertRedirect();
+    $rule = ['scope_id' => $company->id, 'mode' => null, 'four_eyes' => false, 'source_override' => false, 'areas' => []];
+
+    // The company's own flag is off: the reviewer comes from the organisation.
+    expect($company->refresh()->getAttribute('native_four_eyes'))->toBeFalsy();
+    $this->patch(route('review.proposals.publishing.update'), $rule)->assertRedirect();
+    $this->patchJson(route('review.proposals.publishing.update'), [...$rule, 'mode' => 'publishers'])->assertStatus(423);
+    $this->patchJson(route('review.proposals.publishing.update'), [...$rule, 'mode' => 'always_review'])->assertStatus(423);
+    $this->assertDatabaseHas('companies', ['id' => $company->id, 'native_publish_mode' => null]);
+});
+
 it('keeps native visibility requests inert until an authorised signed-in person confirms', function (): void {
     $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
     nativeRoutingCall($this->plain, ['target' => 'native'])->assertJsonPath('result.structuredContent.status', 'applied');
@@ -461,8 +507,10 @@ it('keeps native visibility requests inert until an authorised signed-in person 
     $this->actingAs($this->owner)->patch(route('review.proposals.source-policy.update'), $parameters + ['password' => 'password'], [
         'Authorization' => 'Bearer '.$issued['plain'],
     ])->assertForbidden();
-    $this->actingAs($this->owner)->patch(route('review.proposals.source-policy.update'), $parameters + ['password' => 'wrong'])
-        ->assertSessionHasErrors('password');
+    $this->withoutAutomaticIdentityConfirmation()->patchJson(route('review.proposals.source-policy.update'), $parameters)
+        ->assertStatus(423)->assertJsonPath('purpose', 'review.proposals.source-policy.update');
+    expect($this->native->refresh()->default_visibility)->toBe(VisibilityEnum::Internal);
+    $this->withoutAutomaticIdentityConfirmation(false);
     $this->actingAs($this->owner)->patch(route('review.proposals.source-policy.update'), $parameters + ['password' => 'password'])
         ->assertRedirect()->assertSessionDoesntHaveErrors();
     expect($this->native->refresh()->default_visibility)->toBe(VisibilityEnum::Restricted)

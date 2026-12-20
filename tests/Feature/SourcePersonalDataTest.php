@@ -210,7 +210,7 @@ it('requeues a sync after consent is revoked and publishes only the newly allowe
         ->and(Activity::query()->where('event', 'source.sync_failed')->exists())->toBeFalse();
 });
 
-it('requires the dedicated permission, explicit acknowledgement, and a fresh password and audits both directions', function (): void {
+it('requires the dedicated permission, explicit acknowledgement, and a fresh identity confirmation and audits both directions', function (): void {
     $payload = personalDataSetting($this->source);
     $target = $this->settingRoute;
     $reader = User::factory()->create();
@@ -224,9 +224,11 @@ it('requires the dedicated permission, explicit acknowledgement, and a fresh pas
 
     $this->withSession(['auth.password_confirmed_at' => time()])
         ->patchJson($target, Arr::except($payload, ['confirmed', 'password']))
-        ->assertUnprocessable()->assertJsonValidationErrors(['confirmed', 'password']);
-    $this->patchJson($target, [...$payload, 'password' => 'incorrect'])
-        ->assertUnprocessable()->assertJsonValidationErrors('password');
+        ->assertUnprocessable()->assertJsonValidationErrors('confirmed');
+    // Laravel's password timestamp or a password in the form no longer enables personal data.
+    $this->withoutAutomaticIdentityConfirmation()->patchJson($target, $payload)
+        ->assertStatus(423)->assertJsonPath('purpose', 'repositories.personal-data.update');
+    $this->withoutAutomaticIdentityConfirmation(false);
 
     expect($this->source->refresh()->personal_data_consent_id)->toBeNull();
     $this->patchJson($target, $payload)->assertRedirect();

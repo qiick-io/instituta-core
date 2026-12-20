@@ -262,6 +262,7 @@ export default function Security(props: Props) {
                             <Separator />
                             <ManagePasskeys
                                 canManagePasskeys={props.canManagePasskeys}
+                                twoFactorEnabled={props.twoFactorEnabled}
                                 passkeys={props.passkeys}
                             />
                         </>

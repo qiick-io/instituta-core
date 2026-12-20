@@ -1,13 +1,26 @@
 import { createInertiaApp } from '@inertiajs/react';
+import type { ReactNode } from 'react';
+import { IdentityConfirmation } from '@/components/identity-confirmation';
 import { Toaster } from '@/components/ui/sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { initializeAccessibilityPreferences } from '@/hooks/use-accessibility-preferences';
 import { initializeTheme } from '@/hooks/use-appearance';
 import { initializeTextPreferences } from '@/hooks/use-text-display-preferences';
 import { initI18n } from '@/lib/i18n';
+import { identityHttpClient } from '@/lib/identity-confirmation';
 import { routeProgress } from '@/lib/route-progress';
 
 const appName = import.meta.env.VITE_APP_NAME || 'Instituta';
+
+/** Keeps confirmation in the same Inertia page context as the form that requests it. */
+function IdentityLayout({ children }: { children: ReactNode }) {
+    return (
+        <>
+            {children}
+            <IdentityConfirmation />
+        </>
+    );
+}
 
 // Pages wrap themselves in AppLayout / AuthLayout / SettingsLayout, as in externa-core and
 // excubia-app. A persistent layout fed through setLayoutProps re-rendered pages in a loop
@@ -27,6 +40,10 @@ void createInertiaApp({
             </TooltipProvider>
         );
     },
+    // Not a page layout: it only mounts the confirmation dialog next to every page.
+    layout: () => IdentityLayout,
+    // Sensitive requests are challenged by the server and retried once the person confirms.
+    http: identityHttpClient(),
     progress: routeProgress,
 });
 

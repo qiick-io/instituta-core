@@ -72,7 +72,7 @@ final readonly class SourceOnboardingService
             return $this->review($perimeter, $actor, $request->provider, $location, Str::headline(basename($location)), null, ['files' => $markers]);
         }
 
-        $location = $this->normalize($request->location);
+        $location = $this->canonicalRemote($request->location);
         $host = (string) parse_url($location, PHP_URL_HOST);
         if ($request->provider === SourceProviderEnum::Github && $host !== 'github.com') {
             throw ValidationException::withMessages(['remote_url' => __('sources.wrong_source_type')]);
@@ -186,7 +186,7 @@ final readonly class SourceOnboardingService
 
     public function validateReconnect(string $receipt, PerimeterData $perimeter, User $actor, Source $source, ?string $credentialId): void
     {
-        $location = $this->normalize($source->remote_url ?? '');
+        $location = $this->canonicalRemote($source->remote_url ?? '');
         $this->checkedReceipt($receipt, $this->binding($perimeter, $actor, $source->provider, $location, $credentialId));
     }
 
@@ -287,7 +287,13 @@ final readonly class SourceOnboardingService
         }
     }
 
-    private function normalize(string $location): string
+    /**
+     * The one spelling of a repository that the access receipt, the transport and the identity
+     * confirmation of its onboarding agree on.
+     *
+     * @throws ValidationException when the link is not an approved repository
+     */
+    public function canonicalRemote(string $location): string
     {
         if (preg_match('#\Agit@([a-z0-9.-]+):([^\s]+)\z#iD', $location, $matches) === 1) {
             $location = 'https://'.$matches[1].'/'.$matches[2];

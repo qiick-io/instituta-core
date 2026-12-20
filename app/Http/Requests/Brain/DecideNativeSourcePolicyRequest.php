@@ -20,7 +20,6 @@ final class DecideNativeSourcePolicyRequest extends FormRequest
             'scope_id' => ['required', 'uuid'],
             'policy_request_id' => ['required', 'uuid'],
             'accepted' => ['required', 'boolean'],
-            'password' => ['required', 'current_password:web'],
             'source_name_confirmation' => ['nullable', 'string', 'max:255'],
         ];
     }

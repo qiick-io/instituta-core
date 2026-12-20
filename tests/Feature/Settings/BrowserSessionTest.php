@@ -2,9 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Actions\RevokeBrowserSessionAction;
+use App\Actions\RevokeBrowserSessionsAction;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\User;
 use App\Services\BrowserSessionService;
+use App\Services\StepUp\SessionConfirmationRevocationService;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Qiick\Access\StepUp\StepUpSessionService;
+use Qiick\Access\StepUp\StepUpStateService;
+use Qiick\Access\StepUp\StepUpStoreService;
+use Spatie\Activitylog\Models\Activity;
 
 /**
  * Insert a session row as the database session driver would.
@@ -21,6 +32,15 @@ function insertSessionRow(User $user, string $sessionId, string $userAgent, int 
     ]);
 }
 
+/** The revoked browser's confirmations are ended in the state the consumed proof was written to. */
+function hasEndedConfirmations(User $user, string $sessionId): bool
+{
+    return app(StepUpStoreService::class)->write(
+        (string) $user->getKey(),
+        fn (StepUpStateService $state): bool => $state->get(StepUpSessionService::prefix($sessionId).'terminated') === true,
+    );
+}
+
 beforeEach(function () {
     config(['session.driver' => 'database']);
 
@@ -28,10 +48,9 @@ beforeEach(function () {
     $this->actingAs($this->user)->withSession(['auth.password_confirmed_at' => time()]);
 });
 
-test('the sessions page needs a recent password confirmation', function () {
-    $this->flushSession();
-
-    $this->get(route('sessions.index'))
+test('the sessions page needs a recent identity confirmation', function () {
+    // Laravel's password timestamp alone no longer opens the page.
+    $this->withoutAutomaticIdentityConfirmation()->get(route('sessions.index'))
         ->assertRedirect(route('password.confirm'));
 });
 
@@ -43,11 +62,11 @@ test('the sessions page lists the user browsers without raw session ids', functi
 
     $response->assertInertia(fn ($page) => $page
         ->component('settings/sessions')
-        ->has('sessions', 1)
-        ->where('sessions.0.browser', 'Chrome')
-        ->where('sessions.0.platform', 'Windows')
-        ->where('sessions.0.ipAddress', '203.0.113.7')
-        ->where('sessions.0.publicId', hash('sha256', 'other-session-id')));
+        // The browser that confirmed its identity is listed next to the other one.
+        ->has('sessions', 2)
+        ->where('sessions', fn ($sessions): bool => collect($sessions)->contains(fn (array $session): bool => $session['browser'] === 'Chrome'
+            && $session['platform'] === 'Windows' && $session['ipAddress'] === '203.0.113.7'
+            && $session['publicId'] === hash('sha256', 'other-session-id'))));
 
     expect($response->getContent())->not->toContain('other-session-id')
         ->and($response->getContent())->not->toContain('someone-else');
@@ -59,7 +78,8 @@ test('a user signs out one of their other browsers', function () {
     $this->delete(route('sessions.destroy', hash('sha256', 'other-session-id')))
         ->assertRedirect(route('sessions.index'));
 
-    expect(DB::table('sessions')->where('id', 'other-session-id')->exists())->toBeFalse();
+    expect(DB::table('sessions')->where('id', 'other-session-id')->exists())->toBeFalse()
+        ->and(hasEndedConfirmations($this->user, 'other-session-id'))->toBeTrue();
 });
 
 test('a user cannot sign out a browser of another user', function () {
@@ -91,13 +111,17 @@ test('signing out all other browsers keeps the current one and cycles the rememb
     $this->delete(route('sessions.destroy-others'))->assertRedirect(route('sessions.index'));
 
     expect(DB::table('sessions')->where('user_id', $this->user->getKey())->whereIn('id', ['other-session-a', 'other-session-b'])->exists())->toBeFalse()
-        ->and($this->user->refresh()->remember_token)->not->toBe('old-remember-token');
+        ->and($this->user->refresh()->remember_token)->not->toBe('old-remember-token')
+        ->and(hasEndedConfirmations($this->user, 'other-session-a'))->toBeTrue()
+        ->and(hasEndedConfirmations($this->user, 'other-session-b'))->toBeTrue();
 });
 
 test('the user agent is reduced to browser and platform', function (string $userAgent, string $browser, string $platform) {
     insertSessionRow($this->user, 'agent-session', $userAgent, time());
 
-    $session = app(BrowserSessionService::class)->sessionsFor($this->user, 'current')[0];
+    // The signed-in test browser has its own row, so find the inserted one.
+    $session = collect(app(BrowserSessionService::class)->sessionsFor($this->user, 'current'))
+        ->firstWhere('publicId', hash('sha256', 'agent-session'));
 
     expect($session->browser)->toBe($browser)
         ->and($session->platform)->toBe($platform);
@@ -107,3 +131,102 @@ test('the user agent is reduced to browser and platform', function (string $user
     'firefox on linux' => ['Mozilla/5.0 (X11; Linux x86_64; rv:130.0) Gecko/20100101 Firefox/130.0', 'Firefox', 'Linux'],
     'unknown' => ['curl/8.0', 'Unknown', 'Unknown'],
 ]);
+
+test('a refused proof stays in the audit trail, on a browser revocation as on any other action', function (string $route) {
+    $this->withoutAutomaticIdentityConfirmation()
+        ->deleteJson(route($route), [], [RequireIdentityConfirmationMiddleware::PROOF => str_repeat('a', 64)])
+        ->assertStatus(423);
+
+    expect(Activity::query()->where('event', 'identity_confirmation')->get()
+        ->where('properties.outcome', 'protected.proof_denied')->where('properties.purpose', $route)->count())->toBe(1);
+})->with(['sessions.destroy-others', 'profile.destroy']);
+
+test('a revocation deletes the session rows inside the transaction of its proof', function () {
+    insertSessionRow($this->user, 'one-browser', 'Firefox/130.0', time());
+    insertSessionRow($this->user, 'another-browser', 'Chrome/130.0', time());
+    $remaining = fn (): int => DB::table('sessions')->whereIn('id', ['one-browser', 'another-browser'])->count();
+    $revoke = function (bool $fails) use ($remaining): void {
+        DB::transaction(function () use ($fails, $remaining): void {
+            app(RevokeBrowserSessionAction::class)->execute($this->user, 'one-browser');
+            app(RevokeBrowserSessionsAction::class)->execute($this->user, 'current-browser', $this->user);
+            // Nothing is left to do after the commit, so nothing can fail there with the proof spent.
+            expect($remaining())->toBe(0);
+            throw_if($fails, RuntimeException::class, 'The proof transaction failed after the revocation ran.');
+        });
+    };
+
+    expect(fn () => $revoke(true))->toThrow(RuntimeException::class)
+        ->and($remaining())->toBe(2)
+        ->and(Activity::query()->where('event', 'browser_sessions_revoked')->exists())->toBeFalse();
+
+    $revoke(false);
+    expect($remaining())->toBe(0);
+});
+
+test('session rows on another connection are neither listed nor revoked, and no proof is spent on them', function () {
+    config(['database.connections.browser_sessions' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => ''], 'session.connection' => 'browser_sessions']);
+    Schema::connection('browser_sessions')->create('sessions', function (Blueprint $table): void {
+        $table->string('id')->primary();
+        $table->string('user_id')->nullable();
+        $table->string('ip_address')->nullable();
+        $table->text('user_agent')->nullable();
+        $table->integer('last_activity')->default(0);
+    });
+    $sessions = DB::connection('browser_sessions')->table('sessions');
+    $sessions->insert(['id' => 'one-browser', 'user_id' => $this->user->getKey()]);
+    $this->user->forceFill(['remember_token' => 'kept-remember-token'])->save();
+    $other = User::factory()->create();
+
+    expect(app(BrowserSessionService::class)->isManageable())->toBeFalse()
+        ->and(app(BrowserSessionService::class)->sessionsFor($this->user, 'current'))->toBe([])
+        ->and($other->can('revokeSessions', $this->user))->toBeFalse();
+
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->deleteJson(route('sessions.destroy-others'))->assertStatus(423)->json('context');
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+    $this->deleteJson(route('sessions.destroy-others'), [], $proof)->assertStatus(503);
+
+    expect((clone $sessions)->count())->toBe(1)
+        ->and($this->user->refresh()->remember_token)->toBe('kept-remember-token')
+        ->and(Activity::query()->where('event', 'browser_sessions_revoked')->exists())->toBeFalse();
+
+    // The refusal rolled the proof back with everything else: it is still unspent.
+    config(['session.connection' => null]);
+    $this->deleteJson(route('sessions.destroy-others'), [], $proof)->assertRedirect(route('sessions.index'));
+});
+
+test('a browser whose session row is gone cannot use the proof it still holds', function () {
+    $this->user->forceFill(['remember_token' => 'kept-remember-token'])->save();
+    insertSessionRow($this->user, 'other-session-id', 'Firefox/130.0', time());
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->deleteJson(route('sessions.destroy-others'))->assertStatus(423)->json('context');
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+
+    // Another browser signed this one out while its request was on the way.
+    DB::table('sessions')->where('id', $this->app['session.store']->getId())->delete();
+
+    $this->deleteJson(route('sessions.destroy-others'), [], $proof)->assertForbidden();
+    expect(DB::table('sessions')->where('id', 'other-session-id')->exists())->toBeTrue()
+        ->and($this->user->refresh()->remember_token)->toBe('kept-remember-token');
+});
+
+test('a revocation takes the account’s confirmation lock before it touches the session rows', function (string $route) {
+    $target = User::factory()->create();
+    insertSessionRow($target, 'target-browser', 'Firefox/130.0', time());
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = $query->sql;
+    });
+
+    // As on the routes that revoke a browser: the confirmations are ended after the proof.
+    app(SessionConfirmationRevocationService::class)->afterProof(fn () => $route === 'one browser'
+        ? app(RevokeBrowserSessionAction::class)->execute($target, 'target-browser')
+        : app(RevokeBrowserSessionsAction::class)->execute($target, null, $this->user));
+
+    // Every protected request of that account takes the same two locks in this order.
+    $lock = collect($statements)->search(fn (string $sql): bool => str_contains($sql, StepUpStoreService::TABLE));
+    $delete = collect($statements)->search(fn (string $sql): bool => str_starts_with($sql, 'delete from "sessions"'));
+    expect($lock)->toBeInt()->and($delete)->toBeInt()->and($lock)->toBeLessThan($delete)
+        ->and(DB::table('sessions')->where('id', 'target-browser')->exists())->toBeFalse()
+        ->and(hasEndedConfirmations($target, 'target-browser'))->toBeTrue();
+})->with(['one browser', 'all browsers']);

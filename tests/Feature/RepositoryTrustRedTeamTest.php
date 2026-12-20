@@ -20,6 +20,7 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Laravel\Fortify\Fortify;
 use Qiick\Outbound\Contracts\HostResolverContract;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
 use Spatie\Activitylog\Models\Activity;
@@ -119,12 +120,29 @@ it('rejects a promotion confirmed against a ceiling that changed meanwhile', fun
     expect($this->source->fresh()->maximum_trust_level)->toBe(TrustLevelEnum::Untrusted);
 });
 
-it('refuses blank, array and wrong passwords for a promotion', function (mixed $password): void {
-    $this->actingAs($this->owner)->patchJson(route('repositories.trust.update', $this->source), [...repositoryTrustPromotionPayload($this->source), 'password' => $password])
-        ->assertUnprocessable()->assertJsonValidationErrors('password');
+it('refuses to promote a source to Rules to follow with the password alone, whatever the form carries', function (mixed $password): void {
+    $url = route('repositories.trust.update', $this->source);
+    $draft = [...repositoryTrustPromotionPayload($this->source), 'password' => $password];
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($this->owner);
+
+    // The typed source name is in the draft: a sole password still cannot confirm it.
+    $context = $this->patchJson($url, $draft)->assertStatus(423)->json('context');
+    $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'password'])->assertForbidden();
+    $this->patchJson($url, $draft)->assertStatus(423);
+
+    // With an authenticator app the password counts only together with a valid code.
+    $this->owner->forceFill([
+        'two_factor_secret' => Fortify::currentEncrypter()->encrypt('JBSWY3DPEHPK3PXP'), 'two_factor_confirmed_at' => now(),
+    ])->save();
+    $context = $this->patchJson($url, $draft)->assertStatus(423)->json('context');
+    $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'password'])->assertForbidden();
+    $attempt = $this->postJson(route('access.step-up.begin'), ['context' => $context, 'method' => 'password_and_totp'])->assertOk()->json('attempt');
+    $this->postJson(route('access.step-up.verify'), ['attempt' => $attempt, 'password' => 'password', 'code' => '000000'])->assertUnprocessable();
+    $this->patchJson($url, $draft)->assertStatus(423);
+
     expect($this->source->fresh()->maximum_trust_level)->toBe(TrustLevelEnum::Untrusted);
     Queue::assertNothingPushed();
-})->with(['blank' => '', 'spaces' => '   ', 'array' => [['password']], 'wrong' => 'Password']);
+})->with(['blank' => '', 'spaces' => '   ', 'array' => [['password']], 'correct' => 'password']);
 
 it('keeps password and typed name out of the audit record and names the actor', function (): void {
     $this->actingAs($this->owner)->patch(route('repositories.trust.update', $this->source), repositoryTrustPromotionPayload($this->source))

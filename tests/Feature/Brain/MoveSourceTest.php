@@ -371,8 +371,11 @@ it('enforces the dedicated permission, actor scope, and confirmation on the move
     $this->actingAs($this->owner)->patch($url, $this->payload)->assertForbidden();
 
     $this->actingAs(grantInstanceSuperAdmin($this->owner));
-    $this->patch($url, [...$this->payload, 'password' => 'wrong', 'confirmed' => false])
-        ->assertSessionHasErrors(['confirmed', 'password']);
+    $this->withoutAutomaticIdentityConfirmation()->patchJson($url, $this->payload)
+        ->assertStatus(423)->assertJsonPath('purpose', 'sources.move');
+    expect($this->source->refresh()->scope_type)->not->toBe(ScopeTypeEnum::Company);
+    $this->withoutAutomaticIdentityConfirmation(false);
+    $this->patch($url, [...$this->payload, 'confirmed' => false])->assertSessionHasErrors('confirmed');
     $this->patch($url, [...$this->payload, 'from_scope_id' => $this->destination->id])
         ->assertSessionHasErrors('scope_id');
     $this->patch($url, [...$this->payload, 'scope_id' => Company::factory()->client()->create()->id])

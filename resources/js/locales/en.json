@@ -284,7 +284,8 @@
             "passkeysEmpty": "No passkeys registered yet.",
             "description": "Manage your password, passkeys and two-factor authentication.",
             "savePassword": "Save password",
-            "passkeyNamePlaceholder": "e.g. MacBook Pro, iPhone"
+            "passkeyNamePlaceholder": "e.g. MacBook Pro, iPhone",
+            "passkeyRemoveFailed": "The passkey could not be removed."
         },
         "connectedApps": {
             "description": "Review the apps you authorised to access Instituta.",
@@ -2463,7 +2464,29 @@
         "expired": "Your confirmation expired. Confirm again to continue.",
         "invalid": "We couldn’t verify your credentials. Try again.",
         "sessionEnded": "Your session ended. Sign in again to continue.",
-        "throttled": "Too many requests. Wait a minute before trying again."
+        "throttled": "Too many requests. Wait a minute before trying again.",
+        "changeEmailDescription": "Confirm to change the email address on your account.",
+        "changePasswordDescription": "Confirm to change your local password.",
+        "removePasskeyDescription": "Confirm to remove this passkey from your account.",
+        "connectAppDescription": "Confirm to grant the app the selected access.",
+        "revokeSessionsDescription": "The selected browsers will need to sign in again.",
+        "continueDescription": "Confirm your identity to continue.",
+        "replacePasskey": "Replace a lost passkey",
+        "replacePasskeyDescription": "Use a saved recovery code to register a replacement passkey.",
+        "recovery": {
+            "title": "Account recovery",
+            "restore": "Restore an authenticator app or add a passkey to make sensitive changes again.",
+            "useTotp": "Set up an authenticator app",
+            "totpCode": "Six-digit authentication code",
+            "localSetup": "Open Security to set up a passkey or an authenticator app.",
+            "operatorHelp": "Contact your Instituta administrator to restore a confirmation method.",
+            "restored": "Your confirmation method was restored. Save these new recovery codes. Previous codes are no longer valid.",
+            "codesLabel": "New recovery codes",
+            "verifyTitle": "Verify the authenticator app",
+            "setupKey": "Setup key"
+        },
+        "passkeyName": "Passkey name",
+        "deleteAccountDescription": "Confirm to permanently delete your account. This cannot be undone."
     },
     "managePasskeys": {
         "title": "Passkeys",

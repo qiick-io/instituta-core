@@ -10,6 +10,7 @@ use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\GitCredential;
 use App\Models\Item;
 use App\Models\Organisation;
@@ -147,7 +148,8 @@ it('refuses to assign a credential from another organisation', function (): void
         'default_visibility' => 'internal',
         'is_shared' => false,
         'git_credential_id' => $foreign->id,
-    ])->assertSessionHasErrors('git_credential_id');
+        // Binding a credential needs an identity confirmation, which a foreign credential is never offered.
+    ])->assertForbidden();
 
     expect(Source::query()->count())->toBe(0);
 });
@@ -806,4 +808,109 @@ it('refuses username_token tests without a username and when git lacks curloptRe
         ])
         ->assertOk()
         ->assertJsonPath('status', 'unavailable');
+});
+
+it('asks for an identity confirmation before every write to a Git credential', function (): void {
+    $seed = gitCredentialsAdmin();
+    $credential = GitCredential::factory()->create(['organisation_id' => $seed['organisation']->id, 'name' => 'Old name', 'secret' => 'original-secret-token']);
+    $other = GitCredential::factory()->create(['organisation_id' => $seed['organisation']->id]);
+    $foreign = GitCredential::factory()->create(['organisation_id' => Organisation::factory()->create()->id, 'secret' => 'foreign-secret-token']);
+    $draft = ['name' => 'Renamed credential', 'host' => 'github.com', 'kind' => 'github_fine_grained', 'expires_at' => now()->addMonth()->toDateString()];
+    $created = [...$draft, 'name' => 'New credential', 'secret' => 'created-secret-token'];
+    $proofFor = fn (string $context): array => [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($seed['user']);
+
+    // Without a proof nothing is created, changed or removed.
+    $create = $this->postJson(route('integrations.git-credentials.store'), $created)->assertStatus(423)->json('context');
+    $rename = $this->putJson(route('integrations.git-credentials.update', $credential), $draft)->assertStatus(423)->json('context');
+    $this->putJson(route('integrations.git-credentials.update', $credential), [...$draft, 'secret' => 'replacement-secret-token'])->assertStatus(423);
+    $revoke = $this->deleteJson(route('integrations.git-credentials.destroy', $credential))->assertStatus(423)->json('context');
+    expect(GitCredential::query()->count())->toBe(3)
+        ->and($credential->refresh()->only(['name', 'secret']))->toBe(['name' => 'Old name', 'secret' => 'original-secret-token']);
+
+    // Another organisation's credential is refused without offering a confirmation.
+    $this->putJson(route('integrations.git-credentials.update', $foreign), $draft)->assertForbidden();
+    $this->deleteJson(route('integrations.git-credentials.destroy', $foreign))->assertForbidden();
+
+    // A proof covers one credential and one draft.
+    $renamed = $proofFor($rename);
+    $this->deleteJson(route('integrations.git-credentials.destroy', $credential), [], $renamed)->assertStatus(423);
+    $this->putJson(route('integrations.git-credentials.update', $other), $draft, $renamed)->assertStatus(423);
+    $this->put(route('integrations.git-credentials.update', $credential), $draft, $renamed)->assertRedirect();
+    expect($credential->refresh()->name)->toBe('Renamed credential');
+
+    $this->post(route('integrations.git-credentials.store'), $created, $proofFor($create))->assertRedirect();
+    expect(GitCredential::query()->where('name', 'New credential')->exists())->toBeTrue();
+
+    // The rename changed the credential the removal was confirmed for.
+    $this->deleteJson(route('integrations.git-credentials.destroy', $credential), [], $proofFor($revoke))->assertStatus(423);
+    $revoke = $this->deleteJson(route('integrations.git-credentials.destroy', $credential))->assertStatus(423)->json('context');
+    $this->delete(route('integrations.git-credentials.destroy', $credential), [], $proofFor($revoke))->assertRedirect();
+    expect(GitCredential::query()->whereKey($credential->id)->exists())->toBeFalse()
+        ->and($foreign->refresh()->secret)->toBe('foreign-secret-token');
+});
+
+it('asks for an identity confirmation before a source is bound to another Git credential', function (): void {
+    $seed = gitCredentialsAdmin();
+    $bound = GitCredential::factory()->create(['organisation_id' => $seed['organisation']->id, 'host' => 'github.com']);
+    $replacement = GitCredential::factory()->create(['organisation_id' => $seed['organisation']->id, 'host' => 'github.com']);
+    $foreign = GitCredential::factory()->create(['organisation_id' => Organisation::factory()->create()->id, 'host' => 'github.com']);
+    $source = Source::factory()->github()->create([
+        'organisation_id' => $seed['organisation']->id, 'remote_url' => 'https://github.com/acme/brain', 'connection_id' => $bound->id,
+    ]);
+    $form = [
+        'name' => $source->name, 'provider' => $source->provider->value, 'remote_url' => $source->remote_url, 'ref' => 'main',
+        'adapter' => $source->adapter->value, 'default_visibility' => $source->default_visibility->value,
+    ];
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($seed['user']);
+
+    // Keeping the credential is an ordinary edit.
+    $this->put(route('repositories.update', $source), [...$form, 'git_credential_id' => $bound->id])->assertSessionHasNoErrors()->assertRedirect();
+
+    // Swapping it, detaching it or binding a new source needs a proof, on every route that can do it.
+    $swap = $this->putJson(route('repositories.update', $source), [...$form, 'git_credential_id' => $replacement->id])->assertStatus(423)->json('context');
+    $this->putJson(route('repositories.update', $source), $form)->assertStatus(423);
+    $this->postJson(route('sources.reconnect', $source), ['access_receipt' => 'receipt', 'git_credential_id' => $replacement->id])->assertStatus(423);
+    $this->postJson(route('repositories.store'), [...$form, 'name' => 'Second', 'remote_url' => 'https://github.com/acme/second', 'git_credential_id' => $replacement->id])->assertStatus(423);
+    $this->postJson(route('sources.store'), ['git_credential_id' => $replacement->id])->assertStatus(423);
+    // An access check with a token would save it as a credential.
+    $this->postJson(route('sources.check-access'), ['provider' => 'github', 'remote_url' => 'https://github.com/acme/private', 'secret' => 'github_pat_fixture_token'])
+        ->assertStatus(423);
+    expect($source->refresh()->connection_id)->toBe($bound->id)->and(Source::query()->count())->toBe(1)
+        ->and(GitCredential::query()->count())->toBe(3);
+
+    // Another organisation's credential is refused without offering a confirmation.
+    $this->putJson(route('repositories.update', $source), [...$form, 'git_credential_id' => $foreign->id])->assertForbidden();
+    $this->postJson(route('sources.reconnect', $source), ['access_receipt' => 'receipt', 'git_credential_id' => $foreign->id])->assertForbidden();
+    $this->postJson(route('repositories.store'), [...$form, 'git_credential_id' => $foreign->id])->assertForbidden();
+
+    // The proof is for this source and this credential.
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($swap)['proof']];
+    $this->putJson(route('repositories.update', $source), [...$form, 'ref' => 'other', 'git_credential_id' => $replacement->id], $proof)->assertStatus(423);
+    $this->put(route('repositories.update', $source), [...$form, 'git_credential_id' => $replacement->id], $proof)->assertSessionHasNoErrors()->assertRedirect();
+    expect($source->refresh()->connection_id)->toBe($replacement->id);
+});
+
+it('decides a credential change from the stored source inside the write, and from what the write will store', function (): void {
+    $seed = gitCredentialsAdmin();
+    $bound = GitCredential::factory()->create(['organisation_id' => $seed['organisation']->id, 'host' => 'github.com']);
+    $replacement = GitCredential::factory()->create(['organisation_id' => $seed['organisation']->id, 'host' => 'github.com']);
+    $source = Source::factory()->github()->create([
+        'organisation_id' => $seed['organisation']->id, 'remote_url' => 'https://github.com/acme/brain', 'connection_id' => $bound->id,
+    ]);
+    $form = [
+        'name' => $source->name, 'provider' => $source->provider->value, 'remote_url' => $source->remote_url, 'ref' => 'main',
+        'adapter' => $source->adapter->value, 'default_visibility' => $source->default_visibility->value,
+    ];
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($seed['user']);
+
+    // A local source stores no credential: sending the bound one still detaches it, so it is confirmed.
+    $this->putJson(route('repositories.update', $source), [...$form, 'provider' => 'local', 'git_credential_id' => $bound->id])->assertStatus(423);
+
+    // A request that was let through as an ordinary edit finds another credential stored when it writes.
+    $this->withoutMiddleware(RequireIdentityConfirmationMiddleware::class);
+    $this->put(route('repositories.update', $source), [...$form, 'git_credential_id' => $replacement->id])->assertSessionHasErrors('git_credential_id');
+    $this->post(route('sources.reconnect', $source), ['access_receipt' => 'receipt', 'git_credential_id' => $replacement->id])
+        ->assertSessionHasErrors('git_credential_id');
+    expect($source->refresh()->connection_id)->toBe($bound->id);
 });

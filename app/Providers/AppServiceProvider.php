@@ -74,6 +74,7 @@ use Qiick\AiConversations\Contracts\ConversationPolicyContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
 use Spatie\Activitylog\Facades\Activity as ActivityFacade;
 use Spatie\Permission\Models\Permission;
+use Symfony\Component\HttpFoundation\Response;
 
 /**
  * Core application service provider: bindings, activity logging, defaults.
@@ -81,6 +82,8 @@ use Spatie\Permission\Models\Permission;
 class AppServiceProvider extends ServiceProvider
 {
     public const int SOURCE_SYNC_REQUESTS_PER_MINUTE = 10;
+
+    public const int SOURCE_ACCESS_CHECKS_PER_MINUTE = 10;
 
     /**
      * Register any application services.
@@ -179,10 +182,17 @@ class AppServiceProvider extends ServiceProvider
             return Limit::perMinute(10)->by((string) $id);
         });
 
+        // The identity confirmation challenge of a check that carries a token is not an attempt.
+        RateLimiter::for('source-access-check', static fn (Request $request): Limit => Limit::perMinute(self::SOURCE_ACCESS_CHECKS_PER_MINUTE)
+            ->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip() ?? 'anonymous'))
+            ->after(static fn (Response $response): bool => $response->getStatusCode() !== Response::HTTP_LOCKED));
+
         RateLimiter::for('source-sync', function (Request $request) {
             $id = $request->user()?->getAuthIdentifier() ?? $request->ip() ?? 'anonymous';
 
-            return Limit::perMinute(self::SOURCE_SYNC_REQUESTS_PER_MINUTE)->by((string) $id);
+            // The identity confirmation challenge is not an attempt: only the request that reaches the action counts.
+            return Limit::perMinute(self::SOURCE_SYNC_REQUESTS_PER_MINUTE)->by((string) $id)
+                ->after(static fn (Response $response): bool => $response->getStatusCode() !== Response::HTTP_LOCKED);
         });
     }
 

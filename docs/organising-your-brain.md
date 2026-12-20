@@ -124,7 +124,7 @@ In **Add source → Review**, choose the organisation, company or product. The s
 | Client company | Material for that client as a whole |
 | Product | Material for one product only |
 
-In **Settings → Sources**, use **Move to another client or product** to reassign an existing source. You need permission to move sources, owner access to both locations in the same organisation and your current password. A cross-company move resets trust and requires fresh personal-data approval. See [How to organise sources](configuration.md#how-to-organise-sources).
+In **Settings → Sources**, use **Move to another client or product** to reassign an existing source. You need permission to move sources, owner access to both locations in the same organisation, and you [confirm your identity](identity-confirmation.md). A cross-company move resets trust and requires fresh personal-data approval. See [How to organise sources](configuration.md#how-to-organise-sources).
 
 After you add a source, keep the scheduler and queue worker running so sync stays current ([installation](installation.md#keeping-the-brain-fresh)).
 
@@ -138,7 +138,7 @@ Existing API keys and OAuth grants with `brain:write` can publish native changes
 
 Native updates and deletions use the current revision ID from the citation. Deleting through a key requires the delegated delete scope and a qualified human reviewer. Every published change has a revision. To undo a change, submit `action: "restore"` with the source ID, stable key and path, the current `base_revision_id`, and the earlier `restore_revision_id`. After a deletion, use the tombstone revision as the base. A key's request to restore a deleted note always needs human review. A restored note keeps its identity and gets a new revision.
 
-An eligible owner key can request native trust, visibility or company-level sharing through `instituta_source_update`. Review the request under **Review → Proposals**. Applying it requires a signed-in reviewer, the dedicated permission and password confirmation. Four-eyes rules also apply to these requests. A more restrictive visibility setting limits earlier revisions as well as future notes.
+An eligible owner key can request native trust, visibility or company-level sharing through `instituta_source_update`. Review the request under **Review → Proposals**. Applying it requires a signed-in reviewer, the dedicated permission and [identity confirmation](identity-confirmation.md). Four-eyes rules also apply to these requests. A more restrictive visibility setting limits earlier revisions as well as future notes.
 
 ## Related
 

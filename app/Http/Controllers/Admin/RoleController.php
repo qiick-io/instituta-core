@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Admin;
 
+use App\Actions\DeleteRoleAction;
 use App\Actions\SaveRoleAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\ListQueryRequest;
@@ -61,11 +62,11 @@ class RoleController extends Controller
         return to_route('roles.index');
     }
 
-    public function destroy(Role $role): RedirectResponse
+    public function destroy(Role $role, DeleteRoleAction $deleteRole): RedirectResponse
     {
         Gate::authorize('delete', $role);
 
-        $role->delete();
+        $deleteRole->execute($role);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Role deleted.')]);
 

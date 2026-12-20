@@ -55,13 +55,12 @@ export default function Sessions({ sessions }: { sessions: BrowserSession[] }) {
             ? destroy(sessionToRevoke.publicId)
             : destroyOthers();
 
+        // Close this dialog first: the server may ask to confirm identity in the shared dialog.
+        setSessionToRevoke(null);
+        setIsRevokingOthers(false);
         router.visit(visit, {
             preserveScroll: true,
-            onFinish: () => {
-                setIsConfirming(false);
-                setSessionToRevoke(null);
-                setIsRevokingOthers(false);
-            },
+            onFinish: () => setIsConfirming(false),
         });
     };
 

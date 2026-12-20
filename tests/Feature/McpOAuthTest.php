@@ -8,6 +8,7 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Http\Middleware\HandleInertiaRequests;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\Organisation;
@@ -19,7 +20,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Inertia\Testing\AssertableInertia;
-use Laravel\Fortify\Contracts\TwoFactorAuthenticationProvider;
 use Laravel\Mcp\Enums\ProtocolVersion;
 use Qiick\Access\Testing\PerimeterConformanceService;
 use Qiick\ApiKeys\Enums\CredentialKindEnum;
@@ -283,7 +283,6 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
         ->get($continuation, ['X-Inertia' => 'true', 'X-Inertia-Version' => $assetVersion ?? ''])->assertOk()
         ->assertHeader('X-Frame-Options', 'DENY')
         ->assertJsonPath('component', 'oauth/authorize')
-        ->assertJsonPath('props.isApprovalStepUpRequired', true)
         ->assertJsonPath('props.requestedProductScopes', ['brain:write', 'brain-delete:write'])
         ->assertJsonPath('props.options.organisations.0.label', $organisation->name)
         ->assertJsonPath('props.options.scopes.0.value', 'brain:read')
@@ -314,28 +313,23 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
         'scopes' => ['brain:write', 'brain-delete:write'],
         'resources' => ['organisation:'.$organisation->id],
     ];
-    $this->withSession(['auth.password_confirmed_at' => time()])
-        ->postJson('/oauth/authorize', $approval)->assertStatus(423);
-    $this->mock(TwoFactorAuthenticationProvider::class)->shouldReceive('verify')->with('secret', '654321')->twice()->andReturnTrue();
-    $confirm = function () use ($approval): array {
-        $begin = $this->postJson(route('mcp-oauth.step-up.begin'), [
-            'purpose' => 'mcp-oauth.approve',
-            'target' => $approval['auth_token'],
-            'method' => 'password_and_totp',
-        ])->assertOk();
-        $session = $begin->getCookie(config('session.cookie'));
-        $this->withCookie($session->getName(), $session->getValue());
-        $proof = $this->postJson(route('mcp-oauth.step-up.verify'), [
-            'attempt' => $begin->json('attempt'),
-            'password' => 'password',
-            'code' => '654321',
-        ])->assertOk()->assertJsonPath('method', 'password_and_totp')->json('proof');
+    // Laravel's password timestamp alone never approves an app.
+    $this->withoutAutomaticIdentityConfirmation()->signInForConfirmation($owner);
+    $this->withSession(['auth.password_confirmed_at' => time()]);
+    /** Each submitted draft is challenged and confirmed with the password and an authenticator code. */
+    $confirm = function (array $draft) use ($owner): array {
+        $challenge = $this->postJson('/oauth/authorize', $draft)->assertStatus(423)->assertJsonPath('purpose', 'passport.authorizations.approve');
+        $this->postJson(route('access.step-up.begin'), ['context' => $challenge->json('context'), 'method' => 'password'])->assertForbidden();
 
-        return ['X-Mcp-OAuth-Step-Up' => $proof];
+        return [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProofWithAuthenticator($challenge->json('context'), $owner)['proof']];
     };
-    $this->postJson('/oauth/authorize', $approval, $confirm())->assertUnprocessable();
-    $authorization = $this->post('/oauth/authorize', [...$approval, 'sensitive_scopes' => ['brain-delete:write']], $confirm())
+    $this->postJson('/oauth/authorize', $approval, $confirm($approval))->assertUnprocessable();
+    $selected = [...$approval, 'sensitive_scopes' => ['brain-delete:write']];
+    // A proof for one draft does not approve another.
+    $this->postJson('/oauth/authorize', $selected, $confirm($approval))->assertStatus(423);
+    $authorization = $this->post('/oauth/authorize', $selected, $confirm($selected))
         ->assertRedirect()->assertCookieExpired($cookie->getName());
+    $this->withoutAutomaticIdentityConfirmation(false);
 
     parse_str((string) parse_url($authorization->headers->get('Location'), PHP_URL_QUERY), $redirect);
     expect($redirect)->toHaveKeys(['code', 'state', 'iss'])
@@ -377,7 +371,7 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
         $this->seed([PermissionSeeder::class, RoleSeeder::class]);
         $admin = grantInstanceSuperAdmin(User::factory()->create());
         $settingsUrl = route('instance.integrations.mcp-oauth.update');
-        $this->actingAs($admin)->withSession(['auth.password_confirmed_at' => time()]);
+        $this->actingAs($admin);
         $this->put($settingsUrl, ['is_allowed' => false])->assertRedirect();
         $this->postJson('/mcp', mcpOAuthCall('tools/list', []), $tokenHeaders)->assertUnauthorized();
         $this->postJson('/oauth/token', ['grant_type' => 'refresh_token', 'refresh_token' => $token->json('refresh_token')])->assertNotFound();

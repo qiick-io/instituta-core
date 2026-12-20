@@ -1,5 +1,5 @@
 import { Head, useForm } from '@inertiajs/react';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { canRenderConsentPage } from '../../../../vendor/qiick/laravel-mcp-oauth/resources/js/consent-frame.mjs';
 import { ApiKeyEffectiveAccessPreview } from '@/components/api-keys/api-key-effective-access';
@@ -12,12 +12,9 @@ import type {
     McpOAuthConsentErrors,
     McpOAuthConsentOption,
 } from '@/components/mcp-oauth/mcp-oauth-consent';
-import { StepUpDialog } from '@/components/step-up-dialog';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import AuthLayout from '@/layouts/auth-layout';
-import { oauthStepUpTransport } from '@/lib/mcp-oauth-http';
 import { approve, deny } from '@/routes/passport/authorizations';
-import { edit as security } from '@/routes/security';
 
 const CONSENT_PREVIEW_DEBOUNCE_MS = 350;
 
@@ -25,7 +22,6 @@ type AuthorizeProps = {
     authToken: string;
     client: McpOAuthConsentClient;
     requestedProductScopes: string[];
-    isApprovalStepUpRequired?: boolean;
     options: {
         canGrant: boolean;
         scopes: McpOAuthConsentOption[];
@@ -42,20 +38,12 @@ export default function OAuthAuthorize({
     authToken,
     client,
     requestedProductScopes,
-    isApprovalStepUpRequired,
     options,
 }: AuthorizeProps) {
     const { t } = useTranslation();
     const [frameState, setFrameState] = useState<
         'checking' | 'allowed' | 'framed'
     >('checking');
-    const [confirmation, setConfirmation] = useState<'new' | 'expired' | null>(
-        null,
-    );
-    const transport = useMemo(
-        () => oauthStepUpTransport('mcp-oauth.approve', authToken),
-        [authToken],
-    );
 
     useEffect(() => {
         const check = requestAnimationFrame(() => {
@@ -111,16 +99,9 @@ export default function OAuthAuthorize({
         auth_token: approval.errors.auth_token,
     };
 
-    function submitApproval(proof?: string) {
-        approval.post(approve.url(), {
-            headers: proof ? { 'X-Mcp-OAuth-Step-Up': proof } : undefined,
-            onHttpException: (response) => {
-                if (response.status === 423) {
-                    setConfirmation('expired');
-                    return false;
-                }
-            },
-        });
+    /** The server challenges the approval and the shared dialog confirms the person. */
+    function submitApproval() {
+        approval.post(approve.url());
     }
 
     return (
@@ -180,30 +161,10 @@ export default function OAuthAuthorize({
                     }
                     errors={errors}
                     isProcessing={approval.processing || denial.processing}
-                    onApprove={() => {
-                        if (isApprovalStepUpRequired) {
-                            setConfirmation('new');
-                        } else {
-                            submitApproval();
-                        }
-                    }}
+                    onApprove={submitApproval}
                     onDeny={() => {
                         denial.transform(() => ({ auth_token: authToken }));
                         denial.delete(deny.url());
-                    }}
-                />
-            )}
-            {frameState === 'allowed' && confirmation && (
-                <StepUpDialog
-                    open
-                    description={t('mcpOAuth.consent.stepUp')}
-                    expired={confirmation === 'expired'}
-                    transport={transport}
-                    recoveryHref={security.url()}
-                    onCancel={() => setConfirmation(null)}
-                    onConfirmed={({ proof }) => {
-                        setConfirmation(null);
-                        submitApproval(proof);
                     }}
                 />
             )}

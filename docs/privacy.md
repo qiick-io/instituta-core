@@ -14,6 +14,7 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 | `sessions`: `user_id`, `ip_address`, `user_agent`                                                                                                   | Signed-in sessions, listed in Settings → Sessions                              | Session lifetime, or erasure                                   |
 | `password_reset_tokens`: `email`                                                                                                                    | A pending password reset                                                       | 60 minutes, or erasure                                         |
 | `passkeys`                                                                                                                                          | Passkey credentials and their names                                            | Erasure (cascade)                                              |
+| `access_step_up_states`, `user_recovery_code_generations` | Encrypted identity confirmation state under a keyed account hash, and the version of the account's recovery codes | Minutes to one session lifetime (`access:prune-step-up`), or erasure |
 | `notifications`                                                                                                                                     | In-app notifications                                                           | 30 days (`instituta:prune-notifications`), or erasure          |
 | `principals`: `name`; `grants`                                                                                                                      | The person's identity in each organisation and their brain access              | Anonymised and deactivated at erasure                          |
 | `api_keys`: `name`, `last_used_ip`, `created_by`                                                                                                    | Keys agents use on the person's behalf                                         | Revoked and renamed at erasure; the row stays as evidence      |
@@ -70,7 +71,7 @@ Out of the box (Art. 25):
 
 ## Personal data in imported repositories
 
-The source scanner recognises emails, phone numbers, IBANs and postal addresses in supported text. Files with detected personal data are skipped by default. In **Settings → Repositories**, an authorised operator can approve an individual source after re-entering their password. Organisation owners have the permission by default. Administrators can be granted it explicitly. Detected secrets always cause a skip. The audit trail records the actor, time, source and both settings.
+The source scanner recognises emails, phone numbers, IBANs and postal addresses in supported text. Files with detected personal data are skipped by default. In **Settings → Repositories**, an authorised operator can approve an individual source after [confirming their identity](identity-confirmation.md). Organisation owners have the permission by default. Administrators can be granted it explicitly. Detected secrets always cause a skip. The audit trail records the actor, time, source and both settings.
 
 The scanner checks the entries of ZIP, Office and OpenDocument archives within size and entry limits. Legacy binary Office files and archives with unsupported binary entries are skipped. The scanner can inspect embedded image metadata such as PNG text chunks.
 
@@ -123,7 +124,7 @@ Left out, and why:
 - **Secrets and internal digests:** password hash, two-factor secret and recovery codes, the
   remember token, session ids and payloads, password reset and API key hashes, passkey
   credentials. A secret the person set appears only as a presence row
-  (`{"field": "password", "value": null, "secret": true}`).
+  (`{"field": "password", "value": null, "is_secret": true}`).
 - **Other people's data:** a record the person only acted on for somebody else (a gap report they
   decided, a key they issued for another principal) is a reference: which record, which
   organisation, what they did, when. Audit rows are references too: the event and the record,

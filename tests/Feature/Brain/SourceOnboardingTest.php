@@ -9,6 +9,7 @@ use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\RoleEnum as AppRoleEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Jobs\SyncSourceJob;
 use App\Models\Company;
 use App\Models\GitCredential;
@@ -18,15 +19,23 @@ use App\Models\Principal;
 use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
+use App\Providers\AppServiceProvider;
 use App\Services\SessionPerimeterService;
 use App\Services\SourceSyncProgressService;
+use App\Services\StepUp\SourceOnboardingConfirmationService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Http\Request;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
+use Qiick\Access\StepUp\StepUpService;
+use Qiick\Access\StepUp\StepUpStoreService;
 use Qiick\Outbound\Contracts\HostResolverContract;
 use Qiick\Outbound\Http\PinnedHttpClient;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
@@ -357,7 +366,7 @@ it('refuses a missing check, a changed location and unauthorised trust choices',
     expect(Source::query()->exists())->toBeFalse();
 });
 
-it('requires the current password and exact name before committing policy and queueing one sync', function (): void {
+it('requires identity confirmation and the exact name before committing policy and queueing one sync', function (): void {
     assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
     fakeSourceAccessProbe();
     $receipt = (string) $this->postJson(route('sources.check-access'), [
@@ -371,9 +380,10 @@ it('requires the current password and exact name before committing policy and qu
         'source_name_confirmation' => 'Team Handbook',
     ]);
 
-    $this->postJson(route('sources.store'), $fields)->assertJsonValidationErrors('password');
-    $this->postJson(route('sources.store'), [...$fields, 'password' => 'wrong-password'])->assertJsonValidationErrors('password');
-    $this->postJson(route('sources.store'), [...$fields, 'password' => 'password', 'source_name_confirmation' => 'Team handbook'])
+    $this->withoutAutomaticIdentityConfirmation()->postJson(route('sources.store'), $fields)
+        ->assertStatus(423)->assertJsonPath('purpose', 'sources.store');
+    $this->withoutAutomaticIdentityConfirmation(false);
+    $this->postJson(route('sources.store'), [...$fields, 'source_name_confirmation' => 'Team handbook'])
         ->assertJsonValidationErrors('source_name_confirmation');
     expect(Source::query()->exists())->toBeFalse();
     Queue::assertNothingPushed();
@@ -529,3 +539,254 @@ it('reconnects only the source covered by the access check and preserves its oth
         ->and($source->sync_status)->toBe(SyncStatusEnum::Queued);
     Queue::assertPushed(SyncSourceJob::class, 1);
 })->with([SourceProviderEnum::Github, SourceProviderEnum::Git]);
+
+it('asks once for the whole flow of adding a private repository, and for nothing beyond it', function (): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook.git', 'secret' => $secret];
+    $dated = [...$check, 'expires_at' => now()->addMonth()->toDateString()];
+    $this->freezeSecond();
+    $this->withoutAutomaticIdentityConfirmation();
+
+    // The first step that carries the token is confirmed.
+    $context = $this->postJson(route('sources.check-access'), $check)->assertStatus(423)->json('context');
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+    $this->postJson(route('sources.check-access'), $check, $proof)->assertOk()->assertJsonPath('status', 'needs_expiry');
+
+    // The same proof covers the expiry step, which saves the credential, and binding it to the new source.
+    $checked = $this->postJson(route('sources.check-access'), $dated)->assertOk()->assertJsonPath('status', 'ok');
+    $connection = GitCredential::query()->sole();
+    $source = onboardingSourceFields($checked->json('receipt'), [
+        'provider' => 'git', 'remote_url' => $check['remote_url'], 'git_credential_id' => $connection->id,
+    ]);
+
+    // It covers nothing else: another token, another repository, another credential, a trust raise.
+    $this->postJson(route('sources.check-access'), [...$dated, 'secret' => 'fixture-another-token'])->assertStatus(423);
+    $this->postJson(route('sources.check-access'), [...$dated, 'remote_url' => 'https://gitlab.com/example/other.git'])->assertStatus(423);
+    $other = GitCredential::factory()->create(['organisation_id' => $this->organisation->id, 'host' => 'gitlab.com']);
+    $this->postJson(route('sources.store'), [...$source, 'git_credential_id' => $other->id])->assertStatus(423);
+    $this->postJson(route('sources.store'), [...$source, 'trust_level' => 'reference'])->assertStatus(423);
+    $this->putJson(route('integrations.git-credentials.update', $connection), ['name' => 'Renamed'])->assertStatus(423);
+
+    $this->post(route('sources.store'), $source)->assertSessionHasNoErrors()->assertRedirect();
+    expect(Source::query()->sole()->connection_id)->toBe($connection->id);
+
+    // Binding the credential was covered once.
+    $this->postJson(route('sources.store'), [...$source, 'name' => 'Second', 'remote_url' => 'https://gitlab.com/example/second.git'])->assertStatus(423);
+});
+
+it('ends the private repository confirmation with the browser, the person and the window', function (string $change): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook.git', 'secret' => $secret];
+    $this->freezeSecond();
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->postJson(route('sources.check-access'), $check)->assertStatus(423)->json('context');
+    $this->postJson(route('sources.check-access'), $check, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']])->assertOk();
+    $this->postJson(route('sources.check-access'), $check)->assertOk();
+
+    if ($change === 'window') {
+        $this->travel(StepUpService::FRESHNESS)->seconds();
+    } elseif ($change === 'browser') {
+        $this->app['session.store']->setId(null);
+        $this->actingAs($this->owner);
+    } else {
+        $other = User::factory()->create();
+        app(GrantOrganisationAccessAction::class)->execute($other, $this->organisation, RoleEnum::Owner);
+        $this->actingAs(assignOrganisationRole($other, AppRoleEnum::Admin, $this->organisation->id));
+    }
+
+    $this->postJson(route('sources.check-access'), $check)->assertStatus(423);
+})->with(['window', 'browser', 'person']);
+
+it('does not count identity confirmation challenges against the access check budget', function (): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    fakeSourceAccessProbe();
+    $this->withoutAutomaticIdentityConfirmation();
+    $remote = ['provider' => 'github', 'remote_url' => 'https://github.com/example/team-handbook'];
+
+    foreach (range(1, AppServiceProvider::SOURCE_ACCESS_CHECKS_PER_MINUTE + 1) as $ignored) {
+        $this->postJson(route('sources.check-access'), [...$remote, 'secret' => 'github_pat_fixture_token'])->assertStatus(423);
+    }
+
+    foreach (range(1, AppServiceProvider::SOURCE_ACCESS_CHECKS_PER_MINUTE) as $ignored) {
+        $this->postJson(route('sources.check-access'), $remote)->assertOk();
+    }
+    $this->postJson(route('sources.check-access'), $remote)->assertTooManyRequests();
+});
+
+it('gives the binding allowance of a private repository to one of two simultaneous requests', function (): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook.git', 'secret' => $secret, 'expires_at' => now()->addMonth()->toDateString()];
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->postJson(route('sources.check-access'), $check)->assertStatus(423)->json('context');
+    $checked = $this->postJson(route('sources.check-access'), $check, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']])
+        ->assertOk()->assertJsonPath('status', 'ok');
+    $source = onboardingSourceFields($checked->json('receipt'), [
+        'provider' => 'git', 'remote_url' => $check['remote_url'], 'git_credential_id' => GitCredential::query()->sole()->id,
+    ]);
+
+    // Two requests of the same browser reach the allowance before either has finished.
+    $inFlight = fn (): Request => tap(Request::create(route('sources.store'), 'POST', $source), function (Request $request): void {
+        $request->setLaravelSession($this->app['session.store']);
+        $request->setUserResolver(fn () => $this->owner);
+        $request->setRouteResolver(fn () => Route::getRoutes()->getByName('sources.store'));
+    });
+    $allowance = app(SourceOnboardingConfirmationService::class);
+    $first = $inFlight();
+    expect($allowance->coversBinding($first, $this->owner))->toBeTrue()
+        ->and($allowance->claimBinding($first, $this->owner))->toBeTrue()
+        ->and($allowance->claimBinding($inFlight(), $this->owner))->toBeFalse();
+
+    // While the first is running, any other is challenged.
+    $this->postJson(route('sources.store'), $source)->assertStatus(423);
+    expect(Source::query()->exists())->toBeFalse();
+
+    // A rejected draft bound nothing and gives the cover back. A stored source ends it.
+    $allowance->publish($first, $this->owner, response()->json([], 422), null);
+    $this->post(route('sources.store'), $source)->assertSessionHasNoErrors()->assertRedirect();
+    expect(Source::query()->count())->toBe(1);
+
+    // A request that saw the cover before the other one used it fails closed when it comes to claim.
+    expect($allowance->claimBinding($inFlight(), $this->owner))->toBeFalse();
+    $this->postJson(route('sources.store'), $source)->assertStatus(423);
+});
+
+it('binds the private repository confirmation to one repository, its original window and the account’s credentials', function (string $case): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook.git', 'secret' => $secret];
+    $dated = [...$check, 'expires_at' => now()->addMonth()->toDateString()];
+    $this->freezeSecond();
+    $this->withoutAutomaticIdentityConfirmation();
+    $confirm = function (array $payload): TestResponse {
+        $context = $this->postJson(route('sources.check-access'), $payload)->assertStatus(423)->json('context');
+
+        return $this->postJson(route('sources.check-access'), $payload, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']]);
+    };
+
+    if ($case === 'rejected token') {
+        // A check that did not succeed publishes nothing.
+        $confirm([...$check, 'secret' => 'fixture-rejected-token'])->assertOk()->assertJsonPath('status', 'not_visible');
+        $this->postJson(route('sources.check-access'), [...$check, 'secret' => 'fixture-rejected-token'])->assertStatus(423);
+
+        return;
+    }
+
+    $confirm($check)->assertOk()->assertJsonPath('status', 'needs_expiry');
+
+    if ($case === 'changed credentials') {
+        $this->owner->forceFill(['password' => 'another-long-password-for-the-account'])->save();
+        $this->postJson(route('sources.check-access'), $dated)->assertStatus(423);
+
+        return;
+    }
+
+    if ($case === 'other perimeter') {
+        $company = Company::factory()->client()->for($this->organisation)->create();
+        $this->post(route('scope.update'), ['scope_type' => 'company', 'scope_id' => $company->id])->assertRedirect();
+        $this->postJson(route('sources.check-access'), $dated)->assertStatus(423);
+
+        return;
+    }
+
+    if ($case === 'other provider or username') {
+        $this->postJson(route('sources.check-access'), [...$dated, 'username' => 'someone'])->assertStatus(423);
+        $this->postJson(route('sources.check-access'), [...$dated, 'provider' => 'github', 'remote_url' => 'https://github.com/example/team-handbook'])->assertStatus(423);
+
+        return;
+    }
+
+    // The later step does not start a new window: the cover ends with the original confirmation.
+    $this->travel(StepUpService::FRESHNESS - 60)->seconds();
+    $checked = $this->postJson(route('sources.check-access'), $dated)->assertOk()->assertJsonPath('status', 'ok');
+    $connection = GitCredential::query()->sole();
+    $source = onboardingSourceFields($checked->json('receipt'), ['provider' => 'git', 'remote_url' => $check['remote_url'], 'git_credential_id' => $connection->id]);
+
+    if ($case === 'original window') {
+        $this->travel(60)->seconds();
+        $this->postJson(route('sources.store'), $source)->assertStatus(423);
+
+        return;
+    }
+
+    // Another repository that reads with the same credential is another flow, also with a receipt of its own.
+    fakeSourceAccessProbe($secret);
+    $other = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/other.git'];
+    $otherReceipt = $this->postJson(route('sources.check-access'), $other)->assertOk()->json('receipt');
+    $this->postJson(route('sources.store'), [...onboardingSourceFields((string) $otherReceipt, $other), 'name' => 'Other', 'git_credential_id' => $connection->id])
+        ->assertStatus(423);
+
+    // A repeated check after the source is added does not hand the used cover out again.
+    $this->post(route('sources.store'), $source)->assertSessionHasNoErrors()->assertRedirect();
+    $this->postJson(route('sources.check-access'), $dated)->assertOk();
+    $this->postJson(route('sources.store'), [...$source, 'name' => 'Again'])->assertStatus(423);
+})->with(['rejected token', 'changed credentials', 'other perimeter', 'other provider or username', 'original window', 'one repository']);
+
+it('keeps the confirmation of one Git repository from covering another that differs in case or suffix', function (): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook', 'secret' => $secret];
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->postJson(route('sources.check-access'), $check)->assertStatus(423)->json('context');
+    $this->postJson(route('sources.check-access'), $check, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']])->assertOk();
+
+    // The same repository, as the receipt spells it, is covered.
+    $this->postJson(route('sources.check-access'), [...$check, 'remote_url' => 'https://gitlab.com/example/team-handbook/'])->assertOk();
+
+    // A generic Git host keeps case and the .git suffix: these are other repositories.
+    $this->postJson(route('sources.check-access'), [...$check, 'remote_url' => 'https://gitlab.com/example/Team-Handbook'])->assertStatus(423);
+    $this->postJson(route('sources.check-access'), [...$check, 'remote_url' => 'https://gitlab.com/example/team-handbook.git'])->assertStatus(423);
+});
+
+it('refuses a covered onboarding step from a browser whose session row is gone', function (): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    config(['session.driver' => 'database']);
+    $this->app->make('session')->forgetDrivers();
+    $this->actingAs($this->owner);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook.git', 'secret' => $secret];
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->postJson(route('sources.check-access'), $check)->assertStatus(423)->json('context');
+    $this->postJson(route('sources.check-access'), $check, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']])->assertOk();
+    $this->postJson(route('sources.check-access'), $check)->assertOk();
+
+    // Another browser signed this one out: the cover of its earlier proof no longer carries it.
+    DB::table('sessions')->where('user_id', $this->owner->id)->delete();
+
+    $this->postJson(route('sources.check-access'), [...$check, 'expires_at' => now()->addMonth()->toDateString()])->assertForbidden();
+    expect(GitCredential::query()->exists())->toBeFalse();
+});
+
+it('reads the private repository cover again once the covered step holds the account lock', function (string $change): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook.git', 'secret' => $secret];
+    $this->freezeSecond();
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->postJson(route('sources.check-access'), $check)->assertStatus(423)->json('context');
+    $this->postJson(route('sources.check-access'), $check, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']])->assertOk();
+
+    // What happens while the next step waits for the account lock: it is applied when the lock is taken.
+    $hasWaited = false;
+    DB::listen(function (QueryExecuted $query) use (&$hasWaited, $change): void {
+        if ($hasWaited || ! str_contains($query->sql, StepUpStoreService::TABLE)) {
+            return;
+        }
+        $hasWaited = true;
+        $change === 'factor change'
+            ? User::query()->whereKey($this->owner->id)->update(['password' => 'another-stored-password-hash'])
+            : $this->travel(StepUpService::FRESHNESS)->seconds();
+    });
+
+    $this->postJson(route('sources.check-access'), [...$check, 'expires_at' => now()->addMonth()->toDateString()])->assertStatus(423);
+    expect($hasWaited)->toBeTrue()->and(GitCredential::query()->exists())->toBeFalse();
+})->with(['factor change', 'expiry']);

@@ -43,6 +43,15 @@ final class EnsureTwoFactorIsEnabledMiddleware
         'passkey.registration-options',
         'passkey.store',
         'passkey.destroy',
+        'access.step-up.begin',
+        'access.step-up.verify',
+        'identity-confirmation.finish',
+        'identity-confirmation.recover-passkey',
+        'identity-confirmation.recovery-options',
+        'identity-confirmation.begin-recovered-totp',
+        'identity-confirmation.complete-recovered-totp',
+        'identity-confirmation.begin-recovered-passkey',
+        'identity-confirmation.complete-recovered-passkey',
     ];
 
     public function __construct(private SettingsRepositoryService $settings) {}
