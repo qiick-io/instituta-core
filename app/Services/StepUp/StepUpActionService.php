@@ -15,6 +15,7 @@ use App\Services\NativePublishingPolicyService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
+use Illuminate\Session\DatabaseSessionHandler;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -260,9 +261,11 @@ final class StepUpActionService
      */
     private function hasLiveBrowserSession(Request $request, User $user): bool
     {
-        return ! $this->browserSessions->isManageable() || DB::connection(config('session.connection'))
-            ->table((string) config('session.table'))->where('id', $request->session()->getId())
-            ->where('user_id', $user->id)->lockForUpdate()->exists();
+        // Only rows the database handler really writes can be read: other stores have none to lock.
+        return ! $request->session()->getHandler() instanceof DatabaseSessionHandler
+            || ! $this->browserSessions->isManageable() || DB::connection(config('session.connection'))
+                ->table((string) config('session.table'))->where('id', $request->session()->getId())
+                ->where('user_id', $user->id)->lockForUpdate()->exists();
     }
 
     /**

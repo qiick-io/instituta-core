@@ -7,6 +7,7 @@ namespace Tests\Support;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\User;
 use Illuminate\Contracts\Auth\Authenticatable;
+use Illuminate\Session\DatabaseSessionHandler;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Testing\TestResponse;
 use Laravel\Fortify\Fortify;
@@ -36,7 +37,7 @@ trait ConfirmsIdentityTrait
         parent::actingAs($user, $guard);
 
         if ($user instanceof User && in_array($guard, [null, 'web'], true)) {
-            $session = $this->app['session.store'];
+            $session = $this->app['session']->driver();
             $key = Auth::guard('web')->getName();
             // Signing in as someone else starts a new session, as a real sign-in does.
             if ($session->has($key) && (string) $session->get($key) !== (string) $user->id) {
@@ -45,6 +46,11 @@ trait ConfirmsIdentityTrait
 
             $this->withSession([$key => $user->id])
                 ->withCredentials()->withCookie(config()->string('session.cookie'), $session->getId());
+
+            // With the database driver a signed-in browser has a session row: its sign-in request wrote it.
+            if ($session->getHandler() instanceof DatabaseSessionHandler) {
+                $session->save();
+            }
         }
 
         return $this;

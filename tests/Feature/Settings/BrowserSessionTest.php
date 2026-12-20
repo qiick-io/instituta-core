@@ -44,8 +44,6 @@ beforeEach(function () {
 
     $this->user = User::factory()->create();
     $this->actingAs($this->user)->withSession(['auth.password_confirmed_at' => time()]);
-    // The test browser keeps its session in memory: give it the row the database driver would have written.
-    insertSessionRow($this->user, $this->app['session.store']->getId(), 'Safari/18.0', time());
 });
 
 test('the sessions page needs a recent identity confirmation', function () {
