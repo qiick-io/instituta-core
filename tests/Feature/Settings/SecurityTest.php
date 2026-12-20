@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\User;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
+use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
+use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
 use Laravel\Fortify\Features;
 
 it('security page is displayed', function (): void {
@@ -140,3 +143,36 @@ it('rejects a malformed current password before changing it', function (mixed $p
 
     expect(Hash::check('password', $user->refresh()->password))->toBeTrue();
 })->with(['whitespace' => ['   '], 'array' => [['password']]]);
+
+it('keeps the saved recovery codes and connected apps of a passkey holder when Security is read', function (): void {
+    $user = User::factory()->create();
+    $user->passkeys()->create(['name' => 'Work', 'credential_id' => 'work-passkey', 'credential' => []]);
+    app(GenerateNewRecoveryCodes::class)($user);
+    $codes = $user->fresh()->recoveryCodes();
+    Event::fake([TwoFactorAuthenticationDisabled::class]);
+    $this->actingAs($user);
+
+    $this->get(route('security.edit'))->assertOk();
+    $this->travel(2)->seconds();
+    $this->get(route('security.edit'))->assertOk();
+
+    Event::assertNotDispatched(TwoFactorAuthenticationDisabled::class);
+    expect($user->fresh()->recoveryCodes())->toBe($codes);
+});
+
+it('clears only an abandoned, unconfirmed authenticator secret when Security is opened again', function (): void {
+    $user = User::factory()->create();
+    $this->actingAs($user);
+
+    // The first read with a pending secret keeps it.
+    app(EnableTwoFactorAuthentication::class)($user);
+    Event::fake([TwoFactorAuthenticationDisabled::class]);
+    $this->get(route('security.edit'))->assertOk();
+    expect($user->fresh()->two_factor_secret)->not->toBeNull();
+
+    // A later visit finds the enrollment unfinished.
+    $this->travel(2)->seconds();
+    $this->get(route('security.edit'))->assertOk();
+    expect($user->fresh()->two_factor_secret)->toBeNull()->and($user->fresh()->two_factor_recovery_codes)->toBeNull();
+    Event::assertNotDispatched(TwoFactorAuthenticationDisabled::class);
+});
