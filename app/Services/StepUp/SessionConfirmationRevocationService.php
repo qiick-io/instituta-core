@@ -38,20 +38,21 @@ final class SessionConfirmationRevocationService
     }
 
     /**
-     * Deletes session rows with the proof. A separate session connection cannot join the proof's
-     * transaction, so its rows go once that commits: a rolled-back revocation changes nothing.
+     * Deletes session rows in the transaction that consumes the proof. Rows on another connection
+     * could survive a failure after that commit, with the proof spent, so they are refused.
      *
      * @param  Closure(ConnectionInterface): mixed  $delete
      */
     public function deleteSessions(Closure $delete): void
     {
         $sessions = DB::connection(config('session.connection'));
+        abort_if(
+            config('session.driver') === 'database' && $sessions->getName() !== DB::connection()->getName(),
+            Response::HTTP_SERVICE_UNAVAILABLE,
+            __('Browser sessions can only be revoked when they are stored on the application database connection.'),
+        );
 
-        if ($sessions->getName() === DB::connection()->getName()) {
-            $delete($sessions);
-        } else {
-            DB::afterCommit(static fn (): mixed => $delete($sessions));
-        }
+        $delete($sessions);
     }
 
     /**

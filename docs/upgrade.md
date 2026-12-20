@@ -49,7 +49,7 @@ Update any script that reads the downloaded file or the output of `instituta:exp
 
 ### Shared identity confirmation (Laravel Access 1.0.0-rc.4)
 
-Run `php artisan migrate` before serving requests with the new version. The migrations add the `access_step_up_states` and `user_recovery_code_generations` tables. Existing accounts, authenticators and browser sessions keep their data. All application nodes must share the application key, the database, a server-side session store and the rate limiter store. `SESSION_DRIVER=cookie` is not supported.
+Run `php artisan migrate` before serving requests with the new version. The migrations add the `access_step_up_states` and `user_recovery_code_generations` tables. Existing accounts, authenticators and browser sessions keep their data. All application nodes must share the application key, the database, a server-side session store and the rate limiter store. `SESSION_DRIVER=cookie` is not supported. Leave `SESSION_CONNECTION` unset: **Settings → Sessions** and signing out other browsers work only when the `sessions` table is on the application's default database connection, because a browser is signed out in the same transaction that uses up the confirmation.
 
 What changes for people:
 

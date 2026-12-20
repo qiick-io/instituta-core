@@ -18,11 +18,22 @@ use Illuminate\Support\Facades\DB;
 final class BrowserSessionService
 {
     /**
+     * Browser sessions can be listed and revoked when they are rows of the application's own
+     * database connection. Only then does a revocation delete them in the transaction that consumes
+     * the identity confirmation, so a spent confirmation never leaves a browser signed in.
+     */
+    public function isManageable(): bool
+    {
+        return config('session.driver') === 'database'
+            && DB::connection(config('session.connection'))->getName() === DB::connection()->getName();
+    }
+
+    /**
      * @return list<BrowserSessionData> most recently active first
      */
     public function sessionsFor(User $user, string $currentSessionId): array
     {
-        if (config('session.driver') !== 'database') {
+        if (! $this->isManageable()) {
             return [];
         }
 
@@ -47,7 +58,7 @@ final class BrowserSessionService
      */
     public function sessionIdFor(User $user, string $publicId): ?string
     {
-        if (config('session.driver') !== 'database') {
+        if (! $this->isManageable()) {
             return null;
         }
 

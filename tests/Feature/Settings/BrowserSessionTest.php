@@ -139,25 +139,56 @@ test('a refused proof stays in the audit trail, on a browser revocation as on an
         ->where('properties.outcome', 'protected.proof_denied')->where('properties.purpose', $route)->count())->toBe(1);
 })->with(['sessions.destroy-others', 'profile.destroy']);
 
-test('a separate session connection keeps the browser signed in when its revocation is rolled back', function () {
-    config(['database.connections.browser_sessions' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => ''], 'session.connection' => 'browser_sessions']);
-    Schema::connection('browser_sessions')->create('sessions', function (Blueprint $table): void {
-        $table->string('id')->primary();
-        $table->string('user_id')->nullable();
-    });
-    $sessions = DB::connection('browser_sessions')->table('sessions');
-    $sessions->insert([['id' => 'one-browser', 'user_id' => $this->user->getKey()], ['id' => 'another-browser', 'user_id' => $this->user->getKey()]]);
-    $revoke = function (bool $fails): void {
-        DB::transaction(function () use ($fails): void {
+test('a revocation deletes the session rows inside the transaction of its proof', function () {
+    insertSessionRow($this->user, 'one-browser', 'Firefox/130.0', time());
+    insertSessionRow($this->user, 'another-browser', 'Chrome/130.0', time());
+    $remaining = fn (): int => DB::table('sessions')->whereIn('id', ['one-browser', 'another-browser'])->count();
+    $revoke = function (bool $fails) use ($remaining): void {
+        DB::transaction(function () use ($fails, $remaining): void {
             app(RevokeBrowserSessionAction::class)->execute($this->user, 'one-browser');
             app(RevokeBrowserSessionsAction::class)->execute($this->user, 'current-browser', $this->user);
+            // Nothing is left to do after the commit, so nothing can fail there with the proof spent.
+            expect($remaining())->toBe(0);
             throw_if($fails, RuntimeException::class, 'The proof transaction failed after the revocation ran.');
         });
     };
 
     expect(fn () => $revoke(true))->toThrow(RuntimeException::class)
-        ->and((clone $sessions)->count())->toBe(2);
+        ->and($remaining())->toBe(2)
+        ->and(Activity::query()->where('event', 'browser_sessions_revoked')->exists())->toBeFalse();
 
     $revoke(false);
-    expect((clone $sessions)->count())->toBe(0);
+    expect($remaining())->toBe(0);
+});
+
+test('session rows on another connection are neither listed nor revoked, and no proof is spent on them', function () {
+    config(['database.connections.browser_sessions' => ['driver' => 'sqlite', 'database' => ':memory:', 'prefix' => ''], 'session.connection' => 'browser_sessions']);
+    Schema::connection('browser_sessions')->create('sessions', function (Blueprint $table): void {
+        $table->string('id')->primary();
+        $table->string('user_id')->nullable();
+        $table->string('ip_address')->nullable();
+        $table->text('user_agent')->nullable();
+        $table->integer('last_activity')->default(0);
+    });
+    $sessions = DB::connection('browser_sessions')->table('sessions');
+    $sessions->insert(['id' => 'one-browser', 'user_id' => $this->user->getKey()]);
+    $this->user->forceFill(['remember_token' => 'kept-remember-token'])->save();
+    $other = User::factory()->create();
+
+    expect(app(BrowserSessionService::class)->isManageable())->toBeFalse()
+        ->and(app(BrowserSessionService::class)->sessionsFor($this->user, 'current'))->toBe([])
+        ->and($other->can('revokeSessions', $this->user))->toBeFalse();
+
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->deleteJson(route('sessions.destroy-others'))->assertStatus(423)->json('context');
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+    $this->deleteJson(route('sessions.destroy-others'), [], $proof)->assertStatus(503);
+
+    expect((clone $sessions)->count())->toBe(1)
+        ->and($this->user->refresh()->remember_token)->toBe('kept-remember-token')
+        ->and(Activity::query()->where('event', 'browser_sessions_revoked')->exists())->toBeFalse();
+
+    // The refusal rolled the proof back with everything else: it is still unspent.
+    config(['session.connection' => null]);
+    $this->deleteJson(route('sessions.destroy-others'), [], $proof)->assertRedirect(route('sessions.index'));
 });

@@ -10,6 +10,7 @@ use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\Authorization\PermissionsTeamContextService;
 use App\Services\Authorization\RoleGrantService;
 use App\Services\Authorization\SuperAdminGuardService;
+use App\Services\BrowserSessionService;
 
 /**
  * Users are managed with `can-*-users`, but only users whose roles the actor could grant
@@ -52,7 +53,7 @@ class UserPolicy
 
     public function revokeSessions(User $actor, User $target): bool
     {
-        return config('session.driver') === 'database'
+        return app(BrowserSessionService::class)->isManageable()
             && ! $actor->is($target)
             && ! app(EffectivePermissionResolverService::class)->holdsSuperAdminRole($target)
             && $this->manageAccount($actor, $target);
