@@ -23,8 +23,9 @@ final class ConfirmTwoFactorAuthenticationAction extends ConfirmTwoFactorAuthent
     {
         DB::transaction(function () use ($user, $code): void {
             if ($user instanceof User) {
-                User::query()->whereKey($user->id)->lockForUpdate()->first();
-                $user->refresh();
+                // A locking read returns the committed row. A plain one may answer from the snapshot an earlier
+                // read of this transaction fixed, and that is where the proof's factor check runs.
+                $user->refreshForUpdate();
             }
 
             parent::__invoke($user, $code);

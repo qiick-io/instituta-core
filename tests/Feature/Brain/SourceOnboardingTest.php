@@ -725,3 +725,40 @@ it('binds the private repository confirmation to one repository, its original wi
     $this->postJson(route('sources.check-access'), $dated)->assertOk();
     $this->postJson(route('sources.store'), [...$source, 'name' => 'Again'])->assertStatus(423);
 })->with(['rejected token', 'changed credentials', 'other perimeter', 'other provider or username', 'original window', 'one repository']);
+
+it('keeps the confirmation of one Git repository from covering another that differs in case or suffix', function (): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook', 'secret' => $secret];
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->postJson(route('sources.check-access'), $check)->assertStatus(423)->json('context');
+    $this->postJson(route('sources.check-access'), $check, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']])->assertOk();
+
+    // The same repository, as the receipt spells it, is covered.
+    $this->postJson(route('sources.check-access'), [...$check, 'remote_url' => 'https://gitlab.com/example/team-handbook/'])->assertOk();
+
+    // A generic Git host keeps case and the .git suffix: these are other repositories.
+    $this->postJson(route('sources.check-access'), [...$check, 'remote_url' => 'https://gitlab.com/example/Team-Handbook'])->assertStatus(423);
+    $this->postJson(route('sources.check-access'), [...$check, 'remote_url' => 'https://gitlab.com/example/team-handbook.git'])->assertStatus(423);
+});
+
+it('refuses a covered onboarding step from a browser whose session row is gone', function (): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    config(['session.driver' => 'database']);
+    $this->app->make('session')->forgetDrivers();
+    $this->actingAs($this->owner);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook.git', 'secret' => $secret];
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->postJson(route('sources.check-access'), $check)->assertStatus(423)->json('context');
+    $this->postJson(route('sources.check-access'), $check, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']])->assertOk();
+    $this->postJson(route('sources.check-access'), $check)->assertOk();
+
+    // Another browser signed this one out: the cover of its earlier proof no longer carries it.
+    DB::table('sessions')->where('user_id', $this->owner->id)->delete();
+
+    $this->postJson(route('sources.check-access'), [...$check, 'expires_at' => now()->addMonth()->toDateString()])->assertForbidden();
+    expect(GitCredential::query()->exists())->toBeFalse();
+});

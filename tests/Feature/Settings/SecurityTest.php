@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
@@ -193,3 +194,23 @@ it('does not confirm an authenticator code against an enrollment the account no 
     expect(fn () => app(ConfirmTwoFactorAuthentication::class)($loaded, $code))->toThrow(ValidationException::class)
         ->and($user->fresh()->two_factor_confirmed_at)->toBeNull();
 });
+
+it('does not clear an authenticator that was confirmed or replaced after the page request loaded the account', function (string $change): void {
+    $user = User::factory()->create();
+    app(EnableTwoFactorAuthentication::class)($user);
+    // The instance the request works with keeps the pending enrollment it loaded.
+    $this->actingAs(User::query()->findOrFail($user->id));
+    $this->get(route('security.edit'))->assertOk();
+
+    $replacement = Fortify::currentEncrypter()->encrypt('JBSWY3DPEHPK3PXP');
+    User::query()->whereKey($user->id)->update($change === 'confirmed'
+        ? ['two_factor_confirmed_at' => now()]
+        : ['two_factor_secret' => $replacement, 'two_factor_recovery_codes' => Fortify::currentEncrypter()->encrypt(json_encode(['replacement-code']))]);
+
+    $this->travel(2)->seconds();
+    $this->get(route('security.edit'))->assertOk();
+
+    $stored = DB::table('users')->where('id', $user->id)->first();
+    expect($stored->two_factor_secret)->not->toBeNull()
+        ->and($change === 'confirmed' ? $stored->two_factor_confirmed_at : $stored->two_factor_recovery_codes)->not->toBeNull();
+})->with(['confirmed', 'replaced']);

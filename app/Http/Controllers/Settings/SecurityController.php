@@ -87,8 +87,16 @@ class SecurityController extends Controller
         }
 
         if (! $session->hasOldInput('code') && $session->get('two_factor_confirming_at', 0) !== $now) {
-            // Enabling replaced the recovery codes: a passkey still needs them, an account without one does not.
-            $user->forceFill(['two_factor_secret' => null] + ($user->passkeys()->exists() ? [] : ['two_factor_recovery_codes' => null]))->save();
+            // Only the enrollment this request saw, and only while it is still unconfirmed: a code confirmed
+            // or a new enrollment started since then is another one.
+            $isCleared = User::query()->whereKey($user->id)->where('two_factor_secret', $user->getRawOriginal('two_factor_secret'))
+                ->whereNull('two_factor_confirmed_at')->update(['two_factor_secret' => null]) === 1;
+            if ($isCleared) {
+                // Enabling replaced the recovery codes: a passkey still needs them, an account without one does not.
+                User::query()->whereKey($user->id)->whereNull('two_factor_secret')->whereDoesntHave('passkeys')
+                    ->update(['two_factor_recovery_codes' => null]);
+            }
+            $user->refresh();
             $session->forget('two_factor_confirming_at');
         }
     }

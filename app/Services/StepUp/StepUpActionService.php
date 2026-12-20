@@ -249,7 +249,7 @@ final class StepUpActionService
         }
 
         if ($model instanceof UserGroup) {
-            return [$model->getRawOriginal(), $this->groupState($model)];
+            return [$model->getRawOriginal(), $this->groupStates([$model->getKey()])];
         }
 
         return $model instanceof Role ? [$model->getRawOriginal(), $this->permissionIds($model)] : $model->getRawOriginal();
@@ -259,7 +259,7 @@ final class StepUpActionService
      * A locking read of this browser's session row. While the proof is consumed, a revocation of
      * the browser waits for the confirmed action, or the action finds the row gone and is refused.
      */
-    private function hasLiveBrowserSession(Request $request, User $user): bool
+    public function hasLiveBrowserSession(Request $request, User $user): bool
     {
         // Only rows the database handler really writes can be read: other stores have none to lock.
         return ! $request->session()->getHandler() instanceof DatabaseSessionHandler
@@ -286,43 +286,53 @@ final class StepUpActionService
     }
 
     /**
-     * The groups a form puts a person in (`group_ids`) or acts on in bulk (`ids`), each with what
-     * membership grants at this moment: a group changed since is another assignment.
+     * The groups a form acts on in bulk (`ids`) or seats a person in (`group_ids`), each with what
+     * membership grants at this moment: a group changed since is another assignment. Replacing a
+     * person's seats also removes the ones the form leaves out, so their current groups are bound
+     * too, also when the form submits none.
      *
      * @return list<mixed>
      */
     private function submittedGroups(Request $request): array
     {
-        $groups = UserGroup::withTrashed()->orderBy('id');
-        $memberOf = array_values(array_filter((array) $request->input('group_ids', []), is_numeric(...)));
-        $acted = $request->routeIs('groups.bulk-actions') ? array_values(array_filter((array) $request->input('ids', []), is_scalar(...))) : [];
-
-        if ($memberOf === [] && $acted === []) {
-            return [];
+        $ids = array_values(array_filter((array) $request->input('group_ids', []), is_numeric(...)));
+        $target = $request->route('user');
+        if ($request->has('group_ids') && $target instanceof User) {
+            $ids = [...$ids, ...DB::table('user_group_user')->where('user_id', $target->id)->pluck('user_group_id')->all()];
         }
 
-        return array_values($groups->where(fn ($chosen) => $chosen->whereIn('id', $memberOf)->orWhereIn('public_id', array_map(strval(...), $acted)))
-            ->get()->map($this->groupState(...))->all());
+        $acted = $request->routeIs('groups.bulk-actions') ? array_values(array_filter((array) $request->input('ids', []), is_scalar(...))) : [];
+        if ($acted !== []) {
+            $ids = [...$ids, ...UserGroup::withTrashed()->whereIn('public_id', array_map(strval(...), $acted))->pluck('id')->all()];
+        }
+
+        return $ids === [] ? [] : $this->groupStates($ids);
     }
 
     /**
-     * What a group is and grants, read under locks: its row (also when trashed), its roles with
-     * their permissions, its Brain grants and its members.
+     * What groups are and grant, read under locks taken level by level and by ID within a level,
+     * so two confirmations never hold them in opposite order: the group rows (also when trashed),
+     * their roles with permissions, their Brain grants, and their members with the start and
+     * expiry that decide who has access once a group is restored.
      *
+     * @param  array<array-key, mixed>  $ids
      * @return list<mixed>
      */
-    private function groupState(UserGroup $group): array
+    private function groupStates(array $ids): array
     {
-        $row = UserGroup::withTrashed()->whereKey($group->id)->lockForUpdate()->first();
-        $roleIds = DB::table('user_group_role')->where('user_group_id', $group->id)->orderBy('role_id')->lockForUpdate()->pluck('role_id')->all();
+        $groups = UserGroup::withTrashed()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
+        $ids = $groups->modelKeys();
+        $roles = DB::table('user_group_role')->whereIn('user_group_id', $ids)->orderBy('user_group_id')->orderBy('role_id')
+            ->lockForUpdate()->get(['user_group_id', 'role_id']);
 
         return [
-            $row?->only(['id', 'organisation_id', 'is_instance', 'deleted_at']),
-            $roleIds === [] ? [] : $this->rolesById($roleIds),
+            $groups->map(static fn (UserGroup $group): array => $group->only(['id', 'organisation_id', 'is_instance', 'deleted_at']))->all(),
+            $roles->map(static fn (object $row): array => [(int) $row->user_group_id, (int) $row->role_id])->all(),
+            $roles->isEmpty() ? [] : $this->rolesById($roles->pluck('role_id')->unique()->all()),
             // A changed grant is revoked and written anew, so the live IDs are the grants.
-            array_values(DB::table('resource_grants')->where('user_group_id', $group->id)->whereNull('revoked_at')
-                ->orderBy('id')->lockForUpdate()->pluck('id')->all()),
-            array_values(DB::table('user_group_user')->where('user_group_id', $group->id)->orderBy('user_id')->lockForUpdate()->pluck('user_id')->all()),
+            DB::table('resource_grants')->whereIn('user_group_id', $ids)->whereNull('revoked_at')->orderBy('id')->lockForUpdate()->pluck('id')->all(),
+            DB::table('user_group_user')->whereIn('user_group_id', $ids)->orderBy('user_group_id')->orderBy('user_id')->lockForUpdate()
+                ->get(['user_group_id', 'user_id', 'starts_at', 'expires_at'])->map(static fn (object $seat): array => (array) $seat)->all(),
         ];
     }
 

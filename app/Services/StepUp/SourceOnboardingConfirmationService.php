@@ -7,11 +7,12 @@ namespace App\Services\StepUp;
 use App\Enums\SourceProviderEnum;
 use App\Models\User;
 use App\Services\SessionPerimeterService;
+use App\Services\SourceOnboardingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Crypt;
-use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Qiick\Access\Data\StepUpConfirmationData;
 use Qiick\Access\StepUp\StepUpService;
 use Symfony\Component\HttpFoundation\Response;
@@ -34,7 +35,7 @@ final readonly class SourceOnboardingConfirmationService
 
     private const string CLAIMED = ':claimed';
 
-    public function __construct(private SessionPerimeterService $sessions, private StepUpFactorsService $factors) {}
+    public function __construct(private SessionPerimeterService $sessions, private StepUpFactorsService $factors, private SourceOnboardingService $sources) {}
 
     /** The credential the write will store: a local source reads no remote, whatever the form carries. */
     public function submittedCredentialId(Request $request): ?string
@@ -42,6 +43,13 @@ final readonly class SourceOnboardingConfirmationService
         $submitted = $request->input('git_credential_id');
 
         return $request->input('provider') !== SourceProviderEnum::Local->value && is_string($submitted) && $submitted !== '' ? $submitted : null;
+    }
+
+    /** A request that needs no proof of its own because an earlier step's cover lets it through. */
+    public function continues(Request $request): bool
+    {
+        return ($request->routeIs('sources.check-access') && $request->filled('secret'))
+            || ($request->routeIs('sources.store') && $this->submittedCredentialId($request) !== null);
     }
 
     /** A confirmed access check of this token for this repository is still in force. */
@@ -153,7 +161,12 @@ final readonly class SourceOnboardingConfirmationService
             return null;
         }
 
-        $repository = Str::of($request->string('remote_url')->value())->trim()->lower()->rtrim('/')->chopEnd('.git')->value();
+        try {
+            // The receipt's own spelling: paths that differ in case or a .git suffix can be different repositories.
+            $repository = $this->sources->canonicalRemote($request->string('remote_url')->trim()->value());
+        } catch (ValidationException) {
+            return null;
+        }
 
         return self::PREFIX.hash_hmac('sha256', implode('|', [
             $user->id, $request->session()->getId(), $perimeter->scopeType->value, $perimeter->scopeId,

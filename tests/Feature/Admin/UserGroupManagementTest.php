@@ -336,3 +336,34 @@ it('refuses a proof for a group once the group grants something else', function 
     $request($proof)->assertStatus(423);
     expect($action === 'restore' ? $group->fresh()->trashed() : $target->groups()->doesntExist())->toBeTrue();
 })->with(['restore', 'membership']);
+
+it('refuses a proof once the seats it would remove or the memberships it would restore have changed', function (string $case): void {
+    $organisation = Organisation::factory()->create();
+    $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin, $organisation->id);
+    $target = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader, $organisation->id);
+    $this->actingAs($admin);
+    foreach (['Content', 'Later'] as $name) {
+        $this->post(route('groups.store'), ['name' => $name, 'user_ids' => $name === 'Content' ? [$target->public_id] : []])->assertRedirect();
+    }
+    [$content, $later] = [UserGroup::query()->where('name', 'Content')->sole(), UserGroup::query()->where('name', 'Later')->sole()];
+
+    if ($case === 'restored membership') {
+        $this->delete(route('groups.destroy', $content))->assertRedirect();
+    }
+    $this->withoutAutomaticIdentityConfirmation();
+    // An empty replacement removes every seat the person holds when the proof is used.
+    $request = fn (array $headers = []) => $case === 'restored membership'
+        ? $this->postJson(route('groups.restore', $content), [], $headers)
+        : $this->putJson(route('users.update', $target), ['group_ids' => []], $headers);
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($request()->assertStatus(423)->json('context'))['proof']];
+
+    if ($case === 'restored membership') {
+        // Restoring gives access to the members whose seat is in force: its expiry is part of what was confirmed.
+        DB::table('user_group_user')->where('user_group_id', $content->id)->update(['expires_at' => now()->addYear()]);
+    } else {
+        DB::table('user_group_user')->insert(['user_group_id' => $later->id, 'user_id' => $target->id, 'created_at' => now(), 'updated_at' => now()]);
+    }
+
+    $request($proof)->assertStatus(423);
+    expect($case === 'restored membership' ? $content->fresh()->trashed() : $target->groups()->count() === 2)->toBeTrue();
+})->with(['seat added since', 'restored membership']);

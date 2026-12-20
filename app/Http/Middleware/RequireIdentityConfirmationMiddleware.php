@@ -11,6 +11,7 @@ use App\Services\StepUp\StepUpActionService;
 use Closure;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Qiick\Access\Contracts\StepUpProductContract;
 use Qiick\Access\Data\StepUpConfirmationData;
 use Qiick\Access\StepUp\StepUpProtectionService;
@@ -51,7 +52,16 @@ final readonly class RequireIdentityConfirmationMiddleware
 
         // A simultaneous request may take the single-use allowance first: then this one needs a proof.
         if (! $this->actions->requiresProof($request, $user) && $this->onboarding->claimBinding($request, $user)) {
-            $response = $next($request);
+            // A step covered by an earlier proof is fenced like one that carries a proof: the account
+            // lock, then this browser's session row, so a revocation waits for it or it is refused.
+            $response = $this->onboarding->continues($request)
+                ? DB::transaction(function () use ($request, $next, $user): Response {
+                    $this->revocations->lockAccount((string) $user->id);
+                    abort_unless($this->actions->hasLiveBrowserSession($request, $user), 403);
+
+                    return $next($request);
+                })
+                : $next($request);
             $this->onboarding->publish($request, $user, $response, null);
 
             return $response;

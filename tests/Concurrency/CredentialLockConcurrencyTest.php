@@ -37,9 +37,14 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
+use Illuminate\Validation\ValidationException;
+use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
+use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
+use Laravel\Fortify\Fortify;
 use Laravel\Mcp\Enums\ProtocolVersion;
 use Laravel\Passport\Client;
 use Laravel\Passport\Database\Factories\ClientFactory;
+use PragmaRX\Google2FA\Google2FA;
 use Qiick\McpOAuth\Actions\BlockClientAction;
 use Qiick\McpOAuth\Actions\RevokeConnectedAppAction;
 use Qiick\McpOAuth\Erasure\McpOAuthEraser;
@@ -480,4 +485,33 @@ it('makes the built-in role reset wait for the role assignment that is being con
 
     expect($result['outcome'])->toBe('ok:synced')
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS);
+});
+
+it('verifies an authenticator code against the committed account, not against an earlier read of its transaction', function (): void {
+    $user = User::factory()->create();
+    app(EnableTwoFactorAuthentication::class)($user);
+    $code = (new Google2FA)->getCurrentOtp(Fortify::currentEncrypter()->decrypt($user->fresh()->two_factor_secret));
+
+    DB::beginTransaction();
+    // The proof's factor check is a plain read: on REPEATABLE READ it fixes what later plain reads see.
+    $loaded = User::query()->findOrFail($user->id);
+    $pid = pcntl_fork();
+
+    if ($pid === 0) {
+        // Another request clears the enrollment and commits. Its own connection, as in raceSessions().
+        $inherited = DB::connection()->getPdo();
+        DB::purge();
+        DB::table('users')->where('id', $user->id)->update(['two_factor_secret' => null, 'two_factor_recovery_codes' => null]);
+        posix_kill(getmypid(), SIGKILL);
+    }
+
+    pcntl_waitpid($pid, $status);
+
+    try {
+        expect(fn () => app(ConfirmTwoFactorAuthentication::class)($loaded, $code))->toThrow(ValidationException::class);
+    } finally {
+        DB::rollBack();
+    }
+
+    expect($user->fresh()->two_factor_confirmed_at)->toBeNull();
 });

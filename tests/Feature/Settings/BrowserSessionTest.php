@@ -7,6 +7,8 @@ use App\Actions\RevokeBrowserSessionsAction;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\User;
 use App\Services\BrowserSessionService;
+use App\Services\StepUp\SessionConfirmationRevocationService;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -207,3 +209,24 @@ test('a browser whose session row is gone cannot use the proof it still holds', 
     expect(DB::table('sessions')->where('id', 'other-session-id')->exists())->toBeTrue()
         ->and($this->user->refresh()->remember_token)->toBe('kept-remember-token');
 });
+
+test('a revocation takes the account’s confirmation lock before it touches the session rows', function (string $route) {
+    $target = User::factory()->create();
+    insertSessionRow($target, 'target-browser', 'Firefox/130.0', time());
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = $query->sql;
+    });
+
+    // As on the routes that revoke a browser: the confirmations are ended after the proof.
+    app(SessionConfirmationRevocationService::class)->afterProof(fn () => $route === 'one browser'
+        ? app(RevokeBrowserSessionAction::class)->execute($target, 'target-browser')
+        : app(RevokeBrowserSessionsAction::class)->execute($target, null, $this->user));
+
+    // Every protected request of that account takes the same two locks in this order.
+    $lock = collect($statements)->search(fn (string $sql): bool => str_contains($sql, StepUpStoreService::TABLE));
+    $delete = collect($statements)->search(fn (string $sql): bool => str_starts_with($sql, 'delete from "sessions"'));
+    expect($lock)->toBeInt()->and($delete)->toBeInt()->and($lock)->toBeLessThan($delete)
+        ->and(DB::table('sessions')->where('id', 'target-browser')->exists())->toBeFalse()
+        ->and(hasEndedConfirmations($target, 'target-browser'))->toBeTrue();
+})->with(['one browser', 'all browsers']);

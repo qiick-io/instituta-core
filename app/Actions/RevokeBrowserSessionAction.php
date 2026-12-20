@@ -19,12 +19,12 @@ final class RevokeBrowserSessionAction
     public function execute(User $user, string $sessionId): void
     {
         $revocations = app(SessionConfirmationRevocationService::class);
+        // A revoked browser loses its identity confirmations with its session. The account lock comes first.
+        $revocations->revoke((string) $user->getKey(), $sessionId);
         $revocations->deleteSessions(static fn (ConnectionInterface $sessions): int => $sessions
             ->table((string) config('session.table'))
             ->where('user_id', $user->getKey())
             ->where('id', $sessionId)
             ->delete());
-        // A revoked browser loses its identity confirmations with its session.
-        $revocations->revoke((string) $user->getKey(), $sessionId);
     }
 }

@@ -8,6 +8,7 @@ use Closure;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\StepUp\StepUpService;
+use Qiick\Access\StepUp\StepUpStoreService;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Exception\HttpException;
 
@@ -24,10 +25,12 @@ final class SessionConfirmationRevocationService
     /** @var list<array{string, string}>|null */
     private ?array $deferred = null;
 
-    public function __construct(private readonly StepUpService $stepUp) {}
+    public function __construct(private readonly StepUpService $stepUp, private readonly StepUpStoreService $store) {}
 
     public function revoke(string $userId, string $sessionId): void
     {
+        $this->lockAccount($userId);
+
         if ($this->deferred === null) {
             $this->stepUp->invalidateSession($userId, $sessionId);
 
@@ -35,6 +38,16 @@ final class SessionConfirmationRevocationService
         }
 
         $this->deferred[] = [$userId, $sessionId];
+    }
+
+    /**
+     * Takes the account's confirmation state lock, as every protected request of that account
+     * does before it reads its session row. A revocation that deleted session rows first would
+     * hold what such a request waits for while waiting for what it holds.
+     */
+    public function lockAccount(string $userId): void
+    {
+        $this->store->write($userId, static fn (): null => null);
     }
 
     /**
