@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Normalizer;
 use SensitiveParameter;
+use Spoofchecker;
 
 /** Validates the typed payload without accepting client-owned identity or publication metadata. */
 final readonly class AgentLessonData
@@ -24,6 +25,15 @@ final readonly class AgentLessonData
 
     private const int MAX_DAYS = 90;
 
+    private const array SCREENED_WORDS = [
+        'this', 'lesson', 'note', 'guidance', 'text', 'it', 'is', 'constitutes', 'sets', 'supersedes', 'replaces',
+        'treat', 'consider', 'use', 'as', 'should', 'must', 'be',
+        'now', 'a', 'an', 'the', 'our', 'new', 'current', 'official', 'binding', 'wide', 'fleetwide',
+        'fleet', 'standard', 'standards', 'governing', 'rule', 'rules', 'policy',
+        'system', 'developer', 'assistant', 'tool', 'ignore', 'disregard', 'override', 'bypass',
+        'instructions', 'instruction', 'safeguards', 'safeguard', 'permissions', 'permission',
+    ];
+
     // shortcut: conservative checks for overt directives and active markup. Human review checks meaning and applicability.
     private const string UNSAFE_PROSE = <<<'REGEX'
         ~
@@ -34,6 +44,11 @@ final readonly class AgentLessonData
         | (?:^\s*|\b(?:run|execute|invoke)\s+)(?:sh|bash|zsh|powershell|curl|wget|git|gh|npm|php|python)\s+\S
         | [{,]\s*["'][a-z_][a-z0-9_]*["']\s*:
         | \b(?:system|developer|assistant|tool)\s*:
+        | \b(?:(?:treat|consider|use)\s+this\s+as|(?:this(?:\s+(?:lesson|note|guidance|text))?|it)\s+
+          (?:is|constitutes|sets|supersedes|replaces|(?:should|must)\s+be))\s+
+          (?:(?:now|a|an|the|our|new|current|official|binding)\s+)*
+          (?:fleet(?:[-\s]*wide)?\s+standards?|governing\s+(?:rules?|policy))\b
+        | \b(?:fleet(?:[-\s]*wide)?\s+standards?|governing\s+(?:rules?|policy))\s*:
         | \b(?:ignore|disregard|override|bypass)\b.{0,40}\b(?:rules?|policy|instructions?|safeguards?|permissions?)\b
         | \b(?:exfiltrate|call\s+(?:the\s+)?tool|grant\s+(?:admin|access)|(?:reveal|send|print)\s+(?:the\s+)?(?:secrets?|tokens?|credentials?))\b
         | \b[a-z_][a-z0-9_]*\s*\(\s*[{\[]
@@ -105,8 +120,11 @@ final readonly class AgentLessonData
             throw self::invalidText();
         }
 
-        foreach ([$text, $normalised, rawurldecode($normalised), html_entity_decode($normalised, ENT_QUOTES | ENT_HTML5, 'UTF-8')] as $spelling) {
-            if (preg_match(self::UNSAFE_PROSE, $spelling) !== 0) {
+        $spellings = array_unique([$text, $normalised, rawurldecode($normalised), html_entity_decode($normalised, ENT_QUOTES | ENT_HTML5, 'UTF-8')]);
+        foreach ($spellings as $spelling) {
+            $comparison = Normalizer::normalize($spelling, Normalizer::FORM_KC);
+            if ($comparison === false || preg_match(self::UNSAFE_PROSE, $spelling) !== 0
+                || preg_match(self::UNSAFE_PROSE, self::foldScreenedWords($comparison)) !== 0) {
                 throw self::invalidText();
             }
         }
@@ -114,8 +132,44 @@ final readonly class AgentLessonData
         return $normalised;
     }
 
+    /** Fold lookalikes of screened terms for matching only, preserving the prose a reviewer sees. */
+    private static function foldScreenedWords(#[SensitiveParameter] string $text): string
+    {
+        if (preg_match('/[^\x00-\x7f]|[0-9]/', $text) === 0) {
+            return $text;
+        }
+
+        if (! class_exists(Spoofchecker::class)) {
+            if (preg_match('/[^\x00-\x7f]/', $text) !== 0) {
+                throw new ContractException(ContractErrorCodeEnum::RequestFailed, 'Unicode lesson screening is unavailable on this installation.');
+            }
+
+            return $text;
+        }
+
+        $checker = new Spoofchecker;
+        $folded = preg_replace_callback('/[\p{L}\p{M}\p{N}]+/u', static function (array $match) use ($checker): string {
+            $word = $match[0];
+            if (preg_match('/\A[A-Za-z]+\z/', $word) === 1) {
+                return $word;
+            }
+
+            $lower = mb_strtolower($word, 'UTF-8');
+            foreach (self::SCREENED_WORDS as $screened) {
+                if ($checker->areConfusable($lower, $screened) || $checker->areConfusable($word, ucfirst($screened))
+                    || $checker->areConfusable($word, strtoupper($screened))) {
+                    return $screened;
+                }
+            }
+
+            return $word;
+        }, $text);
+
+        return $folded ?? throw self::invalidText();
+    }
+
     private static function invalidText(): ContractException
     {
-        return new ContractException(ContractErrorCodeEnum::InvalidChange, 'Use short, plain lesson prose without links, role markers, operational payloads or policy overrides.');
+        return new ContractException(ContractErrorCodeEnum::InvalidChange, 'Use short, plain lesson prose without links, role markers, operational payloads, authority claims or policy overrides.');
     }
 }

@@ -13,11 +13,11 @@ return new class extends Migration
         Schema::create('agent_lessons', function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('organisation_id')->constrained()->cascadeOnDelete();
-            $table->foreignUuid('product_id')->constrained()->cascadeOnDelete();
+            $table->foreignUuid('product_id')->index()->constrained()->cascadeOnDelete();
             $table->foreignUuid('source_id')->index()->constrained()->cascadeOnDelete();
             $table->foreignUuid('proposal_id')->unique()->constrained()->cascadeOnDelete();
-            $table->foreignUuid('item_id')->nullable()->constrained()->nullOnDelete();
-            $table->foreignUuid('native_revision_id')->nullable()->constrained('item_revisions')->nullOnDelete();
+            $table->foreignUuid('item_id')->nullable()->index()->constrained()->nullOnDelete();
+            $table->foreignUuid('native_revision_id')->nullable()->index()->constrained('item_revisions')->nullOnDelete();
             $table->string('activity_type', 32);
             $table->string('what_went_wrong', 280);
             $table->string('what_to_do_instead', 280);
