@@ -138,7 +138,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     // Brain settings: the repositories the brain reads and the API keys agents use.
     Route::get('settings/sources', [SourcesController::class, 'index'])->name('repositories.index');
     Route::get('settings/sources/{source}/items', SourceItemsController::class)->name('repositories.items.index');
-    Route::get('settings/repositories', fn (Request $request) => to_route('repositories.index', $request->query()));
+    Route::get('settings/repositories', fn (Request $request) => to_route('repositories.index', $request->query()))->name('repositories.legacy');
     Route::post('settings/sources/check-access', SourceAccessController::class)->middleware('throttle:10,1')->name('sources.check-access');
     Route::post('settings/sources', OnboardSourceController::class)->middleware(['throttle:source-sync', 'throttle:6,1,source-confirmation'])->name('sources.store');
     Route::post('settings/sources/{source}/reconnect', ReconnectSourceController::class)->middleware('throttle:source-sync')->name('sources.reconnect');
@@ -167,7 +167,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     Route::middleware('permission:'.PermissionEnum::CanManageGitCredentials->value)->group(function (): void {
         Route::get('settings/integrations', [GitCredentialsController::class, 'index'])->name('integrations.index');
-        Route::get('settings/integrations/git-credentials', [GitCredentialsController::class, 'index']);
+        Route::get('settings/integrations/git-credentials', [GitCredentialsController::class, 'index'])->name('integrations.git-credentials.index');
         Route::post('settings/integrations/git-credentials', [GitCredentialsController::class, 'store'])->name('integrations.git-credentials.store');
         Route::post('settings/integrations/git-credentials/test/{gitCredential?}', [GitCredentialsController::class, 'test'])
             ->middleware('throttle:10,1')

@@ -28,7 +28,7 @@ use Qiick\HttpBasics\Http\ThrottleRequestsWithRateLimitHeadersMiddleware;
 Route::prefix('v1')
     ->middleware([ThrottleRequestsWithRateLimitHeadersMiddleware::using('instituta-api')])
     ->group(function (): void {
-        Route::get('openapi.json', OpenApiController::class);
+        Route::get('openapi.json', OpenApiController::class)->name('api.v1.openapi');
     });
 
 Route::prefix('v1')
@@ -39,26 +39,26 @@ Route::prefix('v1')
         ThrottleRequestsWithRateLimitHeadersMiddleware::using('instituta-api'),
     ])
     ->group(function (): void {
-        Route::get('scopes', ScopeController::class);
-        Route::get('items', [ItemController::class, 'index']);
-        Route::get('items/{id}/outline', ItemOutlineController::class);
-        Route::get('items/{id}/sections/{anchor}', ItemSectionController::class);
-        Route::get('items/{id}/tables/{key}', ItemTableController::class);
-        Route::post('sections', SectionBatchController::class);
-        Route::get('items/{id}/neighbours', ItemNeighboursController::class);
-        Route::get('items/{id}', [ItemController::class, 'show']);
-        Route::get('context', ContextController::class);
-        Route::get('changes', ChangesController::class);
-        Route::post('gaps', GapReportController::class);
-        Route::get('health/brain', BrainHealthController::class);
-        Route::get('search', SearchController::class);
-        Route::get('similar', SimilarSearchController::class);
-        Route::get('products/{id}/resolved', ProductResolveController::class);
+        Route::get('scopes', ScopeController::class)->name('api.v1.scopes.index');
+        Route::get('items', [ItemController::class, 'index'])->name('api.v1.items.index');
+        Route::get('items/{id}/outline', ItemOutlineController::class)->name('api.v1.items.outline');
+        Route::get('items/{id}/sections/{anchor}', ItemSectionController::class)->name('api.v1.items.sections.show');
+        Route::get('items/{id}/tables/{key}', ItemTableController::class)->name('api.v1.items.tables.show');
+        Route::post('sections', SectionBatchController::class)->name('api.v1.sections.batch');
+        Route::get('items/{id}/neighbours', ItemNeighboursController::class)->name('api.v1.items.neighbours');
+        Route::get('items/{id}', [ItemController::class, 'show'])->name('api.v1.items.show');
+        Route::get('context', ContextController::class)->name('api.v1.context');
+        Route::get('changes', ChangesController::class)->name('api.v1.changes');
+        Route::post('gaps', GapReportController::class)->name('api.v1.gaps.store');
+        Route::get('health/brain', BrainHealthController::class)->name('api.v1.health.brain');
+        Route::get('search', SearchController::class)->name('api.v1.search');
+        Route::get('similar', SimilarSearchController::class)->name('api.v1.similar');
+        Route::get('products/{id}/resolved', ProductResolveController::class)->name('api.v1.products.resolved');
 
         Route::middleware([RequireBrainWriteMiddleware::class])->group(function (): void {
-            Route::get('proposals', [ProposalController::class, 'index']);
-            Route::post('proposals', [ProposalController::class, 'store']);
-            Route::patch('proposals/{id}', [ProposalController::class, 'update']);
+            Route::get('proposals', [ProposalController::class, 'index'])->name('api.v1.proposals.index');
+            Route::post('proposals', [ProposalController::class, 'store'])->name('api.v1.proposals.store');
+            Route::patch('proposals/{id}', [ProposalController::class, 'update'])->name('api.v1.proposals.update');
         });
     });
 

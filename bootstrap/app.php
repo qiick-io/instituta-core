@@ -26,6 +26,7 @@ use Illuminate\Http\Middleware\AddLinkHeadersForPreloadedAssets;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Middleware\ThrottleRequests;
 use Illuminate\Support\Env;
+use Illuminate\Support\Facades\Route;
 use Symfony\Component\Console\Input\ArgvInput;
 use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 
@@ -39,6 +40,14 @@ $application = Application::configure(basePath: dirname(__DIR__))
         apiPrefix: 'api',
         then: function (): void {
             require __DIR__.'/../routes/health.php';
+
+            // The framework registers /up without a name, so Excubia would list its probes as "unnamed".
+            foreach (Route::getRoutes()->getRoutes() as $route) {
+                if ($route->uri() === 'up') {
+                    $route->name('health.up');
+                }
+            }
+            Route::getRoutes()->refreshNameLookups();
         },
     )
     ->withMiddleware(function (Middleware $middleware): void {

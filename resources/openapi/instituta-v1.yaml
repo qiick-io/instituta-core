@@ -9,11 +9,8 @@ info:
         Runtime JSON: `GET /api/v1/openapi.json` (no API key).
     version: 0.1.0
 servers:
-    - url: '{baseUrl}/api/v1'
-      variables:
-          baseUrl:
-              default: http://instituta-core.test
-              description: Instituta app origin (no trailing slash)
+    - url: /api/v1
+      description: Relative to the origin that serves this document
 tags:
     - name: Contract
     - name: Meta
