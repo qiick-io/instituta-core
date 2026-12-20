@@ -6,18 +6,24 @@ namespace App\Mcp\Tools\Http;
 
 use App\Actions\ProposeBrainChangeAction;
 use App\Actions\ProposeNativeBatchAction;
+use App\Data\AgentLessonData;
+use App\Data\IdempotencyKeyData;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
+use App\Enums\ProposalActionEnum;
 use App\Exceptions\ContractException;
 use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
 use App\Models\Proposal;
+use App\Services\AgentLessonService;
 use App\Services\BrainWriteGateService;
 use App\Services\IdempotencyKeyService;
+use App\Services\ProposalContentScreeningService;
 use App\Services\ProposalQueryService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -33,7 +39,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Submits a brain change for direct native publication or signed-in review.
  */
 #[Name('instituta_propose')]
-#[Description('Submit a brain change, or send documents for a batch of native creates in this scope. Eligible native proposals publish immediately in Direct mode or with delegated publish access in Direct for publishers mode. Other proposals wait for a signed-in reviewer. Requires brain:write and an owner or member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit). Native updates and deletes also require base_revision_id. A stale base is refused.')]
+#[Description('Submit a brain change, a batch of native creates, or a typed lesson in this scope. Lessons always wait for a signed-in reviewer. Eligible ordinary native proposals publish immediately in Direct mode or with delegated publish access in Direct for publishers mode. Requires brain:write and an owner or member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit). Native updates and deletes also require base_revision_id. A stale base is refused.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -67,6 +73,12 @@ class InstitutaProposeTool extends Tool
         ];
 
         return [
+            'kind' => $schema->string()->enum(['lesson'])->description('Submit a lesson with only the five lesson fields. Omit for ordinary proposals.'),
+            'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Lesson only. The activity in which the error occurred.'),
+            'what_went_wrong' => $schema->string()->description('Lesson only. Observable failure in up to 280 characters of plain text.'),
+            'what_to_do_instead' => $schema->string()->description('Lesson only. Conditional guidance in up to 280 characters and 150 estimated tokens.'),
+            'scope' => $schema->object(['product_id' => $schema->string()->format('uuid')->required()])->description('Lesson only. The credential’s exact opted-in product.'),
+            'expires_at' => $schema->string()->format('date-time')->description('Lesson only. UTC expiry with whole seconds and a trailing Z within 90 days.'),
             'documents' => $schema->array()->min(1)->max(ProposeNativeBatchAction::MAX_DOCUMENTS)
                 ->items($schema->object($document))->description('Batch of native creates. Omit other arguments. An optional HTTP Idempotency-Key UUID makes the batch retryable.'),
             'action' => $schema->string()->description('create|update|delete|restore. Required for a single proposal.'),
@@ -125,6 +137,10 @@ class InstitutaProposeTool extends Tool
             return Response::error($refusal->errorCode->mcpText($refusal->getMessage()));
         }
 
+        if (array_key_exists('kind', $request->all())) {
+            return $this->lesson($request);
+        }
+
         if (array_key_exists('documents', $request->all())) {
             return $this->batch($request);
         }
@@ -144,6 +160,50 @@ class InstitutaProposeTool extends Tool
                 ProposeBrainChangeData::fromInput($validator->validated()),
                 'mcp',
                 prepareResult: fn (Proposal $proposal): ResponseFactory => Response::structured($this->queries->toProposedSummary($perimeter, $proposal)),
+            );
+        } catch (ContractException $exception) {
+            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+        }
+    }
+
+    private function lesson(Request $request): Response|ResponseFactory
+    {
+        try {
+            $input = $request->all();
+            $lesson = AgentLessonData::fromInput($input);
+            $rawText = [$input['what_went_wrong'], $input['what_to_do_instead']];
+            assert(is_string($rawText[0]) && is_string($rawText[1]));
+            app(ProposalContentScreeningService::class)->assertSafe($rawText);
+
+            $header = trim((string) request()->header(IdempotencyKeyService::HEADER));
+            $key = $header === '' ? null : app(IdempotencyKeyService::class)->canonicalKey($header);
+            if ($header !== '' && $key === null) {
+                throw new ContractException(ContractErrorCodeEnum::IdempotencyKeyInvalid, 'The Idempotency-Key must be a UUID.');
+            }
+            $idempotency = $key === null ? null : new IdempotencyKeyData($key, hash_hmac(
+                'sha256', json_encode(['lesson', $lesson->fields(), $rawText], JSON_THROW_ON_ERROR), (string) config('app.key'),
+            ));
+
+            $id = Str::uuid7()->toString();
+            $perimeter = $this->brain->perimeter();
+
+            return $this->propose->execute(
+                $perimeter,
+                $this->brain->apiKey(),
+                new ProposeBrainChangeData(
+                    action: ProposalActionEnum::Create,
+                    stableKey: $id,
+                    title: AgentLessonService::TITLE,
+                    path: AgentLessonService::path($id),
+                    area: null,
+                    body: AgentLessonService::SHELL,
+                    sourceId: null,
+                    target: 'native',
+                ),
+                'mcp',
+                idempotency: $idempotency,
+                prepareResult: fn (Proposal $proposal): ResponseFactory => Response::structured($this->queries->toProposedSummary($perimeter, $proposal)),
+                lesson: $lesson,
             );
         } catch (ContractException $exception) {
             return Response::error($exception->errorCode->mcpText($exception->getMessage()));

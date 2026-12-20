@@ -22,11 +22,13 @@ use App\Models\Source;
 use App\Models\User;
 use App\Notifications\ProposalResolvedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\AgentLessonService;
 use App\Services\ContractAuditService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\ProposalContentScreeningService;
 use App\Services\ProposalQueryService;
+use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Support\Facades\DB;
 use Qiick\Access\SuperAdminMutex;
 
@@ -53,7 +55,8 @@ final class UpdateProposalStatusAction
         User $actor,
     ): Proposal {
         if ($perimeter->principalType !== PrincipalTypeEnum::Person || $perimeter->credentialId !== null
-            || $perimeter->isAgentRequest || request()->bearerToken() !== null || auth('web')->id() !== $actor->id) {
+            || $perimeter->isAgentRequest || request()->bearerToken() !== null || auth('web')->id() !== $actor->id
+            || (AgentLessonService::isReservedPath($proposal->path) && ! app(InstitutaStepUpService::class)->allowsBrowserSession(request()))) {
             throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a signed-in reviewer.');
         }
 
@@ -191,7 +194,9 @@ final class UpdateProposalStatusAction
             $current = $policy->currentItem($document, $source);
             $author = $policy->author($document, $source, $current, $key);
             $policy->assertReviewer($perimeter, $actor, $document, $source, $current, $author['person']->id, true);
-            app(PublishNativeProposalAction::class)->execute($document, $source, $current, $perimeter->principalId, $decision->note);
+            app(PublishNativeProposalAction::class)->execute(
+                $document, $source, $current, $perimeter->principalId, $decision->note, lessonReviewHash: $decision->lessonReviewHash,
+            );
 
             return;
         }

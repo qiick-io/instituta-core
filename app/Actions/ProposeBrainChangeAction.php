@@ -6,6 +6,7 @@ namespace App\Actions;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
+use App\Data\AgentLessonData;
 use App\Data\IdempotencyKeyData;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
@@ -15,6 +16,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\NativeAuthorityRefusedException;
+use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemRevision;
@@ -25,6 +27,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Notifications\ProposalOpenedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\ContractAuditService;
@@ -79,6 +82,7 @@ final class ProposeBrainChangeAction
         ?IdempotencyKeyData $idempotency = null,
         bool $shouldDeferNativePublication = false,
         ?Closure $prepareResult = null,
+        #[\SensitiveParameter] ?AgentLessonData $lesson = null,
     ): mixed {
         if ($perimeter->role === RoleEnum::Guest) {
             throw new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guests cannot propose changes.');
@@ -90,13 +94,24 @@ final class ProposeBrainChangeAction
             throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal requires a resolvable organisation scope.');
         }
 
+        $lessons = app(AgentLessonService::class);
+        if ($lesson === null) {
+            $lessons->assertGenericPath($payload->path);
+        } elseif ($surface !== 'mcp' || $apiKey === null || $shouldDeferNativePublication
+            || $payload->action !== ProposalActionEnum::Create || $payload->target !== 'native'
+            || $payload->path !== AgentLessonService::path($payload->stableKey)
+            || $payload->body !== AgentLessonService::SHELL || $payload->title !== AgentLessonService::TITLE
+            || $payload->sourceId !== null || $payload->nativeMetadata() !== null) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Lessons require typed native submission.');
+        }
+
         $this->screening->assertSafe([
             $payload->stableKey, $payload->title, $payload->path, $payload->area, $payload->body, $payload->sectionAnchor,
         ], $payload->frontmatterChanges);
 
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
-        $store = function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency, $shouldDeferNativePublication): Proposal {
+        $store = function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency, $shouldDeferNativePublication, $lesson, $lessons): Proposal {
             // shortcut: the global lock serializes publications until laravel-access supports a scoped organisation fence.
             if (! $shouldDeferNativePublication) {
                 SuperAdminMutex::acquire($connection);
@@ -120,6 +135,17 @@ final class ProposeBrainChangeAction
             };
             if ($source === null) {
                 throw new ContractException(ContractErrorCodeEnum::NotFound, 'The proposal source is unavailable. Re-read the item before proposing.');
+            }
+
+            if ($lesson !== null) {
+                $lessons->assertCaptureScope($perimeter, $source, $lesson);
+                $replay = $binding === null ? null
+                    : $this->replayLesson($perimeter, $lockedKey, $binding, $source, $publishing, $lessons);
+                if ($replay !== null) {
+                    return $replay;
+                }
+                $lesson->assertLiveExpiry();
+                $lessons->screen($lesson);
             }
 
             $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;
@@ -169,7 +195,7 @@ final class ProposeBrainChangeAction
                 'source_id' => $source->id,
                 'status' => ProposalStatusEnum::Open,
                 'action' => $payload->action,
-                'stable_key' => $isNative && $isCreate ? Str::uuid7()->toString() : $payload->stableKey,
+                'stable_key' => $isNative && $isCreate && $lesson === null ? Str::uuid7()->toString() : $payload->stableKey,
                 'title' => $payload->title,
                 'path' => $path,
                 'area' => $payload->areaFor($isNative),
@@ -188,6 +214,17 @@ final class ProposeBrainChangeAction
                 'idempotency_key' => $binding?->key,
                 'idempotency_fingerprint' => $binding?->fingerprint,
             ]);
+
+            if ($lesson !== null) {
+                (new AgentLesson)->forceFill([
+                    ...$lesson->fields(),
+                    'id' => $proposal->stable_key,
+                    'organisation_id' => $organisationId,
+                    'product_id' => $productId,
+                    'source_id' => $source->id,
+                    'proposal_id' => $proposal->id,
+                ])->save();
+            }
 
             // One commit with the proposal and its Idempotency-Key, so a failure leaves nothing a retry could duplicate (#379).
             $this->recordOpened($proposal, $perimeter, $apiKey, $payload, $surface, $actor, $organisationId);
@@ -232,6 +269,28 @@ final class ProposeBrainChangeAction
         }
 
         return $result;
+    }
+
+    private function replayLesson(PerimeterData $perimeter, ApiKey $key, IdempotencyKeyData $binding, Source $source, NativePublishingPolicyService $publishing, AgentLessonService $lessons): ?Proposal
+    {
+        $proposal = Proposal::query()->useWritePdo()->where('api_key_id', $key->id)
+            ->where('idempotency_key', $binding->key)->first();
+        if ($proposal === null) {
+            return null;
+        }
+
+        if (! hash_equals((string) $proposal->idempotency_fingerprint, $binding->fingerprint)
+            || $proposal->source_id !== $source->id || $lessons->forProposal($proposal) === null) {
+            throw new ContractException(ContractErrorCodeEnum::IdempotencyPayloadMismatch, 'This Idempotency-Key was used for a different request.');
+        }
+
+        $current = $proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied
+            ? $publishing->currentItem($proposal, $source, isReplayingCreate: true)
+            : null;
+        $publishing->author($proposal, $source, $current, $key);
+        $this->audit->record('instituta_propose', $perimeter, $key, [$proposal->id]);
+
+        return $proposal;
     }
 
     /** Recheck a same-credential draft or the live create revision under the destination lock. */

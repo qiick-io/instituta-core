@@ -22,6 +22,7 @@ use App\Http\Requests\Brain\StoreBrainProposalRequest;
 use App\Http\Requests\Brain\UpdateBrainProposalStatusRequest;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\GapReportQueryService;
@@ -29,6 +30,7 @@ use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalDiffService;
 use App\Services\ProposalQueryService;
 use App\Services\SessionPerimeterService;
+use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -89,11 +91,19 @@ final class ProposalsController extends Controller
             ? $model->materialisation_attempt
             : null;
 
+        $isLesson = $model !== null && AgentLessonService::isReservedPath($model->path);
+        $lesson = $isLesson && $hasReview && $model->status === ProposalStatusEnum::Open
+            && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
+            && $this->proposals->forDecision($perimeter)->whereKey($model->id)->exists()
+            ? app(AgentLessonService::class)->forProposal($model)
+            : null;
+
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
-            'diff' => $model === null || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter),
+            'diff' => $model === null || $isLesson || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter),
+            'lesson' => $lesson === null ? null : app(AgentLessonService::class)->review($lesson),
             'canDecide' => $perimeter->role !== RoleEnum::Guest && $row['status'] === ProposalStatusEnum::Open->value
-                && $hasReview,
+                && $hasReview && (! $isLesson || $lesson !== null),
             'retryAttempt' => $retryAttempt,
         ]);
     }
@@ -150,6 +160,7 @@ final class ProposalsController extends Controller
                 new UpdateProposalStatusData(
                     status: ProposalStatusEnum::from($request->validated('status')),
                     note: $request->validated('note'),
+                    lessonReviewHash: $request->validated('lesson_review_hash'),
                 ),
                 $user,
             );

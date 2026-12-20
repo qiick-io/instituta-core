@@ -147,6 +147,9 @@ final class SettingsRepositoryService implements SettingsSchemaContract
         $definitions[] = Definition::json(SetupTokenService::SETTING_KEY)->in('setup')
             ->version(2, static fn (mixed $value): mixed => $value === true ? ['is_closed' => true] : $value);
         $definitions[] = Definition::bool(ResetLegacySourceSharingAction::MARKER_KEY)->in('upgrades');
+        foreach ([AgentLessonService::CAPTURE_ENABLED, AgentLessonService::RECALL_ENABLED] as $key) {
+            $definitions[] = Definition::bool($key)->in(AgentLessonService::GROUP)->scopes('product')->default(false);
+        }
 
         return $definitions;
     }

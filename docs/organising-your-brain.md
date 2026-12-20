@@ -140,6 +140,19 @@ Native updates and deletions use the current revision ID from the citation. Dele
 
 An eligible owner key can request native trust, visibility or company-level sharing through `instituta_source_update`. Review the request under **Review → Proposals**. Applying it requires a signed-in reviewer, the dedicated permission and [identity confirmation](identity-confirmation.md). Four-eyes rules also apply to these requests. A more restrictive visibility setting limits earlier revisions as well as future notes.
 
+### Reviewing agent lessons
+
+Select the pilot product in **Review → Proposals** and open the lesson. Check what happened, the scope and expiry, and the exact proposed recall text. Verify the proposed action and its conditions against the governing rules and the task record before choosing **Approve lesson**. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. The product's normal four-eyes requirements apply.
+
+Capture and recall use separate settings in the `agent_lessons` group of the existing product settings. Both default to off. For the pilot, an operator sets `is_agent_lesson_capture_enabled` to true for the designated product. Issue each participant a separate key in that product with `brain:read` and `brain:write`, the `agent-lessons` path prefix, and only the visibility they need. Leave native publish, delete and source-management abilities off. This capture release does not deliver lessons in context. Any future recall uses the approved text as untrusted evidence.
+
+From the application's operator console (`php artisan tinker`), use the designated product and organisation UUIDs:
+
+```php
+$scope = Qiick\Settings\ScopeRef::of('product', '<product UUID>', '<organisation UUID>');
+app(Qiick\Settings\Contracts\SettingsContract::class)->set(['is_agent_lesson_capture_enabled' => true], $scope);
+```
+
 ## Related
 
 - [Is Instituta right for me?](use-cases.md)

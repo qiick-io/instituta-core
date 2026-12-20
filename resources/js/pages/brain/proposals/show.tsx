@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Field, FieldLabel } from '@/components/ui/field';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Textarea } from '@/components/ui/textarea';
 import { cn } from '@/lib/utils';
 import {
@@ -61,9 +61,71 @@ type ProposalDiff = {
 type Props = {
     proposal: ProposalDetail;
     diff: ProposalDiff | null;
+    lesson: LessonReview | null;
     canDecide: boolean;
     retryAttempt: number | null;
 };
+
+type LessonReview = {
+    activity_type: string;
+    what_went_wrong: string;
+    what_to_do_instead: string;
+    scope: { product_id: string };
+    expires_at: string;
+    review_hash: string;
+};
+
+function LessonReviewView({ lesson }: { lesson: LessonReview }) {
+    const { t } = useTranslation();
+
+    return (
+        <section
+            className="space-y-2"
+            aria-label={t('brain.proposals.lesson.review')}
+        >
+            <h2 className="text-sm font-medium">
+                {t('brain.proposals.lesson.review')}
+            </h2>
+            <p className="text-xs text-muted-foreground">
+                {t('brain.proposals.lesson.evidence')}
+            </p>
+            <dl className="space-y-3 text-sm">
+                <div>
+                    <dt>{t('brain.proposals.lesson.activity')}</dt>
+                    <dd>{lesson.activity_type}</dd>
+                </div>
+                <div>
+                    <dt>{t('brain.proposals.lesson.product')}</dt>
+                    <dd>{lesson.scope.product_id}</dd>
+                </div>
+                <div>
+                    <dt>{t('brain.proposals.lesson.expiry')}</dt>
+                    <dd>
+                        <time dateTime={lesson.expires_at}>
+                            {lesson.expires_at}
+                        </time>
+                    </dd>
+                </div>
+                <div>
+                    <dt>{t('brain.proposals.lesson.failure')}</dt>
+                    <dd>
+                        <blockquote className="border-s-2 ps-3 wrap-anywhere whitespace-pre-wrap">
+                            {lesson.what_went_wrong}
+                        </blockquote>
+                    </dd>
+                </div>
+                <div>
+                    <dt>{t('brain.proposals.lesson.recall')}</dt>
+                    <dd>
+                        <blockquote className="border-s-2 ps-3 wrap-anywhere whitespace-pre-wrap">
+                            {lesson.what_to_do_instead}
+                        </blockquote>
+                    </dd>
+                </div>
+            </dl>
+        </section>
+    );
+}
 
 const DIFF_LINE_PREFIX: Record<DiffLine['type'], string> = {
     same: ' ',
@@ -230,6 +292,7 @@ function ProposalMaterialisationDetails({
 export default function BrainProposalShow({
     proposal,
     diff,
+    lesson,
     canDecide,
     retryAttempt,
 }: Props) {
@@ -248,12 +311,27 @@ export default function BrainProposalShow({
         ],
     };
     const [decisionNote, setDecisionNote] = useState('');
+    const [decisionError, setDecisionError] = useState<string>();
 
     const decide = (status: 'accepted' | 'rejected') => {
-        router.patch(proposalsUpdate.url(proposal.id), {
-            status,
-            note: decisionNote.trim() === '' ? null : decisionNote,
-        });
+        setDecisionError(undefined);
+        router.patch(
+            proposalsUpdate.url(proposal.id),
+            {
+                status,
+                note: decisionNote.trim() === '' ? null : decisionNote,
+                lesson_review_hash:
+                    status === 'accepted' ? lesson?.review_hash : undefined,
+            },
+            {
+                onError: (errors) =>
+                    setDecisionError(
+                        errors.status ??
+                            errors.lesson_review_hash ??
+                            errors.note,
+                    ),
+            },
+        );
     };
 
     return (
@@ -276,7 +354,11 @@ export default function BrainProposalShow({
                             onClick={() => decide('accepted')}
                         >
                             <Check />
-                            {t('brain.proposals.accept')}
+                            {t(
+                                lesson
+                                    ? 'brain.proposals.lesson.approve'
+                                    : 'brain.proposals.accept',
+                            )}
                         </Button>
                     </>
                 ) : retryAttempt !== null ? (
@@ -441,28 +523,37 @@ export default function BrainProposalShow({
                     </div>
                 ) : null}
 
-                <div className="mt-6 space-y-2">
-                    <h2 className="text-sm font-medium">
-                        {t('brain.proposals.diffHeading')}
-                    </h2>
-                    <p className="text-xs text-muted-foreground">
-                        {t('brain.proposals.diffDescription')}
-                    </p>
-                    {diff ? (
-                        <ProposalDiffView diff={diff} />
-                    ) : proposal.body ? (
-                        <pre className="overflow-x-auto rounded-xl border border-sidebar-border/70 bg-muted/30 p-4 font-mono text-xs dark:border-sidebar-border">
-                            {proposal.body}
-                        </pre>
-                    ) : (
-                        <p className="text-sm text-muted-foreground">
-                            {t('brain.proposals.bodyEmpty')}
+                {lesson ? (
+                    <div className="mt-6">
+                        <LessonReviewView lesson={lesson} />
+                    </div>
+                ) : (
+                    <div className="mt-6 space-y-2">
+                        <h2 className="text-sm font-medium">
+                            {t('brain.proposals.diffHeading')}
+                        </h2>
+                        <p className="text-xs text-muted-foreground">
+                            {t('brain.proposals.diffDescription')}
                         </p>
-                    )}
-                </div>
+                        {diff ? (
+                            <ProposalDiffView diff={diff} />
+                        ) : proposal.body ? (
+                            <pre className="overflow-x-auto rounded-xl border border-sidebar-border/70 bg-muted/30 p-4 font-mono text-xs dark:border-sidebar-border">
+                                {proposal.body}
+                            </pre>
+                        ) : (
+                            <p className="text-sm text-muted-foreground">
+                                {t('brain.proposals.bodyEmpty')}
+                            </p>
+                        )}
+                    </div>
+                )}
 
                 {canDecide ? (
                     <Field className="mt-6 max-w-2xl">
+                        {decisionError && (
+                            <FieldError>{decisionError}</FieldError>
+                        )}
                         <FieldLabel htmlFor="decision_note">
                             {t('brain.proposals.fieldDecisionNote')}
                         </FieldLabel>

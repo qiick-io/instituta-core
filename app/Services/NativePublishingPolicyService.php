@@ -236,6 +236,7 @@ final readonly class NativePublishingPolicyService
 
         return match (true) {
             $mode === NativePublishingModeEnum::AlwaysReview => 'always_review',
+            AgentLessonService::isReservedPath($proposal->path) => 'lesson_requires_review',
             $key !== null && ($proposal->action === ProposalActionEnum::Delete
                 || ($proposal->action === ProposalActionEnum::Restore && $current === null)) => 'protected_credential_change',
             (bool) $source->getAttribute('native_always_review') => 'source_requires_review',

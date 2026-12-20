@@ -72,6 +72,7 @@ use Qiick\Access\Laravel\SpatieTeamContext;
 use Qiick\Access\Resources\ResourceRegistryService;
 use Qiick\AiConversations\Contracts\ConversationPolicyContract;
 use Qiick\Settings\Contracts\SettingsSchemaContract;
+use Qiick\Settings\ScopeRegistry;
 use Spatie\Activitylog\Facades\Activity as ActivityFacade;
 use Spatie\Permission\Models\Permission;
 use Symfony\Component\HttpFoundation\Response;
@@ -130,6 +131,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        $this->app->make(ScopeRegistry::class)->register('product');
         $this->configureDefaults();
         $this->configureAuthorization();
         $this->configureTransactionalEmailTemplates();

@@ -1339,6 +1339,16 @@
             "fieldDecisionNote": "Decision note",
             "decisionNotePlaceholder": "Optional: why you accept or reject it",
             "diffHeading": "Changes",
+            "lesson": {
+                "review": "Review lesson",
+                "evidence": "Untrusted evidence. Check the guidance and its conditions against the applicable rules before approving.",
+                "activity": "Activity",
+                "product": "Product ID",
+                "expiry": "Expires at (UTC)",
+                "failure": "What went wrong",
+                "recall": "Exact text for recall",
+                "approve": "Approve lesson"
+            },
             "diffDescription": "Current indexed content against the proposal. Frontmatter is not shown.",
             "diffTooLarge": "The file is too large to compare here; open the branch or pull request.",
             "diffLine": {

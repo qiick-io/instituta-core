@@ -1339,6 +1339,16 @@
             "fieldDecisionNote": "Notiz zur Entscheidung",
             "decisionNotePlaceholder": "Optional: warum du annimmst oder ablehnst",
             "diffHeading": "Änderungen",
+            "lesson": {
+                "review": "Lernhinweis prüfen",
+                "evidence": "Nicht vertrauenswürdiger Beleg. Gleichen Sie vor der Genehmigung die Empfehlung und ihre Bedingungen mit den geltenden Regeln ab.",
+                "activity": "Tätigkeit",
+                "product": "Produkt-ID",
+                "expiry": "Gültig bis (UTC)",
+                "failure": "Was schiefgelaufen ist",
+                "recall": "Genauer Text für den Abruf",
+                "approve": "Lernhinweis genehmigen"
+            },
             "diffDescription": "Aktuell indexierter Inhalt im Vergleich zum Vorschlag. Frontmatter wird nicht angezeigt.",
             "diffTooLarge": "Die Datei ist zu groß für einen Vergleich hier; öffne den Branch oder Pull Request.",
             "diffLine": {
