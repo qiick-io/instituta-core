@@ -12,6 +12,7 @@ use App\Http\Resources\Admin\RoleResource;
 use App\Models\Role;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -65,7 +66,12 @@ class RoleController extends Controller
     {
         Gate::authorize('delete', $role);
 
-        $role->delete();
+        // The fixed order of every access change: the writers' lock, then the role, whose deletion
+        // removes the rows that give it to groups.
+        DB::transaction(static function () use ($role): void {
+            Role::lockDefinitions([], $role->id);
+            $role->delete();
+        });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Role deleted.')]);
 

@@ -298,10 +298,11 @@ final class StepUpActionService
 
     /**
      * What the named groups and roles are and grant at this moment, read once per request under
-     * locks in one fixed order, so no two confirmations hold them crosswise: the lock every group
-     * and membership writer takes first, the group rows (also when trashed), the union of the
-     * roles those groups hold and the roles the request names, their permissions, the groups'
-     * Brain grants, and the members with the start and expiry that decide who has access.
+     * locks in one fixed order, the one Role::lockDefinitions() and the group writers follow, so
+     * no two of them hold these rows crosswise: the lock every group, membership and role writer
+     * takes first, the group rows (also when trashed), the union of the roles those groups hold
+     * and the roles the request names, the rows that give roles to groups, the roles' permissions,
+     * the groups' Brain grants, and the members with the start and expiry that decide who has access.
      *
      * A person's current seats are read after the writers' lock, so the write that follows in
      * the same transaction removes exactly the seats that were confirmed.
@@ -317,8 +318,10 @@ final class StepUpActionService
             return [];
         }
 
+        // Also for a request that names only roles: the write that follows takes this lock too, and
+        // taking it after the role rows would cross a group change that holds it and wants those rows.
         // The challenge is issued outside a transaction, where a lock would be released at once.
-        if (($groupIds !== [] || $seatsOf !== null) && DB::transactionLevel() > 0) {
+        if (DB::transactionLevel() > 0) {
             SuperAdminMutex::acquire(DB::connection(), shouldAdvance: false);
         }
 
@@ -328,13 +331,16 @@ final class StepUpActionService
 
         $groups = UserGroup::withTrashed()->whereIn('id', $groupIds)->orderBy('id')->lockForUpdate()->get();
         $groupIds = $groups->modelKeys();
-        $held = DB::table('user_group_role')->whereIn('user_group_id', $groupIds)->orderBy('user_group_id')->orderBy('role_id')
-            ->lockForUpdate()->get(['user_group_id', 'role_id']);
+        // Roles before the rows that give them to groups, as a role deletion takes them: it locks the
+        // role and the database then removes those rows. Group roles only change under the lock above.
+        $heldRoleIds = DB::table('user_group_role')->whereIn('user_group_id', $groupIds)->pluck('role_id')->all();
         $roles = Role::query()
-            ->where(fn ($wanted) => $wanted->whereIn('id', [...$roleIds, ...$held->pluck('role_id')->all()])
+            ->where(fn ($wanted) => $wanted->whereIn('id', [...$roleIds, ...$heldRoleIds])
                 ->orWhere(fn ($named) => $named->where('guard_name', 'web')->whereIn('name', $roleNames)
                     ->where(fn ($definitions) => $definitions->whereNull('organisation_id')->orWhere('organisation_id', $organisationId))))
             ->orderBy('id')->lockForUpdate()->get();
+        $held = DB::table('user_group_role')->whereIn('user_group_id', $groupIds)->orderBy('user_group_id')->orderBy('role_id')
+            ->lockForUpdate()->get(['user_group_id', 'role_id']);
 
         return [
             $groups->map(static fn (UserGroup $group): array => $group->only(['id', 'organisation_id', 'is_instance', 'deleted_at']))->all(),
@@ -345,26 +351,6 @@ final class StepUpActionService
             DB::table('user_group_user')->whereIn('user_group_id', $groupIds)->orderBy('user_group_id')->orderBy('user_id')->lockForUpdate()
                 ->get(['user_group_id', 'user_id', 'starts_at', 'expires_at'])->map(static fn (object $seat): array => (array) $seat)->all(),
         ];
-    }
-
-    /**
-     * Binds a role assignment to the role definitions the write will resolve: a role replaced
-     * under the same name, or one whose permissions changed, is another assignment.
-     *
-     * The rows and their permissions are read with a lock that SaveRoleAction takes too. While
-     * the proof is consumed the lock is held until the assignment commits, so the names resolve
-     * to the bound definitions.
-     *
-     * @param  list<string>  $names
-     * @return list<array{int, string, string|null, list<int>}>
-     */
-    public function roleBinding(array $names, ?string $organisationId): array
-    {
-        return array_values(Role::query()->where('guard_name', 'web')->whereIn('name', $names)
-            ->where(fn ($definitions) => $definitions->whereNull('organisation_id')->orWhere('organisation_id', $organisationId))
-            ->orderBy('id')->lockForUpdate()->get()
-            ->map(fn (Role $role): array => [(int) $role->id, $role->name, $role->organisation_id, $this->permissionIds($role)])
-            ->all());
     }
 
     /** @return list<int> */

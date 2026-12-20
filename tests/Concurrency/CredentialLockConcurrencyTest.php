@@ -48,6 +48,7 @@ use Laravel\Passkeys\Events\PasskeyRegistered;
 use Laravel\Passport\Client;
 use Laravel\Passport\Database\Factories\ClientFactory;
 use PragmaRX\Google2FA\Google2FA;
+use Qiick\Access\SuperAdminMutex;
 use Qiick\McpOAuth\Actions\BlockClientAction;
 use Qiick\McpOAuth\Actions\RevokeConnectedAppAction;
 use Qiick\McpOAuth\Erasure\McpOAuthEraser;
@@ -452,24 +453,24 @@ it('makes a role change wait for the role assignment that is being confirmed', f
     $result = raceSessions(
         // The proof of an assignment is consumed in the transaction that writes it: the binding holds the role.
         function () use (&$bound): void {
-            $bound = app(StepUpActionService::class)->roleBinding([ApplicationRoleEnum::Reader->value], null);
+            $bound = app(StepUpActionService::class)->accessBinding([], roleNames: [ApplicationRoleEnum::Reader->value]);
         },
         fn () => app(SaveRoleAction::class)->execute($role, $role->name, [PermissionEnum::CanManageGitCredentials->value])->id,
         // Until the assignment commits, the names still resolve to the definitions it was confirmed for.
         function () use (&$bound): void {
-            expect(app(StepUpActionService::class)->roleBinding([ApplicationRoleEnum::Reader->value], null))->toBe($bound);
+            expect(app(StepUpActionService::class)->accessBinding([], roleNames: [ApplicationRoleEnum::Reader->value]))->toBe($bound);
         },
     );
 
     expect($result['outcome'])->toStartWith('ok:')
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
-        ->and(app(StepUpActionService::class)->roleBinding([ApplicationRoleEnum::Reader->value], null))->not->toBe($bound);
+        ->and(app(StepUpActionService::class)->accessBinding([], roleNames: [ApplicationRoleEnum::Reader->value]))->not->toBe($bound);
 });
 
 it('makes the built-in role reset wait for the role assignment that is being confirmed, without a deadlock', function (): void {
     test()->seed([PermissionSeeder::class, RoleSeeder::class]);
     $names = [ApplicationRoleEnum::Admin->value, ApplicationRoleEnum::Reader->value];
-    $bound = app(StepUpActionService::class)->roleBinding($names, null);
+    $bound = app(StepUpActionService::class)->accessBinding([], roleNames: $names);
 
     $result = raceSessions(
         // The assignment has locked its roles and has not read their permission rows yet.
@@ -482,7 +483,7 @@ it('makes the built-in role reset wait for the role assignment that is being con
         },
         // A reset that took permission rows before the roles would hold what this read needs: a deadlock.
         function () use ($bound, $names): void {
-            expect(app(StepUpActionService::class)->roleBinding($names, null))->toBe($bound);
+            expect(app(StepUpActionService::class)->accessBinding([], roleNames: $names))->toBe($bound);
         },
     );
 
@@ -563,6 +564,28 @@ it('serialises the confirmations of two group changes on the lock every group wr
         fn () => app(StepUpActionService::class)->accessBinding([$ids[0]], [$roles[0]]),
         fn (): int => DB::transaction(fn (): int => count(app(StepUpActionService::class)->accessBinding([$ids[1]], [$roles[1]]))),
         fn () => app(StepUpActionService::class)->accessBinding([$ids[0]], [$roles[1]]),
+    );
+
+    expect($result['outcome'])->toStartWith('ok:')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS);
+});
+
+it('lets a role-only change and a group change that names the same role wait for each other without a deadlock', function (): void {
+    test()->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $groupId = DB::table('user_groups')->insertGetId([
+        'public_id' => (string) Str::uuid(), 'organisation_id' => Organisation::factory()->create()->id, 'name' => 'Content',
+        'is_instance' => false, 'created_at' => now(), 'updated_at' => now(),
+    ]);
+    $roleId = Role::query()->where('name', ApplicationRoleEnum::Reader->value)->value('id');
+
+    $result = raceSessions(
+        // A person's roles, or a new group with roles: the confirmation names roles only.
+        fn () => app(StepUpActionService::class)->accessBinding([], [$roleId]),
+        // An existing group is given the same role.
+        fn (): int => DB::transaction(fn (): int => count(app(StepUpActionService::class)->accessBinding([$groupId], [$roleId]))),
+        // The role-only write then takes the writers' lock. Had its confirmation locked the role first,
+        // the group change would now hold that lock and wait for the role: a deadlock.
+        fn () => SuperAdminMutex::acquire(DB::connection()),
     );
 
     expect($result['outcome'])->toStartWith('ok:')

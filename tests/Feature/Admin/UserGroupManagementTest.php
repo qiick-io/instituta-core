@@ -9,6 +9,7 @@ use App\Models\Organisation;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Services\StepUp\StepUpActionService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Database\Events\QueryExecuted;
@@ -395,3 +396,20 @@ it('removes only the seats it confirmed when a seat is added while the proof is 
     $this->putJson(route('users.update', $target), ['group_ids' => []], $proof)->assertStatus(423);
     expect($isSeated)->toBeTrue()->and($target->groups()->count())->toBe(2);
 });
+
+it('takes the writers’ lock before any role row, also when a confirmation or a role change names only roles', function (string $path): void {
+    $role = Role::query()->where('name', RoleEnum::Reader->value)->firstOrFail();
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = $query->sql;
+    });
+
+    match ($path) {
+        'confirmation' => app(StepUpActionService::class)->accessBinding([], roleNames: [RoleEnum::Reader->value]),
+        'role change' => Role::lockDefinitions([$role->name], $role->id),
+    };
+
+    $writers = collect($statements)->search(fn (string $sql): bool => str_contains($sql, 'access_locks'));
+    $roles = collect($statements)->search(fn (string $sql): bool => str_contains($sql, 'from "roles"'));
+    expect($writers)->toBeInt()->and($roles)->toBeInt()->and($writers)->toBeLessThan($roles);
+})->with(['confirmation', 'role change']);
