@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\Organisation;
 use App\Models\Role;
 use App\Models\User;
 use App\Models\UserGroup;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\Access\Testing\PerimeterConformanceService;
 
@@ -310,3 +312,27 @@ it('protects the last super-admin when it holds the role through a group', funct
     expect($owners->users()->pluck('users.id')->all())->toBe([$owner->id])
         ->and($owners->fresh()?->trashed())->toBeFalse();
 });
+
+it('refuses a proof for a group once the group grants something else', function (string $action): void {
+    $organisation = Organisation::factory()->create();
+    $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin, $organisation->id);
+    $target = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader, $organisation->id);
+    $reader = Role::query()->where('name', RoleEnum::Reader->value)->whereNull('organisation_id')->firstOrFail();
+    $this->actingAs($admin)->post(route('groups.store'), ['name' => 'Content', 'role_ids' => []])->assertRedirect();
+    $group = UserGroup::query()->where('name', 'Content')->sole();
+    if ($action === 'restore') {
+        $this->delete(route('groups.destroy', $group))->assertRedirect();
+    }
+    $this->withoutAutomaticIdentityConfirmation();
+    $request = fn (array $headers = []) => $action === 'restore'
+        ? $this->postJson(route('groups.restore', $group), [], $headers)
+        : $this->putJson(route('users.update', $target), ['group_ids' => [$group->id]], $headers);
+
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($request()->assertStatus(423)->json('context'))['proof']];
+
+    // Someone gives the group a role after the person confirmed what membership of it means.
+    DB::table('user_group_role')->insert(['user_group_id' => $group->id, 'role_id' => $reader->id, 'created_at' => now(), 'updated_at' => now()]);
+
+    $request($proof)->assertStatus(423);
+    expect($action === 'restore' ? $group->fresh()->trashed() : $target->groups()->doesntExist())->toBeTrue();
+})->with(['restore', 'membership']);

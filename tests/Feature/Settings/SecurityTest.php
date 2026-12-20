@@ -6,11 +6,15 @@ use App\Http\Middleware\HandleInertiaRequests;
 use App\Models\User;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Validation\ValidationException;
 use Inertia\Testing\AssertableInertia as Assert;
+use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
 use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
 use Laravel\Fortify\Actions\GenerateNewRecoveryCodes;
 use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
 use Laravel\Fortify\Features;
+use Laravel\Fortify\Fortify;
+use PragmaRX\Google2FA\Google2FA;
 
 it('security page is displayed', function (): void {
     $this->skipUnlessFortifyHas(Features::twoFactorAuthentication());
@@ -175,4 +179,17 @@ it('clears only an abandoned, unconfirmed authenticator secret when Security is 
     $this->get(route('security.edit'))->assertOk();
     expect($user->fresh()->two_factor_secret)->toBeNull()->and($user->fresh()->two_factor_recovery_codes)->toBeNull();
     Event::assertNotDispatched(TwoFactorAuthenticationDisabled::class);
+});
+
+it('does not confirm an authenticator code against an enrollment the account no longer has', function (): void {
+    $user = User::factory()->create();
+    app(EnableTwoFactorAuthentication::class)($user);
+    $loaded = User::query()->findOrFail($user->id);
+    $code = (new Google2FA)->getCurrentOtp(Fortify::currentEncrypter()->decrypt($loaded->two_factor_secret));
+
+    // Another request cleared the enrollment after this one loaded the account.
+    User::query()->whereKey($user->id)->update(['two_factor_secret' => null, 'two_factor_recovery_codes' => null]);
+
+    expect(fn () => app(ConfirmTwoFactorAuthentication::class)($loaded, $code))->toThrow(ValidationException::class)
+        ->and($user->fresh()->two_factor_confirmed_at)->toBeNull();
 });

@@ -9,6 +9,8 @@ use App\Models\Role;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
 use App\Models\User;
+use App\Models\UserGroup;
+use App\Services\BrowserSessionService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Database\Eloquent\Model;
@@ -66,6 +68,7 @@ final class StepUpActionService
         private readonly SessionPerimeterService $sessions,
         private readonly NativePublishingPolicyService $publishing,
         private readonly SourceOnboardingConfirmationService $onboarding,
+        private readonly BrowserSessionService $browserSessions,
     ) {}
 
     public function resolve(Request $request, User $user, ?string $reference): ?StepUpActionData
@@ -83,8 +86,8 @@ final class StepUpActionService
             return $this->recent();
         }
 
-        if (! in_array($name, self::PROTECTED, true) || ! $this->requiresProof($request, $user)
-            || ! $this->authorization->allowsRequest($request, $user)) {
+        if (! in_array($name, self::PROTECTED, true) || ! $this->hasLiveBrowserSession($request, $user)
+            || ! $this->requiresProof($request, $user) || ! $this->authorization->allowsRequest($request, $user)) {
             return null;
         }
 
@@ -100,6 +103,7 @@ final class StepUpActionService
                 $this->normalise($request->except(['_token', '_method', 'typed_name', ...array_keys($request->allFiles())])),
                 $this->policyRequestDigest($request),
                 $this->submittedRoles($request),
+                $this->submittedGroups($request),
             ]), Crypt::getKey()),
             requirement: $this->requirement($name, $request, $user),
             requiresSingleUse: true,
@@ -243,16 +247,91 @@ final class StepUpActionService
             return [$model->getKey(), $model->getRawOriginal('user_id'), $model->getRawOriginal('credential_id')];
         }
 
+        if ($model instanceof UserGroup) {
+            return [$model->getRawOriginal(), $this->groupState($model)];
+        }
+
         return $model instanceof Role ? [$model->getRawOriginal(), $this->permissionIds($model)] : $model->getRawOriginal();
     }
 
-    /** @return list<array{int, string, string|null, list<int>}> */
+    /**
+     * A locking read of this browser's session row. While the proof is consumed, a revocation of
+     * the browser waits for the confirmed action, or the action finds the row gone and is refused.
+     */
+    private function hasLiveBrowserSession(Request $request, User $user): bool
+    {
+        return ! $this->browserSessions->isManageable() || DB::connection(config('session.connection'))
+            ->table((string) config('session.table'))->where('id', $request->session()->getId())
+            ->where('user_id', $user->id)->lockForUpdate()->exists();
+    }
+
+    /**
+     * The roles a form names (`roles`) or assigns to a group by ID (`role_ids`).
+     *
+     * @return list<mixed>
+     */
     private function submittedRoles(Request $request): array
     {
         $names = array_values(array_filter((array) $request->input('roles', []), is_string(...)));
         $organisationId = getPermissionsTeamId();
+        $ids = array_values(array_filter((array) $request->input('role_ids', []), is_numeric(...)));
 
-        return $names === [] ? [] : $this->roleBinding($names, is_string($organisationId) ? $organisationId : null);
+        return [
+            $names === [] ? [] : $this->roleBinding($names, is_string($organisationId) ? $organisationId : null),
+            $ids === [] ? [] : $this->rolesById($ids),
+        ];
+    }
+
+    /**
+     * The groups a form puts a person in (`group_ids`) or acts on in bulk (`ids`), each with what
+     * membership grants at this moment: a group changed since is another assignment.
+     *
+     * @return list<mixed>
+     */
+    private function submittedGroups(Request $request): array
+    {
+        $groups = UserGroup::withTrashed()->orderBy('id');
+        $memberOf = array_values(array_filter((array) $request->input('group_ids', []), is_numeric(...)));
+        $acted = $request->routeIs('groups.bulk-actions') ? array_values(array_filter((array) $request->input('ids', []), is_scalar(...))) : [];
+
+        if ($memberOf === [] && $acted === []) {
+            return [];
+        }
+
+        return array_values($groups->where(fn ($chosen) => $chosen->whereIn('id', $memberOf)->orWhereIn('public_id', array_map(strval(...), $acted)))
+            ->get()->map($this->groupState(...))->all());
+    }
+
+    /**
+     * What a group is and grants, read under locks: its row (also when trashed), its roles with
+     * their permissions, its Brain grants and its members.
+     *
+     * @return list<mixed>
+     */
+    private function groupState(UserGroup $group): array
+    {
+        $row = UserGroup::withTrashed()->whereKey($group->id)->lockForUpdate()->first();
+        $roleIds = DB::table('user_group_role')->where('user_group_id', $group->id)->orderBy('role_id')->lockForUpdate()->pluck('role_id')->all();
+
+        return [
+            $row?->only(['id', 'organisation_id', 'is_instance', 'deleted_at']),
+            $roleIds === [] ? [] : $this->rolesById($roleIds),
+            // A changed grant is revoked and written anew, so the live IDs are the grants.
+            array_values(DB::table('resource_grants')->where('user_group_id', $group->id)->whereNull('revoked_at')
+                ->orderBy('id')->lockForUpdate()->pluck('id')->all()),
+            array_values(DB::table('user_group_user')->where('user_group_id', $group->id)->orderBy('user_id')->lockForUpdate()->pluck('user_id')->all()),
+        ];
+    }
+
+    /**
+     * @param  array<array-key, mixed>  $ids
+     * @return list<array{int, string, string|null, list<int>}>
+     */
+    private function rolesById(array $ids): array
+    {
+        return array_values(Role::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()
+            ->map(fn (Role $role): array => [(int) $role->id, $role->name, $role->organisation_id, $this->permissionIds($role)])
+            ->all());
     }
 
     /**

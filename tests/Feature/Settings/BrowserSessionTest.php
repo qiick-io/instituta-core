@@ -44,6 +44,8 @@ beforeEach(function () {
 
     $this->user = User::factory()->create();
     $this->actingAs($this->user)->withSession(['auth.password_confirmed_at' => time()]);
+    // The test browser keeps its session in memory: give it the row the database driver would have written.
+    insertSessionRow($this->user, $this->app['session.store']->getId(), 'Safari/18.0', time());
 });
 
 test('the sessions page needs a recent identity confirmation', function () {
@@ -191,4 +193,19 @@ test('session rows on another connection are neither listed nor revoked, and no 
     // The refusal rolled the proof back with everything else: it is still unspent.
     config(['session.connection' => null]);
     $this->deleteJson(route('sessions.destroy-others'), [], $proof)->assertRedirect(route('sessions.index'));
+});
+
+test('a browser whose session row is gone cannot use the proof it still holds', function () {
+    $this->user->forceFill(['remember_token' => 'kept-remember-token'])->save();
+    insertSessionRow($this->user, 'other-session-id', 'Firefox/130.0', time());
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->deleteJson(route('sessions.destroy-others'))->assertStatus(423)->json('context');
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+
+    // Another browser signed this one out while its request was on the way.
+    DB::table('sessions')->where('id', $this->app['session.store']->getId())->delete();
+
+    $this->deleteJson(route('sessions.destroy-others'), [], $proof)->assertForbidden();
+    expect(DB::table('sessions')->where('id', 'other-session-id')->exists())->toBeTrue()
+        ->and($this->user->refresh()->remember_token)->toBe('kept-remember-token');
 });
