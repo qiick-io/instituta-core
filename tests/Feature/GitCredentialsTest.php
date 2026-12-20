@@ -890,3 +890,27 @@ it('asks for an identity confirmation before a source is bound to another Git cr
     $this->put(route('repositories.update', $source), [...$form, 'git_credential_id' => $replacement->id], $proof)->assertSessionHasNoErrors()->assertRedirect();
     expect($source->refresh()->connection_id)->toBe($replacement->id);
 });
+
+it('decides a credential change from the stored source inside the write, and from what the write will store', function (): void {
+    $seed = gitCredentialsAdmin();
+    $bound = GitCredential::factory()->create(['organisation_id' => $seed['organisation']->id, 'host' => 'github.com']);
+    $replacement = GitCredential::factory()->create(['organisation_id' => $seed['organisation']->id, 'host' => 'github.com']);
+    $source = Source::factory()->github()->create([
+        'organisation_id' => $seed['organisation']->id, 'remote_url' => 'https://github.com/acme/brain', 'connection_id' => $bound->id,
+    ]);
+    $form = [
+        'name' => $source->name, 'provider' => $source->provider->value, 'remote_url' => $source->remote_url, 'ref' => 'main',
+        'adapter' => $source->adapter->value, 'default_visibility' => $source->default_visibility->value,
+    ];
+    $this->withoutAutomaticIdentityConfirmation()->actingAs($seed['user']);
+
+    // A local source stores no credential: sending the bound one still detaches it, so it is confirmed.
+    $this->putJson(route('repositories.update', $source), [...$form, 'provider' => 'local', 'git_credential_id' => $bound->id])->assertStatus(423);
+
+    // A request that was let through as an ordinary edit finds another credential stored when it writes.
+    $this->withoutMiddleware(RequireIdentityConfirmationMiddleware::class);
+    $this->put(route('repositories.update', $source), [...$form, 'git_credential_id' => $replacement->id])->assertSessionHasErrors('git_credential_id');
+    $this->post(route('sources.reconnect', $source), ['access_receipt' => 'receipt', 'git_credential_id' => $replacement->id])
+        ->assertSessionHasErrors('git_credential_id');
+    expect($source->refresh()->connection_id)->toBe($bound->id);
+});

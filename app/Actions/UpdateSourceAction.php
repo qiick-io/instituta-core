@@ -32,7 +32,7 @@ final class UpdateSourceAction
         private readonly DenylistGuardService $denylist = new DenylistGuardService,
     ) {}
 
-    public function execute(Source $source, SourceFormData $data, ?User $actor = null): Source
+    public function execute(Source $source, SourceFormData $data, ?User $actor = null, bool $hasConfirmedCredentialChange = false): Source
     {
         abort_if($source->provider === SourceProviderEnum::Native || $data->provider === SourceProviderEnum::Native, 403);
         $isLocal = $data->provider === SourceProviderEnum::Local;
@@ -56,11 +56,15 @@ final class UpdateSourceAction
             }
         }
 
-        return DB::transaction(function () use ($source, $data, $isLocal, $localPath, $actor): Source {
+        return DB::transaction(function () use ($source, $data, $isLocal, $localPath, $actor, $hasConfirmedCredentialChange): Source {
             Organisation::query()->sharedLock()->findOrFail($source->organisation_id);
             $current = Source::query()->where('organisation_id', $source->organisation_id)->lockForUpdate()->findOrFail($source->id);
             abort_if($current->provider === SourceProviderEnum::Native, 403);
             $connectionId = $isLocal ? null : $data->gitCredentialId;
+            // The identity confirmation compared the form with an earlier read of this row.
+            if (! $hasConfirmedCredentialChange && $connectionId !== $current->connection_id) {
+                throw ValidationException::withMessages(['git_credential_id' => __('This source changed while you were editing. Reload it and save again.')]);
+            }
             $accessMode = match (true) {
                 $isLocal => 'local',
                 $connectionId !== null => 'connection',

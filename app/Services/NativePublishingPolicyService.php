@@ -100,6 +100,26 @@ final readonly class NativePublishingPolicyService
         ];
     }
 
+    /**
+     * Whether saving this rule drops a second reviewer that is in force now. The reviewer may
+     * come from a parent scope, so the effective rule is read. The identity confirmation and the
+     * write both ask, the write under its locks.
+     */
+    public function removesFourEyes(PerimeterData $perimeter, ?string $mode, bool $fourEyes): bool
+    {
+        $settings = $this->settings($perimeter);
+        $source = $this->sourceForSettings($perimeter);
+
+        if ($settings === null || $source === null || ! $settings['canSetRule'] || ! $this->rule($source)['fourEyes']) {
+            return false;
+        }
+
+        // A scope that inherits and keeps inheriting changes nothing. Returning to the parent's rule is confirmed.
+        return $mode === null
+            ? $settings['mode'] !== 'inherit'
+            : ! ($mode === NativePublishingModeEnum::AlwaysReview->value && $fourEyes);
+    }
+
     /** @return list<array{id:string, kind:string, value:string|bool, sourceName:string}> */
     public function policyRequests(PerimeterData $perimeter, User $person): array
     {

@@ -14,6 +14,7 @@ use App\Services\ActivityEventLoggerService;
 use App\Services\NativePublishingPolicyService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Qiick\Access\SuperAdminMutex;
 
 /** Changes the exact scope's rule and overrides under the same lock as publication. */
@@ -22,13 +23,13 @@ final readonly class UpdateNativePublishingRuleAction
     public function __construct(private NativePublishingPolicyService $policy, private ActivityEventLoggerService $audit) {}
 
     /** @param list<string> $areas */
-    public function execute(PerimeterData $perimeter, User $actor, string $scopeId, ?NativePublishingModeEnum $mode, bool $fourEyes, array $areas, bool $sourceOverride): void
+    public function execute(PerimeterData $perimeter, User $actor, string $scopeId, ?NativePublishingModeEnum $mode, bool $fourEyes, array $areas, bool $sourceOverride, bool $hasConfirmedIdentity = false): void
     {
         abort_unless($scopeId === $perimeter->scopeId && auth('web')->id() === $actor->id && request()->bearerToken() === null, 403);
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
 
-        $connection->transaction(function () use ($connection, $perimeter, $actor, $mode, $fourEyes, $areas, $sourceOverride): void {
+        $connection->transaction(function () use ($connection, $perimeter, $actor, $mode, $fourEyes, $areas, $sourceOverride, $hasConfirmedIdentity): void {
             SuperAdminMutex::acquire($connection);
             $source = $this->policy->sourceForSettings($perimeter);
             abort_if($source === null, 403);
@@ -36,6 +37,11 @@ final readonly class UpdateNativePublishingRuleAction
             $source = Source::query()->lockForUpdate()->findOrFail($source->id);
             $settings = $this->policy->settings($perimeter);
             abort_if($settings === null, 403);
+
+            // A parent may have turned the second reviewer on after this request was let through without a proof.
+            if (! $hasConfirmedIdentity && $this->policy->removesFourEyes($perimeter, $mode?->value, $fourEyes)) {
+                throw ValidationException::withMessages(['mode' => __('The publishing rule changed while you were editing. Review it and save again.')]);
+            }
 
             if ($settings['canSetRule']) {
                 $table = match ($perimeter->scopeType) {

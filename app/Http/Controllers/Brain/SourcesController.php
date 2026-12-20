@@ -10,6 +10,7 @@ use App\Actions\UpdateSourceAction;
 use App\Brain\Exceptions\DenylistHitException;
 use App\Data\SourceFormData;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Http\Requests\Brain\StoreSourceRequest;
 use App\Http\Requests\Brain\UpdateSourceRequest;
 use App\Models\GitCredential;
@@ -89,7 +90,12 @@ final class SourcesController extends Controller
     {
         try {
             $actor = $request->user();
-            $updateSource->execute($source, SourceFormData::fromValidated($request->validated()), $actor instanceof User ? $actor : null);
+            $updateSource->execute(
+                $source,
+                SourceFormData::fromValidated($request->validated()),
+                $actor instanceof User ? $actor : null,
+                $request->attributes->get(RequireIdentityConfirmationMiddleware::APPROVED_ACTION) === $request->route()?->getName(),
+            );
         } catch (DenylistHitException|InvalidArgumentException $exception) {
             return back()->withErrors(['name' => $exception->getMessage()]);
         }

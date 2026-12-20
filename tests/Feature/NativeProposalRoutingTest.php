@@ -441,6 +441,16 @@ it('asks for an identity confirmation before dropping the second reviewer, and f
     $this->assertDatabaseHas('organisations', ['id' => $this->organisation->id, 'native_four_eyes' => false]);
 });
 
+it('refuses to drop a second reviewer that came into force after the request passed without a confirmation', function (): void {
+    $rule = ['scope_id' => $this->organisation->id, 'mode' => 'always_review', 'four_eyes' => false, 'source_override' => false, 'areas' => []];
+    // The request was classified while no second reviewer was in force, so it carries no proof.
+    $this->organisation->forceFill(['native_publish_mode' => 'always_review', 'native_four_eyes' => true])->save();
+
+    $this->actingAs($this->owner)->withoutMiddleware(RequireIdentityConfirmationMiddleware::class)
+        ->patch(route('review.proposals.publishing.update'), $rule)->assertSessionHasErrors('mode');
+    $this->assertDatabaseHas('organisations', ['id' => $this->organisation->id, 'native_four_eyes' => true]);
+});
+
 it('asks for an identity confirmation before a client replaces the second reviewer it inherits', function (): void {
     $this->organisation->forceFill(['native_publish_mode' => 'always_review', 'native_four_eyes' => true])->save();
     $company = Company::factory()->client()->for($this->organisation)->create();

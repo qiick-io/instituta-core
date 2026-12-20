@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace App\Services\StepUp;
 
 use App\Brain\Enums\TrustLevelEnum;
-use App\Enums\NativePublishingModeEnum;
+use App\Enums\SourceProviderEnum;
 use App\Models\Role;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
@@ -223,24 +223,13 @@ final class StepUpActionService
                 ->where('trust_level', TrustLevelEnum::Authoritative->value)->exists();
     }
 
-    /**
-     * Only the change that drops the second reviewer needs a proof: other rule edits stay
-     * unprompted. The reviewer may come from a parent scope, so the effective rule is read.
-     */
+    /** Only the change that drops the second reviewer needs a proof: other rule edits stay unprompted. */
     private function removesFourEyes(Request $request): bool
     {
         $perimeter = $this->sessions->optionalPerimeter($request);
-        $settings = $perimeter === null ? null : $this->publishing->settings($perimeter);
-        $source = $perimeter === null ? null : $this->publishing->sourceForSettings($perimeter);
+        $mode = $request->input('mode');
 
-        if ($settings === null || $source === null || ! $settings['canSetRule'] || ! $this->publishing->rule($source)['fourEyes']) {
-            return false;
-        }
-
-        // A scope that inherits and keeps inheriting changes nothing. Returning to the parent's rule is confirmed.
-        return $request->input('mode') === null
-            ? $settings['mode'] !== 'inherit'
-            : ! ($request->input('mode') === NativePublishingModeEnum::AlwaysReview->value && $request->boolean('four_eyes'));
+        return $perimeter !== null && $this->publishing->removesFourEyes($perimeter, is_string($mode) ? $mode : null, $request->boolean('four_eyes'));
     }
 
     /**
@@ -299,8 +288,10 @@ final class StepUpActionService
     private function rebindsCredential(Request $request, ?Source $source): bool
     {
         $submitted = $request->input('git_credential_id');
+        // A local source reads no remote: the write stores no credential, whatever the form carries.
+        $effective = $request->input('provider') !== SourceProviderEnum::Local->value && is_string($submitted) && $submitted !== '' ? $submitted : null;
 
-        return (is_string($submitted) && $submitted !== '' ? $submitted : null) !== $source?->connection_id;
+        return $effective !== $source?->connection_id;
     }
 
     private function raisesTrust(Request $request, ?Source $source): bool
