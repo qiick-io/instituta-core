@@ -21,10 +21,7 @@ class SaveRoleAction
     public function execute(Role $role, string $name, array $permissions): Role
     {
         return DB::transaction(function () use ($role, $name, $permissions): Role {
-            // A role assignment being confirmed holds these rows: wait for it, or make it wait for this change.
-            Role::query()->where('guard_name', 'web')
-                ->where(fn ($definitions) => $definitions->where('name', $name)->when($role->exists, fn ($existing) => $existing->orWhere('id', $role->id)))
-                ->lockForUpdate()->get();
+            Role::lockDefinitions([$name], $role->exists ? $role->id : null);
             $role->name = $name;
             $role->save();
             $role->syncPermissions($permissions);

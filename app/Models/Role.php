@@ -50,6 +50,21 @@ class Role extends SpatieRole
     }
 
     /**
+     * Call first in the transaction that changes what roles grant. A role assignment being
+     * confirmed holds the same rows, in the same order (by ID, before any permission row), so
+     * the two wait for each other and never deadlock.
+     *
+     * @param  list<string>|null  $names  null locks every role of the guard
+     */
+    public static function lockDefinitions(?array $names = null, int|string|null $id = null, string $guard = 'web'): void
+    {
+        self::query()->where('guard_name', $guard)
+            ->when($names !== null, fn (Builder $roles) => $roles->where(fn (Builder $named) => $named
+                ->whereIn('name', $names)->when($id !== null, fn (Builder $existing) => $existing->orWhere('id', $id))))
+            ->orderBy('id')->lockForUpdate()->get(['id']);
+    }
+
+    /**
      * Whether the actor may change or delete this role's definition (#434): the instance
      * super-admin any role; an organisation admin only a role of their own organisation. A global
      * role is shared by every organisation, so only the instance super-admin changes it.

@@ -8,6 +8,7 @@ use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\RotateApiKeyAction;
 use App\Actions\SaveRoleAction;
+use App\Actions\SyncPermissionsAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -455,4 +456,28 @@ it('makes a role change wait for the role assignment that is being confirmed', f
     expect($result['outcome'])->toStartWith('ok:')
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
         ->and(app(StepUpActionService::class)->roleBinding([ApplicationRoleEnum::Reader->value], null))->not->toBe($bound);
+});
+
+it('makes the built-in role reset wait for the role assignment that is being confirmed, without a deadlock', function (): void {
+    test()->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $names = [ApplicationRoleEnum::Admin->value, ApplicationRoleEnum::Reader->value];
+    $bound = app(StepUpActionService::class)->roleBinding($names, null);
+
+    $result = raceSessions(
+        // The assignment has locked its roles and has not read their permission rows yet.
+        fn () => Role::lockDefinitions($names),
+        // The writer behind Settings → Permissions: the sync command, then the seeder.
+        function (): string {
+            app(SyncPermissionsAction::class)->execute(shouldGenerateTypeScript: false);
+
+            return 'synced';
+        },
+        // A reset that took permission rows before the roles would hold what this read needs: a deadlock.
+        function () use ($bound, $names): void {
+            expect(app(StepUpActionService::class)->roleBinding($names, null))->toBe($bound);
+        },
+    );
+
+    expect($result['outcome'])->toBe('ok:synced')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS);
 });

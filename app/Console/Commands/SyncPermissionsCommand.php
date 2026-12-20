@@ -8,6 +8,7 @@ use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Models\Role;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
@@ -47,16 +48,21 @@ class SyncPermissionsCommand extends Command
         }
 
         $this->info(sprintf('Synced %d permissions.', count($enumValues)));
-        $this->syncBuiltInRolePermissions($createdNames, $guard);
 
-        if ($this->option('prune')) {
-            $deleted = Permission::query()
-                ->where('guard_name', $guard)
-                ->whereNotIn('name', $enumValues)
-                ->delete();
+        // One transaction, roles locked first: nobody reads a role between its old and its new permissions.
+        DB::transaction(function () use ($createdNames, $guard, $enumValues): void {
+            Role::lockDefinitions(guard: $guard);
+            $this->syncBuiltInRolePermissions($createdNames, $guard);
 
-            $this->info(sprintf('Pruned %d stale permissions.', $deleted));
-        }
+            if ($this->option('prune')) {
+                $deleted = Permission::query()
+                    ->where('guard_name', $guard)
+                    ->whereNotIn('name', $enumValues)
+                    ->delete();
+
+                $this->info(sprintf('Pruned %d stale permissions.', $deleted));
+            }
+        });
 
         if (! $this->option('no-typescript')) {
             $this->generateTypeScriptEnum();

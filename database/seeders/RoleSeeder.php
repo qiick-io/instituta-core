@@ -8,6 +8,7 @@ use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum;
 use App\Models\Role;
 use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\PermissionRegistrar;
 
@@ -53,8 +54,13 @@ class RoleSeeder extends Seeder
             ])
             ->pluck('name');
 
-        $superAdmin->syncPermissions($defaultPermissions);
-        $admin->syncPermissions($defaultPermissions->diff(PermissionEnum::instanceOnlyValues()));
-        $reader->syncPermissions([]);
+        // Spatie's sync detaches, then attaches. One transaction with the roles locked first keeps the
+        // empty moment in between from being read or assigned.
+        DB::transaction(function () use ($superAdmin, $admin, $reader, $defaultPermissions, $guard): void {
+            Role::lockDefinitions(guard: $guard);
+            $superAdmin->syncPermissions($defaultPermissions);
+            $admin->syncPermissions($defaultPermissions->diff(PermissionEnum::instanceOnlyValues()));
+            $reader->syncPermissions([]);
+        });
     }
 }
