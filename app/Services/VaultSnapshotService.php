@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
+use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Support\MarkdownStructureParser;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
@@ -101,13 +102,15 @@ final readonly class VaultSnapshotService
         bool $shouldMaterializeKeys = false,
     ): Builder {
         $authorization = app(BrainPerimeterQueryService::class);
-        $revisions = $authorization->restrict(ItemRevision::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys)
+        // Organisation-wide snapshot scans favor the existing set plan.
+        $shouldUseRecordLookup = $perimeter->scopeType !== ScopeTypeEnum::Organisation;
+        $revisions = $authorization->restrict(ItemRevision::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, shouldUseRecordLookup: $shouldUseRecordLookup)
             ->whereIn('id', $vault->getConnection()->table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'));
 
         if (! $isPublishedFallback) {
             // Historical pins also require access to the current item. During a draft the latest
             // publication itself supplies the current coordinates for unpinned reads.
-            $currentItems = $authorization->restrict(Item::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys);
+            $currentItems = $authorization->restrict(Item::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, shouldUseRecordLookup: $shouldUseRecordLookup);
             $revisions->whereIn('item_id', $currentItems->select('id'));
         }
 
@@ -132,7 +135,10 @@ final readonly class VaultSnapshotService
         $metadata = $revision->metadata;
         $nativeMarkdown = $revision->getRawOriginal('native_markdown');
         $item = (new Item)->newFromBuilder([
+            // Native revisions cite their revision ID and never needed a Git commit in storage.
+            'commit' => null,
             ...$metadata['item'],
+            ...Arr::only($revision->getAttributes(), ['organisation_id', 'company_id', 'product_id']),
             'visibility' => $revision->getRawOriginal('visibility'),
             'revision_id' => $revision->id,
             SourceTrustService::CURRENT_LEVEL_ATTRIBUTE => $revision->getAttribute(SourceTrustService::CURRENT_LEVEL_ATTRIBUTE),

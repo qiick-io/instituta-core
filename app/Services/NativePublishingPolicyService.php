@@ -8,12 +8,14 @@ use App\Actions\ManageNativeSourcePolicyAction;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\NativePublishingModeEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\NativeAuthorityRefusedException;
 use App\Models\ApiKey;
 use App\Models\ContractCall;
 use App\Models\Item;
@@ -161,7 +163,7 @@ final readonly class NativePublishingPolicyService
         if ($person === null || ! $person->is_active || $selected === null || $selected->role === RoleEnum::Guest
             || $personPrincipal->getRawOriginal('type') !== Principal::HUMAN_TYPE
             || ! $this->actors->forRecipient($person, fn (): bool => $this->allows($selected, $proposal, $source, $current, Resource::WRITE)
-                && $this->allows($selected, $proposal, $source, $current, $action))) {
+                && ($action === Resource::WRITE || $this->allows($selected, $proposal, $source, $current, $action)))) {
             throw $this->forbidden();
         }
 
@@ -179,23 +181,55 @@ final readonly class NativePublishingPolicyService
             }
         }
 
+        $this->assertDocumentAuthority($proposal, $source, $current, $key, $person, $selected);
+
         return ['person' => $person, 'perimeter' => $selected];
     }
 
-    /** A reviewed draft remains a draft even when the owner later allows direct writes. */
-    public function canPublishDirectly(Proposal $proposal, Source $source, ?Item $current, ?ApiKey $key, User $person, PerimeterData $author): bool
+    /** Govern classification and mutations of authoritative content through the same publish checks. */
+    private function assertDocumentAuthority(Proposal $proposal, Source $source, ?Item $current, ?ApiKey $key, User $person, PerimeterData $author): void
     {
-        $rule = $this->rule($source);
-        $isProtectedCredentialChange = $key !== null && ($proposal->action === ProposalActionEnum::Delete
-            || ($proposal->action === ProposalActionEnum::Restore && $current === null));
-        if ($rule['mode'] === NativePublishingModeEnum::AlwaysReview || $isProtectedCredentialChange
-            || (bool) $source->getAttribute('native_always_review') || $this->hasAreaOverride($source, $proposal, $current)) {
-            return false;
+        $requested = $proposal->action === ProposalActionEnum::Create ? $proposal->frontmatter_changes : null;
+        $restoresAuthority = $proposal->action === ProposalActionEnum::Restore
+            && $this->restoreTarget($proposal, $source, $current)['target']->getRawOriginal('trust_level') === TrustLevelEnum::Authoritative->value;
+        $changesAuthority = in_array($proposal->action, [ProposalActionEnum::Update, ProposalActionEnum::Delete, ProposalActionEnum::Restore], true)
+            && $current?->trust_level === TrustLevelEnum::Authoritative;
+        if ($requested === null && ! $changesAuthority && ! $restoresAuthority) {
+            return;
         }
 
-        return $rule['mode'] === NativePublishingModeEnum::Direct
-            || (($key === null || $key->hasScope(ApiKeyScopeEnum::BrainPublish))
-                && $this->actors->forRecipient($person, fn (): bool => $this->allows($author, $proposal, $source, $current, Resource::PUBLISH)));
+        if (($key === null ? $author->role !== RoleEnum::Owner : ! $key->hasScope(ApiKeyScopeEnum::BrainPublish))
+            || ! $this->actors->forRecipient($person, fn (): bool => $this->allows($author, $proposal, $source, $current, Resource::PUBLISH))) {
+            throw new NativeAuthorityRefusedException;
+        }
+
+        $trust = TrustLevelEnum::tryFrom((string) ($requested['trust'] ?? 'untrusted'));
+        if ($trust === null || $trust->cappedBy($source->trust_level) !== $trust) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The requested document trust exceeds the native store trust ceiling.');
+        }
+    }
+
+    /** Evaluate and record the reason against the same locked policy that routes the write. */
+    public function routingReason(Proposal $proposal, Source $source, ?Item $current, ?ApiKey $key, User $person, PerimeterData $author): string
+    {
+        $mode = $this->rule($source)['mode'];
+
+        return match (true) {
+            $mode === NativePublishingModeEnum::AlwaysReview => 'always_review',
+            $key !== null && ($proposal->action === ProposalActionEnum::Delete
+                || ($proposal->action === ProposalActionEnum::Restore && $current === null)) => 'protected_credential_change',
+            (bool) $source->getAttribute('native_always_review') => 'source_requires_review',
+            $this->hasAreaOverride($source, $proposal, $current) => 'area_requires_review',
+            $mode === NativePublishingModeEnum::Direct => 'direct_mode',
+            $key !== null && ! $key->hasScope(ApiKeyScopeEnum::BrainPublish) => 'publish_scope_required',
+            ! $this->actors->forRecipient($person, fn (): bool => $this->allows($author, $proposal, $source, $current, Resource::PUBLISH)) => 'publisher_access_required',
+            default => 'publisher_mode',
+        };
+    }
+
+    public function isDirectReason(string $reason): bool
+    {
+        return in_array($reason, ['direct_mode', 'publisher_mode'], true);
     }
 
     public function assertReviewer(PerimeterData $reviewer, User $person, Proposal $proposal, Source $source, ?Item $current, ?int $authorUserId, bool $isAccepting): void
@@ -230,7 +264,7 @@ final readonly class NativePublishingPolicyService
     }
 
     /** The source lock fences both review and direct commits against policy and erasure. */
-    public function currentItem(Proposal $proposal, Source $source): ?Item
+    public function currentItem(Proposal $proposal, Source $source, bool $isReplayingCreate = false): ?Item
     {
         if ($source->provider !== SourceProviderEnum::Native || $source->scope_type !== $proposal->scope_type
             || $source->scopeId() !== $proposal->scope_id || $source->organisation_id !== $proposal->organisation_id
@@ -241,7 +275,7 @@ final readonly class NativePublishingPolicyService
 
         $item = Item::query()->where('organisation_id', $source->organisation_id)->where('source_id', $source->id)
             ->where('stable_key', $proposal->stable_key)->lockForUpdate()->first();
-        $isCreate = $proposal->action === ProposalActionEnum::Create;
+        $isCreate = $proposal->action === ProposalActionEnum::Create && ! $isReplayingCreate;
         if ($isCreate && ($item !== null || Item::query()->where('source_id', $source->id)->where('path', $proposal->path)->exists()
             || DB::table('source_external_records')->where('source_id', $source->id)->where('record_kind', 'item')
                 ->where('location_key', hash('sha256', $proposal->path))->exists())) {

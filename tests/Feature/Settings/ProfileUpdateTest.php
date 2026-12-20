@@ -38,7 +38,8 @@ it('profile information can be updated', function (): void {
     $response
         ->assertSessionHasNoErrors()
         ->assertRedirect(route('profile.edit'))
-        ->assertCookie('locale', 'it', encrypted: false);
+        ->assertCookie('locale', 'it', encrypted: false)
+        ->assertInertiaFlashMissing('toast');
 
     $user->refresh();
 

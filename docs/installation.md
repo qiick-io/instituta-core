@@ -13,7 +13,7 @@ Instituta is a single self-hosted Laravel app (`qiick/instituta-core`): MCP, RES
 ## Composer create-project (when Packagist publish is allowed)
 
 ```bash
-composer create-project qiick/instituta-core
+composer create-project --no-dev qiick/instituta-core
 cd instituta-core
 php artisan instituta:install --no-interaction --force --app-url=https://instituta.example.com
 php artisan instituta:setup-link

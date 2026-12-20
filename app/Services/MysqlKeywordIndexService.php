@@ -23,6 +23,10 @@ final class MysqlKeywordIndexService
 
     private const int BACKFILL_BATCH_SIZE = 100;
 
+    private const int SECTION_BATCH_SIZE = 20;
+
+    private const int SECTION_BATCH_BYTES = 512 * 1024;
+
     private ?bool $isInstalled = null;
 
     /** @var array<string, bool> Items being replaced, indexed once after their last write. */
@@ -171,11 +175,20 @@ final class MysqlKeywordIndexService
             $counts = [];
             $documents = 0;
             $item->sections()->select(['id', 'item_id', 'heading', 'body', 'token_estimate'])
-                ->chunkById(self::BACKFILL_BATCH_SIZE, function (Collection $sections) use ($item, &$counts, &$documents): void {
+                ->chunkById(self::SECTION_BATCH_SIZE, function (Collection $sections) use ($item, &$counts, &$documents): void {
                     $rows = [];
+                    $bytes = 0;
                     foreach ($sections as $section) {
                         $row = $this->row($section, $item);
+                        $rowBytes = strlen($row['words']);
+                        if ($rows !== [] && $bytes + $rowBytes > self::SECTION_BATCH_BYTES) {
+                            DB::table('mysql_keyword_sections')->upsert($rows, ['section_id'], ['words', 'tokens']);
+                            $rows = [];
+                            $bytes = 0;
+                        }
+
                         $rows[] = $row;
+                        $bytes += $rowBytes;
                         $this->adjust($counts, MysqlKeywordLexemesService::prefixes($row['words']), 1);
                         $documents++;
                     }
@@ -241,7 +254,9 @@ final class MysqlKeywordIndexService
 
             $counts = [];
             $documents = 0;
-            foreach (DB::table('mysql_keyword_sections')->useWritePdo()->where('item_id', $itemId)->select('words')->cursor() as $section) {
+            $sections = DB::table('mysql_keyword_sections')->useWritePdo()->where('item_id', $itemId)
+                ->select('section_id', 'words')->lazyById(self::SECTION_BATCH_SIZE, 'section_id');
+            foreach ($sections as $section) {
                 $this->adjust($counts, MysqlKeywordLexemesService::prefixes((string) $section->words), 1);
                 $documents++;
             }

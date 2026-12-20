@@ -2,7 +2,9 @@
 
 declare(strict_types=1);
 
+use App\Models\Source;
 use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
 
 /**
  * Before the first stable release, fold changes into create migrations unless an
@@ -22,6 +24,7 @@ it('keeps the migration history folded apart from in-place upgrades', function (
         '2026_12_14_103659_add_declared_visibility_to_items_table.php',
         '2026_12_14_162029_extend_settings_for_package_adoption.php',
         '2026_12_14_162326_align_existing_schema_with_package_candidates.php',
+        '2026_12_15_160000_add_scope_rewrite_id_to_sources.php',
     ]);
 
     expect(file_exists($migrationDirectory.'/.frozen'))->toBeFalse();
@@ -46,9 +49,16 @@ it('creates folded columns on a fresh migrate', function (): void {
     expect(Schema::hasColumns('products', ['logo_path']))->toBeTrue();
     expect(Schema::hasColumns('sources', [
         'last_sync_report',
+        'scope_rewrite_id',
         'sync_interval_minutes',
-        'webhook_secret',
+        'connection_id',
     ]))->toBeTrue();
+    expect(Schema::hasTable('git_credentials'))->toBeFalse()
+        ->and(Schema::hasColumn('sources', 'git_credential_id'))->toBeFalse()
+        ->and(Schema::hasColumn('sources', 'webhook_secret'))->toBeFalse()
+        ->and(Schema::hasColumn('connector_channels', 'verification_config_ciphertext'))->toBeTrue();
+    expect(Schema::hasIndex('sources', ['scope_rewrite_company_id']))->toBeTrue()
+        ->and(Schema::hasIndex('sources', ['scope_rewrite_product_id']))->toBeTrue();
     expect(Schema::hasColumns('items', ['status', 'superseded_by', 'token_estimate']))->toBeTrue();
     expect(Schema::hasColumn('items', 'declared_visibility'))->toBeTrue();
     expect(Schema::hasColumns('item_sections', [
@@ -72,4 +82,12 @@ it('creates folded columns on a fresh migrate', function (): void {
     ]))->toBeTrue();
     expect(Schema::hasTable('grants'))->toBeFalse();
     expect(Schema::hasTable('user_group_brain_access'))->toBeFalse();
+});
+
+it('keeps the move perimeter guard during migration rollback while a rewrite is pending', function (): void {
+    Source::factory()->create(['scope_rewrite_id' => Str::uuid7()->toString()]);
+    $migration = require database_path('migrations/2026_12_15_160000_add_scope_rewrite_id_to_sources.php');
+
+    expect(fn () => $migration->down())->toThrow(RuntimeException::class, 'Complete queued source moves');
+    expect(Schema::hasColumn('sources', 'scope_rewrite_id'))->toBeTrue();
 });

@@ -1,6 +1,6 @@
 import type { ColumnDef } from '@tanstack/react-table';
-import { Head, router } from '@inertiajs/react';
-import { Database, Pencil, RefreshCw, Trash2 } from 'lucide-react';
+import { Head, Link, router } from '@inertiajs/react';
+import { Database, Ellipsis, Pencil, RefreshCw, Trash2 } from 'lucide-react';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -8,6 +8,7 @@ import {
     dataTableExpandColumn,
 } from '@/components/admin/data-table';
 import SourceSyncController from '@/actions/App/Http/Controllers/Brain/SourceSyncController';
+import SourceItemsController from '@/actions/App/Http/Controllers/Brain/SourceItemsController';
 import SourcesController from '@/actions/App/Http/Controllers/Brain/SourcesController';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { TruncatedText } from '@/components/admin/truncated-text';
@@ -31,9 +32,14 @@ import {
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import type { SourcePersonalDataRow } from '@/components/brain/source-personal-data-section';
-import { Button } from '@/components/ui/button';
 import { ButtonGroup } from '@/components/ui/button-group';
 import { Drawer } from '@/components/ui/drawer';
+import {
+    DropdownMenu,
+    DropdownMenuContent,
+    DropdownMenuItem,
+    DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Spinner } from '@/components/ui/spinner';
 import {
     isSourceSyncActive,
@@ -253,19 +259,15 @@ export default function BrainSources({
             id: 'name',
             header: t('brain.sources.colName'),
             meta: { cellClassName: 'max-w-[14rem] font-medium' },
-            cell: ({ row }) =>
-                canManage || row.original.provider === 'native' ? (
+            cell: ({ row }) => (
+                <Link
+                    href={SourceItemsController.url(row.original.id)}
+                    data-row-primary-action
+                    className="inline-flex min-h-6 max-w-full items-center rounded-sm hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                >
                     <TruncatedText text={row.original.name} />
-                ) : (
-                    <Button
-                        type="button"
-                        variant="link"
-                        className="max-w-full justify-start px-0"
-                        onClick={() => openEdit(row.original)}
-                    >
-                        <TruncatedText text={row.original.name} />
-                    </Button>
-                ),
+                </Link>
+            ),
         },
         {
             id: 'status',
@@ -336,77 +338,89 @@ export default function BrainSources({
                           i18n.language,
                       ),
         },
-        ...(canManage
-            ? [
-                  {
-                      id: 'actions',
-                      size: 96,
-                      header: t('brain.sources.colActions'),
-                      meta: {
-                          headerClassName: 'w-[1%] text-right',
-                          cellClassName: 'text-right',
-                      },
-                      cell: ({ row }) =>
-                          row.original.provider === 'native' ? null : (
-                              <ButtonGroup className="justify-end">
-                                  <HeaderIconButton
-                                      type="button"
-                                      variant="outline"
-                                      size="icon-sm"
-                                      label={t(
-                                          sourceNeedsCredential(row.original)
-                                              ? 'brain.sources.firstSync.reconnect'
-                                              : 'brain.sources.syncNow',
-                                      )}
-                                      disabled={isSourceSyncActive(
-                                          row.original.sync_status,
-                                      )}
-                                      onClick={() => {
-                                          if (
-                                              sourceNeedsCredential(
-                                                  row.original,
-                                              )
-                                          ) {
-                                              openReconnect(row.original);
-                                          } else {
-                                              router.post(
-                                                  SourceSyncController.url(
-                                                      row.original.id,
-                                                  ),
-                                                  {},
-                                                  { preserveScroll: true },
-                                              );
-                                          }
-                                      }}
-                                  >
-                                      <RefreshCw className="size-3.5" />
-                                  </HeaderIconButton>
-                                  <HeaderIconButton
-                                      type="button"
-                                      variant="outline"
-                                      size="icon-sm"
-                                      label={t('brain.sources.edit')}
-                                      onClick={() => openEdit(row.original)}
-                                  >
-                                      <Pencil className="size-3.5" />
-                                  </HeaderIconButton>
-                                  <HeaderIconButton
-                                      type="button"
-                                      variant="outline"
-                                      size="icon-sm"
-                                      className="text-destructive hover:text-destructive"
-                                      label={t('brain.sources.remove')}
-                                      onClick={() =>
-                                          setPendingRemoval(row.original)
-                                      }
-                                  >
-                                      <Trash2 className="size-3.5" />
-                                  </HeaderIconButton>
-                              </ButtonGroup>
-                          ),
-                  } satisfies ColumnDef<SourceRow>,
-              ]
-            : []),
+        {
+            id: 'actions',
+            size: 96,
+            header: t('brain.sources.colActions'),
+            meta: {
+                headerClassName: 'w-[1%] text-right',
+                cellClassName: 'text-right',
+                isRowClickIgnored: true,
+            },
+            cell: ({ row }) =>
+                row.original.provider === 'native' ? null : (
+                    <ButtonGroup className="justify-end">
+                        {canManage ? (
+                            <HeaderIconButton
+                                type="button"
+                                variant="outline"
+                                size="icon-sm"
+                                label={t(
+                                    sourceNeedsCredential(row.original)
+                                        ? 'brain.sources.firstSync.reconnect'
+                                        : 'brain.sources.syncNow',
+                                )}
+                                disabled={isSourceSyncActive(
+                                    row.original.sync_status,
+                                )}
+                                onClick={() => {
+                                    if (sourceNeedsCredential(row.original)) {
+                                        openReconnect(row.original);
+                                    } else {
+                                        router.post(
+                                            SourceSyncController.url(
+                                                row.original.id,
+                                            ),
+                                            {},
+                                            { preserveScroll: true },
+                                        );
+                                    }
+                                }}
+                            >
+                                <RefreshCw className="size-3.5" />
+                            </HeaderIconButton>
+                        ) : null}
+                        <DropdownMenu modal={false}>
+                            <DropdownMenuTrigger asChild>
+                                <HeaderIconButton
+                                    type="button"
+                                    variant="outline"
+                                    size="icon-sm"
+                                    label={t('a11y.moreActions')}
+                                >
+                                    <Ellipsis aria-hidden="true" />
+                                </HeaderIconButton>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                    onSelect={() => openEdit(row.original)}
+                                >
+                                    {canManage ? (
+                                        <Pencil aria-hidden="true" />
+                                    ) : null}
+                                    {t(
+                                        canManage
+                                            ? 'brain.sources.edit'
+                                            : 'brain.sources.trust.title',
+                                    )}
+                                </DropdownMenuItem>
+                            </DropdownMenuContent>
+                        </DropdownMenu>
+                        {canManage ? (
+                            <HeaderIconButton
+                                type="button"
+                                variant="outline"
+                                size="icon-sm"
+                                className="text-destructive hover:text-destructive"
+                                label={t('brain.sources.remove')}
+                                onClick={() => setPendingRemoval(row.original)}
+                            >
+                                <Trash2 className="size-3.5" />
+                            </HeaderIconButton>
+                        ) : null}
+                    </ButtonGroup>
+                ),
+        },
     ];
 
     return (
@@ -504,7 +518,7 @@ export default function BrainSources({
                                         left: hasExpandableReport
                                             ? ['expand', 'name']
                                             : ['name'],
-                                        right: canManage ? ['actions'] : [],
+                                        right: ['actions'],
                                     }}
                                     renderExpandedRow={
                                         hasExpandableReport

@@ -1,11 +1,11 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { Head, Link, router } from '@inertiajs/react';
 import {
-    ArrowRightLeft,
     Building2,
     Download,
     FolderOutput,
-    Package,
+    Ellipsis,
+    Pencil,
     Plus,
     Trash2,
 } from 'lucide-react';
@@ -59,10 +59,12 @@ type ClientRow = {
     products: ClientProduct[];
 };
 
+type CompanyListRow = ClientRow & { isOwnCompany: boolean };
+
 type Props = {
     is_owner: boolean;
     clients: ClientRow[];
-    own_companies: { id: string; name: string }[];
+    own_companies: ClientRow[];
 };
 
 function switchScope(scopeType: string, scopeId: string): void {
@@ -188,60 +190,51 @@ export default function BrainClients({
         deepLink.syncClosed();
     };
 
-    const filteredClients = useMemo(() => {
+    const filteredCompanies = useMemo(() => {
         const needle = search.trim().toLowerCase();
+        const companies = [
+            ...own_companies.map((company) => ({
+                ...company,
+                isOwnCompany: true,
+            })),
+            ...clients.map((client) => ({ ...client, isOwnCompany: false })),
+        ];
 
-        if (needle === '') {
-            return clients;
-        }
-
-        return clients.filter(
-            (client) =>
-                client.name.toLowerCase().includes(needle) ||
-                client.slug.toLowerCase().includes(needle),
+        return companies.filter(
+            (company) =>
+                company.name.toLowerCase().includes(needle) ||
+                company.slug.toLowerCase().includes(needle),
         );
-    }, [clients, search]);
+    }, [clients, own_companies, search]);
 
     const hasActiveFilters = search.trim() !== '';
-    const isListEmpty = filteredClients.length === 0;
+    const isListEmpty = filteredCompanies.length === 0;
     // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
-    const isFirstUse = clients.length === 0 && !hasActiveFilters;
-    // The header action moves into the empty state while there is no list to act on.
-    const hideListChrome = !is_owner || isFirstUse;
+    const isFirstUse =
+        clients.length === 0 && own_companies.length === 0 && !hasActiveFilters;
 
     const layoutProps = {
         breadcrumbs,
-        headerActions: is_owner ? (
-            <>
-                {own_companies.map((company) => (
-                    <Button key={company.id} variant="outline" asChild>
-                        <Link
-                            href={clientsRoutes.products.index.url(company.id)}
-                        >
-                            <Package />
-                            {t('brain.products.title', {
-                                client: company.name,
-                            })}
-                        </Link>
-                    </Button>
-                ))}
-                {!hideListChrome ? (
-                    <Button type="button" onClick={openCreate}>
-                        <Plus className="mr-1 size-4" />
-                        {t('brain.clients.create')}
-                    </Button>
-                ) : null}
-            </>
-        ) : undefined,
+        headerActions:
+            is_owner && !isFirstUse ? (
+                <Button type="button" onClick={openCreate}>
+                    <Plus className="mr-1 size-4" />
+                    {t('brain.clients.create')}
+                </Button>
+            ) : undefined,
     };
 
-    const columns: ColumnDef<ClientRow>[] = [
+    const columns: ColumnDef<CompanyListRow>[] = [
         {
             id: 'client',
             header: t('brain.clients.colClient'),
             meta: { cellClassName: 'max-w-[16rem] font-medium' },
             cell: ({ row }) => (
-                <span className="flex min-w-0 items-center gap-2">
+                <Link
+                    href={clientsRoutes.products.index.url(row.original.id)}
+                    data-row-primary-action
+                    className="flex min-w-0 items-center gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-ring"
+                >
                     <UserAvatar
                         userId={row.original.id}
                         name={row.original.name}
@@ -254,7 +247,12 @@ export default function BrainClients({
                             {row.original.slug}
                         </span>
                     </span>
-                </span>
+                    {row.original.isOwnCompany ? (
+                        <Badge variant="secondary">
+                            {t('brain.scope.types.ownCompany')}
+                        </Badge>
+                    ) : null}
+                </Link>
             ),
         },
         {
@@ -286,6 +284,11 @@ export default function BrainClients({
             },
             cell: ({ row }) => {
                 const client = row.original;
+
+                if (client.isOwnCompany) {
+                    return null;
+                }
+
                 const canErase =
                     client.latest_export_id !== null &&
                     client.latest_export_status === 'exported';
@@ -295,20 +298,6 @@ export default function BrainClients({
                         aria-label={t('brain.clients.colActions')}
                         className="ml-auto"
                     >
-                        <HeaderIconButton
-                            variant="outline"
-                            size="icon-sm"
-                            label={t('brain.clients.manageProducts')}
-                            asChild
-                        >
-                            <Link
-                                href={clientsRoutes.products.index.url(
-                                    client.id,
-                                )}
-                            >
-                                <Package className="size-3.5" />
-                            </Link>
-                        </HeaderIconButton>
                         <HeaderIconButton
                             type="button"
                             variant="outline"
@@ -341,18 +330,24 @@ export default function BrainClients({
                                 </a>
                             </HeaderIconButton>
                         ) : null}
-                        <DropdownMenu>
+                        <DropdownMenu modal={false}>
                             <DropdownMenuTrigger asChild>
                                 <HeaderIconButton
                                     type="button"
                                     variant="outline"
                                     size="icon-sm"
-                                    label={t('brain.clients.switchClient')}
+                                    label={t('a11y.moreActions')}
                                 >
-                                    <ArrowRightLeft className="size-3.5" />
+                                    <Ellipsis className="size-3.5" />
                                 </HeaderIconButton>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end">
+                                <DropdownMenuItem
+                                    onSelect={() => openEdit(client)}
+                                >
+                                    <Pencil aria-hidden="true" />
+                                    {t('brain.clients.edit')}
+                                </DropdownMenuItem>
                                 <DropdownMenuItem
                                     onSelect={() =>
                                         switchScope('company', client.id)
@@ -442,12 +437,8 @@ export default function BrainClients({
                     ) : (
                         <DataTable
                             columns={columns}
-                            data={filteredClients}
+                            data={filteredCompanies}
                             getRowId={(client) => client.id}
-                            onRowClick={openEdit}
-                            getRowProps={() => ({
-                                className: 'cursor-pointer',
-                            })}
                         />
                     )}
                 </PageLayout>

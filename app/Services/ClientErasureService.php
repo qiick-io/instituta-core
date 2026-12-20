@@ -86,6 +86,7 @@ final class ClientErasureService
             // lock order (CredentialLockService, #379), before the organisation and request rows.
             $this->lockCredentials($company->organisation_id, $company->id, $productIds);
             Organisation::query()->lockForUpdate()->findOrFail($company->organisation_id);
+            $this->inventory->assertNoPendingSourceMoves($company->organisation_id);
             $request = OffboardingRequest::query()->lockForUpdate()->findOrFail($request->id);
             if ($request->status !== OffboardingStatusEnum::Exported) {
                 throw new InvalidArgumentException('Offboarding request must be exported before erase.');

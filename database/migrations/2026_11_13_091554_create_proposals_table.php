@@ -19,7 +19,7 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->uuid('organisation_id');
             $table->uuid('source_id');
-            $table->foreignUuid('proposed_by_principal_id')->nullable()->index()->constrained('principals')->nullOnDelete();
+            $table->uuid('proposed_by_principal_id')->nullable()->index();
             $table->foreignUuid('api_key_id')->nullable()->index()->constrained('api_keys')->nullOnDelete();
             $table->uuid('request_id');
             $table->string('status', 32);
@@ -29,6 +29,8 @@ return new class extends Migration
             $table->dateTime('updated_at');
 
             $table->foreign(['organisation_id', 'source_id'], 'proposal_batches_source_fk')->references(['organisation_id', 'id'])->on('sources')->restrictOnDelete();
+            $table->foreign(['organisation_id', 'proposed_by_principal_id'], 'proposal_batches_actor_fk')->references(['organisation_id', 'id'])->on('principals')->restrictOnDelete();
+            $table->index(['organisation_id', 'proposed_by_principal_id'], 'proposal_batches_actor_fk_index');
             $table->unique(['organisation_id', 'source_id', 'id'], 'proposal_batches_org_source_id_unique');
             $table->unique(['organisation_id', 'source_id', 'api_key_id', 'request_id'], 'proposal_batches_request_unique');
             $table->index(['status', 'expires_at'], 'proposal_batches_expiry_index');

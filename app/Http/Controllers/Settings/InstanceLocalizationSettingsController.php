@@ -36,8 +36,6 @@ final class InstanceLocalizationSettingsController extends Controller
         $this->settings->save($values);
         $this->logInstanceSettingsUpdate($request, 'localization', $values);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Settings saved.')]);
-
         return to_route('instance.localization.edit');
     }
 }

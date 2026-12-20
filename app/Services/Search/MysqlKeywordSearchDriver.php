@@ -31,6 +31,9 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     /** Most broad grants can authorize the entire page with one bounded key lookup. */
     private const int OVERFETCH_LIMIT = 256;
 
+    /** A small scope can reuse its eligible item IDs across the remaining full-text probes. */
+    private const int ITEM_FILTER_LIMIT = 1024;
+
     /** Larger bodies stay in MySQL even during the shortlisted phrase checks. */
     private const int INLINE_BODY_BYTES = 65536;
 
@@ -169,8 +172,10 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     private function relevanceShortlist(string $organisationId, array $words, Builder $allowedItems): array
     {
         $sectionIds = [];
+        $allowedItemIds = null;
+
         foreach (MysqlKeywordLexemesService::relevanceQueries($organisationId, $words) as $booleanQuery) {
-            $sectionIds = [...$sectionIds, ...$this->shortlist($booleanQuery, $allowedItems, $sectionIds)];
+            $sectionIds = [...$sectionIds, ...$this->shortlist($booleanQuery, $allowedItems, $sectionIds, $allowedItemIds)];
             if (count($sectionIds) === self::CANDIDATE_LIMIT) {
                 break;
             }
@@ -185,9 +190,10 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
      * never crowd visible candidates out, even when they dominate the first page.
      *
      * @param  list<string>  $selectedSectionIds
+     * @param  list<string>|false|null  $allowedItemIds  Null until tried, false when the set cannot be reused.
      * @return list<string>
      */
-    private function shortlist(string $booleanQuery, Builder $allowedItems, array $selectedSectionIds): array
+    private function shortlist(string $booleanQuery, Builder $allowedItems, array $selectedSectionIds, array|false|null &$allowedItemIds): array
     {
         $limit = self::CANDIDATE_LIMIT - count($selectedSectionIds);
         $matching = DB::table('mysql_keyword_sections')->useWritePdo()
@@ -195,17 +201,36 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
             ->whereNotIn('mysql_keyword_sections.section_id', $selectedSectionIds)
             ->select(['mysql_keyword_sections.section_id', 'mysql_keyword_sections.item_id'])
             ->orderBy('mysql_keyword_sections.tokens')->orderBy('mysql_keyword_sections.section_id');
+
         $page = (clone $matching)->limit(self::OVERFETCH_LIMIT)->get();
         if ($page->isEmpty()) {
             return [];
         }
 
-        $allowedIds = (clone $allowedItems)->whereIn('items.id', $page->pluck('item_id')->unique()->all())->pluck('id');
-        $allowedKeys = array_fill_keys($allowedIds->all(), true);
+        $allowedKeys = array_fill_keys(is_array($allowedItemIds) ? $allowedItemIds
+            : (clone $allowedItems)->whereIn('items.id', $page->pluck('item_id')->unique()->all())->pluck('id')->all(), true);
         $visible = $page->filter(static fn (object $section): bool => isset($allowedKeys[$section->item_id]));
 
         if ($visible->count() >= $limit || $page->count() < self::OVERFETCH_LIMIT) {
             return array_values($visible->take($limit)->map(static fn (object $section): string => (string) $section->section_id)->all());
+        }
+
+        // Reuse a complete set only within one consistent snapshot. Try once, after a wide
+        // page falls short, so a large perimeter never repeats a discarded ID lookup.
+        if ($allowedItemIds === null) {
+            $allowedItemIds = false;
+            if ($allowedItems->limit === null && $allowedItems->offset === null && $allowedItems->unions === null
+                && DB::transactionLevel() === 1 && DB::connection()->scalar('select @@transaction_isolation', [], false) === 'REPEATABLE-READ') {
+                $itemIds = (clone $allowedItems)->distinct()->limit(self::ITEM_FILTER_LIMIT + 1)->pluck('id');
+                if ($itemIds->count() <= self::ITEM_FILTER_LIMIT) {
+                    $allowedItemIds = array_values($itemIds->map(static fn (mixed $itemId): string => (string) $itemId)->all());
+                }
+            }
+        }
+
+        if (is_array($allowedItemIds)) {
+            return array_values($matching->whereIn('mysql_keyword_sections.item_id', $allowedItemIds)
+                ->limit($limit)->pluck('mysql_keyword_sections.section_id')->all());
         }
 
         $authorized = $matching->joinSub((clone $allowedItems)->distinct(), 'allowed_items', 'allowed_items.id', '=', 'mysql_keyword_sections.item_id')

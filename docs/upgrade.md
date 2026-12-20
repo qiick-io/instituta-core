@@ -36,6 +36,16 @@ Remove the other retired variables from Laravel Cloud and any build or worker ov
 
 After the deploy, confirm that `php artisan mcp-oauth:check` shows the saved OAuth and CIMD state.
 
+### MCP OAuth 1.0.0-rc.3
+
+Browser-bound consent requires a public HTTPS `APP_URL`. The Docker example's HTTP URL is for local setup. Before using Connected apps on a self-hosted install, terminate TLS at a reverse proxy, preserve the public host, and configure `TRUSTED_PROXIES` with the proxy's literal IP addresses as seen by Laravel. Use a comma-separated list. Keep the application listener private and have the edge replace incoming forwarding headers with its own, including `X-Forwarded-Proto: https`. Laravel Cloud uses Laravel's managed ingress handling when `TRUSTED_PROXIES` is unset. Restart authorizations opened before the upgrade.
+
+To approve an app or revoke one as an organisation administrator, confirm with a user-verified passkey or your password and a confirmed authenticator code. Enroll one of these methods under **Settings → Security** if needed. Deny stays available on the consent page. If an approval fails validation, correct the selection and confirm your identity again to submit it.
+
+An organisation owner can manage grants for the organisation they own. Instance super-administrators can select any organisation. Changing or resetting a password expires unused confirmation proofs. Existing app grants remain active until revocation or an account-wide security action such as signing out other browsers, revoking sessions, or disabling or resetting two-factor authentication.
+
+Instituta currently has no staff impersonation interface. Any integration that impersonates a user must set the browser session's `impersonated_by` key to the original actor for the entire impersonation session. The confirmation flow and protected actions refuse such sessions.
+
 ## Proposal decisions
 
 Remove calls to `PATCH /api/v1/proposals/{id}` from clients that accept or reject proposals. Authenticated API keys receive `403 forbidden` for either decision, and MCP has no decision tool. Continue submitting proposals through REST or MCP and direct a signed-in reviewer to **Review → Proposals** to decide them. Delete the retired `INSTITUTA_AGENTS_CAN_ACCEPT_PROPOSALS` variable from `.env`.
@@ -43,6 +53,10 @@ Remove calls to `PATCH /api/v1/proposals/{id}` from clients that accept or rejec
 ## Native publishing
 
 Existing API keys and OAuth grants with `brain:write` can now publish native changes immediately in a **Direct** scope, subject to the creator's current permissions. With one active human member and no explicit publishing rule, the organisation defaults to Direct. To retain review for every native write, select the relevant organisation, company or product and choose **Always review** in **Review → Proposals → Native publishing** before resuming connected clients. Child scopes inherit the nearest explicit rule unless they have one of their own.
+
+New native documents start as untrusted notes, including in an authoritative store. Update importers to declare `type`, `trust` and optional rule `severity` when an eligible publisher needs governing content. The native store's current trust still caps document trust. Native create paths fold to lowercase, so use the path returned by the tool for later writes. If a batch is retried, send the same `Idempotency-Key` UUID and documents. [MCP proposal contract](CONTRACTS.md#310-instituta_propose--post-proposals)
+
+If MCP requests fail on Laravel Cloud or a Cloudflare-fronted host with HTTP 403 and `error code: 1010`, turn off Browser Integrity Check for the Instituta environment. [Troubleshooting](troubleshooting.md#mcp-returns-http-403-with-cloudflare-error-1010)
 
 A reviewer can decide an older web draft when its submission audit is available. If that audit has expired, submit a new draft in the web editor.
 
@@ -64,13 +78,15 @@ Existing imports keep any narrower visibility until their next sync. That sync r
 
 ## Recreate an earlier beta database
 
-The 1.0 connector and native publishing schema is folded into the existing create migrations. Confirm the database is disposable before following the reset procedure below. Recreate existing source registrations and Git credentials after resetting and reimport their content.
+The 1.0 connector and native publishing schema is folded into the existing create migrations. A database that ran the legacy Git schema requires a reset before this version can serve requests or run workers. There is no in-place converter for the old Git credentials, source registrations, webhook verifiers or native batch history. Confirm the database is disposable before following the reset procedure below.
 
-Pre-release schema changes such as `proposals.materialisation_attempt` are folded into their create migrations. `instituta:check` validates live table and column names, supported native base types, and nullability for ordinary columns even when those migrations are already recorded. Type comparisons ignore string length limits, and generated columns are checked for presence and base type. An upgrade exits with `beta schema drift: reset the database (docs/upgrade.md)` if this check fails. Run `php artisan instituta:check` directly to identify the differences.
+Pre-release schema changes such as `proposals.materialisation_attempt` are folded into their create migrations. `instituta:check` validates live table and column names, supported native base types, and nullability for ordinary columns even when those migrations are already recorded. It also rejects the retired `git_credentials` table and the `sources.git_credential_id` and `sources.webhook_secret` columns. Type comparisons ignore string length limits, and generated columns are checked for presence and base type. An upgrade exits with `beta schema drift: reset the database (docs/upgrade.md)` if this check fails. Run `php artisan instituta:check` directly to identify the differences.
 
 After installing the new code and Composer dependencies, confirm that `.env` points to the disposable beta database, then run `php artisan migrate:fresh --drop-views --seed`, `php artisan instituta:upgrade` and `php artisan api-keys:check`. Use `--drop-views` so MySQL also drops leftover brain perimeter views.
 
-Recreation deletes every table and all data in that database. Reimport sources, re-enter Git credentials under Settings → Integrations, issue fresh API keys, and reconnect OAuth clients on the new installation. An installation that must keep its data needs a verified conversion before deploy.
+Recreation deletes every table and all data in that database. Before cutting over, stop old workers and verify backups and any needed exports, especially native content. Keep the backup and its encryption keys in separate protected stores. An installation that must keep its original source or batch identities needs a verified conversion before deploying this version.
+
+After resetting, recreate sources and enter Git credentials under Settings → Sources → Connections. Reconfigure each signed push webhook with the new source URL and secret from `php artisan instituta:source:webhook <source>`. Issue fresh API keys and reconnect OAuth clients. Rollback requires restoring the matching database backup and application version before resuming workers.
 
 ### Idempotency-Key columns (#379)
 

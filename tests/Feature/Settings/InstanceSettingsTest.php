@@ -221,7 +221,7 @@ it('saves the general settings and the app uses them', function (): void {
     $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.update'), generalSettingsPayload())
         ->assertRedirect(route('instance.edit'))
-        ->assertInertiaFlash('toast.type', 'success');
+        ->assertInertiaFlashMissing('toast');
 
     $settings = app(SettingsRepositoryService::class);
 
@@ -248,7 +248,7 @@ it('saves the authentication and security settings and the app uses them', funct
     $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.security.update'), securitySettingsPayload())
         ->assertRedirect(route('instance.security.edit'))
-        ->assertInertiaFlash('toast.type', 'success');
+        ->assertInertiaFlashMissing('toast');
 
     $settings = app(SettingsRepositoryService::class);
 
@@ -344,7 +344,7 @@ it('saves the default language and uses it after the user and cookie choice', fu
     $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.localization.update'), ['default_language' => 'de'])
         ->assertRedirect(route('instance.localization.edit'))
-        ->assertInertiaFlash('toast.type', 'success');
+        ->assertInertiaFlashMissing('toast');
 
     auth()->logout();
 
@@ -367,7 +367,7 @@ it('saves the default appearance and uses it when there is no appearance cookie'
     $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('appearance.update'), ['default_appearance' => 'dark'])
         ->assertRedirect(route('appearance.edit'))
-        ->assertInertiaFlash('toast.type', 'success');
+        ->assertInertiaFlashMissing('toast');
 
     expect(app(SettingsRepositoryService::class)->defaultAppearance())->toBe('dark');
 

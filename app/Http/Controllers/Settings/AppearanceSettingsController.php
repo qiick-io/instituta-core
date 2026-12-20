@@ -55,8 +55,6 @@ final class AppearanceSettingsController extends Controller
         $saveBranding->execute($request->brandingUploads(), $request->brandingRemovals());
         $this->logInstanceSettingsUpdate($request, 'appearance', $values);
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Settings saved.')]);
-
         return to_route('appearance.edit');
     }
 }

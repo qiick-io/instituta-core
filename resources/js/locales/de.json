@@ -296,9 +296,46 @@
             "confirmTitle": "Zugriff widerrufen für {{name}}?",
             "confirmDescription": "Diese App benötigt deine Erlaubnis, um sich erneut zu verbinden.",
             "tabApps": "Ihre Apps",
-            "tabClients": "Clients",
-            "clientsEmptyTitle": "Noch keine registrierten Clients",
-            "clientsEmptyDescription": "Eingehende OAuth- und MCP-Clients dieser Instanz erscheinen hier."
+            "tabClients": "Freigaben der Organisation",
+            "tabsLabel": "Ansichten verbundener Apps",
+            "refresh": "Liste aktualisieren",
+            "pending": "Widerruf läuft",
+            "credentialsDisabled": "Die Zugangsdaten sind deaktiviert. Aktualisiere die Liste, um den Abschluss des Widerrufs zu prüfen.",
+            "revokedWithReason": "Widerrufen · {{reason}}",
+            "revokeFailed": "Der Zugriff konnte nicht widerrufen werden. Aktualisiere die Liste und versuche es erneut.",
+            "reasons": {
+                "user": "Von dir widerrufen",
+                "admin": "Durch die Administration widerrufen",
+                "reuse": "Refresh-Token erneut verwendet",
+                "reconsent": "Neue Autorisierung",
+                "owner": "Vom Eigentümer widerrufen",
+                "client": "Von der App widerrufen",
+                "expired": "Abgelaufen",
+                "security": "Sicherheitsänderung",
+                "signed_out_everywhere": "Auf anderen Browsern abgemeldet",
+                "two_factor_reset": "Wiederherstellungscodes zurückgesetzt",
+                "two_factor_disabled": "Zwei-Faktor-Authentifizierung deaktiviert",
+                "sessions_revoked": "Sitzungen widerrufen",
+                "admin_grant": "Durch die Administration widerrufen",
+                "unknown": "Grund nicht verfügbar"
+            },
+            "admin": {
+                "client": "App",
+                "user": "Konto",
+                "status": "Status",
+                "active": "Aktiv",
+                "revoked": "Widerrufen",
+                "userId": "Konto-ID",
+                "clientId": "App-ID",
+                "idHint": "Gib eine vollständige App- oder Konto-ID ein.",
+                "loadFailed": "Die Freigaben der Organisation konnten nicht geladen werden.",
+                "counts": "{{active}} aktiv · {{revoked}} widerrufen",
+                "empty": "Keine Freigaben entsprechen diesen Filtern.",
+                "noOrganisations": "Diese Instanz hat keine Organisationen.",
+                "previous": "Zurück",
+                "next": "Weiter",
+                "confirm": "Widerrufe den Zugriff für {{name}}."
+            }
         },
         "sessions": {
             "breadcrumb": "Sitzungen",
@@ -797,7 +834,9 @@
                 "moveTitle": "Zu einem anderen Kunden oder Produkt verschieben",
                 "current": "Aktuell verknüpft mit {{scope}}",
                 "saveFirst": "Speichere die Einstellungen der Quelle, bevor du sie verschiebst.",
+                "saveFirstFields": "Speichere deine ungespeicherten Änderungen an {{fields}}, bevor du sie verschiebst.",
                 "reviewMove": "Verschiebung prüfen",
+                "reviewMoveBeforeSave": "Ein Verschiebungsziel ist ausgewählt. Drücke Verschiebung prüfen, um es zu bestätigen — Änderungen speichern verschiebt diese Quelle nicht.",
                 "confirmTitle": "{{name}} verschieben?",
                 "confirmDescription": "Verschiebe diese Quelle und alle indexierten Inhalte von {{from}} nach {{to}}. Der Zugriff richtet sich nach dem Zielbereich. Bestätige die Freigabe hier, wenn sie bestehen bleiben soll. Beim Wechsel in ein anderes Unternehmen wird die Vertrauensstufe zurückgesetzt. Die Freigabe für personenbezogene Daten muss erneut erteilt werden.",
                 "keepSharing": "Diese Unternehmensquelle weiterhin in der Organisation freigeben",
@@ -1076,7 +1115,9 @@
         },
         "keys": {
             "nativePublish": "Native Änderungen veröffentlichen",
+            "nativePublishDescription": "Schreiben ist erforderlich, um berechtigte native Änderungen im Nur-Veröffentlichungsmodus zu veröffentlichen, wenn der Schlüsselersteller Live-Veröffentlichungsrechte hat, und für geschützte Änderungen an maßgeblichen Dokumenten. Im Direktmodus kann Brain-Schreiben allein berechtigte gewöhnliche native Änderungen ohne diese Freigabe veröffentlichen. Manche Änderungen gehen weiterhin in die Prüfung. Bei Kein Zugriff kann ein erlaubtes Brain-Lesen weiterhin maßgebliches Material innerhalb seines Perimeters abfragen, aber dieser Schlüssel kann die Veröffentlichungsfreigabe nicht nutzen.",
             "nativeDelete": "Native Löschungen beantragen",
+            "nativeDeleteDescription": "Schreiben lässt diesen Schlüssel die Löschung nativer Dokumente beantragen. Das Anwenden der Löschung braucht weiterhin einen angemeldeten Prüfer mit Löschrechten, Brain-Schreiben auf dem Schlüssel, die Live-Löschberechtigung des Erstellers und die Veröffentlichungsfreigabe, wenn das Ziel maßgeblich ist. Für diese Zeile gibt es kein Lesen. Kein Zugriff bedeutet, dass dieser Schlüssel keine Löschungen beantragen kann.",
             "title": "API-Schlüssel",
             "description": "Schreibgeschützte Liste der Schlüssel dieses Owners. Erstellen und Widerrufen bleiben in Artisan.",
             "artisanHint": "Erstelle einen Schlüssel pro Agent; widerrufe ihn hier, wenn der Agent aufhören soll.",
@@ -1106,7 +1147,8 @@
             "fieldMaxVisibility": "Höchste Sichtbarkeit",
             "colPrincipal": "Principal",
             "scopeRequired": "Wähle Lese- oder Schreibzugriff für das Brain.",
-            "scopeDescription": "Lesen erlaubt Abfragen im Brain über MCP und REST. Schreiben schließt Lesen ein. Änderungen im nativen Speicher können bei der Einstellung „Direkt“ sofort veröffentlicht werden. Andere Änderungen benötigen gegebenenfalls die Prüfung durch eine angemeldete Person.",
+            "oauthScopeDescription": "Kein Zugriff hält die Brain-MCP-Werkzeuge für diesen Client zurück. Lesen fragt das Brain über MCP innerhalb der gewählten Organisation und Einschränkungen ab. Schreiben erstellt auch Vorschläge innerhalb dieser Grenzen; natives Veröffentlichen folgt weiterhin den Publish- und Delete-Freigaben und dem Veröffentlichungsmodus des Scopes. Manche Änderungen brauchen weiterhin eine angemeldete Prüfung. Dieses OAuth-Credential kann die REST-API nicht aufrufen.",
+            "scopeDescription": "Kein Zugriff verhindert die Ausstellung dieses Schlüssels, weil mindestens Lesen erforderlich ist. Lesen fragt das Brain über MCP und REST innerhalb des gewählten Bereichs und der Einschränkungen ab. Schreiben erzeugt auch Vorschläge innerhalb dieser Grenzen; die native Veröffentlichung folgt weiterhin den Freigaben Veröffentlichen und Löschen sowie dem Veröffentlichungsmodus des Bereichs. Manche Änderungen brauchen weiterhin einen angemeldeten Prüfer.",
             "issuerWriteDisabled": "Schreibschlüssel brauchen eine Rolle, die Brain-Änderungen vorschlagen darf. Dein aktueller Zugang kann nur Lese-Schlüssel ausstellen.",
             "guestWriteDisabled": "Gastschlüssel können das Brain lesen. Wähle eine andere Rolle, um Vorschläge zu erlauben.",
             "rotateError": "Der API-Schlüssel konnte nicht rotiert werden.",
@@ -1116,7 +1158,9 @@
             "brainAccess": "Brain-Zugriff",
             "brainAccessDescription": "Begrenzt, was dieser Schlüssel im Brain sehen und als wen er handeln darf.",
             "sourcesResourceLabel": "Quellen (MCP-Tools)",
-            "sourcesScopeDescription": "Lesen listet Quellen und ihren Sync-Status. Schreiben fügt außerdem Quellen mit einer bestehenden Verbindung hinzu, ändert ihre Einstellungen und startet Syncs, im Rahmen deiner eigenen Berechtigungen. Schreiben erfordert die Rolle Owner. Schlüssel verarbeiten nie Geheimnisse; höheres Vertrauen und personenbezogene Daten bestätigt eine Person."
+            "sourcesScopeDescription": "Kein Zugriff verweigert die Quellverwaltungs-Werkzeuge. Lesen listet den Quellstatus im Bereich und kann für Owner nutzbare Verbindungen auflisten. Schreiben kann keine Quellen hinzufügen. Es kann Syncs einreihen, Repository-Sync-Zeitpläne ändern, berechtigtes Repository-Vertrauen senken und geschützte Änderungen beantragen. Schreiben erfordert, dass Schlüssel und Ersteller Owner des gesamten Bereichs sind, ohne Bereichs- oder Ordnergrenzen. Schlüssel verarbeiten nie Geheimnisse; höheres Vertrauen und personenbezogene Daten bestätigt eine Person.",
+            "scopeDescriptionGuest": "Kein Zugriff verhindert die Ausstellung dieses Schlüssels, weil mindestens Lesen erforderlich ist. Gastschlüssel können nur Lesen nutzen, um innerhalb des gewählten Bereichs und der Einschränkungen abzufragen. Schreiben ist für Gäste nicht verfügbar.",
+            "scopeDescriptionIssuerReadOnly": "Kein Zugriff verhindert die Ausstellung dieses Schlüssels, weil mindestens Lesen erforderlich ist. Lesen fragt innerhalb des gewählten Bereichs und der Einschränkungen ab. Ihr aktueller Zugriff kann nur Leseschlüssel ausstellen, daher ist Schreiben hier nicht verfügbar."
         },
         "clients": {
             "title": "Kunden",
@@ -1145,7 +1189,6 @@
             "saveCreate": "Kunde anlegen",
             "saveEdit": "Änderungen speichern",
             "cancel": "Abbrechen",
-            "manageProducts": "Produkte",
             "export": "Exportieren",
             "downloadExport": "Export herunterladen",
             "erase": "Löschen",
@@ -1171,7 +1214,6 @@
             "create": "Neues Produkt",
             "edit": "Bearbeiten",
             "switchProduct": "Zum Produkt wechseln",
-            "backToClients": "Zurück zu Kunden",
             "createTitle": "Neues Produkt",
             "createDescription": "Produkt unter {{client}} hinzufügen.",
             "editTitle": "Produkt bearbeiten",
@@ -1438,6 +1480,11 @@
                 "dismissed": "Verworfen"
             }
         },
+        "sourceItems": {
+            "path": "Pfad",
+            "emptyTitle": "Keine Dateien in dieser Quelle",
+            "emptyDescription": "Dateien erscheinen hier, sobald die Quelle lesbare Inhalte enthält."
+        },
         "explorer": {
             "searchPlaceholder": "Datei finden…",
             "treeLabel": "Gehirn-Dateien",
@@ -1633,7 +1680,16 @@
             "rolesLocked": "Sie können Ihre eigenen Rollen nicht ändern.",
             "groupsHint": "Gruppenrollen werden für Admin-Berechtigungen mit den direkten Rollen vereint.",
             "groupsPlaceholder": "Gruppen auswählen",
-            "username": "Benutzername"
+            "username": "Benutzername",
+            "create": "Benutzer erstellen",
+            "save": "Benutzer speichern"
+        },
+        "sessions": {
+            "revoke": "Sitzungen widerrufen",
+            "confirm": "Widerrufe alle Browser-Sitzungen und verbundenen Apps für {{name}}.",
+            "revoked": "Browser-Sitzungen und verbundene Apps wurden widerrufen.",
+            "appsIncomplete": "Browser-Sitzungen wurden widerrufen. Der Widerruf verbundener Apps ist noch offen.",
+            "failed": "Browser-Sitzungen konnten nicht widerrufen werden."
         }
     },
     "roles": {
@@ -1788,6 +1844,8 @@
             "submit": "Passwort zurücksetzen"
         },
         "confirmPassword": {
+            "recoverAccount": "Abmelden und Passwort zurücksetzen",
+            "recoveryHelp": "Wenn du deine Identität nicht bestätigen kannst, setze dein Passwort per E-Mail zurück. Melde dich danach erneut an, um eine Bestätigungsmethode einzurichten.",
             "title": "Passwort bestätigen",
             "description": "Dies ist ein geschützter Bereich. Bitte bestätigen Sie Ihr Passwort, um fortzufahren.",
             "head": "Passwort bestätigen",
@@ -1951,8 +2009,12 @@
             "bulkForceDeleteTitle_one": "{{count}} ausgewählte Gruppe endgültig löschen?",
             "bulkForceDeleteTitle_other": "{{count}} ausgewählte Gruppen endgültig löschen?",
             "bulkForceDeleteDescription": "Ausgewählte Gruppen werden dauerhaft entfernt. Das kann nicht rückgängig gemacht werden.",
+            "bulkForceDeletePhrase_one": "{{count}} Gruppe endgültig löschen",
+            "bulkForceDeletePhrase_other": "{{count}} Gruppen endgültig löschen",
             "forceDeleteTitle": "Gruppe „{{name}}“ endgültig löschen?",
-            "forceDeleteDescription": "Diese Gruppe wird dauerhaft entfernt. Das kann nicht rückgängig gemacht werden."
+            "forceDeleteDescription": "Diese Gruppe wird dauerhaft entfernt. Das kann nicht rückgängig gemacht werden.",
+            "actionFailed": "Die Aktion ist fehlgeschlagen. Erneut versuchen oder abbrechen.",
+            "restoreFailed": "Die Wiederherstellung ist fehlgeschlagen. Erneut versuchen."
         },
         "title": "Gruppen",
         "newGroup": "Neue Gruppe",
@@ -2081,7 +2143,7 @@
         },
         "scopes": {
             "legend": "Berechtigungen",
-            "description": "Was der Schlüssel mit jeder Ressource tun darf. Schreiben schließt Lesen ein.",
+            "description": "Jede Zeile benennt eine Ressource. Kein Zugriff verweigert die Berechtigung dieser Zeile. Lesen erlaubt die Anzeigevorgänge der Ressource, sofern vorhanden. Schreiben schließt diese Lesevorgänge ein, sofern vorhanden, und erlaubt die Änderungsvorgänge der Ressource. Die Zeile unter jeder Bezeichnung entspricht dem, was der Server für die Ressource erlaubt; manche Zeilen sind nur Schreiben.",
             "none": "Kein Zugriff",
             "unavailable": "Mit Ihrem Konto können Sie keinen Zugriff auf diese Ressource gewähren.",
             "unavailableLevel": "Die gewählte Zugriffsstufe ist nicht verfügbar. Wählen Sie eine andere Stufe.",
@@ -2091,7 +2153,8 @@
             "setAll": "Alle setzen auf",
             "setAllPlaceholder": "Stufe wählen",
             "maximum": "Maximal verfügbar",
-            "maximumAvailable": "Höchste gewährbare Stufe: {{level}}."
+            "maximumAvailable": "Höchste gewährbare Stufe: {{level}}.",
+            "missingDescription": "Für diese Berechtigung liegt keine Produktbeschreibung vor. Prüfen Sie, was der Server erlaubt, bevor Sie sie gewähren."
         },
         "secret": {
             "createdTitle": "Schlüssel für „{{name}}“ kopieren",
@@ -2214,7 +2277,8 @@
         },
         "badge": {
             "expired": "Abgelaufen",
-            "expiring": "Läuft {{when}} ab"
+            "expiring": "Läuft {{when}} ab",
+            "unusable": "Token ersetzen"
         },
         "kinds": {
             "github_fine_grained": "GitHub Fine-grained-Token",
@@ -2348,7 +2412,12 @@
             "effectiveAccess": "Dieser Client kann…",
             "unavailable": "Du hast keinen Zugriff, den du mit diesem Client teilen kannst.",
             "deny": "Ablehnen",
-            "approve": "Verbinden"
+            "approve": "Verbinden",
+            "topLevel": "Starte die Autorisierung in einem eigenständigen Browser-Tab.",
+            "stepUp": "Bestätige deine Identität, um diese App zu verbinden.",
+            "sensitiveRequiresWrite": "Wähle Schreibzugriff, um diese zusätzlichen Berechtigungen zu aktivieren.",
+            "publishScope": "Veröffentlichung von Änderungen an der Wissensbasis zulassen",
+            "deleteScope": "Löschanfragen für Wissenseinträge zulassen"
         }
     },
     "passwordInput": {
@@ -2374,5 +2443,42 @@
         "description": "Versuchen Sie erneut, diese Ergebnisse zu laden.",
         "retrying": "Erneuter Versuch…",
         "retry": "Erneut versuchen"
+    },
+    "stepUp": {
+        "title": "Identität bestätigen",
+        "passkey": "Passkey",
+        "totp": "Authenticator-Code",
+        "passwordAndTotp": "Passwort und Authenticator-Code",
+        "identityProvider": "Erneut beim Identitätsanbieter anmelden",
+        "recoveryCode": "Wiederherstellungscode",
+        "code": "Authenticator-Code eingeben",
+        "password": "Aktuelles Passwort",
+        "confirm": "Bestätigen",
+        "anotherMethod": "Andere Methode verwenden",
+        "loading": "Verfügbare Methoden werden geprüft…",
+        "loadFailed": "Verfügbare Bestätigungsmethoden konnten nicht geprüft werden.",
+        "blocked": "Für diese Aktion ist keine geeignete Bestätigungsmethode verfügbar.",
+        "enrolMethod": "Füge in den Sicherheitseinstellungen eine Bestätigungsmethode hinzu, um fortzufahren.",
+        "setUpMethod": "Passkey oder 2FA einrichten",
+        "expired": "Deine Bestätigung ist abgelaufen. Bestätige deine Identität erneut.",
+        "invalid": "Die Anmeldedaten konnten nicht geprüft werden. Versuche es erneut.",
+        "sessionEnded": "Deine Sitzung ist beendet. Melde dich erneut an.",
+        "throttled": "Zu viele Anfragen. Warte eine Minute und versuche es erneut."
+    },
+    "managePasskeys": {
+        "title": "Passkeys",
+        "description": "Passkeys für die Anmeldung ohne Passwort verwalten.",
+        "empty": "Noch keine Passkeys",
+        "name": "Passkey-Name",
+        "namePlaceholder": "z. B. MacBook Pro",
+        "created": "Hinzugefügt {{date}}",
+        "lastUsed": "Zuletzt verwendet {{date}}",
+        "add": "Passkey hinzufügen",
+        "delete": "Löschen",
+        "deleteConfirmTitle": "Passkey entfernen",
+        "deleteConfirmDescription": "Passkey \"{{name}}\" entfernen? Sie können ihn dann nicht mehr zur Anmeldung verwenden.",
+        "deleteConfirm": "Passkey entfernen",
+        "unsupported": "Passkeys werden in diesem Browser nicht unterstützt.",
+        "needHttps": "Passkeys benötigen HTTPS."
     }
 }

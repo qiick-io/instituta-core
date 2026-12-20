@@ -462,13 +462,14 @@ export function ProposeChangeDrawer({
                                     />
                                     <Button
                                         type="button"
-                                        variant="outline"
+                                        variant="primary-outline"
                                         disabled={
                                             isDrafting ||
                                             draftRequest.trim() === ''
                                         }
                                         onClick={draftWithAi}
                                     >
+                                        <Sparkles aria-hidden="true" />
                                         {isDrafting
                                             ? t('brain.propose.aiDrafting')
                                             : t('brain.propose.aiDraft')}

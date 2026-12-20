@@ -21,7 +21,10 @@ import {
 } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 import { LogoField } from '@/components/brain/logo-field';
+import { useSlugAutofill } from '@/hooks/use-slug-autofill';
 import { STRING_LIMITS } from '@/lib/string-limits';
+
+const PRODUCT_SLUG_MAX_LENGTH = 64;
 
 const EMPTY_PRODUCT_FORM: {
     name: string;
@@ -73,6 +76,10 @@ export function ProductFormDrawer({
         ...EMPTY_PRODUCT_FORM,
     });
     const isCreate = editing === null;
+    const { suggestSlug, setHasEditedSlug } = useSlugAutofill({
+        isCreate,
+        maximumLength: PRODUCT_SLUG_MAX_LENGTH,
+    });
 
     useEffect(() => {
         if (!open) {
@@ -89,8 +96,9 @@ export function ProductFormDrawer({
             });
         } else {
             setForm({ ...EMPTY_PRODUCT_FORM });
+            setHasEditedSlug(false);
         }
-    }, [editing, open]);
+    }, [editing, open, setHasEditedSlug]);
 
     const formProps = editing
         ? ClientProductsController.update.form({
@@ -148,12 +156,18 @@ export function ProductFormDrawer({
                                         id="product_name"
                                         name="name"
                                         value={form.name}
-                                        onChange={(event) =>
+                                        onChange={(event) => {
+                                            const name = event.target.value;
+                                            const suggestion =
+                                                suggestSlug(name);
+
                                             setForm((current) => ({
                                                 ...current,
-                                                name: event.target.value,
-                                            }))
-                                        }
+                                                name,
+                                                slug:
+                                                    suggestion ?? current.slug,
+                                            }));
+                                        }}
                                         required
                                         maxLength={STRING_LIMITS.NAME}
                                         aria-invalid={
@@ -182,14 +196,18 @@ export function ProductFormDrawer({
                                         id="product_slug"
                                         name="slug"
                                         value={form.slug}
-                                        onChange={(event) =>
+                                        onChange={(event) => {
+                                            setHasEditedSlug(true);
                                             setForm((current) => ({
                                                 ...current,
                                                 slug: event.target.value,
-                                            }))
-                                        }
+                                            }));
+                                        }}
                                         required
-                                        maxLength={64}
+                                        maxLength={PRODUCT_SLUG_MAX_LENGTH}
+                                        autoCorrect="off"
+                                        autoCapitalize="none"
+                                        spellCheck={false}
                                         className="font-mono text-sm"
                                         aria-invalid={
                                             errors.slug ? true : undefined

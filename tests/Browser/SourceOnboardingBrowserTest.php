@@ -183,7 +183,8 @@ it('creates a client and its product in Review and moves the source with confirm
 
     $source = Source::query()->syncable()->sole();
     expect($source->product?->name)->toBe('Example Product');
-    $page->click('button[aria-label="Edit"]')
+    $page->click('tbody button[aria-label="More actions"]')
+        ->click('[role="menuitem"]:has-text("Edit")')
         ->press('Move to another client or product')
         ->click('button[role="combobox"]:has-text("Choose a company or client")')
         ->click('[role="option"]:has-text("Second Client")')
@@ -260,7 +261,7 @@ it('checks and saves a private connection without leaving the Dashboard drawer',
         ->assertPathIs('/dashboard')
         ->assertNoJavaScriptErrors();
 
-    expect(Source::query()->sole()->git_credential_id)->toBe(GitCredential::query()->sole()->id);
+    expect(Source::query()->sole()->connection_id)->toBe(GitCredential::query()->sole()->id);
     $page->navigate(route('repositories.index', ['tab' => 'connections'], absolute: false))
         ->assertSee('github.com · example')
         ->assertSee('Team Handbook')

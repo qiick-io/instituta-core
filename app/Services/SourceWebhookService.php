@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Models\Organisation;
 use App\Models\Source;
+use Illuminate\Contracts\Encryption\DecryptException;
+use Illuminate\Database\Query\Builder;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Qiick\Outbound\Contracts\SeenWebhookIdStoreContract;
 use Qiick\Outbound\Webhooks\StandardWebhookVerifier;
@@ -20,9 +24,14 @@ use Qiick\Outbound\Webhooks\WebhookSecret;
  */
 final class SourceWebhookService
 {
+    private const string CHANNELS = 'connector_channels';
+
+    private const string VERIFIER = 'verification_config_ciphertext';
+
     public function __construct(
         private readonly SeenWebhookIdStoreContract $seenWebhookIds,
         private readonly StandardWebhookVerifier $standardWebhookVerifier,
+        private readonly ConnectorEncryptionService $encryption,
     ) {}
 
     /**
@@ -31,14 +40,85 @@ final class SourceWebhookService
     public function rotateSecret(Source $source): string
     {
         $secret = Str::random(48);
-        $source->forceFill(['webhook_secret' => $secret])->save();
+        DB::transaction(function () use ($source, $secret): void {
+            $this->lockSource($source);
+            $channel = $this->channel($source);
+            $channelId = $channel->lockForUpdate()->value('id');
+            $id = is_string($channelId) ? $channelId : Str::uuid7()->toString();
+            $attributes = [
+                'state' => 'active',
+                self::VERIFIER => $this->encryption->seal($source->organisation_id, self::CHANNELS, $id, self::VERIFIER, null, $secret),
+                'updated_at' => now(),
+            ];
+            if ($channelId === null) {
+                DB::table(self::CHANNELS)->insert([
+                    'id' => $id,
+                    'organisation_id' => $source->organisation_id,
+                    'source_id' => $source->id,
+                    'provider' => 'git',
+                    'kind' => 'git_push',
+                    'route_key' => hash('sha256', 'git-push:'.$source->id),
+                    'dedupe_namespace' => hash('sha256', 'git-push:'.$source->organisation_id.':'.$source->id),
+                    'created_at' => now(),
+                    ...$attributes,
+                ]);
+            } else {
+                $channel->update($attributes);
+            }
+        }, attempts: 3);
 
         return $secret;
     }
 
+    public function disable(Source $source): void
+    {
+        DB::transaction(function () use ($source): void {
+            $this->lockSource($source);
+            $this->channel($source)->delete();
+        }, attempts: 3);
+    }
+
+    /** The source projection can use this query without selecting the verifier. */
+    public function activeChannels(): Builder
+    {
+        return DB::table(self::CHANNELS)->where('provider', 'git')->where('kind', 'git_push')
+            ->where('state', 'active')->whereNotNull(self::VERIFIER);
+    }
+
+    public function hasSecret(Source $source): bool
+    {
+        return $this->channel($source)->useWritePdo()->where('state', 'active')->whereNotNull(self::VERIFIER)->exists();
+    }
+
+    private function channel(Source $source): Builder
+    {
+        return DB::table(self::CHANNELS)->where('organisation_id', $source->organisation_id)->where('source_id', $source->id)
+            ->where('provider', 'git')->where('kind', 'git_push')->where('route_key', hash('sha256', 'git-push:'.$source->id));
+    }
+
+    private function lockSource(Source $source): void
+    {
+        Organisation::query()->sharedLock()->findOrFail($source->organisation_id);
+        Source::query()->where('organisation_id', $source->organisation_id)->syncable()->lockForUpdate()->findOrFail($source->id);
+    }
+
+    private function secret(Source $source): ?string
+    {
+        $channel = $this->channel($source)->useWritePdo()->where('state', 'active')->first(['id', self::VERIFIER]);
+        if (! is_string($channel?->id) || ! is_string($channel->verification_config_ciphertext)) {
+            return null;
+        }
+
+        try {
+            return $this->encryption->open($source->organisation_id, self::CHANNELS, $channel->id, self::VERIFIER, null, $channel->verification_config_ciphertext);
+        } catch (DecryptException) {
+            return null;
+        }
+    }
+
     public function isSignatureValid(Source $source, string $payload, ?string $signatureHeader): bool
     {
-        $secret = $source->webhook_secret;
+        $secret = $this->secret($source);
 
         if ($secret === null || $secret === '' || $signatureHeader === null || ! str_starts_with($signatureHeader, 'sha256=')) {
             return false;
@@ -144,7 +224,7 @@ final class SourceWebhookService
      */
     public function standardWebhookSecret(Source $source): WebhookSecret
     {
-        $secret = $source->webhook_secret;
+        $secret = $this->secret($source);
 
         if (! is_string($secret) || $secret === '') {
             throw new WebhookException('Webhook secret is missing.');

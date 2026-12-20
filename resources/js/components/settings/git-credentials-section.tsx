@@ -33,6 +33,7 @@ export type GitCredentialRow = {
     is_expired: boolean;
     is_read_only: boolean;
     is_expiring_soon: boolean;
+    is_unusable: boolean;
     sources_count: number;
 };
 
@@ -311,6 +312,14 @@ function useConnectionColumns(
                 accessorKey: 'expires_at',
                 header: t('gitCredentials.columns.expires'),
                 cell: ({ row }) => {
+                    if (row.original.is_unusable) {
+                        return (
+                            <Badge variant="destructive">
+                                {t('gitCredentials.badge.unusable')}
+                            </Badge>
+                        );
+                    }
+
                     const label = formatRelativeTime(
                         Date.parse(row.original.expires_at) / 1000,
                         i18n.language,

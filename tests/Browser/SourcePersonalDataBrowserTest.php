@@ -38,7 +38,8 @@ it('confirms the policy with a password and labels the indexed item in the explo
         $this->actingAs($owner);
         $pending = visit(route('repositories.index', absolute: false));
         $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
-        $page->click('button[aria-label="Edit"]')
+        $page->click('tbody button[aria-label="More actions"]')
+            ->click('[role="menuitem"]:has-text("Edit")')
             ->assertSee('This source may contain personal data')
             ->assertSee('Files containing personal data are skipped.')
             ->press('Allow personal data')

@@ -46,7 +46,7 @@ final readonly class SourceScopeService
      * The same grant checks drive the picker and the write. Only Client-page owners
      * can create new clients or products from the review step.
      *
-     * @return array{organisation: string, default_id: string, can_create_client: bool, options: list<array{id: string, type: string, name: string, company_id: string|null, company_name: string|null, company_kind: string|null, can_create_product: bool}>}|null
+     * @return array{organisation: string, default_id: string, can_create_client: bool, options: list<array{id: string, type: string, name: string, company_id: string|null, company_name: string|null, company_kind: string|null, company_logo_url: string|null, can_create_product: bool}>}|null
      */
     public function options(PerimeterData $session, User $user): ?array
     {
@@ -74,7 +74,7 @@ final readonly class SourceScopeService
         $products = Product::query()->useWritePdo()->whereKey($scopeIds['scope-products'] ?? [])
             ->orderBy('name')->get(['id', 'company_id', 'name']);
         $companies = Company::query()->useWritePdo()->whereKey([...($scopeIds['scope-companies'] ?? []), ...$products->pluck('company_id'),
-        ])->orderBy('name')->get(['id', 'name', 'kind']);
+        ])->orderBy('name')->get(['id', 'name', 'kind', 'logo_path']);
         $options = [];
 
         if (isset($allowed['scope-organisations:'.$organisation->id])) {
@@ -98,7 +98,7 @@ final readonly class SourceScopeService
         ];
     }
 
-    /** @return array{id: string, type: string, name: string, company_id: string|null, company_name: string|null, company_kind: string|null, can_create_product: bool} */
+    /** @return array{id: string, type: string, name: string, company_id: string|null, company_name: string|null, company_kind: string|null, company_logo_url: string|null, can_create_product: bool} */
     private function option(ScopeTypeEnum $type, string $id, string $name, ?Company $company = null, bool $canCreateProduct = false): array
     {
         return [
@@ -108,6 +108,9 @@ final readonly class SourceScopeService
             'company_id' => $company?->id,
             'company_name' => $company?->name,
             'company_kind' => $company?->kind->value,
+            'company_logo_url' => $company !== null
+                ? app(LogoStorageService::class)->url($company)
+                : null,
             'can_create_product' => $canCreateProduct,
         ];
     }

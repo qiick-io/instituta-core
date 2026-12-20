@@ -51,7 +51,7 @@ final class NotifyOrganisationUsersService
                 $perimeter = $principal === null ? null : app(BrainRequestScopeService::class)->forScope($principal, $proposal->scope_type, $proposal->scope_id);
 
                 return $perimeter !== null && app(BrainPerimeterActorResolverService::class)->forRecipient($user, fn (): bool => app(BrainPerimeterQueryService::class)
-                    ->restrict(Proposal::query(), $perimeter)->whereKey($proposal->id)->exists());
+                    ->canReadProposal($perimeter, $proposal));
             });
 
         foreach ($users as $user) {

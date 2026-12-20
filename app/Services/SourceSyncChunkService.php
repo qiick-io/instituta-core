@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Exceptions\SourceDatabaseBusyException;
 use App\Exceptions\SourceSyncChunkException;
 use App\Exceptions\SourceSyncSettingsChangedException;
 use App\Models\Source;
@@ -33,6 +34,10 @@ final class SourceSyncChunkService
      */
     public function run(Source $source, VaultVersion $vault, string $phase, int $chunk, Closure $write): mixed
     {
+        if ($vault->sync_job_id !== null && app(SourceWritePressureService::class)->isUnderPressure()) {
+            throw new SourceDatabaseBusyException('The database is busy. The queued source sync will retry.');
+        }
+
         $checkpoint = Str::uuid7()->toString();
         $completed = null;
 
@@ -61,6 +66,10 @@ final class SourceSyncChunkService
                     return $result;
                 }, attempts: 3);
             } catch (Throwable $exception) {
+                if ($vault->sync_job_id !== null && app(SourceWritePressureService::class)->isResourceLimit($exception)) {
+                    throw new SourceDatabaseBusyException('The database reached a resource limit. The queued source sync will retry.');
+                }
+
                 if (! $this->isConnectionLost($exception)) {
                     throw $exception;
                 }
@@ -83,7 +92,8 @@ final class SourceSyncChunkService
     public function lockSource(Source $source): Source
     {
         $current = Source::query()->lockForUpdate()->findOrFail($source->id, [
-            'id', ...Source::SCOPE_FIELDS, ...Source::LOCATION_FIELDS, 'personal_data_consent_id', 'maximum_trust_level', 'trust_level', 'default_visibility',
+            'id', ...Source::SCOPE_FIELDS, ...Source::LOCATION_FIELDS, 'connection_id', 'access_mode',
+            'personal_data_consent_id', 'maximum_trust_level', 'trust_level', 'default_visibility',
         ]);
 
         if (Arr::only($source->getAttributes(), Source::LOCATION_FIELDS) !== Arr::only($current->getAttributes(), Source::LOCATION_FIELDS)) {
@@ -92,6 +102,10 @@ final class SourceSyncChunkService
 
         if ($source->only(Source::SCOPE_FIELDS) !== $current->only(Source::SCOPE_FIELDS)) {
             throw new SourceSyncSettingsChangedException('Source scope changed while preparing the sync.');
+        }
+
+        if ($source->connection_id !== $current->connection_id || $source->access_mode !== $current->access_mode) {
+            throw new SourceSyncSettingsChangedException('Source access changed while preparing the sync.');
         }
 
         // A fresh grant has a different UUID even if approval was revoked and granted again.

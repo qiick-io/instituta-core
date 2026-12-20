@@ -16,6 +16,8 @@ use App\Http\Middleware\SetPermissionsTeamFromOrganisationMiddleware;
 use App\Http\Middleware\SetSecurityHeadersMiddleware;
 use App\Http\Responses\RenderHttpErrorResponse;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
+use App\Support\DatabaseRedactingExceptionHandler;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Bootstrap\RegisterProviders;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -89,7 +91,7 @@ $application = Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
-        $exceptions->dontFlash(['setup_token', 'secret']);
+        $exceptions->dontFlash(['setup_token', 'secret', 'auth_token', 'target', 'attempt', 'code', 'assertion']);
 
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
@@ -99,6 +101,8 @@ $application = Application::configure(basePath: dirname(__DIR__))
             return RenderHttpErrorResponse::render($exception, $request);
         });
     })->create();
+
+$application->singleton(ExceptionHandler::class, DatabaseRedactingExceptionHandler::class);
 
 $application->beforeBootstrapping(RegisterProviders::class, static function (Application $app): void {
     $command = PHP_SAPI === 'cli' && realpath($_SERVER['SCRIPT_FILENAME'] ?? '') === $app->basePath('artisan')

@@ -36,14 +36,21 @@ use Illuminate\Support\Carbon;
  * @property string|null $local_path
  * @property string|null $ref
  * @property int|null $sync_interval_minutes Minutes between scheduled syncs; null = only on demand or webhook.
- * @property string|null $git_credential_id Optional organisation Git credential for this remote.
- * @property string|null $webhook_secret Encrypted HMAC secret for push webhooks; null = webhook off.
+ * @property string|null $connection_id Optional connector credential for this source.
+ * @property string $access_mode
  * @property string|null $path
  * @property SourceAdapterEnum $adapter
  * @property TrustLevelEnum $maximum_trust_level
  * @property TrustLevelEnum $trust_level
  * @property VisibilityEnum $default_visibility
  * @property bool $is_shared
+ * @property string|null $scope_rewrite_id The pending durable index rewrite for an accepted move.
+ * @property string|null $scope_rewrite_company_id
+ * @property string|null $scope_rewrite_product_id
+ * @property int|null $scope_rewrite_actor_id
+ * @property bool $scope_rewrite_keeps_sharing
+ * @property int $scope_rewrite_deferrals
+ * @property string|null $scope_rewrite_failed_reason
  * @property string|null $personal_data_consent_id The current source approval, if any.
  * @property string|null $last_synced_commit
  * @property SyncStatusEnum $sync_status
@@ -56,7 +63,7 @@ use Illuminate\Support\Carbon;
     'organisation_id',
     'company_id',
     'product_id',
-    'git_credential_id',
+    'connection_id',
     'scope_type',
     'name',
     'provider',
@@ -68,7 +75,6 @@ use Illuminate\Support\Carbon;
     'local_path',
     'ref',
     'sync_interval_minutes',
-    'webhook_secret',
     'path',
     'adapter',
     'default_visibility',
@@ -80,7 +86,11 @@ use Illuminate\Support\Carbon;
     'last_synced_at',
     'last_sync_report',
 ])]
-#[Hidden(['webhook_secret', 'personal_data_consent_id'])]
+#[Hidden([
+    'personal_data_consent_id', 'scope_rewrite_id', 'scope_rewrite_company_id',
+    'scope_rewrite_product_id', 'scope_rewrite_actor_id', 'scope_rewrite_keeps_sharing',
+    'scope_rewrite_deferrals', 'scope_rewrite_failed_reason',
+])]
 class Source extends Model
 {
     /** @use HasFactory<SourceFactory> */
@@ -112,11 +122,13 @@ class Source extends Model
             'trust_level' => TrustLevelEnum::class,
             'maximum_trust_level' => TrustLevelEnum::class,
             'is_shared' => 'boolean',
+            'scope_rewrite_actor_id' => 'integer',
+            'scope_rewrite_keeps_sharing' => 'boolean',
+            'scope_rewrite_deferrals' => 'integer',
             'sync_status' => SyncStatusEnum::class,
             'last_synced_at' => 'datetime',
             'last_sync_report' => 'array',
             'sync_interval_minutes' => 'integer',
-            'webhook_secret' => 'encrypted',
         ];
     }
 
@@ -157,7 +169,7 @@ class Source extends Model
      */
     public function gitCredential(): BelongsTo
     {
-        return $this->belongsTo(GitCredential::class, 'git_credential_id');
+        return $this->belongsTo(GitCredential::class, 'connection_id');
     }
 
     /**

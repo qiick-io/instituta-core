@@ -1,3 +1,4 @@
+import { Save } from 'lucide-react';
 import { useForm } from '@inertiajs/react';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -170,8 +171,10 @@ export function NativePublishingSettings({
                 <Button
                     type="submit"
                     className="justify-self-start"
+                    variant="primary-outline"
                     disabled={form.processing}
                 >
+                    <Save aria-hidden="true" />
                     {t('brain.proposals.publishing.save')}
                 </Button>
             </form>

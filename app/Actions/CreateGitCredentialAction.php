@@ -10,6 +10,8 @@ use App\Models\GitCredential;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Services\GitAllowedHostService;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 
 /**
@@ -30,14 +32,24 @@ final class CreateGitCredentialAction
         $this->assertKindRules($data);
         $this->hosts->assertHostAllowed($data->host);
 
+        return DB::transaction(function () use ($organisation, $data, $actor, $isReadOnly): GitCredential {
+            Organisation::query()->lockForUpdate()->findOrFail($organisation->id);
+
+            return $this->store($organisation, $data, $actor, $isReadOnly);
+        }, attempts: 3);
+    }
+
+    private function store(Organisation $organisation, GitCredentialFormData $data, User $actor, bool $isReadOnly): GitCredential
+    {
         $credential = GitCredential::query()->create([
+            'id' => Str::uuid7()->toString(),
             'organisation_id' => $organisation->id,
             'name' => $data->name,
             'host' => $data->host,
             'kind' => $data->kind,
             'username' => $data->kind === GitCredentialKindEnum::UsernameToken ? $data->username : null,
             'secret' => $data->secret,
-            'secret_hint' => substr($data->secret, -4),
+            'secret_hint' => substr((string) $data->secret, -4),
             'is_read_only' => $isReadOnly,
             'expires_at' => $data->expiresAt,
             'created_by' => $actor->id,

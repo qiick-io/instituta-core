@@ -1,20 +1,23 @@
 {
-    "agents": ["claude_code", "codex", "copilot"],
+    "agents": [
+        "claude_code",
+        "codex",
+        "copilot"
+    ],
     "cloud": true,
     "guidelines": false,
     "mcp": true,
+    "nightwatch": false,
+    "sail": false,
     "skills": [
-        "infer-conventions",
-        "deploying-to-cloud",
-        "ai-sdk-development",
-        "fortify-development",
-        "laravel-best-practices",
-        "testing-best-practices",
         "configuring-horizon",
-        "mcp-development",
-        "passport-development",
-        "wayfinder-development",
+        "deploying-to-cloud",
+        "fortify-development",
         "inertia-react-development",
-        "tailwindcss-development"
+        "infer-conventions",
+        "laravel-best-practices",
+        "tailwindcss-development",
+        "testing-best-practices",
+        "wayfinder-development"
     ]
 }

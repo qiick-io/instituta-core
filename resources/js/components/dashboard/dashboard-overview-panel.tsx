@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { FirstSourceEmptyState } from '@/components/brain/add-source';
 import { KpiTile } from '@/components/charts/kpi-tile';
+import { CardTableScroll } from '@/components/layout/card-table-scroll';
 import type {
     DashboardActivityEvent,
     DashboardOverviewMetrics,
@@ -475,7 +476,7 @@ export function DashboardOverviewPanel({
 
 /**
  * A flat dashboard card: title, one-line description, then a table capped at `max-h-64`
- * that scrolls (and is a named, focusable region for keyboard users).
+ * that scrolls under a sticky header (app-ui docs/dashboard.md).
  */
 function DashboardCard({
     title,
@@ -497,14 +498,9 @@ function DashboardCard({
                 <CardDescription>{description}</CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col gap-3">
-                <div
-                    role="region"
-                    aria-label={title}
-                    className="max-h-64 overflow-auto"
-                    tabIndex={0}
-                >
+                <CardTableScroll className="max-h-64" label={title}>
                     {children}
-                </div>
+                </CardTableScroll>
                 {footer}
             </CardContent>
         </Card>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Brain;
 
+use App\Http\Requests\Concerns\DerivesSlugFromNameTrait;
 use App\Models\Company;
 use App\Models\Product;
 use Illuminate\Contracts\Validation\ValidationRule;
@@ -16,6 +17,8 @@ use Illuminate\Validation\Rule;
  */
 final class StoreClientProductRequest extends FormRequest
 {
+    use DerivesSlugFromNameTrait;
+
     public function authorize(): bool
     {
         $company = $this->route('company');

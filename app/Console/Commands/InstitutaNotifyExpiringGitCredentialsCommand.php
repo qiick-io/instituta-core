@@ -39,8 +39,8 @@ class InstitutaNotifyExpiringGitCredentialsCommand extends Command
             $windowEnd = Carbon::now()->addDays($days + 1);
 
             $credentials = GitCredential::query()
-                ->where('expires_at', '>', $windowStart)
-                ->where('expires_at', '<=', $windowEnd)
+                ->where('access_expires_at', '>', $windowStart)
+                ->where('access_expires_at', '<=', $windowEnd)
                 ->get();
 
             foreach ($credentials as $credential) {

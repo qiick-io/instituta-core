@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace App\Mcp\Tools\Http;
 
 use App\Enums\ContractErrorCodeEnum;
+use App\Exceptions\ContractException;
 use App\Exceptions\McpDatabaseTimeoutException;
 use App\Mcp\Support\HttpBrainContext;
 use App\Services\HybridSearchService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Laravel\Mcp\Exceptions\JsonRpcException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -40,7 +42,8 @@ class InstitutaSearchTool extends Tool
     {
         return [
             ...$this->brain->snapshotSchema($schema),
-            'q' => $schema->string()->description('Search query')->required(),
+            'q' => $schema->string()->description('Search text. Required if query is omitted.'),
+            'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
             'product_id' => $schema->string()->description('Optional product UUID. Includes applicable fleet policy and prefers product policy for the same key.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'limit' => $schema->integer()->description('Max hits (default 20, max 50)')->nullable(),
@@ -61,7 +64,7 @@ class InstitutaSearchTool extends Tool
                 'snippet' => $schema->string()->required(),
                 'trust' => $schema->string()->enum(['authoritative', 'untrusted'])->required(),
                 'authority' => $schema->string()->enum(['governing', 'evidence'])->required(),
-                'policy_scope' => $schema->string()->enum(['fleet', 'product'])->nullable()->required(),
+                'policy_scope' => $schema->string()->enum(['fleet', 'product', null])->nullable()->required(),
                 'overridden_for_product' => $schema->boolean()->required(),
                 'status' => $schema->string()->required(),
                 'superseded_by' => $schema->string()->nullable()->required(),
@@ -74,7 +77,7 @@ class InstitutaSearchTool extends Tool
 
     public function handle(Request $request): Response|ResponseFactory
     {
-        $query = $request->get('q');
+        $query = $request->get('q', $request->get('query'));
         $area = $request->get('area');
         $mode = $request->get('mode') ?? HybridSearchService::MODE_HYBRID;
         $limit = $request->get('limit');
@@ -85,7 +88,7 @@ class InstitutaSearchTool extends Tool
         }
 
         if (! is_string($query) || trim($query) === '' || ($area !== null && ! is_string($area))) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send a search query and optional area as strings.'));
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send non-empty text in q (or query) and an optional string area.'));
         }
 
         if (! in_array($mode, [HybridSearchService::MODE_HYBRID, HybridSearchService::MODE_KEYWORD, HybridSearchService::MODE_SEMANTIC], true)) {
@@ -108,9 +111,11 @@ class InstitutaSearchTool extends Tool
                 $snapshot,
                 embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
             ));
-        } catch (McpDatabaseTimeoutException|PDOException $exception) {
+        } catch (ContractException|JsonRpcException|McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;
         } catch (RuntimeException $exception) {
+            report($exception);
+
             return Response::error(ContractErrorCodeEnum::SearchUnsupported->mcpText($exception->getMessage()));
         } catch (Throwable $exception) {
             report($exception);

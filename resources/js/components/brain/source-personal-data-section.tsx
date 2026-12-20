@@ -1,3 +1,4 @@
+import { Shield } from 'lucide-react';
 import { router } from '@inertiajs/react';
 import { useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -118,7 +119,7 @@ export function SourcePersonalDataSection({
                     id={buttonId}
                     type="button"
                     size="sm"
-                    variant="outline"
+                    variant="primary-outline"
                     disabled={isSaving}
                     onClick={() => {
                         if (source.allows_personal_data) {
@@ -130,6 +131,7 @@ export function SourcePersonalDataSection({
                         }
                     }}
                 >
+                    <Shield aria-hidden="true" />
                     {source.allows_personal_data
                         ? t('brain.sources.personalData.disable')
                         : t('brain.sources.personalData.enable')}

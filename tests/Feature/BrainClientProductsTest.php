@@ -109,6 +109,114 @@ it('redirects product create and edit pages to the index drawer deep links', fun
         ]));
 });
 
+it('derives an omitted product slug from the name on create', function (): void {
+    ['org' => $org, 'user' => $user] = clientProductsOwnerContext();
+
+    $client = Company::factory()->client()->create([
+        'organisation_id' => $org->id,
+    ]);
+
+    $this->actingAs($user)
+        ->post(route('clients.products.store', $client), [
+            'name' => 'FileGrant',
+        ])
+        ->assertRedirect(route('clients.products.index', $client));
+
+    $product = Product::query()
+        ->where('company_id', $client->id)
+        ->where('slug', 'filegrant')
+        ->first();
+
+    expect($product)->not->toBeNull()
+        ->and($product->name)->toBe('FileGrant');
+});
+
+it('rejects a duplicate product slug with a clear uniqueness error', function (): void {
+    ['org' => $org, 'user' => $user] = clientProductsOwnerContext();
+
+    $client = Company::factory()->client()->create([
+        'organisation_id' => $org->id,
+    ]);
+    Product::factory()->create([
+        'company_id' => $client->id,
+        'name' => 'Existing',
+        'slug' => 'filegrant',
+    ]);
+
+    $this->actingAs($user)
+        ->from(route('clients.products.index', $client))
+        ->post(route('clients.products.store', $client), [
+            'name' => 'FileGrant',
+            'slug' => 'filegrant',
+        ])
+        ->assertRedirect(route('clients.products.index', $client))
+        ->assertSessionHasErrors('slug');
+});
+
+it('rejects an explicitly malformed product slug', function (): void {
+    ['org' => $org, 'user' => $user] = clientProductsOwnerContext();
+
+    $client = Company::factory()->client()->create([
+        'organisation_id' => $org->id,
+    ]);
+
+    $this->actingAs($user)
+        ->from(route('clients.products.index', $client))
+        ->post(route('clients.products.store', $client), [
+            'name' => 'Slash Path',
+            'slug' => 'a/b',
+        ])
+        ->assertRedirect(route('clients.products.index', $client))
+        ->assertSessionHasErrors('slug');
+});
+
+it('rejects an omitted product slug that derives to a duplicate', function (): void {
+    ['org' => $org, 'user' => $user] = clientProductsOwnerContext();
+
+    $client = Company::factory()->client()->create([
+        'organisation_id' => $org->id,
+    ]);
+    Product::factory()->create([
+        'company_id' => $client->id,
+        'name' => 'Existing',
+        'slug' => 'filegrant',
+    ]);
+
+    $this->actingAs($user)
+        ->from(route('clients.products.index', $client))
+        ->post(route('clients.products.store', $client), [
+            'name' => 'FileGrant',
+        ])
+        ->assertRedirect(route('clients.products.index', $client))
+        ->assertSessionHasErrors('slug');
+});
+
+it('rejects an explicitly null or non-string product slug', function (): void {
+    ['org' => $org, 'user' => $user] = clientProductsOwnerContext();
+
+    $client = Company::factory()->client()->create([
+        'organisation_id' => $org->id,
+    ]);
+
+    $this->actingAs($user)
+        ->from(route('clients.products.index', $client))
+        ->post(route('clients.products.store', $client), [
+            'name' => 'Null Slug',
+            'slug' => null,
+        ])
+        ->assertRedirect(route('clients.products.index', $client))
+        ->assertSessionHasErrors('slug');
+
+    $this->actingAs($user)
+        ->from(route('clients.products.index', $client))
+        ->post(route('clients.products.store', $client), [
+            'name' => 'Array Slug',
+            'slug' => ['not-a-string'],
+        ])
+        ->assertRedirect(route('clients.products.index', $client))
+        ->assertSessionHasErrors('slug');
+});
+
 it('creates a product under an own company or a client with inherit default true', function (bool $isOwn): void {
     ['org' => $org, 'user' => $user] = clientProductsOwnerContext();
 

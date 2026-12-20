@@ -7,12 +7,34 @@ use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Enums\RoleEnum as ApplicationRoleEnum;
 use App\Jobs\SyncSourceJob;
+use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Source;
 use App\Models\User;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\Queue;
+
+it('opens a source contents list from its row and links back to Sources', function (string $scheme): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $organisation = Organisation::factory()->create();
+    $owner = User::factory()->create(['locale' => 'en']);
+    app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $source = Source::factory()->github()->shared()->for($organisation)->create(['name' => 'Operating Handbook']);
+    Item::factory()->public()->for($source)->create(['title' => 'Release procedure']);
+    $this->actingAs($owner);
+
+    $index = route('repositories.index', absolute: false);
+    $contents = route('repositories.items.index', $source, false);
+    $pending = visit($index);
+    $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
+    $page->keys('tbody a[href="'.$contents.'"]', 'Enter')
+        ->assertPathIs($contents)
+        ->assertSee('Release procedure')
+        ->click('nav[aria-label="Breadcrumb"] a[href="'.$index.'"]')
+        ->assertPathIs($index)
+        ->assertNoJavaScriptErrors();
+})->with(['light', 'dark']);
 
 it('requires the repository name and password to raise trust from the drawer', function (string $scheme): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
@@ -34,7 +56,8 @@ it('requires the repository name and password to raise trust from the drawer', f
     $this->actingAs($owner);
     $pending = visit(route('repositories.index', absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
-    $page->click('button[aria-label="Edit"]')
+    $page->click('tbody button[aria-label="More actions"]')
+        ->click('[role="menuitem"]:has-text("Edit")')
         ->assertSee('Currently applied to the index: Background.')
         ->click('#source-trust-ceiling')
         ->click('[role="listbox"] [role="option"]:last-child')
@@ -64,8 +87,20 @@ it('requires the repository name and password to raise trust from the drawer', f
         ->assertMissing('[role="alertdialog"]')
         ->assertSee('The repository declares Background')
         ->assertSee('Currently applied to the index: Background.')
-        ->assertNoJavaScriptErrors()
-        ->assertNoAccessibilityIssues(1)
+        ->assertSee('Source trust level saved.')
+        ->assertNoJavaScriptErrors();
+
+    // Success message toasts sit over the open drawer overlay; axe then reports
+    // contrast against the dimmed backdrop. Dismiss before the drawer a11y check.
+    $page->script(<<<'JS'
+        () => {
+            document.querySelectorAll('[data-sonner-toast]').forEach((toastNode) => {
+                toastNode.remove();
+            });
+        }
+        JS);
+
+    $page->assertNoAccessibilityIssues(1)
         ->assertScript("document.querySelector('[data-slot=drawer-header]').getBoundingClientRect().top >= 0");
 
     $page->script("() => document.querySelector('[data-slot=drawer-body]').scrollTo(0, 0)");

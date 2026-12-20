@@ -4,6 +4,8 @@ export type InstitutaScopeOption = {
     label: string;
     role: string;
     kind?: 'own' | 'client' | null;
+    /** Company logo URL when present; null for organisation / product rows. */
+    logo_url?: string | null;
 };
 
 export type InstitutaPerimeter = {

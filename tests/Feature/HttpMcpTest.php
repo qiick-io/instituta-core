@@ -5,9 +5,14 @@ declare(strict_types=1);
 use App\Actions\CreateApiKeyAction;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\RoleEnum;
+use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
+use App\Enums\ContractErrorCodeEnum;
+use App\Enums\ItemChangeKindEnum;
+use App\Exceptions\ContractException;
 use App\Mcp\Resources\InstitutaIdentityResource;
 use App\Mcp\Resources\InstitutaItemGraphResource;
 use App\Mcp\Resources\InstitutaItemOutlineResource;
@@ -21,6 +26,7 @@ use App\Models\ContextFreeze;
 use App\Models\ContractCall;
 use App\Models\GapReport;
 use App\Models\Item;
+use App\Models\ItemChange;
 use App\Models\ItemLink;
 use App\Models\ItemSection;
 use App\Models\Organisation;
@@ -41,8 +47,13 @@ use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Illuminate\Testing\TestResponse;
+use Laravel\Ai\Embeddings;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Laravel\Mcp\Exceptions\JsonRpcException;
+use Laravel\Mcp\Facades\Mcp;
 use Qiick\Access\Resources\WriteResourceGrantAction;
+use Tests\Support\ExpectedFailureTestServer;
+use Tests\Support\McpOutputSchemaAssertions;
 
 function mcpHeaders(): array
 {
@@ -113,11 +124,12 @@ it('returns 404 when MCP is disabled', function (): void {
                 'Authorization' => 'Bearer '.$seed['plain']])->assertNotFound();
 });
 
-it('returns 401 without a bearer key when MCP is enabled', function (): void {
+it('returns an OAuth challenge for a non-browser client without a bearer key', function (): void {
     config(['instituta.mcp.enabled' => true]);
 
     $headers = mcpHeaders();
     unset($headers['Authorization']);
+    $headers['User-Agent'] = 'Python-urllib/3.13';
 
     $this->postJson('/mcp', [
         'jsonrpc' => '2.0',
@@ -126,12 +138,13 @@ it('returns 401 without a bearer key when MCP is enabled', function (): void {
         'params' => [
             'protocolVersion' => ProtocolVersion::initializeSupported()[0] ?? '2025-11-25',
             'capabilities' => [],
-            'clientInfo' => ['name' => 'test', 'version' => '0']]], $headers)->assertUnauthorized()->assertJsonPath('error.data.error', 'unauthenticated');
+            'clientInfo' => ['name' => 'test', 'version' => '0']]], $headers)->assertUnauthorized()->assertHeader('WWW-Authenticate')->assertJsonPath('error.data.error', 'unauthenticated');
 });
 
 it('returns a retryable MCP tool error without database details when a select times out', function (): void {
     config(['instituta.mcp.enabled' => true, 'app.debug' => false]);
     $seed = seedOwnerKey();
+    Exceptions::fake();
     $connection = DB::connection();
     $grammar = $connection->getQueryGrammar();
     $organisationRead = 'select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ';
@@ -156,6 +169,7 @@ it('returns a retryable MCP tool error without database details when a select ti
         ->assertJsonPath('result.content.0.text', '[request_failed] The MCP database time limit was reached. Narrow the request or try again later.')
         ->assertDontSee('Private database details.');
 
+    Exceptions::assertReported(fn (QueryException $exception): bool => $exception->errorInfo[1] === 3024);
     $call()->assertOk()->assertJsonPath('result.isError', false);
 });
 
@@ -182,7 +196,7 @@ it('returns a JSON-RPC 503 when the key lookup times out before tool dispatch', 
         ->assertDontSee('Private key lookup details.');
 });
 
-it('reports database details server-side and returns a generic MCP tool error', function (string $tool, array $arguments, int $driverCode): void {
+it('hands database failures to the exception handler and returns a generic MCP tool error', function (string $tool, array $arguments, int $driverCode): void {
     config(['instituta.mcp.enabled' => true, 'app.debug' => true]);
     $seed = seedOwnerKey();
     Exceptions::fake();
@@ -205,13 +219,53 @@ it('reports database details server-side and returns a generic MCP tool error', 
         ->assertDontSee('Private database details.')
         ->assertDontSee($seed['org']->id);
 
-    Exceptions::assertReported(fn (QueryException $exception): bool => $exception->errorInfo[1] === $driverCode
-        && in_array($seed['org']->id, $exception->getBindings(), true));
+    Exceptions::assertReported(fn (QueryException $exception): bool => $exception->errorInfo[1] === $driverCode);
 })->with([
     'search interrupted' => ['instituta_search', ['q' => 'brand'], 1317],
     'context deadlocked' => ['instituta_context', ['q' => 'brand'], 1213],
     'changes failed' => ['instituta_changes', ['since' => '2026-01-01T00:00:00Z'], 1028],
 ]);
+
+it('preserves expected errors raised by a tool without reporting an exception', function (Throwable $exception, int $status, array $responsePaths): void {
+    Exceptions::fake();
+    app()->instance('test.mcp.expected_failure', $exception);
+    Mcp::web('/mcp-expected-failure', ExpectedFailureTestServer::class);
+
+    $response = $this->postJson('/mcp-expected-failure', [
+        'jsonrpc' => '2.0', 'id' => 17, 'method' => 'tools/call', 'params' => ['name' => 'expected_failure'],
+    ], ['Accept' => 'application/json, text/event-stream'])->assertStatus($status)->assertJsonPath('id', 17);
+    foreach ($responsePaths as $path => $value) {
+        $response->assertJsonPath($path, $value);
+    }
+    Exceptions::assertNothingReported();
+})->with([
+    'tool refusal' => [new ContractException(ContractErrorCodeEnum::NotFound, 'No matching document.'), 200, [
+        'result.isError' => true, 'result.content.0.text' => '[not_found] No matching document.',
+    ]],
+    'protocol error' => [new JsonRpcException('Unsupported request.', -32602, data: ['argument' => 'path']), 400, [
+        'error.code' => -32602, 'error.message' => 'Unsupported request.', 'error.data.argument' => 'path',
+    ]],
+]);
+
+it('reports unexpected failures from an MCP tool in debug mode without exposing their details', function (): void {
+    config(['instituta.mcp.enabled' => true, 'app.debug' => true]);
+    $seed = seedOwnerKey();
+    Exceptions::fake();
+    $connection = DB::connection();
+    $organisationRead = 'select '.$connection->getQueryGrammar()->wrap('id').' from '.$connection->getQueryGrammar()->wrapTable('organisations').' where ';
+    $connection->beforeExecuting(static function (string $query) use ($organisationRead): void {
+        if (str_starts_with($query, $organisationRead)) {
+            throw new LogicException('Private tool implementation details.');
+        }
+    });
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_changes', 'arguments' => ['since' => '2026-01-01T00:00:00Z']])
+        ->assertOk()->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', '[request_failed] The MCP tool request failed.')
+        ->assertDontSee('Private tool implementation details.');
+
+    Exceptions::assertReported(LogicException::class);
+});
 
 it('stops starting database statements at the ten-second MCP window', function (): void {
     $connection = DB::connection();
@@ -650,11 +704,11 @@ it('loads the graph neighbours with one perimeter query per link batch', functio
     $graph = json_decode($response, true, flags: JSON_THROW_ON_ERROR);
     expect(array_column($graph['nodes'], 'id'))->toEqualCanonicalizing([$root->id, ...$neighbours->modelKeys()])
         ->and($graph['edges'])->toHaveCount(5)
-        ->and(array_filter($queries, fn (array $entry): bool => preg_match('/\bfrom \(select \* from ["`]?items["`]?\s+where /i', $entry['query']) === 1))
+        ->and(array_filter($queries, fn (array $entry): bool => preg_match('/\bfrom \(select \* from ["`]brain_scoped_items["`] as ["`]items["`]\s+where /i', $entry['query']) === 1))
         ->toHaveCount(2);
 });
 
-it('advertises exactly six tools with structured output and operation hints', function (): void {
+it('advertises the six brain tools with structured output and operation hints', function (): void {
     config(['instituta.mcp.enabled' => true]);
     $seed = seedOwnerKey();
     $seed['key']->forceFill(['scopes' => [ApiKeyScopeEnum::BrainWrite->value]])->save();
@@ -677,6 +731,111 @@ it('advertises exactly six tools with structured output and operation hints', fu
             ->and($tool['annotations']['destructiveHint'])->toBeFalse()
             ->and($tool['annotations']['openWorldHint'])->toBe($isOpenWorld);
     }
+});
+
+it('matches published retrieval and feedback schemas for real MCP results', function (): void {
+    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
+    $seed = seedOwnerKey();
+    $fleetSource = Source::factory()->create(['organisation_id' => $seed['org']->id, 'trust_level' => TrustLevelEnum::Authoritative]);
+    $seed['source']->update(['trust_level' => TrustLevelEnum::Authoritative]);
+    $referenceSource = Source::factory()->create(['organisation_id' => $seed['org']->id, 'trust_level' => TrustLevelEnum::Reference]);
+    $query = 'modal footer primary action standard';
+    $sections = [];
+
+    foreach ([
+        [$fleetSource, 'fleet-default', 'fleet', RuleSeverityEnum::Must, 'primary-action'],
+        [$seed['source'], 'product-exception', 'product', RuleSeverityEnum::Must, 'primary-action'],
+        [$fleetSource, 'fleet-guidance', 'fleet', RuleSeverityEnum::Should, 'secondary-action'],
+        [$fleetSource, 'fleet-option', 'fleet', RuleSeverityEnum::May, 'optional-action'],
+        [$referenceSource, 'reference-note', null, null, 'background'],
+    ] as [$source, $stableKey, $scope, $severity, $resolutionKey]) {
+        $item = Item::factory()->create([
+            'source_id' => $source->id,
+            'company_id' => $source->company_id,
+            'product_id' => $source->product_id,
+            'type' => $scope === null ? 'note' : 'rule',
+            'trust_level' => $source->trust_level,
+            'severity' => $severity,
+            'area' => 'ui',
+            'stable_key' => $stableKey,
+            'resolution_key' => $resolutionKey,
+            'title' => $query,
+            'summary' => $query,
+        ]);
+        $sections[$stableKey] = ItemSection::factory()->create([
+            'item_id' => $item->id, 'heading' => $query, 'body' => $query, 'markdown' => $query,
+        ]);
+    }
+
+    $schemas = McpOutputSchemaAssertions::fromDiscovery(mcpHttpCall($seed['plain'], 'tools/list', []));
+    $call = function (string $tool, array $arguments) use ($seed, $schemas): TestResponse {
+        $response = mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => $arguments]);
+        $schemas->assertOutput($tool, $response);
+
+        return $response;
+    };
+
+    $arguments = ['q' => $query, 'product_id' => $seed['product']->id];
+    $context = $call('instituta_context', $arguments)
+        ->assertJsonPath('result.structuredContent.mode', 'keyword')->json('result.structuredContent');
+    expect(array_column($context['sections'], 'policy_scope', 'stable_key'))->toMatchArray([
+        'fleet-default' => 'fleet', 'product-exception' => 'product', 'reference-note' => null,
+    ])->and(array_column($context['rules'], 'severity'))->toContain('must', 'should', 'may')
+        ->and(array_column($context['rules'], 'policy_scope'))->toContain('fleet', 'product')
+        ->and(array_column($context['sections'], 'trust'))->toContain('authoritative', 'untrusted')
+        ->and(array_column($context['sections'], 'authority'))->toContain('governing', 'evidence')
+        ->and(array_column($context['resolved'], 'policy_scope'))->toContain('fleet', 'product', null);
+
+    $call('instituta_context', [...$arguments, 'budget' => 500])->assertJsonPath(
+        'result.structuredContent.omitted', fn (array $omitted): bool => $omitted !== []);
+    $search = $call('instituta_search', [...$arguments, 'mode' => 'keyword'])
+        ->assertJsonPath('result.structuredContent.mode', 'keyword')->json('result.structuredContent.results');
+    expect(array_column($search, 'policy_scope'))->toContain('fleet', 'product', null)
+        ->and(array_column($search, 'trust'))->toContain('authoritative', 'untrusted')
+        ->and(array_column($search, 'authority'))->toContain('governing', 'evidence');
+
+    config(['ai.embeddings.enabled' => true, 'ai.embeddings.dimensions' => 2]);
+    Embeddings::fake([[[1.0, 0.0]], [[1.0, 0.0]]]);
+    $call('instituta_context', $arguments)->assertJsonPath('result.structuredContent.mode', 'hybrid');
+    foreach (['hybrid', 'semantic'] as $mode) {
+        $call('instituta_search', [...$arguments, 'mode' => $mode])->assertJsonPath('result.structuredContent.mode', $mode);
+    }
+
+    $fleet = $sections['fleet-default'];
+    $note = $sections['reference-note'];
+    $call('instituta_read', ['id' => $fleet->item_id])->assertJsonPath('result.structuredContent.item.trust', 'authoritative');
+    $call('instituta_read', ['id' => $note->item_id])->assertJsonPath('result.structuredContent.item.trust', 'untrusted');
+    $call('instituta_read', ['id' => 'missing'])->assertJsonPath('result.structuredContent.item', null);
+    $call('instituta_read', ['id' => $fleet->item_id, 'anchor' => 'missing'])->assertJsonPath('result.structuredContent.section', null);
+    $call('instituta_read', ['id' => $fleet->item_id, 'anchor' => $fleet->anchor])
+        ->assertJsonPath('result.structuredContent.section.authority', 'governing');
+    $call('instituta_read', ['sections' => [
+        ['item' => $note->item_id, 'anchor' => $note->anchor],
+        ['item' => $fleet->item_id, 'anchor' => 'missing'],
+    ]])->assertJsonPath('result.structuredContent.sections.0.section.authority', 'evidence')
+        ->assertJsonPath('result.structuredContent.sections.1.error', 'not_found');
+
+    foreach (ItemChangeKindEnum::cases() as $kind) {
+        $isUpdate = $kind === ItemChangeKindEnum::Updated;
+        $source = $isUpdate ? $referenceSource : $fleetSource;
+        ItemChange::query()->create([
+            'organisation_id' => $seed['org']->id, 'source_id' => $source->id, 'item_id' => $isUpdate ? $note->item_id : $fleet->item_id,
+            'kind' => $kind, 'stable_key' => 'test-'.$kind->value, 'path' => $kind->value.'.md',
+            'title' => $query, 'area' => 'ui', 'trust_level' => $source->trust_level, 'visibility' => VisibilityEnum::Internal,
+            'status' => ItemStatusEnum::Active, 'changed_sections' => $isUpdate ? [$note->anchor] : null, 'changed_at' => now(),
+        ]);
+    }
+
+    $changes = $call('instituta_changes', ['since' => now()->subDay()->toIso8601String()])->json('result.structuredContent.changes');
+    expect(array_column($changes, 'kind'))->toEqualCanonicalizing(['created', 'updated', 'moved', 'removed'])
+        ->and(array_column($changes, 'trust'))->toContain('authoritative', 'untrusted')
+        ->and(array_column($changes, 'changed_sections'))->toContain(null, [$note->anchor]);
+    $call('instituta_feedback', ['kind' => 'missing', 'summary' => 'Document the modal footer.'])
+        ->assertJsonPath('result.structuredContent.status', 'open');
+
+    $resolved = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => 'instituta://products/'.$seed['product']->id.'/resolved'])->assertOk();
+    $entries = json_decode($resolved->json('result.contents.0.text'), true, flags: JSON_THROW_ON_ERROR)['entries'];
+    expect(array_column($entries, 'policy_scope'))->toContain('fleet', 'product', null);
 });
 
 it('authenticates a valid bearer key over HTTP MCP', function (): void {
@@ -807,3 +966,12 @@ it('rejects keys without brain:read over HTTP', function (): void {
                 ...mcpHeaders(),
                 'Authorization' => 'Bearer '.$seed['plain']])->assertForbidden();
 });
+
+it('accepts query aliases and identifies missing MCP search inputs', function (string $tool): void {
+    $seed = seedOwnerKey();
+    $call = fn (array $arguments): TestResponse => mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => $arguments]);
+
+    $call(['query' => 'widget'])->assertJsonStructure(['result' => ['structuredContent']]);
+    $call([])->assertJsonPath('result.isError', true)
+        ->assertJsonPath('result.content.0.text', fn (string $message): bool => str_contains($message, 'q (or query)'));
+})->with(['instituta_search', 'instituta_context']);

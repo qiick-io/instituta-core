@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Step-up “Confirm it’s you” blocked state: warning body and a primary **Set up passkey or 2FA** footer button to Account → Security instead of a plain body text link (adopts app-ui `@qiick/step-up-dialog` recoveryHref; Team Leader step-up modal item).
+
 ### Added
+
+- **MCP OAuth 1.0.0-rc.3.** Approving a connection requires a user-verified passkey or password plus authenticator code. Browser-bound consent requires HTTPS, including behind self-hosted proxies. Delegated publication and deletion require explicit selection. Connected apps shows pending revocations and 30 days of revoked grants, and gives organisation owners and instance super-administrators organisation-scoped oversight. Global browser sign-out, two-factor disable or reset, and administrator session revocation retire the affected account’s OAuth credentials. Refresh-token reuse is recorded in Activity. [Upgrade instructions](docs/upgrade.md#mcp-oauth-100-rc3)
 
 - Public deterministic MCP evals (references #342). The versioned fictional corpus and `instituta:evals` measure retrieval and citation quality and fail CI on visibility leaks or untrusted evidence handling failures. See the [evals method and results](evals/README.md).
 - Wire-format conformance (app-ui F53, item 210): C80 checks that the items API and the admin resources emit RFC 3339 instants in UTC, C81 that the offered locales are BCP 47 tags, C82 that the profile time zone rule follows the IANA database; C83 (E.164) is skipped because Instituta stores no phone numbers (the PII scanner only detects them in text).
@@ -24,6 +30,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Organisation Git credentials in the UI** (#492, #496): admins manage encrypted, expiring host-scoped tokens under Settings → Integrations; repositories optionally link a credential from the same organisation and host. Secrets are write-only (masked last four), never returned by API/MCP, and reach Git only through `GIT_ASKPASS` / `--config-env`. The form guides token creation per host (GitHub fine-grained deep link, GitLab, Gitea/Forgejo, Bitbucket, generic HTTPS), offers **Test connection** via `ls-remote` without storing a failed secret, and after sync auth failures (`auth_required`) offers to add a credential from Repositories. Expired credentials stop sync with a clear message; admins get in-app and email reminders 14 days and 1 day before expiry. Beta databases need `migrate:fresh --seed` after upgrade.
 
 ### Changed
+
+- **Passkeys security section** (Team Leader item). Account → Security uses `@qiick/manage-passkeys`: one-line empty state (no duplicated subtitle), always-visible name + Add passkey row. Fortify WebAuthn options unchanged. See ADR 0017.
+
+- **Laravel Boost fleet alignment** (Team Leader item, 2026-12-16). `laravel/boost` constraint is `^2.10` in `require-dev`, with the shared `boost.json` (`guidelines: false`, `mcp: true`) so install/update never rewrites `AGENTS.md` / `CLAUDE.md`.
 
 - **API key issuance scope** (#671). Choose an organisation, company or product in the create form. Unauthorised scope selections return HTTP 422 with a scope field error for JSON clients, replacing the previous HTTP 403 response. The web form displays the field error on return, and the keys list and drawer show the scope name.
 
@@ -69,6 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **MCP native document imports** (#670). Proposals report why they publish directly or wait for review. Native creates normalize paths to lowercase and default to untrusted notes. Eligible publishers can classify documents within the store's trust ceiling. Send up to ten documents as one reviewed batch and use an optional `Idempotency-Key` to retry it. Published results report effective trust and keyword indexing readiness. [Upgrade notes](docs/upgrade.md#native-publishing).
+- **Known MCP edge issue on Laravel Cloud and Cloudflare** (#670). Browser Integrity Check can block non-browser clients with HTTP 403 and `error code: 1010`. Turn it off for the Instituta environment. [Troubleshooting](docs/troubleshooting.md#mcp-returns-http-403-with-cloudflare-error-1010).
+- **Company avatars in scope pickers** (#679). Company rows in the header scope switcher, its trigger, the API key creation scope selector and the Sources move picker use the same `UserAvatar` logo or initials as the clients list. All companies keeps the layers icon.
 - **Header scope switcher All companies** (#672). The organisation-wide row is no longer the same name and building icon as the own company: primary label **All companies** (it: Tutte le società, de: Alle Unternehmen), layers icon, organisation name as secondary text, and a separator before company rows. The trigger, Scope help line and Sources move picker use the same labels.
 - **Add source validation after step-up** (#650). After the password confirmation dialog closes on a failed Add source submit, the form scrolls to the first invalid field (for example Branch or tag), focuses it and announces "Fix the highlighted fields". An empty Branch or tag on review uses the repository's checked default branch instead of leaving the user to guess.
 - **MCP OAuth consent with cookie sessions** (Team Leader item 254). Adopts laravel-mcp-oauth `d1ca63f`, which keeps the pending authorization request in the application cache instead of the session. With `SESSION_DRIVER=cookie` (Laravel Cloud's default), the session cookie grew past the 4,096-byte browser limit, so the browser dropped it and the consent preview and Connect answered 403 for the first owner. Pending consent pages are encrypted, expire after ten minutes and are erased with the person. Also adopts laravel-access `v1.0.0-rc.1`. **Action:** run `php artisan instituta:upgrade` to apply the package's new `oauth_pending_revocations` migration. The cache store must be shared by every web replica and support locks; the default `database` store does.

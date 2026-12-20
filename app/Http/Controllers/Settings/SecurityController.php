@@ -47,9 +47,12 @@ class SecurityController extends Controller
         ];
 
         if (Features::canManageTwoFactorAuthentication()) {
-            $request->ensureStateIsValid();
+            $props['twoFactorEnabled'] = static function () use ($request, $user): bool {
+                // Deferred sidebar reloads must not clear an in-progress enrollment.
+                $request->ensureStateIsValid();
 
-            $props['twoFactorEnabled'] = $user->hasEnabledTwoFactorAuthentication();
+                return $user->hasEnabledTwoFactorAuthentication();
+            };
             $props['requiresConfirmation'] = Features::optionEnabled(Features::twoFactorAuthentication(), 'confirm');
         }
 
@@ -69,8 +72,6 @@ class SecurityController extends Controller
         ]);
 
         app(ActivityEventLoggerService::class)->settingsUpdated($user, ['password']);
-
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Password updated.')]);
 
         return back();
     }

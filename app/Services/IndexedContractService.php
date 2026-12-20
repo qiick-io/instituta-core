@@ -276,7 +276,7 @@ final class IndexedContractService
 
         return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget): array {
             $vault = $read->snapshot;
-            if ($read->usesLiveIndex() && $this->activeFreeze($perimeter) === null) {
+            if ($read->usesLiveIndex() && $read->freeze === null) {
                 $vault = $this->snapshots()->latest($perimeter);
             }
 
@@ -1475,8 +1475,8 @@ final class IndexedContractService
     }
 
     /**
-     * The shared organisation lock keeps the draft marker and the live-index choice aligned for
-     * an entire response. Draft creation and publication take the corresponding write lock.
+     * MySQL repeatable reads see the draft marker and its associated rows from one committed
+     * snapshot. Other isolation levels still need the same fence as draft creation and publication.
      *
      * @template TResult
      *
@@ -1485,9 +1485,16 @@ final class IndexedContractService
      */
     private function readConsistently(PerimeterData $perimeter, ?VaultVersion $snapshot, Closure $read): mixed
     {
-        return DB::transaction(function () use ($perimeter, $snapshot, $read) {
+        $connection = DB::connection();
+        $hasCommittedSnapshot = $connection->getDriverName() === 'mysql'
+            && $connection->transactionLevel() === 0
+            && $connection->scalar('select @@transaction_isolation', [], false) === 'REPEATABLE-READ';
+
+        return $connection->transaction(function () use ($perimeter, $snapshot, $read, $hasCommittedSnapshot) {
             [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
-            Organisation::query()->sharedLock()->find($organisationId, ['id']);
+            if (! $hasCommittedSnapshot) {
+                Organisation::query()->sharedLock()->find($organisationId, ['id']);
+            }
 
             $freeze = $this->activeFreeze($perimeter);
             $published = $freeze === null ? $snapshot : $freeze->vaultVersion;

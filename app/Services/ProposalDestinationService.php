@@ -40,7 +40,7 @@ final readonly class ProposalDestinationService
 
         if ($payload->target !== 'native') {
             $candidateId = null;
-            foreach ((clone $sources)->syncable()->with('gitCredential')->lazyById() as $candidate) {
+            foreach ((clone $sources)->syncable()->lazyById() as $candidate) {
                 if (! $this->allowsCreate($perimeter, $payload, $candidate) || ! $this->canWriteRepository($candidate)) {
                     continue;
                 }
@@ -88,7 +88,7 @@ final readonly class ProposalDestinationService
         $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;
 
         return $this->perimeters->allowsLocation(
-            $perimeter, BrainResourceRegistryService::WRITE, $payload->areaFor($isNative), $payload->path, $source->default_visibility, $source->id,
+            $perimeter, BrainResourceRegistryService::WRITE, $payload->areaFor($isNative), $payload->pathFor($isNative), $source->default_visibility, $source->id,
         );
     }
 

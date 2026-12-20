@@ -20,7 +20,6 @@ use App\Models\Source;
 use App\Services\Mcp\McpSourceManagementService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
@@ -63,9 +62,23 @@ class InstitutaSourceUpdateTool extends Tool
         ];
     }
 
+    public function outputSchema(JsonSchema $schema): array
+    {
+        return [
+            'source' => $this->sourceStatusOutputSchema($schema)->required(),
+            'pending_confirmation' => $schema->array()->items($schema->string()->enum($this->sourcePolicyRequestKinds()))->required(),
+            'links' => $schema->object([
+                'add_source' => $schema->string()->required(),
+                'connections' => $schema->string()->required(),
+                'source' => $schema->string()->required(),
+                'review' => $schema->string(),
+            ])->withoutAdditionalProperties()->required(),
+        ];
+    }
+
     public function handle(Request $request): Response|ResponseFactory
     {
-        return $this->runSourceTool($request, fn (McpSourceActorData $actor, array $arguments): array => DB::transaction(function () use ($actor, $arguments): array {
+        return $this->runSourceTool($request, function (McpSourceActorData $actor, array $arguments): array {
             // Authorised under the row lock, so the checked source is the one that changes.
             $source = $this->sources->manageableSource($actor, $arguments['source_id'], allowsNativePolicy: true);
             $this->auditedSourceId = $source->id;
@@ -116,7 +129,7 @@ class InstitutaSourceUpdateTool extends Tool
                 'pending_confirmation' => $pending,
                 'links' => $this->sources->links($source->id),
             ];
-        }));
+        }, shouldCommitWithAudit: true);
     }
 
     protected function requiredScope(): ApiKeyScopeEnum
@@ -149,7 +162,7 @@ class InstitutaSourceUpdateTool extends Tool
             'adapter' => $source->adapter->value,
             'default_visibility' => $source->default_visibility->value,
             'sync_interval_minutes' => $source->sync_interval_minutes ?? 0,
-            'git_credential_id' => $source->git_credential_id,
+            'git_credential_id' => $source->connection_id,
             ...$changes,
         ]);
     }

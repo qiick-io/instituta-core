@@ -18,7 +18,7 @@ The [public MCP evals](evals/README.md) measure retrieval, citations, perimeter 
 
 ## Status
 
-Private beta toward `v1.0.0-beta.1`. Decide fit: [Is Instituta right for me?](docs/use-cases.md). Shape tenancy: [Organising your brain](docs/organising-your-brain.md). Agent index: [`docs/llms.txt`](docs/llms.txt). Contracts: [`docs/FORMAT.md`](docs/FORMAT.md), [`docs/CONTRACTS.md`](docs/CONTRACTS.md). Ops docs: [installation](docs/installation.md), [configuration](docs/configuration.md), [upgrade](docs/upgrade.md), [backup](docs/backup.md), [MCP/REST](docs/api-usage.md). Changelog: [`CHANGELOG.md`](CHANGELOG.md). Kickoff for agents: [`docs/agents/cursor-kickoff.md`](docs/agents/cursor-kickoff.md).
+Private beta toward `v1.0.0-beta.1`. Decide fit: [Is Instituta right for me?](docs/use-cases.md). Shape tenancy: [Organising your brain](docs/organising-your-brain.md). Agent index: [`docs/llms.txt`](docs/llms.txt). Contracts: [`docs/FORMAT.md`](docs/FORMAT.md), [`docs/CONTRACTS.md`](docs/CONTRACTS.md). Ops docs: [installation](docs/installation.md), [configuration](docs/configuration.md), [upgrade](docs/upgrade.md), [backup](docs/backup.md), [MCP/REST](docs/api-usage.md), [troubleshooting](docs/troubleshooting.md). Changelog: [`CHANGELOG.md`](CHANGELOG.md). Kickoff for agents: [`docs/agents/cursor-kickoff.md`](docs/agents/cursor-kickoff.md).
 
 ## Install and upgrade (self-hosted)
 
@@ -29,7 +29,7 @@ Day-to-day local development uses Laravel Herd (`https://instituta-core.test` af
 For a fresh install (once Packagist publish is allowed by the maintainer):
 
 ```bash
-composer create-project qiick/instituta-core
+composer create-project --no-dev qiick/instituta-core
 cd instituta-core
 php artisan instituta:install
 php artisan instituta:setup-link
@@ -65,7 +65,7 @@ cp .env.docker.example .env
 docker compose up --build -d
 ```
 
-Multi-arch bake (no push): `docker buildx bake -f docker-bake.hcl production`. Publishing to GHCR is **maintainer-only** on a `v*` tag; agents never push images.
+Multi-arch bake (no push): `docker buildx bake -f docker-bake.hcl production`. CI pulls Docker Hub base and service images through `mirror.gcr.io`. Publishing to GHCR is **maintainer-only** on a `v*` tag; agents never push images.
 
 ## Contract surfaces
 

@@ -5,16 +5,19 @@ declare(strict_types=1);
 namespace App\Mcp\Tools\Http;
 
 use App\Actions\ProposeBrainChangeAction;
+use App\Actions\ProposeNativeBatchAction;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Http\Requests\Api\ProposeBrainChangeRequest;
 use App\Mcp\Support\HttpBrainContext;
+use App\Models\Proposal;
 use App\Services\BrainWriteGateService;
+use App\Services\IdempotencyKeyService;
 use App\Services\ProposalQueryService;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Validator;
-use InvalidArgumentException;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -30,7 +33,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * Submits a brain change for direct native publication or signed-in review.
  */
 #[Name('instituta_propose')]
-#[Description('Submit a brain change. Eligible native proposals publish immediately in Direct mode or with delegated publish access in Direct for publishers mode. Other proposals wait for a signed-in reviewer. Requires brain:write and an owner or member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit). Native updates and deletes also require base_revision_id. A stale base is refused.')]
+#[Description('Submit a brain change, or send documents for a batch of native creates in this scope. Eligible native proposals publish immediately in Direct mode or with delegated publish access in Direct for publishers mode. Other proposals wait for a signed-in reviewer. Requires brain:write and an owner or member role. Updates and deletes send the version you read (base_content_hash, or section_anchor + base_section_hash for a one-section edit). Native updates and deletes also require base_revision_id. A stale base is refused.')]
 #[IsReadOnly(false)]
 #[IsDestructive(false)]
 #[IsIdempotent(false)]
@@ -53,11 +56,24 @@ class InstitutaProposeTool extends Tool
 
     public function schema(JsonSchema $schema): array
     {
+        $document = [
+            'title' => $schema->string()->description('Document title')->required(),
+            'path' => $schema->string()->description('Relative path. Native creates normalize it to lowercase.')->required(),
+            'body' => $schema->string()->description('Document Markdown')->required(),
+            'area' => $schema->string()->description('Optional area')->nullable(),
+            'type' => $schema->string()->enum(['rule', 'decision', 'reference'])->description('Native create only. Requires owner or delegated publish access.'),
+            'trust' => $schema->string()->enum(['untrusted', 'reference', 'authoritative'])->description('Native create only. Defaults to untrusted and cannot exceed the store trust ceiling.'),
+            'severity' => $schema->string()->enum(['must', 'should', 'may'])->description('Native rules only. Defaults to must.'),
+        ];
+
         return [
-            'action' => $schema->string()->description('create|update|delete|restore')->required(),
+            'documents' => $schema->array()->min(1)->max(ProposeNativeBatchAction::MAX_DOCUMENTS)
+                ->items($schema->object($document))->description('Batch of native creates. Omit other arguments. An optional HTTP Idempotency-Key UUID makes the batch retryable.'),
+            'action' => $schema->string()->description('create|update|delete|restore. Required for a single proposal.'),
             'stable_key' => $schema->string()->description('Stable item key. Native creates generate a key.'),
-            'title' => $schema->string()->description('Proposal title')->required(),
-            'path' => $schema->string()->description('Repository-relative path')->required(),
+            'title' => $schema->string()->description('Title. Required for a single proposal.'),
+            'path' => $schema->string()->description('Relative path. Required for a single proposal. Native creates normalize it to lowercase.'),
+            ...Arr::only($document, ['type', 'trust', 'severity']),
             'area' => $schema->string()->description('Optional area')->nullable(),
             'body' => $schema->string()->description('Proposed markdown: the whole file, or with section_anchor the new markdown of that section, heading line included (not audited)')->nullable(),
             'source_id' => $schema->string()->description('Source UUID. Required for native updates and deletes.')->nullable(),
@@ -75,18 +91,30 @@ class InstitutaProposeTool extends Tool
     {
         return [
             'id' => $schema->string()->required(),
-            'status' => $schema->string()->enum(['open', 'applied'])->required(),
+            'status' => $schema->string()->enum(['open', 'applied', 'rejected'])->required(),
             'action' => $schema->string()->enum(['create', 'update', 'delete', 'restore'])->required(),
             'stable_key' => $schema->string()->required(),
             'title' => $schema->string()->required(),
             'path' => $schema->string()->required(),
-            'trust' => $schema->string()->enum(['untrusted'])->required(),
+            'trust' => $schema->string()->enum(['untrusted', 'reference', 'authoritative'])->required(),
             'source_id' => $schema->string()->nullable()->required(),
             'base_content_hash' => $schema->string()->nullable()->required(),
             'section_anchor' => $schema->string()->nullable()->required(),
             'overlapping_open_proposals' => $schema->array()->items($schema->string())->required(),
             'review_url' => $schema->string()->description('Web review link for a native draft.'),
+            'outcome' => $schema->string()->enum(['queued_for_review', 'applied_directly', 'applied_after_review', 'rejected_after_review'])->required(),
+            'routing_reason' => $schema->string()->description('The store mode, review override or credential access that routed the proposal.')->required(),
+            'keyword_indexing' => $schema->string()->enum(['ready']),
+            'semantic_indexing' => $schema->string()->enum(['pending', 'disabled']),
             'revision_id' => $schema->string()->description('Published native revision.'),
+            'documents' => $schema->array()->items($schema->object([
+                'id' => $schema->string()->required(),
+                'stable_key' => $schema->string()->required(),
+                'path' => $schema->string()->required(),
+                'status' => $schema->string()->enum(['open', 'applied', 'rejected'])->required(),
+                'trust' => $schema->string()->enum(['untrusted', 'reference', 'authoritative'])->required(),
+                'revision_id' => $schema->string(),
+            ]))->description('Per-document results in submission order for a native batch.'),
         ];
     }
 
@@ -97,23 +125,75 @@ class InstitutaProposeTool extends Tool
             return Response::error($refusal->errorCode->mcpText($refusal->getMessage()));
         }
 
+        if (array_key_exists('documents', $request->all())) {
+            return $this->batch($request);
+        }
+
         $validator = Validator::make($request->all(), (new ProposeBrainChangeRequest)->rules());
 
         if ($validator->fails()) {
             return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText($validator->errors()->first()));
         }
 
+        $perimeter = $this->brain->perimeter();
+
         try {
-            $proposal = $this->propose->execute(
-                $this->brain->perimeter(),
+            return $this->propose->execute(
+                $perimeter,
                 $this->brain->apiKey(),
                 ProposeBrainChangeData::fromInput($validator->validated()),
                 'mcp',
+                prepareResult: fn (Proposal $proposal): ResponseFactory => Response::structured($this->queries->toProposedSummary($perimeter, $proposal)),
             );
-        } catch (InvalidArgumentException $exception) {
-            return Response::error(ContractException::codeOf($exception)->mcpText($exception->getMessage()));
+        } catch (ContractException $exception) {
+            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+        }
+    }
+
+    private function batch(Request $request): Response|ResponseFactory
+    {
+        $arguments = $request->all();
+        $validator = Validator::make($arguments, [
+            'documents' => ['required', 'array', 'list', 'min:1', 'max:'.ProposeNativeBatchAction::MAX_DOCUMENTS],
+        ]);
+        if (count($arguments) !== 1 || $validator->fails()) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Send only documents, a list of 1 to '.ProposeNativeBatchAction::MAX_DOCUMENTS.' native creates.'));
         }
 
-        return Response::structured($this->queries->toProposedSummary($this->brain->perimeter(), $proposal));
+        $documents = [];
+        $rules = Arr::only((new ProposeBrainChangeRequest)->rules(), ['title', 'path', 'area', 'type', 'trust', 'severity']);
+        $rules['body'] = ['required', 'string'];
+        foreach ($arguments['documents'] as $index => $input) {
+            if (! is_array($input) || array_diff_key($input, $rules) !== []) {
+                return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('documents.'.$index.' must be a document object with supported fields.'));
+            }
+
+            $document = Validator::make([...$input, 'action' => 'create'], $rules);
+            if ($document->fails()) {
+                return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('documents.'.$index.': '.$document->errors()->first()));
+            }
+            $documents[] = ProposeBrainChangeData::fromInput([...$document->validated(), 'action' => 'create', 'target' => 'native']);
+        }
+        assert($documents !== []);
+
+        $header = trim((string) request()->header(IdempotencyKeyService::HEADER));
+        $requestId = $header === '' ? null : app(IdempotencyKeyService::class)->canonicalKey($header);
+        if ($header !== '' && $requestId === null) {
+            return Response::error(ContractErrorCodeEnum::IdempotencyKeyInvalid->mcpText('The Idempotency-Key must be a UUID.'));
+        }
+
+        $perimeter = $this->brain->perimeter();
+
+        try {
+            return app(ProposeNativeBatchAction::class)->execute(
+                $perimeter,
+                $this->brain->apiKey(),
+                $documents,
+                $requestId,
+                prepareResult: fn (array $proposals): ResponseFactory => Response::structured($this->queries->toBatchSummary($perimeter, $proposals)),
+            );
+        } catch (ContractException $exception) {
+            return Response::error($exception->errorCode->mcpText($exception->getMessage()));
+        }
     }
 }

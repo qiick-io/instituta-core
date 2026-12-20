@@ -296,9 +296,46 @@
             "confirmTitle": "Revoke access for {{name}}?",
             "confirmDescription": "This app will need your permission to connect again.",
             "tabApps": "Your apps",
-            "tabClients": "Clients",
-            "clientsEmptyTitle": "No registered clients yet",
-            "clientsEmptyDescription": "Incoming OAuth and MCP clients registered for this instance will appear here."
+            "tabClients": "Organisation grants",
+            "tabsLabel": "Connected apps views",
+            "refresh": "Refresh list",
+            "pending": "Revocation pending",
+            "credentialsDisabled": "Credentials are disabled. Refresh the list to check when revocation completes.",
+            "revokedWithReason": "Revoked · {{reason}}",
+            "revokeFailed": "Could not revoke access. Refresh the list and try again.",
+            "reasons": {
+                "user": "Revoked by you",
+                "admin": "Revoked by an administrator",
+                "reuse": "Refresh token reuse",
+                "reconsent": "New authorization",
+                "owner": "Revoked by the owner",
+                "client": "Revoked by the app",
+                "expired": "Expired",
+                "security": "Security change",
+                "signed_out_everywhere": "Signed out of other browsers",
+                "two_factor_reset": "Two-factor recovery reset",
+                "two_factor_disabled": "Two-factor authentication disabled",
+                "sessions_revoked": "Sessions revoked",
+                "admin_grant": "Revoked by an administrator",
+                "unknown": "Reason unavailable"
+            },
+            "admin": {
+                "client": "App",
+                "user": "Account",
+                "status": "Status",
+                "active": "Active",
+                "revoked": "Revoked",
+                "userId": "Account ID",
+                "clientId": "App ID",
+                "idHint": "Enter a complete app or account ID.",
+                "loadFailed": "Could not load organisation grants.",
+                "counts": "{{active}} active · {{revoked}} revoked",
+                "empty": "No grants match these filters.",
+                "noOrganisations": "This instance has no organisations.",
+                "previous": "Previous",
+                "next": "Next",
+                "confirm": "Revoke access for {{name}}."
+            }
         },
         "sessions": {
             "breadcrumb": "Sessions",
@@ -797,7 +834,9 @@
                 "moveTitle": "Move to another client or product",
                 "current": "Currently linked to {{scope}}",
                 "saveFirst": "Save your source settings before moving it.",
+                "saveFirstFields": "Save your unsaved changes to {{fields}} before moving it.",
                 "reviewMove": "Review move",
+                "reviewMoveBeforeSave": "A move destination is selected. Press Review move to confirm it — Save changes will not move this source.",
                 "confirmTitle": "Move {{name}}?",
                 "confirmDescription": "Move this source and all its indexed content from {{from}} to {{to}}. Access will follow the destination scope. Sharing turns off unless you confirm it here. Moving to a different company resets trust and requires fresh personal-data approval.",
                 "keepSharing": "Keep sharing this company source across the organisation",
@@ -1076,7 +1115,9 @@
         },
         "keys": {
             "nativePublish": "Publish native changes",
+            "nativePublishDescription": "Write is required to publish eligible native edits in publisher-only mode when the key creator has live publish permission, and for protected changes to authoritative documents. In Direct mode, Brain Write alone can still publish eligible ordinary native changes without this grant. Some changes still route to review. With No access, a permitted Brain Read can still query authoritative material within its perimeter, but this key cannot use the publish grant.",
             "nativeDelete": "Request native deletions",
+            "nativeDeleteDescription": "Write lets this key request deletion of native documents. Applying the deletion still needs a signed-in reviewer with delete rights, Brain Write on the key, the creator’s live delete permission, and the Publish grant when the target is authoritative. There is no Read for this row. No access means this key cannot request deletions.",
             "title": "API keys",
             "description": "Read-only list of keys for this owner. Create and revoke stay in Artisan.",
             "artisanHint": "Create a key for each agent; revoke it here when the agent should stop.",
@@ -1106,7 +1147,10 @@
             "fieldMaxVisibility": "Widest visibility",
             "colPrincipal": "Principal",
             "scopeRequired": "Choose Read or Write access for the Brain.",
-            "scopeDescription": "Read queries the Brain over MCP and REST. Write includes Read. Native changes can publish immediately in a Direct scope. Other changes may require a signed-in reviewer.",
+            "oauthScopeDescription": "No access withholds Brain MCP tools for this client. Read queries the Brain over MCP within the selected organisation and restrictions. Write also creates proposals within those bounds; native publishing still follows the Publish and Delete grants and the scope’s publishing mode. Some changes still need a signed-in reviewer. This OAuth credential cannot call the REST API.",
+            "scopeDescription": "No access prevents issuing this key because at least Read is required. Read queries the Brain over MCP and REST within the selected scope and restrictions. Write also creates proposals within those bounds; native publishing still follows the Publish and Delete grants and the scope’s publishing mode. Some changes still need a signed-in reviewer.",
+            "scopeDescriptionGuest": "No access prevents issuing this key because at least Read is required. Guest keys can only use Read to query within the selected scope and restrictions. Write is not available for Guest.",
+            "scopeDescriptionIssuerReadOnly": "No access prevents issuing this key because at least Read is required. Read queries within the selected scope and restrictions. Your current access can only issue Read keys, so Write is unavailable here.",
             "issuerWriteDisabled": "Write keys need a role that can propose Brain changes. Your current access can only issue Read keys.",
             "guestWriteDisabled": "Guest keys can read the Brain. Choose a different role to allow proposals.",
             "rotateError": "The API key could not be rotated.",
@@ -1116,7 +1160,7 @@
             "brainAccess": "Brain access",
             "brainAccessDescription": "Limit what this key can see and who it acts as inside the Brain.",
             "sourcesResourceLabel": "Sources (MCP tools)",
-            "sourcesScopeDescription": "Read lists sources and their sync status. Write also adds sources with an existing connection, changes their settings and starts syncs, within your own permissions. Write needs the Owner role. Keys never handle secrets; trust increases and personal data wait for a person to confirm."
+            "sourcesScopeDescription": "No access withholds the source-management tools. Read lists source status within scope and can list usable connections for owners. Write cannot add sources. It can queue syncs, change repository sync schedules, lower eligible repository trust and request protected changes. Write requires the key and creator to be Owners of the whole scope, without area or folder limits. Keys never handle secrets; trust increases and personal data wait for a person to confirm."
         },
         "clients": {
             "title": "Clients",
@@ -1145,7 +1189,6 @@
             "saveCreate": "Create client",
             "saveEdit": "Save changes",
             "cancel": "Cancel",
-            "manageProducts": "Products",
             "export": "Export",
             "downloadExport": "Download export",
             "erase": "Erase",
@@ -1171,7 +1214,6 @@
             "create": "New product",
             "edit": "Edit",
             "switchProduct": "Switch to product",
-            "backToClients": "Back to clients",
             "createTitle": "New product",
             "createDescription": "Add a product under {{client}}.",
             "editTitle": "Edit product",
@@ -1438,6 +1480,11 @@
                 "dismissed": "Dismissed"
             }
         },
+        "sourceItems": {
+            "path": "Path",
+            "emptyTitle": "No files in this source",
+            "emptyDescription": "Files will appear here when the source has readable content."
+        },
         "explorer": {
             "searchPlaceholder": "Find a file…",
             "treeLabel": "Brain files",
@@ -1633,7 +1680,16 @@
             "rolesLocked": "You cannot change your own roles.",
             "groupsHint": "Group roles are added to the direct roles for admin permissions.",
             "groupsPlaceholder": "Select groups",
-            "username": "Username"
+            "username": "Username",
+            "create": "Create user",
+            "save": "Save user"
+        },
+        "sessions": {
+            "revoke": "Revoke sessions",
+            "confirm": "Revoke all browser sessions and Connected apps for {{name}}.",
+            "revoked": "Browser sessions and Connected apps revoked.",
+            "appsIncomplete": "Browser sessions were revoked. Connected app revocation is incomplete.",
+            "failed": "Could not revoke browser sessions."
         }
     },
     "roles": {
@@ -1788,6 +1844,8 @@
             "submit": "Reset password"
         },
         "confirmPassword": {
+            "recoverAccount": "Sign out and reset password",
+            "recoveryHelp": "If you cannot confirm, reset your password by email. Then sign in again to set up a confirmation method.",
             "title": "Confirm your password",
             "description": "This is a secure area of the application. Please confirm your password before continuing.",
             "head": "Confirm password",
@@ -1951,8 +2009,12 @@
             "bulkForceDeleteTitle_one": "Delete {{count}} selected group permanently?",
             "bulkForceDeleteTitle_other": "Delete {{count}} selected groups permanently?",
             "bulkForceDeleteDescription": "Selected groups will be permanently removed. This cannot be undone.",
+            "bulkForceDeletePhrase_one": "delete {{count}} group permanently",
+            "bulkForceDeletePhrase_other": "delete {{count}} groups permanently",
             "forceDeleteTitle": "Delete group “{{name}}” permanently?",
-            "forceDeleteDescription": "This group will be permanently removed. This cannot be undone."
+            "forceDeleteDescription": "This group will be permanently removed. This cannot be undone.",
+            "actionFailed": "The action failed. Try again or cancel.",
+            "restoreFailed": "The restore failed. Try again."
         },
         "title": "Groups",
         "newGroup": "New group",
@@ -2081,7 +2143,7 @@
         },
         "scopes": {
             "legend": "Permissions",
-            "description": "What the key can do with each resource. Write includes read.",
+            "description": "Each row names one resource. No access withholds that row’s permission. Read allows the resource’s view operations where they exist. Write includes those Read operations where they exist, and allows the resource’s change operations. The line under each label matches what the server allows for that resource; some rows are write-only.",
             "none": "No access",
             "unavailable": "Your account cannot grant access to this resource.",
             "unavailableLevel": "The selected access level is unavailable. Choose another level.",
@@ -2091,7 +2153,8 @@
             "setAll": "Set all to",
             "setAllPlaceholder": "Choose a level",
             "maximum": "Maximum available",
-            "maximumAvailable": "Highest you can grant: {{level}}."
+            "maximumAvailable": "Highest you can grant: {{level}}.",
+            "missingDescription": "No product description was provided for this permission. Confirm what the server allows before granting it."
         },
         "secret": {
             "createdTitle": "Copy the key for “{{name}}”",
@@ -2214,7 +2277,8 @@
         },
         "badge": {
             "expired": "Expired",
-            "expiring": "Expires {{when}}"
+            "expiring": "Expires {{when}}",
+            "unusable": "Replace token"
         },
         "kinds": {
             "github_fine_grained": "GitHub fine-grained token",
@@ -2348,7 +2412,12 @@
             "effectiveAccess": "This client can…",
             "unavailable": "You have no access to share with this client.",
             "deny": "Deny",
-            "approve": "Connect"
+            "approve": "Connect",
+            "topLevel": "Start authorization in a top-level browser tab.",
+            "stepUp": "Confirm your identity to connect this app.",
+            "sensitiveRequiresWrite": "Select Write access to enable these additional permissions.",
+            "publishScope": "Allow publishing brain changes",
+            "deleteScope": "Allow requesting deletion of brain items"
         }
     },
     "passwordInput": {
@@ -2374,5 +2443,42 @@
         "description": "Try again to load these results.",
         "retrying": "Trying again…",
         "retry": "Retry"
+    },
+    "stepUp": {
+        "title": "Confirm it’s you",
+        "passkey": "Passkey",
+        "totp": "Authenticator code",
+        "passwordAndTotp": "Password and authenticator code",
+        "identityProvider": "Sign in again at your provider",
+        "recoveryCode": "Recovery code",
+        "code": "Enter your authenticator code",
+        "password": "Current password",
+        "confirm": "Confirm",
+        "anotherMethod": "Use another method",
+        "loading": "Checking available methods…",
+        "loadFailed": "Could not check the available confirmation methods.",
+        "blocked": "No eligible confirmation method is available for this action.",
+        "enrolMethod": "Add a confirmation method in your security settings to continue.",
+        "setUpMethod": "Set up passkey or 2FA",
+        "expired": "Your confirmation expired. Confirm again to continue.",
+        "invalid": "We couldn’t verify your credentials. Try again.",
+        "sessionEnded": "Your session ended. Sign in again to continue.",
+        "throttled": "Too many requests. Wait a minute before trying again."
+    },
+    "managePasskeys": {
+        "title": "Passkeys",
+        "description": "Manage your passkeys for passwordless sign-in.",
+        "empty": "No passkeys yet",
+        "name": "Passkey name",
+        "namePlaceholder": "e.g. MacBook Pro",
+        "created": "Added {{date}}",
+        "lastUsed": "Last used {{date}}",
+        "add": "Add passkey",
+        "delete": "Delete",
+        "deleteConfirmTitle": "Remove passkey",
+        "deleteConfirmDescription": "Remove the \"{{name}}\" passkey? You will no longer be able to use it to sign in.",
+        "deleteConfirm": "Remove passkey",
+        "unsupported": "Passkeys are not supported in this browser.",
+        "needHttps": "Passkeys need HTTPS."
     }
 }

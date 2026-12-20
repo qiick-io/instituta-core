@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Brain\Data\PerimeterData;
 use App\Enums\PermissionEnum;
 use App\Enums\SyncStatusEnum;
+use App\Jobs\RewriteSourceScopeJob;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Source;
@@ -15,6 +16,7 @@ use App\Models\User;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\Gate;
 
 /**
@@ -23,6 +25,33 @@ use Illuminate\Support\Facades\Gate;
 final class BrainSourcesService
 {
     public const string FIRST_SYNC_SOURCE_SESSION_KEY = 'instituta.first_sync_source';
+
+    public function canView(Source $source, PerimeterData $perimeter): bool
+    {
+        return $this->visibleSources($perimeter)->whereKey($source->id)->exists();
+    }
+
+    /**
+     * A visible source does not grant access to all of its items. Apply the item perimeter
+     * before searching and paginating so hidden files never contribute rows or totals.
+     *
+     * @return LengthAwarePaginator<int, Item>
+     */
+    public function items(Source $source, PerimeterData $perimeter, string $search, int $perPage): LengthAwarePaginator
+    {
+        return Item::query()
+            ->withinPerimeter($perimeter)
+            ->where('items.source_id', $source->id)
+            ->when($search !== '', fn (Builder $items) => $items->where(
+                fn (Builder $matchingItems) => $matchingItems
+                    ->whereLike('items.title', '%'.$search.'%')
+                    ->orWhereLike('items.path', '%'.$search.'%'),
+            ))
+            ->orderBy('items.path')
+            ->orderBy('items.id')
+            ->paginate($perPage, ['items.id', 'items.title', 'items.path'])
+            ->withQueryString();
+    }
 
     /**
      * Options are only sent to a user who can register a source in this scope.
@@ -98,16 +127,17 @@ final class BrainSourcesService
             ? app(SourceSyncProgressService::class)->read($source)
             : ['indexed' => null, 'total' => null];
         $firstItem = $isReady ? (clone $items)->orderBy('path')->value('stable_key') : null;
+        $move = $this->moveStatus($source);
 
         return [
             'id' => $source->id,
             'name' => $source->name,
-            'status' => $source->sync_status->value,
+            'status' => ($move['status'] ?? $source->sync_status)->value,
             ...$progress,
             'itemCount' => $isReady ? $items->count() : null,
             'firstItem' => $firstItem,
             'canManage' => Gate::allows('update', $source),
-            'reason' => $mayReadProgress ? ($source->last_sync_report['reason'] ?? null) : null,
+            'reason' => $mayReadProgress ? ($move['reason'] ?? $source->last_sync_report['reason'] ?? null) : null,
         ];
     }
 
@@ -163,6 +193,9 @@ final class BrainSourcesService
         $query = $this->visibleSources($perimeter)->select('sources.*')
             ->selectSub(Source::query()->fromSub($directSources, 'direct_sources')->select('direct_sources.id')
                 ->whereColumn('direct_sources.id', 'sources.id'), 'authorized_source_id')
+            ->selectSub(app(SourceWebhookService::class)->activeChannels()->select('id')
+                ->whereColumn('connector_channels.organisation_id', 'sources.organisation_id')
+                ->whereColumn('connector_channels.source_id', 'sources.id')->limit(1), 'webhook_channel_id')
             ->orderBy('name');
 
         /** @var list<Source> $sources */
@@ -178,15 +211,20 @@ final class BrainSourcesService
         $rows = [];
         foreach ($sources as $source) {
             $canReadSource = $source->getAttribute('authorized_source_id') !== null;
+            $move = $this->moveStatus($source);
+            $report = $move === null ? $source->last_sync_report : [
+                'reason' => $move['reason'],
+                'message' => $move['message'],
+            ];
             $rows[] = [
                 'id' => $source->id,
                 'name' => $source->name,
                 'provider' => $source->provider->value,
-                'sync_status' => $source->sync_status->value,
+                'sync_status' => ($move['status'] ?? $source->sync_status)->value,
                 'last_synced_commit' => $source->last_synced_commit,
                 'last_synced_at' => $source->last_synced_at?->toIso8601String(),
                 // The report covers the whole source (counts, skipped paths): not for a perimeter limited to some areas (#334).
-                'last_sync_report' => $canReadSource && $canReadReports ? $source->last_sync_report : null,
+                'last_sync_report' => $canReadSource && $canReadReports ? $report : null,
                 'scope_type' => $source->scope_type->value,
                 'move_from_scope_id' => $canReadSource && Gate::allows('move', [$source, $perimeter]) ? $source->scopeId() : null,
                 'remote_url' => $canReadSource ? $source->remote_url : null,
@@ -197,8 +235,8 @@ final class BrainSourcesService
                 'default_visibility' => $source->default_visibility->value,
                 'is_shared' => $source->is_shared,
                 'sync_interval_minutes' => $source->sync_interval_minutes,
-                'has_webhook' => $source->webhook_secret !== null,
-                'git_credential_id' => $canReadSource ? $source->git_credential_id : null,
+                'has_webhook' => $source->getAttribute('webhook_channel_id') !== null,
+                'git_credential_id' => $canReadSource ? $source->connection_id : null,
                 ...$trust->state($source),
                 'trust_configuration' => $canReadSource && $canManageSourceTrust ? $source->trustConfigurationFingerprint() : null,
                 'allows_personal_data' => $canReadSource ? $source->personal_data_consent_id !== null : null,
@@ -213,6 +251,32 @@ final class BrainSourcesService
         }
 
         return $rows;
+    }
+
+    /** @return array{status: SyncStatusEnum, reason: string, message: string}|null */
+    private function moveStatus(Source $source): ?array
+    {
+        if ($source->scope_rewrite_id === null) {
+            return null;
+        }
+
+        if ($source->scope_rewrite_failed_reason !== null) {
+            return [
+                'status' => SyncStatusEnum::Failed,
+                'reason' => $source->scope_rewrite_failed_reason,
+                'message' => __('sources.move_failed'),
+            ];
+        }
+
+        if ($source->updated_at?->lessThanOrEqualTo(now()->subSeconds(RewriteSourceScopeJob::STALE_AFTER_SECONDS))) {
+            return [
+                'status' => SyncStatusEnum::Restarting,
+                'reason' => 'move_stalled',
+                'message' => __('sources.move_stalled'),
+            ];
+        }
+
+        return ['status' => SyncStatusEnum::Queued, 'reason' => 'source_moving', 'message' => __('sources.move_queued')];
     }
 
     /** @return Builder<Source> */

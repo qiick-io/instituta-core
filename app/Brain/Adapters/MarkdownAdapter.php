@@ -84,7 +84,7 @@ class MarkdownAdapter implements BrainAdapterContract
             ?? PathHelper::filename($relativePath);
 
         $summary = $this->stringField($frontmatter, 'summary')
-            ?? $this->structureParser->firstParagraphSummary($body);
+            ?? $this->structureParser->firstParagraphSummary($body, fallback: $title);
 
         $stableKey = $this->stringField($frontmatter, 'stable_key')
             ?? $this->stringField($frontmatter, 'permalink')

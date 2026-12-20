@@ -10,6 +10,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Enums\SyncStatusEnum;
 use App\Jobs\EmbedItemSectionJob;
+use App\Jobs\RewriteSourceScopeJob;
 use App\Jobs\SyncSourceJob;
 use App\Models\Item;
 use App\Models\ItemSection;
@@ -33,6 +34,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Str;
 use Qiick\Outbound\Contracts\SeenWebhookIdStoreContract;
 use Qiick\Outbound\Testing\FakeSeenWebhookIdStore;
 use Qiick\Outbound\Webhooks\StandardWebhookSigner;
@@ -52,6 +54,41 @@ function fakeLocalCommit(string $commit): void
         return str_contains($command, 'rev-parse') ? Process::result(output: $commit."\n") : Process::result();
     });
 }
+
+it('recovers a stale move before scheduling another sync of the same source', function (): void {
+    Queue::fake();
+    $source = Source::factory()->github()->create(['sync_interval_minutes' => 15]);
+    $rewriteId = Str::uuid7()->toString();
+    $source->forceFill([
+        'scope_rewrite_id' => $rewriteId,
+        'updated_at' => now()->subHour(),
+    ])->save();
+
+    $this->artisan('instituta:sync-due')->assertSuccessful();
+
+    Queue::assertPushed(RewriteSourceScopeJob::class, fn (RewriteSourceScopeJob $job): bool => $job->sourceId === $source->id && $job->rewriteId === $rewriteId);
+    Queue::assertNotPushed(SyncSourceJob::class);
+});
+
+it('keeps the uniqueness lease beyond the stale threshold and excludes terminal moves from recovery', function (): void {
+    Queue::fake();
+    $source = Source::factory()->github()->create(['sync_interval_minutes' => 15]);
+    $rewriteId = Str::uuid7()->toString();
+    $source->forceFill(['scope_rewrite_id' => $rewriteId])->save();
+    $move = new RewriteSourceScopeJob($source->id, $rewriteId);
+    $unique = new UniqueLock(Cache::store());
+    expect($unique->acquire($move))->toBeTrue();
+
+    $this->travel(RewriteSourceScopeJob::STALE_AFTER_SECONDS + 1)->seconds();
+    $this->artisan('instituta:sync-due')->assertSuccessful();
+    Queue::assertNothingPushed();
+
+    $unique->release($move);
+    $source->forceFill(['scope_rewrite_failed_reason' => 'move_invalid_revision'])->save();
+    $this->travel(RewriteSourceScopeJob::STALE_AFTER_SECONDS + 1)->seconds();
+    $this->artisan('instituta:sync-due')->assertSuccessful();
+    Queue::assertNothingPushed();
+});
 
 /**
  * A local source on a temporary copy of the native fixture that looks like a git checkout.
@@ -255,7 +292,7 @@ it('queues an unforced sync for a correctly signed push webhook only', function 
     $this->call('POST', $url, [], [], [], ['CONTENT_TYPE' => 'application/json', 'HTTP_X_HUB_SIGNATURE_256' => $sign($secret), 'HTTP_X_GITHUB_EVENT' => 'push', 'HTTP_X_GITHUB_DELIVERY' => 'delivery-push'], $payload)
         ->assertAccepted();
     Queue::assertPushed(SyncSourceJob::class, fn (SyncSourceJob $job): bool => $job->sourceId === $source->id && ! $job->isForced);
-});
+})->group('connector-runtime-github');
 
 it('answers 404 for an unknown source or one without a webhook secret', function (): void {
     $source = Source::factory()->create();
@@ -512,7 +549,7 @@ it('accepts a valid Standard Webhook and rejects expired timestamps and replays'
     ], $payload)->assertOk()->assertJson(['status' => 'duplicate']);
 
     Queue::assertPushed(SyncSourceJob::class, 1);
-});
+})->group('connector-runtime-github');
 
 it('does not accept a captured Standard Webhook signature replayed through the GitHub HMAC path', function (): void {
     Queue::fake();
@@ -769,19 +806,22 @@ it('creates, stores encrypted and disables the webhook secret from the CLI', fun
     $output = Artisan::output();
 
     $source = $source->fresh();
-    $stored = DB::table('sources')->where('id', $source->id)->value('webhook_secret');
-    $standardSecret = app(SourceWebhookService::class)->standardWebhookSecret($source)->serialized();
+    $webhooks = app(SourceWebhookService::class);
+    $stored = DB::table('connector_channels')->where('source_id', $source->id)->value('verification_config_ciphertext');
+    $standardSecret = $webhooks->standardWebhookSecret($source)->serialized();
+    preg_match('/GitHub\/Gitea secret: +(\w{48})/', $output, $matches);
+    $secret = $matches[1] ?? '';
 
     expect($exitCode)->toBe(0)
         ->and($output)->toContain(route('webhooks.sources', $source->id))
-        ->and($output)->toContain('GitHub/Gitea secret:     '.$source->webhook_secret)
         ->and($output)->toContain('Standard Webhooks secret: '.$standardSecret)
-        ->and($source->webhook_secret)->toHaveLength(48)
-        ->and($stored)->not->toBe($source->webhook_secret)
+        ->and($secret)->toHaveLength(48)
+        ->and($stored)->toBeString()->not->toContain($secret)
+        ->and($webhooks->isSignatureValid($source, 'push', 'sha256='.hash_hmac('sha256', 'push', $secret)))->toBeTrue()
         ->and($standardSecret)->toStartWith('whsec_');
 
     $this->artisan('instituta:source:webhook', ['source' => $source->id, '--disable' => true])->assertSuccessful();
-    expect($source->fresh()->webhook_secret)->toBeNull();
+    expect($webhooks->hasSecret($source))->toBeFalse();
 });
 
 it('marks a materialised proposal merged once a sync finds its change in the source', function (): void {

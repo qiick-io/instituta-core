@@ -57,8 +57,6 @@ class ProfileController extends Controller
             app(ActivityEventLoggerService::class)->settingsUpdated($user, $changedKeys);
         }
 
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Profile updated.')]);
-
         $redirect = to_route('profile.edit');
 
         if ($localeChanged) {

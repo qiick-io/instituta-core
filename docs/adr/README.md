@@ -19,6 +19,19 @@ Format: [MADR-light](https://github.com/adr/madr/blob/main/docs/madr-light/templ
 | 0009 | Rank governing context before evidence            | 2026-12-15 | Accepted |
 | 0010 | Bound live MySQL keyword ranking                   | 2026-12-15 | Accepted |
 | 0011 | Explicit API key issuance scope                    | 2026-12-15 | Accepted |
+| 0012 | Native document imports over MCP                   | 2026-12-15 | Accepted |
+| 0013 | Bound source index writes                          | 2026-12-15 | Accepted |
+| 0014 | Read the vault from one MySQL snapshot              | 2026-12-16 | Accepted |
+| 0015 | Laravel Boost fleet agent tooling standard          | 2026-12-16 | Accepted |
+| 0016 | Bind Git secrets and native batch attribution to their organisation | 2026-12-16 | Accepted |
+| 0017 | Validate MCP tool output schemas                   | 2026-12-16 | Accepted |
+| 0018 | Adopt shared Passkeys security section            | 2026-12-16 | Accepted |
+| 0019 | Step-up blocked recovery footer                     | 2026-12-16 | Accepted |
+| 0020 | Company and source list navigation                  | 2026-12-16 | Accepted |
+| 0021 | Use indexed perimeter lookups for scoped vault reads | 2026-12-16 | Accepted |
+| 0022 | Adopt admin UI interaction rules                    | 2026-12-16 | Accepted |
+| 0023 | Internally scrolling card tables sticky header      | 2026-12-16 | Accepted |
+| 0024 | Bound MySQL perimeter work and recover queue polling | 2026-12-17 | Accepted |
 
 ## Fleet decisions implemented here
 

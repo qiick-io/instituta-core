@@ -18,8 +18,10 @@ use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\BrainClientsService;
 use App\Services\BrainRequestScopeService;
+use App\Services\BrainSourcesService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\SourceScopeService;
+use Illuminate\Auth\Access\Response;
 
 /**
  * Managing sources (#201) is for owners of the source's organisation: they decide what the
@@ -27,6 +29,13 @@ use App\Services\SourceScopeService;
  */
 class SourcePolicy
 {
+    public function viewInPerimeter(User $user, Source $source, PerimeterData $perimeter): Response
+    {
+        return app(BrainSourcesService::class)->canView($source, $perimeter)
+            ? Response::allow()
+            : Response::denyAsNotFound();
+    }
+
     public function create(User $user, ?PerimeterData $perimeter): bool
     {
         return $perimeter?->role === RoleEnum::Owner;

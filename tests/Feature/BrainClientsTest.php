@@ -51,6 +51,7 @@ it('lists client companies and links the own company to its products', function 
         'name' => 'Own Co',
         'slug' => 'own-co',
     ]);
+    $ownProduct = Product::factory()->create(['company_id' => $own->id]);
 
     $client = Company::factory()->client()->create([
         'organisation_id' => $org->id,
@@ -77,7 +78,11 @@ it('lists client companies and links the own company to its products', function 
             ->component('brain/clients')
             ->where('is_owner', true)
             ->has('clients', 1)
-            ->where('own_companies', [['id' => $own->id, 'name' => 'Own Co']])
+            ->has('own_companies', 1)
+            ->where('own_companies.0.id', $own->id)
+            ->where('own_companies.0.name', 'Own Co')
+            ->where('own_companies.0.slug', 'own-co')
+            ->where('own_companies.0.products.0.id', $ownProduct->id)
             ->where('clients.0.id', $client->id)
             ->where('clients.0.name', 'Acme Client')
             ->where('clients.0.products.0.id', $product->id));
@@ -237,8 +242,50 @@ it('rejects invalid or duplicate client slugs', function (): void {
 
     $this->actingAs($user)
         ->post(route('clients.store'), [
+            'name' => 'Slash Path',
+            'slug' => 'a/b',
+        ])
+        ->assertSessionHasErrors('slug');
+
+    $this->actingAs($user)
+        ->post(route('clients.store'), [
             'name' => 'Taken',
             'slug' => 'taken-slug',
+        ])
+        ->assertSessionHasErrors('slug');
+});
+
+it('rejects an omitted client slug that derives to a duplicate', function (): void {
+    ['org' => $org, 'user' => $user] = clientsOwnerContext();
+
+    Company::factory()->client()->create([
+        'organisation_id' => $org->id,
+        'name' => 'FileGrant',
+        'slug' => 'filegrant',
+    ]);
+
+    $this->actingAs($user)
+        ->post(route('clients.store'), [
+            'name' => 'FileGrant',
+            // slug key omitted — prepareForValidation derives filegrant
+        ])
+        ->assertSessionHasErrors('slug');
+});
+
+it('rejects an explicitly null or non-string client slug', function (): void {
+    ['user' => $user] = clientsOwnerContext();
+
+    $this->actingAs($user)
+        ->post(route('clients.store'), [
+            'name' => 'Null Slug',
+            'slug' => null,
+        ])
+        ->assertSessionHasErrors('slug');
+
+    $this->actingAs($user)
+        ->post(route('clients.store'), [
+            'name' => 'Array Slug',
+            'slug' => ['not-a-string'],
         ])
         ->assertSessionHasErrors('slug');
 });
