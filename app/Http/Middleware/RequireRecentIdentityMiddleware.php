@@ -49,9 +49,15 @@ final readonly class RequireRecentIdentityMiddleware
     }
 
     /** Remembers the proof whose factor change redirects to Security. */
-    public static function continueSecurityVisit(User $user, #[\SensitiveParameter] string $proof): void
+    public static function continueSecurityVisit(Request $request, User $user, #[\SensitiveParameter] string $proof): void
     {
-        Cache::put(self::SECURITY_CONTINUATION.':'.hash('sha256', $proof), (string) $user->id, self::SECURITY_CONTINUATION_SECONDS);
+        Cache::put(self::SECURITY_CONTINUATION.':'.hash('sha256', $proof), self::browser($request, $user), self::SECURITY_CONTINUATION_SECONDS);
+    }
+
+    /** The person in this browser: a ticket is of no use to another session of the same account. */
+    private static function browser(Request $request, User $user): string
+    {
+        return hash('sha256', $user->id.'|'.$request->session()->getId());
     }
 
     /**
@@ -66,7 +72,7 @@ final readonly class RequireRecentIdentityMiddleware
             return false;
         }
 
-        $browser = self::SECURITY_CONTINUATION.':deferred:'.hash('sha256', $user->id.'|'.$request->session()->getId());
+        $browser = self::SECURITY_CONTINUATION.':deferred:'.self::browser($request, $user);
         $requested = array_filter(explode(',', (string) $request->header('X-Inertia-Partial-Data')));
         if ($request->header('X-Inertia-Partial-Component') === 'settings/security'
             && $requested !== [] && array_diff($requested, self::DEFERRED_SHARED_PROPS) === []) {
@@ -77,7 +83,7 @@ final readonly class RequireRecentIdentityMiddleware
 
         $proof = $request->header(RequireIdentityConfirmationMiddleware::PROOF);
         $visit = is_string($proof) ? self::SECURITY_CONTINUATION.':'.hash('sha256', $proof) : null;
-        if ($visit === null || Cache::get($visit) !== (string) $user->id || ! $this->claims($visit.':page')) {
+        if ($visit === null || Cache::get($visit) !== self::browser($request, $user) || ! $this->claims($visit.':page')) {
             return false;
         }
 

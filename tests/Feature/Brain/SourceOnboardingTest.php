@@ -31,6 +31,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\Access\StepUp\StepUpService;
 use Qiick\Outbound\Contracts\HostResolverContract;
@@ -630,6 +631,7 @@ it('gives the binding allowance of a private repository to one of two simultaneo
     // Two requests of the same browser reach the allowance before either has finished.
     $inFlight = fn (): Request => tap(Request::create(route('sources.store'), 'POST', $source), function (Request $request): void {
         $request->setLaravelSession($this->app['session.store']);
+        $request->setUserResolver(fn () => $this->owner);
         $request->setRouteResolver(fn () => Route::getRoutes()->getByName('sources.store'));
     });
     $allowance = app(SourceOnboardingConfirmationService::class);
@@ -642,9 +644,84 @@ it('gives the binding allowance of a private repository to one of two simultaneo
     $this->postJson(route('sources.store'), $source)->assertStatus(423);
     expect(Source::query()->exists())->toBeFalse();
 
-    // A rejected draft bound nothing and gives the allowance back. A stored source ends it.
-    $allowance->after($first, $this->owner, response()->json([], 422));
+    // A rejected draft bound nothing and gives the cover back. A stored source ends it.
+    $allowance->publish($first, $this->owner, response()->json([], 422), null);
     $this->post(route('sources.store'), $source)->assertSessionHasNoErrors()->assertRedirect();
     expect(Source::query()->count())->toBe(1);
-    $this->postJson(route('sources.store'), [...$source, 'name' => 'Second', 'remote_url' => 'https://gitlab.com/example/second.git'])->assertStatus(423);
+
+    // A request that saw the cover before the other one used it fails closed when it comes to claim.
+    expect($allowance->claimBinding($inFlight(), $this->owner))->toBeFalse();
+    $this->postJson(route('sources.store'), $source)->assertStatus(423);
 });
+
+it('binds the private repository confirmation to one repository, its original window and the account’s credentials', function (string $case): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook.git', 'secret' => $secret];
+    $dated = [...$check, 'expires_at' => now()->addMonth()->toDateString()];
+    $this->freezeSecond();
+    $this->withoutAutomaticIdentityConfirmation();
+    $confirm = function (array $payload): TestResponse {
+        $context = $this->postJson(route('sources.check-access'), $payload)->assertStatus(423)->json('context');
+
+        return $this->postJson(route('sources.check-access'), $payload, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']]);
+    };
+
+    if ($case === 'rejected token') {
+        // A check that did not succeed publishes nothing.
+        $confirm([...$check, 'secret' => 'fixture-rejected-token'])->assertOk()->assertJsonPath('status', 'not_visible');
+        $this->postJson(route('sources.check-access'), [...$check, 'secret' => 'fixture-rejected-token'])->assertStatus(423);
+
+        return;
+    }
+
+    $confirm($check)->assertOk()->assertJsonPath('status', 'needs_expiry');
+
+    if ($case === 'changed credentials') {
+        $this->owner->forceFill(['password' => 'another-long-password-for-the-account'])->save();
+        $this->postJson(route('sources.check-access'), $dated)->assertStatus(423);
+
+        return;
+    }
+
+    if ($case === 'other perimeter') {
+        $company = Company::factory()->client()->for($this->organisation)->create();
+        $this->post(route('scope.update'), ['scope_type' => 'company', 'scope_id' => $company->id])->assertRedirect();
+        $this->postJson(route('sources.check-access'), $dated)->assertStatus(423);
+
+        return;
+    }
+
+    if ($case === 'other provider or username') {
+        $this->postJson(route('sources.check-access'), [...$dated, 'username' => 'someone'])->assertStatus(423);
+        $this->postJson(route('sources.check-access'), [...$dated, 'provider' => 'github', 'remote_url' => 'https://github.com/example/team-handbook'])->assertStatus(423);
+
+        return;
+    }
+
+    // The later step does not start a new window: the cover ends with the original confirmation.
+    $this->travel(StepUpService::FRESHNESS - 60)->seconds();
+    $checked = $this->postJson(route('sources.check-access'), $dated)->assertOk()->assertJsonPath('status', 'ok');
+    $connection = GitCredential::query()->sole();
+    $source = onboardingSourceFields($checked->json('receipt'), ['provider' => 'git', 'remote_url' => $check['remote_url'], 'git_credential_id' => $connection->id]);
+
+    if ($case === 'original window') {
+        $this->travel(60)->seconds();
+        $this->postJson(route('sources.store'), $source)->assertStatus(423);
+
+        return;
+    }
+
+    // Another repository that reads with the same credential is another flow, also with a receipt of its own.
+    fakeSourceAccessProbe($secret);
+    $other = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/other.git'];
+    $otherReceipt = $this->postJson(route('sources.check-access'), $other)->assertOk()->json('receipt');
+    $this->postJson(route('sources.store'), [...onboardingSourceFields((string) $otherReceipt, $other), 'name' => 'Other', 'git_credential_id' => $connection->id])
+        ->assertStatus(423);
+
+    // A repeated check after the source is added does not hand the used cover out again.
+    $this->post(route('sources.store'), $source)->assertSessionHasNoErrors()->assertRedirect();
+    $this->postJson(route('sources.check-access'), $dated)->assertOk();
+    $this->postJson(route('sources.store'), [...$source, 'name' => 'Again'])->assertStatus(423);
+})->with(['rejected token', 'changed credentials', 'other perimeter', 'other provider or username', 'original window', 'one repository']);

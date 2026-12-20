@@ -52,7 +52,7 @@ final readonly class RequireIdentityConfirmationMiddleware
         // A simultaneous request may take the single-use allowance first: then this one needs a proof.
         if (! $this->actions->requiresProof($request, $user) && $this->onboarding->claimBinding($request, $user)) {
             $response = $next($request);
-            $this->onboarding->after($request, $user, $response);
+            $this->onboarding->publish($request, $user, $response, null);
 
             return $response;
         }
@@ -65,16 +65,13 @@ final readonly class RequireIdentityConfirmationMiddleware
         $proof = $request->header(self::PROOF);
         if (is_string($proof) && preg_match('/\A[0-9a-f]{64}\z/D', $proof) === 1) {
             try {
-                $apply = function (StepUpConfirmationData $confirmation) use ($request, $next, $user, $proof): Response {
+                $confirmed = null;
+                $apply = function (StepUpConfirmationData $confirmation) use ($request, $next, $user, $proof, &$confirmed): Response {
                     $request->attributes->set(self::CONFIRMED_METHOD, $confirmation->method);
                     $request->attributes->set(self::APPROVED_ACTION, $request->route()?->getName());
 
-                    if ($request->routeIs('sources.check-access')) {
-                        $this->onboarding->begin($request, $user);
-                    }
-
+                    $confirmed = $confirmation;
                     $response = $next($request);
-                    $this->onboarding->after($request, $user, $response);
                     // Sessions and grants are already revoked when only the follow-up revocation is still pending.
                     $isPendingRevocation = $response->getStatusCode() === 409
                         && $request->routeIs('mcp-oauth.connected-apps.destroy', 'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy');
@@ -88,16 +85,20 @@ final readonly class RequireIdentityConfirmationMiddleware
                     if ($request->routeIs('user-password.update', 'two-factor.enable', 'two-factor.confirm', 'two-factor.disable', 'two-factor.regenerate-recovery-codes', 'passkey.destroy')
                         && $response->isRedirection()
                         && parse_url((string) $response->headers->get('Location'), PHP_URL_PATH) === route('security.edit', absolute: false)) {
-                        RequireRecentIdentityMiddleware::continueSecurityVisit($user, $proof);
+                        RequireRecentIdentityMiddleware::continueSecurityVisit($request, $user, $proof);
                     }
 
                     return $response;
                 };
 
                 // Revoking a browser also ends its confirmations, which has to follow the proof in one transaction.
-                return $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy')
+                $response = $request->routeIs('sessions.destroy', 'sessions.destroy-others', 'users.sessions.destroy')
                     ? $this->revocations->afterProof(fn (): Response => $this->protection->consume($request, $proof, $apply))
                     : $this->protection->consume($request, $proof, $apply);
+                // The proof is consumed and committed: only now may it cover the next step of its flow.
+                $this->onboarding->publish($request, $user, $response, $confirmed);
+
+                return $response;
             } catch (Throwable $exception) {
                 if ($exception instanceof HttpResponseException) {
                     return $exception->getResponse();

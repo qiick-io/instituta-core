@@ -309,13 +309,18 @@ it('lets only the redirect of a factor change load Security, once, with its defe
     $this->get(route('security.edit'), [...$deferred, 'X-Inertia-Partial-Data' => 'passkeys'])->assertStatus(423);
 });
 
-it('does not let another account or a later moment use a factor change’s Security allowance', function (): void {
+it('does not let another browser, another account or a later moment use a factor change’s Security allowance', function (): void {
     $this->freezeSecond();
-    $this->signInForConfirmation(User::factory()->create());
+    $user = User::factory()->create();
+    $this->signInForConfirmation($user);
     $context = $this->from(route('security.edit'))->postJson(route('two-factor.enable'))->assertStatus(423)->json('context');
     $proof = [IDENTITY_PROOF => $this->identityProof($context)['proof']];
     $this->from(route('security.edit'))->post(route('two-factor.enable'), [], $proof)->assertRedirect(route('security.edit'));
 
+    // Another browser of the same person cannot use it, and neither can another account.
+    $this->app['session.store']->setId(null);
+    $this->signInForConfirmation($user);
+    $this->get(route('security.edit'), $proof)->assertRedirect(route('password.confirm'));
     $this->signInForConfirmation(User::factory()->create());
     $this->get(route('security.edit'), $proof)->assertRedirect(route('password.confirm'));
 

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Services\StepUp;
 
 use App\Brain\Enums\TrustLevelEnum;
-use App\Enums\SourceProviderEnum;
 use App\Models\Role;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
@@ -287,11 +286,7 @@ final class StepUpActionService
     /** Attaching, swapping or detaching the Git credential a source reads with. */
     private function rebindsCredential(Request $request, ?Source $source): bool
     {
-        $submitted = $request->input('git_credential_id');
-        // A local source reads no remote: the write stores no credential, whatever the form carries.
-        $effective = $request->input('provider') !== SourceProviderEnum::Local->value && is_string($submitted) && $submitted !== '' ? $submitted : null;
-
-        return $effective !== $source?->connection_id;
+        return $this->onboarding->submittedCredentialId($request) !== $source?->connection_id;
     }
 
     private function raisesTrust(Request $request, ?Source $source): bool
