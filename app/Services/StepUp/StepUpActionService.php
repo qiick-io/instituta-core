@@ -23,6 +23,7 @@ use Laravel\Passkeys\Passkey;
 use Qiick\Access\Data\StepUpActionData;
 use Qiick\Access\Enums\StepUpRequirementEnum as Requirement;
 use Qiick\Access\StepUp\StepUpService;
+use Qiick\Access\SuperAdminMutex;
 
 /** Resolves assurance from named routes and binds each proof to the original action and draft. */
 final class StepUpActionService
@@ -103,8 +104,7 @@ final class StepUpActionService
                 $user->id, $request->method(), $parameters,
                 $this->normalise($request->except(['_token', '_method', 'typed_name', ...array_keys($request->allFiles())])),
                 $this->policyRequestDigest($request),
-                $this->submittedRoles($request),
-                $this->submittedGroups($request),
+                $this->submittedAccess($request),
             ]), Crypt::getKey()),
             requirement: $this->requirement($name, $request, $user),
             requiresSingleUse: true,
@@ -248,11 +248,8 @@ final class StepUpActionService
             return [$model->getKey(), $model->getRawOriginal('user_id'), $model->getRawOriginal('credential_id')];
         }
 
-        if ($model instanceof UserGroup) {
-            return [$model->getRawOriginal(), $this->groupStates([$model->getKey()])];
-        }
-
-        return $model instanceof Role ? [$model->getRawOriginal(), $this->permissionIds($model)] : $model->getRawOriginal();
+        // What a group or a role grants is bound once for the whole request, by submittedAccess().
+        return $model instanceof UserGroup ? [$model->getKey()] : $model->getRawOriginal();
     }
 
     /**
@@ -269,82 +266,85 @@ final class StepUpActionService
     }
 
     /**
-     * The roles a form names (`roles`) or assigns to a group by ID (`role_ids`).
+     * The groups and roles a request acts on, from its route and its form: a group or role of the
+     * route, the roles a form names (`roles`) or gives a group (`role_ids`), the groups it seats a
+     * person in (`group_ids`) or handles in bulk (`ids`).
      *
      * @return list<mixed>
      */
-    private function submittedRoles(Request $request): array
+    private function submittedAccess(Request $request): array
     {
-        $names = array_values(array_filter((array) $request->input('roles', []), is_string(...)));
+        $bound = collect($request->route()?->parameters() ?? []);
         $organisationId = getPermissionsTeamId();
-        $ids = array_values(array_filter((array) $request->input('role_ids', []), is_numeric(...)));
-
-        return [
-            $names === [] ? [] : $this->roleBinding($names, is_string($organisationId) ? $organisationId : null),
-            $ids === [] ? [] : $this->rolesById($ids),
-        ];
-    }
-
-    /**
-     * The groups a form acts on in bulk (`ids`) or seats a person in (`group_ids`), each with what
-     * membership grants at this moment: a group changed since is another assignment. Replacing a
-     * person's seats also removes the ones the form leaves out, so their current groups are bound
-     * too, also when the form submits none.
-     *
-     * @return list<mixed>
-     */
-    private function submittedGroups(Request $request): array
-    {
-        $ids = array_values(array_filter((array) $request->input('group_ids', []), is_numeric(...)));
         $target = $request->route('user');
-        if ($request->has('group_ids') && $target instanceof User) {
-            $ids = [...$ids, ...DB::table('user_group_user')->where('user_id', $target->id)->pluck('user_group_id')->all()];
-        }
-
         $acted = $request->routeIs('groups.bulk-actions') ? array_values(array_filter((array) $request->input('ids', []), is_scalar(...))) : [];
-        if ($acted !== []) {
-            $ids = [...$ids, ...UserGroup::withTrashed()->whereIn('public_id', array_map(strval(...), $acted))->pluck('id')->all()];
-        }
 
-        return $ids === [] ? [] : $this->groupStates($ids);
+        return $this->accessBinding(
+            groupIds: [
+                ...$bound->whereInstanceOf(UserGroup::class)->map->getKey()->all(),
+                ...array_filter((array) $request->input('group_ids', []), is_numeric(...)),
+                ...($acted === [] ? [] : UserGroup::withTrashed()->whereIn('public_id', array_map(strval(...), $acted))->pluck('id')->all()),
+            ],
+            roleIds: [
+                ...$bound->whereInstanceOf(Role::class)->map->getKey()->all(),
+                ...array_filter((array) $request->input('role_ids', []), is_numeric(...)),
+            ],
+            roleNames: array_values(array_filter((array) $request->input('roles', []), is_string(...))),
+            organisationId: is_string($organisationId) ? $organisationId : null,
+            // Replacing a person's seats also removes the ones the form leaves out, also when it submits none.
+            seatsOf: $request->has('group_ids') && $target instanceof User ? $target : null,
+        );
     }
 
     /**
-     * What groups are and grant, read under locks taken level by level and by ID within a level,
-     * so two confirmations never hold them in opposite order: the group rows (also when trashed),
-     * their roles with permissions, their Brain grants, and their members with the start and
-     * expiry that decide who has access once a group is restored.
+     * What the named groups and roles are and grant at this moment, read once per request under
+     * locks in one fixed order, so no two confirmations hold them crosswise: the lock every group
+     * and membership writer takes first, the group rows (also when trashed), the union of the
+     * roles those groups hold and the roles the request names, their permissions, the groups'
+     * Brain grants, and the members with the start and expiry that decide who has access.
      *
-     * @param  array<array-key, mixed>  $ids
+     * A person's current seats are read after the writers' lock, so the write that follows in
+     * the same transaction removes exactly the seats that were confirmed.
+     *
+     * @param  array<array-key, mixed>  $groupIds
+     * @param  array<array-key, mixed>  $roleIds
+     * @param  list<string>  $roleNames
      * @return list<mixed>
      */
-    private function groupStates(array $ids): array
+    public function accessBinding(array $groupIds, array $roleIds = [], array $roleNames = [], ?string $organisationId = null, ?User $seatsOf = null): array
     {
-        $groups = UserGroup::withTrashed()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get();
-        $ids = $groups->modelKeys();
-        $roles = DB::table('user_group_role')->whereIn('user_group_id', $ids)->orderBy('user_group_id')->orderBy('role_id')
+        if ($groupIds === [] && $roleIds === [] && $roleNames === [] && $seatsOf === null) {
+            return [];
+        }
+
+        // The challenge is issued outside a transaction, where a lock would be released at once.
+        if (($groupIds !== [] || $seatsOf !== null) && DB::transactionLevel() > 0) {
+            SuperAdminMutex::acquire(DB::connection(), shouldAdvance: false);
+        }
+
+        if ($seatsOf !== null) {
+            $groupIds = [...$groupIds, ...DB::table('user_group_user')->where('user_id', $seatsOf->id)->pluck('user_group_id')->all()];
+        }
+
+        $groups = UserGroup::withTrashed()->whereIn('id', $groupIds)->orderBy('id')->lockForUpdate()->get();
+        $groupIds = $groups->modelKeys();
+        $held = DB::table('user_group_role')->whereIn('user_group_id', $groupIds)->orderBy('user_group_id')->orderBy('role_id')
             ->lockForUpdate()->get(['user_group_id', 'role_id']);
+        $roles = Role::query()
+            ->where(fn ($wanted) => $wanted->whereIn('id', [...$roleIds, ...$held->pluck('role_id')->all()])
+                ->orWhere(fn ($named) => $named->where('guard_name', 'web')->whereIn('name', $roleNames)
+                    ->where(fn ($definitions) => $definitions->whereNull('organisation_id')->orWhere('organisation_id', $organisationId))))
+            ->orderBy('id')->lockForUpdate()->get();
 
         return [
             $groups->map(static fn (UserGroup $group): array => $group->only(['id', 'organisation_id', 'is_instance', 'deleted_at']))->all(),
-            $roles->map(static fn (object $row): array => [(int) $row->user_group_id, (int) $row->role_id])->all(),
-            $roles->isEmpty() ? [] : $this->rolesById($roles->pluck('role_id')->unique()->all()),
+            $held->map(static fn (object $row): array => [(int) $row->user_group_id, (int) $row->role_id])->all(),
+            $roles->map(fn (Role $role): array => [(int) $role->id, $role->name, $role->organisation_id, $this->permissionIds($role)])->all(),
             // A changed grant is revoked and written anew, so the live IDs are the grants.
-            DB::table('resource_grants')->whereIn('user_group_id', $ids)->whereNull('revoked_at')->orderBy('id')->lockForUpdate()->pluck('id')->all(),
-            DB::table('user_group_user')->whereIn('user_group_id', $ids)->orderBy('user_group_id')->orderBy('user_id')->lockForUpdate()
+            DB::table('resource_grants')->whereIn('user_group_id', $groupIds)->whereNull('revoked_at')->orderBy('id')->lockForUpdate()->pluck('id')->all(),
+            DB::table('user_group_user')->whereIn('user_group_id', $groupIds)->orderBy('user_group_id')->orderBy('user_id')->lockForUpdate()
                 ->get(['user_group_id', 'user_id', 'starts_at', 'expires_at'])->map(static fn (object $seat): array => (array) $seat)->all(),
         ];
-    }
-
-    /**
-     * @param  array<array-key, mixed>  $ids
-     * @return list<array{int, string, string|null, list<int>}>
-     */
-    private function rolesById(array $ids): array
-    {
-        return array_values(Role::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()->get()
-            ->map(fn (Role $role): array => [(int) $role->id, $role->name, $role->organisation_id, $this->permissionIds($role)])
-            ->all());
     }
 
     /**

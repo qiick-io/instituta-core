@@ -25,6 +25,7 @@ use App\Services\SourceSyncProgressService;
 use App\Services\StepUp\SourceOnboardingConfirmationService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Http\Request;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\DB;
@@ -34,6 +35,7 @@ use Illuminate\Support\Facades\Route;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\Access\StepUp\StepUpService;
+use Qiick\Access\StepUp\StepUpStoreService;
 use Qiick\Outbound\Contracts\HostResolverContract;
 use Qiick\Outbound\Http\PinnedHttpClient;
 use Qiick\Outbound\Ssrf\RemoteUrlGuard;
@@ -762,3 +764,29 @@ it('refuses a covered onboarding step from a browser whose session row is gone',
     $this->postJson(route('sources.check-access'), [...$check, 'expires_at' => now()->addMonth()->toDateString()])->assertForbidden();
     expect(GitCredential::query()->exists())->toBeFalse();
 });
+
+it('reads the private repository cover again once the covered step holds the account lock', function (string $change): void {
+    assignOrganisationRole($this->owner, AppRoleEnum::Admin, $this->organisation->id);
+    $secret = 'fixture-private-token';
+    fakeSourceAccessProbe($secret);
+    $check = ['provider' => 'git', 'remote_url' => 'https://gitlab.com/example/team-handbook.git', 'secret' => $secret];
+    $this->freezeSecond();
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->postJson(route('sources.check-access'), $check)->assertStatus(423)->json('context');
+    $this->postJson(route('sources.check-access'), $check, [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']])->assertOk();
+
+    // What happens while the next step waits for the account lock: it is applied when the lock is taken.
+    $hasWaited = false;
+    DB::listen(function (QueryExecuted $query) use (&$hasWaited, $change): void {
+        if ($hasWaited || ! str_contains($query->sql, StepUpStoreService::TABLE)) {
+            return;
+        }
+        $hasWaited = true;
+        $change === 'factor change'
+            ? User::query()->whereKey($this->owner->id)->update(['password' => 'another-stored-password-hash'])
+            : $this->travel(StepUpService::FRESHNESS)->seconds();
+    });
+
+    $this->postJson(route('sources.check-access'), [...$check, 'expires_at' => now()->addMonth()->toDateString()])->assertStatus(423);
+    expect($hasWaited)->toBeTrue()->and(GitCredential::query()->exists())->toBeFalse();
+})->with(['factor change', 'expiry']);

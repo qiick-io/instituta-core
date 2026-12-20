@@ -38,6 +38,7 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Actions\ConfirmTwoFactorAuthentication;
 use Laravel\Fortify\Actions\EnableTwoFactorAuthentication;
@@ -542,4 +543,28 @@ it('keeps the recovery codes of a passkey that is being registered while an aban
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
         ->and($user->fresh()->two_factor_secret)->toBeNull()
         ->and($user->fresh()->recoveryCodes())->not->toBe([]);
+});
+
+it('serialises the confirmations of two group changes on the lock every group writer takes first', function (): void {
+    test()->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $organisation = Organisation::factory()->create();
+    $ids = [];
+    foreach (['First', 'Second'] as $name) {
+        $ids[] = DB::table('user_groups')->insertGetId([
+            'public_id' => (string) Str::uuid(), 'organisation_id' => $organisation->id, 'name' => $name, 'is_instance' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+    $roles = Role::query()->orderBy('id')->pluck('id')->all();
+
+    // Two edits of different groups, each giving its group the role the other one names: with the
+    // groups and roles locked piecemeal they could hold them crosswise.
+    $result = raceSessions(
+        fn () => app(StepUpActionService::class)->accessBinding([$ids[0]], [$roles[0]]),
+        fn (): int => DB::transaction(fn (): int => count(app(StepUpActionService::class)->accessBinding([$ids[1]], [$roles[1]]))),
+        fn () => app(StepUpActionService::class)->accessBinding([$ids[0]], [$roles[1]]),
+    );
+
+    expect($result['outcome'])->toStartWith('ok:')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS);
 });

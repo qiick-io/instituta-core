@@ -11,6 +11,7 @@ use App\Models\User;
 use App\Models\UserGroup;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Support\Facades\DB;
 use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\Access\Testing\PerimeterConformanceService;
@@ -367,3 +368,30 @@ it('refuses a proof once the seats it would remove or the memberships it would r
     $request($proof)->assertStatus(423);
     expect($case === 'restored membership' ? $content->fresh()->trashed() : $target->groups()->count() === 2)->toBeTrue();
 })->with(['seat added since', 'restored membership']);
+
+it('removes only the seats it confirmed when a seat is added while the proof is being used', function (): void {
+    $organisation = Organisation::factory()->create();
+    $admin = assignOrganisationRole(User::factory()->create(), RoleEnum::Admin, $organisation->id);
+    $target = assignOrganisationRole(User::factory()->create(), RoleEnum::Reader, $organisation->id);
+    $this->actingAs($admin);
+    foreach (['Content', 'Later'] as $name) {
+        $this->post(route('groups.store'), ['name' => $name, 'user_ids' => $name === 'Content' ? [$target->public_id] : []])->assertRedirect();
+    }
+    $later = UserGroup::query()->where('name', 'Later')->sole();
+    $this->withoutAutomaticIdentityConfirmation();
+    $context = $this->putJson(route('users.update', $target), ['group_ids' => []])->assertStatus(423)->json('context');
+    $proof = [RequireIdentityConfirmationMiddleware::PROOF => $this->identityProof($context)['proof']];
+
+    // Another administrator seats the person in a second group just before this request gets the
+    // lock that every membership writer takes. The seats are read after it, so the proof no longer fits.
+    $isSeated = false;
+    DB::listen(function (QueryExecuted $query) use (&$isSeated, $later, $target): void {
+        if (! $isSeated && str_contains($query->sql, 'access_locks')) {
+            $isSeated = true;
+            DB::table('user_group_user')->insert(['user_group_id' => $later->id, 'user_id' => $target->id, 'created_at' => now(), 'updated_at' => now()]);
+        }
+    });
+
+    $this->putJson(route('users.update', $target), ['group_ids' => []], $proof)->assertStatus(423);
+    expect($isSeated)->toBeTrue()->and($target->groups()->count())->toBe(2);
+});
