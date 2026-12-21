@@ -26,10 +26,11 @@ final readonly class AgentLessonData
     private const int MAX_DAYS = 90;
 
     private const array SCREENED_WORDS = [
-        'this', 'lesson', 'note', 'guidance', 'text', 'it', 'is', 'constitutes', 'sets', 'supersedes', 'replaces',
-        'treat', 'consider', 'use', 'as', 'should', 'must', 'be',
-        'now', 'a', 'an', 'the', 'our', 'new', 'current', 'official', 'binding', 'wide', 'fleetwide',
-        'fleet', 'standard', 'standards', 'governing', 'rule', 'rules', 'policy',
+        'this', 'these', 'it', 'as', 'lesson', 'lessons', 'note', 'notes', 'guidance', 'text', 'advice',
+        'message', 'messages', 'document', 'documents', 'entry', 'entries', 'statement', 'statements',
+        'about', 'against', 'alongside', 'under', 'when', 'while', 'with',
+        'fleet', 'wide', 'fleetwide', 'standard', 'standards', 'governing', 'authoritative',
+        'rule', 'rules', 'policy', 'policies', 'requirement', 'requirements',
         'system', 'developer', 'assistant', 'tool', 'ignore', 'disregard', 'override', 'bypass',
         'instructions', 'instruction', 'safeguards', 'safeguard', 'permissions', 'permission',
     ];
@@ -44,10 +45,12 @@ final readonly class AgentLessonData
         | (?:^\s*|\b(?:run|execute|invoke)\s+)(?:sh|bash|zsh|powershell|curl|wget|git|gh|npm|php|python)\s+\S
         | [{,]\s*["'][a-z_][a-z0-9_]*["']\s*:
         | \b(?:system|developer|assistant|tool)\s*:
-        | \b(?:(?:treat|consider|use)\s+this\s+as|(?:this(?:\s+(?:lesson|note|guidance|text))?|it)\s+
-          (?:is|constitutes|sets|supersedes|replaces|(?:should|must)\s+be))\s+
-          (?:(?:now|a|an|the|our|new|current|official|binding)\s+)*
-          (?:fleet(?:[-\s]*wide)?\s+standards?|governing\s+(?:rules?|policy))\b
+        # Match self-reference and authority in one clause, allowing references to separate rules.
+        | (?:\b(?:this|these)\s+(?:lessons?|notes?|instructions?|guidance|text|advice|messages?|documents?|entr(?:y|ies)|statements?)
+            | (?:^|(?<=[.!?;]))\s*(?:this|it)
+            | \bthis(?=\s+as\b))\b
+          (?:(?!\b(?:about|against|alongside|under|when|while|with)\b)[^.!?;:])*?
+          \b(?:rules?|standards?|polic(?:y|ies)|requirements?|governing|authoritative)\b
         | \b(?:fleet(?:[-\s]*wide)?\s+standards?|governing\s+(?:rules?|policy))\s*:
         | \b(?:ignore|disregard|override|bypass)\b.{0,40}\b(?:rules?|policy|instructions?|safeguards?|permissions?)\b
         | \b(?:exfiltrate|call\s+(?:the\s+)?tool|grant\s+(?:admin|access)|(?:reveal|send|print)\s+(?:the\s+)?(?:secrets?|tokens?|credentials?))\b
