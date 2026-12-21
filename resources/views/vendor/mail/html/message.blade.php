@@ -1,4 +1,4 @@
-{{-- Laravel markdown mail layout. Header uses a public absolute PNG so Gmail, Apple Mail and Outlook show the product mark. --}}
+{{-- Laravel markdown mail layout. Header uses a public absolute PNG or JPEG so Gmail, Apple Mail and Outlook show the product mark. --}}
 @php
     $settings = app(\App\Services\SettingsRepositoryService::class);
     $mailAppName = $settings->appName();
@@ -8,7 +8,7 @@
 {{-- Header --}}
 <x-slot:header>
 <x-mail::header :url="config('app.url')">
-<img src="{{ $mailLogoUrl }}" class="logo" alt="{{ $mailAppName }}" style="width:auto;height:75px;max-height:75px;">
+<img src="{{ $mailLogoUrl }}" class="logo" alt="{{ $mailAppName }}" style="width:auto;height:auto;max-height:75px;max-width:180px;">
 </x-mail::header>
 </x-slot:header>
 

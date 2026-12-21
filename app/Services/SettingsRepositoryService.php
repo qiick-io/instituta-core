@@ -9,6 +9,7 @@ use App\Enums\ThemePresetEnum;
 use App\Models\Setting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
 use Qiick\Access\Enums\PasswordPolicyEnum;
 use Qiick\Access\Passwords\PasswordPolicyService;
@@ -335,11 +336,52 @@ final class SettingsRepositoryService implements SettingsSchemaContract
     }
 
     /**
-     * Absolute HTTPS PNG URL that mail clients can fetch without signing in.
+     * Absolute HTTPS URL of a PNG or JPEG logo that mail clients can fetch without signing in.
+     *
+     * WebP and SVG stay in the UI. When no usable logo is stored, including after a settings
+     * reset or when the file is missing, the shipped `apple-touch-icon.png` is used.
      */
     public function mailLogoUrl(): string
     {
-        return app(MailLogoService::class)->url();
+        $path = $this->string(self::BRANDING_ASSETS['logo']);
+
+        if (is_string($path)) {
+            $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+
+            if (in_array($extension, ['png', 'jpg', 'jpeg'], true) && Storage::disk('local')->exists($path)) {
+                $logoUrl = $this->brandingUrls()['logoUrl'];
+
+                if (is_string($logoUrl) && $logoUrl !== '') {
+                    return $this->publicHttpsUrl($logoUrl);
+                }
+            }
+        }
+
+        return $this->publicHttpsUrl('/apple-touch-icon.png');
+    }
+
+    /**
+     * Root a URL or path in the configured public origin and force the HTTPS scheme.
+     */
+    private function publicHttpsUrl(string $urlOrPath): string
+    {
+        $origin = rtrim((string) config('app.url'), '/');
+
+        if (str_starts_with($origin, 'http://')) {
+            $origin = 'https://'.substr($origin, 7);
+        } elseif (! str_starts_with($origin, 'https://')) {
+            $origin = 'https://'.$origin;
+        }
+
+        if (str_starts_with($urlOrPath, 'https://')) {
+            return $urlOrPath;
+        }
+
+        if (str_starts_with($urlOrPath, 'http://')) {
+            return 'https://'.substr($urlOrPath, 7);
+        }
+
+        return $origin.'/'.ltrim($urlOrPath, '/');
     }
 
     /**

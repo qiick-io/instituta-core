@@ -58,7 +58,6 @@ Route::get('/', function () {
         : redirect()->route('login');
 })->name('home');
 
-Route::get('branding/mail-logo', [BrandingController::class, 'mailLogo'])->name('branding.mail-logo');
 Route::get('branding/{asset}', [BrandingController::class, 'show'])
     ->where('asset', 'logo|logo-dark|favicon')
     ->name('branding.show');
