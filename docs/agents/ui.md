@@ -53,7 +53,7 @@ Standards drift checks F48, F49, F50, F51 and F52 (F51 and F52 warn until a prod
 
 ## Dashboard and long forms
 
-Dashboard widgets follow product needs. Use the shared KPI tile and compact empty panel where applicable. Every product also shows the admin-only instance health card last on the overview (app-ui `docs/dashboard.md`). Long forms use the shared unsaved-changes guard.
+Dashboard widgets follow product needs. Use the shared KPI tile and compact empty panel where applicable. Long forms use the shared unsaved-changes guard.
 
 ## Theme
 
