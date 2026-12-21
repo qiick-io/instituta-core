@@ -231,7 +231,7 @@ it('offers a primary security footer when step-up has no eligible method', funct
     }
 
     $page->assertSee('Open Security to set up a passkey or an authenticator app.')
-        ->click('a:has-text("Security")');
+        ->click('Security');
     confirmBrowserIdentity($page, isDialog: false)->assertPathIs('/settings/security');
 })->with(['light', 'dark']);
 

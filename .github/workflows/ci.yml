@@ -196,6 +196,7 @@ jobs:
           tests/Browser/McpOAuthConsentBrowserTest.php
           tests/Browser/ExplorerReadingBrowserTest.php
           tests/Browser/PasskeysSecurityBrowserTest.php
+          tests/Browser/IdentityRecoveryBrowserTest.php
           tests/Browser/UserGroupBrowserTest.php
 
       - name: Rendered UI parity (API key create drawer, #577 for the other surfaces)
