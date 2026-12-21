@@ -99,7 +99,18 @@ it('caps the failed jobs count', function (): void {
     DB::table('failed_jobs')->insert($failedJobs);
     Cache::forget(InstanceHealthService::CACHE_KEY);
 
-    expect(app(InstanceHealthService::class)->snapshot()['queue']['failed'])->toBe(InstanceHealthService::FAILED_JOBS_COUNT_CAP);
+    $queue = app(InstanceHealthService::class)->snapshot()['queue'];
+
+    expect($queue['failed'])->toBe(InstanceHealthService::FAILED_JOBS_COUNT_CAP)
+        ->and($queue['isFailedCapped'])->toBeTrue();
+});
+
+it('shows a capped failed-jobs count as a lower bound on the card', function (): void {
+    $card = file_get_contents(resource_path('js/components/instance-health-card.tsx'));
+    $english = json_decode((string) file_get_contents(resource_path('js/locales/en.json')), true, flags: JSON_THROW_ON_ERROR);
+
+    expect($card)->toContain("t('instanceHealth.failedCapped'")
+        ->and($english['instanceHealth']['failedCapped'])->toBe('{{count}}+');
 });
 
 it('keeps a heartbeat older than a day as a late last run', function (): void {
