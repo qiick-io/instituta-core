@@ -5,8 +5,15 @@ declare(strict_types=1);
 use App\Http\Middleware\SetSecurityHeadersMiddleware;
 use App\Models\User;
 use Illuminate\Foundation\Vite as ViteRenderer;
+use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Vite;
+use Inertia\Ssr\Gateway;
+use Qiick\Outbound\Contracts\HostResolverContract;
+use Qiick\Outbound\Ssrf\RemoteUrlGuard;
+use Qiick\Outbound\Ssrf\UnsafeUrlException;
+use Qiick\Outbound\Testing\FakeHostResolver;
 use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 
 /**
@@ -39,6 +46,15 @@ test('defense headers are set on web HTML responses', function (): void {
 });
 
 test('one fresh response nonce covers every rendered script and the page cannot be cached', function (): void {
+    app()->instance(HostResolverContract::class, new FakeHostResolver(['vite.example.test' => ['127.0.0.1']]));
+    app()->forgetInstance(RemoteUrlGuard::class);
+    Http::preventStrayRequests()->fake(function (Request $request, array $options) {
+        expect($request->url())->toBe('https://vite.example.test:5173/__inertia_ssr')
+            ->and($options['curl'][CURLOPT_CONNECT_TO])->toBe(['::127.0.0.1:5173']);
+
+        return Http::response([]);
+    });
+
     $hotFile = tempnam(sys_get_temp_dir(), 'instituta-vite-');
     File::put($hotFile, 'https://vite.example.test:5173');
     Vite::swap((new ViteRenderer)->useHotFile($hotFile));
@@ -68,9 +84,27 @@ test('one fresh response nonce covers every rendered script and the page cannot 
         }
 
         expect($nonces[0])->not->toBe($nonces[1]);
+        Http::assertSentCount(2);
     } finally {
         File::delete($hotFile);
     }
+});
+
+test('the SSR gateway can reach its configured loopback server without a general loopback allowance', function (): void {
+    Http::preventStrayRequests()->fake(function (Request $request, array $options) {
+        expect($request->url())->toBe('http://127.0.0.1:13714/health')
+            ->and($options['curl'][CURLOPT_CONNECT_TO])->toBe(['::127.0.0.1:13714']);
+
+        return Http::response();
+    });
+
+    expect(app(Gateway::class)->isHealthy())->toBeTrue();
+    expect(fn () => Http::get('http://127.0.0.1:13714/health'))->toThrow(UnsafeUrlException::class);
+
+    config(['inertia.ssr.url' => 'http://169.254.169.254']);
+    expect(app(Gateway::class)->isHealthy())->toBeFalse();
+
+    Http::assertSentCount(1);
 });
 
 test('the default script policy requires a nonce without unsafe script fallbacks', function (): void {

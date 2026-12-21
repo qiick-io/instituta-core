@@ -23,6 +23,8 @@ php artisan instituta:setup-link
 
 Use `--app-name` and `--app-url` to configure the instance, `--stack=minimal|redis` to choose a stack, and `--no-npm` when you build assets separately. Run `php artisan instituta:install --help` for the full list.
 
+The installer's `npm ci` permits locked downloads from `https://registry.npmjs.org/`. It validates the registry's DNS answers and disables dependency lifecycle scripts, audit requests and inherited npm or proxy settings. npm resolves its own downloads and follows registry redirects. Use `--no-npm` with prebuilt assets when installer egress must be fully pinned.
+
 ## First run
 
 1. Make sure `APP_URL` is the address operators use to reach the instance.

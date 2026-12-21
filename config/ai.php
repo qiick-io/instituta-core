@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 return [
 
     /*
@@ -51,6 +53,9 @@ return [
 
     'daily_prompt_limit' => (int) env('AI_DAILY_PROMPT_LIMIT', 0),
     'daily_token_budget' => (int) env('AI_DAILY_TOKEN_BUDGET', 0),
+
+    // Exact numeric origins, scoped to AI HTTP. Metadata stays blocked.
+    'private_origins' => env('AI_PRIVATE_ORIGINS', 'http://127.0.0.1:11434'),
 
     'drafts' => [
         // Caps one proposal draft response (#203).
@@ -169,7 +174,7 @@ return [
         'ollama' => [
             'driver' => 'ollama',
             'key' => env('OLLAMA_API_KEY', ''),
-            'url' => env('OLLAMA_URL', 'http://localhost:11434'),
+            'url' => env('OLLAMA_URL', 'http://127.0.0.1:11434'),
         ],
 
         'openai' => [

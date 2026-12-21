@@ -19,6 +19,7 @@ use App\Models\Organisation;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use Illuminate\Http\Client\Request;
 use Illuminate\Process\FakeProcessResult;
 use Illuminate\Process\PendingProcess;
 use Illuminate\Support\Facades\File;
@@ -34,6 +35,9 @@ function fakeProposalGitResolution(string $host, int $attempts = 1): void
 {
     $resolver = Mockery::mock(HostResolverContract::class);
     $resolver->shouldReceive('resolve')->with($host)->times($attempts)->andReturn(['8.8.8.8']);
+    if ($host === 'github.com') {
+        $resolver->shouldReceive('resolve')->with('api.github.com')->times($attempts)->andReturn(['93.184.215.14']);
+    }
     app()->instance(HostResolverContract::class, $resolver);
     app()->forgetInstance(RemoteUrlGuard::class);
 }
@@ -161,11 +165,16 @@ it('materialises a github proposal as a pushed branch and pull request', functio
         return Process::result();
     });
 
-    Http::preventStrayRequests()->fake([
-        'api.github.com/repos/example/knowledge/pulls' => Http::response([
+    Http::preventStrayRequests()->fake(function (Request $request, array $options) {
+        expect($request->url())->toBe('https://api.github.com/repos/example/knowledge/pulls')
+            ->and($options['curl'][CURLOPT_CONNECT_TO])->toBe(['::93.184.215.14:443'])
+            ->and($options['allow_redirects'])->toBeFalse()
+            ->and($options['proxy'])->toBe('');
+
+        return Http::response([
             'html_url' => 'https://github.com/example/knowledge/pull/42',
-        ], 201),
-    ]);
+        ], 201);
+    });
 
     $updated = app(MaterialiseProposalAction::class)->execute($proposal->fresh());
 
@@ -189,6 +198,7 @@ it('materialises a github proposal as a pushed branch and pull request', functio
     Process::assertRan(function (PendingProcess $process): bool {
         return is_array($process->command)
             && in_array('push', $process->command, true)
+            && in_array('http.curloptResolve=github.com:443:8.8.8.8', $process->command, true)
             && in_array('https://github.com:443/example/knowledge.git', $process->command, true)
             && $process->environment['INSTITUTA_GIT_ASKPASS_PASSWORD'] === 'example-organisation-token';
     });
