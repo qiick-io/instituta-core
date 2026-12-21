@@ -14,7 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Transactional mail shows a public PNG logo** (#720). After a database reset the markdown header showed only the app name, so Gmail, Apple Mail and Outlook had no mark. The header now uses an uploaded PNG or JPEG when that file is still on disk, and otherwise the shipped `apple-touch-icon.png`. WebP stays in the UI.
+- **Transactional mail shows a public PNG logo** (#720). After a database reset the markdown header showed only the app name, so Gmail, Apple Mail and Outlook had no mark. The header now uses a public HTTPS PNG: an uploaded PNG, or a PNG rendition of an uploaded JPEG or WebP, when that file is still on disk, and otherwise the shipped `apple-touch-icon.png`. The image keeps its aspect ratio.
 
 - Step-up “Confirm it’s you” blocked state: warning body and a primary **Set up passkey or 2FA** footer button to Account → Security instead of a plain body text link (adopts app-ui `@qiick/step-up-dialog` recoveryHref; Team Leader step-up modal item).
 

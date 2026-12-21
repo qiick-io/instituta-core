@@ -8,7 +8,7 @@
 {{-- Header --}}
 <x-slot:header>
 <x-mail::header :url="config('app.url')">
-<img src="{{ $mailLogoUrl }}" class="logo" alt="{{ $mailAppName }}" width="75" height="75">
+<img src="{{ $mailLogoUrl }}" class="logo" alt="{{ $mailAppName }}" style="width:auto;height:75px;max-height:75px;">
 </x-mail::header>
 </x-slot:header>
 
