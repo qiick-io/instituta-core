@@ -30,6 +30,12 @@ class InstanceHealthService
 
     private const DISK_FAILING_PERCENT = 95;
 
+    /**
+     * ponytail: cap the failed-jobs read so a cache-down dashboard cannot scan an unbounded
+     * failed_jobs table. Upgrade path: increment a cached counter when a job fails.
+     */
+    public const FAILED_JOBS_COUNT_CAP = 999;
+
     public function __construct(
         private AppVersionService $appVersion,
         private AppBuildService $appBuild,
@@ -40,7 +46,7 @@ class InstanceHealthService
      */
     public static function recordSchedulerHeartbeat(): void
     {
-        Cache::put(self::SCHEDULER_CACHE_KEY, Date::now()->getTimestamp(), now()->addDay());
+        Cache::forever(self::SCHEDULER_CACHE_KEY, Date::now()->getTimestamp());
     }
 
     /**
@@ -89,7 +95,6 @@ class InstanceHealthService
         $database = $this->database();
         $cache = $this->cache();
         $disk = $this->disk();
-        $build = $this->appBuild->current();
 
         return [
             'status' => $this->worst([$queue['status'], $scheduler['status'], $database['status'], $cache['status'], $disk['status']]),
@@ -99,7 +104,7 @@ class InstanceHealthService
             'cache' => $cache,
             'disk' => $disk,
             'version' => $this->appVersion->current(),
-            'buildId' => $build['id'] ?? null,
+            'buildId' => $this->appBuild->configuredOrRecordedBuildId(),
             // Instituta is not connected to Excubia yet (F26 divergence).
             'excubiaUrl' => null,
         ];
@@ -111,8 +116,8 @@ class InstanceHealthService
     private function queue(): array
     {
         try {
-            $pending = Queue::connection()->size();
-            $failed = (int) DB::table((string) config('queue.failed.table', 'failed_jobs'))->count();
+            $pending = Queue::connection()->pendingSize();
+            $failed = $this->failedJobsCount();
         } catch (Throwable) {
             return ['status' => 'failing', 'pending' => null, 'failed' => null];
         }
@@ -135,7 +140,9 @@ class InstanceHealthService
             return ['status' => 'failing', 'lastRunAt' => null, 'isLate' => true, 'isReadable' => false];
         }
 
-        if (! is_int($timestamp)) {
+        $timestamp = $this->cacheInteger($timestamp);
+
+        if ($timestamp === null) {
             return ['status' => 'failing', 'lastRunAt' => null, 'isLate' => true, 'isReadable' => true];
         }
 
@@ -173,7 +180,7 @@ class InstanceHealthService
     {
         try {
             Cache::put('instance-health:cache-probe', 1, 10);
-            $isReachable = Cache::get('instance-health:cache-probe') === 1;
+            $isReachable = $this->cacheInteger(Cache::get('instance-health:cache-probe')) === 1;
 
             return [
                 'status' => $isReachable ? 'ok' : 'failing',
@@ -225,5 +232,30 @@ class InstanceHealthService
         }
 
         return 'ok';
+    }
+
+    /**
+     * Redis and some other stores return integers as numeric strings.
+     */
+    private function cacheInteger(mixed $cachedValue): ?int
+    {
+        if (is_int($cachedValue)) {
+            return $cachedValue;
+        }
+
+        if (is_string($cachedValue) && ctype_digit($cachedValue)) {
+            return (int) $cachedValue;
+        }
+
+        return null;
+    }
+
+    private function failedJobsCount(): int
+    {
+        $cappedFailedJobs = DB::table((string) config('queue.failed.table', 'failed_jobs'))
+            ->select('id')
+            ->limit(self::FAILED_JOBS_COUNT_CAP);
+
+        return DB::query()->fromSub($cappedFailedJobs, 'capped_failed_jobs')->count();
     }
 }

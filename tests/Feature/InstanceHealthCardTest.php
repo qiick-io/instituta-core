@@ -6,7 +6,11 @@ use App\Models\User;
 use App\Services\InstanceHealthService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Cache\ArrayStore;
+use Illuminate\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function (): void {
@@ -43,4 +47,77 @@ it('marks a missing scheduler heartbeat as never ran, not unreadable', function 
         ->assertInertia(fn (Assert $page) => $page
             ->where('instanceHealth.scheduler.lastRunAt', null)
             ->where('instanceHealth.scheduler.isReadable', true));
+});
+
+it('treats numeric cache strings as a healthy Redis store and a recorded heartbeat', function (): void {
+    Cache::swap(new Repository(new class extends ArrayStore
+    {
+        public function get($key): mixed
+        {
+            $cachedValue = parent::get($key);
+
+            return is_int($cachedValue) ? (string) $cachedValue : $cachedValue;
+        }
+    }));
+    Cache::put(InstanceHealthService::SCHEDULER_CACHE_KEY, (string) now()->getTimestamp());
+
+    $snapshot = app(InstanceHealthService::class)->snapshot();
+
+    expect($snapshot)->not->toBeNull()
+        ->and($snapshot['cache']['isReachable'])->toBeTrue()
+        ->and($snapshot['scheduler']['lastRunAt'])->not->toBeNull()
+        ->and($snapshot['scheduler']['isReadable'])->toBeTrue();
+});
+
+it('counts only available unreserved jobs as pending', function (): void {
+    config(['queue.default' => 'database']);
+    $now = now()->getTimestamp();
+    DB::table('jobs')->insert([
+        ['queue' => 'default', 'payload' => '{}', 'attempts' => 0, 'reserved_at' => null, 'available_at' => $now, 'created_at' => $now],
+        ['queue' => 'default', 'payload' => '{}', 'attempts' => 1, 'reserved_at' => $now, 'available_at' => $now, 'created_at' => $now],
+        ['queue' => 'default', 'payload' => '{}', 'attempts' => 0, 'reserved_at' => null, 'available_at' => $now + 3600, 'created_at' => $now],
+    ]);
+    Cache::forget(InstanceHealthService::CACHE_KEY);
+
+    expect(app(InstanceHealthService::class)->snapshot()['queue']['pending'])->toBe(1);
+});
+
+it('caps the failed jobs count', function (): void {
+    $failedJobs = [];
+
+    for ($failedJobNumber = 0; $failedJobNumber <= InstanceHealthService::FAILED_JOBS_COUNT_CAP; $failedJobNumber++) {
+        $failedJobs[] = [
+            'uuid' => (string) Str::uuid(),
+            'connection' => 'sync',
+            'queue' => 'default',
+            'payload' => '{}',
+            'exception' => 'failed',
+            'failed_at' => now(),
+        ];
+    }
+
+    DB::table('failed_jobs')->insert($failedJobs);
+    Cache::forget(InstanceHealthService::CACHE_KEY);
+
+    expect(app(InstanceHealthService::class)->snapshot()['queue']['failed'])->toBe(InstanceHealthService::FAILED_JOBS_COUNT_CAP);
+});
+
+it('keeps a heartbeat older than a day as a late last run', function (): void {
+    InstanceHealthService::recordSchedulerHeartbeat();
+    $this->travel(2)->days();
+    Cache::forget(InstanceHealthService::CACHE_KEY);
+
+    $snapshot = app(InstanceHealthService::class)->snapshot();
+
+    expect($snapshot['scheduler']['lastRunAt'])->not->toBeNull()
+        ->and($snapshot['scheduler']['isLate'])->toBeTrue()
+        ->and($snapshot['scheduler']['isReadable'])->toBeTrue();
+});
+
+it('sends the full configured build id', function (): void {
+    $buildId = str_repeat('b', 40);
+    config(['app.build' => $buildId]);
+    Cache::forget(InstanceHealthService::CACHE_KEY);
+
+    expect(app(InstanceHealthService::class)->snapshot()['buildId'])->toBe($buildId);
 });
