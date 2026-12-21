@@ -7,9 +7,11 @@ namespace App\Http\Controllers;
 use App\Brain\Enums\RoleEnum;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\BrainHealthService;
 use App\Services\BrainSourcesService;
 use App\Services\Dashboard\DashboardOverviewMetricsService;
+use App\Services\InstanceHealthService;
 use App\Services\SessionBootstrapService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
@@ -31,6 +33,8 @@ final class DashboardController extends Controller
         private readonly DashboardOverviewMetricsService $metrics,
         private readonly BrainHealthService $health,
         private readonly BrainSourcesService $sources,
+        private readonly InstanceHealthService $instanceHealth,
+        private readonly EffectivePermissionResolverService $permissions,
     ) {}
 
     public function __invoke(Request $request): Response
@@ -40,13 +44,17 @@ final class DashboardController extends Controller
 
         $session = $this->bootstrap->forRequest($request);
         $perimeter = $session->perimeter;
+        $instanceHealthProps = $this->permissions->isSuperAdmin($user)
+            ? ['instanceHealth' => fn (): ?array => $this->instanceHealth->snapshot()]
+            : [];
 
         if ($perimeter === null) {
-            return Inertia::render('dashboard', ['hasPerimeter' => false]);
+            return Inertia::render('dashboard', ['hasPerimeter' => false, ...$instanceHealthProps]);
         }
 
         return Inertia::render('dashboard', [
             'hasPerimeter' => true,
+            ...$instanceHealthProps,
             'canAddSource' => Gate::allows('create', [Source::class, $perimeter]),
             'sourceCreation' => fn () => $this->sources->creationOptions($perimeter),
             'firstSync' => fn () => $this->sources->firstSync($perimeter, $request->session()->get(BrainSourcesService::FIRST_SYNC_SOURCE_SESSION_KEY)),

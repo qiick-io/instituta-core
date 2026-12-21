@@ -45,6 +45,16 @@ final class AppBuildService
         return base_path('bootstrap/cache/build.json');
     }
 
+    /**
+     * The full configured or recorded build ID. The sidebar shortens a commit SHA; the card keeps the whole value.
+     */
+    public function configuredOrRecordedBuildId(): ?string
+    {
+        $build = $this->configuredOrRecordedBuild();
+
+        return is_string($build) && $build !== '' ? $build : null;
+    }
+
     private function configuredOrRecordedBuild(): ?string
     {
         $configuredBuild = config('app.build');
