@@ -135,12 +135,24 @@ jobs:
         run: npm ci
 
       - name: Prepare environment
+        if: matrix.php != '8.4'
         run: |
           cp .env.example .env
           php artisan key:generate --ansi
           mkdir -p database
           touch database/database.sqlite
           php artisan migrate --force --no-interaction
+
+      - name: Install and upgrade on an empty SQLite database
+        if: matrix.php == '8.4'
+        run: |
+          test ! -e database/database.sqlite
+          cp .env.example .env
+          grep -qx 'DB_CONNECTION=sqlite' .env
+          php artisan instituta:install --force --no-interaction --no-npm --no-owner --app-url=http://127.0.0.1
+          grep -qx 'DB_CONNECTION=sqlite' .env
+          APP_ENV=production php artisan instituta:upgrade --force --no-interaction
+          cp database/database.sqlite database/mcp-connect-baseline.sqlite
 
       - name: Build
         run: npm run build
@@ -163,6 +175,10 @@ jobs:
       - name: Install Playwright Chromium
         if: matrix.php == '8.4'
         run: npx playwright install --with-deps chromium
+
+      - name: MCP OAuth connect end to end
+        if: matrix.php == '8.4'
+        run: vendor/bin/pest tests/BrowserMcp/McpOAuthConnectBrowserTest.php
 
       - name: Command palette, setup, administration, and integrations browser tests
         if: matrix.php == '8.4'
