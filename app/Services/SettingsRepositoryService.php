@@ -9,6 +9,7 @@ use App\Enums\ThemePresetEnum;
 use App\Models\Setting;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
 use Qiick\Access\Enums\PasswordPolicyEnum;
 use Qiick\Access\Passwords\PasswordPolicyService;
@@ -332,6 +333,32 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             'logoDarkUrl' => $url('logo-dark'),
             'faviconUrl' => $url('favicon'),
         ];
+    }
+
+    /**
+     * Absolute URL of a PNG or JPEG logo that mail clients can fetch without signing in.
+     *
+     * SVG and WebP stay in the UI: classic Outlook and some other clients do not show them.
+     * After a settings reset, or when the stored file is missing, the shipped
+     * `apple-touch-icon.png` is used so the header still has a logo.
+     */
+    public function mailLogoUrl(): string
+    {
+        $path = $this->string(self::BRANDING_ASSETS['logo']);
+
+        if (is_string($path)) {
+            $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+
+            if (in_array($extension, ['png', 'jpg', 'jpeg'], true) && Storage::disk('local')->exists($path)) {
+                $logoUrl = $this->brandingUrls()['logoUrl'];
+
+                if (is_string($logoUrl) && $logoUrl !== '') {
+                    return $logoUrl;
+                }
+            }
+        }
+
+        return url('/apple-touch-icon.png');
     }
 
     /**
