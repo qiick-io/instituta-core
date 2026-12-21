@@ -46,6 +46,10 @@ Rejected password sign-ins use a 500 ms minimum credential-check duration. If yo
 
 JSON settings with a number outside the finite float range now read as their declared default. Run `php artisan settings:verify` to identify any affected rows, then correct them through the application. Review any custom published package configuration before rebuilding the caches. [Settings upgrade guide](https://github.com/qiick-io/laravel-settings/blob/v1.0.0-rc.4/UPGRADING.md#100-rc3-to-100-rc4)
 
+API Keys `1.0.0-rc.3` queues one job per expiry notice that implements `ShouldQueue`, and the package command `api-keys:notify-expiring` reports a separate `queued` count. Instituta schedules `instituta:notify-expiring-keys`, whose `ApiKeyExpiringNotification` already implements `ShouldQueue`. [API Keys upgrade guide](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.3/UPGRADING.md#100-rc3)
+
+Outbound `1.0.0-rc.3` requires in-flight webhook attempts to finish and all delivery workers to restart together. A single Laravel Cloud deploy handles both. A `Retry-After` delay over the cap exhausts delivery with `retry_after_exceeds_cap`. Negative values for `outbound.webhooks.retry_jitter_seconds` or `outbound.webhooks.retry_after_cap_seconds` prevent boot. [Outbound upgrade guide](https://github.com/qiick-io/laravel-outbound/blob/v1.0.0-rc.3/UPGRADING.md#to-100-rc3), [Laravel Cloud deployments](https://laravel.com/cloud/docs/deployments#introduction)
+
 ### Package release candidates of 17 December 2026
 
 This release moves Laravel Access to `1.0.0-rc.4`, MCP OAuth to `1.0.0-rc.4`, Settings to `1.0.0-rc.3`, API Keys, HTTP Basics and Outbound to `1.0.0-rc.2`. Apart from the identity confirmation tables described below, there is no schema or configuration change. Outbound now needs Guzzle 7.19.1 or later, which Instituta already ships.
