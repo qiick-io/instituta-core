@@ -1,6 +1,7 @@
 import { Head, Link, router } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import { canUsePasskey } from '@/components/step-up-dialog-support';
 import { Button } from '@/components/ui/button';
 import InputError from '@/components/input-error';
@@ -237,16 +238,29 @@ export default function RecoverPasskey({
                             message={t('stepUp.invalid')}
                         />
                     )}
-                    {canOpenSecurity && (
-                        <Button asChild>
-                            <Link href={edit.url()}>
-                                {t('settingsNavigation.items.security')}
-                            </Link>
-                        </Button>
+                    {canOpenSecurity ? (
+                        <FormFooterActions
+                            primaryLabel={t(
+                                'settingsNavigation.items.security',
+                            )}
+                            primaryType="button"
+                            onPrimaryClick={() => router.visit(edit.url())}
+                            onCancel={() => router.visit(dashboard.url())}
+                            isProcessing={isBusy}
+                            data-test="recover-passkey-actions"
+                        />
+                    ) : (
+                        <div className="flex justify-end">
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className="w-full sm:w-auto"
+                                onClick={() => router.visit(dashboard.url())}
+                            >
+                                {t('common.cancel')}
+                            </Button>
+                        </div>
                     )}
-                    <Link href={dashboard.url()} className="text-sm underline">
-                        {t('common.cancel')}
-                    </Link>
                 </div>
             )}
         </AuthLayout>
