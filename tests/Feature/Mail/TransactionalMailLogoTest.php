@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Services\SettingsRepositoryService;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
 
 /**
  * Transactional mail headers must show a public HTTPS PNG or JPEG: Gmail, Apple Mail
@@ -31,6 +32,8 @@ test('transactional mail shows the shipped PNG logo when no logo is stored', fun
 });
 
 test('transactional mail uses an uploaded PNG or JPEG logo that is still on disk', function () {
+    config(['app.url' => 'https://instituta.test']);
+    URL::forceRootUrl('http://internal.instituta');
     Storage::fake('local');
     Storage::disk('local')->put('branding/logo.png', 'png-bytes');
     app(SettingsRepositoryService::class)->setMany(['project_logo' => 'branding/logo.png']);
@@ -39,14 +42,16 @@ test('transactional mail uses an uploaded PNG or JPEG logo that is still on disk
 
     expect($html)
         ->toContain('class="logo"')
-        ->toMatch('/src="https:\\/\\/[^"]+\\/branding\\/logo/')
+        ->toContain('https://instituta.test/branding/logo')
+        ->not->toContain('internal.instituta')
         ->not->toContain('/apple-touch-icon.png');
 
     Storage::disk('local')->put('branding/logo.jpg', 'jpeg-bytes');
     app(SettingsRepositoryService::class)->setMany(['project_logo' => 'branding/logo.jpg']);
 
     expect(renderTransactionalMailHtml())
-        ->toMatch('/src="https:\\/\\/[^"]+\\/branding\\/logo/')
+        ->toContain('https://instituta.test/branding/logo')
+        ->not->toContain('internal.instituta')
         ->not->toContain('/apple-touch-icon.png');
 });
 
