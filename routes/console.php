@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\ForgetIdempotencyKeysAction;
+use App\Services\InstanceHealthService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -17,6 +18,7 @@ Schedule::command('instituta:notify-expiring-keys')->daily();
 Schedule::command('instituta:notify-expiring-git-credentials')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:sync-due')->everyMinute()->withoutOverlapping();
 Schedule::call(fn () => app(ForgetIdempotencyKeysAction::class)->expireBatches())->everyMinute();
+Schedule::call(fn () => InstanceHealthService::recordSchedulerHeartbeat())->everyMinute()->name('instance-health:scheduler-heartbeat');
 
 if (config('instituta.snapshot_retention.schedule', true)) {
     Schedule::command('instituta:prune-vault-history')->daily()->onOneServer()->withoutOverlapping();
