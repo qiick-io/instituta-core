@@ -16,6 +16,7 @@ use App\Data\ProvisionedFirstOwnerData;
 use App\Models\Organisation;
 use App\Models\User;
 use App\Services\InitialSuperAdminPasswordService;
+use App\Services\NpmRegistryEgressService;
 use App\Services\SetupTokenService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Console\Command;
@@ -23,6 +24,7 @@ use Illuminate\Support\Env;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
 
 /**
@@ -154,7 +156,16 @@ class InstallCommand extends Command
 
         if (! $this->option('no-npm')) {
             $this->info('npm ci…');
-            $install = Process::timeout(600)->run(['npm', 'ci']);
+            $npm = app(NpmRegistryEgressService::class);
+            try {
+                $command = $npm->installCommand(File::get(base_path('package-lock.json')));
+            } catch (RuntimeException $exception) {
+                $this->error($exception->getMessage());
+
+                return self::FAILURE;
+            }
+
+            $install = Process::path(base_path())->env($npm->environment())->timeout(600)->run($command);
 
             if ($install->failed()) {
                 $this->error($install->errorOutput());
@@ -163,7 +174,7 @@ class InstallCommand extends Command
             }
 
             $this->info('npm run build…');
-            $build = Process::timeout(600)->run(['npm', 'run', 'build']);
+            $build = Process::path(base_path())->timeout(600)->run(['npm', '--ignore-scripts', 'run', 'build']);
 
             if ($build->failed()) {
                 $this->error($build->errorOutput());

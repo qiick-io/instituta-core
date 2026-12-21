@@ -584,9 +584,9 @@
             "review_by": "2027-01-19"
         },
         "C28": {
-            "reason": "Instituta's outbound HTTP calls still use Laravel Http/curl directly and do not yet route through the fleet SSRF pinning helper. Temporary security divergence; every call site is enumerated in https://github.com/qiick-io/instituta-core/issues/385.",
+            "reason": "The Laravel AI live stream to a named provider is DNS-validated but uses Guzzle's PHP stream handler, which cannot apply CURLOPT_CONNECT_TO without losing live delivery. Optional Bedrock uses the AWS SDK's own streaming and credential transports. The installer restricts npm ci to the HTTPS npm registry and validates DNS, but npm resolves tarball connections and redirects internally without a supported pin. See https://github.com/qiick-io/instituta-core/issues/385.",
             "decision": "knowledge/decisions/2026-11-19-shared-packages-for-api-keys-and-outbound-http",
-            "review_by": "2026-12-20"
+            "review_by": "2027-01-19"
         },
         "C34": {
             "reason": "Keep the existing SDK migration intact and upgrade already migrated assistant context tables with one additive JSON column. FoldedCreateMigrationsTest allows this migration by exact filename.",

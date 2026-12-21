@@ -20,6 +20,9 @@ use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Features;
+use Qiick\Outbound\Contracts\HostResolverContract;
+use Qiick\Outbound\Ssrf\RemoteUrlGuard;
+use Qiick\Outbound\Testing\FakeHostResolver;
 
 /**
  * Instituta registers the qiick/laravel-access password rule (NIST SP 800-63B-4) with its own
@@ -49,12 +52,19 @@ it('uses the strong 15-character policy in every environment with the breach che
 it('checks Have I Been Pwned only when the instance setting is on', function (): void {
     $password = 'lantern-meadows-river';
     $hash = strtoupper(sha1($password));
-    Http::fake(['api.pwnedpasswords.com/*' => Http::response(substr($hash, 5).':42')]);
+    app()->instance(HostResolverContract::class, new FakeHostResolver(['api.pwnedpasswords.com' => ['93.184.215.14']]));
+    app()->forgetInstance(RemoteUrlGuard::class);
+    Http::fake(function (Request $request, array $options) use ($hash) {
+        expect($request->url())->toBe('https://api.pwnedpasswords.com/range/'.substr($hash, 0, 5))
+            ->and($options['curl'][CURLOPT_CONNECT_TO])->toBe(['::93.184.215.14:443']);
+
+        return Http::response(substr($hash, 5).':42');
+    });
 
     app(SettingsRepositoryService::class)->save(['password_reject_compromised' => true]);
 
     expect(passesPasswordDefaults($password))->toBeFalse();
-    Http::assertSent(fn (Request $request): bool => str_starts_with($request->url(), 'https://api.pwnedpasswords.com/range/'.substr($hash, 0, 5)));
+    Http::assertSentCount(1);
 });
 
 it('applies the policy when a person changes their password', function (): void {

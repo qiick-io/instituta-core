@@ -15,6 +15,7 @@ use App\Models\User;
 use App\Services\SessionPerimeterService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Http\Client\Request as OutboundRequest;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -23,6 +24,9 @@ use Inertia\Testing\AssertableInertia;
 use Laravel\Ai\Models\Conversation;
 use Laravel\Ai\Tools\Request as ToolRequest;
 use Qiick\AiConversations\Models\ConversationContext;
+use Qiick\Outbound\Contracts\HostResolverContract;
+use Qiick\Outbound\Ssrf\RemoteUrlGuard;
+use Qiick\Outbound\Testing\FakeHostResolver;
 
 /**
  * The in-app assistant backend (#203): off by default, permission and perimeter bound, daily
@@ -57,14 +61,47 @@ it('reports the assistant off by default and never probes a provider then', func
 });
 
 it('probes the local provider when the assistant is on', function (): void {
-    Http::fake(['127.0.0.1:11434/v1/models' => Http::response(['data' => [['id' => 'local-model']]])]);
     config(['ai.providers.openai-compatible.url' => 'http://127.0.0.1:11434/v1']);
+    Http::fake(function (OutboundRequest $request, array $options) {
+        expect($request->url())->toBe('http://127.0.0.1:11434/v1/models')
+            ->and($options['curl'][CURLOPT_CONNECT_TO])->toBe(['::127.0.0.1:11434']);
+
+        return Http::response(['data' => [['id' => 'local-model']]]);
+    });
 
     $this->actingAs($this->user)
         ->getJson(route('ai.status'))
         ->assertJsonPath('enabled', true)
         ->assertJsonPath('online', true)
         ->assertJsonPath('context_window', 131072);
+});
+
+it('keeps the local provider stream live without redirects or proxies', function (): void {
+    config(['ai.providers.openai-compatible.url' => 'http://127.0.0.1:11434/v1']);
+    Http::fake(function (OutboundRequest $request, array $options) {
+        expect($request->url())->toBe('http://127.0.0.1:11434/v1/chat/completions')
+            ->and($options['stream'])->toBeTrue()
+            ->and($options['allow_redirects'])->toBeFalse()
+            ->and($options['proxy'])->toBe('');
+
+        return Http::response("data: {\"choices\":[{\"delta\":{\"content\":\"Hello\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n");
+    });
+
+    $stream = $this->actingAs($this->user)->post(route('ai.chat'), ['message' => 'Say hello.'])->assertOk();
+    expect($stream->streamedContent())->toContain('"type":"text_delta"', 'Hello', 'data: [DONE]');
+    Http::assertSentCount(1);
+});
+
+it('reports a blocked provider as offline and refuses live chat before contacting it', function (): void {
+    config(['ai.providers.openai-compatible.url' => 'http://provider.example/v1']);
+    app()->instance(HostResolverContract::class, new FakeHostResolver(['provider.example' => ['169.254.169.254']]));
+    app()->forgetInstance(RemoteUrlGuard::class);
+    Http::fake();
+
+    $this->actingAs($this->user)->getJson(route('ai.status'))->assertOk()->assertJsonPath('online', false);
+    $stream = $this->post(route('ai.chat'), ['message' => 'Say hello.'])->assertOk();
+    expect($stream->streamedContent())->toContain('"type":"error"');
+    Http::assertNothingSent();
 });
 
 it('needs the can-use-ai permission', function (): void {

@@ -45,6 +45,7 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 | `INSTITUTA_GIT_ALLOWED_HOSTS` | `github.com:443` | Comma-separated `host:port` allowlist for Git remotes and for hosts selectable when creating a Git credential |
 | `INSTITUTA_LOCAL_SOURCE_ROOT` | empty | Absolute import directory for server-side local sources |
 | `AI_ASSISTANT_PROVIDER` | `openai-compatible` | `openai-compatible` (local Ollama / LM Studio at `OPENAI_COMPATIBLE_URL`), `anthropic`, `openai` or `gemini` (with their `*_API_KEY`) |
+| `AI_PRIVATE_ORIGINS` | `http://127.0.0.1:11434` | Comma-separated list of exact numeric origins for trusted private AI endpoints. An empty value disables the allowance. |
 | `AI_DAILY_PROMPT_LIMIT` | `0` | Prompts per user per day (chat and drafts); `0` = no limit |
 | `AI_DAILY_TOKEN_BUDGET` | `0` | Tokens per user per day; `0` = no limit |
 | `AI_DRAFTS_MAX_TOKENS` | `2000` | Cap on one proposal draft |
@@ -79,6 +80,16 @@ To reassign an existing source, open it in **Settings → Sources** and choose *
 
 
 Publishing an accepted proposal to a Git remote requires a linked credential from the source's organisation with permission to push a review branch. For GitHub, grant the credential write access to **Contents** and **Pull requests** on the selected repository. Save the credential under Settings → Instance → Integrations, link it under Settings → Repositories, then retry any failed materialisation. Local sources create a review workspace on the server. [GitHub token permissions](https://docs.github.com/en/rest/pulls/pulls#create-a-pull-request)
+
+## Outbound connections
+
+The AI status check, proposal drafting, embeddings, GitHub pull request publishing, and the optional password breach check validate the destination before sending HTTP and connect to the checked address. They disable HTTP redirects and environment proxies. Git source sync, credential tests, and proposal pushes use the HTTPS host and port allowlist and a DNS pin. Git requires a version that supports `http.curloptResolve`.
+
+The default AI allowance is the exact origin `http://127.0.0.1:11434` for local Ollama. For an Ollama or LM Studio instance on another address or port, set its provider URL and add the matching numeric origin to `AI_PRIVATE_ORIGINS`. Include the scheme and non-default port, omit the path, and use brackets for IPv6. Cloud metadata addresses are always blocked.
+
+Inertia's renderer can connect to its server-configured endpoint, which defaults to `http://127.0.0.1:13714`, or to the Vite endpoint selected by the local hot file. These connections are pinned and private addresses are allowed for the renderer only.
+
+The Laravel AI live stream validates named providers before connecting, but the SDK's PHP streaming transport resolves the name again. Optional Bedrock uses AWS SDK transports for streaming and credential discovery. Deployments that need transport-level egress enforcement for these paths can apply it in the runtime network policy.
 
 ## Section embeddings
 
