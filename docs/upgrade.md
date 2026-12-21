@@ -36,6 +36,16 @@ Remove the other retired variables from Laravel Cloud and any build or worker ov
 
 After the deploy, confirm that `php artisan mcp-oauth:check` shows the saved OAuth and CIMD state.
 
+### Package release candidates of 21 December 2026
+
+From the 17 December package set, deploy with `php artisan instituta:upgrade --force --no-interaction`. This update adds no migrations and requires no production database reset or manual database change. Keep the existing application key and Passport signing keys. Switch all OAuth issuer replicas to the new build together and restart long-lived workers.
+
+MCP OAuth now uses a different format for authorization codes and refresh tokens. Clients with a pre-upgrade code or refresh token receive `invalid_grant` and must connect again once. Existing grants are retained, and signed access tokens remain usable until expiry or revocation. The same credential-format restriction applies in reverse if you roll back to the previous build. [MCP OAuth upgrade guide](https://github.com/qiick-io/laravel-mcp-oauth/blob/v1.0.0-rc.6/UPGRADING.md#100-rc5)
+
+Rejected password sign-ins use a 500 ms minimum credential-check duration. If you tune `auth.timebox_duration`, use an integer from `500_000` to `5_000_000` microseconds and measure the full failed verification path on the slowest deployment class. [Laravel Access adoption guide](https://github.com/qiick-io/laravel-access/blob/v1.0.0-rc.5/docs/adoption.md#password-sign-in)
+
+JSON settings with a number outside the finite float range now read as their declared default. Run `php artisan settings:verify` to identify any affected rows, then correct them through the application. Review any custom published package configuration before rebuilding the caches. [Settings upgrade guide](https://github.com/qiick-io/laravel-settings/blob/v1.0.0-rc.4/UPGRADING.md#100-rc3-to-100-rc4)
+
 ### Package release candidates of 17 December 2026
 
 This release moves Laravel Access to `1.0.0-rc.4`, MCP OAuth to `1.0.0-rc.4`, Settings to `1.0.0-rc.3`, API Keys, HTTP Basics and Outbound to `1.0.0-rc.2`. Apart from the identity confirmation tables described below, there is no schema or configuration change. Outbound now needs Guzzle 7.19.1 or later, which Instituta already ships.
