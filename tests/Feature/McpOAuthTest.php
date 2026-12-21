@@ -14,6 +14,8 @@ use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\StepUp\InstitutaStepUpService;
+use App\Services\StepUp\StepUpFactorsService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Http\Request;
@@ -198,6 +200,90 @@ it('requires the secure browser binding to continue consent on the Docker exampl
         ->and($binding->getCookie('__Host-mcp-oauth-consent')?->isSecure())->toBeTrue();
     $this->get($binding->headers->get('Location'))->assertForbidden();
 });
+
+it('confirms MCP consent with the methods allowed by the owner’s enrolled factors and browser session', function (array $methods, ?string $restrictedSession = null): void {
+    config(['app.url' => 'https://brain.example.com']);
+    $callback = 'https://client.example.com/callback';
+    $client = $this->postJson('/oauth/register', [
+        'client_name' => 'Test MCP client',
+        'redirect_uris' => [$callback],
+        'token_endpoint_auth_method' => 'none',
+    ])->assertCreated()->json('client_id');
+
+    $hasTotp = in_array('password_and_totp', $methods, true);
+    $owner = ($hasTotp ? User::factory()->withTwoFactor() : User::factory())->create();
+    if (in_array('passkey', $methods, true)) {
+        $owner->passkeys()->create(['name' => 'Work', 'credential_id' => 'work-passkey', 'credential' => []]);
+    }
+
+    $organisation = Organisation::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
+    $this->withoutAutomaticIdentityConfirmation()->signInForConfirmation($owner);
+
+    $binding = $this->get('/oauth/authorize?'.http_build_query([
+        'response_type' => 'code',
+        'client_id' => $client,
+        'redirect_uri' => $callback,
+        'resource' => app(McpOAuthServer::class)->resourceIdentifier(),
+        'code_challenge' => str_repeat('a', 43),
+        'code_challenge_method' => 'S256',
+        'scope' => 'mcp:use',
+    ]))->assertRedirect();
+    $cookie = $binding->getCookie('__Host-mcp-oauth-consent');
+    $continuation = $binding->headers->get('Location');
+    $page = $this->withCookie($cookie->getName(), $cookie->getValue())->get($continuation, [
+        'X-Inertia' => 'true',
+        'X-Inertia-Version' => app(HandleInertiaRequests::class)->version(Request::create($continuation)) ?? '',
+    ])->assertOk();
+    $pageCookie = $page->getCookie($cookie->getName());
+    $this->withCookie($pageCookie->getName(), $pageCookie->getValue());
+
+    $draft = [
+        'auth_token' => $page->json('props.authToken'),
+        'scopes' => ['brain:read'],
+        'resources' => ['organisation:'.$organisation->id],
+    ];
+    $context = $this->postJson('/oauth/authorize', $draft)->assertStatus(423)->json('context');
+    $begin = route('access.step-up.begin');
+    $this->postJson($begin, ['context' => $context])
+        ->assertOk()->assertExactJson(['methods' => $methods]);
+
+    if ($methods !== ['password']) {
+        $this->postJson($begin, ['context' => $context, 'method' => 'password'])->assertForbidden();
+        $this->postJson($begin, ['context' => $context, 'method' => 'recovery_code'])->assertForbidden();
+    }
+
+    if ($methods === ['passkey']) {
+        expect(DB::table('oauth_auth_codes')->exists())->toBeFalse();
+
+        return;
+    }
+
+    $proof = $hasTotp ? $this->identityProofWithAuthenticator($context, $owner) : $this->identityProof($context);
+    $headers = [RequireIdentityConfirmationMiddleware::PROOF => $proof['proof']];
+
+    if ($restrictedSession !== null) {
+        $isImpersonated = $restrictedSession === 'impersonated';
+        $this->withSession($isImpersonated
+            ? [InstitutaStepUpService::IMPERSONATOR_SESSION_KEY => User::factory()->create()->id]
+            : [StepUpFactorsService::RECOVERED_SIGN_IN => true]);
+        session()->save();
+        $this->postJson($begin, ['context' => $context])->assertForbidden();
+        $this->postJson('/oauth/authorize', $draft, $headers)->assertStatus($isImpersonated ? 403 : 423);
+        $this->assertDatabaseCount('oauth_auth_codes', 0);
+
+        return;
+    }
+
+    $this->post('/oauth/authorize', $draft, $headers)->assertRedirectContains($callback.'?code=');
+})->with([
+    'password-only owner' => [['password']],
+    'passkey owner' => [['passkey']],
+    'TOTP owner' => [['password_and_totp']],
+    'passkey and TOTP owner' => [['passkey', 'password_and_totp']],
+    'impersonated session' => [['password'], 'impersonated'],
+    'recovered session' => [['password_and_totp'], 'recovered'],
+]);
 
 it('binds a PKCE token to the MCP audience and live human perimeter', function (bool $isCimd): void {
     config(['app.url' => 'https://brain.example.com']);

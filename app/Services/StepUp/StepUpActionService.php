@@ -184,6 +184,8 @@ final class StepUpActionService
         return match ($name) {
             'profile.update', 'profile.destroy', 'user-password.update',
             'sources.move', 'repositories.personal-data.update' => Requirement::StrongOrPasswordOnly,
+            // Apply the local password-only exception from knowledge #178 to consent.
+            'passport.authorizations.approve' => Requirement::StrongOrPasswordOnly,
             // Rules to follow need a passkey, or the password with an authenticator code. Other trust
             // and personal-data decisions keep working for local password-only accounts.
             'sources.store', 'repositories.trust.update', 'review.proposals.source-policy.update' => $this->promotesToAuthoritative($request)
@@ -193,8 +195,7 @@ final class StepUpActionService
             'passkey.store' => $request->boolean('replace_lost_passkey') ? Requirement::ReplacePasskey : Requirement::FirstFactor,
             'two-factor.enable', 'two-factor.confirm', 'two-factor.qr-code', 'two-factor.secret-key' => Requirement::FirstFactor,
             'passkey.destroy', 'two-factor.disable', 'two-factor.recovery-codes', 'two-factor.regenerate-recovery-codes',
-            // Every app approval keeps Instituta's rule: a passkey, or the password with an authenticator code.
-            'passport.authorizations.approve', 'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy' => Requirement::Strong,
+            'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy' => Requirement::Strong,
             default => Requirement::Recent,
         };
     }
