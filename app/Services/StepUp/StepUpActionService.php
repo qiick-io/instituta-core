@@ -183,7 +183,9 @@ final class StepUpActionService
     {
         return match ($name) {
             'profile.update', 'profile.destroy', 'user-password.update',
-            'sources.move', 'repositories.personal-data.update', 'passport.authorizations.approve' => Requirement::StrongOrPasswordOnly,
+            'sources.move', 'repositories.personal-data.update' => Requirement::StrongOrPasswordOnly,
+            // Apply the local password-only exception from knowledge #178 to consent.
+            'passport.authorizations.approve' => Requirement::StrongOrPasswordOnly,
             // Rules to follow need a passkey, or the password with an authenticator code. Other trust
             // and personal-data decisions keep working for local password-only accounts.
             'sources.store', 'repositories.trust.update', 'review.proposals.source-policy.update' => $this->promotesToAuthoritative($request)
