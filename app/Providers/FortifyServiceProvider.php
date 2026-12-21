@@ -1,5 +1,7 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Providers;
 
 use App\Actions\Fortify\ResetUserPassword;
@@ -17,6 +19,7 @@ use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
 use Laravel\Passkeys\Contracts\PasskeyUser;
 use Laravel\Passkeys\Passkeys;
+use Qiick\Access\Passwords\PasswordSignInTimeboxService;
 
 class FortifyServiceProvider extends ServiceProvider
 {
@@ -52,39 +55,43 @@ class FortifyServiceProvider extends ServiceProvider
      */
     private function configureAuthentication(): void
     {
-        Fortify::authenticateUsing(function (Request $request): ?User {
-            $user = User::query()->where('email', $request->input(Fortify::username()))->first();
-
-            $password = (string) $request->input('password');
-
-            if ($user === null || ! $user->is_active || $user->password === null || ! Hash::check($password, $user->password)) {
-                return null;
-            }
-
-            // Fortify rehashes only on its default path, so a custom callback has to move a
-            // legacy bcrypt hash to Argon2id itself. This runs before any TOTP challenge; it
-            // rewrites the same password, and only over the hash just verified on a still active
-            // account, so a reset or change committed meanwhile wins and this sign-in fails.
-            if (config('hashing.rehash_on_login', true) && Hash::needsRehash($user->password)) {
-                $rehash = Hash::make($password);
-                $isRehashed = User::query()->whereKey($user->getKey())
-                    ->where('password', $user->password)
-                    ->where('is_active', true)
-                    ->update(['password' => $rehash]) === 1;
-
-                if (! $isRehashed) {
-                    return null;
-                }
-
-                $user->setRawAttributes(['password' => $rehash] + $user->getAttributes(), true);
-            }
-
-            return $user;
-        });
+        Fortify::authenticateUsing(fn (Request $request): ?User => app(PasswordSignInTimeboxService::class)
+            ->authenticate(fn (): ?User => $this->authenticatePassword($request)));
 
         Passkeys::authorizeLoginUsing(
             fn (Request $request, PasskeyUser $user): bool => $user instanceof User && $user->is_active,
         );
+    }
+
+    /**
+     * Verify the password and rehash it only while the verified credential is still current.
+     */
+    private function authenticatePassword(Request $request): ?User
+    {
+        $user = User::query()->where('email', $request->input(Fortify::username()))->first();
+        $password = (string) $request->input('password');
+
+        if ($user === null || ! $user->is_active || $user->password === null || ! Hash::check($password, $user->password)) {
+            return null;
+        }
+
+        // Fortify only rehashes on its default path. A concurrent password reset
+        // or deactivation wins over this rehash and the sign-in fails.
+        if (config('hashing.rehash_on_login', true) && Hash::needsRehash($user->password)) {
+            $rehash = Hash::make($password);
+            $isRehashed = User::query()->whereKey($user->getKey())
+                ->where('password', $user->password)
+                ->where('is_active', true)
+                ->update(['password' => $rehash]) === 1;
+
+            if (! $isRehashed) {
+                return null;
+            }
+
+            $user->setRawAttributes(['password' => $rehash] + $user->getAttributes(), true);
+        }
+
+        return $user;
     }
 
     /**

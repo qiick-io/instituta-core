@@ -466,6 +466,15 @@ it('binds a PKCE token to the MCP audience and live human perimeter', function (
         $this->postJson('/mcp', mcpOAuthCall('tools/list', []), $tokenHeaders)->assertOk();
     }
 
+    $refreshedToken = $this->postJson('/oauth/token', [
+        'grant_type' => 'refresh_token',
+        'client_id' => $client,
+        'refresh_token' => $token->json('refresh_token'),
+        'resource' => $resource,
+    ])->assertOk()->assertJsonPath('scope', 'mcp:use');
+    $tokenHeaders = oauthMcpHeaders($refreshedToken->json('access_token'));
+    $this->postJson('/mcp', mcpOAuthCall('tools/list', []), $tokenHeaders)->assertOk();
+
     $connectedApps = route('mcp-oauth.connected-apps.index');
     $connectedAppsWithHistory = route('mcp-oauth.connected-apps.index', ['include_revoked' => 1]);
     $this->getJson($connectedApps)->assertOk()

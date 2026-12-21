@@ -3,8 +3,11 @@
 declare(strict_types=1);
 
 use App\Models\User;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Sleep;
 use Laravel\Fortify\Features;
+use Laravel\Fortify\Fortify;
 
 it('login screen can be rendered', function () {
     $response = $this->get(route('login'));
@@ -56,6 +59,19 @@ it('users can not authenticate with invalid password', function () {
     ]);
 
     $this->assertGuest();
+});
+
+it('pads password sign-in failures for unknown accounts', function (): void {
+    Sleep::fake();
+
+    // Exercise the product callback without Fortify's outer Timebox.
+    $request = Request::create(route('login.store'), 'POST', [
+        'email' => 'unknown@example.test',
+        'password' => 'wrong-password',
+    ]);
+
+    expect((Fortify::$authenticateUsingCallback)($request))->toBeNull();
+    Sleep::assertSleptTimes(1);
 });
 
 it('inactive users cannot authenticate', function () {
