@@ -7,6 +7,7 @@ namespace App\Providers;
 use App\Console\ResilientQueueWorkCommand;
 use App\Contracts\SearchIndexContract;
 use App\Enums\EmailTemplateTypeEnum;
+use App\Http\Client\OutboundHttpFactory;
 use App\Http\Middleware\PinOutboundHttpMiddleware;
 use App\Models\Activity;
 use App\Models\ApiKey;
@@ -48,6 +49,7 @@ use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\ConnectionEstablished;
+use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
@@ -56,7 +58,6 @@ use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
@@ -94,6 +95,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->singleton(HttpFactory::class, OutboundHttpFactory::class);
         $this->app->extend(WorkCommand::class, fn (): WorkCommand => new ResilientQueueWorkCommand(
             $this->app->make('queue.worker'), $this->app->make('cache.store'),
         ));
@@ -135,10 +137,6 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureDefaults();
-        // Guzzle's redirect middleware wraps the destination guard. Disable redirects on
-        // the request itself so its outer middleware cannot follow an unapproved target.
-        Http::globalOptions(['allow_redirects' => false]);
-        Http::globalMiddleware(new PinOutboundHttpMiddleware);
         // The SSR renderer is chosen by server configuration or the local Vite hot file.
         Inertia::configureSsrRequestUsing(static fn (PendingRequest $request): PendingRequest => $request
             ->withOptions([PinOutboundHttpMiddleware::SSR_REQUEST_OPTION => true]));

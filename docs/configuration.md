@@ -83,7 +83,7 @@ Publishing an accepted proposal to a Git remote requires a linked credential fro
 
 ## Outbound connections
 
-The AI status check, proposal drafting, embeddings, GitHub pull request publishing, and the optional password breach check validate the destination before sending HTTP and connect to the checked address. They disable HTTP redirects and environment proxies. Git source sync, credential tests, and proposal pushes use the HTTPS host and port allowlist and a DNS pin. Git requires a version that supports `http.curloptResolve`.
+The AI status check, proposal drafting, embeddings, GitHub pull request publishing, and the optional password breach check validate the destination before sending HTTP and connect to the checked address. They disable HTTP redirects and environment proxies. Git source sync, credential tests, and proposal pushes accept only allowlisted HTTPS DNS names and ports. Git exposes `http.curloptResolve` for pinning these names, so this path remains an exception to the `CURLOPT_CONNECT_TO` requirement.
 
 The default AI allowance is the exact origin `http://127.0.0.1:11434` for local Ollama. For an Ollama or LM Studio instance on another address or port, set its provider URL and add the matching numeric origin to `AI_PRIVATE_ORIGINS`. Include the scheme and non-default port, omit the path, and use brackets for IPv6. Cloud metadata addresses are always blocked.
 
