@@ -17,7 +17,10 @@ import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
 
-export { StepUpMethodChoice } from '@/components/step-up-method-choice';
+export {
+    StepUpMethodChoice,
+    StepUpSoleMethod,
+} from '@/components/step-up-method-choice';
 
 export function StepUpTypedNameField({
     id,
@@ -284,7 +287,6 @@ export function StepUpFormActions({
                 primaryType="submit"
                 cancelLabel={t('common.cancel')}
                 onCancel={onCancel}
-                isProcessing={isBusy}
                 isPrimaryDisabled={isSubmitDisabled}
             />
         );

@@ -10,6 +10,7 @@ import {
     StepUpFeedback,
     StepUpFormActions,
     StepUpMethodChoice,
+    StepUpSoleMethod,
 } from '@/components/step-up-dialog-parts';
 import {
     canUsePasskey,
@@ -138,7 +139,7 @@ export function StepUpForm({
     }, [methodLoad, isBusy, hasLoadedMethods, t]);
 
     useEffect(() => {
-        if (!method || isBusy || isBlocked) {
+        if (!method || isBusy || isBlocked || methods.length > 1) {
             return;
         }
 
@@ -151,7 +152,7 @@ export function StepUpForm({
         );
 
         credentialField?.focus();
-    }, [method, isBusy, isBlocked, passwordId, codeId]);
+    }, [method, methods.length, isBusy, isBlocked, passwordId, codeId]);
 
     function cancel() {
         active.current?.abort();
@@ -165,6 +166,10 @@ export function StepUpForm({
     }
 
     function chooseMethod(option: StepUpMethod) {
+        if (option === method) {
+            return;
+        }
+
         setMethod(option);
         setPassword('');
         setCode('');
@@ -269,6 +274,9 @@ export function StepUpForm({
                     disabled={isBusy}
                     onChoose={chooseMethod}
                 />
+            ) : null}
+            {methods.length === 1 && method && !isBlocked ? (
+                <StepUpSoleMethod method={method} />
             ) : null}
             {method && !isBlocked ? (
                 <StepUpCredentialFields

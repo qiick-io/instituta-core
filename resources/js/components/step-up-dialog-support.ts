@@ -87,35 +87,13 @@ export const methodDescriptions = {
 } as const;
 
 /**
- * Presentation rank only. Eligibility stays on the server; this never adds or
- * drops a method. Passkey is strongest, then password-plus-TOTP and a linked
- * provider, then authenticator code, then password or a recovery code.
- */
-export const methodStrength = {
-    passkey: 4,
-    password_and_totp: 3,
-    identity_provider: 3,
-    totp: 2,
-    password: 1,
-    recovery_code: 1,
-} as const;
-
-/**
- * The method to preselect: the strongest offered method, or the first of a
- * tied top rank in the server's order. Eligibility stays on the server.
+ * Preselect the first method the server returned. The list is already ordered
+ * by the action's policy; the client never ranks a linked provider above TOTP.
  */
 export function preferredStepUpMethod(
     methods: readonly StepUpMethod[],
 ): StepUpMethod | undefined {
-    if (methods.length === 0) {
-        return undefined;
-    }
-
-    const strongest = Math.max(
-        ...methods.map((method) => methodStrength[method]),
-    );
-
-    return methods.find((method) => methodStrength[method] === strongest);
+    return methods[0];
 }
 
 /** True when Continue needs a password, code, or typed name before it can run. */

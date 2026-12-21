@@ -39,6 +39,23 @@ function isStepUpMethod(value: string): value is StepUpMethod {
 }
 
 /**
+ * Name the only eligible method without a picker, so Continue is not the
+ * only clue whether the next step is a passkey or a linked-provider sign-in.
+ */
+export function StepUpSoleMethod({ method }: { method: StepUpMethod }) {
+    const { t } = useTranslation();
+
+    return (
+        <div className="grid gap-0.5">
+            <p className="text-sm font-medium">{t(methodLabels[method])}</p>
+            <p className="text-sm text-muted-foreground">
+                {t(methodDescriptions[method])}
+            </p>
+        </div>
+    );
+}
+
+/**
  * Radio cards for every method the server returned. Arrow keys move the
  * selection; Continue in the footer runs the selected method.
  */
@@ -55,11 +72,15 @@ export function StepUpMethodChoice({
 }) {
     const { t } = useTranslation();
     const groupId = useId();
+    const legendId = `${groupId}-legend`;
 
     return (
         <fieldset className="grid gap-2" disabled={disabled}>
-            <legend className="sr-only">{t('stepUp.methodChoice')}</legend>
+            <legend id={legendId} className="sr-only">
+                {t('stepUp.methodChoice')}
+            </legend>
             <RadioGroup
+                aria-labelledby={legendId}
                 value={method}
                 onValueChange={(value) => {
                     if (isStepUpMethod(value)) {
@@ -90,6 +111,7 @@ export function StepUpMethodChoice({
                                 id={optionId}
                                 value={option}
                                 className="mt-0.5"
+                                onFocus={() => onChoose(option)}
                             />
                             <MethodIcon method={option} />
                             <span className="grid min-w-0 gap-0.5">
