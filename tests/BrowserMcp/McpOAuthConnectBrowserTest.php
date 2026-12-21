@@ -77,7 +77,7 @@ it('connects a CIMD client and lists tools as the first owner', function (bool $
             $page->fill('[data-test="passkey-name-input"]', 'MCP test authenticator')
                 ->click('[data-test="add-passkey-button"]');
             confirmBrowserIdentity($page, value: MCP_CONNECT_PASSWORD);
-            $page->waitForText('Confirm it’s you')->press('Passkey');
+            $page->waitForText('Confirm it’s you')->click('[role="alertdialog"] button[type="submit"]');
             $page->waitForText('MCP test authenticator');
         }
 
@@ -123,7 +123,7 @@ it('connects a CIMD client and lists tools as the first owner', function (bool $
             ->press('Connect')->waitForText('Confirm it’s you');
 
         if ($hasPasskey) {
-            $page->press('Passkey');
+            $page->click('[role="alertdialog"] button[type="submit"]');
         } else {
             confirmBrowserIdentity($page, value: MCP_CONNECT_PASSWORD);
         }

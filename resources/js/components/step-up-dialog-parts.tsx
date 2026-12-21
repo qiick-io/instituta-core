@@ -5,11 +5,9 @@
 import { CircleAlert } from 'lucide-react';
 import type { RefObject } from 'react';
 import { useTranslation } from 'react-i18next';
+import { FormFooterActions } from '@/components/form-footer-actions';
 import { PasswordInput } from '@/components/password-input';
-import {
-    methodLabels,
-    problemLabels,
-} from '@/components/step-up-dialog-support';
+import { problemLabels } from '@/components/step-up-dialog-support';
 import type {
     StepUpMethod,
     StepUpProblem,
@@ -18,6 +16,8 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
 import { Input } from '@/components/ui/input';
+
+export { StepUpMethodChoice } from '@/components/step-up-method-choice';
 
 export function StepUpTypedNameField({
     id,
@@ -58,6 +58,7 @@ export function StepUpFeedback({
     hasLoadedMethods,
     isLoading,
     hasRecoveryAction,
+    hasCredentialError,
 }: {
     errorId: string;
     problem?: StepUpProblem;
@@ -65,6 +66,7 @@ export function StepUpFeedback({
     hasLoadedMethods: boolean;
     isLoading: boolean;
     hasRecoveryAction: boolean;
+    hasCredentialError: boolean;
 }) {
     const { t } = useTranslation();
     const isEnrollmentBlocked = problem === 'blocked';
@@ -86,7 +88,7 @@ export function StepUpFeedback({
                     </AlertDescription>
                 </Alert>
             ) : null}
-            {problem && !isEnrollmentBlocked ? (
+            {problem && !isEnrollmentBlocked && !hasCredentialError ? (
                 <FieldError id={errorId} role="alert">
                     {t(
                         !hasLoadedMethods && problem === 'invalid'
@@ -96,35 +98,6 @@ export function StepUpFeedback({
                 </FieldError>
             ) : null}
         </>
-    );
-}
-
-export function StepUpMethodChooser({
-    methods,
-    firstMethod,
-    onChoose,
-}: {
-    methods: readonly StepUpMethod[];
-    firstMethod: RefObject<HTMLButtonElement | null>;
-    onChoose: (method: StepUpMethod) => void;
-}) {
-    const { t } = useTranslation();
-
-    return (
-        <ul className="grid gap-2">
-            {methods.map((option, index) => (
-                <li key={option}>
-                    <Button
-                        type="button"
-                        variant="outline"
-                        ref={index === 0 ? firstMethod : undefined}
-                        onClick={() => onChoose(option)}
-                    >
-                        {t(methodLabels[option])}
-                    </Button>
-                </li>
-            ))}
-        </ul>
     );
 }
 
@@ -141,6 +114,7 @@ export function StepUpCredentialFields({
     hasPassword,
     hasCode,
     hasFieldError,
+    fieldError,
     isBusy,
     onPasswordChange,
     onCodeChange,
@@ -158,6 +132,7 @@ export function StepUpCredentialFields({
     hasPassword: boolean;
     hasCode: boolean;
     hasFieldError: boolean;
+    fieldError?: string;
     isBusy: boolean;
     onPasswordChange: (value: string) => void;
     onCodeChange: (value: string) => void;
@@ -184,6 +159,11 @@ export function StepUpCredentialFields({
                         disabled={isBusy}
                         required
                     />
+                    {hasFieldError && fieldError ? (
+                        <FieldError id={errorId} role="alert">
+                            {fieldError}
+                        </FieldError>
+                    ) : null}
                 </Field>
             ) : null}
             {hasCode ? (
@@ -210,6 +190,11 @@ export function StepUpCredentialFields({
                         disabled={isBusy}
                         required
                     />
+                    {hasFieldError && fieldError && !hasPassword ? (
+                        <FieldError id={errorId} role="alert">
+                            {fieldError}
+                        </FieldError>
+                    ) : null}
                 </Field>
             ) : null}
             {typedName === undefined ? null : (
@@ -227,12 +212,9 @@ export function StepUpCredentialFields({
 
 export function StepUpFormActions({
     cancelButton,
-    submitButton,
     recoveryButton,
     method,
-    methodsCount,
     isBlocked,
-    isChoosingMethod,
     isBusy,
     canRetryMethods,
     canOpenRecovery,
@@ -241,15 +223,11 @@ export function StepUpFormActions({
     isSubmitDisabled,
     onCancel,
     onRetryMethods,
-    onChooseAnotherMethod,
 }: {
     cancelButton: RefObject<HTMLButtonElement | null>;
-    submitButton: RefObject<HTMLButtonElement | null>;
     recoveryButton: RefObject<HTMLAnchorElement | null>;
     method?: StepUpMethod;
-    methodsCount: number;
     isBlocked: boolean;
-    isChoosingMethod: boolean;
     isBusy: boolean;
     canRetryMethods: boolean;
     canOpenRecovery: boolean;
@@ -258,56 +236,61 @@ export function StepUpFormActions({
     isSubmitDisabled: boolean;
     onCancel: () => void;
     onRetryMethods: () => void;
-    onChooseAnotherMethod: () => void;
 }) {
     const { t } = useTranslation();
+    const cancelControl = (
+        <Button
+            ref={cancelButton}
+            data-step-up-cancel
+            type="button"
+            variant="outline"
+            className="w-full sm:w-auto"
+            onClick={onCancel}
+        >
+            {t('common.cancel')}
+        </Button>
+    );
 
-    return (
-        <div className="flex flex-wrap justify-end gap-2">
-            <Button
-                ref={cancelButton}
-                data-step-up-cancel
-                type="button"
-                variant="outline"
-                onClick={onCancel}
-            >
-                {t('common.cancel')}
-            </Button>
-            {canRetryMethods ? (
-                <Button type="button" onClick={onRetryMethods}>
-                    {t('pageLoad.retry')}
-                </Button>
-            ) : null}
-            {methodsCount > 1 && !isBlocked && !isChoosingMethod ? (
-                <Button
-                    type="button"
-                    variant="ghost"
-                    onClick={onChooseAnotherMethod}
-                    disabled={isBusy}
-                >
-                    {t('stepUp.anotherMethod')}
-                </Button>
-            ) : null}
-            {method && !isBlocked && !isChoosingMethod ? (
-                <Button
-                    ref={submitButton}
-                    type="submit"
-                    disabled={isSubmitDisabled}
-                >
-                    {t(
-                        method === 'passkey' || method === 'identity_provider'
-                            ? methodLabels[method]
-                            : 'stepUp.confirm',
-                    )}
-                </Button>
-            ) : null}
-            {canOpenRecovery ? (
-                <Button asChild>
+    if (canOpenRecovery) {
+        return (
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                {cancelControl}
+                <Button asChild className="w-full sm:w-auto">
                     <a ref={recoveryButton} href={recoveryHref}>
                         {recoveryLabel ?? t('stepUp.setUpMethod')}
                     </a>
                 </Button>
-            ) : null}
-        </div>
+            </div>
+        );
+    }
+
+    if (canRetryMethods) {
+        return (
+            <FormFooterActions
+                primaryLabel={t('pageLoad.retry')}
+                primaryType="button"
+                onPrimaryClick={onRetryMethods}
+                cancelLabel={t('common.cancel')}
+                onCancel={onCancel}
+                isProcessing={isBusy}
+            />
+        );
+    }
+
+    if (method && !isBlocked) {
+        return (
+            <FormFooterActions
+                primaryLabel={t('stepUp.continue')}
+                primaryType="submit"
+                cancelLabel={t('common.cancel')}
+                onCancel={onCancel}
+                isProcessing={isBusy}
+                isPrimaryDisabled={isSubmitDisabled}
+            />
+        );
+    }
+
+    return (
+        <div className="flex flex-wrap justify-end gap-2">{cancelControl}</div>
     );
 }

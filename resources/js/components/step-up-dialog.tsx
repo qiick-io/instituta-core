@@ -9,11 +9,14 @@ import {
     StepUpCredentialFields,
     StepUpFeedback,
     StepUpFormActions,
-    StepUpMethodChooser,
+    StepUpMethodChoice,
 } from '@/components/step-up-dialog-parts';
 import {
     canUsePasskey,
     getAssertion,
+    preferredStepUpMethod,
+    problemLabels,
+    stepUpMethodNeedsField,
 } from '@/components/step-up-dialog-support';
 import type {
     StepUpConfirmation,
@@ -58,6 +61,7 @@ export function StepUpForm({
     onCancel,
     onConfirmed,
 }: StepUpFormProps) {
+    const { t } = useTranslation();
     const fieldId = useId();
     const passwordId = `${fieldId}-password`;
     const codeId = `${fieldId}-code`;
@@ -69,13 +73,10 @@ export function StepUpForm({
     const [code, setCode] = useState('');
     const [name, setName] = useState('');
     const [problem, setProblem] = useState<StepUpProblem>();
-    const [isChoosingMethod, setIsChoosingMethod] = useState(false);
     const [isBusy, setIsBusy] = useState(true);
     const [hasLoadedMethods, setHasLoadedMethods] = useState(false);
     const [methodLoad, setMethodLoad] = useState(0);
     const active = useRef<AbortController | null>(null);
-    const submitButton = useRef<HTMLButtonElement>(null);
-    const firstMethod = useRef<HTMLButtonElement>(null);
     const cancelButton = useRef<HTMLButtonElement>(null);
     const recoveryButton = useRef<HTMLAnchorElement>(null);
     const hasPassword = method === 'password' || method === 'password_and_totp';
@@ -86,6 +87,8 @@ export function StepUpForm({
     const isEnrollmentBlocked = problem === 'blocked';
     const isBlocked = isEnrollmentBlocked || problem === 'session-ended';
     const hasFieldError = problem === 'invalid';
+    const hasCredentialError =
+        hasFieldError && !!method && stepUpMethodNeedsField(method);
     const canRetryMethods = !hasLoadedMethods && !!problem && !isBlocked;
     const canOpenRecovery = isEnrollmentBlocked && !!recoveryHref;
 
@@ -100,7 +103,7 @@ export function StepUpForm({
                 }
 
                 setMethods(allowed);
-                setMethod(allowed[0]);
+                setMethod(preferredStepUpMethod(allowed));
                 setHasLoadedMethods(true);
                 setProblem(allowed.length ? undefined : 'blocked');
                 setIsBusy(false);
@@ -119,10 +122,36 @@ export function StepUpForm({
     }, [transport, methodLoad]);
 
     useEffect(() => {
-        if (isChoosingMethod) {
-            firstMethod.current?.focus();
+        if (methodLoad === 0 || isBusy || !hasLoadedMethods) {
+            return;
         }
-    }, [isChoosingMethod]);
+
+        const dialog = document.querySelector('[role="alertdialog"]');
+        const cancelLabel = t('common.cancel');
+        const cancelControl =
+            cancelButton.current ??
+            [...(dialog?.querySelectorAll('button') ?? [])].find(
+                (button) => button.textContent?.trim() === cancelLabel,
+            );
+
+        cancelControl?.focus();
+    }, [methodLoad, isBusy, hasLoadedMethods, t]);
+
+    useEffect(() => {
+        if (!method || isBusy || isBlocked) {
+            return;
+        }
+
+        const credentialField = document.getElementById(
+            method === 'password' || method === 'password_and_totp'
+                ? passwordId
+                : method === 'totp' || method === 'recovery_code'
+                  ? codeId
+                  : '',
+        );
+
+        credentialField?.focus();
+    }, [method, isBusy, isBlocked, passwordId, codeId]);
 
     function cancel() {
         active.current?.abort();
@@ -130,7 +159,6 @@ export function StepUpForm({
     }
 
     function retryMethods() {
-        cancelButton.current?.focus();
         setProblem(undefined);
         setIsBusy(true);
         setMethodLoad((previous) => previous + 1);
@@ -138,10 +166,9 @@ export function StepUpForm({
 
     function chooseMethod(option: StepUpMethod) {
         setMethod(option);
-        setIsChoosingMethod(false);
         setPassword('');
         setCode('');
-        requestAnimationFrame(() => submitButton.current?.focus());
+        setProblem(undefined);
     }
 
     async function submit(event: FormEvent<HTMLFormElement>) {
@@ -232,44 +259,47 @@ export function StepUpForm({
                 hasLoadedMethods={hasLoadedMethods}
                 isLoading={isBusy && !hasLoadedMethods}
                 hasRecoveryAction={canOpenRecovery}
+                hasCredentialError={hasCredentialError}
             />
 
+            {methods.length > 1 && method && !isBlocked ? (
+                <StepUpMethodChoice
+                    methods={methods}
+                    method={method}
+                    disabled={isBusy}
+                    onChoose={chooseMethod}
+                />
+            ) : null}
             {method && !isBlocked ? (
-                isChoosingMethod ? (
-                    <StepUpMethodChooser
-                        methods={methods}
-                        firstMethod={firstMethod}
-                        onChoose={chooseMethod}
-                    />
-                ) : (
-                    <StepUpCredentialFields
-                        method={method}
-                        passwordId={passwordId}
-                        codeId={codeId}
-                        nameId={nameId}
-                        errorId={errorId}
-                        password={password}
-                        code={code}
-                        name={name}
-                        typedName={typedName}
-                        hasPassword={hasPassword}
-                        hasCode={hasCode}
-                        hasFieldError={hasFieldError}
-                        isBusy={isBusy}
-                        onPasswordChange={setPassword}
-                        onCodeChange={setCode}
-                        onNameChange={setName}
-                    />
-                )
+                <StepUpCredentialFields
+                    method={method}
+                    passwordId={passwordId}
+                    codeId={codeId}
+                    nameId={nameId}
+                    errorId={errorId}
+                    password={password}
+                    code={code}
+                    name={name}
+                    typedName={typedName}
+                    hasPassword={hasPassword}
+                    hasCode={hasCode}
+                    hasFieldError={hasFieldError}
+                    fieldError={
+                        hasCredentialError
+                            ? t(problemLabels.invalid)
+                            : undefined
+                    }
+                    isBusy={isBusy}
+                    onPasswordChange={setPassword}
+                    onCodeChange={setCode}
+                    onNameChange={setName}
+                />
             ) : null}
             <StepUpFormActions
                 cancelButton={cancelButton}
-                submitButton={submitButton}
                 recoveryButton={recoveryButton}
                 method={method}
-                methodsCount={methods.length}
                 isBlocked={isBlocked}
-                isChoosingMethod={isChoosingMethod}
                 isBusy={isBusy}
                 canRetryMethods={canRetryMethods}
                 canOpenRecovery={canOpenRecovery}
@@ -280,7 +310,6 @@ export function StepUpForm({
                 }
                 onCancel={cancel}
                 onRetryMethods={retryMethods}
-                onChooseAnotherMethod={() => setIsChoosingMethod(true)}
             />
         </form>
     );
@@ -312,11 +341,21 @@ export function StepUpDialog({
                     event.preventDefault();
 
                     if (event.currentTarget instanceof HTMLElement) {
-                        event.currentTarget
-                            .querySelector<HTMLButtonElement>(
+                        const cancelControl =
+                            event.currentTarget.querySelector<HTMLButtonElement>(
                                 '[data-step-up-cancel]',
-                            )
-                            ?.focus({ preventScroll: true });
+                            ) ??
+                            [
+                                ...event.currentTarget.querySelectorAll(
+                                    'button',
+                                ),
+                            ].find(
+                                (button) =>
+                                    button.textContent?.trim() ===
+                                    t('common.cancel'),
+                            );
+
+                        cancelControl?.focus({ preventScroll: true });
                     }
                 }}
                 onCloseAutoFocus={focus.onCloseAutoFocus}

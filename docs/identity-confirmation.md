@@ -8,7 +8,7 @@ A confirmation for the Security and Sessions pages can be reused for five minute
 
 ## Which method you can use
 
-Instituta offers your passkey first when this browser can use it, then an authenticator code, then your password. Choose **Use another method** to see the other eligible methods.
+When more than one method is eligible, the same dialog lists them as radio cards and preselects the strongest: passkey when this browser can use it, then password with authenticator, then authenticator code, then password. Choosing password or password with authenticator reveals those fields inline. **Continue** runs the selected method.
 
 Some actions accept fewer methods:
 

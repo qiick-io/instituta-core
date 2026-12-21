@@ -71,11 +71,62 @@ export type StepUpTransport = {
 export const methodLabels = {
     passkey: 'stepUp.passkey',
     totp: 'stepUp.totp',
-    password: 'stepUp.password',
+    password: 'stepUp.methodPassword',
     password_and_totp: 'stepUp.passwordAndTotp',
     identity_provider: 'stepUp.identityProvider',
     recovery_code: 'stepUp.recoveryCode',
 } as const;
+
+export const methodDescriptions = {
+    passkey: 'stepUp.passkeyDescription',
+    totp: 'stepUp.totpDescription',
+    password: 'stepUp.passwordDescription',
+    password_and_totp: 'stepUp.passwordAndTotpDescription',
+    identity_provider: 'stepUp.identityProviderDescription',
+    recovery_code: 'stepUp.recoveryCodeDescription',
+} as const;
+
+/**
+ * Presentation rank only. Eligibility stays on the server; this never adds or
+ * drops a method. Passkey is strongest, then password-plus-TOTP and a linked
+ * provider, then authenticator code, then password or a recovery code.
+ */
+export const methodStrength = {
+    passkey: 4,
+    password_and_totp: 3,
+    identity_provider: 3,
+    totp: 2,
+    password: 1,
+    recovery_code: 1,
+} as const;
+
+/**
+ * The method to preselect: the strongest offered method, or the first of a
+ * tied top rank in the server's order. Eligibility stays on the server.
+ */
+export function preferredStepUpMethod(
+    methods: readonly StepUpMethod[],
+): StepUpMethod | undefined {
+    if (methods.length === 0) {
+        return undefined;
+    }
+
+    const strongest = Math.max(
+        ...methods.map((method) => methodStrength[method]),
+    );
+
+    return methods.find((method) => methodStrength[method] === strongest);
+}
+
+/** True when Continue needs a password, code, or typed name before it can run. */
+export function stepUpMethodNeedsField(method: StepUpMethod): boolean {
+    return (
+        method === 'password' ||
+        method === 'totp' ||
+        method === 'password_and_totp' ||
+        method === 'recovery_code'
+    );
+}
 
 export const problemLabels = {
     blocked: 'stepUp.blocked',
