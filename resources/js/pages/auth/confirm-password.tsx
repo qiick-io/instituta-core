@@ -29,7 +29,10 @@ export default function ConfirmIdentityPage({
                 onCancel={() => router.visit(dashboard.url())}
                 onConfirmed={() => router.visit(finish.url())}
             />
-            <Link href={recoverPasskey.url()} className="text-sm underline">
+            <Link
+                href={recoverPasskey.url()}
+                className="block text-center text-sm underline"
+            >
                 {t('stepUp.recovery.title')}
             </Link>
             {canRecoverAccount ? (
