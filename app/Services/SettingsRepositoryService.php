@@ -7,6 +7,7 @@ namespace App\Services;
 use App\Actions\ResetLegacySourceSharingAction;
 use App\Enums\ThemePresetEnum;
 use App\Models\Setting;
+use App\Rules\BrandingImageRule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
 use Illuminate\Validation\Rules\Password;
@@ -322,7 +323,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
         $url = function (string $asset): ?string {
             $path = $this->string(self::BRANDING_ASSETS[$asset]);
 
-            return $path === null
+            return $path === null || BrandingImageRule::contentTypeForPath($path) === null
                 ? null
                 : route('branding.show', ['asset' => $asset, 'v' => pathinfo($path, PATHINFO_FILENAME)]);
         };

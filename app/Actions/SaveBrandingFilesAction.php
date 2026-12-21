@@ -51,7 +51,7 @@ final class SaveBrandingFilesAction
      */
     private function store(UploadedFile $upload): string
     {
-        $path = $upload->storeAs('branding', Str::random(20).'.'.$upload->extension(), 'local');
+        $path = $upload->storeAs('branding', Str::random(20).'.'.strtolower($upload->getClientOriginalExtension()), 'local');
 
         if ($path === false) {
             throw new RuntimeException('The branding file could not be stored.');
