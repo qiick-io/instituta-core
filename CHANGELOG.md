@@ -15,7 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`queue:work` treats MySQL shutdown as a lost connection** (#734). Server shutdown (`1053`) during the restart-key lookup no longer exits the daemon. After backoff the worker re-checks SIGTERM and `queue:restart` and exits before reserving another job. Delivery stays at-least-once. No migration or configuration change.
+- **`queue:work` treats MySQL shutdown as a lost connection** (#734). Server shutdown (`1053`) during the restart-key lookup no longer exits the daemon. After backoff the worker re-checks SIGTERM and `queue:restart`, checks those flags again after the restart-key lookup, resets the failure count after a healthy poll, and exits before reserving another job. Delivery stays at-least-once. No migration or configuration change.
 - Step-up “Confirm it’s you” blocked state: warning body and a primary **Set up passkey or 2FA** footer button to Account → Security instead of a plain body text link (adopts app-ui `@qiick/step-up-dialog` recoveryHref; Team Leader step-up modal item).
 - **Account recovery actions follow the form footer** (#719). On a centred auth-style page, **Cancel** is an outline control immediately left of **Security**, with the shared gap, right-aligned on desktop and stacked full width on a phone (primary on top). The confirm-password **Account recovery** link is centred under the confirmation form.
 
