@@ -76,3 +76,18 @@ cases:
       gold: { 'merge-review.md#who-can-merge': 3 }
       first_section: 'merge-review.md#who-can-merge'
       rule_paths: [merge-review.md]
+    - id: context-api-key-format
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'How should API keys be hashed and shown?' }
+      refusal: false
+      gold: { 'api-key-format.md#api-key-verification': 3 }
+      first_section: 'api-key-format.md#api-key-verification'
+      rule_paths: [api-key-format.md]
+    - id: context-api-key-format-guest
+      category: perimeter
+      actor: guest
+      tool: context
+      arguments: { q: 'How should API keys be hashed and shown?' }
+      refusal: true

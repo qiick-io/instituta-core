@@ -65,7 +65,7 @@ The seven context cases check answers under budget pressure, product rules decla
 
 ## Results for v5
 
-Seven cases use questions about SSO claims, release PRs, package checklists, and who can merge. They cover organisation-member access to company rules, substantive evidence, and matching first results across fresh and pinned calls. Set `pinned: true` to mint a context session before running a search or context case. Run `v5 --output=build/evals/sentence-retrieval` with the same test environment.
+Nine cases use questions about SSO claims, release PRs, package checklists, who can merge, and API-key handling. They cover company rules for organisation members, guest visibility, substantive evidence, and matching first results across fresh and pinned calls. The agent log contains 205 short partial matches to exercise the MySQL shortlist. Set `pinned: true` to mint a context session before running a search or context case. Run `v5 --output=build/evals/sentence-retrieval` with the same test environment.
 
 ## Lesson capture
 

@@ -55,13 +55,14 @@ final class MysqlKeywordLexemesService
      * @param  list<string>  $terms
      * @return Generator<int, string>
      */
-    public static function relevanceQueries(string $organisationId, array $terms): Generator
+    public static function relevanceQueries(string $organisationId, array $terms, bool $shouldRequireAll = true): Generator
     {
         $prefixes = array_unique(array_map(self::token(...), $terms));
+        $operator = $shouldRequireAll ? '+' : '';
         foreach (array_keys(self::BAND_LIMITS) as $band) {
             $cohort = self::cohortPrefix($organisationId, $band);
 
-            yield implode(' ', array_map(static fn (string $prefix): string => '+'.$cohort.$prefix.'*', $prefixes));
+            yield implode(' ', array_map(static fn (string $prefix): string => $operator.$cohort.$prefix.'*', $prefixes));
         }
     }
 

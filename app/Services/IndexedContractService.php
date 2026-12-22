@@ -267,7 +267,7 @@ final class IndexedContractService
                 'product_id' => $productId,
                 'area' => $area,
                 'results' => $this->publicSearchHits($results),
-                ...($results === [] ? ['message' => self::NO_RELEVANT_RESULTS] : []),
+                ...$this->searchMessage($q, $modeUsed, $results),
                 ...$this->freezeMeta($read->freeze),
             ];
         }, $embeddingTimeoutSeconds);
@@ -331,6 +331,14 @@ final class IndexedContractService
         $resolvedEntries = [];
         $sections = [];
         $omitted = [];
+        $omittedCounts = [];
+        $defer = static function (array $entry) use (&$omitted, &$omittedCounts): void {
+            $kind = $entry['kind'];
+            $omittedCounts[$kind] = ($omittedCounts[$kind] ?? 0) + 1;
+            if ($omittedCounts[$kind] <= self::CONTEXT_OMITTED_PER_KIND_LIMIT) {
+                $omitted[] = $entry;
+            }
+        };
 
         $visibleProduct = $productId === null ? null : $this->visibleProduct($perimeter, $productId);
         $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, $visibleProduct);
@@ -342,7 +350,8 @@ final class IndexedContractService
             $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking,
         );
         $hits = array_values(array_filter($hits, static fn (array $hit): bool => ! ($hit['_navigation'] ?? false)));
-        $bestScore = max([0.0, ...array_map(static fn (array $hit): float => $hit['_relevance'] ?? $hit['score'], $hits)]);
+        $authoritativeHits = array_filter($hits, static fn (array $hit): bool => $hit['trust'] === TrustLevelEnum::Authoritative->value);
+        $bestScore = max([0.0, ...array_values(array_map(static fn (array $hit): float => $hit['_relevance'] ?? $hit['score'], $authoritativeHits))]);
         $minimumRuleScore = $bestScore * self::CONTEXT_MIN_RELEVANCE_RATIO;
         $ruleScores = [];
         foreach ($hits as $hit) {
@@ -352,15 +361,19 @@ final class IndexedContractService
             }
         }
 
-        // Lead with policy when available, while allowing strong evidence to compete for
+        // Lead with policy when available, while allowing strong authoritative evidence to compete for
         // the next slot before less relevant governing sections exhaust the pack.
         $governing = array_values(array_filter($hits, static fn (array $hit): bool => $hit['authority'] === 'governing'));
         $hits = array_values(array_filter($hits, static fn (array $hit): bool => $hit['authority'] !== 'governing'));
         if ($governing !== []) {
-            $hasStrongEvidence = isset($hits[0]) && ($hits[0]['_relevance'] ?? $hits[0]['score']) >= $minimumRuleScore;
-            $hits = $hasStrongEvidence
-                ? [$governing[0], $hits[0], ...array_slice($governing, 1), ...array_slice($hits, 1)]
-                : [...$governing, ...$hits];
+            $strongEvidence = array_find_key($hits, static fn (array $hit): bool => $hit['trust'] === TrustLevelEnum::Authoritative->value
+                && ($hit['_relevance'] ?? $hit['score']) >= $minimumRuleScore);
+            if ($strongEvidence !== null) {
+                array_splice($governing, 1, 0, [$hits[$strongEvidence]]);
+                unset($hits[$strongEvidence]);
+            }
+
+            $hits = [...$governing, ...$hits];
         }
 
         $retrievalBudget = $productId === null ? min($budget, self::CONTEXT_RETRIEVAL_MAX_TOKENS) : $budget;
@@ -378,11 +391,11 @@ final class IndexedContractService
         foreach ($this->contextRules(clone $items, $perimeter, $policyRanking, $preferredProductItems, $ruleScores, $read) as $rule) {
             $cost = TokenEstimator::forText((string) json_encode($rule));
             if ($rule['severity'] !== RuleSeverityEnum::Must->value && $tokensUsed + $cost > $summaryBudget) {
-                $omitted[] = [
+                $defer([
                     'kind' => 'rule', 'item' => $rule['item'], 'path' => $rule['citation']['path'],
                     'severity' => $rule['severity'], 'trust' => $rule['trust'], 'policy_scope' => $rule['policy_scope'],
                     'reason' => 'budget', 'token_estimate' => $cost,
-                ];
+                ]);
 
                 continue;
             }
@@ -393,7 +406,6 @@ final class IndexedContractService
 
         $includedItemIds = array_column($rules, 'item');
 
-        $omittedResolvedCount = 0;
         foreach ($productEntries as $productEntry) {
             $oneLiner = [
                 'resolution_key' => $productEntry['resolution_key'],
@@ -408,12 +420,8 @@ final class IndexedContractService
             $cost = TokenEstimator::forText((string) json_encode($oneLiner));
 
             if ($tokensUsed + $cost > $summaryBudget) {
-                if (++$omittedResolvedCount > self::CONTEXT_OMITTED_PER_KIND_LIMIT) {
-                    continue;
-                }
-
-                $omitted[] = ['kind' => 'resolved_entry', 'trust' => $productEntry['trust'], 'resolution_key' => $productEntry['resolution_key'], 'path' => $productEntry['origin']['path'],
-                    'policy_scope' => $productEntry['policy_scope'], 'overridden_for_product' => $productEntry['overridden_for_product'], 'token_estimate' => $cost];
+                $defer(['kind' => 'resolved_entry', 'trust' => $productEntry['trust'], 'resolution_key' => $productEntry['resolution_key'], 'path' => $productEntry['origin']['path'],
+                    'policy_scope' => $productEntry['policy_scope'], 'overridden_for_product' => $productEntry['overridden_for_product'], 'token_estimate' => $cost]);
 
                 continue;
             }
@@ -430,7 +438,6 @@ final class IndexedContractService
         $estimatedTokens = $tokensUsed;
         $firstIncludedScore = null;
         $firstIncludedTokens = null;
-        $omittedSectionCount = 0;
         foreach ($hits as $index => $hit) {
             $anchor = $hit['anchor'];
             if (! $hitItems->has($hit['id']) || ! is_string($anchor)) {
@@ -445,11 +452,7 @@ final class IndexedContractService
             $hasReachedSectionLimit = $productId === null && count($sectionRequests) >= self::CONTEXT_UNSCOPED_SECTION_LIMIT;
             if ($hasReachedRelevanceCutoff || $hasReachedSectionLimit || $estimatedTokens + $hit['token_estimate'] > $retrievalBudget
                 || $estimatedTokens - $tokensUsed + $hit['token_estimate'] > self::CONTEXT_RETRIEVAL_MAX_TOKENS) {
-                if (++$omittedSectionCount > self::CONTEXT_OMITTED_PER_KIND_LIMIT) {
-                    continue;
-                }
-
-                $omitted[] = [
+                $defer([
                     'kind' => 'section', 'trust' => $hit['trust'], 'item' => $hit['id'], 'anchor' => $anchor,
                     'title' => $hit['title'], 'token_estimate' => $hit['token_estimate'],
                     'policy_scope' => $hit['policy_scope'], 'overridden_for_product' => $hit['overridden_for_product'],
@@ -458,7 +461,7 @@ final class IndexedContractService
                         $hasReachedSectionLimit => 'section_limit',
                         default => 'budget',
                     },
-                ];
+                ]);
 
                 continue;
             }
@@ -522,11 +525,34 @@ final class IndexedContractService
             'resolved' => $resolvedEntries,
             'sections' => $sections,
             'omitted' => $omitted,
-            'omitted_count' => count($omitted) + max(0, $omittedSectionCount - self::CONTEXT_OMITTED_PER_KIND_LIMIT)
-                + max(0, $omittedResolvedCount - self::CONTEXT_OMITTED_PER_KIND_LIMIT),
-            ...($hits === [] && $rules === [] ? ['message' => self::NO_RELEVANT_RESULTS] : []),
+            'omitted_count' => array_sum($omittedCounts),
+            ...$this->searchMessage($q, $modeUsed, $hits),
             ...$this->freezeMeta($read->freeze),
         ];
+    }
+
+    /**
+     * Describe weak lexical overlap in the excerpts without making claims about the full
+     * sections or scores from different search engines.
+     *
+     * @param  list<array<string, mixed>>  $hits
+     * @return array{message?: string}
+     */
+    private function searchMessage(string $query, string $mode, array $hits): array
+    {
+        if ($hits === []) {
+            return ['message' => self::NO_RELEVANT_RESULTS];
+        }
+
+        $terms = SearchQueryData::terms($query);
+        if ($mode === HybridSearchService::MODE_KEYWORD && count($terms) > 1
+            && ! array_any($hits, static fn (array $hit): bool => count(SearchQueryData::matches(
+                $terms, $hit['title'], $hit['heading'], $hit['snippet'],
+            )) > 1)) {
+            return ['message' => 'Low relevance. The result excerpts match at most one query word each.'];
+        }
+
+        return [];
     }
 
     /**
@@ -1900,20 +1926,8 @@ final class IndexedContractService
             return null;
         }
 
-        if (Str::isUuid($selector)) {
-            $productId = $this->visibleProduct($perimeter, $selector)?->id;
-        } else {
-            $matches = app(BrainResolvedService::class)->visibleProducts($perimeter)
-                ->where('products.slug', $selector)->limit(2)->pluck('products.id');
-            if ($matches->count() > 1) {
-                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'This product slug is ambiguous. Use a UUID from instituta://me.');
-            }
-
-            $productId = $matches->first();
-        }
-
-        return $productId ?? throw new ContractException(
-            ContractErrorCodeEnum::ValidationFailed, 'Use a visible product UUID or slug from instituta://me.',
+        return $this->visibleProduct($perimeter, $selector)->id ?? throw new ContractException(
+            ContractErrorCodeEnum::ValidationFailed, 'Use a visible product UUID from instituta://me.',
         );
     }
 

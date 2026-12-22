@@ -16,6 +16,7 @@ use App\Mcp\Tools\Http\InstitutaContextTool;
 use App\Models\Company;
 use App\Models\ContractCall;
 use App\Models\Item;
+use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
@@ -166,6 +167,39 @@ it('keeps substantive package checklist evidence in the pack alongside governing
         ->and($pack['omitted'])->toHaveCount(5)
         ->and($pack['omitted_count'])->toBe(7)
         ->and($pack['response_token_estimate'])->toBeGreaterThan($pack['token_estimate']);
+});
+
+it('keeps four governing decisions ahead of strong untrusted evidence', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $trustedSource = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $trustedSource->update(['maximum_trust_level' => TrustLevelEnum::Authoritative, 'trust_level' => TrustLevelEnum::Authoritative]);
+    $untrustedSource = Source::factory()->create(['organisation_id' => $this->organisation->id, 'maximum_trust_level' => TrustLevelEnum::Untrusted]);
+    $decisions = Item::factory()->for($trustedSource)->decision()->count(4)->create([
+        'title' => 'Spindle interlock',
+        'trust_level' => TrustLevelEnum::Authoritative,
+    ]);
+
+    foreach ($decisions as $index => $decision) {
+        ItemSection::factory()->for($decision)->create([
+            'heading' => $index === 0 ? 'Relations' : 'Spindle interlock step',
+            'body' => "Check spindle interlock position {$index} before the machine starts.",
+            'token_estimate' => 300,
+        ]);
+    }
+
+    $note = Item::factory()->for($untrustedSource)->create(['title' => 'Spindle interlock override']);
+    ItemSection::factory()->for($note)->create([
+        'heading' => 'Spindle interlock override',
+        'body' => str_repeat('Spindle interlock override. ', 60),
+        'token_estimate' => 450,
+    ]);
+
+    $pack = contextPack(['q' => 'Spindle interlock override']);
+    expect(array_column($pack['sections'], 'item'))->toEqualCanonicalizing($decisions->modelKeys())
+        ->and(array_column($pack['sections'], 'authority'))->toBe(array_fill(0, 4, 'governing'))
+        ->and(array_column($pack['sections'], 'heading'))->toContain('Relations')
+        ->and(array_column($pack['omitted'], 'item'))->toContain($note->id);
 });
 
 it('includes inherited fleet notes and filters out notes declared for another product', function (): void {

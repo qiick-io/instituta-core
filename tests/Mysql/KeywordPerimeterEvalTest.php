@@ -15,6 +15,7 @@ use App\Models\Principal;
 use App\Models\Source;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\MysqlKeywordIndexService;
+use App\Services\MysqlKeywordLexemesService;
 use App\Services\SearchIndexWriterService;
 use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Database\Events\QueryExecuted;
@@ -204,6 +205,55 @@ it('finds the SSO step-up answer in live and pinned context beyond a shortlist o
     $live = $context($arguments)->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up');
     $context([...$arguments, 'session' => $live->json('result.structuredContent.session')])
         ->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up');
+});
+
+it('falls back within the posting and statement budgets in a large organisation', function (): void {
+    [$source, $key] = mysqlKeywordEvalScope();
+    $item = Item::factory()->for($source)->create(['title' => 'Workshop optics motions ledger']);
+    $answer = Item::factory()->for($source)->create(['title' => 'Workshop optics motions ledger']);
+    ItemSection::factory()->for($answer)->create([
+        'heading' => 'Workshop optics motions ledger',
+        'body' => 'Review the workshop optics motions ledger at handoff.',
+        'token_estimate' => 28,
+    ]);
+
+    // Five ten-row tables generate 100,000 sections without issuing one write per section.
+    DB::transaction(function () use ($item): void {
+        DB::insert(<<<'SQL'
+            INSERT INTO item_sections (id, item_id, organisation_id, anchor, heading, level, position, body, token_estimate, embedding_input_hash)
+            WITH digits AS (SELECT value FROM JSON_TABLE('[0,1,2,3,4,5,6,7,8,9]', '$[*]' COLUMNS(value INT PATH '$')) AS input_digits)
+            SELECT UUID(), ?, ?, CONCAT('entry-', first.value, second.value, third.value, fourth.value, fifth.value),
+                'Ledger entry', 2, 1, 'Workshop optics motions ledger.', 80, SHA2('Ledger entry', 256)
+            FROM digits AS first CROSS JOIN digits AS second CROSS JOIN digits AS third
+            CROSS JOIN digits AS fourth CROSS JOIN digits AS fifth
+            SQL, [$item->id, $item->organisation_id]);
+        $words = MysqlKeywordLexemesService::document($item->organisation_id, 80, $item->title, 'Ledger entry', 'Workshop optics motions ledger.');
+        DB::insert('INSERT INTO mysql_keyword_sections (section_id, item_id, tokens, words) SELECT id, item_id, token_estimate, ? FROM item_sections WHERE item_id = ?', [$words, $item->id]);
+    });
+
+    $request = fn (): TestResponse => mysqlKeywordEvalSearch($key, 'workshop optics motions ledger receipt');
+    $boundedStatements = [];
+    DB::connection()->beforeExecuting(static function (string $sql) use (&$boundedStatements): void {
+        if (str_contains($sql, 'MAX_EXECUTION_TIME(500)')) {
+            $boundedStatements[] = $sql;
+        }
+    });
+    $request()->assertJsonPath('result.structuredContent.results.0.id', $answer->id);
+    expect($boundedStatements)->toHaveCount(1)
+        ->and($boundedStatements[0])->toContain('AS partial_postings', 'LIMIT 513', 'LIMIT 2049');
+
+    $didInterruptProbe = false;
+    DB::connection()->beforeExecuting(static function (string $sql) use (&$didInterruptProbe): void {
+        if (! $didInterruptProbe && str_contains($sql, 'AS partial_postings')) {
+            $didInterruptProbe = true;
+            $exception = new PDOException('Statement timeout');
+            $exception->errorInfo = ['HY000', 3024, 'Statement timeout'];
+
+            throw $exception;
+        }
+    });
+    $request()->assertJsonPath('result.structuredContent.results.0.id', $answer->id);
+    expect($didInterruptProbe)->toBeTrue();
 });
 
 it('finishes an in-flight repeatable read from the earlier view when the publication writer commits', function (): void {

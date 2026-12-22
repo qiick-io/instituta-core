@@ -177,15 +177,16 @@ final class SearchHitHydratorService
     private function isNavigation(string $heading, string $text): bool
     {
         $heading = strtolower(trim($heading));
-        if ($heading === 'relations') {
-            return true;
-        }
-
-        if ($heading !== 'evidence' || trim($text) === '') {
+        if (! in_array($heading, ['relations', 'evidence'], true) || trim($text) === '') {
             return false;
         }
 
         $body = preg_replace('/\A\s*#{1,6}[^\r\n]*(?:\R|$)/', '', $text) ?? $text;
+        if ($heading === 'relations') {
+            // Match Basic Memory relation declarations as entire list entries.
+            $body = preg_replace('/^\h*[-*+]\h+[\w-]+\h+\[\[[^\]\r\n]+\]\]\h*$/m', '', $body) ?? $body;
+        }
+
         $body = preg_replace('/^\h*\d+[.)]\h+/m', '', $body) ?? $body;
         $linksRemoved = preg_replace('~\[\[[^\]\r\n]+\]\]|!?\[[^\]\r\n]*\](?:\([^\r\n]+?\)|\[[^\]\r\n]*\])|<?https?://[^\s>]+>?~u', '', $body) ?? $body;
 

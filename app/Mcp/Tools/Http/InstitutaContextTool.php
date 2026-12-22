@@ -42,7 +42,7 @@ class InstitutaContextTool extends Tool
             ...$this->brain->snapshotSchema($schema),
             'q' => $schema->string()->description('The task or question, in words. Required if query is omitted.'),
             'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
-            'product_id' => $schema->string()->description('Optional product UUID or slug from instituta://me.')->nullable(),
+            'product_id' => $schema->string()->description('Optional product UUID from instituta://me.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'budget' => $schema->integer()->description('Token budget (default 4000, 500 to 16000)')->nullable(),
         ];

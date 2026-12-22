@@ -45,6 +45,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Illuminate\Testing\TestResponse;
 use Laravel\Ai\Embeddings;
@@ -82,21 +83,19 @@ it('discovers and validates product selectors without disclosing inaccessible pr
     ]);
 
     foreach (['instituta_search', 'instituta_context'] as $tool) {
-        foreach ([$seed['product']->id, $seed['product']->slug] as $selector) {
-            mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund policy', 'product_id' => $selector]])
-                ->assertOk()->assertJsonPath('result.isError', false)
-                ->assertJsonPath('result.structuredContent.product_id', $seed['product']->id);
-        }
+        mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund policy', 'product_id' => $seed['product']->id]])
+            ->assertOk()->assertJsonPath('result.isError', false)
+            ->assertJsonPath('result.structuredContent.product_id', $seed['product']->id);
 
-        foreach ([$other->id, $other->slug, 'unknown-product'] as $selector) {
+        foreach ([$other->id, (string) Str::uuid(), $seed['product']->slug] as $selector) {
             mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund policy', 'product_id' => $selector]])
                 ->assertOk()->assertJsonPath('result.isError', true)
-                ->assertJsonPath('result.content.0.text', '[validation_failed] Use a visible product UUID or slug from instituta://me.');
+                ->assertJsonPath('result.content.0.text', '[validation_failed] Use a visible product UUID from instituta://me.');
         }
     }
 });
 
-it('reports when a refund-policy question has no relevant match', function (): void {
+it('marks a partial match to a refund-policy question and identifies a query with no matches', function (): void {
     config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
     $seed = seedOwnerKey();
     $item = Item::factory()->for($seed['source'])->create([
@@ -108,6 +107,10 @@ it('reports when a refund-policy question has no relevant match', function (): v
 
     foreach (['instituta_search' => 'results', 'instituta_context' => 'sections'] as $tool => $field) {
         mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'What is our refund policy?']])
+            ->assertOk()->assertJsonPath('result.isError', false)
+            ->assertJsonCount(1, 'result.structuredContent.'.$field)
+            ->assertJsonPath('result.structuredContent.message', 'Low relevance. The result excerpts match at most one query word each.');
+        mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund schedule']])
             ->assertOk()->assertJsonPath('result.isError', false)
             ->assertJsonPath('result.structuredContent.'.$field, [])
             ->assertJsonPath('result.structuredContent.message', 'No relevant results found.');

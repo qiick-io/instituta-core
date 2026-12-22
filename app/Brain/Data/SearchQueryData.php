@@ -20,10 +20,13 @@ final readonly class SearchQueryData
     private const array COMMON_WORDS = [
         'a', 'about', 'also', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'could', 'did', 'do', 'does',
         'each', 'else', 'enough', 'for', 'from', 'get', 'go', 'had', 'has', 'have', 'here', 'how', 'i', 'in',
-        'including', 'is', 'it', 'just', 'may', 'me', 'my', 'need', 'now', 'of', 'on', 'once', 'or', 'our',
-        'please', 'policy', 'should', 'something', 'that', 'the', 'their', 'them', 'then', 'there', 'this', 'to', 'too',
+        'including', 'is', 'it', 'its', 'just', 'may', 'me', 'my', 'need', 'now', 'of', 'on', 'once', 'or', 'our', 'own',
+        'please', 'should', 'something', 'that', 'the', 'their', 'them', 'then', 'there', 'this', 'to', 'too',
         'use', 'want', 'was', 'we', 'were', 'what', 'when', 'where', 'which', 'who', 'will', 'with', 'would', 'you', 'your',
     ];
+
+    /** Normalize inflections so a query prefix also matches the shorter indexed form. */
+    private const array WORD_PREFIXES = ['keys' => 'key', 'hashed' => 'hash', 'shown' => 'show'];
 
     /** @return list<string> */
     public static function terms(string $query, bool $isUnderscorePartOfWord = false): array
@@ -31,7 +34,7 @@ final readonly class SearchQueryData
         $word = $isUnderscorePartOfWord ? '/[\p{L}\p{N}_]+/u' : '/[\p{L}\p{N}]+/u';
         preg_match_all($word, mb_strtolower($query), $matches);
 
-        $terms = array_values(array_unique($matches[0]));
+        $terms = array_values(array_unique(array_map(static fn (string $term): string => self::WORD_PREFIXES[$term] ?? $term, $matches[0])));
         $distinctive = array_values(array_filter(array_diff($terms, self::COMMON_WORDS),
             static fn (string $term): bool => mb_strlen($term) > 1 && preg_match('/^\p{N}+$/u', $term) !== 1));
 
@@ -48,8 +51,9 @@ final readonly class SearchQueryData
 
         preg_match_all("/$word/u", $query, $words);
         $terms = array_fill_keys(self::terms($query, $isUnderscorePartOfWord), true);
-        foreach (array_slice($words[0], 0, -1) as $position => $current) {
-            $next = $words[0][$position + 1];
+        $words = array_map(static fn (string $term): string => self::WORD_PREFIXES[$term] ?? $term, $words[0]);
+        foreach (array_slice($words, 0, -1) as $position => $current) {
+            $next = $words[$position + 1];
             if (isset($terms[$current], $terms[$next]) && $current !== $next) {
                 $phrases[] = $current.' '.$next;
             }

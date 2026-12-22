@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Data\SearchQueryData;
 use App\Contracts\SearchIndexContract;
 use App\Data\ProductPolicyRankingData;
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Services\KeywordCoverageService;
 use App\Services\MysqlKeywordIndexService;
 use App\Services\MysqlKeywordLexemesService;
@@ -16,6 +17,7 @@ use App\Services\PerimeterScopeColumnsService;
 use App\Services\SearchHitHydratorService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use PDOException;
 
 /**
  * MySQL keyword search ranks distinct word prefixes using the frequency within eligible sections.
@@ -27,6 +29,12 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     private const int SNIPPET_LENGTH = 160;
 
     private const int CANDIDATE_LIMIT = 200;
+
+    private const int PARTIAL_TERM_LIMIT = 512;
+
+    private const int PARTIAL_POSTING_LIMIT = 2048;
+
+    private const int PARTIAL_STATEMENT_TIMEOUT_MS = 500;
 
     /** Most broad grants can authorize the entire page with one bounded key lookup. */
     private const int OVERFETCH_LIMIT = 256;
@@ -181,54 +189,93 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         }
 
         $wordQueries = MysqlKeywordLexemesService::partialQueries($organisationId, $words);
-        if (count($wordQueries) === 1) {
+        if (count($wordQueries) < 2) {
             return $sectionIds;
         }
 
-        return [...$sectionIds, ...$this->rankPartialMatches($wordQueries, $allowedItems, $sectionIds)];
+        $fallback = $sectionIds;
+        foreach (MysqlKeywordLexemesService::relevanceQueries($organisationId, $words, shouldRequireAll: false) as $booleanQuery) {
+            $fallback = [...$fallback, ...$this->shortlist($booleanQuery, $allowedItems, $fallback, $allowedItemIds)];
+            if (count($fallback) === self::CANDIDATE_LIMIT) {
+                break;
+            }
+        }
+
+        // A shortlist that did not fill already contains every authorized match.
+        if (count($fallback) < self::CANDIDATE_LIMIT) {
+            return $fallback;
+        }
+
+        try {
+            $ranked = $this->rankPartialMatches($wordQueries, $allowedItems);
+        } catch (PDOException $exception) {
+            if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
+                throw $exception;
+            }
+
+            return $fallback;
+        }
+
+        return array_slice(array_values(array_unique([...$sectionIds, ...$ranked, ...$fallback])), 0, self::CANDIDATE_LIMIT);
     }
 
     /**
      * Use coverage and rarity from authorized postings so longer answers to sentence
      * queries can reach the shortlist.
      *
-     * @param  list<string>  $wordQueries
-     * @param  list<string>  $selectedSectionIds
+     * @param  non-empty-list<string>  $wordQueries
      * @return list<string>
      */
-    private function rankPartialMatches(array $wordQueries, Builder $allowedItems, array $selectedSectionIds): array
+    private function rankPartialMatches(array $wordQueries, Builder $allowedItems): array
     {
         $probes = [];
+        $termLimit = self::PARTIAL_TERM_LIMIT + 1;
+        $postingLimit = self::PARTIAL_POSTING_LIMIT + 1;
+        $timeout = self::PARTIAL_STATEMENT_TIMEOUT_MS;
         foreach (array_keys($wordQueries) as $position) {
-            $probes[] = "SELECT section_id, item_id, {$position} AS term FROM mysql_keyword_sections WHERE MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)";
+            $probes[] = "(SELECT section_id, item_id, {$position} AS term FROM mysql_keyword_sections WHERE MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE) LIMIT $termLimit)";
         }
 
         $postings = implode(' UNION ALL ', $probes);
-        $allowedItems = (clone $allowedItems)->distinct();
-        $allowedItemsSql = $allowedItems->toSql();
-        $termCount = count($wordQueries);
-        // DISTINCT materializes the authorized set once for the frequency and rank reads.
         $matches = DB::selectFromWriteConnection(
-            <<<SQL
-            WITH authorized_postings AS (
-                SELECT DISTINCT postings.section_id, postings.term FROM ($postings) AS postings
-                INNER JOIN ($allowedItemsSql) AS allowed_items ON allowed_items.id = postings.item_id
-            ), weights AS (
-                SELECT term, 0.5 + ln((1.0 + (SELECT count(DISTINCT section_id) FROM authorized_postings)) / (1.0 + count(*))) AS idf
-                FROM authorized_postings GROUP BY term
-            )
-            SELECT section_id FROM authorized_postings INNER JOIN weights USING (term)
-            GROUP BY section_id ORDER BY sum(idf) * (1.0 + count(*) / {$termCount}.0) DESC, section_id
-            LIMIT ?
-            SQL,
-            [...$wordQueries, ...$allowedItems->getBindings(), self::CANDIDATE_LIMIT],
+            "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ section_id, item_id, term FROM ($postings) AS partial_postings LIMIT $postingLimit",
+            $wordQueries,
         );
+        if (count($matches) > self::PARTIAL_POSTING_LIMIT) {
+            return [];
+        }
 
-        // Full matches already have reserved slots; at most that many rows can overlap.
-        $sectionIds = array_map(strval(...), array_column($matches, 'section_id'));
+        // A truncated posting list establishes only that a term is common. It cannot
+        // contribute frequencies or arbitrarily select which sections enter the shortlist.
+        $byTerm = collect($matches)->groupBy('term')
+            ->filter(static fn ($termMatches): bool => $termMatches->count() <= self::PARTIAL_TERM_LIMIT);
+        $itemIds = $byTerm->collapse()->pluck('item_id')->unique()->all();
+        if ($itemIds === []) {
+            return [];
+        }
 
-        return array_slice(array_values(array_diff($sectionIds, $selectedSectionIds)),
-            0, self::CANDIDATE_LIMIT - count($selectedSectionIds));
+        $allowed = array_fill_keys((clone $allowedItems)
+            ->select([])->selectRaw("/*+ MAX_EXECUTION_TIME($timeout) */ items.id")
+            ->whereIn('items.id', $itemIds)->pluck('id')->all(), true);
+        $frequencies = array_fill(0, count($wordQueries), 0);
+        $sectionMatches = [];
+        foreach ($byTerm as $position => $termMatches) {
+            foreach ($termMatches as $match) {
+                if (isset($allowed[$match->item_id])) {
+                    $sectionMatches[(string) $match->section_id][$position] = false;
+                    $frequencies[$position]++;
+                }
+            }
+        }
+
+        $scores = array_map(
+            static fn (array $matches): float => SearchQueryData::scopedScore($matches, $frequencies, count($sectionMatches), 0),
+            $sectionMatches,
+        );
+        ksort($scores, SORT_STRING);
+        arsort($scores);
+
+        return array_keys($scores);
     }
 
     /**
