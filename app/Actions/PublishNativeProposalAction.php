@@ -8,7 +8,6 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\TrustLevelEnum;
-use App\Brain\Support\IndexStringService;
 use App\Brain\Support\MarkdownStructureParser;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ItemChangeKindEnum;
@@ -16,7 +15,6 @@ use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Exceptions\ContractException;
-use App\Jobs\EmbedItemSectionJob;
 use App\Models\ApiKey;
 use App\Models\Item;
 use App\Models\ItemChange;
@@ -30,9 +28,7 @@ use App\Services\AgentLessonService;
 use App\Services\NativeProposalIntakeService;
 use App\Services\NativePublishingPolicyService;
 use App\Services\ProposalContentScreeningService;
-use App\Services\SearchIndexWriterService;
 use Illuminate\Support\Arr;
-use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Normalizer;
@@ -44,7 +40,7 @@ final readonly class PublishNativeProposalAction
         private MarkdownStructureParser $markdown,
         private ProposalContentScreeningService $screening,
         private PublishVaultSnapshotAction $snapshots,
-        private SearchIndexWriterService $search,
+        private IndexNativeItemSectionsAction $index,
         private ActivityEventLoggerService $activity,
     ) {}
 
@@ -114,27 +110,7 @@ final readonly class PublishNativeProposalAction
             ])->save();
         }
 
-        $this->search->batchSections($item->id, function () use ($item, $structure): void {
-            $this->search->deleteByItemIds([$item->id]);
-            $item->sections()->delete();
-            foreach ($structure as $section) {
-                $attributes = $section->toArray();
-                $attributes['anchor'] = IndexStringService::fit($section->anchor);
-                $attributes['heading'] = IndexStringService::fit($section->heading);
-                $stored = $item->sections()->updateOrCreate(['anchor' => $attributes['anchor']], [
-                    ...$attributes,
-                    'organisation_id' => $item->organisation_id,
-                    'company_id' => $item->company_id,
-                    'product_id' => $item->product_id,
-                ]);
-                // Replacement sections have new identities, so a delayed job cannot index the old generation.
-                if (config('ai.embeddings.enabled')) {
-                    // Queue failures after the keyword index commits must leave the publication successful.
-                    $embeddingJob = (new EmbedItemSectionJob($stored->id))->beforeCommit();
-                    DB::afterCommit(static fn () => rescue(static fn () => Bus::dispatch($embeddingJob)));
-                }
-            }
-        });
+        $this->index->execute($item, $structure);
 
         $revision = $this->recordRevision($proposal, $item, $body, $generation, $target);
         if ($isDelete) {

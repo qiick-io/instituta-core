@@ -12,12 +12,14 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Brain\Support\MarkdownStructureParser;
+use App\Data\BrainCallUsageData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Exceptions\ContractException;
 use App\Models\AgentLesson;
 use App\Models\Company;
 use App\Models\ContextFreeze;
+use App\Models\ContractCall;
 use App\Models\GitCredential;
 use App\Models\Item;
 use App\Models\ItemRevision;
@@ -193,6 +195,9 @@ it('delivers zero expired or changed lessons on the next live and historical req
         ->assertJsonPath('result.structuredContent.section', null)->assertDontSee($lesson->takeaway);
     lessonMcp($batch + ['as_of' => $old['snapshot']], tool: 'instituta_read')
         ->assertJsonPath('result.structuredContent.sections.0.error', 'not_found')->assertDontSee($lesson->takeaway);
+    $served = BrainCallUsageData::sectionKeys([[$lesson->item_id, AgentLessonService::ANCHOR]]);
+    expect(ContractCall::query()->whereIn('tool_or_endpoint', ['instituta_get_section', 'instituta_get_sections'])
+        ->orderBy('id')->get()->pluck('sections')->all())->toBe([$served, $served, null, null]);
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
     $reviewStatus = match ($case['change']) {
         'expiry' => 'expired',

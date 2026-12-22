@@ -265,6 +265,8 @@ final class PersonalDataExportService
                     'scope_type' => $call->scope_type,
                     'scope_id' => $call->scope_id,
                     'token_estimate' => $call->token_estimate === null ? null : (int) $call->token_estimate,
+                    'client_type' => $call->client_type,
+                    'activity_type' => $call->activity_type,
                     'called_at' => $this->instant($call->called_at),
                 ])->all()),
             'activity_log' => $this->store(self::OBSERVED, $this->activityRows($user, $principalIds, $apiKeyIds)),

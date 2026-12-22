@@ -18,7 +18,7 @@ use Illuminate\Database\Query\Builder;
  *     policy_scope: string|null, overridden_for_product: bool,
  *     anchor: string, heading: string, token_estimate: int, snippet: string, trust: string, score: float,
  *     citation: array{source: string, path: string, section: string|null, commit: string|null, uri: string, revision_id?: string},
- *     _mirror: array{mirror: string, canonical: string, is_generated: bool}, _navigation?: bool, _relevance?: float, _has_keyword_coverage?: bool, match?: string
+ *     _visibility: \App\Brain\Enums\VisibilityEnum, _mirror: array{mirror: string, canonical: string, is_generated: bool}, _navigation?: bool, _relevance?: float, _has_keyword_coverage?: bool, match?: string
  * }
  */
 interface SearchIndexContract
