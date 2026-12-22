@@ -38,6 +38,8 @@ final class ForgetIdempotencyKeysAction
                 ->update(['idempotency_key' => null, 'idempotency_fingerprint' => null]);
         }
 
+        Proposal::query()->whereNotNull('replay_hash')
+            ->where(fn ($query) => $query->whereIn('api_key_id', $apiKeyIds)->orWhereNull('api_key_id'))->update(['replay_hash' => null]);
         GapResolution::query()->whereIn('api_key_id', $apiKeyIds)->delete();
         DB::table('agent_lesson_submissions')->whereNotNull('idempotency_key')
             ->where(fn ($query) => $query->whereIn('api_key_id', $apiKeyIds)->orWhereNull('api_key_id'))->delete();

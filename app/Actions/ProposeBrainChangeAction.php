@@ -65,6 +65,9 @@ final class ProposeBrainChangeAction
 
     public const string GAP_DRAFT_REQUIRES_REVIEW = 'gap_draft_requires_review';
 
+    /** Matching drafts authorised by one query while the publication lock is held. */
+    public const int REPLAY_CHUNK = 25;
+
     public function __construct(
         private readonly ContractAuditService $audit = new ContractAuditService,
         private readonly ActivityEventLoggerService $activity = new ActivityEventLoggerService,
@@ -255,6 +258,7 @@ final class ProposeBrainChangeAction
                 'base_section_hash' => $base['base_section_hash'] ?? null,
                 'idempotency_key' => $binding?->key,
                 'idempotency_fingerprint' => $binding?->fingerprint,
+                'replay_hash' => $isNative && $isCreate && $lesson === null && $apiKey !== null ? $payload->replayHash() : null,
             ]);
 
             if ($lesson !== null) {
@@ -362,11 +366,20 @@ final class ProposeBrainChangeAction
     ): ?Proposal {
         $candidates = Proposal::query()->useWritePdo()
             ->where('api_key_id', $key->id)->where('proposed_by_principal_id', $perimeter->principalId)
-            ->where('source_id', $source->id)->where('action', ProposalActionEnum::Create)->whereNull('batch_id')
-            ->where('title', $payload->title)->where('path', $payload->pathFor(true))->where('area', $payload->areaFor(true));
+            ->where('source_id', $source->id)->where('action', ProposalActionEnum::Create)->whereNull('batch_id');
 
         if ($item === null) {
-            $candidates->where('status', ProposalStatusEnum::Open)->where('body', $payload->body);
+            // The hash finds the same content by index, so no draft is loaded to compare it under the lock.
+            $candidates->where('replay_hash', $payload->replayHash())->where('status', ProposalStatusEnum::Open);
+            $proposal = null;
+            // Every match is authorised before one is chosen, so a hidden one never stands in for a readable one.
+            foreach ($candidates->select('id')->lazyById(self::REPLAY_CHUNK)->chunk(self::REPLAY_CHUNK) as $matches) {
+                $ids = array_values($matches->map(static fn (Proposal $match): string => $match->id)->all());
+                $proposal = Proposal::query()->useWritePdo()->visibleIn($perimeter, $ids)->orderBy('proposals.id')->first();
+                if ($proposal !== null) {
+                    break;
+                }
+            }
         } else {
             // Publication clears the draft body. Compare the canonical Markdown from the live create revision.
             $revision = app(BrainPerimeterQueryService::class)->restrict(ItemRevision::query(), $perimeter)
@@ -377,17 +390,12 @@ final class ProposeBrainChangeAction
                 return null;
             }
 
-            $candidates->whereKey($revision->getRawOriginal('proposal_id'))->where('item_revision_id', $revision->id)
-                ->where('materialisation_status', ProposalMaterialisationStatusEnum::Applied);
+            $published = $candidates->whereKey($revision->getRawOriginal('proposal_id'))->where('item_revision_id', $revision->id)
+                ->where('materialisation_status', ProposalMaterialisationStatusEnum::Applied)->first();
+            $isSame = $published !== null && $published->title === $payload->title && $published->path === $payload->pathFor(true)
+                && $published->area === $payload->areaFor(true) && $published->frontmatter_changes == $payload->nativeMetadata();
+            $proposal = $isSame ? Proposal::query()->useWritePdo()->visibleIn($perimeter, [$published->id])->first() : null;
         }
-
-        // SQL collations may consider different titles, areas or text equal.
-        $matchingIds = array_values($candidates->get()->filter(fn (Proposal $candidate): bool => $candidate->title === $payload->title
-            && $candidate->path === $payload->pathFor(true) && $candidate->area === $payload->areaFor(true)
-            && $candidate->frontmatter_changes == $payload->nativeMetadata() && ($item !== null || $candidate->body === $payload->body))
-            ->map(static fn (Proposal $candidate): string => $candidate->id)->all());
-        // Every match is authorised before one is chosen, so a hidden one never stands in for a readable one.
-        $proposal = $matchingIds === [] ? null : Proposal::query()->useWritePdo()->visibleIn($perimeter, $matchingIds)->orderBy('proposals.id')->first();
         if ($proposal === null) {
             return null;
         }

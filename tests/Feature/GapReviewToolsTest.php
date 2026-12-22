@@ -3,7 +3,9 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
+use App\Actions\ProposeBrainChangeAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\ResolveGapAction;
 use App\Actions\WithdrawUnsupportedGapDraftsAction;
@@ -1179,6 +1181,53 @@ it('replays the readable match when an older identical create is hidden', functi
     expect($readableId)->not->toBe($hiddenId)
         ->and(gapTool('instituta_propose', $create)['id'])->toBe($readableId)
         ->and(Proposal::query()->where('path', 'notes/same.md')->count())->toBe(2);
+});
+
+it('finds the readable match behind many hidden ones without loading their text', function (): void {
+    $finance = gapDocument('finance/budget.md', "# Budget\n\nTen thousand.", ['area' => 'finance']);
+    $this->organisation->forceFill(['native_publish_mode' => 'always_review'])->save();
+    $create = ['action' => 'create', 'title' => 'Note', 'path' => 'notes/same.md', 'body' => '# Note', 'target' => 'native'];
+    $first = Proposal::query()->findOrFail(gapTool('instituta_propose', $create)['id']);
+    $hidden = [$first->id];
+    foreach (range(1, ProposeBrainChangeAction::REPLAY_CHUNK + 5) as $number) {
+        $hidden[] = $id = (string) Str::uuid7();
+        DB::table('proposals')->insert([...$first->getRawOriginal(), 'id' => $id, 'stable_key' => 'same-'.$number, 'idempotency_key' => null]);
+    }
+    foreach ($hidden as $id) {
+        (new EvidenceDependency)->forceFill(['organisation_id' => $this->organisation->id, 'proposal_id' => $id, 'cited_item_id' => $finance->id])->save();
+    }
+    $finance->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
+    $readableId = gapTool('instituta_propose', $create)['id'];
+    expect($hidden)->not->toContain($readableId);
+
+    $withText = [];
+    Proposal::retrieved(function (Proposal $proposal) use (&$withText): void {
+        if (array_key_exists('body', $proposal->getAttributes())) {
+            $withText[] = $proposal->id;
+        }
+    });
+    expect(gapTool('instituta_propose', $create)['id'])->toBe($readableId)->and(array_values(array_unique($withText)))->toBe([$readableId]);
+});
+
+it('replays a draft sent before the upgrade and forgets its hash with the text or the key', function (): void {
+    if (DB::getDriverName() !== 'sqlite') {
+        $this->markTestSkipped('Schema changes end the test transaction here.');
+    }
+
+    $this->organisation->forceFill(['native_publish_mode' => 'always_review'])->save();
+    $create = ['action' => 'create', 'title' => 'Note', 'path' => 'Notes/Same.md', 'body' => "# Note\n\nCafé / \"quoted\".", 'target' => 'native', 'type' => 'reference', 'trust' => 'untrusted'];
+    $id = gapTool('instituta_propose', $create)['id'];
+    $hash = fn (): ?string => DB::table('proposals')->where('id', $id)->value('replay_hash');
+    $stored = $hash();
+    $migration = require database_path('migrations/2026_12_22_210000_add_replay_hash_to_proposals.php');
+    $migration->down();
+    $migration->up();
+
+    expect($stored)->toBeString()->and($hash())->toBe($stored)
+        ->and(gapTool('instituta_propose', $create)['id'])->toBe($id);
+
+    app(ForgetIdempotencyKeysAction::class)->execute([(string) Proposal::query()->findOrFail($id)->api_key_id]);
+    expect($hash())->toBeNull();
 });
 
 it('opens, retries and decides an exact proposal after its evidence left the list window', function (): void {

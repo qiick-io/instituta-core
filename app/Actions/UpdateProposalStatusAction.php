@@ -226,6 +226,7 @@ final class UpdateProposalStatusAction
             'decided_at' => now(),
             'decision_note' => $decision->note,
             'body' => null,
+            'replay_hash' => null,
         ])->save();
         if (AgentLessonService::isReservedPath($document->path)) {
             app(AgentLessonService::class)->forProposal($document)?->delete();

@@ -193,7 +193,9 @@ final readonly class BrainPerimeterQueryService
             }
 
             if ($alsoReadable !== null) {
-                $eligible->addNestedWhereQuery($rows->orWhereIn($model->getQualifiedKeyName(), $alsoReadable));
+                $eligible->addNestedWhereQuery($ownCreates === null
+                    ? $rows->orWhereIn($model->getQualifiedKeyName(), $alsoReadable)
+                    : $rows->orWhereExists($rows->newQuery()->selectRaw('1')->fromSub($ownCreates, 'own_creates')->whereColumn('own_creates.record_key', $model->getQualifiedKeyName())));
             }
 
             if ($table !== 'proposals') {
@@ -213,42 +215,53 @@ final readonly class BrainPerimeterQueryService
     }
 
     /**
-     * The author's own creates that nobody accepted, authorised by the live grants as if their path
-     * were free. An item at the path would otherwise decide who reads them and hide from authors
-     * what they wrote. All of them qualify, taken path or not, so a hidden item changes no list.
+     * The author's own waiting creates at a taken path, authorised by the live grants as if the path
+     * were free. The item there would otherwise decide who reads them and hide from authors what they
+     * wrote. At a free path the usual proof already gives the same answer, so only these few rows run
+     * through this one and a hidden item changes no list.
      *
      * @param  list<string>|null  $proposalIds
      */
     private function ownWaitingCreates(PerimeterData $perimeter, PerimeterRequestData $request, string $candidateTable, ?array $proposalIds): ?QueryBuilder
     {
-        $own = DB::table('proposals')->useWritePdo()
+        $waiting = static fn (string $authorIndex): QueryBuilder => DB::table('proposals')->useWritePdo()
+            // Start from the author's rows. MySQL otherwise intersects them with indexes that span the scope.
+            ->when($proposalIds === null, static fn (QueryBuilder $creates) => $creates->forceIndex($authorIndex))
+            ->join('items', static fn (JoinClause $join): JoinClause => $join
+                ->on('items.source_id', '=', 'proposals.source_id')->on('items.path', '=', 'proposals.path'))
+            ->leftJoin('sources as native_source', static fn (JoinClause $join): JoinClause => $join
+                ->on('native_source.id', '=', 'proposals.source_id')->where('native_source.provider', SourceProviderEnum::Native->value))
             ->where('proposals.organisation_id', $request->organisationId)->where('proposals.scope_type', $perimeter->scopeType)->where('proposals.scope_id', $perimeter->scopeId)
             ->where('proposals.action', ProposalActionEnum::Create)->where('proposals.status', '<>', ProposalStatusEnum::Accepted)
             // A proposal tied to a revision follows that revision's access and consent.
             ->whereNull('proposals.item_revision_id')
-            // A key reads what it sent. A person reads what they or their keys sent.
-            ->when($perimeter->credentialId !== null, static fn (QueryBuilder $author) => $author->where('proposals.api_key_id', $perimeter->credentialId),
-                static fn (QueryBuilder $query) => $query->where(static fn (QueryBuilder $author) => $author->where('proposals.proposed_by_principal_id', $perimeter->principalId)
-                    ->orWhereIn('proposals.api_key_id', DB::table('api_keys')->join('principals', 'principals.user_id', '=', 'api_keys.created_by')
-                        ->where('principals.id', $perimeter->principalId)->select('api_keys.id'))))
-            ->when($proposalIds !== null, static fn (QueryBuilder $known) => $known->whereIn('proposals.id', $proposalIds ?? []));
+            ->when($proposalIds !== null, static fn (QueryBuilder $known) => $known->whereIn('proposals.id', $proposalIds ?? []))
+            ->select(['proposals.id as record_key', 'proposals.organisation_id', 'proposals.company_id', 'proposals.product_id', 'proposals.path', 'proposals.area'])
+            ->selectRaw("COALESCE(native_source.default_visibility, 'internal') AS visibility")
+            // One table for every reference in the proof. MySQL would otherwise read the author's creates again for each.
+            ->distinct();
 
-        // With every path free the usual proof already covers them, and the query keeps its plan.
-        if (! (clone $own)->join('items', static fn (JoinClause $join): JoinClause => $join
-            ->on('items.source_id', '=', 'proposals.source_id')->on('items.path', '=', 'proposals.path'))->exists()) {
+        // A key reads what it sent. A person reads what they or their keys sent: one indexed read each, not an OR over the scope.
+        $authored = $perimeter->credentialId !== null
+            ? [$waiting('proposals_api_key_id_index')->where('proposals.api_key_id', $perimeter->credentialId)]
+            : [
+                $waiting('proposals_proposed_by_principal_id_index')->where('proposals.proposed_by_principal_id', $perimeter->principalId),
+                $waiting('proposals_api_key_id_index')->join('api_keys', 'api_keys.id', '=', 'proposals.api_key_id')->join('principals', 'principals.user_id', '=', 'api_keys.created_by')
+                    ->where('principals.id', $perimeter->principalId),
+            ];
+        $authored = array_values(array_filter($authored, static fn (QueryBuilder $creates): bool => $creates->exists()));
+        if ($authored === []) {
             return null;
         }
 
-        $own->leftJoin('sources as native_source', static fn (JoinClause $join): JoinClause => $join
-            ->on('native_source.id', '=', 'proposals.source_id')->where('native_source.provider', SourceProviderEnum::Native->value))
-            ->select(['proposals.id as record_key', 'proposals.organisation_id', 'proposals.company_id', 'proposals.product_id', 'proposals.path', 'proposals.area'])
-            ->selectRaw("COALESCE(native_source.default_visibility, 'internal') AS visibility");
+        $own = count($authored) === 1 ? $authored[0] : $authored[0]->union($authored[1]);
         $authorised = $this->evaluator->constraintFor($request, 'proposals')->query()->select('record_key');
         // Shadow the typed candidate, as shared sources do, so the same live grant proof runs on these rows.
         $sql = "WITH {$candidateTable} AS ({$own->toSql()}), brain_perimeter_product_scope AS (SELECT record_key, organisation_id, product_id FROM {$candidateTable} WHERE product_id IS NOT NULL) {$authorised->toSql()}";
 
+        // Distinct keeps the proof one table, built once, where a query turns materialization off.
         return DB::query()->fromSub($sql, 'own_waiting_creates')
-            ->addBinding([...$own->getBindings(), ...$authorised->getBindings()], 'from')->select('record_key');
+            ->addBinding([...$own->getBindings(), ...$authorised->getBindings()], 'from')->select('record_key')->distinct();
     }
 
     /**

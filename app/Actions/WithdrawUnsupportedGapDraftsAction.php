@@ -48,6 +48,7 @@ final readonly class WithdrawUnsupportedGapDraftsAction
                     $draft->forceFill([
                         'status' => ProposalStatusEnum::Rejected,
                         'body' => null,
+                        'replay_hash' => null,
                         'decision_note' => 'Withdrawn: a cited source was removed.',
                         'decided_at' => now(),
                     ])->save();

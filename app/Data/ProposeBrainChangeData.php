@@ -62,6 +62,17 @@ readonly class ProposeBrainChangeData
         return $this->area ?? ($isNative && $this->action === ProposalActionEnum::Create ? 'inbox' : null);
     }
 
+    /** Identifies a native create's content without repeating it. Keyed, so the hash cannot confirm a guess of the text. */
+    public function replayHash(): string
+    {
+        $metadata = $this->nativeMetadata();
+        if ($metadata !== null) {
+            ksort($metadata);
+        }
+
+        return hash_hmac('sha256', json_encode([$this->title, $this->pathFor(true), $this->areaFor(true), $metadata, $this->body], JSON_THROW_ON_ERROR), config()->string('app.key'));
+    }
+
     /**
      * Builds the payload from validated REST input or MCP tool arguments (same keys).
      *

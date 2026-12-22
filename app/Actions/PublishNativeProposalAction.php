@@ -148,6 +148,7 @@ final readonly class PublishNativeProposalAction
             'materialised_at' => now(),
             'item_revision_id' => $revision->id,
             'body' => null,
+            'replay_hash' => null,
         ])->save();
 
         if ($directActor !== null) {

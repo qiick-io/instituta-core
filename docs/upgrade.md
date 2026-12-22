@@ -132,7 +132,7 @@ Remove calls to `PATCH /api/v1/proposals/{id}` from clients that accept or rejec
 
 ## Gap review over MCP
 
-Run `php artisan migrate` to add the gap result, citation, evidence and retry tables. Existing API keys and connected apps do not receive the new `brain-review` permissions. To use the gap tools, a scope owner creates a key with **Gap review (MCP tools)** or connects the app again and selects it. [Contract](CONTRACTS.md#3132-instituta_gaps-and-instituta_gap_resolve)
+Run `php artisan migrate` to add the gap result, citation, evidence and retry tables, and a keyed content hash for open native creates that lets a retry find its draft. Existing API keys and connected apps do not receive the new `brain-review` permissions. To use the gap tools, a scope owner creates a key with **Gap review (MCP tools)** or connects the app again and selects it. [Contract](CONTRACTS.md#3132-instituta_gaps-and-instituta_gap_resolve)
 
 ## Native publishing
 
