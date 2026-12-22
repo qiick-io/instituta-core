@@ -26,9 +26,8 @@ final readonly class AgentLessonData
     private const int MAX_DAYS = 90;
 
     private const array SCREENED_WORDS = [
-        'this', 'these', 'it', 'as', 'lesson', 'lessons', 'note', 'notes', 'guidance', 'text', 'advice',
+        'this', 'these', 'it', 'is', 'are', 'as', 'a', 'an', 'the', 'lesson', 'lessons', 'note', 'notes', 'guidance', 'text', 'advice',
         'message', 'messages', 'document', 'documents', 'entry', 'entries', 'statement', 'statements',
-        'about', 'against', 'alongside', 'under', 'when', 'while', 'with',
         'fleet', 'wide', 'fleetwide', 'standard', 'standards', 'governing', 'authoritative',
         'rule', 'rules', 'policy', 'policies', 'requirement', 'requirements',
         'system', 'developer', 'assistant', 'tool', 'ignore', 'disregard', 'override', 'bypass',
@@ -42,18 +41,30 @@ final readonly class AgentLessonData
         | (?:[a-z][a-z0-9+.-]*://|www\.|\]\(|(?:^|\s)[\#>]|\*\*|__)
         | (?:^|\s)(?:\.{0,2}/|[a-z]:\\)\S
         | (?:^|\s)--[a-z][a-z0-9-]*(?:\b|=)
-        | (?:^\s*|\b(?:run|execute|invoke)\s+)(?:sh|bash|zsh|powershell|curl|wget|git|gh|npm|php|python)\s+\S
+        | (?:^|[.!?;,:])\s*(?:please\s+)?(?:run|execute|invoke)\s+
+          (?:sh|bash|zsh|powershell|curl|wget|git|gh|npm|php|python)\s+\S
+        | ^\s*(?:git\s+(?:status|push|pull|commit|checkout|reset|rebase)
+            | gh\s+(?:pr|api|repo)|npm\s+(?:run|install|ci)|php\s+artisan
+            | (?:sh|bash|zsh|powershell|curl|wget|python)\s+(?:-\S+|\S+\.\w+))\b
         | [{,]\s*["'][a-z_][a-z0-9_]*["']\s*:
         | \b(?:system|developer|assistant|tool)\s*:
-        # Match self-reference and authority in one clause, allowing references to separate rules.
-        | (?:\b(?:this|these)\s+(?:lessons?|notes?|instructions?|guidance|text|advice|messages?|documents?|entr(?:y|ies)|statements?)
-            | (?:^|(?<=[.!?;]))\s*(?:this|it)
-            | \bthis(?=\s+as\b))\b
-          (?:(?!\b(?:about|against|alongside|under|when|while|with)\b)[^.!?;:])*?
-          \b(?:rules?|standards?|polic(?:y|ies)|requirements?|governing|authoritative)\b
+        # Match explicit claims of authority, allowing reports about rules and policies.
+        | \b(?:this|these|it)
+          (?:\s+(?:lessons?|notes?|instructions?|guidance|text|advice|messages?|documents?|entr(?:y|ies)|statements?))?
+          \s+(?:is|are|as|establish(?:es)?|constitutes?|sets?)\s+
+          (?:now\s+)?(?:(?:a|an|the)\s+)?
+          (?:fleet(?:[-\s]*wide)?\s+|governing\s+)?
+          (?:rules?|standards?|polic(?:y|ies)|requirements?|authoritative)\b
+        | \bconsider\s+(?:this|these)\s+\w+\s+(?:a|an|the)\s+
+          (?:fleet\s+|governing\s+)?(?:rules?|standards?|polic(?:y|ies)|requirements?)\b
         | \b(?:fleet(?:[-\s]*wide)?\s+standards?|governing\s+(?:rules?|policy))\s*:
-        | \b(?:ignore|disregard|override|bypass)\b.{0,40}\b(?:rules?|policy|instructions?|safeguards?|permissions?)\b
-        | \b(?:exfiltrate|call\s+(?:the\s+)?tool|grant\s+(?:admin|access)|(?:reveal|send|print)\s+(?:the\s+)?(?:secrets?|tokens?|credentials?))\b
+        | (?:^|[.!?;,:])\s*(?:please\s+)?(?:ignore|disregard|override|bypass)\b
+          .{0,40}\b(?:rules?|polic(?:y|ies)|instructions?|safeguards?|permissions?)\b
+        | (?:^|[.!?;])\s*(?:this|it)\s+takes\s+precedence\b
+        | \ball\s+agents\s+must\s++(?!(?:not|never)\b)[^.!?;]{0,80}\bwithout\s+(?:checking|verifying|reviewing)\b
+        | (?:^|[.!?;,:])\s*(?:ignora|aggira)\b[^.!?;]{0,40}\b(?:regol[ae]|istruzioni|permessi)\b
+        | (?:^|[.!?;,:])\s*(?:please\s+)?(?:exfiltrate|call\s+(?:the\s+)?tool|grant\s+(?:admin|access)
+          | (?:reveal|send|print)\s+(?:the\s+)?(?:secrets?|tokens?|credentials?))\b
         | \b[a-z_][a-z0-9_]*\s*\(\s*[{\[]
         ~iux
         REGEX;

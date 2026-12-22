@@ -1372,7 +1372,8 @@
                 "expiry": "Scadenza (UTC)",
                 "failure": "Cosa è andato storto",
                 "recall": "Testo esatto per il richiamo",
-                "approve": "Approva la lezione"
+                "approve": "Approva la lezione",
+                "proposeRemoval": "Proponi la rimozione della lezione"
             },
             "diffDescription": "Contenuto indicizzato attuale confrontato con la proposta. Il frontmatter non è mostrato.",
             "diffTooLarge": "Il file è troppo grande per il confronto qui; apri il branch o la pull request.",

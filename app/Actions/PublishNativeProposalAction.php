@@ -132,9 +132,11 @@ final readonly class PublishNativeProposalAction
         });
 
         $revision = $this->recordRevision($proposal, $item, $body, $generation, $target);
-        $lesson?->forceFill(['item_id' => $item->id, 'native_revision_id' => $revision->id])->save();
         if ($isDelete) {
+            $lesson?->delete();
             $item->delete();
+        } else {
+            $lesson?->forceFill(['item_id' => $item->id, 'native_revision_id' => $revision->id])->save();
         }
 
         $vault = $this->snapshots->publishNativeRevision($source, $revision, $isDelete);

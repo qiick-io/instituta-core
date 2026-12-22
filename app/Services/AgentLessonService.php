@@ -17,6 +17,7 @@ use App\Models\Proposal;
 use App\Models\Setting;
 use App\Models\Source;
 use App\Services\StepUp\InstitutaStepUpService;
+use Illuminate\Support\Str;
 
 /** Owns the reserved native lesson location, exact product pilot and reviewed payload. */
 final readonly class AgentLessonService
@@ -56,11 +57,15 @@ final readonly class AgentLessonService
         $this->assertPilot($source, $data->productId);
     }
 
-    public function assertGenericPath(string $path): void
+    /** Match a removal to the precise published lesson, never a draft or an unrelated item. */
+    public function forRevision(string $organisationId, string $sourceId, string $stableKey, ?string $revisionId): ?AgentLesson
     {
-        if (self::isReservedPath($path)) {
-            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The agent lessons path is reserved for typed lesson submission.');
+        if ($revisionId === null || ! Str::isUuid($stableKey)) {
+            return null;
         }
+
+        return AgentLesson::query()->useWritePdo()->where('organisation_id', $organisationId)
+            ->where('source_id', $sourceId)->where('native_revision_id', $revisionId)->whereNotNull('item_id')->find($stableKey);
     }
 
     public function forProposal(Proposal $proposal): ?AgentLesson
@@ -95,6 +100,15 @@ final readonly class AgentLessonService
     {
         if (! self::isReservedPath($proposal->path)) {
             return null;
+        }
+
+        if ($proposal->action === ProposalActionEnum::Delete && $proposal->path === self::path($proposal->stable_key) && $proposal->batch_id === null
+            && $proposal->status === ProposalStatusEnum::Open && $reviewerId !== null
+            && app(InstitutaStepUpService::class)->allowsBrowserSession(request())) {
+            $lesson = $this->forRevision($proposal->organisation_id, $source->id, $proposal->stable_key, $proposal->base_revision_id);
+            if ($lesson !== null) {
+                return $lesson;
+            }
         }
 
         $lesson = $this->forProposal($proposal);

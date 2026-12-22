@@ -1351,7 +1351,8 @@
                 "expiry": "Gültig bis (UTC)",
                 "failure": "Was schiefgelaufen ist",
                 "recall": "Genauer Text für den Abruf",
-                "approve": "Lernhinweis genehmigen"
+                "approve": "Lernhinweis genehmigen",
+                "proposeRemoval": "Entfernung des Lernhinweises vorschlagen"
             },
             "diffDescription": "Aktuell indexierter Inhalt im Vergleich zum Vorschlag. Frontmatter wird nicht angezeigt.",
             "diffTooLarge": "Die Datei ist zu groß für einen Vergleich hier; öffne den Branch oder Pull Request.",

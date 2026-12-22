@@ -1351,7 +1351,8 @@
                 "expiry": "Expires at (UTC)",
                 "failure": "What went wrong",
                 "recall": "Exact text for recall",
-                "approve": "Approve lesson"
+                "approve": "Approve lesson",
+                "proposeRemoval": "Propose lesson removal"
             },
             "diffDescription": "Current indexed content against the proposal. Frontmatter is not shown.",
             "diffTooLarge": "The file is too large to compare here; open the branch or pull request.",

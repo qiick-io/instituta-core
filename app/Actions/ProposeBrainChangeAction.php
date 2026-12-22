@@ -39,6 +39,7 @@ use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
 use App\Services\ProposalContentScreeningService;
 use App\Services\ProposalDestinationService;
+use App\Services\StepUp\InstitutaStepUpService;
 use Closure;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -95,13 +96,11 @@ final class ProposeBrainChangeAction
         }
 
         $lessons = app(AgentLessonService::class);
-        if ($lesson === null) {
-            $lessons->assertGenericPath($payload->path);
-        } elseif ($surface !== 'mcp' || $apiKey === null || $shouldDeferNativePublication
+        if ($lesson !== null && ($surface !== 'mcp' || $apiKey === null || $shouldDeferNativePublication
             || $payload->action !== ProposalActionEnum::Create || $payload->target !== 'native'
             || $payload->path !== AgentLessonService::path($payload->stableKey)
             || $payload->body !== AgentLessonService::SHELL || $payload->title !== AgentLessonService::TITLE
-            || $payload->sourceId !== null || $payload->nativeMetadata() !== null) {
+            || $payload->sourceId !== null || $payload->nativeMetadata() !== null)) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Lessons require typed native submission.');
         }
 
@@ -150,6 +149,14 @@ final class ProposeBrainChangeAction
 
             $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;
             $path = $payload->pathFor($isNative);
+            if ($isNative && $lesson === null && AgentLessonService::isReservedPath($path)
+                && ($payload->action !== ProposalActionEnum::Delete || $surface !== 'web' || $apiKey !== null
+                    || $payload->body !== null || $item === null || $item->path !== $path
+                    || ($payload->area !== null && $payload->area !== $item->area)
+                    || ! app(InstitutaStepUpService::class)->allowsBrowserSession(request())
+                    || $lessons->forRevision($item->organisation_id, $source->id, $item->stable_key, $payload->baseRevisionId) === null)) {
+                throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The native agent lessons path is reserved for typed submission and human removal.');
+            }
             if ($path !== $payload->path) {
                 $this->screening->assertSafe([$path]);
             }
@@ -280,7 +287,8 @@ final class ProposeBrainChangeAction
         }
 
         if (! hash_equals((string) $proposal->idempotency_fingerprint, $binding->fingerprint)
-            || $proposal->source_id !== $source->id || $lessons->forProposal($proposal) === null) {
+            || $proposal->source_id !== $source->id || $proposal->path !== AgentLessonService::path($proposal->stable_key)
+            || ($proposal->status === ProposalStatusEnum::Open && $lessons->forProposal($proposal) === null)) {
             throw new ContractException(ContractErrorCodeEnum::IdempotencyPayloadMismatch, 'This Idempotency-Key was used for a different request.');
         }
 

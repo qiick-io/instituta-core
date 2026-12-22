@@ -310,7 +310,7 @@ Send an optional HTTP `Idempotency-Key` UUID to retry a batch safely. Resend the
 
 Send an optional HTTP `Idempotency-Key` UUID to retry the same lesson payload. The same credential gets the current receipt after the scope and access are checked again. A different payload under the same key returns `idempotency_payload_mismatch`.
 
-The receipt includes the proposal ID, status, review URL for an open draft, server-generated stable key, and an `agent-lessons/<stable_key>.md` native path. Only the interactive web review can approve the draft, including in Direct modes. On approval, the receipt identifies the native revision. The revision is a citation shell and has no keyword or semantic indexing status. Lesson prose stays in the review store. Capture does not enable recall, and approval keeps the lesson classified as untrusted evidence. Generic proposals, imports and restores cannot use the reserved native lesson path.
+The receipt includes the proposal ID, status, review URL for an open draft, server-generated stable key, and an `agent-lessons/<stable_key>.md` native path. Only the interactive web review can approve the draft, including in Direct modes. On approval, the receipt identifies the native revision. The revision is a citation shell and has no keyword or semantic indexing status. Lesson prose stays in the review store. Capture does not enable recall, and approval keeps the lesson classified as untrusted evidence. The native lesson path accepts typed lesson submissions and interactive web removal proposals targeting an approved revision. Rejection of a draft or approval of its removal deletes the lesson prose.
 
 ### 3.11 Proposals resource / `GET /proposals`
 

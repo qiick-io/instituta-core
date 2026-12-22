@@ -11,6 +11,7 @@ import {
     index as proposalsIndex,
     retry as proposalsRetry,
     show as proposalsShow,
+    store as proposalsStore,
     update as proposalsUpdate,
 } from '@/routes/review/proposals';
 import AppLayout from '@/layouts/app-layout';
@@ -62,6 +63,7 @@ type Props = {
     proposal: ProposalDetail;
     diff: ProposalDiff | null;
     lesson: LessonReview | null;
+    lessonRemoval: LessonRemoval | null;
     canDecide: boolean;
     retryAttempt: number | null;
 };
@@ -72,8 +74,47 @@ type LessonReview = {
     what_to_do_instead: string;
     scope: { product_id: string };
     expires_at: string;
-    review_hash: string;
+    review_hash?: string;
 };
+
+type LessonRemoval = {
+    source_id: string;
+    base_content_hash: string;
+    base_revision_id: string;
+};
+
+/** Opens a native removal proposal bound to the approved revision. */
+function LessonRemovalForm({
+    lessonRemoval,
+    proposal,
+    onError,
+}: {
+    lessonRemoval: LessonRemoval;
+    proposal: Pick<ProposalDetail, 'stable_key' | 'path' | 'title'>;
+    onError: (message: string | undefined) => void;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <Form
+            action={proposalsStore()}
+            transform={() => ({
+                ...lessonRemoval,
+                action: 'delete',
+                stable_key: proposal.stable_key,
+                path: proposal.path,
+                title: proposal.title,
+            })}
+            onError={(errors) => onError(Object.values(errors)[0])}
+        >
+            {({ processing }) => (
+                <Button type="submit" variant="outline" disabled={processing}>
+                    {t('brain.proposals.lesson.proposeRemoval')}
+                </Button>
+            )}
+        </Form>
+    );
+}
 
 function LessonReviewView({ lesson }: { lesson: LessonReview }) {
     const { t } = useTranslation();
@@ -293,6 +334,7 @@ export default function BrainProposalShow({
     proposal,
     diff,
     lesson,
+    lessonRemoval,
     canDecide,
     retryAttempt,
 }: Props) {
@@ -355,7 +397,7 @@ export default function BrainProposalShow({
                         >
                             <Check />
                             {t(
-                                lesson
+                                lesson?.review_hash
                                     ? 'brain.proposals.lesson.approve'
                                     : 'brain.proposals.accept',
                             )}
@@ -365,6 +407,12 @@ export default function BrainProposalShow({
                     <ProposalRetryForm
                         proposalId={proposal.id}
                         attempt={retryAttempt}
+                    />
+                ) : lessonRemoval ? (
+                    <LessonRemovalForm
+                        lessonRemoval={lessonRemoval}
+                        proposal={proposal}
+                        onError={setDecisionError}
                     />
                 ) : undefined
             }
@@ -549,11 +597,9 @@ export default function BrainProposalShow({
                     </div>
                 )}
 
+                {decisionError && <FieldError>{decisionError}</FieldError>}
                 {canDecide ? (
                     <Field className="mt-6 max-w-2xl">
-                        {decisionError && (
-                            <FieldError>{decisionError}</FieldError>
-                        )}
                         <FieldLabel htmlFor="decision_note">
                             {t('brain.proposals.fieldDecisionNote')}
                         </FieldLabel>

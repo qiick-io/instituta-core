@@ -55,8 +55,7 @@ final class UpdateProposalStatusAction
         User $actor,
     ): Proposal {
         if ($perimeter->principalType !== PrincipalTypeEnum::Person || $perimeter->credentialId !== null
-            || $perimeter->isAgentRequest || request()->bearerToken() !== null || auth('web')->id() !== $actor->id
-            || (AgentLessonService::isReservedPath($proposal->path) && ! app(InstitutaStepUpService::class)->allowsBrowserSession(request()))) {
+            || $perimeter->isAgentRequest || request()->bearerToken() !== null || auth('web')->id() !== $actor->id) {
             throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a signed-in reviewer.');
         }
 
@@ -189,6 +188,10 @@ final class UpdateProposalStatusAction
             throw new ContractException(ContractErrorCodeEnum::ProposalNotOpen, 'Only open proposals can change status.');
         }
 
+        if (AgentLessonService::isReservedPath($document->path) && ! app(InstitutaStepUpService::class)->allowsBrowserSession(request())) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a signed-in reviewer.');
+        }
+
         $policy = app(NativePublishingPolicyService::class);
         if ($decision->status === ProposalStatusEnum::Accepted) {
             $current = $policy->currentItem($document, $source);
@@ -210,5 +213,8 @@ final class UpdateProposalStatusAction
             'decision_note' => $decision->note,
             'body' => null,
         ])->save();
+        if (AgentLessonService::isReservedPath($document->path)) {
+            app(AgentLessonService::class)->forProposal($document)?->delete();
+        }
     }
 }

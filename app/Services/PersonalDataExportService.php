@@ -197,6 +197,18 @@ final class PersonalDataExportService
                     'created_at' => $this->instant($proposal->created_at),
                     'updated_at' => $this->instant($proposal->updated_at),
                 ])->all()),
+            'agent_lessons' => $this->store(self::PROVIDED, DB::table('agent_lessons')
+                ->join('proposals', fn ($join) => $join->on('proposals.id', '=', 'agent_lessons.proposal_id')
+                    ->on('proposals.organisation_id', '=', 'agent_lessons.organisation_id'))
+                ->whereIn('proposals.proposed_by_principal_id', $principalIds)
+                ->orderBy('proposals.created_at')->orderBy('agent_lessons.id')->get([
+                    'agent_lessons.id', 'agent_lessons.organisation_id', 'agent_lessons.product_id', 'agent_lessons.proposal_id',
+                    'agent_lessons.activity_type', 'agent_lessons.what_went_wrong', 'agent_lessons.what_to_do_instead',
+                    'agent_lessons.expires_at',
+                ])->map(fn (object $lesson): array => [
+                    ...((array) $lesson),
+                    'expires_at' => $this->instant($lesson->expires_at),
+                ])->all()),
             'item_revisions' => $this->store(self::PROVIDED, $this->revisionContributions($principalIds)),
             'gap_reports' => $this->store(self::PROVIDED, [
                 ...DB::table('gap_reports')->whereIn('reported_by_principal_id', $principalIds)->orderBy('created_at')->orderBy('id')->get()
