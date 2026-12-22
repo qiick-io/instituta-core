@@ -79,6 +79,24 @@ final readonly class AgentLessonService
         $this->screening->assertSafe([$data->situation, $data->whatHappened, $data->takeaway]);
     }
 
+    /** Apply current screening to prose approved on an earlier version. */
+    public function isSafeForRecall(AgentLesson $lesson): bool
+    {
+        $fields = [$lesson->situation, $lesson->what_happened, $lesson->takeaway];
+        try {
+            foreach ($fields as $field) {
+                if (AgentLessonData::plainText($field) !== $field) {
+                    return false;
+                }
+            }
+            $this->screening->assertSafe($fields);
+        } catch (ContractException) {
+            return false;
+        }
+
+        return true;
+    }
+
     /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, review_hash: string} */
     public function review(AgentLesson $lesson): array
     {

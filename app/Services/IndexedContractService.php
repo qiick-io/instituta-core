@@ -12,6 +12,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Contracts\SearchIndexContract;
+use App\Data\AgentLessonRecallData;
 use App\Data\ProductPolicyRankingData;
 use App\Data\QueryEmbeddingData;
 use App\Data\VaultReadData;
@@ -71,7 +72,7 @@ final class IndexedContractService
      */
     private const int CONTEXT_CANDIDATE_HITS = 30;
 
-    private const int CONTEXT_RETRIEVAL_MAX_TOKENS = 1500;
+    public const int CONTEXT_RETRIEVAL_MAX_TOKENS = 1500;
 
     private const float CONTEXT_MIN_RELEVANCE_RATIO = 0.50;
 
@@ -305,10 +306,11 @@ final class IndexedContractService
         int $budget = self::CONTEXT_DEFAULT_BUDGET,
         ?VaultVersion $snapshot = null,
         ?int $embeddingTimeoutSeconds = null,
+        ?AgentLessonRecallData $lessonRecall = null,
     ): array {
         $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
 
-        return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget): array {
+        return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget, $lessonRecall, $snapshot): array {
             $vault = $read->snapshot;
             if ($read->usesLiveIndex() && $read->freeze === null) {
                 $vault = $this->snapshots()->latest($perimeter);
@@ -318,7 +320,15 @@ final class IndexedContractService
 
             if ($vault !== null) {
                 $payload['snapshot'] = $vault->label;
-                $payload['session'] = $apiKey === null ? null : $this->snapshots()->mint($perimeter, $apiKey, $vault);
+                $payload['session'] = $apiKey === null ? null : (
+                    $snapshot?->id === $vault->id && $lessonRecall?->session !== null
+                        ? $lessonRecall->session
+                        : $this->snapshots()->mint($perimeter, $apiKey, $vault)
+                );
+            }
+
+            if ($lessonRecall !== null && $apiKey !== null && $vault !== null && is_string($payload['session'] ?? null)) {
+                app(AgentLessonRecallService::class)->append($payload, $perimeter, $apiKey, $lessonRecall, $vault, $area);
             }
 
             $payload['response_token_estimate'] = TokenEstimator::forText((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));

@@ -1,0 +1,39 @@
+# Synthetic labelled task/lesson pairs. Positive and adjacent negative cases are balanced.
+lessons:
+    returns:
+        activity_type: support
+        outcome_kind: mistake
+        situation: Drafting a return reply against the product help article.
+        takeaway: Check return eligibility in the current help article.
+    handoff:
+        activity_type: sales
+        outcome_kind: success
+        situation: Preparing a renewal handoff with the discount approval record.
+        takeaway: Attach the approved discount record to the renewal handoff.
+    amendment:
+        activity_type: legal
+        outcome_kind: mistake
+        situation: Reviewing a contract amendment against the signed liability schedule.
+        takeaway: Compare amendments with the signed liability schedule.
+    migration:
+        activity_type: coding
+        outcome_kind: success
+        situation: Running a migration against the worktree SQLite database.
+        takeaway: Verify the worktree database before running a migration.
+tasks:
+    - task: Review the return reply against the product help article.
+      expected: [returns]
+    - task: Check the renewal handoff for a discount approval record.
+      expected: [handoff]
+    - task: Compare the contract amendment with the signed liability schedule.
+      expected: [amendment]
+    - task: Apply the migration to the worktree SQLite database.
+      expected: [migration]
+    - task: Reply to a delivery delay and share the tracking status.
+      expected: []
+    - task: Create a sales forecast for the renewal pipeline.
+      expected: []
+    - task: Sign the contractor onboarding checklist.
+      expected: []
+    - task: Update the SQLite documentation link in the README.
+      expected: []

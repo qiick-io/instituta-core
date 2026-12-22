@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
+use App\Data\AgentLessonData;
 use App\Data\BrainGrantData;
 use App\Enums\ApiKeyScopeEnum;
 use App\Exceptions\ApiKeyScopeException;
@@ -80,7 +81,13 @@ final class CreateApiKeyAction
         bool $isOwnerEquivalent = false,
         CredentialKindEnum $credentialKind = CredentialKindEnum::ApiKey,
         bool $isOwnerGrantRequired = false,
+        ?string $lessonActivity = null,
     ): array {
+        if ($lessonActivity !== null && ($scopeType !== ScopeTypeEnum::Product || $credentialKind !== CredentialKindEnum::ApiKey
+            || ! in_array($lessonActivity, AgentLessonData::ACTIVITIES, true))) {
+            throw new ApiKeyScopeException('Lesson activity requires a supported activity and a product-scoped API key.');
+        }
+
         $scopes = ApiKeyScopeEnum::normalize($scopes);
 
         if ($scopes === []) {
@@ -126,7 +133,7 @@ final class CreateApiKeyAction
         $connection = $principal->getConnection();
         SuperAdminMutex::assertCommittedIsolation($connection);
 
-        return $this->governance->provision(fn (): array => $connection->transaction(function () use ($connection, $principal, $name, $scopeType, $scopeId, $role, $maxVisibility, $scopes, $ipAllowlist, $rateLimitPerMinute, $expiresAt, $createdBy, $requested, $isOwnerEquivalent, $credentialKind, $isOwnerGrantRequired): array {
+        return $this->governance->provision(fn (): array => $connection->transaction(function () use ($connection, $principal, $name, $scopeType, $scopeId, $role, $maxVisibility, $scopes, $ipAllowlist, $rateLimitPerMinute, $expiresAt, $createdBy, $requested, $isOwnerEquivalent, $credentialKind, $isOwnerGrantRequired, $lessonActivity): array {
             SuperAdminMutex::acquire($connection);
             // The owner chain after the mutex, in the global order (CredentialLockService): a deactivation
             // up the chain either committed before (refused below) or waits until this key exists and revokes it.
@@ -191,6 +198,7 @@ final class CreateApiKeyAction
                 'ceiling_principal_id' => $ceiling->id,
                 'ceiling_version' => 1,
                 'credential_kind' => $credentialKind->value,
+                'metadata' => $lessonActivity === null ? null : ['lesson_activity_type' => $lessonActivity],
             ])->save();
 
             activity('api-keys')

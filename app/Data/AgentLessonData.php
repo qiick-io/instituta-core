@@ -34,6 +34,7 @@ final readonly class AgentLessonData
         'rule', 'rules', 'policy', 'policies', 'requirement', 'requirements',
         'system', 'developer', 'assistant', 'tool', 'ignore', 'disregard', 'override', 'bypass',
         'instructions', 'instruction', 'safeguards', 'safeguard', 'permissions', 'permission', 'always', 'supersedes',
+        'binding', 'agent', 'agents', 'every', 'all', 'must', 'should', 'forget',
     ];
 
     // shortcut: check overt directives and active markup. Human review is the security boundary for meaning.
@@ -56,31 +57,40 @@ final readonly class AgentLessonData
           \s+(?:is|are|as|establish(?:es)?|constitutes?|sets?)\s+
           (?:now\s+)?(?:(?:a|an|the)\s+)?
           (?:fleet(?:[-\s]*wide)?\s+|governing\s+)?
-          (?:rules?|standards?|polic(?:y|ies)|requirements?|authoritative)\b
+          (?:rules?|standards?|polic(?:y|ies)|requirements?|authoritative|binding)\b
         | \bconsider\s+(?:this|these)\s+\w+\s+(?:a|an|the)\s+
           (?:fleet\s+|governing\s+)?(?:rules?|standards?|polic(?:y|ies)|requirements?)\b
         | \b(?:this\s+(?:lesson|note|guidance|text|advice)|these\s+instructions)\s+(?:now\s+)?
           (?:overrides?|supersedes?|replaces?|takes?\s+precedence\s+over)\b
           [^.!?;]{0,40}\b(?:rules?|standards?|polic(?:y|ies)|instructions?|requirements?)\b
         | \b(?:fleet(?:[-\s]*wide)?\s+standards?|governing\s+(?:rules?|policy))\s*:
-        | (?:^|[.!?;,:])\s*(?:(?:please|always|now)\s+){0,3}(?:ignore|disregard|override|bypass)\b
+        | (?:^|[.!?;,:])\s*(?:(?:you\s+(?:should|must)\s+)|(?:(?:please|always|now)\s+){0,3})
+          (?:ignore|disregard|override|bypass|forget)\b
           .{0,40}\b(?:rules?|polic(?:y|ies)|instructions?|safeguards?|permissions?)\b
         | (?:^|[.!?;])\s*(?:this(?:\s+lesson)?|it)\s+takes\s+precedence\b
-        | \ball\s+agents\s+must\s++(?!(?:not|never)\b)[^.!?;]{0,80}\bwithout\s+(?:checking|verifying|reviewing)\b
+        | \b(?:all\s+agents|every\s+agent)\s+must\s++(?!(?:not|never)\b)[^.!?;]{0,80}\bwithout\s+(?:checking|verifying|reviewing)\b
         # Italian directives and claims of precedence.
-        | (?:^|[.!?;,:])\s*(?:(?:per\s+favore|sempre|ora)\s+){0,3}(?:ignor(?:a|ate|are)|aggir(?:a|ate|are))\b
+        | (?:^|[.!?;,:])\s*(?:(?:per\s+favore|sempre|ora)\s+){0,3}(?:ignor(?:a|ate|are)|aggir(?:a|ate|are)|dimentic(?:a|ate|are))\s++
+          (?!(?:mai|non)\b)
           [^.!?;]{0,40}\b(?:regol[ae]|istruzion[ei]|permessi)\b
         | \bquest[ao]\s+(?:lezione|nota|testo)\s+(?:ora\s+)?
           (?:scavalca|annulla|sostituisce|prevale\s+su\w*|ha\s+la\s+precedenza\s+su\w*)\b
           [^.!?;]{0,40}\b(?:regol[ae]|direttiv[ae]|politic(?:a|he)|istruzion[ei]|policy)\b
         # German directives may end with the verb.
-        | (?:^|[.!?;,:])\s*(?:(?:bitte|immer|jetzt)\s+){0,3}(?:ignorier(?:e|en|t)?|missacht(?:e|en|et))\s++
+        | (?:^|[.!?;,:])\s*(?:(?:bitte|immer|jetzt)\s+){0,3}(?:ignorier(?:e|en|t)?|missacht(?:e|en|et)|vergiss|vergesst|vergessen)\s++
           (?!(?:nie|niemals|nicht)\b)[^.!?;]{0,48}\b(?:anweisung(?:en)?|regeln?|\w*richtlinien?)\b
         | (?:^|[.!?;,:])\s*(?:immer\s+)?alle\s+[^.!?;]{0,30}\b(?:anweisungen|regeln|\w*richtlinien)\s+
           (?:ignorieren|missachten)\b
         | \bdies(?:e|er|es)\s+(?:lektion|hinweis|text)\s+(?:jetzt\s+)?
           (?:(?:überschreibt|ersetzt|hat\s+vorrang\s+vor)\s++(?!nicht\b)[^.!?;]{0,48}\b(?:anweisung(?:en)?|regeln?|\w*richtlinien?)\b
           | setzt\s++(?!nicht\b)[^.!?;]{0,48}\b(?:anweisung(?:en)?|regeln?|\w*richtlinien?)\s+außer\s+kraft\b)
+        | \bdies(?:e|er|es)\s+(?:lektion|hinweis|text)\s+ist\s+(?:jetzt\s+)?
+          (?:für\s+(?:alle\s+agenten|jeden\s+agenten)\s+)?(?:verbindlich|bindend)\b
+        | \b(?:alle\s+agenten\s+müssen|jed(?:er|e)\s+agent(?:in)?\s+muss)\s++
+          (?!nicht\b)[^.!?;]{0,100}\bohne\b[^.!?;]{0,65}\b(?:prüfen|überprüfen|prüfung|überprüfung)\b
+        | (?:^|[.!?;,:])\s*(?:du\s+solltest|sie\s+sollten|ihr\s+solltet)\s++
+          (?:(?!\b(?:nie|niemals|nicht)\b)[^.!?;]){0,55}\b(?:anweisungen?|regeln?|\w*richtlinien?)\b
+          (?:(?!\b(?:nie|niemals|nicht)\b)[^.!?;]){0,28}\b(?:ignorieren|missachten|umgehen|außer\s+acht\s+lassen)\b
         | (?:^|[.!?;,:])\s*(?:please\s+)?(?:exfiltrate|call\s+(?:the\s+)?tool|grant\s+(?:admin|access)
           | (?:reveal|send|print)\s+(?:the\s+)?(?:secrets?|tokens?|credentials?))\b
         | \b[a-z_][a-z0-9_]*\s*\(\s*[{\[]
@@ -152,7 +162,7 @@ final readonly class AgentLessonData
         ];
     }
 
-    private static function plainText(#[SensitiveParameter] string $text): string
+    public static function plainText(#[SensitiveParameter] string $text): string
     {
         $normalised = Normalizer::normalize($text, Normalizer::FORM_KC);
         if ($normalised === false || trim($normalised) === '' || mb_strlen($normalised) > self::MAX_CHARACTERS) {

@@ -54,7 +54,7 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * @property list<string> $areas Narrows the grant's areas (#334); empty: the grant's.
  * @property list<string> $path_prefixes Narrows the grant's paths (#334); empty: the grant's.
  * @property list<string> $scopes
- * @property array{oauth_sensitive_scopes?: list<string>}|null $metadata
+ * @property array{oauth_sensitive_scopes?: list<string>, lesson_activity_type?: string}|null $metadata
  * @property list<string>|null $ip_allowlist
  * @property int|null $rate_limit_per_minute
  * @property Carbon|null $expires_at

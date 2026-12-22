@@ -14,6 +14,12 @@ Flags: `--no-migrate`, `--no-permissions`, `--prune-permissions`, `--force` (req
 
 If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-cache.php` (or delete `bootstrap/cache/config.php`) and retry; setting `APP_CONFIG_CACHE` to a non-existent path is only a temporary bypass.
 
+## Agent lesson recall
+
+Run the normal upgrade to add the delivery table and the lesson suspension field. Existing lesson submissions, human approvals and credentials are kept. Product recall stays off by default. Run `php artisan instituta:lesson-recall <product-uuid> on` for the pilot product or use `off` to suspend its recall. For an activity-scoped pilot key, set `--lesson-activity` when issuing a product credential through `instituta:key:create`.
+
+Before serving MCP traffic after a restore, keep recall disabled until later lesson withdrawals, suspensions, erasure actions and credential revocations have been reapplied. Restored lesson records remain subject to current screening and expiry.
+
 ## qiick package release candidates
 
 MCP OAuth and Settings can be upgraded from `1.0.0-rc.1` to `1.0.0-rc.2` in place with `php artisan instituta:upgrade --force`. This update requires no schema changes.
