@@ -16,6 +16,7 @@ use App\Models\Source;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\MysqlKeywordIndexService;
 use App\Services\MysqlKeywordLexemesService;
+use App\Services\Search\MysqlKeywordSearchDriver;
 use App\Services\SearchIndexWriterService;
 use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Database\Events\QueryExecuted;
@@ -237,13 +238,93 @@ it('keeps the same member results when restricted postings overflow the term lim
             'token_estimate' => 5,
         ])->create());
 
-    $didRecount = false;
-    DB::connection()->beforeExecuting(static function (string $sql) use (&$didRecount): void {
-        $didRecount = $didRecount || str_contains($sql, 'WITH eligible_posting_items');
+    $recounts = [];
+    DB::connection()->beforeExecuting(static function (string $sql) use (&$recounts): void {
+        if (str_contains($sql, 'eligible_posting_items')) {
+            $recounts[] = $sql;
+        }
     });
     expect($search()->json('result.structuredContent.results'))->toBe($before)
-        ->and($didRecount)->toBeTrue();
+        // One statement counts the words and one reads the rare ones. MySQL copies the perimeter
+        // for every reference, so a reference per word would multiply its memory.
+        ->and($recounts)->toHaveCount(2);
+    foreach ($recounts as $recount) {
+        expect(substr_count($recount, 'brain_scoped_candidates AS'))->toBe(1);
+    }
 });
+
+it('counts overflowing words in MySQL and reads only those within the term limit', function (): void {
+    [$source] = mysqlKeywordEvalScope();
+    $visible = Item::factory()->for($source)->create(['title' => 'Rigging notes']);
+    $restricted = Item::factory()->for($source)->restricted()->create(['title' => 'Rigging notes']);
+    $write = static fn (Item $item, int $count, Closure $body): mixed => app(SearchIndexWriterService::class)
+        ->batchSections($item->id, fn () => ItemSection::factory()->for($item)->count($count)
+            ->sequence(fn (Sequence $sequence): array => ['anchor' => 'note-'.$sequence->index, 'heading' => 'Note', 'body' => $body($sequence->index)])
+            ->create());
+    // Inside the perimeter "tension" is one over the limit of 512 and "bamboo" is exactly on it.
+    $write($visible, 513, static fn (int $index): string => $index < 512 ? 'Tension bamboo' : 'Tension');
+    $write($restricted, 20, static fn (): string => 'Tension bamboo spar');
+
+    $driver = app(MysqlKeywordSearchDriver::class);
+    $words = MysqlKeywordLexemesService::partialQueries($source->organisation_id, ['tension', 'bamboo', 'spar']);
+    $allowedItems = DB::table('items')->where('visibility', '<>', VisibilityEnum::Restricted->value)->select('items.id');
+    $postings = collect((new ReflectionMethod($driver, 'scopedPostings'))->invoke($driver, $words, 5000, $allowedItems));
+
+    expect($postings->countBy('term')->all())->toBe([1 => 512])
+        ->and($postings->pluck('item_id')->unique()->all())->toBe([$visible->id]);
+});
+
+it('drops only the word that grows past the limit between the count and the read', function (int $lateMatches): void {
+    [$source] = mysqlKeywordEvalScope();
+    $item = Item::factory()->for($source)->create(['title' => 'Rigging notes']);
+    $write = static fn (string $body, int $count): mixed => app(SearchIndexWriterService::class)
+        ->batchSections($item->id, fn () => ItemSection::factory()->for($item)->count($count)
+            ->sequence(fn (Sequence $sequence): array => ['anchor' => Str::slug($body).'-'.$sequence->index, 'heading' => 'Note', 'body' => $body])
+            ->create());
+    $write('Tension', 1);
+    $write('Bamboo', 2);
+    $write('Tension spar', 3);
+    $template = ItemSection::query()->where('item_id', $item->id)->where('body', 'Tension')->sole();
+
+    $reader = DB::connection();
+    config(['database.connections.concurrent_writer' => $reader->getConfig()]);
+    $writer = DB::connection('concurrent_writer');
+    $statements = [];
+    $reader->listen(static function (QueryExecuted $query) use ($reader, $writer, $template, $lateMatches, &$statements): void {
+        if ($query->connection !== $reader || ! str_contains($query->sql, 'eligible_posting_items')) {
+            return;
+        }
+
+        $statements[] = $query->sql;
+
+        if (count($statements) === 1) {
+            $posting = (array) $writer->table('mysql_keyword_sections')->where('section_id', $template->id)->sole();
+            $section = (array) $writer->table('item_sections')->where('id', $template->id)->sole();
+            $copies = array_map(static fn (int $position): array => ['id' => Str::uuid7()->toString(), 'anchor' => "late-$position"], range(1, $lateMatches));
+            foreach (array_chunk($copies, 100) as $rows) {
+                $writer->table('item_sections')->insert(array_map(static fn (array $row): array => [...$section, ...$row], $rows));
+                $writer->table('mysql_keyword_sections')->insert(array_map(static fn (array $row): array => [...$posting, 'section_id' => $row['id']], $rows));
+            }
+        }
+    });
+
+    $driver = app(MysqlKeywordSearchDriver::class);
+    $queries = MysqlKeywordLexemesService::partialQueries($source->organisation_id, ['tension', 'bamboo', 'spar']);
+    $allowedItems = DB::table('items')->select('items.id');
+    $reader->statement('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
+
+    try {
+        $postings = $reader->transaction(fn (): array => (new ReflectionMethod($driver, 'scopedPostings'))->invoke($driver, $queries, 20000, $allowedItems));
+    } finally {
+        $reader->statement('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        $writer->disconnect();
+    }
+
+    expect($statements)->toHaveCount(2)
+        ->and($postings)->toHaveCount(5)
+        // Three sections hold both the grown word and a rare one. Only the rare posting remains.
+        ->and(collect($postings)->countBy('term')->sortKeys()->all())->toBe([1 => 2, 2 => 3]);
+})->with([600, 1100, 2000]);
 
 it('keeps the fallback within the statement budget in a large organisation', function (): void {
     [$source, $key] = mysqlKeywordEvalScope();
