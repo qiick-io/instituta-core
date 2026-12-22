@@ -8,6 +8,7 @@ use App\Actions\DeleteUserAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
+use App\Actions\RollUpBrainUsageAction;
 use App\Actions\RotateApiKeyAction;
 use App\Actions\SaveRoleAction;
 use App\Actions\SyncPermissionsAction;
@@ -22,12 +23,14 @@ use App\Enums\PermissionEnum;
 use App\Enums\RoleEnum as ApplicationRoleEnum;
 use App\Models\ApiKey;
 use App\Models\Company;
+use App\Models\ContractCall;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\OffboardingRequest;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\Role;
 use App\Models\Source;
@@ -340,6 +343,54 @@ it('lets a client offboarding that waited on a source policy write erase the sou
         ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
         ->and(Source::query()->whereKey($fixture['source']->id)->exists())->toBeFalse()
         ->and(OffboardingRequest::query()->whereKey($request->id)->firstOrFail()->status)->toBe(OffboardingStatusEnum::Erased);
+});
+
+/** @return array{request: OffboardingRequest, product: Product} */
+function concurrencyClientWithUncountedCalls(): array
+{
+    $fixture = concurrencyClientWithSource();
+    $source = $fixture['source'];
+    $product = Product::factory()->create(['company_id' => $source->company_id]);
+    foreach ([['target_product_id' => $product->id], ['company_id' => $source->company_id], ['product_id' => $product->id]] as $scope) {
+        ContractCall::factory()->create([
+            'principal_id' => null, 'organisation_id' => $source->organisation_id, 'scope_id' => $source->organisation_id,
+            'tool_or_endpoint' => 'instituta_context', 'client_type' => 'claude', 'sections' => [], ...$scope,
+        ]);
+    }
+
+    return ['request' => $fixture['request'], 'product' => $product];
+}
+
+it('leaves no usage totals of a client when the rollup waited on its offboarding', function (): void {
+    $fixture = concurrencyClientWithUncountedCalls();
+
+    $result = raceSessions(
+        fn () => app(ClientErasureService::class)->erase($fixture['request']),
+        fn () => app(RollUpBrainUsageAction::class)->execute(),
+    );
+
+    // Only the organisation-wide call remains, and it no longer names the client's product.
+    expect($result['outcome'])->toBe('ok:1')
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and(DB::table('brain_call_days')->get(['company_id', 'product_id', 'calls'])->map(fn (object $row): array => (array) $row)->all())
+        ->toBe([['company_id' => null, 'product_id' => null, 'calls' => 1]]);
+});
+
+it('leaves no usage totals of a client when its offboarding waited on the rollup', function (): void {
+    $fixture = concurrencyClientWithUncountedCalls();
+
+    $result = raceSessions(
+        fn () => app(RollUpBrainUsageAction::class)->execute(),
+        function () use ($fixture): string {
+            app(ClientErasureService::class)->erase($fixture['request']);
+
+            return $fixture['product']->id;
+        },
+    );
+
+    expect($result['outcome'])->toBe('ok:'.$fixture['product']->id)
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and(DB::table('brain_call_days')->count())->toBe(0);
 });
 
 /**

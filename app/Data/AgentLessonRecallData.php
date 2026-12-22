@@ -14,6 +14,5 @@ final readonly class AgentLessonRecallData
     public function __construct(
         public ?string $activity,
         #[SensitiveParameter] public ?string $focus,
-        public ?string $session,
     ) {}
 }

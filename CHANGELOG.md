@@ -39,6 +39,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Brain usage history.** Context, search and read calls record the sections returned, the kind of result, measured low relevance, the context session and a fixed client label, without text or client names. Hourly rollups keep daily totals without people for 25 months. Brain calls are now deleted after 13 months. No page shows the totals yet. See the [upgrade guide](docs/upgrade.md#brain-usage-history).
+
 - Dashboard: admin-only **instance health** card (#718). Current queue, scheduler, database, cache, disk, version and build. Only the instance super-admin receives the snapshot. The brain health card stays the content-health view. A failed-jobs count that hits the cap shows as `999+`.
 
 - **MCP OAuth 1.0.0-rc.3.** Approving a connection requires a user-verified passkey or password plus authenticator code. Browser-bound consent requires HTTPS, including behind self-hosted proxies. Delegated publication and deletion require explicit selection. Connected apps shows pending revocations and 30 days of revoked grants, and gives organisation owners and instance super-administrators organisation-scoped oversight. Global browser sign-out, two-factor disable or reset, and administrator session revocation retire the affected account’s OAuth credentials. Refresh-token reuse is recorded in Activity. [Upgrade instructions](docs/upgrade.md#mcp-oauth-100-rc3)

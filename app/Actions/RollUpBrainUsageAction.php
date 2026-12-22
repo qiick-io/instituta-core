@@ -1,0 +1,167 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Actions;
+
+use App\Enums\BrainResultKindEnum;
+use App\Enums\OffboardingStatusEnum;
+use App\Services\BrainUsageTotalsService;
+use Carbon\CarbonImmutable;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Adds each brain call to the daily totals exactly once, whenever it arrives. The totals hold no
+ * person, key, session or text.
+ *
+ * Small client types can point at one person in a small organisation. Whatever displays
+ * `client_type` must apply the three-person minimum first.
+ */
+final class RollUpBrainUsageAction
+{
+    /** Bounds the memory and the locks of one transaction. */
+    public const int BATCH_SIZE = 500;
+
+    private const array OPERATIONS = [
+        'instituta_context' => 'context',
+        'instituta_search' => 'search',
+        'instituta_get' => 'read',
+        'instituta_get_section' => 'read',
+        'instituta_get_sections' => 'read',
+        'instituta_outline' => 'read',
+    ];
+
+    public function __construct(private readonly BrainUsageTotalsService $totals) {}
+
+    /** @return int The number of calls processed. */
+    public function execute(): int
+    {
+        $processed = 0;
+        foreach (DB::table('organisations')->orderBy('id')->pluck('id') as $organisationId) {
+            do {
+                $batch = DB::transaction(fn (): int => $this->rollUpBatch($organisationId), attempts: 3);
+                $processed += $batch;
+            } while ($batch === self::BATCH_SIZE);
+        }
+
+        return $processed;
+    }
+
+    /** Lock order: organisation, calls, items, totals. */
+    private function rollUpBatch(string $organisationId): int
+    {
+        $this->totals->shareOrganisation($organisationId);
+        $ids = DB::table('contract_calls')->where('organisation_id', $organisationId)->whereNull('rolled_up_at')
+            ->orderBy('id')->limit(self::BATCH_SIZE)->pluck('id')->all();
+        if ($ids === []) {
+            return 0;
+        }
+
+        // Lock by primary key, so new calls are not blocked. An overlapping run finds these already counted.
+        $calls = DB::table('contract_calls')->whereIn('id', $ids)->whereNull('rolled_up_at')->orderBy('id')->lockForUpdate()
+            ->get(['id', 'called_at', 'tool_or_endpoint', 'organisation_id', 'company_id', 'product_id', 'target_product_id',
+                'client_type', 'activity_type', 'result_kind', 'is_low_relevance', 'top_visibility', 'item_ids', 'sections', 'is_task_start']);
+
+        [$callRows, $itemHits] = $this->summarise($calls);
+        $this->totals->addCalls($callRows);
+        $this->totals->addItems($this->itemRows($itemHits));
+        DB::table('contract_calls')->whereIn('id', $ids)->update(['rolled_up_at' => now()]);
+
+        return count($ids);
+    }
+
+    /**
+     * @param  Collection<int, \stdClass>  $calls
+     * @return array{0: list<array<string, int|string|null>>, 1: array<string, array<string, array<string, array<string, int>>>>}
+     */
+    private function summarise(Collection $calls): array
+    {
+        $companies = $this->companiesByProduct($calls);
+        $erased = DB::table('offboarding_requests')->where('status', OffboardingStatusEnum::Erased->value)
+            ->whereIn('company_id', [...array_values($companies), ...$calls->pluck('company_id')->filter()->unique()])->pluck('company_id')->flip();
+        $firstKeptDay = BrainUsageTotalsService::firstKeptDay();
+        $rows = [];
+        $items = [];
+
+        foreach ($calls as $call) {
+            $operation = self::OPERATIONS[$call->tool_or_endpoint] ?? null;
+            $productId = $call->target_product_id ?? $call->product_id;
+            $companyId = $companies[$productId ?? ''] ?? null;
+            $sections = $call->sections === null ? null : (array) json_decode($call->sections, true);
+            // Calls from before this history have no client type and no sections.
+            $hasAnswer = $call->client_type === null ? $call->item_ids !== '[]' : $sections !== null;
+            // A request that was still running can record its call after its client was erased.
+            if ($operation === null || ($operation === 'read' && ! $hasAnswer) || $erased->has($companyId ?? $call->company_id ?? '')) {
+                continue;
+            }
+
+            $day = CarbonImmutable::parse($call->called_at, 'UTC')->toDateString();
+            if ($day < $firstKeptDay) {
+                continue;
+            }
+
+            $dimensions = [
+                'day' => $day,
+                'organisation_id' => $call->organisation_id,
+                'company_id' => $companyId ?? $call->company_id,
+                'product_id' => $companyId === null ? null : $productId,
+                'operation' => $operation,
+                'client_type' => $call->client_type,
+                'activity_type' => $call->activity_type,
+                'top_visibility' => $call->top_visibility,
+            ];
+            $bucket = hash('xxh128', json_encode($dimensions, JSON_THROW_ON_ERROR));
+            $rows[$bucket] ??= [...$dimensions, 'bucket' => $bucket, ...BrainUsageTotalsService::NO_CALLS];
+            $rows[$bucket]['calls']++;
+            $rows[$bucket]['tasks'] += (int) $call->is_task_start;
+            $rows[$bucket]['governing_calls'] += (int) ($call->result_kind === BrainResultKindEnum::Governing->value);
+            $rows[$bucket]['evidence_calls'] += (int) ($call->result_kind === BrainResultKindEnum::Evidence->value);
+            $rows[$bucket]['empty_calls'] += (int) ($call->result_kind === BrainResultKindEnum::Empty->value);
+            $rows[$bucket]['relevance_measured_calls'] += (int) ($call->is_low_relevance !== null);
+            $rows[$bucket]['low_relevance_calls'] += (int) $call->is_low_relevance;
+
+            foreach ($sections ?? [] as $itemId => $sectionKeys) {
+                foreach ($sectionKeys as $sectionKey) {
+                    $items[$itemId][$day][$sectionKey] ??= BrainUsageTotalsService::NO_ITEM_HITS;
+                    $items[$itemId][$day][$sectionKey][$operation.'_hits']++;
+                }
+            }
+        }
+
+        return [array_values($rows), $items];
+    }
+
+    /**
+     * @param  Collection<int, \stdClass>  $calls
+     * @return array<string, string>
+     */
+    private function companiesByProduct(Collection $calls): array
+    {
+        return DB::table('products')
+            ->whereIn('id', $calls->map(static fn (\stdClass $call): ?string => $call->target_product_id ?? $call->product_id)->filter()->unique())
+            ->pluck('company_id', 'id')->all();
+    }
+
+    /**
+     * Deleted items keep no history. The shared lock keeps the others until their totals are written.
+     *
+     * @param  array<string, array<string, array<string, array<string, int>>>>  $items
+     * @return list<array<string, int|string|null>>
+     */
+    private function itemRows(array $items): array
+    {
+        $rows = [];
+        $organisations = DB::table('items')->whereIn('id', array_keys($items))->orderBy('id')->sharedLock()->pluck('organisation_id', 'id');
+        foreach ($organisations as $itemId => $organisationId) {
+            foreach ($items[$itemId] as $day => $sections) {
+                foreach ($sections as $sectionKey => $hits) {
+                    // PHP turns an all-digit key into an integer.
+                    $rows[] = ['item_id' => $itemId, 'day' => $day, 'section_key' => (string) $sectionKey, 'organisation_id' => $organisationId, ...$hits];
+                }
+            }
+        }
+
+        return $rows;
+    }
+}

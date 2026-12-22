@@ -16,6 +16,8 @@ Artisan::command('inspire', function () {
 Schedule::command('instituta:prune-activity')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-client-exports')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-notifications')->daily();
+Schedule::command('instituta:roll-up-brain-stats')->hourly()->onOneServer()->withoutOverlapping();
+Schedule::command('instituta:prune-brain-stats')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:notify-expiring-keys')->daily();
 Schedule::command('instituta:notify-expiring-git-credentials')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:sync-due')->everyMinute()->withoutOverlapping();

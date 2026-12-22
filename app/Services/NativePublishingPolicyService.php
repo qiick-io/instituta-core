@@ -17,7 +17,6 @@ use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Exceptions\NativeAuthorityRefusedException;
 use App\Models\ApiKey;
-use App\Models\ContractCall;
 use App\Models\Item;
 use App\Models\ItemRevision;
 use App\Models\Principal;
@@ -459,13 +458,7 @@ final readonly class NativePublishingPolicyService
 
     private function isWebDraft(Proposal $proposal): bool
     {
-        $kind = $proposal->getRawOriginal('client_kind');
-
-        return $proposal->api_key_id === null && ($kind === 'web' || ($kind === null
-            // Before client_kind was populated, distinguish a web draft from a deleted credential's draft.
-            && ContractCall::query()->useWritePdo()->where('organisation_id', $proposal->organisation_id)
-                ->where('principal_id', $proposal->proposed_by_principal_id)->whereNull('api_key_id')
-                ->where('tool_or_endpoint', 'POST /review/proposals')->whereJsonContains('item_ids', $proposal->id)->exists()));
+        return $proposal->api_key_id === null && $proposal->getRawOriginal('client_kind') === 'web';
     }
 
     private function binding(ApiKey $key): ?GrantBindingData

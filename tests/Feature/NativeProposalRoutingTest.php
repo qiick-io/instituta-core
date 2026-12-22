@@ -299,6 +299,9 @@ it('allows a verified older web draft and refuses an older draft from a deleted 
     $web->forceFill(['client_kind' => null])->save();
     $credential->forceFill(['client_kind' => null])->save();
     $credential->apiKey()->delete();
+    (require database_path('migrations/2026_12_22_170000_backfill_web_proposal_client_kind.php'))->up();
+    // The decision no longer depends on audit rows, which expire.
+    ContractCall::query()->delete();
 
     $this->patch(route('review.proposals.update', $credential), ['status' => 'accepted'])
         ->assertSessionHasErrors('status');
