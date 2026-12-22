@@ -41,9 +41,11 @@ use App\Services\ApiKeyEffectiveAccessService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\BrainRequestScopeService;
 use App\Services\Mcp\McpDatabaseBudgetService;
+use App\Services\SourceSyncService;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
@@ -174,6 +176,40 @@ it('offers a whole-item read with Markdown as the only section text representati
         ->not->toHaveKey('blocks');
     expect($itemResponse['response_token_estimate'])->toBeGreaterThan($compact['token_estimate']);
     expect($default)->toHaveKeys(['body', 'markdown', 'blocks']);
+});
+
+it('reads and retrieves both indexed sections under code-only headings', function (): void {
+    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
+    $seed = seedOwnerKey();
+    $directory = storage_path('framework/testing/tool-contracts-'.Str::uuid7());
+    File::ensureDirectoryExists($directory);
+
+    try {
+        $gapsMarkdown = "## `instituta_gaps`\n\nTriage unresolved reports.";
+        $readMarkdown = "## `instituta_read`\n\nRetrieve the requested content.";
+        File::put($directory.'/tools.md', "# Tool contracts\n\n$gapsMarkdown\n\n$readMarkdown\n");
+        $source = $seed['source'];
+        $source->update(['local_path' => realpath($directory), 'path' => null]);
+        expect(app(SourceSyncService::class)->sync($source))->toMatchArray(['sections_upserted' => 3]);
+        $item = Item::query()->where('source_id', $source->id)->sole();
+
+        $call = fn (string $tool, array $arguments): TestResponse => mcpHttpCall($seed['plain'], 'tools/call', [
+            'name' => $tool, 'arguments' => $arguments,
+        ])->assertOk()->assertJsonPath('result.isError', false);
+
+        $sections = $call('instituta_read', ['id' => $item->id])->json('result.structuredContent.item.sections');
+        expect(array_column($sections, 'anchor'))->toBe(['tool-contracts', 'tool-contracts/instituta-gaps', 'tool-contracts/instituta-read'])
+            ->and(array_column($sections, 'markdown'))->toBe(['# Tool contracts', $gapsMarkdown, $readMarkdown]);
+        $call('instituta_read', ['id' => $item->id, 'anchor' => 'tool-contracts/instituta-gaps'])
+            ->assertJsonPath('result.structuredContent.section.markdown', $gapsMarkdown);
+
+        foreach (['instituta_search' => 'results', 'instituta_context' => 'sections'] as $tool => $field) {
+            $call($tool, ['q' => 'triage unresolved reports'])
+                ->assertJsonPath("result.structuredContent.$field.0.anchor", 'tool-contracts/instituta-gaps');
+        }
+    } finally {
+        File::deleteDirectory($directory);
+    }
 });
 
 function seedOwnerKey(): array
