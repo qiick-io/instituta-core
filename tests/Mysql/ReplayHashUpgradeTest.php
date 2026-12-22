@@ -19,8 +19,8 @@ use Illuminate\Support\Str;
 
 const REPLAY_UPGRADE_DRAFTS = 2_000;
 
-/** A draft is read once by the page of IDs, once with its text and once by its update, with room for the key and source lookups. */
-const REPLAY_UPGRADE_READS_PER_DRAFT = 5;
+/** A draft is read once by the page of IDs, once with its text and once by its update, which checks the key again. */
+const REPLAY_UPGRADE_READS_PER_DRAFT = 8;
 
 it('resumes an interrupted hash upgrade and reads each open draft of an active key once', function (): void {
     if (DB::getDriverName() !== 'mysql') {

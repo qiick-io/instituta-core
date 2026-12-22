@@ -8,6 +8,7 @@ use App\Actions\DeleteUserAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
+use App\Actions\RevokeApiKeyAction;
 use App\Actions\RollUpBrainUsageAction;
 use App\Actions\RotateApiKeyAction;
 use App\Actions\SaveRoleAction;
@@ -20,7 +21,10 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\OffboardingStatusEnum;
 use App\Enums\PermissionEnum;
+use App\Enums\ProposalActionEnum;
+use App\Enums\ProposalStatusEnum;
 use App\Enums\RoleEnum as ApplicationRoleEnum;
+use App\Enums\SourceProviderEnum;
 use App\Models\ApiKey;
 use App\Models\Company;
 use App\Models\ContractCall;
@@ -750,3 +754,26 @@ it('refuses a draft that waited on the removal of its source', function (): void
 
     expect($result['outcome'])->toStartWith('ok:[')->and(Proposal::query()->where('organisation_id', $organisation->id)->exists())->toBeFalse();
 });
+
+it('lets a revocation win over the replay hash upgrade, whichever starts first', function (bool $isUpgradeFirst): void {
+    ['key' => $key, 'organisation' => $organisation] = concurrencyAgentWithKey();
+    $source = Source::factory()->for($organisation)->create(['provider' => SourceProviderEnum::Native]);
+    $proposal = Proposal::factory()->for($organisation)->for($source)->create(['scope_id' => $organisation->id, 'api_key_id' => $key->id,
+        'action' => ProposalActionEnum::Create, 'status' => ProposalStatusEnum::Open]);
+    $hash = fn (): ?string => DB::table('proposals')->where('id', $proposal->id)->value('replay_hash');
+    $held = null;
+    $upgrade = function () use ($hash, &$held): void {
+        (require database_path('migrations/2026_12_22_210000_add_replay_hash_to_proposals.php'))->up();
+        $held = $hash();
+    };
+    $revoke = function () use ($key): void {
+        app(RevokeApiKeyAction::class)->execute($key);
+    };
+
+    $result = $isUpgradeFirst ? raceSessions($upgrade, $revoke) : raceSessions($revoke, $upgrade);
+
+    // The upgrade did write a hash when it came first. The revocation waited for it, then cleared it.
+    expect($result['outcome'])->toBe('ok:')->and($held !== null)->toBe($isUpgradeFirst)
+        ->and($result['elapsed_us'])->toBeGreaterThanOrEqual(CONCURRENCY_HOLD_MICROSECONDS)
+        ->and($hash())->toBeNull()->and($key->fresh()?->revoked_at)->not->toBeNull();
+})->with(['upgrade first' => true, 'revocation first' => false]);

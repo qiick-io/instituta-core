@@ -8,6 +8,7 @@ use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProposeBrainChangeAction;
 use App\Actions\ProvisionNativeSourceAction;
 use App\Actions\ResolveGapAction;
+use App\Actions\RevokeApiKeyAction;
 use App\Actions\WithdrawUnsupportedGapDraftsAction;
 use App\Brain\Enums\RoleEnum;
 use App\Brain\Enums\ScopeTypeEnum;
@@ -1228,6 +1229,37 @@ it('replays a draft sent before the upgrade and forgets its hash with the text o
 
     app(ForgetIdempotencyKeysAction::class)->execute([(string) Proposal::query()->findOrFail($id)->api_key_id]);
     expect($hash())->toBeNull();
+});
+
+it('leaves no replay hash when the key is revoked during the upgrade or by the previous release', function (): void {
+    $this->organisation->forceFill(['native_publish_mode' => 'always_review'])->save();
+    $id = gapTool('instituta_propose', ['action' => 'create', 'title' => 'Note', 'path' => 'notes/same.md', 'body' => '# Note', 'target' => 'native'])['id'];
+    $key = ApiKey::query()->findOrFail(Proposal::query()->findOrFail($id)->api_key_id);
+    $hash = fn (): ?string => DB::table('proposals')->where('id', $id)->value('replay_hash');
+    $stored = $hash();
+    DB::table('proposals')->where('id', $id)->update(['replay_hash' => null]);
+    $migration = require database_path('migrations/2026_12_22_210000_add_replay_hash_to_proposals.php');
+
+    // The revocation lands after the upgrade picked the draft and before it writes the hash.
+    $isRevoked = false;
+    DB::listen(function (QueryExecuted $query) use ($key, &$isRevoked): void {
+        if (! $isRevoked && str_contains($query->sql, 'limit 50') && str_contains($query->sql, 'replay_hash')) {
+            $isRevoked = true;
+            app(RevokeApiKeyAction::class)->execute($key);
+        }
+    });
+    $migration->up();
+    expect($isRevoked)->toBeTrue()->and($hash())->toBeNull();
+
+    // The previous release revokes the key and leaves the hash behind.
+    DB::table('proposals')->where('id', $id)->update(['replay_hash' => $stored]);
+    app(ForgetIdempotencyKeysAction::class)->forgetRevokedReplays();
+    expect($hash())->toBeNull();
+
+    DB::table('api_keys')->where('id', $key->id)->update(['revoked_at' => null]);
+    DB::table('proposals')->where('id', $id)->update(['replay_hash' => $stored]);
+    app(ForgetIdempotencyKeysAction::class)->forgetRevokedReplays();
+    expect($hash())->toBe($stored);
 });
 
 it('opens, retries and decides an exact proposal after its evidence left the list window', function (): void {

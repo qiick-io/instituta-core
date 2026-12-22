@@ -47,6 +47,16 @@ final class ForgetIdempotencyKeysAction
         $this->expireBatches($apiKeyIds);
     }
 
+    /** During a rollout the previous release still revokes keys, and it does not know the replay hash. */
+    public function forgetRevokedReplays(): void
+    {
+        // Read the keys on their own: an update that joined them would lock drafts before keys.
+        $apiKeyIds = ApiKey::query()->revoked()->whereIn('id', Proposal::query()->whereNotNull('replay_hash')->select('api_key_id'))->pluck('id')->all();
+        if ($apiKeyIds !== []) {
+            Proposal::query()->whereIn('api_key_id', $apiKeyIds)->whereNotNull('replay_hash')->update(['replay_hash' => null]);
+        }
+    }
+
     /**
      * A batch cannot be resumed after a database cascade removes its initiating key.
      *

@@ -14,6 +14,9 @@ return new class extends Migration
     /** Drafts can be large, so few are in memory at once. */
     private const int CHUNK = 50;
 
+    /** Each batch commits, so PostgreSQL does not hold key and table locks against a revocation until the end. */
+    public $withinTransaction = false;
+
     /** MySQL commits each step on its own, so a rerun continues where an interrupted one stopped. */
     public function up(): void
     {
@@ -33,10 +36,15 @@ return new class extends Migration
         $last = null;
         while (($ids = $this->waiting($last)->pluck('proposals.id'))->isNotEmpty()) {
             DB::transaction(function () use ($ids): void {
+                // The keys before their drafts, as a revocation locks them. Either it waits and then clears these
+                // hashes, or it came first and the update below finds the key inactive.
+                $keyIds = DB::table('proposals')->whereIn('id', $ids->all())->whereNotNull('api_key_id')->distinct()->pluck('api_key_id');
+                DB::table('api_keys')->whereIn('id', $keyIds->all())->orderBy('id')->sharedLock()->pluck('id');
                 $drafts = DB::table('proposals')->whereIn('id', $ids->all())->get(['id', 'title', 'path', 'area', 'frontmatter_changes', 'body']);
                 foreach ($drafts as $draft) {
                     // A draft decided meanwhile keeps no hash.
-                    DB::table('proposals')->where('id', $draft->id)->where('status', 'open')->update(['replay_hash' => $this->hash($draft)]);
+                    DB::table('proposals')->where('id', $draft->id)->where('status', 'open')
+                        ->whereIn('api_key_id', $this->activeKeys())->update(['replay_hash' => $this->hash($draft)]);
                 }
             });
             $last = $ids->last();
@@ -66,9 +74,14 @@ return new class extends Migration
             ->when($after !== null, fn (Builder $drafts) => $drafts->where('proposals.id', '>', $after))
             ->where('proposals.status', 'open')->where('proposals.action', 'create')->whereNull('proposals.batch_id')->whereNull('proposals.replay_hash')
             ->whereIn('proposals.source_id', DB::table('sources')->where('provider', 'native')->select('id'))
-            ->whereIn('proposals.api_key_id', DB::table('api_keys')->whereNull('revoked_at')
-                ->where(fn (Builder $expiry) => $expiry->whereNull('expires_at')->orWhere('expires_at', '>', now()))->select('id'))
+            ->whereIn('proposals.api_key_id', $this->activeKeys())
             ->orderBy('proposals.id')->limit(self::CHUNK);
+    }
+
+    private function activeKeys(): Builder
+    {
+        return DB::table('api_keys')->whereNull('revoked_at')
+            ->where(fn (Builder $expiry) => $expiry->whereNull('expires_at')->orWhere('expires_at', '>', now()))->select('id');
     }
 
     private function hash(stdClass $draft): string
