@@ -16,6 +16,7 @@ use App\Models\Source;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\MysqlKeywordIndexService;
 use App\Services\MysqlKeywordLexemesService;
+use App\Services\Search\MysqlKeywordSearchDriver;
 use App\Services\SearchIndexWriterService;
 use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Database\Events\QueryExecuted;
@@ -239,14 +240,38 @@ it('keeps the same member results when restricted postings overflow the term lim
 
     $recounts = [];
     DB::connection()->beforeExecuting(static function (string $sql) use (&$recounts): void {
-        if (str_contains($sql, 'WITH eligible_posting_items')) {
+        if (str_contains($sql, 'eligible_posting_items')) {
             $recounts[] = $sql;
         }
     });
     expect($search()->json('result.structuredContent.results'))->toBe($before)
-        ->and($recounts)->toHaveCount(1)
-        // Every probe shares the plain IDs. MySQL copies a perimeter named here once per word.
-        ->and($recounts[0])->toContain('JSON_TABLE')->not->toContain('access_authorized');
+        // One statement counts the words and one reads the rare ones. MySQL copies the perimeter
+        // for every reference, so a reference per word would multiply its memory.
+        ->and($recounts)->toHaveCount(2);
+    foreach ($recounts as $recount) {
+        expect(substr_count($recount, 'brain_scoped_candidates AS'))->toBe(1);
+    }
+});
+
+it('counts overflowing words in MySQL and reads only those within the term limit', function (): void {
+    [$source] = mysqlKeywordEvalScope();
+    $visible = Item::factory()->for($source)->create(['title' => 'Rigging notes']);
+    $restricted = Item::factory()->for($source)->restricted()->create(['title' => 'Rigging notes']);
+    $write = static fn (Item $item, int $count, Closure $body): mixed => app(SearchIndexWriterService::class)
+        ->batchSections($item->id, fn () => ItemSection::factory()->for($item)->count($count)
+            ->sequence(fn (Sequence $sequence): array => ['anchor' => 'note-'.$sequence->index, 'heading' => 'Note', 'body' => $body($sequence->index)])
+            ->create());
+    // Inside the perimeter "tension" is one over the limit of 512 and "bamboo" is exactly on it.
+    $write($visible, 513, static fn (int $index): string => $index < 512 ? 'Tension bamboo' : 'Tension');
+    $write($restricted, 20, static fn (): string => 'Tension bamboo spar');
+
+    $driver = app(MysqlKeywordSearchDriver::class);
+    $words = MysqlKeywordLexemesService::partialQueries($source->organisation_id, ['tension', 'bamboo', 'spar']);
+    $allowedItems = DB::table('items')->where('visibility', '<>', VisibilityEnum::Restricted->value)->select('items.id');
+    $postings = collect((new ReflectionMethod($driver, 'scopedPostings'))->invoke($driver, $words, 5000, $allowedItems));
+
+    expect($postings->countBy('term')->all())->toBe([1 => 512])
+        ->and($postings->pluck('item_id')->unique()->all())->toBe([$visible->id]);
 });
 
 it('keeps the fallback within the statement budget in a large organisation', function (): void {

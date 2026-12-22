@@ -238,9 +238,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         $timeout = $this->partialTimeRemaining($deadline);
         if ($capped->isNotEmpty() && $timeout > 0) {
             try {
-                $scoped = collect($this->partialPostings(array_intersect_key($wordQueries, $capped->all()), $timeout, $allowedItems))
-                    ->groupBy('term')->filter(static fn ($termMatches): bool => $termMatches->count() <= self::PARTIAL_TERM_LIMIT);
-                $visible = [...$visible, ...$scoped->collapse()->all()];
+                $visible = [...$visible, ...$this->scopedPostings(array_intersect_key($wordQueries, $capped->all()), $timeout, $allowedItems)];
             } catch (PDOException $exception) {
                 if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
                     throw $exception;
@@ -267,44 +265,76 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     }
 
     /**
-     * Read at most one overflow row per term. The scoped retry authorizes the perimeter's items
-     * once and shares them across probes.
+     * Read at most one overflow row per term.
      *
      * @param  array<int, string>  $wordQueries
      * @return list<\stdClass>
      */
-    private function partialPostings(array $wordQueries, int $timeout, ?Builder $allowedItems = null): array
+    private function partialPostings(array $wordQueries, int $timeout): array
     {
-        $scopeSql = '';
-        $scopeBindings = [];
-        $scopeJoin = '';
-        if ($allowedItems !== null) {
-            $deadline = hrtime(true) + $timeout * 1_000_000;
-            // MySQL copies the whole perimeter into every probe that names it. Resolve it once and
-            // hand the probes plain IDs, or a sentence query holds over 100 MiB while it is prepared.
-            $eligibleItemIds = $this->eligibleItemIds((clone $allowedItems)->distinct(), $timeout);
-            $timeout = $this->partialTimeRemaining($deadline);
-            if ($eligibleItemIds === [] || $timeout === 0) {
-                return [];
-            }
-
-            $scopeSql = "WITH eligible_posting_items AS (SELECT id FROM JSON_TABLE(?, '$[*]' COLUMNS(id CHAR(36) PATH '$')) AS eligible_ids) ";
-            $scopeBindings = [json_encode($eligibleItemIds, JSON_THROW_ON_ERROR)];
-            $scopeJoin = ' INNER JOIN eligible_posting_items ON eligible_posting_items.id = mysql_keyword_sections.item_id';
-        }
-
         $probes = [];
         $termLimit = self::PARTIAL_TERM_LIMIT + 1;
         foreach (array_keys($wordQueries) as $position) {
-            $probes[] = "(SELECT section_id, item_id, {$position} AS term FROM mysql_keyword_sections$scopeJoin WHERE MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE) LIMIT $termLimit)";
+            $probes[] = "(SELECT section_id, item_id, {$position} AS term FROM mysql_keyword_sections WHERE MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE) LIMIT $termLimit)";
         }
 
         $postings = implode(' UNION ALL ', $probes);
 
         return array_values(DB::selectFromWriteConnection(
-            "{$scopeSql}SELECT /*+ MAX_EXECUTION_TIME($timeout) */ section_id, item_id, term FROM ($postings) AS partial_postings",
-            [...$scopeBindings, ...array_values($wordQueries)],
+            "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ section_id, item_id, term FROM ($postings) AS partial_postings",
+            array_values($wordQueries),
         ));
+    }
+
+    /**
+     * Authorized postings of the terms that stay within the term limit inside the perimeter.
+     * MySQL counts every term first, so PHP receives at most the limit for each term.
+     *
+     * MySQL copies the whole perimeter into each reference to it. Both statements name it once.
+     * One probe per term held over 100 MiB while a sentence query was prepared.
+     *
+     * @param  array<int, string>  $wordQueries
+     * @return list<\stdClass>
+     */
+    private function scopedPostings(array $wordQueries, int $timeout, Builder $allowedItems): array
+    {
+        $deadline = hrtime(true) + $timeout * 1_000_000;
+        $eligible = (clone $allowedItems)->distinct();
+        $isMatch = 'MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)';
+        $source = "FROM mysql_keyword_sections INNER JOIN ({$eligible->toSql()}) AS eligible_posting_items"
+            ." ON eligible_posting_items.id = mysql_keyword_sections.item_id WHERE $isMatch";
+        $read = static function (string $columns, array $queries, int $timeout) use ($source, $eligible): array {
+            return DB::selectFromWriteConnection(
+                "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ $columns $source",
+                [...array_values($queries), ...$eligible->getBindings(), implode(' ', $queries)],
+            );
+        };
+
+        $counts = implode(', ', array_map(static fn (int $position): string => "SUM($isMatch > 0) AS term_$position", array_keys($wordQueries)));
+        $frequencies = (array) ($read($counts, $wordQueries, $timeout)[0] ?? []);
+        $scopedQueries = array_filter($wordQueries, static function (int $position) use ($frequencies): bool {
+            $frequency = (int) ($frequencies["term_$position"] ?? 0);
+
+            return $frequency > 0 && $frequency <= self::PARTIAL_TERM_LIMIT;
+        }, ARRAY_FILTER_USE_KEY);
+        $timeout = $this->partialTimeRemaining($deadline);
+
+        if ($scopedQueries === [] || $timeout === 0) {
+            return [];
+        }
+
+        $matches = implode(', ', array_map(static fn (int $position): string => "$isMatch > 0 AS term_$position", array_keys($scopedQueries)));
+        $postings = [];
+
+        foreach ($read("mysql_keyword_sections.section_id, mysql_keyword_sections.item_id, $matches", $scopedQueries, $timeout) as $section) {
+            foreach (array_keys($scopedQueries) as $position) {
+                if ((int) $section->{"term_$position"} === 1) {
+                    $postings[] = (object) ['section_id' => $section->section_id, 'item_id' => $section->item_id, 'term' => $position];
+                }
+            }
+        }
+
+        return $postings;
     }
 
     /** @return list<string> */
