@@ -99,6 +99,9 @@ class HandleInertiaRequests extends Middleware
                     'sound_enabled' => $actor instanceof User
                         ? (bool) $actor->notification_sound_enabled
                         : false,
+                    // Distinguishes a newly resolved deferred payload from a
+                    // carried partial-reload prop when the counts happen to match.
+                    'resolved_at' => now('UTC')->toJSON(),
                 ];
             }),
             'projectAppearance' => [

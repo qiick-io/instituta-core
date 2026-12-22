@@ -28,6 +28,7 @@ type SharedNotificationProps = {
     notifications?: {
         unread_count: number;
         sound_enabled: boolean;
+        resolved_at?: string;
     };
 };
 

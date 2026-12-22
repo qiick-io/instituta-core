@@ -89,6 +89,7 @@ describe('held shared sidebar badges', () => {
         heldNotificationsShare('user-1', {
             unread_count: 3,
             sound_enabled: true,
+            resolved_at: '2026-12-22T18:00:00.000000Z',
         });
 
         expect(heldNotificationsShare('user-1', undefined)).toEqual({
@@ -101,6 +102,7 @@ describe('held shared sidebar badges', () => {
         heldNotificationsShare('user-1', {
             unread_count: 2,
             sound_enabled: false,
+            resolved_at: '2026-12-22T18:00:00.000000Z',
         });
         rememberHeldNotificationsUnreadCount('user-1', 0);
 
@@ -114,6 +116,7 @@ describe('held shared sidebar badges', () => {
         const originalShare = {
             unread_count: 2,
             sound_enabled: false,
+            resolved_at: '2026-12-22T18:00:00.000000Z',
         };
 
         heldNotificationsShare('user-1', originalShare);
@@ -125,10 +128,38 @@ describe('held shared sidebar badges', () => {
         });
     });
 
+    it('adopts a newly resolved notifications payload when the unread count matches the pre-read prop', () => {
+        const originalShare = {
+            unread_count: 1,
+            sound_enabled: false,
+            resolved_at: '2026-12-22T18:00:00.000000Z',
+        };
+
+        heldNotificationsShare('user-1', originalShare);
+        rememberHeldNotificationsUnreadCount('user-1', 0, originalShare);
+
+        expect(heldNotificationsShare('user-1', originalShare)).toEqual({
+            unread_count: 0,
+            sound_enabled: false,
+        });
+
+        expect(
+            heldNotificationsShare('user-1', {
+                unread_count: 1,
+                sound_enabled: false,
+                resolved_at: '2026-12-22T18:00:05.000000Z',
+            }),
+        ).toEqual({
+            unread_count: 1,
+            sound_enabled: false,
+        });
+    });
+
     it('replaces the confirmed count when the notifications prop actually changes', () => {
         const originalShare = {
             unread_count: 2,
             sound_enabled: false,
+            resolved_at: '2026-12-22T18:00:00.000000Z',
         };
 
         heldNotificationsShare('user-1', originalShare);
@@ -138,6 +169,7 @@ describe('held shared sidebar badges', () => {
             heldNotificationsShare('user-1', {
                 unread_count: 1,
                 sound_enabled: false,
+                resolved_at: '2026-12-22T18:00:05.000000Z',
             }),
         ).toEqual({
             unread_count: 1,
@@ -150,6 +182,7 @@ describe('held shared sidebar badges', () => {
         heldNotificationsShare('user-1', {
             unread_count: 4,
             sound_enabled: true,
+            resolved_at: '2026-12-22T18:00:00.000000Z',
         });
 
         expect(heldNotificationsShare('user-1', undefined)).toEqual({
@@ -162,6 +195,7 @@ describe('held shared sidebar badges', () => {
         heldNotificationsShare('user-1', {
             unread_count: 3,
             sound_enabled: false,
+            resolved_at: '2026-12-22T18:00:00.000000Z',
         });
 
         expect(heldNotificationsShare('user-2', undefined)).toBeUndefined();

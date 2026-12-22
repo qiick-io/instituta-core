@@ -6,6 +6,7 @@ type ReviewShare = {
 type NotificationsShare = {
     unread_count: number;
     sound_enabled: boolean;
+    resolved_at?: string;
 };
 
 /**
@@ -21,13 +22,32 @@ let heldNotifications: NotificationsShare | undefined;
 let lastNotificationsProp: NotificationsShare | undefined;
 let notificationsPropAtConfirmation: NotificationsShare | undefined;
 
-function notificationsSharesEqual(
-    left: NotificationsShare,
-    right: NotificationsShare,
+function notificationsHold(share: NotificationsShare): NotificationsShare {
+    return {
+        unread_count: share.unread_count,
+        sound_enabled: share.sound_enabled,
+    };
+}
+
+/**
+ * A partial reload can carry the same deferred payload again. A later
+ * resolution has a new `resolved_at` even when the unread count matches the
+ * prop seen at mark-read time.
+ */
+function isCarriedNotificationsShare(
+    incoming: NotificationsShare,
+    snapshot: NotificationsShare,
 ): boolean {
+    if (
+        incoming.resolved_at !== undefined &&
+        snapshot.resolved_at !== undefined
+    ) {
+        return incoming.resolved_at === snapshot.resolved_at;
+    }
+
     return (
-        left.unread_count === right.unread_count &&
-        left.sound_enabled === right.sound_enabled
+        incoming.unread_count === snapshot.unread_count &&
+        incoming.sound_enabled === snapshot.sound_enabled
     );
 }
 
@@ -132,12 +152,10 @@ export function heldNotificationsShare(
     if (notifications !== undefined) {
         lastNotificationsProp = notifications;
 
-        // A partial reload can still carry the prop from before mark-read.
-        // Keep the confirmed count until that prop actually changes.
         if (
             notificationsPropAtConfirmation !== undefined &&
             heldNotifications !== undefined &&
-            notificationsSharesEqual(
+            isCarriedNotificationsShare(
                 notifications,
                 notificationsPropAtConfirmation,
             )
@@ -145,11 +163,11 @@ export function heldNotificationsShare(
             return heldNotifications;
         }
 
-        heldNotifications = notifications;
+        heldNotifications = notificationsHold(notifications);
         notificationsPropAtConfirmation = undefined;
     }
 
-    return notifications ?? heldNotifications;
+    return heldNotifications;
 }
 
 /**
