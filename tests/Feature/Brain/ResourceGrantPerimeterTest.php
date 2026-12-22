@@ -240,10 +240,11 @@ it('counts only authorized proposals and gap references in an inheriting product
         ->and($visibleProposals(BrainResourceRegistryService::EXPORT))->toBe([]);
 
     if (DB::getDriverName() === 'mysql') {
-        // DISTINCT keeps MySQL from merging the proposal and base-revision perimeters
-        // into a per-row scan that compares computed record keys.
+        // Each proposal proves its own key and base revision. A shared key set would hold every
+        // authorized proposal and revision of the organisation in memory for one page.
         $sql = app(BrainPerimeterQueryService::class)->restrict(Proposal::query(), $perimeter)->toSql();
-        expect(substr_count($sql, 'select distinct `record_key`, `boundary_key`'))->toBe(2);
+        expect($sql)->toContain('`review_candidate`.`record_id` = `proposals`.`id`', '`item_revisions`.`id` = `base_revision`.`id`')
+            ->not->toContain('select distinct `record_key`');
     }
 
     $source->forceFill(['personal_data_consent_id' => null])->save();

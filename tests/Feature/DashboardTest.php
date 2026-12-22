@@ -13,6 +13,11 @@ use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\BrainMapService;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia as Assert;
 
 beforeEach(function (): void {
@@ -147,4 +152,32 @@ it('ignores a principal of another user', function (): void {
     $this->actingAs(User::factory()->create())
         ->get(route('dashboard'))
         ->assertInertia(fn (Assert $page) => $page->where('hasPerimeter', false));
+});
+
+it('counts a large brain without binding every item to one statement', function (): void {
+    ['organisation' => $acme, 'source' => $source] = dashboardOrganisation('Acme', 1);
+    $item = Item::query()->where('source_id', $source->id)->sole();
+    $copies = array_map(static fn (int $position): array => [
+        ...Arr::except($item->getRawOriginal(), 'perimeter_record_key'), 'id' => (string) Str::uuid(),
+        'path' => "rules/copy-{$position}.md", 'stable_key' => "rules/copy-{$position}",
+    ], range(1, BrainMapService::ITEM_ID_BATCH_SIZE));
+    foreach (array_chunk($copies, 100) as $rows) {
+        Item::query()->insert($rows);
+    }
+
+    $owner = dashboardUser($acme, RoleEnum::Owner);
+    $largestBindingCount = 0;
+    DB::listen(static function (QueryExecuted $query) use (&$largestBindingCount): void {
+        $largestBindingCount = max($largestBindingCount, count($query->bindings));
+    });
+
+    $this->actingAs($owner)->withSession([])->get(route('dashboard'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->loadDeferredProps('overview', fn (Assert $deferred) => $deferred
+                ->where('contentStats.items_count', 1001)
+                ->where('contentStats.sections_count', 1)
+                ->where('areaCounts', [['area' => 'rules', 'count' => 1001]])
+                ->where('sources.0.items_count', 1001)));
+
+    expect($largestBindingCount)->toBeLessThanOrEqual(BrainMapService::ITEM_ID_BATCH_SIZE);
 });
