@@ -228,12 +228,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         $timeout = $this->partialTimeRemaining($deadline);
         $allowed = [];
         if ($itemIds !== [] && $timeout > 0) {
-            $eligible = (clone $allowedItems)->whereIn('items.id', $itemIds);
-            $eligibleSql = $eligible->toSql();
-            $allowed = array_fill_keys(array_column(DB::selectFromWriteConnection(
-                "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ id FROM ($eligibleSql) AS eligible_candidates",
-                $eligible->getBindings(),
-            ), 'id'), true);
+            $allowed = array_fill_keys($this->eligibleItemIds((clone $allowedItems)->whereIn('items.id', $itemIds), $timeout), true);
         }
         $visible = $uncapped->collapse()->filter(static fn (\stdClass $match): bool => isset($allowed[$match->item_id]))->values()->all();
 
@@ -243,9 +238,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         $timeout = $this->partialTimeRemaining($deadline);
         if ($capped->isNotEmpty() && $timeout > 0) {
             try {
-                $scoped = collect($this->partialPostings(array_intersect_key($wordQueries, $capped->all()), $timeout, $allowedItems))
-                    ->groupBy('term')->filter(static fn ($termMatches): bool => $termMatches->count() <= self::PARTIAL_TERM_LIMIT);
-                $visible = [...$visible, ...$scoped->collapse()->all()];
+                $visible = [...$visible, ...$this->scopedPostings(array_intersect_key($wordQueries, $capped->all()), $timeout, $allowedItems)];
             } catch (PDOException $exception) {
                 if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
                     throw $exception;
@@ -272,38 +265,93 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     }
 
     /**
-     * Read at most one overflow row per term. The scoped retry authorizes only items
-     * with at least one of the capped terms and shares their authorization across probes.
+     * Read at most one overflow row per term.
      *
      * @param  array<int, string>  $wordQueries
      * @return list<\stdClass>
      */
-    private function partialPostings(array $wordQueries, int $timeout, ?Builder $allowedItems = null): array
+    private function partialPostings(array $wordQueries, int $timeout): array
     {
-        $scopeSql = '';
-        $scopeBindings = [];
-        $scopeJoin = '';
-        if ($allowedItems !== null) {
-            $matchingItems = DB::table('mysql_keyword_sections')->select('item_id')
-                ->whereRaw('MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)', [implode(' ', $wordQueries)]);
-            $eligible = (clone $allowedItems)->whereIn('items.id', $matchingItems)->distinct();
-            $scopeSql = 'WITH eligible_posting_items AS ('.$eligible->toSql().') ';
-            $scopeBindings = $eligible->getBindings();
-            $scopeJoin = ' INNER JOIN eligible_posting_items ON eligible_posting_items.id = mysql_keyword_sections.item_id';
-        }
-
         $probes = [];
         $termLimit = self::PARTIAL_TERM_LIMIT + 1;
         foreach (array_keys($wordQueries) as $position) {
-            $probes[] = "(SELECT section_id, item_id, {$position} AS term FROM mysql_keyword_sections$scopeJoin WHERE MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE) LIMIT $termLimit)";
+            $probes[] = "(SELECT section_id, item_id, {$position} AS term FROM mysql_keyword_sections WHERE MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE) LIMIT $termLimit)";
         }
 
         $postings = implode(' UNION ALL ', $probes);
 
         return array_values(DB::selectFromWriteConnection(
-            "{$scopeSql}SELECT /*+ MAX_EXECUTION_TIME($timeout) */ section_id, item_id, term FROM ($postings) AS partial_postings",
-            [...$scopeBindings, ...array_values($wordQueries)],
+            "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ section_id, item_id, term FROM ($postings) AS partial_postings",
+            array_values($wordQueries),
         ));
+    }
+
+    /**
+     * Authorized postings of the terms that stay within the term limit inside the perimeter.
+     * MySQL counts every term first. Another session can add matches before the second statement,
+     * so that statement counts again and leaves out only the terms that have grown past the limit.
+     *
+     * MySQL copies the whole perimeter into each reference to it. Both statements name it once.
+     * One probe per term held over 100 MiB while a sentence query was prepared.
+     *
+     * @param  array<int, string>  $wordQueries
+     * @return list<\stdClass>
+     */
+    private function scopedPostings(array $wordQueries, int $timeout, Builder $allowedItems): array
+    {
+        $deadline = hrtime(true) + $timeout * 1_000_000;
+        $eligible = (clone $allowedItems)->distinct();
+        $isMatch = 'MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)';
+        $source = "FROM mysql_keyword_sections INNER JOIN ({$eligible->toSql()}) AS eligible_posting_items"
+            ." ON eligible_posting_items.id = mysql_keyword_sections.item_id WHERE $isMatch";
+        $read = static function (string $select, array $queries, int $timeout) use ($eligible): array {
+            return DB::selectFromWriteConnection(
+                "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ $select",
+                [...array_values($queries), ...$eligible->getBindings(), implode(' ', $queries)],
+            );
+        };
+
+        $counts = implode(', ', array_map(static fn (int $position): string => "SUM($isMatch > 0) AS term_$position", array_keys($wordQueries)));
+        $frequencies = (array) ($read("$counts $source", $wordQueries, $timeout)[0] ?? []);
+        $scopedQueries = array_filter($wordQueries, static function (int $position) use ($frequencies): bool {
+            $frequency = (int) ($frequencies["term_$position"] ?? 0);
+
+            return $frequency > 0 && $frequency <= self::PARTIAL_TERM_LIMIT;
+        }, ARRAY_FILTER_USE_KEY);
+        $timeout = $this->partialTimeRemaining($deadline);
+
+        if ($scopedQueries === [] || $timeout === 0) {
+            return [];
+        }
+
+        $positions = array_keys($scopedQueries);
+        $matches = implode(', ', array_map(static fn (int $position): string => "$isMatch > 0 AS term_$position", $positions));
+        $totals = implode(', ', array_map(static fn (int $position): string => "SUM(term_$position) OVER () AS total_$position", $positions));
+        $isWithinLimit = implode(' OR ', array_map(
+            static fn (int $position): string => "(term_$position = 1 AND total_$position <= ".self::PARTIAL_TERM_LIMIT.')',
+            $positions,
+        ));
+        $sections = $read("* FROM (SELECT matched.*, $totals FROM (SELECT mysql_keyword_sections.section_id, mysql_keyword_sections.item_id, $matches $source) AS matched) AS counted WHERE $isWithinLimit", $scopedQueries, $timeout);
+        $postings = [];
+
+        foreach ($sections as $section) {
+            foreach ($positions as $position) {
+                if ((int) $section->{"term_$position"} === 1 && (int) $section->{"total_$position"} <= self::PARTIAL_TERM_LIMIT) {
+                    $postings[] = (object) ['section_id' => $section->section_id, 'item_id' => $section->item_id, 'term' => $position];
+                }
+            }
+        }
+
+        return $postings;
+    }
+
+    /** @return list<string> */
+    private function eligibleItemIds(Builder $eligible, int $timeout): array
+    {
+        return array_column(DB::selectFromWriteConnection(
+            "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ id FROM ({$eligible->toSql()}) AS eligible_candidates",
+            $eligible->getBindings(),
+        ), 'id');
     }
 
     private function partialTimeRemaining(float $deadline): int
