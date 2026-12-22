@@ -979,8 +979,19 @@ it('requires human review for credential changes to native rules and preserves p
     $this->native->forceFill(['maximum_trust_level' => 'untrusted', 'trust_level' => 'untrusted'])->save();
     $context()->assertJsonCount(0, 'result.structuredContent.rules')
         ->assertJsonPath('result.structuredContent.sections.0.authority', 'evidence');
+    nativeRoutingCall($publisher['plain'], [
+        ...$update, 'base_revision_id' => $currentRevision, 'base_content_hash' => $item->content_hash,
+        'body' => 'Schedule delivery inspections after closing the service.',
+    ])->assertJsonPath('result.structuredContent.routing_reason', 'governing_requires_review')
+        ->assertJsonPath('result.structuredContent.outcome', 'queued_for_review')
+        ->assertJsonMissingPath('result.structuredContent.revision_id');
 
     $this->native->forceFill(['maximum_trust_level' => 'authoritative', 'trust_level' => 'authoritative'])->save();
+    $context()->assertJsonCount(1, 'result.structuredContent.rules')
+        ->assertJsonPath('result.structuredContent.rules.0.statement', $rule['body'])
+        ->assertJsonPath('result.structuredContent.rules.0.trust', 'authoritative');
+    $this->assertDatabaseCount('item_revisions', 2);
+
     $delete = nativeRoutingCall($publisher['plain'], [
         ...$update, 'action' => 'delete', 'body' => null, 'base_revision_id' => $currentRevision, 'base_content_hash' => $item->content_hash,
     ])->assertJsonPath('result.structuredContent.routing_reason', 'governing_requires_review')
@@ -989,10 +1000,12 @@ it('requires human review for credential changes to native rules and preserves p
     $this->patch(route('review.proposals.update', $delete), ['status' => 'accepted'])
         ->assertRedirect(route('review.proposals.show', $delete))->assertSessionDoesntHaveErrors();
     $tombstone = Proposal::query()->findOrFail($delete)->item_revision_id;
+    $this->native->forceFill(['maximum_trust_level' => 'untrusted', 'trust_level' => 'untrusted'])->save();
     nativeRoutingCall($publisher['plain'], [
         ...$update, 'action' => 'restore', 'body' => null, 'base_revision_id' => $tombstone, 'restore_revision_id' => $original,
     ])->assertJsonPath('result.structuredContent.routing_reason', 'governing_requires_review')
         ->assertJsonPath('result.structuredContent.status', 'open');
+    $this->native->forceFill(['maximum_trust_level' => 'authoritative', 'trust_level' => 'authoritative'])->save();
     $this->assertDatabaseEmpty('items');
     $this->assertDatabaseCount('item_revisions', 3);
 

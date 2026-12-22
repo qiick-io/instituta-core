@@ -259,13 +259,13 @@ final readonly class NativePublishingPolicyService
     /**
      * Native creates use validated classification, edits preserve it, and restores copy a
      * pinned revision. Review future or conditional policy without evaluating today's applicability.
+     * A source demotion suppresses authority on reads and leaves stored trust available for reinstatement.
      */
     private function credentialReviewReason(Proposal $proposal, Source $source, ?Item $current): ?string
     {
         $currentTrust = $current->trust_level ?? TrustLevelEnum::Untrusted;
         $isCurrent = $current === null || $current->status->isCurrent();
-        $isAuthoritativeSource = $source->trust_level === TrustLevelEnum::Authoritative;
-        if ($current !== null && $isAuthoritativeSource && $currentTrust === TrustLevelEnum::Authoritative
+        if ($current !== null && $currentTrust === TrustLevelEnum::Authoritative
             && $isCurrent && (in_array($current->type, ['rule', 'decision'], true) || SectionRetrievalService::isRule($current))) {
             return self::GOVERNING_REQUIRES_REVIEW;
         }
@@ -284,7 +284,7 @@ final readonly class NativePublishingPolicyService
             $trust = TrustLevelEnum::tryFrom((string) ($classification['trust'] ?? TrustLevelEnum::Untrusted->value));
         }
 
-        if ($trust === null || ! is_string($type) || ($isCurrent && $isAuthoritativeSource
+        if ($trust === null || ! is_string($type) || ($isCurrent
             && $trust === TrustLevelEnum::Authoritative && in_array($type, ['rule', 'decision'], true))) {
             return self::GOVERNING_REQUIRES_REVIEW;
         }
