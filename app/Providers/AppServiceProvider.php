@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\Console\ResilientQueueWorkCommand;
 use App\Contracts\SearchIndexContract;
+use App\Database\ReviewMySqlConnection;
 use App\Enums\EmailTemplateTypeEnum;
 use App\Http\Client\OutboundHttpFactory;
 use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
@@ -49,6 +50,7 @@ use Illuminate\Auth\Events\Logout;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\ConnectionEstablished;
 use Illuminate\Database\Events\QueryExecuted;
@@ -102,6 +104,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        Connection::resolverFor('mysql', static fn ($pdo, $database, $prefix, $config) => new ReviewMySqlConnection($pdo, $database, $prefix, $config));
         $this->app->singleton(HttpFactory::class, OutboundHttpFactory::class);
         $this->app->extend(WorkCommand::class, fn (): WorkCommand => new ResilientQueueWorkCommand(
             $this->app->make('queue.worker'), $this->app->make('cache.store'),
