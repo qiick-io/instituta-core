@@ -288,7 +288,8 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
 
     /**
      * Authorized postings of the terms that stay within the term limit inside the perimeter.
-     * MySQL counts every term first, so PHP receives at most the limit for each term.
+     * MySQL counts every term first. Another session can add matches before the second statement,
+     * so that statement has its own row limit and terms that grew past theirs are dropped.
      *
      * MySQL copies the whole perimeter into each reference to it. Both statements name it once.
      * One probe per term held over 100 MiB while a sentence query was prepared.
@@ -303,15 +304,15 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         $isMatch = 'MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)';
         $source = "FROM mysql_keyword_sections INNER JOIN ({$eligible->toSql()}) AS eligible_posting_items"
             ." ON eligible_posting_items.id = mysql_keyword_sections.item_id WHERE $isMatch";
-        $read = static function (string $columns, array $queries, int $timeout) use ($source, $eligible): array {
+        $read = static function (string $columns, array $queries, int $timeout, int $rowLimit) use ($source, $eligible): array {
             return DB::selectFromWriteConnection(
-                "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ $columns $source",
+                "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ $columns $source LIMIT $rowLimit",
                 [...array_values($queries), ...$eligible->getBindings(), implode(' ', $queries)],
             );
         };
 
         $counts = implode(', ', array_map(static fn (int $position): string => "SUM($isMatch > 0) AS term_$position", array_keys($wordQueries)));
-        $frequencies = (array) ($read($counts, $wordQueries, $timeout)[0] ?? []);
+        $frequencies = (array) ($read($counts, $wordQueries, $timeout, 1)[0] ?? []);
         $scopedQueries = array_filter($wordQueries, static function (int $position) use ($frequencies): bool {
             $frequency = (int) ($frequencies["term_$position"] ?? 0);
 
@@ -324,11 +325,21 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         }
 
         $matches = implode(', ', array_map(static fn (int $position): string => "$isMatch > 0 AS term_$position", array_keys($scopedQueries)));
+        $rowLimit = count($scopedQueries) * self::PARTIAL_TERM_LIMIT;
+        $sections = $read("mysql_keyword_sections.section_id, mysql_keyword_sections.item_id, $matches", $scopedQueries, $timeout, $rowLimit + 1);
+
+        // A cut-off result understates every term's frequency, so none of them can be ranked.
+        if (count($sections) > $rowLimit) {
+            return [];
+        }
+
         $postings = [];
 
-        foreach ($read("mysql_keyword_sections.section_id, mysql_keyword_sections.item_id, $matches", $scopedQueries, $timeout) as $section) {
-            foreach (array_keys($scopedQueries) as $position) {
-                if ((int) $section->{"term_$position"} === 1) {
+        foreach (array_keys($scopedQueries) as $position) {
+            $matching = array_filter($sections, static fn (\stdClass $section): bool => (int) $section->{"term_$position"} === 1);
+
+            if (count($matching) <= self::PARTIAL_TERM_LIMIT) {
+                foreach ($matching as $section) {
                     $postings[] = (object) ['section_id' => $section->section_id, 'item_id' => $section->item_id, 'term' => $position];
                 }
             }

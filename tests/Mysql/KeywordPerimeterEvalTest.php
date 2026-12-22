@@ -274,6 +274,59 @@ it('counts overflowing words in MySQL and reads only those within the term limit
         ->and($postings->pluck('item_id')->unique()->all())->toBe([$visible->id]);
 });
 
+it('keeps the term limit when matches are committed between the count and the read', function (int $lateMatches, array $expected): void {
+    [$source] = mysqlKeywordEvalScope();
+    $item = Item::factory()->for($source)->create(['title' => 'Rigging notes']);
+    $write = static fn (string $body, int $count): mixed => app(SearchIndexWriterService::class)
+        ->batchSections($item->id, fn () => ItemSection::factory()->for($item)->count($count)
+            ->sequence(fn (Sequence $sequence): array => ['anchor' => Str::slug($body).'-'.$sequence->index, 'heading' => 'Note', 'body' => $body])
+            ->create());
+    $write('Tension', 1);
+    $write('Bamboo', 2);
+    $template = ItemSection::query()->where('item_id', $item->id)->where('body', 'Tension')->sole();
+
+    $reader = DB::connection();
+    config(['database.connections.concurrent_writer' => $reader->getConfig()]);
+    $writer = DB::connection('concurrent_writer');
+    $statements = [];
+    $reader->listen(static function (QueryExecuted $query) use ($reader, $writer, $template, $lateMatches, &$statements): void {
+        if ($query->connection !== $reader || ! str_contains($query->sql, 'eligible_posting_items')) {
+            return;
+        }
+
+        $statements[] = $query->sql;
+
+        if (count($statements) === 1) {
+            $posting = (array) $writer->table('mysql_keyword_sections')->where('section_id', $template->id)->sole();
+            $section = (array) $writer->table('item_sections')->where('id', $template->id)->sole();
+            $copies = array_map(static fn (int $position): array => ['id' => Str::uuid7()->toString(), 'anchor' => "late-$position"], range(1, $lateMatches));
+            foreach (array_chunk($copies, 100) as $rows) {
+                $writer->table('item_sections')->insert(array_map(static fn (array $row): array => [...$section, ...$row], $rows));
+                $writer->table('mysql_keyword_sections')->insert(array_map(static fn (array $row): array => [...$posting, 'section_id' => $row['id']], $rows));
+            }
+        }
+    });
+
+    $driver = app(MysqlKeywordSearchDriver::class);
+    $queries = MysqlKeywordLexemesService::partialQueries($source->organisation_id, ['tension', 'bamboo']);
+    $allowedItems = DB::table('items')->select('items.id');
+    $reader->statement('SET SESSION TRANSACTION ISOLATION LEVEL READ COMMITTED');
+
+    try {
+        $postings = $reader->transaction(fn (): array => (new ReflectionMethod($driver, 'scopedPostings'))->invoke($driver, $queries, 20000, $allowedItems));
+    } finally {
+        $reader->statement('SET SESSION TRANSACTION ISOLATION LEVEL REPEATABLE READ');
+        $writer->disconnect();
+    }
+
+    expect($statements)->toHaveCount(2)
+        ->and($statements[1])->toEndWith('LIMIT '.(2 * 512 + 1))
+        ->and(collect($postings)->countBy('term')->all())->toBe($expected);
+})->with([
+    'the read reaches its row limit' => [1100, []],
+    'one word grows past its own limit' => [600, [1 => 2]],
+]);
+
 it('keeps the fallback within the statement budget in a large organisation', function (): void {
     [$source, $key] = mysqlKeywordEvalScope();
     $item = Item::factory()->for($source)->create(['title' => 'Workshop optics motions ledger']);
