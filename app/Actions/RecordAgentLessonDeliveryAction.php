@@ -21,18 +21,19 @@ final class RecordAgentLessonDeliveryAction
         try {
             return DB::transaction(function () use ($lesson, $session): bool {
                 $this->totals->shareOrganisation($lesson->organisation_id);
+                $deliveredAt = now('UTC');
                 $isClaimed = DB::table('agent_lesson_deliveries')->insertOrIgnore([
                     'lesson_id' => $lesson->id,
                     'agent_session_id' => $session,
                     'product_id' => $lesson->product_id,
                     'activity_type' => $lesson->activity_type,
-                    'delivered_at' => now(),
+                    'delivered_at' => $deliveredAt,
                 ]) === 1;
 
                 // The claim expires with its session, so count it now.
                 if ($isClaimed && $lesson->item_id !== null) {
                     $this->totals->addItems([[
-                        'item_id' => $lesson->item_id, 'day' => now('UTC')->toDateString(), 'section_key' => BrainCallUsageData::WHOLE_ITEM,
+                        'item_id' => $lesson->item_id, 'day' => $deliveredAt->toDateString(), 'section_key' => BrainCallUsageData::WHOLE_ITEM,
                         'organisation_id' => $lesson->organisation_id, ...BrainUsageTotalsService::NO_ITEM_HITS, 'lesson_deliveries' => 1,
                     ]]);
                 }

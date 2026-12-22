@@ -20,6 +20,7 @@ use App\Models\AgentLesson;
 use App\Models\AgentSession;
 use App\Models\ApiKey;
 use App\Models\Company;
+use App\Models\ContextFreeze;
 use App\Models\ContractCall;
 use App\Models\Item;
 use App\Models\ItemSection;
@@ -62,6 +63,20 @@ function usageItem(): Item
 {
     return Item::factory()->for(Source::factory()->create(['organisation_id' => test()->organisation->id]))
         ->create(['organisation_id' => test()->organisation->id]);
+}
+
+function usageLesson(Item $item): AgentLesson
+{
+    $lesson = new AgentLesson;
+    $lesson->forceFill([
+        'id' => (string) Str::uuid(),
+        'organisation_id' => test()->organisation->id, 'product_id' => test()->product->id, 'source_id' => $item->source_id,
+        'proposal_id' => Proposal::factory()->create(['organisation_id' => test()->organisation->id])->id, 'item_id' => $item->id,
+        'activity_type' => 'support', 'outcome_kind' => 'mistake', 'situation' => 's', 'what_happened' => 'w', 'takeaway' => 't',
+        'scope' => ['product_id' => test()->product->id], 'expires_at' => now()->addDay(),
+    ])->save();
+
+    return $lesson;
 }
 
 function rollUpUsage(): int
@@ -209,14 +224,7 @@ it('summarises a day by operation, product, client and item', function (): void 
 
 it('counts a lesson delivery once and keeps the count after its session is pruned', function (): void {
     $item = usageItem();
-    $lesson = new AgentLesson;
-    $lesson->forceFill([
-        'id' => (string) Str::uuid(),
-        'organisation_id' => $this->organisation->id, 'product_id' => $this->product->id, 'source_id' => $item->source_id,
-        'proposal_id' => Proposal::factory()->create(['organisation_id' => $this->organisation->id])->id, 'item_id' => $item->id,
-        'activity_type' => 'support', 'outcome_kind' => 'mistake', 'situation' => 's', 'what_happened' => 'w', 'takeaway' => 't',
-        'scope' => ['product_id' => $this->product->id], 'expires_at' => now()->addDay(),
-    ])->save();
+    $lesson = usageLesson($item);
     [$first, $second] = [AgentSession::factory()->create()->id, AgentSession::factory()->create()->id];
 
     $deliver = app(RecordAgentLessonDeliveryAction::class);
@@ -227,6 +235,34 @@ it('counts a lesson delivery once and keeps the count after its session is prune
     $this->assertDatabaseEmpty('agent_lesson_deliveries');
     expect(usageRows('brain_item_days'))->toHaveCount(1)
         ->and(usageRows('brain_item_days')[0])->toMatchArray(['day' => '2026-12-22', 'section_key' => '', 'context_hits' => 0, 'lesson_deliveries' => 2]);
+});
+
+it('counts a delivery on the day of its own timestamp when midnight passes meanwhile', function (): void {
+    $lesson = usageLesson(usageItem());
+    $session = AgentSession::factory()->create()->id;
+    $this->travelTo('2026-12-22 23:59:59');
+    DB::listen(function ($query): void {
+        if (str_contains($query->sql, 'agent_lesson_deliveries')) {
+            $this->travelTo('2026-12-23 00:00:00');
+        }
+    });
+
+    expect(app(RecordAgentLessonDeliveryAction::class)->execute($lesson, $session))->toBeTrue()
+        ->and(DB::table('agent_lesson_deliveries')->value('delivered_at'))->toBe('2026-12-22 23:59:59')
+        ->and(usageRows('brain_item_days')[0]['day'])->toBe('2026-12-22');
+});
+
+it('does not recreate totals that are past their retention', function (): void {
+    $item = usageItem();
+    foreach (['2024-11-21 23:59:59', '2024-11-22 00:00:00'] as $calledAt) {
+        usageCall(['called_at' => $calledAt, 'sections' => [$item->id => ['a']]]);
+    }
+
+    expect(rollUpUsage())->toBe(2)
+        ->and(array_column(usageRows('brain_call_days'), 'day'))->toBe(['2024-11-22'])
+        ->and(array_column(usageRows('brain_item_days'), 'day'))->toBe(['2024-11-22'])
+        // Counted or skipped, the call can now be pruned.
+        ->and(ContractCall::query()->whereNull('rolled_up_at')->exists())->toBeFalse();
 });
 
 it('counts a backlog in bounded batches', function (): void {
@@ -270,8 +306,9 @@ it('ignores a call that a running request records after its client was erased', 
     $this->assertDatabaseEmpty('brain_call_days');
 });
 
-it('continues the task when REST or MCP reuses the session', function (): void {
-    VaultVersion::factory()->for($this->organisation)->create(['sequence' => 1]);
+it('continues the task while the session is reused and starts one when a freeze replaces it', function (): void {
+    $frozen = VaultVersion::factory()->for($this->organisation)->create(['sequence' => 1]);
+    VaultVersion::factory()->for($this->organisation)->create(['sequence' => 2]);
     $principal = app(GrantOrganisationAccessAction::class)->execute(User::factory()->create(), $this->organisation, RoleEnum::Owner);
     $key = app(CreateApiKeyAction::class)->execute(
         principal: $principal, name: 'Agent', scopeType: ScopeTypeEnum::Organisation, scopeId: $this->organisation->id,
@@ -285,6 +322,16 @@ it('continues the task when REST or MCP reuses the session', function (): void {
 
     expect(ContractCall::query()->orderBy('id')->pluck('is_task_start')->all())->toBe([true, false])
         ->and(ContractCall::query()->pluck('agent_session_id')->unique()->all())->toBe([$session]);
+
+    // A freeze serves another snapshot, so the call gets a fresh session and starts a new task.
+    ContextFreeze::factory()->create([
+        'organisation_id' => $this->organisation->id, 'vault_version_id' => $frozen->id, 'frozen_by_principal_id' => $principal->id,
+    ]);
+    $freshSession = $context(['session' => $session])->json('session');
+    $context(['session' => $freshSession])->assertJsonPath('session', $freshSession);
+
+    expect($freshSession)->toBeString()->not->toBe($session)
+        ->and(ContractCall::query()->orderBy('id')->pluck('is_task_start')->all())->toBe([true, false, true, false]);
 });
 
 it('counts older calls without a client but leaves their items unmeasured', function (): void {

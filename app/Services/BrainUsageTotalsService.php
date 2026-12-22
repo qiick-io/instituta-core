@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use Carbon\CarbonImmutable;
 use Illuminate\Database\Query\Expression;
 use Illuminate\Support\Facades\DB;
 
@@ -17,7 +18,15 @@ final class BrainUsageTotalsService
 
     public const array NO_ITEM_HITS = ['context_hits' => 0, 'search_hits' => 0, 'read_hits' => 0, 'lesson_deliveries' => 0];
 
+    private const int RETENTION_MONTHS = 25;
+
     private const int BATCH_SIZE = 500;
+
+    /** Totals before this day are pruned and must not be written again. */
+    public static function firstKeptDay(): string
+    {
+        return CarbonImmutable::now('UTC')->startOfDay()->subMonthsNoOverflow(self::RETENTION_MONTHS)->toDateString();
+    }
 
     /** Client erasure holds this row exclusively, so it never interleaves with a writer of totals. */
     public function shareOrganisation(string $organisationId): void

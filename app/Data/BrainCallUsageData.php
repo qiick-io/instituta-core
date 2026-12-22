@@ -33,7 +33,8 @@ final readonly class BrainCallUsageData
     /**
      * An anchor is made from its heading, which can name a person, so only a keyed hash is stored.
      * Row IDs of `item_sections` do not work here: snapshots have none and native edits replace them.
-     * A new application key starts new section histories. Item totals continue.
+     * A new application key starts new section histories, even with the old one in APP_PREVIOUS_KEYS.
+     * A view by section must show the days before its first current key as missing, never as zero.
      */
     public static function sectionKey(string $itemId, string $anchor): string
     {

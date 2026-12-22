@@ -337,7 +337,8 @@ final class IndexedContractService
             $usage->forTask(
                 $apiKey->metadata['lesson_activity_type'] ?? $lessonRecall?->activity,
                 $session,
-                isTaskStart: $suppliedSession === null,
+                // A freeze or a newer snapshot can replace the supplied session.
+                isTaskStart: $suppliedSession === null || $session !== $suppliedSession,
             ),
         );
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\ContractCall;
+use App\Services\BrainUsageTotalsService;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -13,8 +14,6 @@ use Illuminate\Support\Facades\DB;
 final class InstitutaPruneBrainStatsCommand extends Command
 {
     private const int CALL_RETENTION_MONTHS = 13;
-
-    private const int TOTAL_RETENTION_MONTHS = 25;
 
     private const int BATCH_SIZE = 1000;
 
@@ -28,7 +27,7 @@ final class InstitutaPruneBrainStatsCommand extends Command
         // A call waits for the rollup, however late. Calls without an organisation have no totals.
         $calls = ContractCall::query()->where('called_at', '<', $today->subMonthsNoOverflow(self::CALL_RETENTION_MONTHS))
             ->where(fn ($counted) => $counted->whereNotNull('rolled_up_at')->orWhereNull('organisation_id'));
-        $firstKeptDay = $today->subMonthsNoOverflow(self::TOTAL_RETENTION_MONTHS)->toDateString();
+        $firstKeptDay = BrainUsageTotalsService::firstKeptDay();
         $isDryRun = (bool) $this->option('dry-run');
 
         $deletedCalls = $isDryRun ? $calls->count() : 0;

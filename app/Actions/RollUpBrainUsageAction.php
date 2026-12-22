@@ -80,6 +80,7 @@ final class RollUpBrainUsageAction
         $companies = $this->companiesByProduct($calls);
         $erased = DB::table('offboarding_requests')->where('status', OffboardingStatusEnum::Erased->value)
             ->whereIn('company_id', [...array_values($companies), ...$calls->pluck('company_id')->filter()->unique()])->pluck('company_id')->flip();
+        $firstKeptDay = BrainUsageTotalsService::firstKeptDay();
         $rows = [];
         $items = [];
 
@@ -96,6 +97,10 @@ final class RollUpBrainUsageAction
             }
 
             $day = CarbonImmutable::parse($call->called_at, 'UTC')->toDateString();
+            if ($day < $firstKeptDay) {
+                continue;
+            }
+
             $dimensions = [
                 'day' => $day,
                 'organisation_id' => $call->organisation_id,
