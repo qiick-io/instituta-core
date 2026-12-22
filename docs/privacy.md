@@ -75,7 +75,7 @@ Out of the box (Art. 25):
 - **Off until the operator turns it on:** the AI assistant, registration, API or MCP writes to
   the brain, and the Have I Been Pwned password check.
 - **Optional fields:** last name, username, passkeys and two-factor authentication.
-- **Retention:** the data retention setting governs general activity, with a 365-day minimum. Security activity is kept for the longer of that setting or 730 days. The newest entries of each log are kept past these ages; set **Keep the latest entries** to `0` to turn that off. Notifications are pruned
+- **Retention:** the data retention setting governs general activity, with a 365-day minimum. Security activity is kept for the longer of that setting or 730 days. The newest entries of each log are kept past these ages; set **Latest entries kept per log** to `0` to turn that off. Notifications are pruned
   after 30 days and password resets expire on their own.
 - **Nothing leaves the server unless configured:** no telemetry; only the AI provider, the
   source remotes and, when turned on, Have I Been Pwned are contacted.

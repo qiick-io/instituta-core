@@ -2,16 +2,20 @@
 
 declare(strict_types=1);
 
+use App\Actions\RecordActivityPurgeAction;
 use App\Models\Activity;
 use App\Models\User;
 use App\Services\ActivityRetentionService;
 use App\Services\SettingsRepositoryService;
 use Database\Seeders\PermissionSeeder;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Foundation\Testing\WithConsoleEvents;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Exceptions;
 use Inertia\Testing\AssertableInertia;
 use Qiick\Audit\Audit;
+
+uses(WithConsoleEvents::class);
 
 beforeEach(fn () => useSharedLockStore());
 
@@ -22,10 +26,10 @@ function loggedActivity(string $logName, int $ageInDays): void
     DB::table('activity_log')->where('description', "{$logName}-{$ageInDays}")->update(['created_at' => now('UTC')->subDays($ageInDays)]);
 }
 
-it('prunes with the saved policy and records the result', function (): void {
-    // The entry limit needs a purge outside the test transaction; the next test covers its wiring.
+it('purges with the saved policy: maximum age, newest entries, security minimum and legal holds', function (): void {
+    // A live purge with an entry limit refuses to run inside the test transaction; the dry run below covers it.
     app(SettingsRepositoryService::class)->save([
-        'activity_retention_days' => 500, 'activity_retention_keep_latest' => 1, 'activity_retention_max_entries' => null,
+        'activity_retention_days' => 500, 'activity_keep_latest' => 1, 'activity_max_rows' => null,
     ]);
 
     foreach (['default' => [1, 400, 501, 900], 'quiet' => [600, 700], 'auth' => [1, 600, 731]] as $logName => $ages) {
@@ -36,16 +40,15 @@ it('prunes with the saved policy and records the result', function (): void {
     loggedActivity('default', 800);
     DB::table('activity_log')->where('description', 'default-800')->update(['retain_until' => now('UTC')->addDay()]);
 
-    $this->artisan('instituta:prune-activity')->assertSuccessful();
+    $this->artisan('audit:prune')->expectsOutputToContain('Purged 3 general rows and 1 security rows.')->assertSuccessful();
 
     expect(Activity::query()->orderBy('description')->pluck('description')->all())
-        ->toBe(['auth-1', 'auth-600', 'default-1', 'default-400', 'default-800', 'quiet-600'])
-        ->and(app(ActivityRetentionService::class)->status()['last_purge'])->toMatchArray(['is_successful' => true, 'deleted' => 4, 'excess' => 0]);
+        ->toBe(['auth-1', 'auth-600', 'default-1', 'default-400', 'default-800', 'quiet-600']);
 });
 
 it('gives the package the saved limits without raising its minimum ages', function (): void {
     app(SettingsRepositoryService::class)->save([
-        'activity_retention_days' => 500, 'activity_retention_keep_latest' => 20, 'activity_retention_max_entries' => 300,
+        'activity_retention_days' => 500, 'activity_keep_latest' => 20, 'activity_max_rows' => 300,
     ]);
     loggedActivity('default', 1);
     loggedActivity('auth', 1);
@@ -57,38 +60,58 @@ it('gives the package the saved limits without raising its minimum ages', functi
 });
 
 it('does not apply the default entry limit to an instance that keeps activity for longer', function (): void {
-    expect(app(SettingsRepositoryService::class)->activityMaxEntries())->toBe(40_000);
+    expect(app(SettingsRepositoryService::class)->activityMaxRows())->toBe(40_000);
 
     app(SettingsRepositoryService::class)->save(['activity_retention_days' => 1000]);
-    expect(app(SettingsRepositoryService::class)->activityMaxEntries())->toBeNull();
+    expect(app(SettingsRepositoryService::class)->activityMaxRows())->toBeNull();
 
-    app(SettingsRepositoryService::class)->save(['activity_retention_max_entries' => 500]);
-    expect(app(SettingsRepositoryService::class)->activityMaxEntries())->toBe(500);
+    app(SettingsRepositoryService::class)->save(['activity_max_rows' => 500]);
+    expect(app(SettingsRepositoryService::class)->activityMaxRows())->toBe(500);
 });
 
-it('records a failed purge and reports the lock store as not ready', function (): void {
-    Exceptions::fake();
+it('passes the entry limit to the purge', function (): void {
+    app(SettingsRepositoryService::class)->save(['activity_max_rows' => 1]);
+    loggedActivity('default', 1);
+    loggedActivity('auth', 1);
+
+    $this->artisan('audit:prune', ['--dry-run' => true])->expectsOutputToContain('(cap 1)')->assertSuccessful();
+});
+
+it('schedules one daily purge and shows its result with the limits and the readiness', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()));
+
+    $this->get(route('instance.edit'))->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('instance.activity_keep_latest', 2000)
+        ->where('instance.activity_max_rows', 40_000)
+        ->where('activityRetention', [
+            'minimumAgeDays' => 365,
+            'securityMinimumAgeDays' => 730,
+            'securityLogNames' => ['auth', 'security', 'access', 'api-keys'],
+            'lastPurge' => null,
+        ])
+        ->missing('activityRetentionReadiness')
+        ->loadDeferredProps(fn (AssertableInertia $deferred) => $deferred->where('activityRetentionReadiness.isReady', true)));
+
+    app(RecordActivityPurgeAction::class)->execute(true, 'Purged 3 general rows and 1 security rows. The activity table remains above its cap by 2 rows (cap 1).');
+    $this->get(route('instance.edit'))->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('activityRetention.lastPurge.isSuccessful', true)
+        ->where('activityRetention.lastPurge.deletedRows', 4)
+        ->where('activityRetention.lastPurge.isOverLimit', true));
+
+    $purge = collect(app(Schedule::class)->events())->sole(fn ($event): bool => str_contains((string) $event->command, 'audit:prune'));
+    expect($purge->expression)->toBe('0 3 * * *')->and($purge->onOneServer)->toBeTrue()->and($purge->withoutOverlapping)->toBeTrue();
+
+    // A local scheduler may have left the output of a real run at the default path.
+    $purge->output = '/dev/null';
+    $purge->exitCode = 1;
+    $purge->callAfterCallbacks(app());
     config(['cache.default' => 'array']);
 
-    $this->artisan('instituta:prune-activity')->assertFailed();
-
-    $retention = app(ActivityRetentionService::class);
-    expect($retention->status()['last_purge'])->toMatchArray(['is_successful' => false, 'deleted' => 0])
-        ->and($retention->readiness())->toMatchArray(['is_ready' => false])
-        ->and($retention->readiness()['message'])->toContain('CACHE_STORE');
-});
-
-it('shows the protections, the last purge and the readiness on the general settings page', function (): void {
-    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    $this->artisan('instituta:prune-activity');
-
-    $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()))->get(route('instance.edit'))
-        ->assertInertia(fn (AssertableInertia $page) => $page
-            ->where('instance.activity_retention_keep_latest', 2000)
-            ->where('instance.activity_retention_max_entries', 40_000)
-            ->where('activityRetention.minimum_days', 365)
-            ->where('activityRetention.security_minimum_days', 730)
-            ->has('activityRetention.last_purge.at')
-            ->missing('activityRetentionReadiness')
-            ->loadDeferredProps(fn (AssertableInertia $deferred) => $deferred->where('activityRetentionReadiness', ['is_ready' => true, 'message' => null])));
+    $this->get(route('instance.edit'))->assertInertia(fn (AssertableInertia $page) => $page
+        ->where('activityRetention.lastPurge.isSuccessful', false)
+        ->where('activityRetention.lastPurge.deletedRows', null)
+        ->loadDeferredProps(fn (AssertableInertia $deferred) => $deferred
+            ->where('activityRetentionReadiness.isReady', false)
+            ->where('activityRetentionReadiness.message', fn (string $message): bool => str_contains($message, 'CACHE_STORE'))));
 });

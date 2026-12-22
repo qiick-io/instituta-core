@@ -245,9 +245,9 @@ class AppServiceProvider extends ServiceProvider
         // the setup link. The settings pages log the changed keys instead.
         $this->app->bind(SettingsChangeRecorderContract::class, NullSettingsChangeRecorder::class);
 
-        // A purge or check run by hand must use the saved policy, not the package defaults.
+        // Scheduled or by hand, a purge deletes activity with the policy of Settings → General.
         Event::listen(CommandStarting::class, static function (CommandStarting $event): void {
-            if (in_array($event->command, ['audit:check', 'audit:prune', 'activitylog:clean'], true)) {
+            if (in_array($event->command, ActivityRetentionService::PURGE_COMMANDS, true)) {
                 app(ActivityRetentionService::class)->applyPolicy();
             }
         });

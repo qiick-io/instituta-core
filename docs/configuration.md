@@ -35,19 +35,19 @@ PostgreSQL uses full-text search, SQLite uses FTS5 and MySQL scans eligible sect
 
 ## Activity log retention
 
-A super-admin sets how long the activity log is kept in **Settings → General → Data retention**. Each change is recorded in the activity log with the old and new values.
+A super-admin sets how long the activity log is kept in **Settings → General → Activity log retention**. Each change is recorded in the activity log with the old and new values.
 
 | Setting | Default | Meaning |
 | ------- | ------- | ------- |
-| Keep the latest entries | `2000` | The newest entries of each log (sign-ins, settings, brain and so on) are kept even past the maximum age. `0` turns this off |
+| Latest entries kept per log | `2000` | The newest entries of each log (sign-ins, settings, brain and so on) are kept even past the maximum age. `0` turns this off |
 | Maximum age (days) | `365` | Older entries are deleted. Accepts 365 to 365,000. `ACTIVITYLOG_CLEAN_AFTER_DAYS` changes the default until the form is saved |
-| Maximum entries | `40000` | Limit for the whole log, oldest entries first. Empty means no limit. The default does not apply when the maximum age is above 365 days |
+| Maximum entries (optional) | `40000` | Limit for the whole log, oldest entries first. Empty means no limit. The default does not apply when the maximum age is above 365 days |
 
 Some entries are kept whatever the settings say. General activity is kept for at least 365 days, and the `auth`, `security`, `access` and `api-keys` logs for at least 730 days. Entries under a legal hold (`activity_log.retain_until` in the future) are kept until the hold ends.
 
-**The entry limit is not a hard limit on disk space.** Minimum ages, the latest entries and legal holds take precedence. An instance that writes more than 40,000 entries a year stays above the limit, and the page shows by how much. On MySQL 8.4, 40,000 typical entries take about 80 MB with indexes, or about 2 KB each.
+**The entry limit is not a hard limit on disk space.** Minimum ages, the latest entries and legal holds take precedence. An instance that writes more than 40,000 entries a year stays above the limit, and the page says so. On MySQL 8.4, 40,000 typical entries take about 80 MB with indexes, or about 2 KB each.
 
-The scheduler runs `php artisan instituta:prune-activity` daily. The same section shows the last result and whether the purge can run. `php artisan audit:prune --dry-run` previews a purge with the saved settings, and `php artisan audit:check` explains a **Not ready** state.
+The scheduler runs `php artisan audit:prune` daily at 03:00 UTC with the saved settings. The same section shows the last result and whether the purge can run. Each scheduled run adds one `activity_purged` entry to the log. `php artisan audit:prune --dry-run` previews a purge with the saved settings, and `php artisan audit:check` explains a **Not ready** state.
 
 ## Contract surfaces
 

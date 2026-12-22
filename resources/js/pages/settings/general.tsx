@@ -3,10 +3,7 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import InstanceSettingsController from '@/actions/App/Http/Controllers/Settings/InstanceSettingsController';
 import Heading from '@/components/heading';
-import {
-    ActivityRetentionFields,
-    type ActivityRetentionStatus,
-} from '@/components/settings/activity-retention-fields';
+import { ActivityRetentionSection } from '@/components/settings/activity-retention-section';
 import { SettingsFormActions } from '@/components/settings-form-actions';
 import { UnsavedChangesGuard } from '@/components/unsaved-changes-guard';
 import {
@@ -20,7 +17,11 @@ import { Input } from '@/components/ui/input';
 import { Separator } from '@/components/ui/separator';
 import { Textarea } from '@/components/ui/textarea';
 import { edit as editInstance } from '@/routes/instance';
-import type { InstanceSettingsForm } from '@/types';
+import type {
+    ActivityRetention,
+    ActivityRetentionReadiness,
+    InstanceSettingsForm,
+} from '@/types';
 import AppLayout from '@/layouts/app-layout';
 import SettingsLayout from '@/layouts/settings/layout';
 
@@ -29,15 +30,16 @@ type GeneralInstanceSettings = Pick<
     | 'app_name'
     | 'description'
     | 'report_bug_url'
-    | 'activity_retention_keep_latest'
+    | 'activity_keep_latest'
     | 'activity_retention_days'
-    | 'activity_retention_max_entries'
+    | 'activity_max_rows'
 >;
 
 type Props = {
     instance: GeneralInstanceSettings;
     organisationName: string | null;
-    activityRetention: ActivityRetentionStatus;
+    activityRetention: ActivityRetention;
+    activityRetentionReadiness?: ActivityRetentionReadiness;
 };
 
 function buildFormState(
@@ -49,13 +51,9 @@ function buildFormState(
         app_name: instance.app_name ?? '',
         description: instance.description ?? '',
         report_bug_url: instance.report_bug_url ?? '',
-        activity_retention_keep_latest: String(
-            instance.activity_retention_keep_latest,
-        ),
+        activity_keep_latest: String(instance.activity_keep_latest),
         activity_retention_days: String(instance.activity_retention_days),
-        activity_retention_max_entries: String(
-            instance.activity_retention_max_entries ?? '',
-        ),
+        activity_max_rows: String(instance.activity_max_rows ?? ''),
     };
 }
 
@@ -67,6 +65,7 @@ export default function InstanceSettingsPage({
     instance,
     organisationName,
     activityRetention,
+    activityRetentionReadiness,
 }: Props) {
     const { t } = useTranslation();
     const layoutProps = {
@@ -89,11 +88,9 @@ export default function InstanceSettingsPage({
         form.app_name !== initialForm.app_name ||
         form.description !== initialForm.description ||
         form.report_bug_url !== initialForm.report_bug_url ||
-        form.activity_retention_keep_latest !==
-            initialForm.activity_retention_keep_latest ||
+        form.activity_keep_latest !== initialForm.activity_keep_latest ||
         form.activity_retention_days !== initialForm.activity_retention_days ||
-        form.activity_retention_max_entries !==
-            initialForm.activity_retention_max_entries;
+        form.activity_max_rows !== initialForm.activity_max_rows;
 
     return (
         <AppLayout {...layoutProps}>
@@ -292,29 +289,18 @@ export default function InstanceSettingsPage({
 
                                     <Separator />
 
-                                    <div className="space-y-6">
-                                        <Heading
-                                            variant="small"
-                                            title={t(
-                                                'settings.instance.retentionTitle',
-                                            )}
-                                            description={t(
-                                                'settings.instance.retentionDescription',
-                                            )}
-                                        />
-
-                                        <ActivityRetentionFields
-                                            values={form}
-                                            errors={errors}
-                                            status={activityRetention}
-                                            onChange={(name, value) =>
-                                                setForm((current) => ({
-                                                    ...current,
-                                                    [name]: value,
-                                                }))
-                                            }
-                                        />
-                                    </div>
+                                    <ActivityRetentionSection
+                                        values={form}
+                                        onChange={(field, value) =>
+                                            setForm((current) => ({
+                                                ...current,
+                                                [field]: value,
+                                            }))
+                                        }
+                                        retention={activityRetention}
+                                        readiness={activityRetentionReadiness}
+                                        errors={errors}
+                                    />
 
                                     <SettingsFormActions
                                         processing={processing}

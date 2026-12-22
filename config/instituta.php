@@ -68,7 +68,7 @@ return [
     'activity_retention' => [
         'max_age_days' => (int) env('ACTIVITYLOG_CLEAN_AFTER_DAYS', 365),
         'keep_latest' => 2_000,
-        'max_entries' => 40_000,
+        'max_rows' => 40_000,
     ],
 
     'snapshot_retention' => [

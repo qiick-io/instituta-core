@@ -1,5 +1,6 @@
 {
     "$schema": "https://getcomposer.org/schema.json",
+    "_comment": "qiick/laravel-audit is pinned to develop for the retention policy (qiick-io/laravel-audit#96, #98). Switch to ^1.0.0-rc.6 once that tag exists.",
     "name": "qiick/instituta-core",
     "type": "project",
     "description": "Instituta \u2014 the company brain (self-hosted Laravel app).",

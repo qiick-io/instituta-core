@@ -39,7 +39,7 @@ final class InstanceSettingsController extends Controller
                 'description',
                 'report_bug_url',
             ]) + $this->settings->activityRetention(),
-            'activityRetention' => $this->retention->status(),
+            'activityRetention' => $this->retention->floors() + ['lastPurge' => $this->retention->lastPurge()],
             'activityRetentionReadiness' => Inertia::defer(fn (): array => $this->retention->readiness()),
         ]);
     }

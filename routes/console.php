@@ -3,16 +3,21 @@
 declare(strict_types=1);
 
 use App\Actions\ForgetIdempotencyKeysAction;
+use App\Actions\RecordActivityPurgeAction;
 use App\Services\InstanceHealthService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
+use Illuminate\Support\Stringable;
 
 Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-Schedule::command('instituta:prune-activity')->daily()->onOneServer()->withoutOverlapping();
+// The purge of laravel-audit with the policy of Settings → General, which AppServiceProvider applies when
+// the command starts. Scheduled here, with the package's own schedule off, to record each result.
+$activityPurge = Schedule::command('audit:prune')->dailyAt('03:00')->timezone('UTC')->withoutOverlapping()->onOneServer();
+$activityPurge->thenWithOutput(fn (Stringable $output) => app(RecordActivityPurgeAction::class)->execute($activityPurge->exitCode === 0, $output->toString()));
 Schedule::command('instituta:prune-client-exports')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-notifications')->daily();
 Schedule::command('instituta:roll-up-brain-stats')->hourly()->onOneServer()->withoutOverlapping();

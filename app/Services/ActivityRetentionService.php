@@ -4,78 +4,101 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Actions\RecordActivityPurgeAction;
 use App\Models\Activity;
 use Illuminate\Support\Facades\Artisan;
-use Symfony\Component\Console\Command\Command;
-use Throwable;
+use Qiick\Audit\Audit;
+use Symfony\Component\Console\Output\BufferedOutput;
 
-/** Connects the activity retention settings to laravel-audit, which reads its policy from config. */
+/**
+ * Activity log retention (Settings → General) over qiick/laravel-audit, which owns the purge, the
+ * age floors and the legal holds.
+ */
 final class ActivityRetentionService
 {
+    /** The longest age qiick/laravel-audit accepts. */
+    public const int MAXIMUM_AGE_DAYS = 365000;
+
+    /** The commands that delete activity: AppServiceProvider applies the saved policy to each. */
+    public const array PURGE_COMMANDS = ['audit:prune', 'activitylog:clean'];
+
     public function __construct(private readonly SettingsRepositoryService $settings) {}
 
-    /** Sets the saved policy for this process. The package's minimum ages stay as configured. */
+    /**
+     * Puts the saved policy in the config the package reads. The maximum age goes on each log that
+     * has rows, never on `audit.retention_days`: raising that floor would leave the entry limit
+     * nothing to delete.
+     */
     public function applyPolicy(): void
     {
-        $maximumAge = $this->settings->activityRetentionDays();
-        $securityLogs = (array) config('audit.security_log_names');
+        $maximumAgeDays = $this->settings->activityRetentionDays();
         $logs = [];
 
-        // A longer age is set per log: raising audit.retention_days would raise the minimum age too,
-        // and the entry limit could then never delete anything.
-        foreach (Activity::query()->distinct()->pluck('log_name') as $storedName) {
-            $logName = strtolower(trim((string) $storedName));
+        foreach (Activity::query()->toBase()->distinct()->pluck('log_name') as $logName) {
+            $logName = strtolower(trim((string) $logName));
 
             if ($logName !== '') {
-                $minimumAge = in_array($logName, $securityLogs, true) ? $this->securityMinimumDays() : $this->minimumDays();
-                $logs[$logName] = ['max_age_days' => max($maximumAge, $minimumAge)];
+                $logs[$logName] = ['max_age_days' => max($maximumAgeDays, Audit::retentionPolicy($logName)->minimumAgeDays)];
             }
         }
 
         config(['audit.retention' => [
             'keep_latest' => $this->settings->activityKeepLatest(),
-            'max_rows' => $this->settings->activityMaxEntries(),
+            'max_rows' => $this->settings->activityMaxRows(),
             'logs' => $logs,
         ]]);
     }
 
     /**
-     * @return array{minimum_days: int, security_minimum_days: int, last_purge: array{at: string, is_successful: bool, deleted: int, excess: int}|null}
+     * @return array{minimumAgeDays: int, securityMinimumAgeDays: int, securityLogNames: list<string>}
      */
-    public function status(): array
+    public function floors(): array
     {
-        /** @var array{at: string, is_successful: bool, deleted: int, excess: int}|array{} $lastPurge */
-        $lastPurge = $this->settings->all()[SettingsRepositoryService::ACTIVITY_LAST_PURGE];
+        /** @var non-empty-list<string> $securityLogNames */
+        $securityLogNames = config()->array('audit.security_log_names');
 
         return [
-            'minimum_days' => $this->minimumDays(),
-            'security_minimum_days' => $this->securityMinimumDays(),
-            'last_purge' => $lastPurge === [] ? null : $lastPurge,
+            'minimumAgeDays' => Audit::retentionPolicy()->minimumAgeDays,
+            'securityMinimumAgeDays' => Audit::retentionPolicy($securityLogNames[0])->minimumAgeDays,
+            'securityLogNames' => $securityLogNames,
         ];
     }
 
-    /** @return array{is_ready: bool, message: string|null} what audit:check reports for the saved policy */
+    /**
+     * The last scheduled purge, from the entry RecordActivityPurgeAction wrote; null before the first.
+     *
+     * @return array{at: string|null, isSuccessful: bool, deletedRows: int|null, isOverLimit: bool}|null
+     */
+    public function lastPurge(): ?array
+    {
+        $activity = Activity::query()->where('event', RecordActivityPurgeAction::EVENT)->latest('created_at')->latest('id')->first();
+
+        if (! $activity instanceof Activity) {
+            return null;
+        }
+
+        $deletedRows = $activity->properties?->get('deleted_rows');
+
+        return [
+            'at' => $activity->created_at?->toIso8601String(),
+            'isSuccessful' => $activity->properties?->get('is_successful') === true,
+            'deletedRows' => is_int($deletedRows) ? $deletedRows : null,
+            'isOverLimit' => $activity->properties?->get('is_over_limit') === true,
+        ];
+    }
+
+    /**
+     * The result of `audit:check`: whether the purge can run (cache locks, floors, table).
+     *
+     * @return array{isReady: bool, message: string}
+     */
     public function readiness(): array
     {
-        try {
-            $this->applyPolicy();
-            $isReady = Artisan::call('audit:check') === Command::SUCCESS;
+        $output = new BufferedOutput;
 
-            return ['is_ready' => $isReady, 'message' => $isReady ? null : trim(Artisan::output())];
-        } catch (Throwable $exception) {
-            report($exception);
-
-            return ['is_ready' => false, 'message' => null];
-        }
-    }
-
-    private function minimumDays(): int
-    {
-        return (int) config('audit.retention_days');
-    }
-
-    private function securityMinimumDays(): int
-    {
-        return (int) config('audit.security_retention_days');
+        return [
+            'isReady' => Artisan::call('audit:check', [], $output) === 0,
+            'message' => trim($output->fetch()),
+        ];
     }
 }

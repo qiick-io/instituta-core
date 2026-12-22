@@ -26,6 +26,8 @@ Check these settings before you deploy:
 
 The saved maximum age is kept. The newest 2,000 entries of each log now stay even past that age. The `security`, `access` and `api-keys` logs are kept for at least 730 days, as `auth` already was. A default limit of 40,000 entries applies unless your maximum age is above 365 days. [Retention settings](configuration.md#activity-log-retention)
 
+The scheduler now runs `audit:prune` at 03:00 UTC. `instituta:prune-activity` is gone, so replace it in any external cron.
+
 Rolling back the code needs no schema change. The previous release ignores the new columns.
 
 ## Brain usage history

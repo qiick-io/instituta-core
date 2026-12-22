@@ -39,8 +39,8 @@ function generalSettingsPayload(array $overrides = []): array
         'description' => 'Company brain for Acme.',
         'report_bug_url' => 'https://example.com/bugs/new',
         'activity_retention_days' => 365,
-        'activity_retention_keep_latest' => 2000,
-        'activity_retention_max_entries' => 40000,
+        'activity_keep_latest' => 2000,
+        'activity_max_rows' => 40000,
         ...$overrides,
     ];
 }
@@ -263,29 +263,29 @@ it('refuses activity retention outside the package limits', function (array $val
 })->with([
     'age below the minimum' => [['activity_retention_days' => 364], 'activity_retention_days'],
     'age above the maximum' => [['activity_retention_days' => 365001], 'activity_retention_days'],
-    'negative newest entries' => [['activity_retention_keep_latest' => -1], 'activity_retention_keep_latest'],
-    'missing newest entries' => [['activity_retention_keep_latest' => ''], 'activity_retention_keep_latest'],
-    'zero entry limit' => [['activity_retention_max_entries' => 0], 'activity_retention_max_entries'],
-    'text entry limit' => [['activity_retention_max_entries' => 'many'], 'activity_retention_max_entries'],
+    'negative newest entries' => [['activity_keep_latest' => -1], 'activity_keep_latest'],
+    'missing newest entries' => [['activity_keep_latest' => ''], 'activity_keep_latest'],
+    'zero entry limit' => [['activity_max_rows' => 0], 'activity_max_rows'],
+    'text entry limit' => [['activity_max_rows' => 'many'], 'activity_max_rows'],
 ]);
 
 it('saves activity retention and audits the old and new values', function (): void {
     $admin = instanceSettingsSuperAdmin();
 
     $this->actingAs($admin)
-        ->put(route('instance.update'), generalSettingsPayload(['activity_retention_keep_latest' => 0, 'activity_retention_max_entries' => '']))
+        ->put(route('instance.update'), generalSettingsPayload(['activity_keep_latest' => 0, 'activity_max_rows' => '']))
         ->assertRedirect(route('instance.edit'))
         ->assertSessionHasNoErrors();
 
     expect(app(SettingsRepositoryService::class)->activityRetention())->toBe([
-        'activity_retention_days' => 365, 'activity_retention_keep_latest' => 0, 'activity_retention_max_entries' => null,
+        'activity_retention_days' => 365, 'activity_keep_latest' => 0, 'activity_max_rows' => null,
     ]);
 
     $activity = Activity::query()->where('event', 'settings_updated')->sole();
     expect($activity->causer?->is($admin))->toBeTrue()
         ->and($activity->properties['changes'])->toEqual([
-            'activity_retention_keep_latest' => ['from' => 2000, 'to' => 0],
-            'activity_retention_max_entries' => ['from' => 40000, 'to' => null],
+            'activity_keep_latest' => ['from' => 2000, 'to' => 0],
+            'activity_max_rows' => ['from' => 40000, 'to' => null],
         ]);
 });
 
