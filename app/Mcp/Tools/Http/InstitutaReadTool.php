@@ -43,6 +43,7 @@ class InstitutaReadTool extends Tool
             'id' => $schema->string()->description('Exact item UUID, canonical URI, stable key, or path'),
             'anchor' => $schema->string()->description('Section anchor when reading a single item'),
             'sections' => $sectionList['sections']->required(false),
+            'format' => $schema->string()->enum(['markdown'])->description('For a whole item, return Markdown as the only section text format.'),
         ];
     }
 
@@ -56,6 +57,7 @@ class InstitutaReadTool extends Tool
                 'origin' => $schema->object()->required(),
                 'sections' => $schema->array()->items($schema->object())->required(),
                 'tables' => $schema->array()->items($schema->object())->required(),
+                'response_token_estimate' => $schema->integer(),
             ])->nullable(),
             'section' => $schema->object($this->sectionOutputSchema($schema))->nullable(),
             'sections' => $schema->array()->items($schema->object([
@@ -89,6 +91,10 @@ class InstitutaReadTool extends Tool
     {
         $reference = $request->get('id');
         $anchor = $request->get('anchor');
+        $format = $request->get('format');
+        if ($format !== null && ($format !== 'markdown' || $anchor !== null || array_key_exists('sections', $request->all()))) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('Use format: markdown with a whole-item id.'));
+        }
 
         if (array_key_exists('sections', $request->all())) {
             $requestedSections = $this->requestedSections($request);
@@ -110,7 +116,7 @@ class InstitutaReadTool extends Tool
         }
 
         return $this->brain->readSnapshot($request, fn ($snapshot): array => $anchor === null
-            ? ['item' => $this->brain->contract()->get($this->brain->perimeter(), $this->brain->apiKey(), $reference, $snapshot)]
+            ? ['item' => $this->brain->contract()->get($this->brain->perimeter(), $this->brain->apiKey(), $reference, $snapshot, isMarkdownOnly: $format === 'markdown')]
             : ['section' => $this->brain->contract()->getSection($this->brain->perimeter(), $this->brain->apiKey(), $reference, $anchor, $snapshot)]);
     }
 }

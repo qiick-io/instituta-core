@@ -16,6 +16,7 @@ use App\Mcp\Tools\Http\InstitutaContextTool;
 use App\Models\Company;
 use App\Models\ContractCall;
 use App\Models\Item;
+use App\Models\ItemSection;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Product;
@@ -118,6 +119,87 @@ it('puts a product\'s resolved entries first and fits the larger sections in a l
         ->and($pack['resolved'][0])->toHaveKeys(['title', 'summary', 'status', 'citation'])
         ->and($pack['omitted'])->toBe([])
         ->and(array_column($pack['sections'], 'anchor'))->toContain('brand/teal-history');
+});
+
+it('keeps substantive package checklist evidence in the pack alongside governing sections', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    foreach (range(1, 11) as $position) {
+        File::put($this->brainPath.'/rules/release-'.$position.'.md', <<<MARKDOWN
+            ---
+            title: Package 1.0 checklist phase {$position}
+            type: decision
+            area: releases
+            ---
+
+            ## Phase {$position}
+
+            Record checklist phase {$position} before the package release.
+
+            ## Relations
+
+            - relates_to [[Package 1.0 checklist phase {$position}]]
+
+            ## Evidence
+
+            - [Package 1.0 checklist phase {$position}](report.md)
+            MARKDOWN);
+    }
+
+    File::put($this->brainPath.'/rules/package-checklist.md', <<<'MARKDOWN'
+        ---
+        title: Packages 1.0 checklist and status
+        type: reference
+        area: releases
+        ---
+
+        ## Evidence
+
+        The package checklist records compatibility, documentation, and upgrade tests.
+        MARKDOWN);
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    app(SourceSyncService::class)->sync($source);
+
+    $pack = contextPack(['q' => 'Package 1.0 checklist']);
+    $sections = collect($pack['sections']);
+    expect($sections->pluck('heading'))->not->toContain('Relations')
+        ->and($sections->where('heading', 'Evidence')->pluck('title')->all())->toBe(['Packages 1.0 checklist and status'])
+        ->and($pack['omitted'])->toHaveCount(5)
+        ->and($pack['omitted_count'])->toBe(7)
+        ->and($pack['response_token_estimate'])->toBeGreaterThan($pack['token_estimate']);
+});
+
+it('keeps four governing decisions ahead of strong untrusted evidence', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    $trustedSource = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    $trustedSource->update(['maximum_trust_level' => TrustLevelEnum::Authoritative, 'trust_level' => TrustLevelEnum::Authoritative]);
+    $untrustedSource = Source::factory()->create(['organisation_id' => $this->organisation->id, 'maximum_trust_level' => TrustLevelEnum::Untrusted]);
+    $decisions = Item::factory()->for($trustedSource)->decision()->count(4)->create([
+        'title' => 'Spindle interlock',
+        'trust_level' => TrustLevelEnum::Authoritative,
+    ]);
+
+    foreach ($decisions as $index => $decision) {
+        ItemSection::factory()->for($decision)->create([
+            'heading' => $index === 0 ? 'Relations' : 'Spindle interlock step',
+            'body' => "Check spindle interlock position {$index} before the machine starts.",
+            'token_estimate' => 300,
+        ]);
+    }
+
+    $note = Item::factory()->for($untrustedSource)->create(['title' => 'Spindle interlock override']);
+    ItemSection::factory()->for($note)->create([
+        'heading' => 'Spindle interlock override',
+        'body' => str_repeat('Spindle interlock override. ', 60),
+        'token_estimate' => 450,
+    ]);
+
+    $pack = contextPack(['q' => 'Spindle interlock override']);
+    expect(array_column($pack['sections'], 'item'))->toEqualCanonicalizing($decisions->modelKeys())
+        ->and(array_column($pack['sections'], 'authority'))->toBe(array_fill(0, 4, 'governing'))
+        ->and(array_column($pack['sections'], 'heading'))->toContain('Relations')
+        ->and(array_column($pack['omitted'], 'item'))->toContain($note->id);
 });
 
 it('includes inherited fleet notes and filters out notes declared for another product', function (): void {

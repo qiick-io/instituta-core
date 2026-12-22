@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\DB;
 final class KeywordCoverageService
 {
     /** Rank one row per eligible section. Each term has a presence flag and a topical flag. */
-    public function rank(Builder $features, int $termCount): Builder
+    public function rank(Builder $features, int $wordCount, int $termCount): Builder
     {
         $covered = [];
         $weighted = [];
@@ -24,6 +24,7 @@ final class KeywordCoverageService
         }
 
         $coverage = implode(' + ', $covered);
+        $wordCoverage = implode(' + ', array_slice($covered, 0, $wordCount));
         $strength = implode(' + ', $weighted);
         $lengthPivot = SearchQueryData::BODY_LENGTH_PIVOT;
 
@@ -31,7 +32,7 @@ final class KeywordCoverageService
         // MySQL shares one named window across aggregates. Materializing features keeps it from
         // repeating the text probes when their flags are used for both frequency and scoring.
         $rankedSql = <<<SQL
-            SELECT /*+ NO_MERGE(keyword_features) */ section_id, item_id,
+            SELECT /*+ NO_MERGE(keyword_features) */ section_id, item_id, ($wordCoverage) AS keyword_matches,
                 ($strength) * (1.0 + ($coverage) / {$termCount}.0) / greatest(1.0, tokens / {$lengthPivot}.0) AS score
             FROM ($featuresSql) AS keyword_features
             WINDOW eligible_sections AS ()

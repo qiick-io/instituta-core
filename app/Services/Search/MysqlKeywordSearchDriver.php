@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Data\SearchQueryData;
 use App\Contracts\SearchIndexContract;
 use App\Data\ProductPolicyRankingData;
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Services\KeywordCoverageService;
 use App\Services\MysqlKeywordIndexService;
 use App\Services\MysqlKeywordLexemesService;
@@ -16,6 +17,7 @@ use App\Services\PerimeterScopeColumnsService;
 use App\Services\SearchHitHydratorService;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use PDOException;
 
 /**
  * MySQL keyword search ranks distinct word prefixes using the frequency within eligible sections.
@@ -27,6 +29,10 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     private const int SNIPPET_LENGTH = 160;
 
     private const int CANDIDATE_LIMIT = 200;
+
+    private const int PARTIAL_TERM_LIMIT = 512;
+
+    private const int PARTIAL_STATEMENT_TIMEOUT_MS = 500;
 
     /** Most broad grants can authorize the entire page with one bounded key lookup. */
     private const int OVERFETCH_LIMIT = 256;
@@ -84,7 +90,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         }
 
         $features = $this->prefixFeatures($ranked->addSelect('item_sections.token_estimate as tokens'), $terms);
-        $scores = app(KeywordCoverageService::class)->rank($features, count($terms));
+        $scores = app(KeywordCoverageService::class)->rank($features, $wordCount, count($terms));
         $ranked = DB::query()->useWritePdo()->fromSub($scores, 'keyword_scores')
             ->where('score', '>', 0)
             ->orderByDesc('score')
@@ -102,14 +108,15 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
                 'item_id' => (string) $section->item_id,
                 'snippet' => mb_substr(trim((string) $section->snippet_prefix), 0, self::SNIPPET_LENGTH),
                 'score' => (float) $section->score,
+                'keyword_matches' => (int) $section->keyword_matches,
             ]);
 
-        return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit, $policyRanking);
+        return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit, $policyRanking, $wordCount);
     }
 
     /**
      * The native score depends on the entire full-text table. Use MATCH only for membership
-     * and order the authorized shortlist by stable, section-local fields.
+     * and calculate word frequencies within the authorized shortlist corpus.
      *
      * @param  non-empty-list<string>  $terms
      * @return list<SearchHit>
@@ -159,29 +166,149 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
 
         $matches = app(MysqlKeywordRankingService::class)->rank($terms, $wordCount, $candidates, $completeGroups);
 
-        return $this->hits->hydrate($perimeter, array_slice($matches, 0, $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2), $limit, $policyRanking);
+        return $this->hits->hydrate($perimeter, array_slice($matches, 0, $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2), $limit, $policyRanking, $wordCount);
     }
 
     /**
-     * Reserve the shortlist for full word coverage across every length band first. Section
-     * length breaks ties within a tier. Partial matches fill any remaining slots.
+     * Reserve the shortlist for full word coverage first, then rank partials across all bands.
      *
      * @param  list<string>  $words
      * @return list<string>
      */
     private function relevanceShortlist(string $organisationId, array $words, Builder $allowedItems): array
     {
-        $sectionIds = [];
         $allowedItemIds = null;
+        $wordQueries = MysqlKeywordLexemesService::partialQueries($organisationId, $words);
+        $sectionIds = $this->shortlist(MysqlKeywordLexemesService::fullCoverageQuery($wordQueries), $allowedItems, [], $allowedItemIds);
+        if (count($wordQueries) < 2 || count($sectionIds) === self::CANDIDATE_LIMIT) {
+            return $sectionIds;
+        }
 
-        foreach (MysqlKeywordLexemesService::relevanceQueries($organisationId, $words) as $booleanQuery) {
-            $sectionIds = [...$sectionIds, ...$this->shortlist($booleanQuery, $allowedItems, $sectionIds, $allowedItemIds)];
-            if (count($sectionIds) === self::CANDIDATE_LIMIT) {
+        $fallback = $sectionIds;
+        foreach (MysqlKeywordLexemesService::partialBandQueries($organisationId, $words) as $booleanQuery) {
+            $fallback = [...$fallback, ...$this->shortlist($booleanQuery, $allowedItems, $fallback, $allowedItemIds)];
+            if (count($fallback) === self::CANDIDATE_LIMIT) {
                 break;
             }
         }
 
-        return $sectionIds;
+        // A shortlist that did not fill already contains every authorized match.
+        if (count($fallback) < self::CANDIDATE_LIMIT) {
+            return $fallback;
+        }
+
+        try {
+            $ranked = $this->rankPartialMatches($wordQueries, $allowedItems);
+        } catch (PDOException $exception) {
+            if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
+                throw $exception;
+            }
+
+            return $fallback;
+        }
+
+        return array_slice(array_values(array_unique([...$sectionIds, ...$ranked, ...$fallback])), 0, self::CANDIDATE_LIMIT);
+    }
+
+    /**
+     * Use coverage and rarity from authorized postings so longer answers to sentence
+     * queries can reach the shortlist.
+     *
+     * @param  non-empty-list<string>  $wordQueries
+     * @return list<string>
+     */
+    private function rankPartialMatches(array $wordQueries, Builder $allowedItems): array
+    {
+        $deadline = hrtime(true) + self::PARTIAL_STATEMENT_TIMEOUT_MS * 1_000_000;
+        $matches = collect($this->partialPostings($wordQueries, self::PARTIAL_STATEMENT_TIMEOUT_MS))->groupBy('term');
+        $capped = $matches->filter(static fn ($termMatches): bool => $termMatches->count() > self::PARTIAL_TERM_LIMIT);
+        $uncapped = $matches->diffKeys($capped);
+        $itemIds = $uncapped->collapse()->pluck('item_id')->unique()->all();
+
+        $timeout = $this->partialTimeRemaining($deadline);
+        $allowed = [];
+        if ($itemIds !== [] && $timeout > 0) {
+            $eligible = (clone $allowedItems)->whereIn('items.id', $itemIds);
+            $eligibleSql = $eligible->toSql();
+            $allowed = array_fill_keys(array_column(DB::selectFromWriteConnection(
+                "SELECT /*+ MAX_EXECUTION_TIME($timeout) */ id FROM ($eligibleSql) AS eligible_candidates",
+                $eligible->getBindings(),
+            ), 'id'), true);
+        }
+        $visible = $uncapped->collapse()->filter(static fn (\stdClass $match): bool => isset($allowed[$match->item_id]))->values()->all();
+
+        // A capped global sample says nothing about the frequency in a narrower perimeter.
+        // Retry those terms with the perimeter inside the limit. Keep the completed probes
+        // if the optional retry runs out of time.
+        $timeout = $this->partialTimeRemaining($deadline);
+        if ($capped->isNotEmpty() && $timeout > 0) {
+            try {
+                $scoped = collect($this->partialPostings(array_intersect_key($wordQueries, $capped->all()), $timeout, $allowedItems))
+                    ->groupBy('term')->filter(static fn ($termMatches): bool => $termMatches->count() <= self::PARTIAL_TERM_LIMIT);
+                $visible = [...$visible, ...$scoped->collapse()->all()];
+            } catch (PDOException $exception) {
+                if (! McpDatabaseTimeoutException::isDatabaseTimeout($exception)) {
+                    throw $exception;
+                }
+            }
+        }
+
+        $frequencies = array_fill(0, count($wordQueries), 0);
+        $sectionMatches = [];
+        foreach ($visible as $match) {
+            $position = (int) $match->term;
+            $sectionMatches[(string) $match->section_id][$position] = false;
+            $frequencies[$position]++;
+        }
+
+        $scores = array_map(
+            static fn (array $matches): float => SearchQueryData::scopedScore($matches, $frequencies, count($sectionMatches), 0),
+            $sectionMatches,
+        );
+        ksort($scores, SORT_STRING);
+        arsort($scores);
+
+        return array_keys($scores);
+    }
+
+    /**
+     * Read at most one overflow row per term. The scoped retry authorizes only items
+     * with at least one of the capped terms and shares their authorization across probes.
+     *
+     * @param  array<int, string>  $wordQueries
+     * @return list<\stdClass>
+     */
+    private function partialPostings(array $wordQueries, int $timeout, ?Builder $allowedItems = null): array
+    {
+        $scopeSql = '';
+        $scopeBindings = [];
+        $scopeJoin = '';
+        if ($allowedItems !== null) {
+            $matchingItems = DB::table('mysql_keyword_sections')->select('item_id')
+                ->whereRaw('MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)', [implode(' ', $wordQueries)]);
+            $eligible = (clone $allowedItems)->whereIn('items.id', $matchingItems)->distinct();
+            $scopeSql = 'WITH eligible_posting_items AS ('.$eligible->toSql().') ';
+            $scopeBindings = $eligible->getBindings();
+            $scopeJoin = ' INNER JOIN eligible_posting_items ON eligible_posting_items.id = mysql_keyword_sections.item_id';
+        }
+
+        $probes = [];
+        $termLimit = self::PARTIAL_TERM_LIMIT + 1;
+        foreach (array_keys($wordQueries) as $position) {
+            $probes[] = "(SELECT section_id, item_id, {$position} AS term FROM mysql_keyword_sections$scopeJoin WHERE MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE) LIMIT $termLimit)";
+        }
+
+        $postings = implode(' UNION ALL ', $probes);
+
+        return array_values(DB::selectFromWriteConnection(
+            "{$scopeSql}SELECT /*+ MAX_EXECUTION_TIME($timeout) */ section_id, item_id, term FROM ($postings) AS partial_postings",
+            [...$scopeBindings, ...array_values($wordQueries)],
+        ));
+    }
+
+    private function partialTimeRemaining(float $deadline): int
+    {
+        return max(0, (int) (($deadline - hrtime(true)) / 1_000_000));
     }
 
     /**
@@ -319,12 +446,14 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         }
 
         foreach ($terms as $position => $term) {
-            $prefix = self::WORD_START.str_replace(' ', '[^[:alnum:]_]+', $term);
+            $variants = SearchQueryData::prefixVariants($term);
+            $alternatives = str_replace(' ', '[^[:alnum:]_]+', $variants);
+            $prefix = self::WORD_START.(count($alternatives) === 1 ? $alternatives[0] : '(?:'.implode('|', $alternatives).')');
             $regex = 'REGEXP_LIKE('.self::SECTION_TEXT.", ?, 'i')";
             if ($usesAsciiPath) {
-                $ranked->selectSub("SELECT IF(keyword_text.ascii_words IS NULL, $regex,
-                    LOCATE(CAST(? AS BINARY), keyword_text.ascii_words) > 0)", 'term_'.$position)
-                    ->addBinding([$prefix, ' '.$term], 'select');
+                $locates = implode(' OR ', array_fill(0, count($variants), 'LOCATE(CAST(? AS BINARY), keyword_text.ascii_words) > 0'));
+                $ranked->selectSub("SELECT IF(keyword_text.ascii_words IS NULL, $regex, $locates)", 'term_'.$position)
+                    ->addBinding([$prefix, ...array_map(static fn (string $variant): string => ' '.$variant, $variants)], 'select');
             } else {
                 $ranked->selectSub("SELECT $regex", 'term_'.$position)->addBinding($prefix, 'select');
             }

@@ -42,7 +42,7 @@ class InstitutaContextTool extends Tool
             ...$this->brain->snapshotSchema($schema),
             'q' => $schema->string()->description('The task or question, in words. Required if query is omitted.'),
             'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
-            'product_id' => $schema->string()->description('Optional product UUID to narrow the search and include resolved entries')->nullable(),
+            'product_id' => $schema->string()->description('Optional product UUID from instituta://me.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'budget' => $schema->integer()->description('Token budget (default 4000, 500 to 16000)')->nullable(),
         ];
@@ -57,6 +57,9 @@ class InstitutaContextTool extends Tool
             'mode' => $schema->string()->enum(['keyword', 'hybrid'])->required(),
             'budget' => $schema->integer()->required(),
             'token_estimate' => $schema->integer()->required(),
+            'response_token_estimate' => $schema->integer(),
+            'omitted_count' => $schema->integer(),
+            'message' => $schema->string(),
             'rules' => $schema->array()->items($schema->object([
                 'item' => $schema->string()->required(),
                 'severity' => $schema->string()->enum(['must', 'should', 'may'])->required(),
@@ -112,7 +115,7 @@ class InstitutaContextTool extends Tool
                 $this->brain->perimeter(),
                 $this->brain->apiKey(),
                 $query,
-                $productId,
+                $this->brain->contract()->productIdForSelector($this->brain->perimeter(), $productId),
                 is_string($area) && $area !== '' ? $area : null,
                 is_numeric($budget) ? (int) $budget : IndexedContractService::CONTEXT_DEFAULT_BUDGET,
                 $snapshot,

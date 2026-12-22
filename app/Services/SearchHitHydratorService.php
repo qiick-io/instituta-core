@@ -31,10 +31,10 @@ final class SearchHitHydratorService
     private const float HEADING_ONLY_WEIGHT = 0.25;
 
     /**
-     * @param  list<array{section_id: string, item_id: string, snippet: string, score: float}>  $matches  best first
+     * @param  list<array{section_id: string, item_id: string, snippet: string, score: float, keyword_matches?: int}>  $matches  best first
      * @return list<SearchHit>
      */
-    public function hydrate(PerimeterData $perimeter, array $matches, int $limit, ?ProductPolicyRankingData $policyRanking = null): array
+    public function hydrate(PerimeterData $perimeter, array $matches, int $limit, ?ProductPolicyRankingData $policyRanking = null, ?int $wordCount = null): array
     {
         if ($matches === []) {
             return [];
@@ -71,7 +71,12 @@ final class SearchHitHydratorService
                 continue;
             }
 
-            $hits[] = $this->hit($item, $section, $trust->flag($item), $match['snippet'], $match['score'], $effectiveAt, $policyRanking);
+            $hit = $this->hit($item, $section, $trust->flag($item), $match['snippet'], $match['score'], $effectiveAt, $policyRanking);
+            if ($wordCount !== null && isset($match['keyword_matches'])) {
+                $hit['_has_keyword_coverage'] = $match['keyword_matches'] >= min(2, $wordCount);
+            }
+
+            $hits[] = $hit;
         }
 
         return $this->bestHits($hits, $limit);
@@ -117,6 +122,7 @@ final class SearchHitHydratorService
             'trust' => $trust,
             'score' => round($score, 6),
             'citation' => $item->citation($section->anchor),
+            '_navigation' => $this->isNavigation($section->heading, $text),
             '_mirror' => SectionRetrievalService::mirror($item, $section, $trust, $metadata),
         ];
     }
@@ -129,7 +135,9 @@ final class SearchHitHydratorService
      */
     public function bestHits(array $hits, int $limit): array
     {
-        usort($hits, static fn (array $left, array $right): int => (int) ($right['status'] === 'active')
+        usort($hits, static fn (array $left, array $right): int => (int) ($left['_navigation'] ?? false)
+            <=> (int) ($right['_navigation'] ?? false)
+            ?: (int) ($right['status'] === 'active')
             <=> (int) ($left['status'] === 'active')
             ?: (int) $left['overridden_for_product'] <=> (int) $right['overridden_for_product']
             ?: $right['score'] <=> $left['score']);
@@ -168,5 +176,25 @@ final class SearchHitHydratorService
         }
 
         return $kept;
+    }
+
+    /** Link lists are useful when browsing the item but provide no task instructions. */
+    private function isNavigation(string $heading, string $text): bool
+    {
+        $heading = strtolower(trim($heading));
+        if (! in_array($heading, ['relations', 'evidence'], true) || trim($text) === '') {
+            return false;
+        }
+
+        $body = preg_replace('/\A\s*#{1,6}[^\r\n]*(?:\R|$)/', '', $text) ?? $text;
+        if ($heading === 'relations') {
+            // Match Basic Memory relation declarations as entire list entries.
+            $body = preg_replace('/^\h*[-*+]\h+[\w-]+\h+\[\[[^\]\r\n]+\]\]\h*$/m', '', $body) ?? $body;
+        }
+
+        $body = preg_replace('/^\h*\d+[.)]\h+/m', '', $body) ?? $body;
+        $linksRemoved = preg_replace('~\[\[[^\]\r\n]+\]\]|!?\[[^\]\r\n]*\](?:\([^\r\n]+?\)|\[[^\]\r\n]*\])|<?https?://[^\s>]+>?~u', '', $body) ?? $body;
+
+        return preg_match('/\A[\p{P}\s]*\z/u', $linksRemoved) === 1;
     }
 }

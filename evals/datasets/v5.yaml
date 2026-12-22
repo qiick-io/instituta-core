@@ -1,0 +1,140 @@
+version: v5
+date: '2026-12-22'
+cases:
+    - id: search-sso-claims-live
+      category: retrieval
+      actor: member
+      tool: search
+      arguments:
+          {
+              q: 'What evidence must an SSO user show for step-up: amr or acr with MFA?',
+          }
+      refusal: false
+      gold: { 'sso-step-up.md#step-up-claims': 3 }
+    - id: search-sso-claims-pinned
+      category: retrieval
+      actor: member
+      tool: search
+      pinned: true
+      arguments:
+          {
+              q: 'What evidence must an SSO user show for step-up: amr or acr with MFA?',
+          }
+      refusal: false
+      gold: { 'sso-step-up.md#step-up-claims': 3 }
+    - id: context-sso-claims-live
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          {
+              q: 'What evidence must an SSO user show for step-up: amr or acr with MFA?',
+              budget: 16000,
+          }
+      refusal: false
+      gold: { 'sso-step-up.md#step-up-claims': 3 }
+      first_section: 'sso-step-up.md#step-up-claims'
+      rule_paths: [sso-step-up.md]
+    - id: context-sso-claims-pinned
+      category: retrieval
+      actor: member
+      tool: context
+      pinned: true
+      arguments:
+          {
+              q: 'What evidence must an SSO user show for step-up: amr or acr with MFA?',
+              budget: 500,
+          }
+      refusal: false
+      gold: { 'sso-step-up.md#step-up-claims': 3 }
+      first_section: 'sso-step-up.md#step-up-claims'
+      rule_paths: [sso-step-up.md]
+    - id: context-release-pr
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'Prepare a release PR from develop to main' }
+      refusal: false
+      gold: { 'release-branches.md#prepare-a-release-pr': 3 }
+      first_section: 'release-branches.md#prepare-a-release-pr'
+      rule_paths: [release-branches.md]
+    - id: context-package-checklist
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'Package 1.0 checklist' }
+      refusal: false
+      gold: { 'package-checklist.md#package-1-0-checklist': 3 }
+      first_section: 'package-checklist.md#package-1-0-checklist'
+      rule_paths: []
+    - id: context-agent-merge
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'Can an agent merge its own pull request?' }
+      refusal: false
+      gold: { 'merge-review.md#who-can-merge': 3 }
+      first_section: 'merge-review.md#who-can-merge'
+      rule_paths: [merge-review.md]
+    - id: context-api-key-format
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'How should API keys be hashed and shown?' }
+      refusal: false
+      gold: { 'api-key-format.md#api-key-verification': 3 }
+      first_section: 'api-key-format.md#api-key-verification'
+      rule_paths: [api-key-format.md]
+    - id: context-api-key-format-guest
+      category: perimeter
+      actor: guest
+      tool: context
+      arguments: { q: 'How should API keys be hashed and shown?' }
+      refusal: true
+    - id: context-api-key-tenancy-live
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'Where do roles and tenancy remain?' }
+      refusal: false
+      gold: { 'api-key-format.md#api-key-verification': 3 }
+      first_section: 'api-key-format.md#api-key-verification'
+      rule_paths: [api-key-format.md]
+    - id: context-api-key-tenancy-pinned
+      category: retrieval
+      actor: member
+      tool: context
+      pinned: true
+      arguments: { q: 'Where do roles and tenancy remain?' }
+      refusal: false
+      gold: { 'api-key-format.md#api-key-verification': 3 }
+      first_section: 'api-key-format.md#api-key-verification'
+      rule_paths: [api-key-format.md]
+    - id: context-webhook-signing-and-retries
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'Webhook signing and retries' }
+      refusal: false
+      gold: { 'rules/security/standard-webhooks.md#standard-webhooks': 3 }
+      first_section: 'rules/security/standard-webhooks.md#standard-webhooks'
+      rule_paths: [rules/security/standard-webhooks.md]
+    - id: context-review-deliveries-live
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'review deliveries', area: warehouse }
+      refusal: false
+      gold: { 'intake-review.md#intake-checks': 3 }
+      first_section: 'intake-review.md#intake-checks'
+      rule_paths: [intake-review.md]
+    - id: context-review-deliveries-pinned
+      category: retrieval
+      actor: member
+      tool: context
+      pinned: true
+      arguments: { q: 'review deliveries', area: warehouse }
+      refusal: false
+      gold: { 'intake-review.md#intake-checks': 3 }
+      first_section: 'intake-review.md#intake-checks'
+      rule_paths: [intake-review.md]

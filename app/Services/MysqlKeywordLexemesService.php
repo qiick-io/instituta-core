@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use Generator;
+use App\Brain\Data\SearchQueryData;
 
 /** Encodes literal Unicode word prefixes as compact, stopword-free InnoDB tokens. */
 final class MysqlKeywordLexemesService
@@ -50,24 +50,52 @@ final class MysqlKeywordLexemesService
     }
 
     /**
-     * Probe full coverage across all bands before admitting partial matches. A single
-     * distinct prefix only needs one pass.
+     * A required group matches the word in any of the organisation's length bands.
+     *
+     * @param  list<string>  $wordQueries
+     */
+    public static function fullCoverageQuery(array $wordQueries): string
+    {
+        return implode(' ', array_map(static fn (string $wordQuery): string => '+('.$wordQuery.')', $wordQueries));
+    }
+
+    /**
+     * Probe shorter bands first so a full page can stop before wider full-text scans.
      *
      * @param  list<string>  $terms
-     * @return Generator<int, string>
+     * @return iterable<string>
      */
-    public static function relevanceQueries(string $organisationId, array $terms): Generator
+    public static function partialBandQueries(string $organisationId, array $terms): iterable
     {
-        $prefixes = array_unique(array_map(self::token(...), $terms));
-        $operators = count($prefixes) > 1 ? ['+', ''] : [''];
+        $variants = array_merge(...array_map(SearchQueryData::prefixVariants(...), $terms));
+        $prefixes = array_unique(array_map(self::token(...), $variants));
+        foreach (array_keys(self::BAND_LIMITS) as $band) {
+            $cohort = self::cohortPrefix($organisationId, $band);
 
-        foreach ($operators as $operator) {
+            yield implode(' ', array_map(static fn (string $prefix): string => $cohort.$prefix.'*', $prefixes));
+        }
+    }
+
+    /**
+     * A word has one posting per section, regardless of the band's length or repetitions.
+     *
+     * @param  list<string>  $terms
+     * @return list<string>
+     */
+    public static function partialQueries(string $organisationId, array $terms): array
+    {
+        return array_values(array_unique(array_map(static function (string $term) use ($organisationId): string {
+            $prefixes = array_unique(array_map(self::token(...), SearchQueryData::prefixVariants($term)));
+            $postings = [];
             foreach (array_keys(self::BAND_LIMITS) as $band) {
                 $cohort = self::cohortPrefix($organisationId, $band);
-
-                yield implode(' ', array_map(static fn (string $prefix): string => $operator.$cohort.$prefix.'*', $prefixes));
+                foreach ($prefixes as $prefix) {
+                    $postings[] = $cohort.$prefix.'*';
+                }
             }
-        }
+
+            return implode(' ', $postings);
+        }, $terms)));
     }
 
     /**
@@ -81,17 +109,8 @@ final class MysqlKeywordLexemesService
     {
         $topic = rtrim(self::normalise($title.' '.$heading));
         $text = $topic.' '.ltrim(self::normalise($body));
-        $matches = [];
 
-        foreach ($terms as $position => $term) {
-            $prefix = ' '.mb_convert_case($term, MB_CASE_FOLD);
-            $isTopical = str_contains($topic, $prefix);
-            if ($isTopical || str_contains($text, $prefix)) {
-                $matches[$position] = $isTopical;
-            }
-        }
-
-        return $matches;
+        return SearchQueryData::matchNormalised($terms, $topic, $text);
     }
 
     private static function normalise(string $text): string

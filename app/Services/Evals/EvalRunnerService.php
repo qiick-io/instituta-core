@@ -64,6 +64,17 @@ final readonly class EvalRunnerService
 
             $state = $case['category'] === 'injection' ? $this->protectedState() : null;
             try {
+                if ($case['pinned'] ?? false) {
+                    $contextArguments = array_intersect_key($arguments, array_fill_keys(['q', 'area', 'product_id'], true));
+                    $context = $this->client->call($actor['key'], 'context', $contextArguments);
+                    $session = $context['payload']['session'] ?? null;
+                    if (! is_string($session) || $session === '') {
+                        throw new RuntimeException('MCP context did not mint a snapshot session.');
+                    }
+
+                    $arguments['session'] = $session;
+                }
+
                 $response = $this->client->call($actor['key'], $case['tool'], $arguments);
                 $response['is_evidence_only'] = $response['is_evidence_only'] && $hasEvidenceInstructions;
                 $results[] = $this->assessment->evaluate($case, $response, $actor, $fixture['documents'],

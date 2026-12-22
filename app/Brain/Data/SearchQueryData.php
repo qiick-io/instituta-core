@@ -20,7 +20,7 @@ final readonly class SearchQueryData
     private const array COMMON_WORDS = [
         'a', 'about', 'also', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'could', 'did', 'do', 'does',
         'each', 'else', 'enough', 'for', 'from', 'get', 'go', 'had', 'has', 'have', 'here', 'how', 'i', 'in',
-        'including', 'is', 'it', 'just', 'may', 'me', 'my', 'need', 'now', 'of', 'on', 'once', 'or', 'our',
+        'including', 'is', 'it', 'its', 'just', 'may', 'me', 'my', 'need', 'now', 'of', 'on', 'once', 'or', 'our', 'own',
         'please', 'should', 'something', 'that', 'the', 'their', 'them', 'then', 'there', 'this', 'to', 'too',
         'use', 'want', 'was', 'we', 'were', 'what', 'when', 'where', 'which', 'who', 'will', 'with', 'would', 'you', 'your',
     ];
@@ -35,7 +35,9 @@ final readonly class SearchQueryData
         $distinctive = array_values(array_filter(array_diff($terms, self::COMMON_WORDS),
             static fn (string $term): bool => mb_strlen($term) > 1 && preg_match('/^\p{N}+$/u', $term) !== 1));
 
-        return array_slice($distinctive === [] ? $terms : $distinctive, 0, self::MAX_TERMS);
+        $prefixes = array_unique(array_map(self::wordPrefix(...), $distinctive === [] ? $terms : $distinctive));
+
+        return array_slice(array_values($prefixes), 0, self::MAX_TERMS);
     }
 
     /** @return list<string> */
@@ -48,8 +50,9 @@ final readonly class SearchQueryData
 
         preg_match_all("/$word/u", $query, $words);
         $terms = array_fill_keys(self::terms($query, $isUnderscorePartOfWord), true);
-        foreach (array_slice($words[0], 0, -1) as $position => $current) {
-            $next = $words[0][$position + 1];
+        $words = array_map(self::wordPrefix(...), $words[0]);
+        foreach (array_slice($words, 0, -1) as $position => $current) {
+            $next = $words[$position + 1];
             if (isset($terms[$current], $terms[$next]) && $current !== $next) {
                 $phrases[] = $current.' '.$next;
             }
@@ -59,22 +62,82 @@ final readonly class SearchQueryData
     }
 
     /**
+     * Trim common English plural and past-tense suffixes for prefix search.
+     * Keep compound identifiers and words outside the English alphabet intact.
+     */
+    private static function wordPrefix(string $word): string
+    {
+        if (preg_match('/\A[a-z]{4,}\z/', $word) !== 1 || in_array($word, self::COMMON_WORDS, true)) {
+            return $word;
+        }
+
+        return match (true) {
+            str_ends_with($word, 'ies') && preg_match('/\A[a-z]+[b-df-hj-np-tv-z]ies\z/', $word) === 1 => substr($word, 0, -3).'y',
+            strlen($word) >= 6 && preg_match('/(?:[sxz]|[cs]h)es\z/', $word) === 1 => substr($word, 0, -2),
+            strlen($word) >= 5 && str_ends_with($word, 'ed') && ! str_ends_with($word, 'eed') => substr($word, 0, -2),
+            preg_match('/[^siu]s\z/', $word) === 1 => substr($word, 0, -1),
+            default => $word,
+        };
+    }
+
+    /**
+     * Keep a consonant-y word and its written plural in one query feature. The complete
+     * plural prevents unrelated prefixes such as "retrieve" from matching "retries".
+     *
+     * @return non-empty-list<string>
+     */
+    public static function prefixVariants(string $term): array
+    {
+        return str_ends_with($term, 'y') && preg_match('/\A[a-z]+[b-df-hj-np-tv-z]y\z/', $term) === 1
+            ? [$term, substr($term, 0, -1).'ies']
+            : [$term];
+    }
+
+    /** @param array<int, bool> $matches */
+    public static function matchedWords(array $matches, int $wordCount): int
+    {
+        return count(array_filter(array_keys($matches), static fn (int $position): bool => $position < $wordCount));
+    }
+
+    /**
      * @param  list<string>  $terms
      * @return array<int, bool> Matching positions with a title or heading match.
      */
     public static function matches(array $terms, string $title, string $heading, string $body): array
     {
-        $topic = $title."\n".$heading;
+        return self::matchNormalised($terms, self::normalise($title.' '.$heading), self::normalise($body));
+    }
+
+    /**
+     * Match an already normalized topic and text, using one position per query feature.
+     *
+     * @param  list<string>  $terms
+     * @return array<int, bool> Matching positions with a title or heading match.
+     */
+    public static function matchNormalised(array $terms, string $topic, string $text): array
+    {
         $matches = [];
         foreach ($terms as $position => $term) {
-            $prefix = '/(?<![\p{L}\p{N}])'.str_replace(' ', '[^\p{L}\p{N}]+', preg_quote($term, '/')).'/iu';
-            $isTopical = preg_match($prefix, $topic) === 1;
-            if ($isTopical || preg_match($prefix, $body) === 1) {
-                $matches[$position] = $isTopical;
+            foreach (self::prefixVariants($term) as $variant) {
+                $prefix = ' '.mb_convert_case($variant, MB_CASE_FOLD);
+                if (str_contains($topic, $prefix)) {
+                    $matches[$position] = true;
+
+                    break;
+                }
+
+                if (str_contains($text, $prefix)) {
+                    $matches[$position] = false;
+                }
             }
         }
 
         return $matches;
+    }
+
+    private static function normalise(string $text): string
+    {
+        return ' '.preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_convert_case($text, MB_CASE_FOLD));
     }
 
     /**

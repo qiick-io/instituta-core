@@ -31,13 +31,37 @@ it('checks literal word boundaries and nearby terms in shortlisted sections', fu
     expect($matches)->toBe([0 => true, 1 => true, 2 => false, 5 => false]);
 });
 
-it('searches every full-coverage band before collecting partial matches', function (): void {
+it('matches required words across all bands with one full-text probe', function (): void {
     $organisationId = 'c0d04119-6436-4bdf-b52c-77db3e32e0b0';
-    $coverage = iterator_to_array(MysqlKeywordLexemesService::relevanceQueries($organisationId, ['quartz', 'reactor']));
-    $single = iterator_to_array(MysqlKeywordLexemesService::relevanceQueries($organisationId, ['quartz']));
+    $partials = MysqlKeywordLexemesService::partialQueries($organisationId, ['quartz', 'reactor']);
+    $coverage = MysqlKeywordLexemesService::fullCoverageQuery($partials);
+    expect($coverage)->toBe('+('.$partials[0].') +('.$partials[1].')')
+        ->and($coverage)->toContain(MysqlKeywordLexemesService::cohortPrefix($organisationId, 3));
+    expect($partials)->toHaveCount(2)
+        ->and(explode(' ', $partials[0]))->toHaveCount(4)
+        ->and($partials[0])->not->toContain('+');
+});
 
-    expect($coverage)->toHaveCount(8);
-    expect(array_map(fn (string $query): int => substr_count($query, '+'), $coverage))->toBe([2, 2, 2, 2, 0, 0, 0, 0]);
-    expect($coverage[3])->toContain(MysqlKeywordLexemesService::cohortPrefix($organisationId, 3));
-    expect($single)->toHaveCount(4);
+it('emits optional matches one length band at a time', function (): void {
+    $organisationId = 'c0d04119-6436-4bdf-b52c-77db3e32e0b0';
+    $bands = iterator_to_array(MysqlKeywordLexemesService::partialBandQueries($organisationId, ['quartz', 'reactor']));
+    $prefixes = array_map(MysqlKeywordLexemesService::token(...), ['quartz', 'reactor']);
+
+    expect($bands)->toHaveCount(4);
+    foreach ($bands as $band => $query) {
+        $cohort = MysqlKeywordLexemesService::cohortPrefix($organisationId, $band);
+        expect(explode(' ', $query))->toBe([$cohort.$prefixes[0].'*', $cohort.$prefixes[1].'*']);
+    }
+});
+
+it('probes both inflections inside the same word group', function (): void {
+    $organisationId = 'c0d04119-6436-4bdf-b52c-77db3e32e0b0';
+    $queries = MysqlKeywordLexemesService::partialQueries($organisationId, ['retry', 'webhook']);
+    $cohort = MysqlKeywordLexemesService::cohortPrefix($organisationId, 0);
+
+    expect($queries)->toHaveCount(2)
+        ->and(explode(' ', $queries[0]))->toHaveCount(8)->toContain(
+            $cohort.MysqlKeywordLexemesService::token('retry').'*',
+            $cohort.MysqlKeywordLexemesService::token('retries').'*',
+        );
 });

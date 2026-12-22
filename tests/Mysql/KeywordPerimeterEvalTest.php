@@ -15,6 +15,7 @@ use App\Models\Principal;
 use App\Models\Source;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\MysqlKeywordIndexService;
+use App\Services\MysqlKeywordLexemesService;
 use App\Services\SearchIndexWriterService;
 use Illuminate\Database\Eloquent\Factories\Sequence;
 use Illuminate\Database\Events\QueryExecuted;
@@ -33,7 +34,7 @@ beforeEach(function (): void {
 });
 
 /** @return array{Source, string, Principal, BrainGrantData} */
-function mysqlKeywordEvalScope(): array
+function mysqlKeywordEvalScope(RoleEnum $role = RoleEnum::Owner): array
 {
     $organisation = Organisation::factory()->create();
     $principal = Principal::factory()->create(['organisation_id' => $organisation->id]);
@@ -42,7 +43,7 @@ function mysqlKeywordEvalScope(): array
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
-        'role' => RoleEnum::Owner,
+        'role' => $role,
         'max_visibility' => VisibilityEnum::Restricted,
     ]);
     $credential = app(CreateApiKeyAction::class)->execute(
@@ -50,7 +51,7 @@ function mysqlKeywordEvalScope(): array
         name: 'scope-invariance eval',
         scopeType: ScopeTypeEnum::Organisation,
         scopeId: $organisation->id,
-        role: RoleEnum::Owner,
+        role: $role,
         maxVisibility: VisibilityEnum::Internal,
     );
 
@@ -161,6 +162,143 @@ it('keeps a longer full-coverage section ahead of a full shortlist of short part
     app(MysqlKeywordIndexService::class)->invalidate();
     mysqlKeywordEvalSearch($key, 'reactor calibration')
         ->assertJsonPath('result.structuredContent.results.0.id', $procedure->id);
+});
+
+it('finds the SSO step-up answer in live and pinned context with over 2048 candidate postings', function (): void {
+    [$source, $key] = mysqlKeywordEvalScope();
+    $notes = Item::factory()->for($source)->create(['title' => 'MFA rollout notes']);
+    $policy = Item::factory()->for($source)->create(['title' => 'Identity assurance']);
+    $sections = app(SearchIndexWriterService::class);
+    // Four common words each hit the per-term cap before the distinctive probes are read.
+    $sections->batchSections($notes->id, fn () => ItemSection::factory()->for($notes)->count(600)
+        ->sequence(fn (Sequence $sequence): array => [
+            'anchor' => 'note-'.$sequence->index,
+            'heading' => 'Relations',
+            'body' => 'Evidence must show user '.$sequence->index,
+            'token_estimate' => 6,
+        ])->create());
+    ItemSection::factory()->for($policy)->create([
+        'anchor' => 'sso-step-up',
+        'heading' => 'SSO step-up',
+        'body' => 'For SSO step-up, accept mfa or hwk in amr, or the agreed acr.',
+        'token_estimate' => 48,
+    ]);
+
+    $arguments = ['q' => 'What evidence must an SSO user show for step-up: amr or acr with MFA?'];
+    // Both searches must see the same corpus through their separate retrieval paths.
+    DB::transaction(function () use ($source, $notes, $policy): void {
+        $publication = app(PublishVaultSnapshotAction::class);
+        $draft = $publication->begin($source, null);
+        $publication->writeRevisions($draft, [$notes->id, $policy->id]);
+        expect($publication->complete($draft, $source, (string) $policy->commit, null))->toBeTrue();
+    });
+
+    $context = fn (array $arguments): TestResponse => $this->postJson('/mcp', [
+        'jsonrpc' => '2.0',
+        'id' => 1,
+        'method' => 'tools/call',
+        'params' => ['name' => 'instituta_context', 'arguments' => $arguments],
+    ], [
+        'Authorization' => 'Bearer '.$key,
+        'Accept' => 'application/json, text/event-stream',
+    ])->assertOk()->assertJsonPath('result.isError', false);
+
+    $live = $context($arguments)->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up');
+    $context([...$arguments, 'session' => $live->json('result.structuredContent.session')])
+        ->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up');
+});
+
+it('keeps the same member results when restricted postings overflow the term limit', function (): void {
+    [$source, $key] = mysqlKeywordEvalScope(RoleEnum::Member);
+    $store = app(SearchIndexWriterService::class);
+    $notes = Item::factory()->for($source)->create(['title' => 'Rigging notes']);
+    $store->batchSections($notes->id, fn () => ItemSection::factory()->for($notes)->count(205)
+        ->sequence(fn (Sequence $sequence): array => [
+            'anchor' => 'note-'.$sequence->index,
+            'heading' => 'Rigging note',
+            'body' => 'Tension note '.$sequence->index,
+            'token_estimate' => 6,
+        ])->create());
+    $answer = Item::factory()->for($source)->create(['title' => 'Spar service']);
+    ItemSection::factory()->for($answer)->create([
+        'heading' => 'Bamboo spar brace',
+        'body' => 'Check the bamboo spar brace against the jig.',
+        'token_estimate' => 48,
+    ]);
+
+    $search = fn (): TestResponse => mysqlKeywordEvalSearch($key, 'bamboo spar brace tension');
+    $before = $search()->assertJsonPath('result.structuredContent.results.0.id', $answer->id)->json('result.structuredContent.results');
+    $restricted = Item::factory()->for($source)->restricted()->create(['title' => 'Restricted rigging notes']);
+    $store->batchSections($restricted->id, fn () => ItemSection::factory()->for($restricted)->count(600)
+        ->sequence(fn (Sequence $sequence): array => [
+            'anchor' => 'hidden-'.$sequence->index,
+            'heading' => 'Bamboo spar brace',
+            'body' => 'Restricted entry '.$sequence->index,
+            'token_estimate' => 5,
+        ])->create());
+
+    $didRecount = false;
+    DB::connection()->beforeExecuting(static function (string $sql) use (&$didRecount): void {
+        $didRecount = $didRecount || str_contains($sql, 'WITH eligible_posting_items');
+    });
+    expect($search()->json('result.structuredContent.results'))->toBe($before)
+        ->and($didRecount)->toBeTrue();
+});
+
+it('keeps the fallback within the statement budget in a large organisation', function (): void {
+    [$source, $key] = mysqlKeywordEvalScope();
+    $item = Item::factory()->for($source)->create(['title' => 'Workshop optics motions ledger']);
+    $answer = Item::factory()->for($source)->create(['title' => 'Workshop optics motions ledger']);
+    ItemSection::factory()->for($answer)->create([
+        'heading' => 'Workshop optics motions ledger',
+        'body' => 'Review the workshop optics motions ledger at handoff.',
+        'token_estimate' => 28,
+    ]);
+
+    // Five ten-row tables generate 100,000 sections without issuing one write per section.
+    DB::transaction(function () use ($item): void {
+        DB::insert(<<<'SQL'
+            INSERT INTO item_sections (id, item_id, organisation_id, anchor, heading, level, position, body, token_estimate, embedding_input_hash)
+            WITH digits AS (SELECT value FROM JSON_TABLE('[0,1,2,3,4,5,6,7,8,9]', '$[*]' COLUMNS(value INT PATH '$')) AS input_digits)
+            SELECT UUID(), ?, ?, CONCAT('entry-', first.value, second.value, third.value, fourth.value, fifth.value),
+                'Ledger entry', 2, 1, 'Workshop optics motions ledger.', 80, SHA2('Ledger entry', 256)
+            FROM digits AS first CROSS JOIN digits AS second CROSS JOIN digits AS third
+            CROSS JOIN digits AS fourth CROSS JOIN digits AS fifth
+            SQL, [$item->id, $item->organisation_id]);
+        $words = MysqlKeywordLexemesService::document($item->organisation_id, 80, $item->title, 'Ledger entry', 'Workshop optics motions ledger.');
+        DB::insert('INSERT INTO mysql_keyword_sections (section_id, item_id, tokens, words) SELECT id, item_id, token_estimate, ? FROM item_sections WHERE item_id = ?', [$words, $item->id]);
+    });
+
+    $request = fn (): TestResponse => mysqlKeywordEvalSearch($key, 'workshop optics motions ledger receipt');
+    $boundedStatements = [];
+    $anyWordProbes = 0;
+    DB::connection()->beforeExecuting(static function (string $sql, array $bindings) use (&$boundedStatements, &$anyWordProbes): void {
+        if (str_contains($sql, 'MAX_EXECUTION_TIME(500)')) {
+            $boundedStatements[] = $sql;
+        }
+        if (str_contains($sql, 'MATCH(mysql_keyword_sections.words)')
+            && str_contains($sql, 'order by `mysql_keyword_sections`.`tokens`')
+            && is_string($bindings[0] ?? null) && ! str_starts_with($bindings[0], '+')) {
+            $anyWordProbes++;
+        }
+    });
+    $request()->assertJsonPath('result.structuredContent.results.0.id', $answer->id);
+    expect($anyWordProbes)->toBe(1)
+        ->and($boundedStatements)->toHaveCount(1)
+        ->and($boundedStatements[0])->toContain('AS partial_postings', 'LIMIT 513');
+
+    $didInterruptProbe = false;
+    DB::connection()->beforeExecuting(static function (string $sql) use (&$didInterruptProbe): void {
+        if (! $didInterruptProbe && str_contains($sql, 'AS partial_postings')) {
+            $didInterruptProbe = true;
+            $exception = new PDOException('Statement timeout');
+            $exception->errorInfo = ['HY000', 3024, 'Statement timeout'];
+
+            throw $exception;
+        }
+    });
+    $request()->assertJsonPath('result.structuredContent.results.0.id', $answer->id);
+    expect($didInterruptProbe)->toBeTrue();
 });
 
 it('finishes an in-flight repeatable read from the earlier view when the publication writer commits', function (): void {

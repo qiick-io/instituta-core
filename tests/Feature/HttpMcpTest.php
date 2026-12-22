@@ -45,6 +45,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
 use Illuminate\Testing\TestResponse;
 use Laravel\Ai\Embeddings;
@@ -70,6 +71,109 @@ function mcpHttpCall(string $plainKey, string $method, array $parameters): TestR
     return test()->postJson('/mcp', [
         'jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters], [...mcpHeaders(), 'Authorization' => 'Bearer '.$plainKey]);
 }
+
+it('discovers and validates product selectors without disclosing inaccessible products', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $other = Product::factory()->create();
+    $identity = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => 'instituta://me'])->assertOk()
+        ->json('result.contents.0.text');
+    expect(json_decode($identity, true, flags: JSON_THROW_ON_ERROR)['products'])->toBe([
+        ['id' => $seed['product']->id, 'name' => $seed['product']->name, 'slug' => $seed['product']->slug],
+    ]);
+
+    foreach (['instituta_search', 'instituta_context'] as $tool) {
+        mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund policy', 'product_id' => $seed['product']->id]])
+            ->assertOk()->assertJsonPath('result.isError', false)
+            ->assertJsonPath('result.structuredContent.product_id', $seed['product']->id);
+
+        foreach ([$other->id, (string) Str::uuid(), $seed['product']->slug] as $selector) {
+            mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund policy', 'product_id' => $selector]])
+                ->assertOk()->assertJsonPath('result.isError', true)
+                ->assertJsonPath('result.content.0.text', '[validation_failed] Use a visible product UUID from instituta://me.');
+        }
+    }
+});
+
+it('finds singular-only and plural-only sections with either form of a keyword', function (): void {
+    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
+    $seed = seedOwnerKey();
+    $singular = Item::factory()->for($seed['source'])->create([
+        'company_id' => $seed['company']->id,
+        'product_id' => $seed['product']->id,
+        'title' => 'Warehouse dispatch',
+    ]);
+    $plural = Item::factory()->for($seed['source'])->create([
+        'company_id' => $seed['company']->id,
+        'product_id' => $seed['product']->id,
+        'title' => 'Warehouse intake',
+    ]);
+    ItemSection::factory()->for($singular)->create(['heading' => 'Dispatch', 'body' => 'Confirm the delivery before closing the ledger.']);
+    ItemSection::factory()->for($plural)->create(['heading' => 'Intake', 'body' => 'Review deliveries before opening the gate.']);
+
+    foreach (['delivery', 'deliveries'] as $query) {
+        $results = mcpHttpCall($seed['plain'], 'tools/call', [
+            'name' => 'instituta_search', 'arguments' => ['q' => $query],
+        ])->assertOk()->assertJsonPath('result.isError', false)->json('result.structuredContent.results');
+
+        expect(array_column($results, 'id'))->toEqualCanonicalizing([$singular->id, $plural->id]);
+    }
+});
+
+it('marks a partial match to a refund-policy question and identifies a query with no matches', function (): void {
+    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
+    $seed = seedOwnerKey();
+    $seed['source']->update(['maximum_trust_level' => TrustLevelEnum::Authoritative, 'trust_level' => TrustLevelEnum::Authoritative]);
+    $item = Item::factory()->for($seed['source'])->create([
+        'company_id' => $seed['company']->id,
+        'product_id' => $seed['product']->id,
+        'title' => 'Warehouse policy',
+        'type' => 'rule',
+        'severity' => 'must',
+        'trust_level' => TrustLevelEnum::Authoritative,
+    ]);
+    ItemSection::factory()->for($item)->create(['heading' => 'Stock policy', 'body' => 'Our policy is to count the stock weekly.']);
+
+    foreach (['instituta_search' => 'results', 'instituta_context' => 'sections'] as $tool => $field) {
+        $partial = mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'What is our refund policy?', 'product_id' => $seed['product']->id]])
+            ->assertOk()->assertJsonPath('result.isError', false)
+            ->assertJsonCount(1, 'result.structuredContent.'.$field)
+            ->assertJsonPath('result.structuredContent.message', 'Low relevance. Each result matches at most one query word.');
+        if ($tool === 'instituta_context') {
+            $partial->assertJsonPath('result.structuredContent.rules', [])
+                ->assertJsonPath('result.structuredContent.sections.0.authority', 'governing');
+            mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'stock policy', 'product_id' => $seed['product']->id]])
+                ->assertJsonPath('result.structuredContent.rules.0.item', $item->id);
+        }
+        mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund schedule']])
+            ->assertOk()->assertJsonPath('result.isError', false)
+            ->assertJsonPath('result.structuredContent.'.$field, [])
+            ->assertJsonPath('result.structuredContent.message', 'No relevant results found.');
+    }
+});
+
+it('offers a whole-item read with Markdown as the only section text representation', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $item = Item::factory()->for($seed['source'])->create([
+        'company_id' => $seed['company']->id,
+        'product_id' => $seed['product']->id,
+    ]);
+    $section = ItemSection::factory()->for($item)->create(['markdown' => "## Evidence\n\nCheck the timestamp."]);
+
+    $read = fn (array $arguments): TestResponse => mcpHttpCall($seed['plain'], 'tools/call', [
+        'name' => 'instituta_read', 'arguments' => ['id' => $item->id, ...$arguments],
+    ])->assertOk()->assertJsonPath('result.isError', false);
+
+    $default = $read([])->json('result.structuredContent.item.sections.0');
+    $itemResponse = $read(['format' => 'markdown'])->json('result.structuredContent.item');
+    $compact = $itemResponse['sections'][0];
+    expect($compact)->toMatchArray(['markdown' => $section->markdown, 'section_hash' => $default['section_hash']])
+        ->not->toHaveKey('body')
+        ->not->toHaveKey('blocks');
+    expect($itemResponse['response_token_estimate'])->toBeGreaterThan($compact['token_estimate']);
+    expect($default)->toHaveKeys(['body', 'markdown', 'blocks']);
+});
 
 function seedOwnerKey(): array
 {
