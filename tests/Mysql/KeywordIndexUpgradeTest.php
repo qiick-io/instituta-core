@@ -14,6 +14,7 @@ use Symfony\Component\Console\Command\Command;
 
 function runMysqlKeywordUpgrade(): string
 {
+    useSharedLockStore();
     Process::fake();
 
     $exitCode = Artisan::call('instituta:upgrade', ['--no-migrate' => true, '--no-permissions' => true]);

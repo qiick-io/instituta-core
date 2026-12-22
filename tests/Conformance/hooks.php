@@ -325,7 +325,8 @@ return [
     'assertErasure' => static function () use ($assert): void {
         $email = 'erasure-conformance@example.test';
         $username = 'erasure_conformance';
-        $firstName = 'Erasure';
+        // Distinctive: this scans every text column, and a plain word also occurs in migration names.
+        $firstName = 'Zerasima';
         $lastName = 'Conformance';
         $ip = '203.0.113.77';
 

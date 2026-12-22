@@ -262,6 +262,7 @@ it('publishes an Explorer edit pinned to the displayed native revision', functio
 })->group('connector-runtime-native');
 
 it('upgrades legacy native section anchors for live and pinned reads, context and section edits', function (): void {
+    useSharedLockStore();
     $this->organisation->forceFill(['native_publish_mode' => 'direct'])->save();
     config([
         'ai.embeddings.enabled' => false,

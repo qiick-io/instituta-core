@@ -8,11 +8,19 @@ use App\Actions\PreserveLegacyMcpOAuthOptOutsAction;
 use App\Actions\ReconcileNativeSourcesAction;
 use App\Actions\ReindexNativeSectionAnchorsAction;
 use App\Actions\ResetLegacySourceSharingAction;
+use App\Services\ActivityRetentionService;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Str;
+use Qiick\Audit\Services\ActivityHashService;
+use Qiick\Audit\Services\RetentionPurgeService;
+use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
+use Throwable;
 
 /**
  * Post-fetch upgrade steps for a self-hosted Instituta install.
@@ -36,10 +44,13 @@ class UpgradeCommand extends Command
 
     private const int SCHEMA_DRIFT_EXIT_CODE = 3;
 
+    private const int PREFLIGHT_LOCK_SECONDS = 10;
+
     private const array PACKAGE_CHECKS = [
         'access:check' => 'Access',
         'ai-conversations:check' => 'AI conversation',
         'api-keys:check' => 'API keys',
+        'audit:check' => 'Audit',
         'http-basics:check' => 'HTTP basics',
         'outbound:check' => 'Outbound',
         'mcp-oauth:check' => 'MCP OAuth',
@@ -80,6 +91,16 @@ class UpgradeCommand extends Command
         }
 
         $this->warn('instituta:upgrade does not run composer or npm. Pull/fetch code first, then upgrade.');
+
+        // Before the first migration, so that a failure here leaves the database as it was.
+        // The boot has already refused an unusable AUDIT_CHAIN_KEY and, in production, ACTIVITYLOG_*.
+        try {
+            $this->assertAuditEnvironment();
+        } catch (Throwable $exception) {
+            $this->error('No migration was applied. '.$exception->getMessage());
+
+            return self::FAILURE;
+        }
 
         if (! $this->option('no-migrate')) {
             $this->info('Running migrate --force…');
@@ -141,6 +162,26 @@ class UpgradeCommand extends Command
         $this->info('Automated subset done. The deploy pipeline rebuilds the configuration cache.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * shortcut: uses two internal classes of laravel-audit, because audit:check also needs the
+     * migrated table. Replace them when a release has a public check without it (rc.7).
+     */
+    private function assertAuditEnvironment(): void
+    {
+        // Also the previous keys: pending erasures are encrypted with APP_KEY, even beside a dedicated audit key.
+        Crypt::encryptString('preflight');
+        ActivityHashService::fromConfig(config());
+        $lock = RetentionPurgeService::retentionLock('instituta:upgrade-preflight:'.Str::uuid(), self::PREFLIGHT_LOCK_SECONDS);
+
+        if (! $lock->get() || ! $lock->release()) {
+            throw new RuntimeException('The cache store (CACHE_STORE) could not take and release a lock.');
+        }
+
+        if (Schema::hasTable('activity_log')) {
+            app(ActivityRetentionService::class)->assertRoomForSeal();
+        }
     }
 
     /** Report schema drift in either process while preserving the cache worker's silent output contract. */

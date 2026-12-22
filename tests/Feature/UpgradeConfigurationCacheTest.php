@@ -66,6 +66,8 @@ function ranConfigClear(): callable
     return fn (PendingProcess $process): bool => str_contains(implode(' ', (array) $process->command), 'config:clear');
 }
 
+beforeEach(fn () => useSharedLockStore());
+
 it('clears a stale config cache and re-runs upgrade in a fresh process before migrating', function (): void {
     $cachedConfigurationPath = temporaryCachedConfigurationPath();
     File::put($cachedConfigurationPath, "<?php return ['app' => ['env' => 'testing']];\n");

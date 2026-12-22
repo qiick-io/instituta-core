@@ -8,6 +8,7 @@ use App\Actions\RenameOrganisationAction;
 use App\Http\Controllers\Controller;
 use App\Http\Controllers\Settings\Concerns\LogsInstanceSettingsUpdateTrait;
 use App\Http\Requests\Settings\UpdateInstanceSettingsRequest;
+use App\Services\ActivityRetentionService;
 use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
 use Illuminate\Http\RedirectResponse;
@@ -26,6 +27,7 @@ final class InstanceSettingsController extends Controller
     public function __construct(
         private readonly SettingsRepositoryService $settings,
         private readonly SessionPerimeterService $sessions,
+        private readonly ActivityRetentionService $retention,
     ) {}
 
     public function edit(Request $request): Response
@@ -36,7 +38,9 @@ final class InstanceSettingsController extends Controller
                 'app_name',
                 'description',
                 'report_bug_url',
-            ]) + ['activity_retention_days' => $this->settings->activityRetentionDays()],
+            ]) + $this->settings->activityRetention(),
+            'activityRetention' => $this->retention->floors() + ['lastPurge' => $this->retention->lastPurge()],
+            'activityRetentionReadiness' => Inertia::defer(fn (): array => $this->retention->readiness()),
         ]);
     }
 
@@ -53,8 +57,17 @@ final class InstanceSettingsController extends Controller
             $renamedOrganisation = ['organisation_name' => $name];
         }
 
+        $previousRetention = $this->settings->activityRetention();
         $this->settings->save($values);
-        $this->logInstanceSettingsUpdate($request, 'general', $values + $renamedOrganisation);
+        $retentionChanges = [];
+
+        foreach ($this->settings->activityRetention() as $key => $value) {
+            if ($value !== $previousRetention[$key]) {
+                $retentionChanges[$key] = ['from' => $previousRetention[$key], 'to' => $value];
+            }
+        }
+
+        $this->logInstanceSettingsUpdate($request, 'general', $values + $renamedOrganisation, $retentionChanges);
 
         return to_route('instance.edit');
     }

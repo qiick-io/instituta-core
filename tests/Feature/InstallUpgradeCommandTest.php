@@ -6,6 +6,9 @@ use App\Console\Commands\InstallCommand;
 use App\Models\User;
 use App\Services\InitialSuperAdminPasswordService;
 use Illuminate\Contracts\Console\Kernel;
+use Illuminate\Database\Events\MigrationsStarted;
+use Illuminate\Database\Events\NoPendingMigrations;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Process;
 use Symfony\Component\Console\Input\ArgvInput;
@@ -140,6 +143,7 @@ it('uses the shared fleet password check for the owner', function (): void {
 });
 
 it('runs instituta:upgrade migrate permissions sync and cache clear without create-project', function (): void {
+    useSharedLockStore();
     Process::fake();
 
     $this->artisan('instituta:upgrade', [
@@ -211,3 +215,23 @@ it('writes a non-empty APP_KEY when --force copies an empty key from .env.exampl
         }
     }
 });
+
+it('stops an upgrade before the first change when the audit environment is unusable', function (array $config, string $message): void {
+    config($config);
+    Process::fake();
+    Event::fake([MigrationsStarted::class, NoPendingMigrations::class]);
+
+    $this->artisan('instituta:upgrade')
+        ->expectsOutputToContain($message)
+        ->doesntExpectOutputToContain('Running migrate')
+        ->assertFailed();
+
+    Event::assertNotDispatched(MigrationsStarted::class);
+    Event::assertNotDispatched(NoPendingMigrations::class);
+})->with([
+    'locks of one process' => [['cache.default' => 'array'], 'CACHE_STORE'],
+    'no locks' => [['cache.default' => 'null', 'cache.stores.null' => ['driver' => 'null']], 'CACHE_STORE'],
+    'unusable APP_KEY beside a dedicated chain key' => [['cache.default' => 'database', 'audit.chain.key' => str_repeat('k', 32), 'app.key' => 'short'], 'cipher'],
+    'not enough room to seal' => [['cache.default' => 'database', 'instituta.activity_retention.seal_max_megabytes' => -1], 'INSTITUTA_ACTIVITY_SEAL_MAX_MB'],
+    'blank chain key' => [['cache.default' => 'database', 'audit.chain.key' => ''], 'audit.chain.key'],
+]);
