@@ -25,7 +25,9 @@ final class MysqlKeywordRankingService
         $indexedTerms = [];
 
         for ($position = 0; $position < $wordCount; $position++) {
-            if (MysqlKeywordLexemesService::hasCompleteToken($terms[$position])) {
+            // Separate prefix counts overlap when a section contains both inflections.
+            if (count(SearchQueryData::prefixVariants($terms[$position])) === 1
+                && MysqlKeywordLexemesService::hasCompleteToken($terms[$position])) {
                 $token = MysqlKeywordLexemesService::token($terms[$position]);
                 $indexedTerms[$position] = $token;
 

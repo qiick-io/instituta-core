@@ -12,3 +12,13 @@ it('uses short prefixes for regular English inflections', function (): void {
         ->and(SearchQueryData::terms('Webhook signing and retries'))->toBe(['webhook', 'signing', 'retry'])
         ->and(SearchQueryData::matchedWords([0 => false, 1 => true, 2 => true], 2))->toBe(2);
 });
+
+it('matches a singular and its plural at the same word position', function (): void {
+    $terms = SearchQueryData::terms('retry retries');
+
+    expect($terms)->toBe(['retry'])
+        ->and(SearchQueryData::prefixVariants('retry'))->toBe(['retry', 'retries'])
+        ->and(SearchQueryData::matches($terms, '', '', 'Wait before a retry.'))->toBe([0 => false])
+        ->and(SearchQueryData::matches($terms, '', 'Scheduled retries', 'Wait before a retry.'))->toBe([0 => true])
+        ->and(SearchQueryData::matches($terms, '', '', 'Retrieve the archived record.'))->toBe([]);
+});

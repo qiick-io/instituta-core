@@ -53,3 +53,15 @@ it('emits optional matches one length band at a time', function (): void {
         expect(explode(' ', $query))->toBe([$cohort.$prefixes[0].'*', $cohort.$prefixes[1].'*']);
     }
 });
+
+it('probes both inflections inside the same word group', function (): void {
+    $organisationId = 'c0d04119-6436-4bdf-b52c-77db3e32e0b0';
+    $queries = MysqlKeywordLexemesService::partialQueries($organisationId, ['retry', 'webhook']);
+    $cohort = MysqlKeywordLexemesService::cohortPrefix($organisationId, 0);
+
+    expect($queries)->toHaveCount(2)
+        ->and(explode(' ', $queries[0]))->toHaveCount(8)->toContain(
+            $cohort.MysqlKeywordLexemesService::token('retry').'*',
+            $cohort.MysqlKeywordLexemesService::token('retries').'*',
+        );
+});

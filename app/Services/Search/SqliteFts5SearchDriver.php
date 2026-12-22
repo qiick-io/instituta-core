@@ -189,7 +189,12 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
     {
         $words = explode(' ', $term);
         if (count($words) !== 2) {
-            return '"'.$term.'"*';
+            $variants = SearchQueryData::prefixVariants($term);
+            if (count($variants) === 1) {
+                return '"'.$term.'"*';
+            }
+
+            return '('.implode(' OR ', array_map(static fn (string $variant): string => '"'.$variant.'"*', $variants)).')';
         }
 
         // Adjacent query words can be separated by a few words in a relevant passage.

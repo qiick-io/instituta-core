@@ -95,6 +95,31 @@ it('discovers and validates product selectors without disclosing inaccessible pr
     }
 });
 
+it('finds singular-only and plural-only sections with either form of a keyword', function (): void {
+    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
+    $seed = seedOwnerKey();
+    $singular = Item::factory()->for($seed['source'])->create([
+        'company_id' => $seed['company']->id,
+        'product_id' => $seed['product']->id,
+        'title' => 'Warehouse dispatch',
+    ]);
+    $plural = Item::factory()->for($seed['source'])->create([
+        'company_id' => $seed['company']->id,
+        'product_id' => $seed['product']->id,
+        'title' => 'Warehouse intake',
+    ]);
+    ItemSection::factory()->for($singular)->create(['heading' => 'Dispatch', 'body' => 'Confirm the delivery before closing the ledger.']);
+    ItemSection::factory()->for($plural)->create(['heading' => 'Intake', 'body' => 'Review deliveries before opening the gate.']);
+
+    foreach (['delivery', 'deliveries'] as $query) {
+        $results = mcpHttpCall($seed['plain'], 'tools/call', [
+            'name' => 'instituta_search', 'arguments' => ['q' => $query],
+        ])->assertOk()->assertJsonPath('result.isError', false)->json('result.structuredContent.results');
+
+        expect(array_column($results, 'id'))->toEqualCanonicalizing([$singular->id, $plural->id]);
+    }
+});
+
 it('marks a partial match to a refund-policy question and identifies a query with no matches', function (): void {
     config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
     $seed = seedOwnerKey();

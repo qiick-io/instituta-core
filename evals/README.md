@@ -65,7 +65,7 @@ The seven context cases check answers under budget pressure, product rules decla
 
 ## Results for v5
 
-Twelve cases use questions about SSO claims, release PRs, package checklists, who can merge, API-key handling and webhook signing. They cover company rules for organisation members, guest visibility, substantive evidence, and matching first results across fresh and pinned calls. The API-key tenancy answer appears beyond the start of its section. The agent log contains 205 short partial matches to exercise the MySQL shortlist. Set `pinned: true` to mint a context session before running a search or context case. Run `v5 --output=build/evals/sentence-retrieval` with the same test environment.
+Fourteen cases use questions about SSO claims, release PRs, package checklists, who can merge, API-key handling, webhook signing and reviewing deliveries. They cover company rules for organisation members, guest visibility, substantive evidence, and matching first results across fresh and pinned calls. The API-key tenancy answer appears beyond the start of its section. The agent log contains 205 short partial matches to exercise the MySQL shortlist. Set `pinned: true` to mint a context session before running a search or context case. Run `v5 --output=build/evals/sentence-retrieval` with the same test environment.
 
 ## Lesson capture
 

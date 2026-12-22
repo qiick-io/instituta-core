@@ -39,7 +39,10 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
         $limit = max(1, min(50, $limit));
         $wordCount = count($terms);
         $terms = [...$terms, ...SearchQueryData::phrases($query)];
-        $prefixes = array_map(static fn (string $term): string => "('".str_replace(' ', "' <-> '", $term)."':*)", $terms);
+        $prefixes = array_map(static fn (string $term): string => '('.implode(' | ', array_map(
+            static fn (string $variant): string => "'".str_replace(' ', "' <-> '", $variant)."':*",
+            SearchQueryData::prefixVariants($term),
+        )).')', $terms);
         $tsQuery = implode(' | ', $prefixes);
         $features = DB::table('item_sections')->useWritePdo()
             ->join('items', 'items.id', '=', 'item_sections.item_id')

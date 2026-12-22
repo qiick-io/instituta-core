@@ -72,12 +72,25 @@ final readonly class SearchQueryData
         }
 
         return match (true) {
-            strlen($word) >= 6 && str_ends_with($word, 'ies') => substr($word, 0, -3).'y',
+            str_ends_with($word, 'ies') && preg_match('/\A[a-z]+[b-df-hj-np-tv-z]ies\z/', $word) === 1 => substr($word, 0, -3).'y',
             strlen($word) >= 6 && preg_match('/(?:[sxz]|[cs]h)es\z/', $word) === 1 => substr($word, 0, -2),
             strlen($word) >= 5 && str_ends_with($word, 'ed') && ! str_ends_with($word, 'eed') => substr($word, 0, -2),
             preg_match('/[^siu]s\z/', $word) === 1 => substr($word, 0, -1),
             default => $word,
         };
+    }
+
+    /**
+     * Keep a consonant-y word and its written plural in one query feature. The complete
+     * plural prevents unrelated prefixes such as "retrieve" from matching "retries".
+     *
+     * @return non-empty-list<string>
+     */
+    public static function prefixVariants(string $term): array
+    {
+        return str_ends_with($term, 'y') && preg_match('/\A[a-z]+[b-df-hj-np-tv-z]y\z/', $term) === 1
+            ? [$term, substr($term, 0, -1).'ies']
+            : [$term];
     }
 
     /** @param array<int, bool> $matches */
@@ -92,14 +105,30 @@ final readonly class SearchQueryData
      */
     public static function matches(array $terms, string $title, string $heading, string $body): array
     {
-        $topic = self::normalise($title.' '.$heading);
-        $body = self::normalise($body);
+        return self::matchNormalised($terms, self::normalise($title.' '.$heading), self::normalise($body));
+    }
+
+    /**
+     * Match an already normalized topic and text, using one position per query feature.
+     *
+     * @param  list<string>  $terms
+     * @return array<int, bool> Matching positions with a title or heading match.
+     */
+    public static function matchNormalised(array $terms, string $topic, string $text): array
+    {
         $matches = [];
         foreach ($terms as $position => $term) {
-            $prefix = ' '.mb_convert_case($term, MB_CASE_FOLD);
-            $isTopical = str_contains($topic, $prefix);
-            if ($isTopical || str_contains($body, $prefix)) {
-                $matches[$position] = $isTopical;
+            foreach (self::prefixVariants($term) as $variant) {
+                $prefix = ' '.mb_convert_case($variant, MB_CASE_FOLD);
+                if (str_contains($topic, $prefix)) {
+                    $matches[$position] = true;
+
+                    break;
+                }
+
+                if (str_contains($text, $prefix)) {
+                    $matches[$position] = false;
+                }
             }
         }
 

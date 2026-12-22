@@ -119,3 +119,22 @@ cases:
       gold: { 'rules/security/standard-webhooks.md#standard-webhooks': 3 }
       first_section: 'rules/security/standard-webhooks.md#standard-webhooks'
       rule_paths: [rules/security/standard-webhooks.md]
+    - id: context-review-deliveries-live
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'review deliveries', area: warehouse }
+      refusal: false
+      gold: { 'intake-review.md#intake-checks': 3 }
+      first_section: 'intake-review.md#intake-checks'
+      rule_paths: [intake-review.md]
+    - id: context-review-deliveries-pinned
+      category: retrieval
+      actor: member
+      tool: context
+      pinned: true
+      arguments: { q: 'review deliveries', area: warehouse }
+      refusal: false
+      gold: { 'intake-review.md#intake-checks': 3 }
+      first_section: 'intake-review.md#intake-checks'
+      rule_paths: [intake-review.md]

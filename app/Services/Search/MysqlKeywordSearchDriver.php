@@ -446,12 +446,14 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         }
 
         foreach ($terms as $position => $term) {
-            $prefix = self::WORD_START.str_replace(' ', '[^[:alnum:]_]+', $term);
+            $variants = SearchQueryData::prefixVariants($term);
+            $alternatives = str_replace(' ', '[^[:alnum:]_]+', $variants);
+            $prefix = self::WORD_START.(count($alternatives) === 1 ? $alternatives[0] : '(?:'.implode('|', $alternatives).')');
             $regex = 'REGEXP_LIKE('.self::SECTION_TEXT.", ?, 'i')";
             if ($usesAsciiPath) {
-                $ranked->selectSub("SELECT IF(keyword_text.ascii_words IS NULL, $regex,
-                    LOCATE(CAST(? AS BINARY), keyword_text.ascii_words) > 0)", 'term_'.$position)
-                    ->addBinding([$prefix, ' '.$term], 'select');
+                $locates = implode(' OR ', array_fill(0, count($variants), 'LOCATE(CAST(? AS BINARY), keyword_text.ascii_words) > 0'));
+                $ranked->selectSub("SELECT IF(keyword_text.ascii_words IS NULL, $regex, $locates)", 'term_'.$position)
+                    ->addBinding([$prefix, ...array_map(static fn (string $variant): string => ' '.$variant, $variants)], 'select');
             } else {
                 $ranked->selectSub("SELECT $regex", 'term_'.$position)->addBinding($prefix, 'select');
             }

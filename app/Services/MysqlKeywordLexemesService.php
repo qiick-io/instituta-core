@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Brain\Data\SearchQueryData;
+
 /** Encodes literal Unicode word prefixes as compact, stopword-free InnoDB tokens. */
 final class MysqlKeywordLexemesService
 {
@@ -65,7 +67,8 @@ final class MysqlKeywordLexemesService
      */
     public static function partialBandQueries(string $organisationId, array $terms): iterable
     {
-        $prefixes = array_unique(array_map(self::token(...), $terms));
+        $variants = array_merge(...array_map(SearchQueryData::prefixVariants(...), $terms));
+        $prefixes = array_unique(array_map(self::token(...), $variants));
         foreach (array_keys(self::BAND_LIMITS) as $band) {
             $cohort = self::cohortPrefix($organisationId, $band);
 
@@ -81,13 +84,18 @@ final class MysqlKeywordLexemesService
      */
     public static function partialQueries(string $organisationId, array $terms): array
     {
-        return array_values(array_map(
-            static fn (string $prefix): string => implode(' ', array_map(
-                static fn (int $band): string => self::cohortPrefix($organisationId, $band).$prefix.'*',
-                array_keys(self::BAND_LIMITS),
-            )),
-            array_unique(array_map(self::token(...), $terms)),
-        ));
+        return array_values(array_unique(array_map(static function (string $term) use ($organisationId): string {
+            $prefixes = array_unique(array_map(self::token(...), SearchQueryData::prefixVariants($term)));
+            $postings = [];
+            foreach (array_keys(self::BAND_LIMITS) as $band) {
+                $cohort = self::cohortPrefix($organisationId, $band);
+                foreach ($prefixes as $prefix) {
+                    $postings[] = $cohort.$prefix.'*';
+                }
+            }
+
+            return implode(' ', $postings);
+        }, $terms)));
     }
 
     /**
@@ -101,17 +109,8 @@ final class MysqlKeywordLexemesService
     {
         $topic = rtrim(self::normalise($title.' '.$heading));
         $text = $topic.' '.ltrim(self::normalise($body));
-        $matches = [];
 
-        foreach ($terms as $position => $term) {
-            $prefix = ' '.mb_convert_case($term, MB_CASE_FOLD);
-            $isTopical = str_contains($topic, $prefix);
-            if ($isTopical || str_contains($text, $prefix)) {
-                $matches[$position] = $isTopical;
-            }
-        }
-
-        return $matches;
+        return SearchQueryData::matchNormalised($terms, $topic, $text);
     }
 
     private static function normalise(string $text): string
