@@ -8,7 +8,6 @@ use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
 use App\Mcp\Support\HttpBrainContext;
 use Illuminate\Contracts\JsonSchema\JsonSchema;
-use Illuminate\Support\Str;
 use Laravel\Mcp\Request;
 use Laravel\Mcp\Response;
 use Laravel\Mcp\ResponseFactory;
@@ -24,7 +23,7 @@ use Laravel\Mcp\Server\Tools\Annotations\IsReadOnly;
  * The change feed (#228) for agents that keep a memory of the brain.
  */
 #[Name('instituta_changes')]
-#[Description('What changed in the brain since a date-time (ISO 8601) or a vault version label (instituta@vN): items created, updated (with changed_sections, the anchors whose content changed) and removed, oldest first, each with status, superseded_by and citation. Use it to refresh what you remember instead of re-reading everything; follow next_cursor for more.')]
+#[Description('What changed in the brain since a date-time (ISO 8601) or a vault version label (instituta@vN): items created, updated (with changed_sections, the anchors whose content changed) and removed, oldest first, each with status, superseded_by and citation. Use it to refresh what you remember instead of re-reading everything. Follow next_cursor until it is null, even when changes is empty.')]
 #[IsReadOnly]
 #[IsDestructive(false)]
 #[IsIdempotent]
@@ -74,8 +73,8 @@ class InstitutaChangesTool extends Tool
         if (is_string($cursor) && trim($cursor) === '') {
             $cursor = null;
         }
-        if ($cursor !== null && (! is_string($cursor) || ! Str::isUuid($cursor))) {
-            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('cursor must be a valid UUID.'));
+        if ($cursor !== null && ! is_string($cursor)) {
+            return Response::error(ContractErrorCodeEnum::ValidationFailed->mcpText('cursor must be a string.'));
         }
 
         $limit = $request->get('limit');

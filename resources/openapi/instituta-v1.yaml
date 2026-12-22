@@ -451,10 +451,10 @@ paths:
                       type: string
                 - name: cursor
                   in: query
-                  description: Opaque pagination cursor from a previous response (the last change id).
+                  description: Opaque pagination cursor from a previous response. Continue on empty or short pages while next_cursor is present.
                   schema:
                       type: string
-                      format: uuid
+                      maxLength: 512
                 - name: limit
                   in: query
                   schema:

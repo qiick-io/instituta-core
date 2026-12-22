@@ -12,6 +12,7 @@ use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaChangesTool;
 use App\Mcp\Tools\Http\InstitutaReadTool;
 use App\Models\AgentSession;
+use App\Models\Company;
 use App\Models\ContextFreeze;
 use App\Models\Item;
 use App\Models\ItemAlias;
@@ -19,6 +20,7 @@ use App\Models\ItemChange;
 use App\Models\ItemRevision;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Source;
 use App\Models\VaultVersion;
 use App\Services\BrainRequestScopeService;
@@ -34,6 +36,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
 use Illuminate\Support\Str;
+use Laravel\Mcp\Enums\ProtocolVersion;
 
 /**
  * What changed in the brain since a date or version (#228).
@@ -450,15 +453,80 @@ it('seeks beyond hidden candidates during a published fallback', function (): vo
             'scope' => $this->organisation->id,
             'since' => '2026-01-01',
             'cursor' => ItemChange::query()->where('organisation_id', $this->organisation->id)
-                ->where('id', '<', $hiddenChanges[0]['id'])->max('id'),
+                ->where('id', '<', $hiddenChanges[0]['id'])->orderByDesc('id')->value('id'),
         ]), $this->headers)->assertOk()->assertJsonCount(1, 'changes')->assertJsonPath('next_cursor', null);
         $queries = collect(DB::getQueryLog())->pluck('query');
     } finally {
         DB::disableQueryLog();
     }
 
-    $candidatePages = $queries->filter(static fn (string $sql): bool => str_contains($sql, 'published_item_changes') && str_contains($sql, 'limit 64'));
-    expect($candidatePages)->toHaveCount(2);
+    $candidatePages = $queries->filter(static fn (string $sql): bool => str_contains($sql, 'published_item_changes') && str_contains($sql, 'limit 257'));
+    expect($candidatePages)->toHaveCount(1);
+});
+
+it('resumes a product changes feed across ten thousand invisible changes', function (): void {
+    $company = Company::factory()->for($this->organisation)->create();
+    $product = Product::factory()->for($company)->create(['inherits_from_parent' => true]);
+    $principal = Principal::factory()->for($this->organisation)->create();
+    createBrainGrant([
+        'principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Product, 'scope_id' => $product->id,
+        'role' => RoleEnum::Member, 'max_visibility' => VisibilityEnum::Internal,
+    ]);
+    $credential = app(CreateApiKeyAction::class)->execute(
+        $principal, 'sparse-feed', ScopeTypeEnum::Product, $product->id, RoleEnum::Member, VisibilityEnum::Internal,
+        expiresAt: now()->addDay(),
+    );
+    $headers = ['Authorization' => 'Bearer '.$credential['plain']];
+
+    $change = ItemChange::query()->where('source_id', $this->source->id)->where('path', 'rules/brand.md')->sole();
+    $template = [...$change->getRawOriginal(), 'changed_at' => '2026-11-16 11:00:00'];
+    $otherProduct = Product::factory()->for($company)->create();
+    $otherScope = ['organisation_id' => $this->organisation->id, 'company_id' => $company->id, 'product_id' => $otherProduct->id];
+    $otherSource = Source::factory()->create([...$otherScope, 'scope_type' => ScopeTypeEnum::Product, 'is_shared' => false]);
+    $otherItem = Item::factory()->for($otherSource)->create($otherScope);
+    $disjoint = [...$template, ...$otherScope, 'source_id' => $otherSource->id, 'item_id' => $otherItem->id];
+    for ($batch = 0; $batch < 250; $batch++) {
+        $hidden = [];
+        for ($position = 0; $position < 40; $position++) {
+            $hidden[] = [...$disjoint, 'id' => Str::uuid7()->toString()];
+        }
+        ItemChange::query()->insert($hidden);
+    }
+    ItemChange::query()->insert([...$template, 'id' => Str::uuid7()->toString()]);
+
+    $since = '2026-11-16T10:30:00Z';
+    DB::flushQueryLog();
+    DB::enableQueryLog();
+    try {
+        $first = $this->postJson('/mcp', [
+            'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+            'params' => ['name' => 'instituta_changes', 'arguments' => ['since' => $since]],
+        ], [...$headers, 'Accept' => 'application/json, text/event-stream', 'MCP-Protocol-Version' => ProtocolVersion::initializeSupported()[0]])->assertOk()
+            ->assertJsonCount(0, 'result.structuredContent.changes');
+        $candidatePages = collect(DB::getQueryLog())->pluck('query')->filter(
+            static fn (string $sql): bool => str_contains($sql, 'published_item_changes') && str_contains($sql, 'limit 257'),
+        );
+        expect($candidatePages->count())->toBeGreaterThan(0)->toBeLessThanOrEqual(4);
+    } finally {
+        DB::disableQueryLog();
+    }
+
+    $cursor = $first->json('result.structuredContent.next_cursor');
+    expect($cursor)->toBeString()->and(Str::isUuid($cursor))->toBeFalse();
+    $seen = [];
+    $items = [];
+    for ($page = 0; $cursor !== null && $page < 40; $page++) {
+        expect($seen)->not->toContain($cursor);
+        $seen[] = $cursor;
+        $result = $this->getJson('/api/v1/changes?'.http_build_query(['scope' => $product->id, 'since' => $since, 'cursor' => $cursor]), $headers)
+            ->assertOk()->json();
+        $cursor = $result['next_cursor'];
+        array_push($items, ...array_column($result['changes'], 'item'));
+    }
+    expect($cursor)->toBeNull()->and($items)->toBe([$change->item_id]);
+
+    $this->getJson('/api/v1/changes?'.http_build_query(['scope' => $product->id, 'since' => $since, 'cursor' => 'changes.invalid']), $headers)
+        ->assertUnprocessable()->assertJsonPath('error', 'validation_failed');
 });
 
 it('serves the change feed over MCP', function (): void {

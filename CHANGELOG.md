@@ -19,7 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Sources and changes under concurrent MySQL load.** Sources reads bounded metadata pages before looking up sync diagnostics. The changes feed seeks by ID and authorizes one batch of candidates at a time, including during a pending publication. Authorization reuses actor and grant resolution within the request and refreshes it after writes. Run `php artisan migrate` to add indexes for the change cursor and source visibility.
+- **Sources and changes under concurrent MySQL load.** Sources reads bounded metadata pages before looking up sync diagnostics. The changes feed seeks by ID and returns a continuation cursor when it reaches its scan budget, even on an empty page. Authorization reuses actor and grant resolution within the request and refreshes it after writes. Run `php artisan migrate` to add indexes for the change cursor and source visibility.
 - **Database disconnects** return HTTP 503 with `Retry-After` on web, REST and HTTP MCP. [Client retry guidance](docs/api-usage.md#retries-and-idempotency-key)
 
 - **`queue:work` treats MySQL shutdown as a lost connection** (#734). Server shutdown (`1053`) during the restart-key lookup no longer exits the daemon. The worker checks SIGTERM and `queue:restart` immediately before every reservation and after every restart-key lookup, resets the failure count after a healthy poll, and exits before reserving another job. Delivery stays at-least-once. No migration or configuration change.

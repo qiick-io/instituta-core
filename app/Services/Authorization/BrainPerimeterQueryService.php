@@ -106,7 +106,8 @@ final readonly class BrainPerimeterQueryService
             $hasIndexedKey = $isMysql && in_array($table, ['items', 'item_revisions'], true);
             $shouldUseRecordLookup = $hasIndexedKey && ! $shouldMaterializeKeys && $shouldUseRecordLookup;
 
-            if ($isMysql && (in_array($table, ['items', 'item_revisions', 'item_aliases', 'products', 'sources'], true) || $recordId !== null || $recordIds !== null)) {
+            $hasMysqlTypedScope = $isMysql && (in_array($table, ['items', 'item_revisions', 'item_aliases', 'products', 'sources'], true) || $recordId !== null);
+            if ($hasMysqlTypedScope || ($recordIds !== null && in_array($connection->getDriverName(), ['mysql', 'pgsql'], true))) {
                 $candidates = $connection->table($candidateTable)
                     ->select('record_key', 'record_type', 'organisation_id', 'company_id', 'product_id')
                     ->where('organisation_id', $request->organisationId);
@@ -121,7 +122,9 @@ final readonly class BrainPerimeterQueryService
                 $bindings = [];
                 if ($recordIds !== null) {
                     // Bound both the evaluator's candidates and its product memberships to this page.
-                    $typed = $connection->table($connection->getDatabaseName().'.'.$candidateTable)
+                    // A nonrecursive PostgreSQL CTE can use its own name to read the underlying view.
+                    $view = $isMysql ? $connection->getDatabaseName().'.'.$candidateTable : $candidateTable;
+                    $typed = $connection->table($view)
                         ->where('organisation_id', $request->organisationId)->whereIn('record_id', $recordIds);
                     $bounded = "{$candidateTable} AS ({$typed->toSql()}), ";
                     $bindings = $typed->getBindings();
