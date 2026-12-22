@@ -17,7 +17,7 @@ final class MysqlKeywordRankingService
      * @param  non-empty-list<string>  $terms
      * @param  list<Candidate>  $candidates
      * @param  array<string, array<string, int>>  $completeGroups
-     * @return list<array{section_id: string, item_id: string, snippet: string, score: float}>
+     * @return list<array{section_id: string, item_id: string, snippet: string, score: float, keyword_matches: int}>
      */
     public function rank(array $terms, int $wordCount, array $candidates, array $completeGroups): array
     {
@@ -56,6 +56,7 @@ final class MysqlKeywordRankingService
                 'item_id' => $candidate['item_id'],
                 'snippet' => $candidate['snippet'],
                 'score' => SearchQueryData::scopedScore($candidate['matches'], $frequencies, $documents, $candidate['tokens']),
+                'keyword_matches' => SearchQueryData::matchedWords($candidate['matches'], $wordCount),
             ];
         }
 

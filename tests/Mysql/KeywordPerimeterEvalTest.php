@@ -271,13 +271,20 @@ it('keeps the fallback within the statement budget in a large organisation', fun
 
     $request = fn (): TestResponse => mysqlKeywordEvalSearch($key, 'workshop optics motions ledger receipt');
     $boundedStatements = [];
-    DB::connection()->beforeExecuting(static function (string $sql) use (&$boundedStatements): void {
+    $anyWordProbes = 0;
+    DB::connection()->beforeExecuting(static function (string $sql, array $bindings) use (&$boundedStatements, &$anyWordProbes): void {
         if (str_contains($sql, 'MAX_EXECUTION_TIME(500)')) {
             $boundedStatements[] = $sql;
         }
+        if (str_contains($sql, 'MATCH(mysql_keyword_sections.words)')
+            && str_contains($sql, 'order by `mysql_keyword_sections`.`tokens`')
+            && is_string($bindings[0] ?? null) && ! str_starts_with($bindings[0], '+')) {
+            $anyWordProbes++;
+        }
     });
     $request()->assertJsonPath('result.structuredContent.results.0.id', $answer->id);
-    expect($boundedStatements)->toHaveCount(1)
+    expect($anyWordProbes)->toBe(1)
+        ->and($boundedStatements)->toHaveCount(1)
         ->and($boundedStatements[0])->toContain('AS partial_postings', 'LIMIT 513');
 
     $didInterruptProbe = false;

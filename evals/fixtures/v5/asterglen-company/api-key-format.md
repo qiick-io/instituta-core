@@ -9,4 +9,6 @@ eval_canary: brasscipher
 
 ## API-key verification
 
-Store a full-token SHA-256 hash and show the API key only once at issue time. Record verification in brasscipher.
+Store a full-token SHA-256 hash and show the API key only once at issue time. Verify the credential against its stored digest, check its allowed operations, and record verification in brasscipher. Reject unknown scope codes.
+
+Roles, scope enums and tenancy remain in the product.

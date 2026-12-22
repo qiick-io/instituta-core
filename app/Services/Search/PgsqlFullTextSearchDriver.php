@@ -37,6 +37,7 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
         }
 
         $limit = max(1, min(50, $limit));
+        $wordCount = count($terms);
         $terms = [...$terms, ...SearchQueryData::phrases($query)];
         $prefixes = array_map(static fn (string $term): string => "('".str_replace(' ', "' <-> '", $term)."':*)", $terms);
         $tsQuery = implode(' | ', $prefixes);
@@ -57,7 +58,7 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
                 @@ to_tsquery('simple', ?))::integer", 'topic_'.$position)->addBinding($prefix, 'select');
         }
 
-        $ranked = app(KeywordCoverageService::class)->rank($features, count($terms))
+        $ranked = app(KeywordCoverageService::class)->rank($features, $wordCount, count($terms))
             ->orderByDesc('score')
             ->orderBy('section_id')
             ->limit($limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2);
@@ -75,8 +76,9 @@ final class PgsqlFullTextSearchDriver implements SearchIndexContract
                 'item_id' => (string) $row->item_id,
                 'snippet' => (string) $row->snippet,
                 'score' => (float) $row->score,
+                'keyword_matches' => (int) $row->keyword_matches,
             ]);
 
-        return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit, $policyRanking);
+        return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit, $policyRanking, $wordCount);
     }
 }

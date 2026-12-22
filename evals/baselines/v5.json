@@ -2,7 +2,7 @@
     "dataset": "v5",
     "case_counts": {
         "perimeter": 1,
-        "retrieval": 8
+        "retrieval": 11
     },
     "retrieval": {
         "search": {

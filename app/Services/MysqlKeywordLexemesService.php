@@ -52,11 +52,25 @@ final class MysqlKeywordLexemesService
      *
      * @param  list<string>  $wordQueries
      */
-    public static function shortlistQuery(array $wordQueries, bool $shouldRequireAll): string
+    public static function fullCoverageQuery(array $wordQueries): string
     {
-        return implode(' ', $shouldRequireAll
-            ? array_map(static fn (string $wordQuery): string => '+('.$wordQuery.')', $wordQueries)
-            : $wordQueries);
+        return implode(' ', array_map(static fn (string $wordQuery): string => '+('.$wordQuery.')', $wordQueries));
+    }
+
+    /**
+     * Probe shorter bands first so a full page can stop before wider full-text scans.
+     *
+     * @param  list<string>  $terms
+     * @return iterable<string>
+     */
+    public static function partialBandQueries(string $organisationId, array $terms): iterable
+    {
+        $prefixes = array_unique(array_map(self::token(...), $terms));
+        foreach (array_keys(self::BAND_LIMITS) as $band) {
+            $cohort = self::cohortPrefix($organisationId, $band);
+
+            yield implode(' ', array_map(static fn (string $prefix): string => $cohort.$prefix.'*', $prefixes));
+        }
     }
 
     /**

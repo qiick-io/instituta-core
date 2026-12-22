@@ -91,3 +91,31 @@ cases:
       tool: context
       arguments: { q: 'How should API keys be hashed and shown?' }
       refusal: true
+    - id: context-api-key-tenancy-live
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'Where do roles and tenancy remain?' }
+      refusal: false
+      gold: { 'api-key-format.md#api-key-verification': 3 }
+      first_section: 'api-key-format.md#api-key-verification'
+      rule_paths: [api-key-format.md]
+    - id: context-api-key-tenancy-pinned
+      category: retrieval
+      actor: member
+      tool: context
+      pinned: true
+      arguments: { q: 'Where do roles and tenancy remain?' }
+      refusal: false
+      gold: { 'api-key-format.md#api-key-verification': 3 }
+      first_section: 'api-key-format.md#api-key-verification'
+      rule_paths: [api-key-format.md]
+    - id: context-webhook-signing-and-retries
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'Webhook signing and retries' }
+      refusal: false
+      gold: { 'rules/security/standard-webhooks.md#standard-webhooks': 3 }
+      first_section: 'rules/security/standard-webhooks.md#standard-webhooks'
+      rule_paths: [rules/security/standard-webhooks.md]

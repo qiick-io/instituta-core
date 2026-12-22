@@ -72,12 +72,18 @@ final readonly class SearchQueryData
         }
 
         return match (true) {
-            strlen($word) >= 6 && str_ends_with($word, 'ies') => substr($word, 0, -3),
+            strlen($word) >= 6 && str_ends_with($word, 'ies') => substr($word, 0, -3).'y',
             strlen($word) >= 6 && preg_match('/(?:[sxz]|[cs]h)es\z/', $word) === 1 => substr($word, 0, -2),
             strlen($word) >= 5 && str_ends_with($word, 'ed') && ! str_ends_with($word, 'eed') => substr($word, 0, -2),
             preg_match('/[^siu]s\z/', $word) === 1 => substr($word, 0, -1),
             default => $word,
         };
+    }
+
+    /** @param array<int, bool> $matches */
+    public static function matchedWords(array $matches, int $wordCount): int
+    {
+        return count(array_filter(array_keys($matches), static fn (int $position): bool => $position < $wordCount));
     }
 
     /**

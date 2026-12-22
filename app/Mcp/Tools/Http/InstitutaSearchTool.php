@@ -108,9 +108,10 @@ class InstitutaSearchTool extends Tool
                 $area,
                 is_numeric($limit) ? (int) $limit : 20,
                 $mode,
-                $this->brain->contract()->productIdForSelector($this->brain->perimeter(), $productId),
+                $productId,
                 $snapshot,
                 embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
+                shouldValidateProduct: true,
             ));
         } catch (ContractException|JsonRpcException|McpDatabaseTimeoutException|PDOException $exception) {
             throw $exception;

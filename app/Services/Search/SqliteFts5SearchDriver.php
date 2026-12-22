@@ -39,17 +39,18 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
         }
 
         $limit = max(1, min(50, $limit));
+        $wordCount = count($terms);
         $terms = [...$terms, ...SearchQueryData::phrases($query)];
         $table = 'keyword_'.bin2hex(random_bytes(8));
         $this->indexCandidates($table, $allowedItems, $terms, $area);
 
         try {
-            $rows = $this->rankCandidates($table, $terms, $limit);
+            $rows = $this->rankCandidates($table, $terms, $wordCount, $limit);
         } finally {
             DB::statement("DROP TABLE temp.$table");
         }
 
-        return $this->hits->hydrate($perimeter, $rows, $limit, $policyRanking);
+        return $this->hits->hydrate($perimeter, $rows, $limit, $policyRanking, $wordCount);
     }
 
     /**
@@ -96,9 +97,9 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
      * independently of repetitive body hits. BM25 supplies additional term and length relevance.
      *
      * @param  list<string>  $terms
-     * @return list<array{section_id: string, item_id: string, snippet: string, score: float}>
+     * @return list<array{section_id: string, item_id: string, snippet: string, score: float, keyword_matches: int}>
      */
-    private function rankCandidates(string $table, array $terms, int $limit): array
+    private function rankCandidates(string $table, array $terms, int $wordCount, int $limit): array
     {
         $termQueries = [];
         $bindings = [];
@@ -128,7 +129,8 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
                 FROM matches GROUP BY term
             ),
             coverage AS (
-                SELECT rowid, sum(weights.idf * (0.25 + 0.75 * local_match + 0.75 * topical))
+                SELECT rowid, sum(term < {$wordCount}) AS keyword_matches,
+                    sum(weights.idf * (0.25 + 0.75 * local_match + 0.75 * topical))
                     * (1.0 + sum(local_match) * 1.0 / {$termCount}) AS strength
                 FROM matches JOIN weights USING (term) GROUP BY rowid
             ),
@@ -143,18 +145,18 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
                 FROM temp.$table WHERE $table MATCH ?
             ),
             components AS (
-                SELECT lexical.rowid, lexical.section_id, lexical.item_id, lexical.local_matches,
+                SELECT lexical.rowid, lexical.section_id, lexical.item_id, lexical.local_matches, coverage.keyword_matches,
                     coverage.strength / max(1.0, lexical.tokens / {$lengthPivot}.0) + 0.2 * lexical.relevance AS weighted_matches
                 FROM lexical JOIN coverage ON coverage.rowid = lexical.rowid
             ),
             ranked AS MATERIALIZED (
-                SELECT rowid, section_id, item_id,
+                SELECT rowid, section_id, item_id, keyword_matches,
                     {$coverageShare} * weighted_matches / max(weighted_matches) OVER ()
                     + (1.0 - {$coverageShare}) * local_matches / max(1.0, max(local_matches) OVER ()) AS score
                 FROM components
                 ORDER BY score DESC, section_id LIMIT ?
             )
-            SELECT ranked.section_id, ranked.item_id, ranked.score,
+            SELECT ranked.section_id, ranked.item_id, ranked.score, ranked.keyword_matches,
                 snippet($table, 6, '', '', '…', 12) AS snippet
             FROM temp.$table JOIN ranked ON ranked.rowid = $table.rowid
             WHERE $table MATCH ?
@@ -173,6 +175,7 @@ final class SqliteFts5SearchDriver implements SearchIndexContract
             'item_id' => (string) $row->item_id,
             'snippet' => (string) $row->snippet,
             'score' => (float) $row->score,
+            'keyword_matches' => (int) $row->keyword_matches,
         ], $rows));
     }
 

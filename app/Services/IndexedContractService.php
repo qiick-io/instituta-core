@@ -81,7 +81,9 @@ final class IndexedContractService
 
     private const string NO_RELEVANT_RESULTS = 'No relevant results found.';
 
-    private const string LOW_RELEVANCE = 'Low relevance. The result excerpts match at most one query word each.';
+    private const string LOW_RELEVANCE = 'Low relevance. Each result matches at most one query word.';
+
+    private const string INVALID_PRODUCT_SELECTOR = 'Use a visible product UUID from instituta://me.';
 
     /** Keep compact supporting clauses before applying the relevance cutoff. */
     private const int CONTEXT_MIN_SECTION_TOKENS = 250;
@@ -237,14 +239,23 @@ final class IndexedContractService
         ?string $productId = null,
         ?VaultVersion $snapshot = null,
         ?int $embeddingTimeoutSeconds = null,
+        bool $shouldValidateProduct = false,
     ): array {
+        $shouldValidateProduct = $shouldValidateProduct && $productId !== null;
         $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
 
-        return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $mode, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $area, $limit, $mode, $productId): array {
+        return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, $mode, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $area, $limit, $mode, $productId, $shouldValidateProduct): array {
+            $visibleProduct = $productId === null ? null : $this->visibleProduct($perimeter, $productId);
+            if ($shouldValidateProduct && $visibleProduct === null) {
+                throw new ContractException(ContractErrorCodeEnum::ValidationFailed, self::INVALID_PRODUCT_SELECTOR);
+            }
+
             try {
-                $items = $this->searchItemsQuery($perimeter, $area, $productId, $read);
+                $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, $visibleProduct);
                 $policyRanking = $productId === null ? null : $this->policyRanking(
-                    $productId, $this->resolvedEntries($perimeter, $productId, $area, false, $read, shouldResolveOnlyPolicies: true) ?? [],
+                    $productId, $visibleProduct === null ? [] : ($this->resolvedEntries(
+                        $perimeter, $productId, $area, false, $read, shouldResolveOnlyPolicies: true, visibleProduct: $visibleProduct,
+                    ) ?? []),
                 );
                 ['mode' => $modeUsed, 'results' => $results] = $this->searchFor($perimeter, $items, $q, $limit, $mode, $read, $embedding, $policyRanking);
             } catch (RuntimeException $exception) {
@@ -269,7 +280,7 @@ final class IndexedContractService
                 'product_id' => $productId,
                 'area' => $area,
                 'results' => $this->publicSearchHits($results),
-                ...$this->searchMessage($q, $modeUsed, $results),
+                ...$this->searchMessage($modeUsed, $results),
                 ...$this->freezeMeta($read->freeze),
             ];
         }, $embeddingTimeoutSeconds);
@@ -352,7 +363,7 @@ final class IndexedContractService
             $perimeter, $items, $q, self::CONTEXT_CANDIDATE_HITS, HybridSearchService::MODE_HYBRID, $read, $embedding, $policyRanking,
         );
         $hits = array_values(array_filter($hits, static fn (array $hit): bool => ! ($hit['_navigation'] ?? false)));
-        $searchMessage = $this->searchMessage($q, $modeUsed, $hits);
+        $searchMessage = $this->searchMessage($modeUsed, $hits);
         $hasRelevantRules = ($searchMessage['message'] ?? null) !== self::LOW_RELEVANCE;
         $authoritativeHits = array_filter($hits, static fn (array $hit): bool => $hit['trust'] === TrustLevelEnum::Authoritative->value);
         $bestScore = max([0.0, ...array_values(array_map(static fn (array $hit): float => $hit['_relevance'] ?? $hit['score'], $authoritativeHits))]);
@@ -508,7 +519,7 @@ final class IndexedContractService
                 'product_id' => $hit['product_id'],
                 'policy_scope' => $hit['policy_scope'],
                 'overridden_for_product' => $hit['overridden_for_product'],
-                'authority' => $hasRelevantRules && $trust === TrustLevelEnum::Authoritative->value ? $hit['authority'] : 'evidence',
+                'authority' => $trust === TrustLevelEnum::Authoritative->value ? $hit['authority'] : 'evidence',
                 'status' => $hit['status'],
                 'superseded_by' => $hit['superseded_by'],
                 'token_estimate' => $section->token_estimate,
@@ -536,23 +547,20 @@ final class IndexedContractService
     }
 
     /**
-     * Describe weak lexical overlap in the excerpts without making claims about the full
-     * sections or scores from different search engines.
+     * Describe sparse word coverage as measured over the indexed section, independently
+     * of the excerpt and scores from different search engines.
      *
      * @param  list<array<string, mixed>>  $hits
      * @return array{message?: string}
      */
-    private function searchMessage(string $query, string $mode, array $hits): array
+    private function searchMessage(string $mode, array $hits): array
     {
         if ($hits === []) {
             return ['message' => self::NO_RELEVANT_RESULTS];
         }
 
-        $terms = SearchQueryData::terms($query);
-        if ($mode === HybridSearchService::MODE_KEYWORD && count($terms) > 1
-            && ! array_any($hits, static fn (array $hit): bool => count(SearchQueryData::matches(
-                $terms, $hit['title'], $hit['heading'], $hit['snippet'],
-            )) > 1)) {
+        if ($mode === HybridSearchService::MODE_KEYWORD
+            && ! array_any($hits, static fn (array $hit): bool => $hit['_has_keyword_coverage'] ?? true)) {
             return ['message' => self::LOW_RELEVANCE];
         }
 
@@ -914,6 +922,7 @@ final class IndexedContractService
             return [];
         }
 
+        $wordCount = count($terms);
         $terms = [...$terms, ...SearchQueryData::phrases($query)];
         $frequencies = array_fill(0, count($terms), 0);
         $limit = max(1, min(50, $limit));
@@ -933,9 +942,11 @@ final class IndexedContractService
                     $frequencies[$position]++;
                 }
 
-                $candidates[] = [$matches, $hydrator->hit(
+                $hit = $hydrator->hit(
                     $item, $section, $this->trust($item), mb_substr(trim($section->body), 0, 160), 1.0, $effectiveAt, $policyRanking,
-                )];
+                );
+                $hit['_has_keyword_coverage'] = SearchQueryData::matchedWords($matches, $wordCount) >= min(2, $wordCount);
+                $candidates[] = [$matches, $hit];
             }
         }
 
@@ -993,7 +1004,7 @@ final class IndexedContractService
     private function publicSearchHits(array $hits): array
     {
         return array_map(static function (array $hit): array {
-            unset($hit['_mirror'], $hit['_navigation'], $hit['_relevance']);
+            unset($hit['_mirror'], $hit['_navigation'], $hit['_relevance'], $hit['_has_keyword_coverage']);
 
             return $hit;
         }, $hits);
@@ -1931,7 +1942,7 @@ final class IndexedContractService
         }
 
         return $this->visibleProduct($perimeter, $selector)->id ?? throw new ContractException(
-            ContractErrorCodeEnum::ValidationFailed, 'Use a visible product UUID from instituta://me.',
+            ContractErrorCodeEnum::ValidationFailed, self::INVALID_PRODUCT_SELECTOR,
         );
     }
 

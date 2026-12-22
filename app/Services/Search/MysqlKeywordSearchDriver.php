@@ -90,7 +90,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         }
 
         $features = $this->prefixFeatures($ranked->addSelect('item_sections.token_estimate as tokens'), $terms);
-        $scores = app(KeywordCoverageService::class)->rank($features, count($terms));
+        $scores = app(KeywordCoverageService::class)->rank($features, $wordCount, count($terms));
         $ranked = DB::query()->useWritePdo()->fromSub($scores, 'keyword_scores')
             ->where('score', '>', 0)
             ->orderByDesc('score')
@@ -108,9 +108,10 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
                 'item_id' => (string) $section->item_id,
                 'snippet' => mb_substr(trim((string) $section->snippet_prefix), 0, self::SNIPPET_LENGTH),
                 'score' => (float) $section->score,
+                'keyword_matches' => (int) $section->keyword_matches,
             ]);
 
-        return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit, $policyRanking);
+        return $this->hits->hydrate($perimeter, array_values($matches->all()), $limit, $policyRanking, $wordCount);
     }
 
     /**
@@ -165,7 +166,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
 
         $matches = app(MysqlKeywordRankingService::class)->rank($terms, $wordCount, $candidates, $completeGroups);
 
-        return $this->hits->hydrate($perimeter, array_slice($matches, 0, $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2), $limit, $policyRanking);
+        return $this->hits->hydrate($perimeter, array_slice($matches, 0, $limit * SearchHitHydratorService::MAX_SECTIONS_PER_ITEM * 2), $limit, $policyRanking, $wordCount);
     }
 
     /**
@@ -178,14 +179,18 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     {
         $allowedItemIds = null;
         $wordQueries = MysqlKeywordLexemesService::partialQueries($organisationId, $words);
-        $sectionIds = $this->shortlist(MysqlKeywordLexemesService::shortlistQuery($wordQueries, shouldRequireAll: true), $allowedItems, [], $allowedItemIds);
+        $sectionIds = $this->shortlist(MysqlKeywordLexemesService::fullCoverageQuery($wordQueries), $allowedItems, [], $allowedItemIds);
         if (count($wordQueries) < 2 || count($sectionIds) === self::CANDIDATE_LIMIT) {
             return $sectionIds;
         }
 
-        $fallback = [...$sectionIds, ...$this->shortlist(
-            MysqlKeywordLexemesService::shortlistQuery($wordQueries, shouldRequireAll: false), $allowedItems, $sectionIds, $allowedItemIds,
-        )];
+        $fallback = $sectionIds;
+        foreach (MysqlKeywordLexemesService::partialBandQueries($organisationId, $words) as $booleanQuery) {
+            $fallback = [...$fallback, ...$this->shortlist($booleanQuery, $allowedItems, $fallback, $allowedItemIds)];
+            if (count($fallback) === self::CANDIDATE_LIMIT) {
+                break;
+            }
+        }
 
         // A shortlist that did not fill already contains every authorized match.
         if (count($fallback) < self::CANDIDATE_LIMIT) {

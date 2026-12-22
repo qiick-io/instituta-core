@@ -31,10 +31,10 @@ final class SearchHitHydratorService
     private const float HEADING_ONLY_WEIGHT = 0.25;
 
     /**
-     * @param  list<array{section_id: string, item_id: string, snippet: string, score: float}>  $matches  best first
+     * @param  list<array{section_id: string, item_id: string, snippet: string, score: float, keyword_matches?: int}>  $matches  best first
      * @return list<SearchHit>
      */
-    public function hydrate(PerimeterData $perimeter, array $matches, int $limit, ?ProductPolicyRankingData $policyRanking = null): array
+    public function hydrate(PerimeterData $perimeter, array $matches, int $limit, ?ProductPolicyRankingData $policyRanking = null, ?int $wordCount = null): array
     {
         if ($matches === []) {
             return [];
@@ -71,7 +71,12 @@ final class SearchHitHydratorService
                 continue;
             }
 
-            $hits[] = $this->hit($item, $section, $trust->flag($item), $match['snippet'], $match['score'], $effectiveAt, $policyRanking);
+            $hit = $this->hit($item, $section, $trust->flag($item), $match['snippet'], $match['score'], $effectiveAt, $policyRanking);
+            if ($wordCount !== null && isset($match['keyword_matches'])) {
+                $hit['_has_keyword_coverage'] = $match['keyword_matches'] >= min(2, $wordCount);
+            }
+
+            $hits[] = $hit;
         }
 
         return $this->bestHits($hits, $limit);

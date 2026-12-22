@@ -113,10 +113,10 @@ it('marks a partial match to a refund-policy question and identifies a query wit
         $partial = mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'What is our refund policy?', 'product_id' => $seed['product']->id]])
             ->assertOk()->assertJsonPath('result.isError', false)
             ->assertJsonCount(1, 'result.structuredContent.'.$field)
-            ->assertJsonPath('result.structuredContent.message', 'Low relevance. The result excerpts match at most one query word each.');
+            ->assertJsonPath('result.structuredContent.message', 'Low relevance. Each result matches at most one query word.');
         if ($tool === 'instituta_context') {
             $partial->assertJsonPath('result.structuredContent.rules', [])
-                ->assertJsonPath('result.structuredContent.sections.0.authority', 'evidence');
+                ->assertJsonPath('result.structuredContent.sections.0.authority', 'governing');
             mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'stock policy', 'product_id' => $seed['product']->id]])
                 ->assertJsonPath('result.structuredContent.rules.0.item', $item->id);
         }

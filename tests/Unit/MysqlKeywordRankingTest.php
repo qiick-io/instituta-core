@@ -29,6 +29,7 @@ it('counts complete item groups once and keeps partial item and phrase counts wi
     $common = 0.5 + log(5 / 3);
     $phrase = 0.5 + log(5 / 2);
     expect(array_column($results, 'section_id'))->toBe(['both', 'topical', 'quartz-only']);
+    expect(array_column($results, 'keyword_matches'))->toBe([2, 1, 1]);
     expect($results[0]['score'])->toEqualWithDelta((2 * $common + $phrase) * 2, 0.000001);
     expect($results[1]['score'])->toEqualWithDelta($common * 1.75 * 4 / 3, 0.000001);
     expect($results[2]['score'])->toEqualWithDelta($common * 4 / 3, 0.000001);
