@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`queue:work` treats MySQL shutdown as a lost connection** (#734). Server shutdown (`1053`) during the restart-key lookup no longer exits the daemon. The worker checks SIGTERM and `queue:restart` immediately before every reservation and after every restart-key lookup, resets the failure count after a healthy poll, and exits before reserving another job. Delivery stays at-least-once. No migration or configuration change.
 - **Transactional mail shows a public PNG logo** (#720). After a database reset the markdown header showed only the app name, so Gmail, Apple Mail and Outlook had no mark. The header now uses an uploaded PNG or JPEG when that file is still on disk, and otherwise the shipped `apple-touch-icon.png`. The URL is rooted in the public HTTPS `APP_URL`, and the image keeps its aspect ratio. WebP stays in the UI.
 - Step-up “Confirm it’s you” lists eligible methods as radio cards in one dialog, with the first server-provided method preselected and credential fields inline. Arrow keys keep focus in the radio group. A sole method is named. Cancel stays available during a pending attempt. **Continue** runs the selected method (Team Leader item 315).
 - Step-up “Confirm it’s you” blocked state: warning body and a primary **Set up passkey or 2FA** footer button to Account → Security instead of a plain body text link (adopts app-ui `@qiick/step-up-dialog` recoveryHref; Team Leader step-up modal item).
