@@ -13,16 +13,19 @@ use App\Models\Source;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\BrainRequestScopeService;
+use App\Services\ItemReferenceService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-const DERIVED_EDGES = 10_000;
+const DERIVED_DEPENDENCIES = 50_000;
 
-/** Each check, not the whole request. The previous implementation took over ten seconds. */
-const DERIVED_LIST_BUDGET_SECONDS = 3.0;
+/** What the rule adds to a list. Following every dependency added over five seconds and 40 MiB. */
+const DERIVED_LIST_BUDGET_SECONDS = 1.5;
 
-const DERIVED_RECORD_BUDGET_SECONDS = 1.5;
+const DERIVED_RECORD_BUDGET_SECONDS = 0.5;
+
+const DERIVED_MEMORY_BUDGET_BYTES = 16 * 1024 * 1024;
 
 /** The best of three runs, so a busy machine does not decide the result. @param Closure(): mixed $read */
 function derivedSeconds(Closure $read): float
@@ -35,81 +38,84 @@ function derivedSeconds(Closure $read): float
     }, range(1, 3)));
 }
 
-it('checks ten thousand dependencies within the time budget', function (string $shape): void {
+it('keeps reads within time and memory at fifty thousand dependencies', function (string $evidence): void {
     if (DB::getDriverName() !== 'mysql') {
         $this->markTestSkipped('This budget is for the MySQL plans.');
     }
 
     $organisation = Organisation::factory()->create();
     $source = Source::factory()->for($organisation)->create();
-    $principals = collect(['wide' => [], 'narrow' => ['inbox']])->map(function (array $areas) use ($organisation): Principal {
+    $perimeters = collect([
+        'unlimited' => ['max_visibility' => VisibilityEnum::Restricted],
+        'capped' => ['max_visibility' => VisibilityEnum::Internal],
+        'narrow' => ['max_visibility' => VisibilityEnum::Restricted, 'areas' => ['inbox']],
+    ])->map(function (array $limits) use ($organisation): array {
         $principal = Principal::factory()->for($organisation)->create();
-        createBrainGrant(['principal_id' => $principal->id, 'scope_id' => $organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Restricted, 'areas' => $areas]);
+        createBrainGrant(['principal_id' => $principal->id, 'scope_id' => $organisation->id, 'role' => RoleEnum::Owner, ...$limits]);
 
-        return $principal;
+        return [$principal->user, app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Organisation, $organisation->id)];
     });
 
-    // Item 0 is the finance source. The others are in the inbox.
-    $template = Item::factory()->for($source)->make(['organisation_id' => $organisation->id])->getAttributes();
-    $ids = array_map(static fn (): string => (string) Str::uuid7(), range(0, DERIVED_EDGES));
-    foreach (array_chunk($ids, 1000, true) as $chunk) {
-        DB::table('items')->insert(array_map(static fn (int $number, string $id): array => [...$template, 'id' => $id, 'path' => "notes/{$number}.md",
-            'stable_key' => "notes/{$number}", 'area' => $number === 0 ? 'finance' : 'inbox', 'created_at' => now(), 'updated_at' => now()], array_keys($chunk), $chunk));
+    $template = Item::factory()->for($source)->make(['organisation_id' => $organisation->id, 'area' => 'inbox'])->getAttributes();
+    $row = static fn (string $id, string $path, string $area = 'inbox'): array => [...$template, 'id' => $id, 'path' => $path, 'stable_key' => $path, 'area' => $area, 'created_at' => now(), 'updated_at' => now()];
+    $edges = [];
+    foreach (Collection::range(1, DERIVED_DEPENDENCIES)->chunk(1000) as $numbers) {
+        $chunk = $numbers->map(static fn (int $number): array => ['number' => $number, 'derived' => (string) Str::uuid7(), 'cited' => (string) Str::uuid7()])->values()->all();
+        $edges = [...$edges, ...$chunk];
+        DB::table('items')->insert(array_map(static fn (array $edge): array => $row($edge['derived'], "derived/{$edge['number']}.md"), $chunk));
+        DB::table('evidence_dependencies')->insert(array_map(static fn (array $edge): array => [
+            'id' => (string) Str::uuid7(), 'organisation_id' => $organisation->id, 'derived_item_id' => $edge['derived'], 'cited_item_id' => $edge['cited'],
+        ], $chunk));
+        if ($evidence === 'live') {
+            DB::table('items')->insert(array_map(static fn (array $edge): array => $row($edge['cited'], "cited/{$edge['number']}.md", 'finance'), $chunk));
+        } else {
+            // The source is gone, and its last revision still says who could read it.
+            DB::table('item_revisions')->insert(array_map(static fn (array $edge): array => [
+                'id' => (string) Str::uuid7(), 'item_id' => $edge['cited'], 'source_id' => $source->id, 'organisation_id' => $organisation->id,
+                'stable_key' => 'gone/'.$edge['number'], 'path' => "gone/{$edge['number']}.md", 'area' => 'finance', 'visibility' => 'internal',
+                'trust_level' => 'untrusted', 'revision_hash' => str_repeat('a', 64), 'type' => 'note', 'metadata' => '{}', 'created_at' => now(),
+            ], $chunk));
+        }
     }
-    // chain: each item cites the previous one. star: all cite item 0. pairs: each cites its own
-    // source, and none is hidden. erased: each cites a source that left no revision. deleted: it left one.
-    $edges = Collection::range(1, DERIVED_EDGES)->map(static fn (int $number): array => [
-        'id' => (string) Str::uuid7(), 'organisation_id' => $organisation->id, 'derived_item_id' => $ids[$number],
-        'cited_item_id' => match ($shape) {
-            'chain' => $ids[$number - 1], 'star' => $ids[0], 'pairs' => $ids[$number % DERIVED_EDGES + 1], 'erased', 'deleted' => (string) Str::uuid7(),
-        },
-    ]);
-    $edges->shuffle(753)->chunk(1000)->each(static fn (Collection $chunk) => DB::table('evidence_dependencies')->insert($chunk->values()->all()));
-    if ($shape === 'deleted') {
-        // The sources are gone, and their last revisions still say who could read them.
-        $edges->chunk(1000)->each(static fn (Collection $chunk) => DB::table('item_revisions')->insert($chunk->map(static fn (array $edge): array => [
-            'id' => (string) Str::uuid7(), 'item_id' => $edge['cited_item_id'], 'source_id' => $source->id, 'organisation_id' => $organisation->id,
-            'stable_key' => $edge['cited_item_id'], 'path' => 'gone/'.$edge['cited_item_id'].'.md', 'area' => 'finance', 'visibility' => 'internal',
-            'trust_level' => 'untrusted', 'revision_hash' => str_repeat('a', 64), 'type' => 'note', 'metadata' => '{}', 'created_at' => now(),
-        ])->values()->all()));
-    }
-    $ordinary = Item::factory()->for($source)->create(['organisation_id' => $organisation->id, 'area' => 'inbox']);
+    $ordinary = Item::factory()->for($source)->create(['organisation_id' => $organisation->id, 'area' => 'inbox', 'path' => 'ordinary.md']);
     $proposal = Proposal::factory()->for($organisation)->for($source)->create(['scope_id' => $organisation->id, 'path' => $ordinary->path, 'area' => 'inbox']);
     DB::statement('ANALYZE TABLE items, item_revisions, evidence_dependencies, resource_grants');
 
-    $perimeters = app(BrainPerimeterQueryService::class);
+    $access = app(BrainPerimeterQueryService::class);
+    $references = app(ItemReferenceService::class);
     $measured = [];
-    foreach ($principals as $name => $principal) {
-        $perimeter = app(BrainRequestScopeService::class)->forScope($principal, ScopeTypeEnum::Organisation, $organisation->id);
-        app(BrainPerimeterActorResolverService::class)->forRecipient($principal->user, function () use ($perimeters, $perimeter, $name, $shape, $ids, $ordinary, $proposal, &$measured): void {
-            $isHidden = $name === 'narrow' && $shape !== 'pairs';
-            $count = null;
-            $measured[$name]['list'] = derivedSeconds(function () use ($perimeters, $perimeter, &$count): void {
-                $count = $perimeters->restrict(Item::query(), $perimeter)->count();
-            });
-            expect($count)->toBe(($isHidden ? 1 : DERIVED_EDGES + 1) + ($name === 'wide' ? 1 : 0));
+    foreach ($perimeters as $name => [$user, $perimeter]) {
+        app(BrainPerimeterActorResolverService::class)->forRecipient($user, function () use ($access, $references, $perimeter, $name, $edges, $proposal, &$measured): void {
+            $canReadEvidence = $name !== 'narrow';
+            $lists = fn (string $path): bool => $access->restrict(Item::query(), $perimeter)->where('path', $path)->exists();
+            memory_reset_peak_usage();
+            $memory = memory_get_usage();
+            $measured[$name]['list'] = derivedSeconds(fn () => $access->restrict(Item::query(), $perimeter)->orderByDesc('id')->limit(25)->get(['id']));
+            $measured[$name]['count'] = derivedSeconds(fn () => $access->restrict(Item::query(), $perimeter)->count());
+            $measured[$name]['proposals'] = derivedSeconds(fn () => expect($access->restrict(Proposal::query(), $perimeter)->pluck('id')->all())->toBe([$proposal->id]));
+            expect(memory_get_peak_usage() - $memory)->toBeLessThan(DERIVED_MEMORY_BUDGET_BYTES);
 
-            $found = null;
-            $measured[$name]['derived record'] = derivedSeconds(function () use ($perimeters, $perimeter, $ids, &$found): void {
-                $found = $perimeters->restrict(Item::query(), $perimeter, recordIds: [$ids[DERIVED_EDGES]])->exists();
-            });
-            expect($found)->toBe(! $isHidden)
-                // MySQL matches a UUID in any case, so the graph must as well.
-                ->and($perimeters->restrict(Item::query(), $perimeter, recordIds: [strtoupper($ids[1])])->exists())->toBe(! $isHidden);
+            // Lists evaluate the newest dependencies and leave older text out, except for an owner without limits.
+            expect($lists('derived/'.DERIVED_DEPENDENCIES.'.md'))->toBe($canReadEvidence)
+                ->and($lists('derived/1.md'))->toBe($name === 'unlimited')
+                ->and($lists('ordinary.md'))->toBeTrue();
 
-            $measured[$name]['ordinary record'] = derivedSeconds(fn () => expect($perimeters->restrict(Item::query(), $perimeter, recordIds: [$ordinary->id])->exists())->toBeTrue());
-            $measured[$name]['proposals'] = derivedSeconds(fn () => expect($perimeters->restrict(Proposal::query(), $perimeter)->pluck('id')->all())->toBe([$proposal->id]));
-            expect($perimeters->canReadProposal($perimeter, $proposal))->toBeTrue();
+            // A named read is exact whatever the age of the text.
+            foreach (['derived/1.md' => $canReadEvidence, $edges[0]['derived'] => $canReadEvidence, strtoupper($edges[0]['derived']) => $canReadEvidence, 'ordinary.md' => true, 'missing.md' => false, (string) Str::uuid7() => false] as $reference => $isFound) {
+                $measured[$name]['read '.$reference] = derivedSeconds(fn () => expect($references->named($perimeter, $reference)->exists())->toBe($isFound));
+            }
+            expect($access->canReadProposal($perimeter, $proposal))->toBeTrue();
         });
     }
 
     foreach ($measured as $times) {
-        expect($times['list'])->toBeLessThan(DERIVED_LIST_BUDGET_SECONDS)
-            ->and($times['proposals'])->toBeLessThan(DERIVED_LIST_BUDGET_SECONDS)
-            ->and($times['derived record'])->toBeLessThan(DERIVED_RECORD_BUDGET_SECONDS)
-            ->and($times['ordinary record'])->toBeLessThan(DERIVED_RECORD_BUDGET_SECONDS);
+        foreach ($times as $check => $seconds) {
+            // An owner without limits skips the rule, so their time is what the same list costs without it.
+            expect(str_starts_with($check, 'read ') ? $seconds : $seconds - $measured['unlimited'][$check])
+                ->toBeLessThan(str_starts_with($check, 'read ') ? DERIVED_RECORD_BUDGET_SECONDS : DERIVED_LIST_BUDGET_SECONDS, $check);
+        }
     }
-})->with(['chain', 'star', 'pairs', 'erased', 'deleted']);
+})->with(['live', 'deleted']);
 
 it('binds more hidden items than MySQL allows placeholders', function (): void {
     if (DB::getDriverName() !== 'mysql') {

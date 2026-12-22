@@ -47,7 +47,7 @@ final readonly class AgentLessonDraftIntakeService
      */
     public function taskItemId(PerimeterData $perimeter, AgentLessonSignalData $signal): string
     {
-        $task = Item::query()->withinPerimeter($perimeter)->matchingReference($signal->taskReference, $perimeter)->first();
+        $task = app(ItemReferenceService::class)->named($perimeter, $signal->taskReference)->first();
         if ($task === null || AgentLessonService::isReservedPath($task->path)) {
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'occurrence_ref is not a task record in your perimeter.');
         }

@@ -219,22 +219,42 @@ final readonly class BrainPerimeterQueryService
             return;
         }
 
+        if ($perimeter->scopeType === ScopeTypeEnum::Organisation && $this->derived->isUnlimitedOwner($perimeter)
+            && $this->allowsUnrestrictedScope($perimeter, BrainResourceRegistryService::READ)) {
+            return;
+        }
+
         $hidden = BrainAuthorizationMemoService::remember(['derived-content', $perimeter, $this->actors->resolve($read)],
             fn (): array => $this->derived->hidden($perimeter, $organisationId, $readable));
         if ($itemColumn !== null) {
             $this->whereListed($eligible, $itemColumn, $hidden['items'], isExcluded: true);
+            if ($hidden['before'] !== null) {
+                $eligible->whereNotExists($this->olderDependency($eligible, 'derived_item_id', $itemColumn, $hidden['before']));
+            }
 
             return;
         }
 
         $this->whereListed($eligible, 'proposals.id', $hidden['proposals'], isExcluded: true);
+        // Another proposal for a hidden item names it and can repeat its text.
+        $items = static fn (): QueryBuilder => $eligible->newQuery()->selectRaw('1')->from('items')
+            ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path');
         if ($hidden['items'] !== []) {
-            // Another proposal for a hidden item names it and can repeat its text.
-            $items = $eligible->newQuery()->selectRaw('1')->from('items')
-                ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path');
-            $this->whereListed($items, 'items.id', $hidden['items']);
-            $eligible->whereNotExists($items);
+            $listed = $items();
+            $this->whereListed($listed, 'items.id', $hidden['items']);
+            $eligible->whereNotExists($listed);
         }
+        if ($hidden['before'] !== null) {
+            $eligible->whereNotExists($this->olderDependency($eligible, 'proposal_id', 'proposals.id', $hidden['before']))
+                ->whereNotExists($items()->whereExists($this->olderDependency($eligible, 'derived_item_id', 'items.id', $hidden['before'])));
+        }
+    }
+
+    /** A dependency outside the evaluated ones, looked up by its index. */
+    private function olderDependency(QueryBuilder $rows, string $column, string $matches, string $before): QueryBuilder
+    {
+        return $rows->newQuery()->selectRaw('1')->from('evidence_dependencies as older')
+            ->whereColumn('older.'.$column, $matches)->where('older.id', '<', $before);
     }
 
     /**

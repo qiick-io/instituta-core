@@ -198,6 +198,7 @@ final class ProposeBrainChangeAction
             $base = $item === null ? null : $this->resolveBase($payload, $item);
             $this->assertHasContent($payload);
 
+            $hasHiddenOccupant = false;
             if ($isNative && ! $isRestore) {
                 $existing = app(NativeProposalIntakeService::class)->validate($payload, $source, $item);
                 if ($isCreate && $surface === 'mcp' && ! $shouldDeferNativePublication && $lockedKey !== null) {
@@ -206,7 +207,10 @@ final class ProposeBrainChangeAction
                         return $replay;
                     }
                 }
-                if ($existing !== null) {
+                // A queued draft for a path that a hidden item holds is stored like any other: only the
+                // reviewer learns of the conflict.
+                $hasHiddenOccupant = $existing !== null && ! app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, recordIds: [$existing->id])->exists();
+                if ($existing !== null && ! $hasHiddenOccupant) {
                     throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The proposal conflicts with the current destination.');
                 }
                 $this->assertNativeArea($perimeter, $payload, $item);
@@ -269,7 +273,7 @@ final class ProposeBrainChangeAction
             }
 
             if ($isNative) {
-                $current = $publishing->currentItem($proposal, $source);
+                $current = $publishing->currentItem($proposal, $source, isOccupantIgnored: $hasHiddenOccupant);
                 if ($isRestore) {
                     $restored = $publishing->restoreTarget($proposal, $source, $current);
                     $proposal->forceFill(['area' => $restored['target']->getRawOriginal('area')])->save();
@@ -278,6 +282,10 @@ final class ProposeBrainChangeAction
                 $reason = $surface === self::GAP_DRAFT_SURFACE ? self::GAP_DRAFT_REQUIRES_REVIEW
                     : $publishing->routingReason($proposal, $source, $current, $lockedKey, $author['person'], $author['perimeter']);
                 $proposal->forceFill(['native_routing_reason' => $reason])->save();
+                if ($hasHiddenOccupant && $publishing->isDirectReason($reason)) {
+                    // Paths are unique, so an immediate publication cannot succeed or be postponed unnoticed.
+                    throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The proposal conflicts with the current destination.');
+                }
                 if (! $shouldDeferNativePublication && $publishing->isDirectReason($reason)) {
                     app(PublishNativeProposalAction::class)->execute($proposal, $source, $current, directActor: $lockedKey ?? $author['person']);
                 }

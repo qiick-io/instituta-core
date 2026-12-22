@@ -16,8 +16,10 @@ use App\Enums\GapReportStatusEnum;
 use App\Enums\GapTriageOutcomeEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Exceptions\ApiKeyScopeException;
+use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\Company;
+use App\Models\EvidenceDependency;
 use App\Models\GapReport;
 use App\Models\GapResolution;
 use App\Models\GapTriage;
@@ -952,4 +954,64 @@ it('leaves no trace of a draft in listings, results or retries for a key that ca
     $finance->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
     expect(gapError('instituta_gap_resolve', $arguments, headers: $headers))->toStartWith('[not_found]')->not->toContain($proposalId)
         ->and(json_encode(gapTool('instituta_gaps')))->not->toContain($proposalId);
+});
+
+it('does not count drafts the key cannot read towards its limit', function (): void {
+    $finance = gapDocument('finance/budget.md', "# Budget\n\nTen thousand.", ['area' => 'finance']);
+    foreach (range(1, ResolveGapAction::MAX_OPEN_DRAFTS_PER_CREATOR) as $number) {
+        $proposal = Proposal::query()->forceCreate([
+            ...collect(Proposal::query()->firstOrFail()->getAttributes())->only(['organisation_id', 'scope_type', 'scope_id', 'source_id', 'action'])->all(),
+            'status' => ProposalStatusEnum::Open, 'stable_key' => 'hidden-'.$number, 'title' => 'Draft', 'path' => "drafts/{$number}.md", 'area' => 'inbox',
+        ]);
+        (new EvidenceDependency)->forceFill(['organisation_id' => $this->organisation->id, 'proposal_id' => $proposal->id, 'cited_item_id' => $finance->id])->save();
+        (new GapTriage)->forceFill(['organisation_id' => $this->organisation->id, 'gap_report_id' => openGap('Gap '.$number)->id,
+            'outcome' => GapTriageOutcomeEnum::Draft, 'proposal_id' => $proposal->id, 'created_by_user_id' => $this->owner->id])->save();
+    }
+
+    expect(gapError('instituta_gap_resolve', gapDraft(openGap('Refund period'))))->toStartWith('[rate_limited]')
+        ->and(gapTool('instituta_gap_resolve', gapDraft(openGap('Refund period', ['related' => [gapRelated($this->terms)]])), gapKey(overrides: ['areas' => ['inbox']]))['status'])->toBe('open');
+});
+
+it('answers a queued draft for a path held by a hidden item like any free path', function (): void {
+    $hidden = gapDocument('notes/taken.md', "# Taken\n\nSecret.", ['area' => 'finance']);
+    $narrow = gapKey(overrides: ['areas' => ['inbox']]);
+    $create = fn (string $path): array => ['action' => 'create', 'title' => 'Note', 'path' => $path, 'body' => '# Note'];
+    $draft = fn (string $path): array => gapDraft(openGap('Gap for '.$path, ['related' => [gapRelated($this->terms)]]), ['change' => $create($path)]);
+
+    $taken = gapTool('instituta_gap_resolve', $draft($hidden->path), $narrow);
+    $free = gapTool('instituta_gap_resolve', $draft('notes/free.md'), $narrow);
+    expect(array_diff_key($taken, array_flip(['gap_ids', 'proposal_id', 'review_url'])))->toBe(array_diff_key($free, array_flip(['gap_ids', 'proposal_id', 'review_url'])));
+    // A caller who reads the item is still told.
+    expect(gapError('instituta_gap_resolve', $draft($hidden->path)))->toStartWith('[invalid_change]')->toContain('conflicts');
+
+    gapReviewer($this->owner);
+    $this->patch(route('review.proposals.update', $taken['proposal_id']), ['status' => 'accepted'])->assertSessionHasErrors('status');
+    auth()->guard('web')->logout();
+    expect($hidden->fresh()?->title)->toBe('Taken');
+
+    $this->organisation->forceFill(['native_publish_mode' => 'always_review'])->save();
+    $ordinary = fn (string $path): array => collect(gapTool('instituta_propose', [...$create($path), 'target' => 'native'], $narrow))
+        ->only(['status', 'outcome', 'routing_reason', 'overlapping_open_proposals'])->all();
+    expect($ordinary($hidden->path))->toBe($ordinary('notes/other.md'));
+});
+
+it('stores inherited sources once and refuses a draft that draws on too many', function (): void {
+    ['finance' => $finance, 'answer' => $answer] = gapPublishedAnswer();
+    $this->travel(2)->minutes();
+    $draft = fn (string $path): array => gapDraft(openGap('Gap for '.$path), [
+        'change' => ['action' => 'create', 'title' => 'Second', 'path' => $path, 'body' => '# Second'], 'citations' => [gapCitation($answer, 'ten thousand')],
+    ]);
+    $proposalId = gapTool('instituta_gap_resolve', $draft('faq/second.md'))['proposal_id'];
+    expect(EvidenceDependency::query()->where('proposal_id', $proposalId)->pluck('is_direct', 'cited_item_id')->map(fn (mixed $isDirect): bool => (bool) $isDirect)->all())
+        ->toEqual([$finance->id => false, $answer->id => true]);
+
+    // Losing an inherited source limits the readers and leaves the draft to its reviewer.
+    $finance->delete();
+    expect(app(WithdrawUnsupportedGapDraftsAction::class)->execute())->toBe(0);
+
+    foreach (range(1, 100) as $number) {
+        (new EvidenceDependency)->forceFill(['organisation_id' => $this->organisation->id, 'cited_item_id' => (string) Str::uuid7(), 'derived_item_id' => $this->terms->id])->save();
+    }
+    expect(fn () => (fn () => $this->storeDependencies(Proposal::query()->firstOrFail(), [test()->terms->id]))->call(app(ResolveGapAction::class)))
+        ->toThrow(ContractException::class, 'too many sources');
 });

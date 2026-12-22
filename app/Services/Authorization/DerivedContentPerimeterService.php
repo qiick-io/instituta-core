@@ -17,39 +17,50 @@ use Illuminate\Database\Query\JoinClause;
 
 /**
  * Text drafted from cited items keeps their audience (#753): a perimeter reads a derived item or
- * its proposal only when it reads every source, directly or through other derived items.
+ * its proposal only when it reads every source. A draft stores the sources of its sources too, so
+ * no read follows a chain, and every check looks at a bounded number of dependencies.
  *
- * @phpstan-type Edge array{cited: string, derived: string|null, proposal: string|null}
+ * @phpstan-type Edge array{id: string, cited: string, derived: string|null, proposal: string|null}
  */
 final readonly class DerivedContentPerimeterService
 {
-    private const int LOOKUP_CHUNK = 1000;
+    /** What one check evaluates. Anything beyond it is hidden, never assumed readable. */
+    public const int MAX_EVALUATED_DEPENDENCIES = 5000;
 
-    /** Deeper chains are rare: past this depth one linear read replaces a query per level. */
-    private const int MAX_INDEXED_LEVELS = 20;
+    private const int CANDIDATE_CHUNK = 100;
+
+    private const int LOOKUP_CHUNK = 1000;
 
     public function existsIn(string $organisationId): bool
     {
-        return EvidenceDependency::query()->useWritePdo()->where('organisation_id', $organisationId)->exists();
+        return $this->edges($organisationId)->exists();
     }
 
     /**
-     * Everything the perimeter must not read in the organisation, for queries without known
-     * candidates. Starts from the sources it cannot read, so only their descendants are visited.
+     * What a query without known candidates must not return. Only the newest dependencies are
+     * evaluated: text with a dependency older than `before` is left out of lists and stays readable
+     * by its exact name.
      *
      * @param  Closure(Model, list<string>): list<string>  $readable  The IDs of this model the perimeter reads, before this rule.
-     * @return array{items: list<string>, proposals: list<string>}
+     * @return array{items: list<string>, proposals: list<string>, before: string|null}
      */
     public function hidden(PerimeterData $perimeter, string $organisationId, Closure $readable): array
     {
-        $citedIds = $this->strings($this->edges($organisationId)->distinct()->pluck('cited_item_id')->all());
-        $edges = $this->walk($organisationId, $this->unreadable($perimeter, $citedIds, $readable), 'cited');
+        $edges = $this->read($this->edges($organisationId)->orderByDesc('id'));
+        $before = null;
+        if (count($edges) > self::MAX_EVALUATED_DEPENDENCIES) {
+            array_pop($edges);
+            $before = $edges[count($edges) - 1]['id'];
+        }
 
-        return ['items' => $this->ids($edges, 'derived'), 'proposals' => $this->ids($edges, 'proposal')];
+        $unreadable = array_fill_keys($this->unreadable($perimeter, $this->ids($edges, 'cited'), $readable), true);
+        $blocked = array_values(array_filter($edges, static fn (array $edge): bool => isset($unreadable[$edge['cited']])));
+
+        return ['items' => $this->ids($blocked, 'derived'), 'proposals' => $this->ids($blocked, 'proposal'), 'before' => $before];
     }
 
     /**
-     * The hidden ones among known items. Visits only these items and their ancestors.
+     * The hidden ones among known items.
      *
      * @param  list<string>  $itemIds
      * @param  Closure(Model, list<string>): list<string>  $readable
@@ -57,99 +68,43 @@ final readonly class DerivedContentPerimeterService
      */
     public function hiddenItems(PerimeterData $perimeter, string $organisationId, array $itemIds, Closure $readable): array
     {
-        return array_values(array_intersect($itemIds, $this->blocked($perimeter, $this->walk($organisationId, $itemIds, 'derived'), $readable)));
+        $hidden = [];
+        foreach (array_chunk($itemIds, self::CANDIDATE_CHUNK) as $chunk) {
+            $edges = $this->read($this->edges($organisationId)->whereIn('derived_item_id', $chunk));
+            if (count($edges) > self::MAX_EVALUATED_DEPENDENCIES) {
+                $hidden = [...$hidden, ...$chunk];
+
+                continue;
+            }
+
+            $unreadable = array_fill_keys($this->unreadable($perimeter, $this->ids($edges, 'cited'), $readable), true);
+            $hidden = [...$hidden, ...$this->ids(array_values(array_filter($edges, static fn (array $edge): bool => isset($unreadable[$edge['cited']]))), 'derived')];
+        }
+
+        return $hidden;
     }
 
     /** @param Closure(Model, list<string>): list<string> $readable */
     public function isProposalHidden(PerimeterData $perimeter, string $organisationId, string $proposalId, Closure $readable): bool
     {
-        $own = $this->read($this->edges($organisationId)->where('proposal_id', $proposalId));
-        $targetIds = Item::query()->useWritePdo()->join('proposals', static fn (JoinClause $join): JoinClause => $join
+        $edges = $this->read($this->edges($organisationId)->where('proposal_id', $proposalId));
+        $targetIds = $this->strings(Item::query()->useWritePdo()->join('proposals', static fn (JoinClause $join): JoinClause => $join
             ->on('proposals.source_id', '=', 'items.source_id')->on('proposals.path', '=', 'items.path'))
-            ->where('proposals.id', $proposalId)->pluck('items.id')->all();
-        $itemIds = array_values(array_unique([...$this->ids($own, 'cited'), ...$this->strings($targetIds)]));
+            ->where('proposals.id', $proposalId)->pluck('items.id')->all());
 
-        return array_intersect($itemIds, $this->blocked($perimeter, [...$own, ...$this->walk($organisationId, $itemIds, 'derived')], $readable)) !== [];
+        return count($edges) > self::MAX_EVALUATED_DEPENDENCIES
+            || $this->unreadable($perimeter, $this->ids($edges, 'cited'), $readable) !== []
+            || $this->hiddenItems($perimeter, $organisationId, $targetIds, $readable) !== [];
     }
 
     /**
-     * The unreadable sources among these edges and every item derived from them.
-     *
-     * @param  list<Edge>  $edges
-     * @param  Closure(Model, list<string>): list<string>  $readable
-     * @return list<string>
+     * A signed-in owner whose access has no limit reads every source, removed ones included. The
+     * caller confirms that one grant covers the whole organisation.
      */
-    private function blocked(PerimeterData $perimeter, array $edges, Closure $readable): array
+    public function isUnlimitedOwner(PerimeterData $perimeter): bool
     {
-        $derivedBy = [];
-        foreach ($edges as $edge) {
-            if ($edge['derived'] !== null) {
-                $derivedBy[$edge['cited']][] = $edge['derived'];
-            }
-        }
-
-        $pending = $this->unreadable($perimeter, $this->ids($edges, 'cited'), $readable);
-        $blocked = array_fill_keys($pending, true);
-        while ($pending !== []) {
-            foreach ($derivedBy[array_pop($pending)] ?? [] as $derivedId) {
-                if (! isset($blocked[$derivedId])) {
-                    $blocked[$derivedId] = true;
-                    $pending[] = $derivedId;
-                }
-            }
-        }
-
-        return array_map(strval(...), array_keys($blocked));
-    }
-
-    /**
-     * Follows the indexed edges level by level. Each item is visited once, so a cycle ends.
-     *
-     * @param  list<string>  $itemIds
-     * @param  'cited'|'derived'  $from  `cited` walks to the text derived from an item, `derived` to its sources.
-     * @return list<Edge>
-     */
-    private function walk(string $organisationId, array $itemIds, string $from): array
-    {
-        $to = $from === 'cited' ? 'derived' : 'cited';
-        $visited = array_fill_keys($itemIds, true);
-        $frontier = $itemIds;
-        $edges = [];
-        $all = null;
-
-        for ($level = 0; $frontier !== []; $level++) {
-            if ($level === self::MAX_INDEXED_LEVELS) {
-                $all = [];
-                foreach ($this->read($this->edges($organisationId)) as $edge) {
-                    $all[$edge[$from] ?? ''][] = $edge;
-                }
-            }
-
-            $found = [];
-            if ($all === null) {
-                foreach (array_chunk($frontier, self::LOOKUP_CHUNK) as $chunk) {
-                    $found = [...$found, ...$this->read($this->edges($organisationId)->whereIn($from.'_item_id', $chunk))];
-                }
-            } else {
-                foreach ($frontier as $itemId) {
-                    foreach ($all[$itemId] ?? [] as $edge) {
-                        $found[] = $edge;
-                    }
-                }
-            }
-
-            $frontier = [];
-            foreach ($found as $edge) {
-                $edges[] = $edge;
-                $next = $edge[$to];
-                if ($next !== null && ! isset($visited[$next])) {
-                    $visited[$next] = true;
-                    $frontier[] = $next;
-                }
-            }
-        }
-
-        return $edges;
+        return $perimeter->canReadPersonalData() && $perimeter->role === RoleEnum::Owner
+            && $perimeter->maxVisibility === VisibilityEnum::Restricted && $perimeter->areas === [] && $perimeter->pathPrefixes === [];
     }
 
     /** @return Builder<EvidenceDependency> */
@@ -159,17 +114,21 @@ final readonly class DerivedContentPerimeterService
     }
 
     /**
+     * One row more than the limit tells the caller that the answer is incomplete.
+     *
      * @param  Builder<EvidenceDependency>  $edges
      * @return list<Edge>
      */
     private function read(Builder $edges): array
     {
         // Plain rows: hydrating thousands of models would dominate the check.
-        return array_values($edges->toBase()->get(['cited_item_id', 'derived_item_id', 'proposal_id'])->map(static fn (object $row): array => [
-            'cited' => is_string($row->cited_item_id) ? $row->cited_item_id : '',
-            'derived' => is_string($row->derived_item_id) ? $row->derived_item_id : null,
-            'proposal' => is_string($row->proposal_id) ? $row->proposal_id : null,
-        ])->all());
+        return array_values($edges->limit(self::MAX_EVALUATED_DEPENDENCIES + 1)->toBase()
+            ->get(['id', 'cited_item_id', 'derived_item_id', 'proposal_id'])->map(static fn (object $row): array => [
+                'id' => is_string($row->id) ? $row->id : '',
+                'cited' => is_string($row->cited_item_id) ? $row->cited_item_id : '',
+                'derived' => is_string($row->derived_item_id) ? $row->derived_item_id : null,
+                'proposal' => is_string($row->proposal_id) ? $row->proposal_id : null,
+            ])->all());
     }
 
     /**
@@ -201,9 +160,6 @@ final readonly class DerivedContentPerimeterService
      */
     private function unreadable(PerimeterData $perimeter, array $citedIds, Closure $readable): array
     {
-        $canRecover = $perimeter->canReadPersonalData() && $perimeter->role === RoleEnum::Owner
-            && $perimeter->maxVisibility === VisibilityEnum::Restricted && $perimeter->areas === [] && $perimeter->pathPrefixes === [];
-
         // Live items first, by key: the perimeter then never looks for sources that no longer exist.
         $live = [];
         foreach (array_chunk($citedIds, self::LOOKUP_CHUNK) as $chunk) {
@@ -212,7 +168,7 @@ final readonly class DerivedContentPerimeterService
         $unreadable = $live === [] ? [] : array_diff($live, $readable(new Item, $live));
         $deleted = array_values(array_diff($citedIds, $live));
 
-        return [...array_values($unreadable), ...($deleted === [] ? [] : $this->unreadableDeleted($deleted, $canRecover, $readable))];
+        return [...array_values($unreadable), ...($deleted === [] ? [] : $this->unreadableDeleted($deleted, $this->isUnlimitedOwner($perimeter), $readable))];
     }
 
     /**
@@ -224,8 +180,10 @@ final readonly class DerivedContentPerimeterService
     {
         $lastRevisions = [];
         foreach (array_chunk($deletedIds, self::LOOKUP_CHUNK) as $chunk) {
-            foreach (ItemRevision::query()->useWritePdo()->whereIn('item_id', $chunk)->whereNull('withdrawn_at')
-                ->orderBy('binding_generation')->orderBy('revision_generation')->orderBy('id')->get(['id', 'item_id']) as $revision) {
+            // Only the last revision leaves the database, however long the history is.
+            $ranked = ItemRevision::query()->useWritePdo()->whereIn('item_id', $chunk)->whereNull('withdrawn_at')->select(['id', 'item_id'])
+                ->selectRaw('ROW_NUMBER() OVER (PARTITION BY item_id ORDER BY binding_generation DESC, revision_generation DESC, id DESC) AS age_rank');
+            foreach (ItemRevision::query()->fromSub($ranked, 'item_revisions')->useWritePdo()->where('age_rank', 1)->get(['id', 'item_id']) as $revision) {
                 $lastRevisions[$revision->item_id] = $revision->id;
             }
         }

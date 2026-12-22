@@ -68,7 +68,7 @@ final readonly class WithdrawUnsupportedGapDraftsAction
     private function unsupported(): Builder
     {
         return Proposal::query()->useWritePdo()->where('status', ProposalStatusEnum::Open)
-            ->whereExists(EvidenceDependency::query()->selectRaw('1')->whereColumn('evidence_dependencies.proposal_id', 'proposals.id')
+            ->whereExists(EvidenceDependency::query()->selectRaw('1')->whereColumn('evidence_dependencies.proposal_id', 'proposals.id')->where('is_direct', true)
                 ->whereNotExists(static fn (QueryBuilder $items): QueryBuilder => $items->selectRaw('1')->from('items')->whereColumn('items.id', 'evidence_dependencies.cited_item_id')));
     }
 }

@@ -21,11 +21,12 @@ return new class extends Migration
             $table->foreignUuid('proposal_id')->nullable()->constrained('proposals')->nullOnDelete();
             $table->uuid('cited_item_id');
             $table->uuid('derived_item_id')->nullable();
+            // False for a source of a cited item: it limits who reads the text, and its removal does not withdraw a draft.
+            $table->boolean('is_direct')->default(true);
             $table->datetimes();
             $table->unique(['proposal_id', 'cited_item_id']);
-            // Walked in both directions, and read from the index alone.
-            $table->index(['organisation_id', 'cited_item_id', 'derived_item_id', 'proposal_id'], 'evidence_dependencies_descendants');
-            $table->index(['organisation_id', 'derived_item_id', 'cited_item_id'], 'evidence_dependencies_ancestors');
+            $table->index(['organisation_id', 'id'], 'evidence_dependencies_newest');
+            $table->index(['derived_item_id', 'id'], 'evidence_dependencies_derived');
         });
     }
 

@@ -205,7 +205,7 @@ final readonly class GapDraftPolicyService
      */
     public function hasLiveEvidence(Proposal $proposal): bool
     {
-        $citedIds = EvidenceDependency::query()->useWritePdo()->where('proposal_id', $proposal->id)->get()
+        $citedIds = EvidenceDependency::query()->useWritePdo()->where('proposal_id', $proposal->id)->where('is_direct', true)->get()
             ->map(static fn (EvidenceDependency $dependency): string => $dependency->cited_item_id)->all();
 
         // Lock the rows, which an aggregate cannot do on PostgreSQL.

@@ -48,6 +48,9 @@ final readonly class ResolveGapAction
 
     public const int MAX_OPEN_DRAFTS_PER_ORGANISATION = 100;
 
+    /** Cited items and the sources they inherit. */
+    private const int MAX_SOURCES = 100;
+
     private const int TRANSACTION_ATTEMPTS = 3;
 
     public function __construct(
@@ -228,14 +231,14 @@ final readonly class ResolveGapAction
     private function attachEvidence(McpReviewActorData $actor, #[\SensitiveParameter] ResolveGapData $payload, Proposal $proposal): void
     {
         assert($payload->change !== null);
-        // The stored proposal is not counted yet: its triage rows are written after these checks.
-        $openDrafts = static fn (?int $creatorId): int => Proposal::query()->useWritePdo()
-            ->where('organisation_id', $proposal->organisation_id)->where('status', ProposalStatusEnum::Open)
-            ->whereExists(GapTriage::query()->selectRaw('1')->whereColumn('gap_triages.proposal_id', 'proposals.id')
-                ->when($creatorId !== null, static fn (Builder $triages) => $triages->where('created_by_user_id', $creatorId)))
-            ->count();
+        // The stored proposal is not counted yet: its triage rows are written after these checks. Only
+        // drafts this caller reads count, so the limit says nothing about hidden ones.
+        $openDrafts = Proposal::query()->useWritePdo()->visibleIn($actor->keyPerimeter)->where('status', ProposalStatusEnum::Open);
+        $madeFromGaps = static fn (?int $creatorId): Builder => GapTriage::query()->selectRaw('1')->whereColumn('gap_triages.proposal_id', 'proposals.id')
+            ->when($creatorId !== null, static fn (Builder $triages) => $triages->where('created_by_user_id', $creatorId));
 
-        if ($openDrafts($actor->person->id) >= self::MAX_OPEN_DRAFTS_PER_CREATOR || $openDrafts(null) >= self::MAX_OPEN_DRAFTS_PER_ORGANISATION) {
+        if ((clone $openDrafts)->whereExists($madeFromGaps($actor->person->id))->count() >= self::MAX_OPEN_DRAFTS_PER_CREATOR
+            || $openDrafts->whereExists($madeFromGaps(null))->count() >= self::MAX_OPEN_DRAFTS_PER_ORGANISATION) {
             throw new ContractException(ContractErrorCodeEnum::RateLimited, 'Too many gap drafts are waiting for review. Ask a reviewer to decide some first.');
         }
 
@@ -247,8 +250,27 @@ final readonly class ResolveGapAction
         foreach ($this->drafts->citations($actor, $payload->citations, $proposal, $source, $target) as $citation) {
             $citation->forceFill(['proposal_id' => $proposal->id])->save();
         }
-        foreach (array_unique(array_column($payload->citations, 'item_id')) as $citedItemId) {
-            (new EvidenceDependency)->forceFill(['organisation_id' => $proposal->organisation_id, 'proposal_id' => $proposal->id, 'cited_item_id' => $citedItemId])->save();
+        $this->storeDependencies($proposal, array_values(array_unique(array_column($payload->citations, 'item_id'))));
+    }
+
+    /**
+     * Stores the cited items and the sources their own text came from, so a read never follows a
+     * chain. The mutex keeps a cited item from gaining a source meanwhile.
+     *
+     * @param  list<string>  $citedIds
+     */
+    private function storeDependencies(Proposal $proposal, array $citedIds): void
+    {
+        $inheritedIds = EvidenceDependency::query()->useWritePdo()->whereIn('derived_item_id', $citedIds)->whereNotIn('cited_item_id', $citedIds)
+            ->distinct()->limit(self::MAX_SOURCES + 1)->get(['cited_item_id'])->map(static fn (EvidenceDependency $source): string => $source->cited_item_id)->all();
+        if (count($citedIds) + count($inheritedIds) > self::MAX_SOURCES) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The cited items draw on too many sources. Cite the original documents.');
+        }
+
+        foreach ([...array_fill_keys($inheritedIds, false), ...array_fill_keys($citedIds, true)] as $itemId => $isDirect) {
+            (new EvidenceDependency)->forceFill([
+                'organisation_id' => $proposal->organisation_id, 'proposal_id' => $proposal->id, 'cited_item_id' => $itemId, 'is_direct' => $isDirect,
+            ])->save();
         }
     }
 
