@@ -53,10 +53,11 @@ final class ProposalQueryService
         $entries = $this->baseQuery($perimeter, $status);
 
         // Batches and gap drafts count only when the perimeter reads all of them.
-        $checked = static fn (Builder $query): Builder => $query->whereNotNull('batch_id')
-            ->orWhere('native_routing_reason', ProposeBrainChangeAction::GAP_DRAFT_REQUIRES_REVIEW);
+        $gapDraft = ProposeBrainChangeAction::GAP_DRAFT_REQUIRES_REVIEW;
+        $checked = static fn (Builder $query): Builder => $query->whereNotNull('batch_id')->orWhere('native_routing_reason', $gapDraft);
 
-        return (clone $entries)->whereNot($checked)->count()
+        return (clone $entries)->whereNull('batch_id')->where(static fn (Builder $query): Builder => $query
+            ->whereNull('native_routing_reason')->orWhere('native_routing_reason', '<>', $gapDraft))->count()
             + $entries->where($checked)->lazyById()
                 ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))->count();
     }

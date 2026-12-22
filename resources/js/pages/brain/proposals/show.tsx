@@ -208,8 +208,8 @@ function ProposalCitations({ citations }: { citations: ProposalCitation[] }) {
                         <p>
                             {citation.title}
                             <span className="ml-2 font-mono text-xs text-muted-foreground">
-                                    {citation.path} #{citation.anchor}
-                                </span>
+                                {citation.path} #{citation.anchor}
+                            </span>
                             {citation.has_changed ? (
                                 <Badge variant="outline" className="ml-2">
                                     {t('brain.proposals.citationChanged')}
