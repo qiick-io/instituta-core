@@ -141,7 +141,7 @@ final class GapReportQueryService
     /**
      * @return Paginator<int, array{id: string, kind: string, status: string, summary: string, question: string|null, related: list<array{item: string, stable_key: string, path: string, title: string, anchor: string|null}>, reporter: string|null, proposal_id: string|null, created_at: string|null}>
      */
-    public function listForUi(PerimeterData $perimeter, GapReportStatusEnum $status, string $search): Paginator
+    public function listForUi(PerimeterData $perimeter, GapReportStatusEnum $status, string $search = ''): Paginator
     {
         $query = $this->visibilityQuery($perimeter, GapReport::query()->with('reporter')->where('status', $status));
         if ($search !== '') {

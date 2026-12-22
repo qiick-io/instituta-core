@@ -114,8 +114,13 @@ final readonly class ClientExportStorageService
             return true;
         }
 
-        if (dirname($root) !== storage_path('instituta/exports')
-            || preg_match('/\A[\w-]+-\d{14}-[a-f0-9-]{36}\z/', basename($root)) !== 1) {
+        // A release can move while the database still names its original storage directory.
+        $directory = dirname($root);
+        $isReleaseStorage = str_starts_with($directory, '/')
+            && str_ends_with($directory, '/storage/instituta/exports')
+            && array_intersect(['.', '..'], explode('/', $directory)) === [];
+        if (($directory !== storage_path('instituta/exports') && ! $isReleaseStorage)
+            || preg_match('/\A[\w-]+-\d{14}-[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}\z/', basename($root)) !== 1) {
             return false;
         }
 

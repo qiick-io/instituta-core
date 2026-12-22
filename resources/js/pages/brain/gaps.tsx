@@ -13,8 +13,9 @@ import {
     type ProposeChangeTarget,
 } from '@/components/brain/propose-change-drawer';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { AdjacentPageLinks, PageLayout } from '@/components/layout/page-layout';
-import type { AdjacentPages } from '@/components/layout/page-layout';
+import { AdjacentPageLinks } from '@/components/layout/adjacent-page-links';
+import type { AdjacentPages } from '@/components/layout/adjacent-page-links';
+import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Drawer } from '@/components/ui/drawer';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';

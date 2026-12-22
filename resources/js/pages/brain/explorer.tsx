@@ -26,8 +26,9 @@ import {
     type ProposeChangeTarget,
 } from '@/components/brain/propose-change-drawer';
 import type { SourceCreationOptions } from '@/components/brain/source-form-drawer';
-import { AdjacentPageLinks, PageLayout } from '@/components/layout/page-layout';
-import type { AdjacentPages } from '@/components/layout/page-layout';
+import { AdjacentPageLinks } from '@/components/layout/adjacent-page-links';
+import type { AdjacentPages } from '@/components/layout/adjacent-page-links';
+import { PageLayout } from '@/components/layout/page-layout';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
 import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';

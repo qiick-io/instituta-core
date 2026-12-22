@@ -139,6 +139,8 @@ no audit entry is written.
 
 ## Erasure
 
+After upgrading an installation that previously erased accounts, run `php artisan instituta:backfill-account-erasure` to remove residual passkeys, invitations linked by retained acceptance audit entries, and API key IPs linked to erased principals. It is safe to rerun the command.
+
 Deleting a user (Users → Delete, or Profile → Delete account) runs `DeleteUserAction`: the account
 becomes an anonymised, soft-deleted tombstone; principals are detached, deactivated and renamed;
 their keys are revoked and renamed; sessions, notifications, password resets and assistant
