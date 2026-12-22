@@ -258,7 +258,7 @@ final class ProposeBrainChangeAction
                 $proposal = $store();
 
                 return [$proposal, $prepareResult === null ? $proposal : $prepareResult($proposal)];
-            });
+            }, attempts: 3);
         } catch (NativeAuthorityRefusedException $exception) {
             if (! $shouldDeferNativePublication) {
                 $this->activity->proposalAuthorityRefused($organisationId, $perimeter->principalId, $apiKey, $actor);

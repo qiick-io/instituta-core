@@ -28,8 +28,12 @@ use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
 use App\Services\StepUp\InstitutaStepUpService;
+use Illuminate\Database\Events\TransactionCommitted;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -187,6 +191,61 @@ it('recalls exact quoted evidence on demand and records each session delivery on
     ]);
     $this->artisan('instituta:lesson-recall', ['product' => $this->product->id, 'state' => 'off'])->assertSuccessful();
     lessonContext(['q' => $focus['lesson_focus']])->assertJsonMissingPath('result.structuredContent.lessons');
+});
+
+it('keeps the context and existing session when a lesson delivery cannot be recorded', function (): void {
+    $lesson = approveLessonForRecall([]);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $initial = lessonContext(['q' => 'Review the ticket'])->assertJsonMissingPath('result.structuredContent.lessons')
+        ->json('result.structuredContent');
+    Exceptions::fake();
+    $connection = DB::connection();
+    $grammar = $connection->getQueryGrammar();
+    $table = $grammar->wrapTable('agent_lesson_deliveries');
+    $lessonRead = ' from '.$grammar->wrapTable('agent_lessons').' ';
+    $sessionWrite = 'insert into '.$grammar->wrapTable('agent_sessions').' ';
+    $initialTransactionLevel = $connection->transactionLevel();
+    $hasSelected = $hasCommitted = false;
+    $shouldFail = true;
+    Event::listen(TransactionCommitted::class, static function (TransactionCommitted $event) use (&$hasSelected, &$hasCommitted, $initialTransactionLevel): void {
+        if ($hasSelected && $event->connection->transactionLevel() === $initialTransactionLevel) {
+            $hasCommitted = true;
+        }
+    });
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($table, $lessonRead, $sessionWrite, &$hasSelected, &$hasCommitted, &$shouldFail): void {
+        if (str_starts_with($query, 'select ') && str_contains($query, $lessonRead)) {
+            $hasSelected = true;
+            $hasCommitted = false;
+        }
+
+        $isDeliveryWrite = str_starts_with($query, 'insert ') && str_contains($query, $table);
+        if ($isDeliveryWrite || str_starts_with($query, $sessionWrite)) {
+            expect($hasCommitted)->toBeTrue();
+        }
+
+        if ($shouldFail && $isDeliveryWrite) {
+            $exception = new PDOException('Lesson delivery write failed.');
+            $exception->errorInfo = ['HY000', 1205, 'Lesson delivery write failed.'];
+
+            throw new QueryException('mysql', $query, $bindings, $exception);
+        }
+    });
+
+    $focus = ['q' => 'Review the ticket', 'session' => $initial['session'], 'lesson_focus' => 'Check the return reply against the product help article.'];
+    lessonContext($focus)->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.session', $initial['session'])
+        ->assertJsonPath('result.structuredContent.token_estimate', $initial['token_estimate'])
+        ->assertJsonMissingPath('result.structuredContent.lessons')
+        ->assertDontSee('Lesson delivery write failed.');
+    Exceptions::assertReported(fn (QueryException $exception): bool => str_contains($exception->getSql(), $table));
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
+
+    $shouldFail = false;
+    lessonContext($focus)->assertJsonPath('result.structuredContent.session', $initial['session'])
+        ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+    lessonContext(['q' => $focus['lesson_focus']])
+        ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+    $this->assertDatabaseCount('agent_lesson_deliveries', 2);
 });
 
 it('allows a browser reviewer to suspend and resume a published lesson and audits each change once', function (): void {

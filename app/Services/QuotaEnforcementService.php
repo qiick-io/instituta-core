@@ -70,10 +70,6 @@ final class QuotaEnforcementService
                         'period_start' => $periodStart,
                         'period_end' => $periodEnd,
                     ]);
-                    $usage = QuotaUsage::query()
-                        ->whereKey($usage->id)
-                        ->lockForUpdate()
-                        ->firstOrFail();
                 }
 
                 $nextUsed = $usage->used + $amount;
@@ -88,7 +84,7 @@ final class QuotaEnforcementService
 
                 $usage->forceFill(['used' => $nextUsed])->save();
             }
-        });
+        }, attempts: 3);
     }
 
     /**

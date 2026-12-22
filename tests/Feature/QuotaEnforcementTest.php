@@ -9,6 +9,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\QuotaMetricEnum;
 use App\Exceptions\QuotaExceededException;
+use App\Models\ContractCall;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Quota;
@@ -64,6 +65,7 @@ it('enforces organisation contract_calls quota and isolates usage rows', functio
     $usageA = QuotaUsage::query()->where('quota_id', $quotaA->id)->firstOrFail();
 
     expect($usageA->used)->toBe(2)
+        ->and(ContractCall::query()->where('organisation_id', $orgA->id)->count())->toBe(2)
         ->and(Quota::query()->where('scope_id', $orgB->id)->exists())->toBeFalse();
 });
 

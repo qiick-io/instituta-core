@@ -37,7 +37,7 @@ final class BrainHealthController extends Controller
                 ->setStatusCode(403);
         }
 
-        $this->audit->record('GET /health/brain', $perimeter, $this->apiKey($request), []);
+        $this->audit->recordRead('GET /health/brain', $perimeter, $this->apiKey($request), []);
 
         return (new BrainContractResource($this->health->check($perimeter)))->response();
     }

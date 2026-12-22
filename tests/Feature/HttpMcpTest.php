@@ -44,6 +44,7 @@ use App\Services\Mcp\McpDatabaseBudgetService;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
@@ -328,6 +329,42 @@ it('hands database failures to the exception handler and returns a generic MCP t
     'search interrupted' => ['instituta_search', ['q' => 'brand'], 1317],
     'context deadlocked' => ['instituta_context', ['q' => 'brand'], 1213],
     'changes failed' => ['instituta_changes', ['since' => '2026-01-01T00:00:00Z'], 1028],
+]);
+
+it('returns a context when a bookkeeping write fails', function (string $statement, string $table): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
+    Exceptions::fake();
+    Log::spy();
+    $connection = DB::connection();
+    $prefix = $statement.' '.$connection->getQueryGrammar()->wrapTable($table).' ';
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($prefix): void {
+        if (str_starts_with($query, $prefix)) {
+            $exception = new PDOException('Bookkeeping write failed.');
+            $exception->errorInfo = ['HY000', 1205, 'Bookkeeping write failed.'];
+
+            throw new QueryException('mysql', $query, $bindings, $exception);
+        }
+    });
+
+    $response = mcpHttpCall($seed['plain'], 'tools/call', [
+        'name' => 'instituta_context',
+        'arguments' => ['q' => 'return policy'],
+    ])->assertOk()
+        ->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.snapshot', $vault->label)
+        ->assertDontSee('Bookkeeping write failed.');
+
+    expect($response->json('result.structuredContent.session') === null)->toBe($table === 'agent_sessions');
+    Exceptions::assertReported(fn (QueryException $exception): bool => str_starts_with($exception->getSql(), $prefix));
+    if ($table === 'contract_calls') {
+        Log::shouldHaveReceived('error')->with('brain.contract_read_served_without_audit', ['tool_or_endpoint' => 'instituta_context'])->once();
+    }
+})->with([
+    'key usage' => ['update', 'api_keys'],
+    'audit row' => ['insert into', 'contract_calls'],
+    'session' => ['insert into', 'agent_sessions'],
 ]);
 
 it('returns a retryable transport response for a tool database disconnect', function (): void {

@@ -11,6 +11,7 @@ use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\TokenEstimator;
+use App\Data\AgentLessonDeliveryData;
 use App\Data\AgentLessonRecallData;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
@@ -24,7 +25,7 @@ use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
-/** Appends reviewed product lessons after the ordinary pack has consumed its budget. */
+/** Selects reviewed product lessons within the snapshot and claims deliveries after it closes. */
 final readonly class AgentLessonRecallService
 {
     private const int MAX_LESSONS = 2;
@@ -71,11 +72,12 @@ final readonly class AgentLessonRecallService
     ) {}
 
     /**
-     * The caller has validated the session, built the governing pack and opened a consistent read.
+     * The caller has validated any existing session and opened a consistent read.
      *
      * @param  array<string, mixed>  $pack
+     * @return list<AgentLessonDeliveryData>
      */
-    public function append(array &$pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, VaultVersion $vault, ?string $area): void
+    public function select(array $pack, PerimeterData $perimeter, ApiKey $key, AgentLessonRecallData $recall, VaultVersion $vault, ?string $area, ?string $session): array
     {
         $productId = $perimeter->scopeId;
         $organisationId = $key->organisation_id;
@@ -85,28 +87,15 @@ final readonly class AgentLessonRecallService
             || $pack['product_id'] !== $productId || $organisationId === null || $vault->organisation_id !== $organisationId
             || ($boundActivity !== null && $recall->activity !== null && $boundActivity !== $recall->activity)
             || ! $this->lessons->isEnabled($organisationId, $productId, AgentLessonService::RECALL_ENABLED)) {
-            return;
+            return [];
         }
 
-        /** @var int $budget */
-        $budget = $pack['budget'];
-        /** @var int $tokensUsed */
-        $tokensUsed = $pack['token_estimate'];
         /** @var string $task */
         $task = $pack['q'];
-        /** @var string $session */
-        $session = $pack['session'];
-        /** @var list<array{token_estimate: int}> $sections */
-        $sections = $pack['sections'];
-        $remaining = min(
-            self::MAX_TOKENS,
-            intdiv($budget, self::BUDGET_DIVISOR),
-            $budget - $tokensUsed,
-            IndexedContractService::CONTEXT_RETRIEVAL_MAX_TOKENS - array_sum(array_column($sections, 'token_estimate')),
-        );
+        $remaining = $this->remainingTokens($pack);
         $terms = $this->matchingTerms($recall->focus ?? $task);
         if ($remaining <= 0 || count($terms) < self::MIN_MATCHED_TERMS) {
-            return;
+            return [];
         }
 
         $candidates = $this->candidates($organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session);
@@ -117,7 +106,7 @@ final readonly class AgentLessonRecallService
             }
         }
         if ($itemIds === []) {
-            return;
+            return [];
         }
 
         $items = $this->perimeters->restrict(Item::query(), $perimeter, shouldUseRecordLookup: true, recordIds: $itemIds)
@@ -147,14 +136,9 @@ final readonly class AgentLessonRecallService
         /** @var list<array{statement: string}> $rules */
         $rules = $pack['rules'];
         $statements = array_column($rules, 'statement');
-        $delivered = [];
-        $submitters = [];
-        $issuers = [];
+        $selected = [];
         foreach ($ranked as ['lesson' => $lesson, 'item' => $item]) {
-            $submitter = $lesson->getAttribute('submitter');
-            $issuer = $lesson->getAttribute('issuer');
-            if (($submitter !== null && isset($submitters[$submitter])) || ($issuer !== null && isset($issuers[$issuer]))
-                || $this->isCoveredByRule($lesson->takeaway, $statements) || ! $this->lessons->isSafeForRecall($lesson)) {
+            if ($this->isCoveredByRule($lesson->takeaway, $statements) || ! $this->lessons->isSafeForRecall($lesson)) {
                 continue;
             }
 
@@ -175,11 +159,38 @@ final readonly class AgentLessonRecallService
                 [...$evidence, 'token_estimate' => self::MAX_TOKENS],
                 JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
             ));
-            if ($estimate > $remaining || ! $this->deliveries->execute($lesson, $session)) {
+            if ($estimate <= $remaining) {
+                $selected[] = new AgentLessonDeliveryData($lesson, [...$evidence, 'token_estimate' => $estimate]);
+            }
+        }
+
+        return $selected;
+    }
+
+    /**
+     * Count a lesson against the pack only once this request has recorded its delivery.
+     *
+     * @param  array<string, mixed>  $pack
+     * @param  list<AgentLessonDeliveryData>  $selected
+     */
+    public function append(array &$pack, string $session, array $selected): void
+    {
+        /** @var int $tokensUsed */
+        $tokensUsed = $pack['token_estimate'];
+        $remaining = $this->remainingTokens($pack);
+        $delivered = [];
+        $submitters = [];
+        $issuers = [];
+        foreach ($selected as $candidate) {
+            $submitter = $candidate->lesson->getAttribute('submitter');
+            $issuer = $candidate->lesson->getAttribute('issuer');
+            $estimate = $candidate->evidence['token_estimate'];
+            if ($estimate > $remaining || ($submitter !== null && isset($submitters[$submitter]))
+                || ($issuer !== null && isset($issuers[$issuer])) || ! $this->deliveries->execute($candidate->lesson, $session)) {
                 continue;
             }
 
-            $delivered[] = [...$evidence, 'token_estimate' => $estimate];
+            $delivered[] = $candidate->evidence;
             $remaining -= $estimate;
             $tokensUsed += $estimate;
             if ($submitter !== null) {
@@ -199,6 +210,24 @@ final readonly class AgentLessonRecallService
         }
     }
 
+    /** @param array<string, mixed> $pack */
+    private function remainingTokens(array $pack): int
+    {
+        /** @var int $budget */
+        $budget = $pack['budget'];
+        /** @var int $tokensUsed */
+        $tokensUsed = $pack['token_estimate'];
+        /** @var list<array{token_estimate: int}> $sections */
+        $sections = $pack['sections'];
+
+        return min(
+            self::MAX_TOKENS,
+            intdiv($budget, self::BUDGET_DIVISOR),
+            $budget - $tokensUsed,
+            IndexedContractService::CONTEXT_RETRIEVAL_MAX_TOKENS - array_sum(array_column($sections, 'token_estimate')),
+        );
+    }
+
     /**
      * Strip Italian articles and prepositions only when attached by elision.
      *
@@ -212,7 +241,7 @@ final readonly class AgentLessonRecallService
     }
 
     /** @return Collection<int, AgentLesson> */
-    private function candidates(string $organisationId, string $productId, ?string $activity, VaultVersion $vault, string $session): Collection
+    private function candidates(string $organisationId, string $productId, ?string $activity, VaultVersion $vault, ?string $session): Collection
     {
         // shortcut: bound the pilot scan to 200 scoped rows. Index reviewed triggers before expanding the pilot.
         $candidates = AgentLesson::query()->useWritePdo()
@@ -235,7 +264,10 @@ final readonly class AgentLessonRecallService
             ->where('item_revisions.organisation_id', $organisationId)->where('item_revisions.product_id', $productId)
             ->where('item_revisions.binding_generation', 0)->whereNull('item_revisions.withdrawn_at')
             ->whereIn('item_revisions.id', DB::table('vault_version_items')->where('vault_version_id', $vault->id)->select('item_revision_id'))
-            ->whereNotIn('agent_lessons.id', DB::table('agent_lesson_deliveries')->where('agent_session_id', $session)->select('lesson_id'))
+            ->when($session !== null, fn ($query) => $query->whereNotIn(
+                'agent_lessons.id',
+                DB::table('agent_lesson_deliveries')->where('agent_session_id', $session)->select('lesson_id'),
+            ))
             ->whereNull('agent_lessons.suspended_at')->where('agent_lessons.expires_at', '>', now('UTC'))
             ->when($activity !== null, fn ($query) => $query->where('agent_lessons.activity_type', $activity))
             ->orderByDesc('proposals.decided_at')->orderByDesc('agent_lessons.id')->limit(self::MAX_CANDIDATES + 1)

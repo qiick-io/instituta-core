@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Mcp;
 
+use App\Actions\TouchApiKeyUsageAction;
 use App\Enums\ApiKeyScopeEnum;
 use App\Exceptions\McpApiKeyAuthenticationException;
 use App\Http\Middleware\AuthenticateApiKeyMiddleware;
@@ -31,6 +32,7 @@ final readonly class McpOAuthCredentialService implements ApiKeyAuthenticatorCon
         private ApiKeyIssuerService $issuer,
         private AuthenticateApiKeyMiddleware $apiKeys,
         private BrainRequestScopeService $perimeters,
+        private TouchApiKeyUsageAction $touchUsage,
     ) {}
 
     public function isApiKeyShaped(string $bearer): bool
@@ -90,9 +92,7 @@ final readonly class McpOAuthCredentialService implements ApiKeyAuthenticatorCon
         $request->attributes->set('instituta.perimeter', $perimeter);
         $request->attributes->set(self::BINDING_ATTRIBUTE, $grant->binding);
 
-        if ($key->last_used_at === null || $key->last_used_at->lte(now()->subMinute())) {
-            $key->forceFill(['last_used_at' => now()])->save();
-        }
+        $this->touchUsage->execute($key);
     }
 
     private function credential(Request $request, GrantRecordData $grant): ?ApiKey

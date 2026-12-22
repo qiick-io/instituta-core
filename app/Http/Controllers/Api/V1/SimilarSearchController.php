@@ -54,7 +54,7 @@ final class SimilarSearchController extends Controller
 
         $results = app(SourceTrustService::class)->forSimilarityHits($perimeter, $results);
 
-        $this->audit->record(
+        $this->audit->recordRead(
             'instituta_similar',
             $perimeter,
             $this->apiKey($request),
