@@ -7,6 +7,7 @@ namespace App\Actions;
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Data\AgentLessonData;
+use App\Data\AgentLessonSignalData;
 use App\Data\IdempotencyKeyData;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ContractErrorCodeEnum;
@@ -27,6 +28,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Notifications\ProposalOpenedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\AgentLessonDraftIntakeService;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
@@ -84,6 +86,7 @@ final class ProposeBrainChangeAction
         bool $shouldDeferNativePublication = false,
         ?Closure $prepareResult = null,
         #[\SensitiveParameter] ?AgentLessonData $lesson = null,
+        ?AgentLessonSignalData $signal = null,
     ): mixed {
         if ($perimeter->role === RoleEnum::Guest) {
             throw new ContractException(ContractErrorCodeEnum::GuestRefused, 'Guests cannot propose changes.');
@@ -110,7 +113,7 @@ final class ProposeBrainChangeAction
 
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
-        $store = function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency, $shouldDeferNativePublication, $lesson, $lessons): Proposal {
+        $store = function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency, $shouldDeferNativePublication, $lesson, $lessons, $signal): Proposal {
             // shortcut: the global lock serializes publications until laravel-access supports a scoped organisation fence.
             if (! $shouldDeferNativePublication) {
                 SuperAdminMutex::acquire($connection);
@@ -138,6 +141,10 @@ final class ProposeBrainChangeAction
 
             if ($lesson !== null) {
                 $lessons->assertCaptureScope($perimeter, $source, $lesson);
+                $intake = app(AgentLessonDraftIntakeService::class);
+                if ($signal !== null) {
+                    $intake->assertEnabled($source, $lesson, $signal);
+                }
                 $replay = $binding === null ? null
                     : $this->replayLesson($perimeter, $lockedKey, $binding, $source, $publishing, $lessons);
                 if ($replay !== null) {
@@ -145,6 +152,15 @@ final class ProposeBrainChangeAction
                 }
                 $lesson->assertLiveExpiry();
                 $lessons->screen($lesson);
+                if ($signal !== null) {
+                    $duplicate = $intake->countDuplicate($perimeter, $lockedKey, $source, $lesson, $signal);
+                    if ($duplicate !== null) {
+                        $this->audit->record('instituta_propose', $perimeter, $apiKey, [$duplicate->id]);
+
+                        return $duplicate;
+                    }
+                    $intake->assertCapacity($perimeter, $lockedKey, $source);
+                }
             }
 
             $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;
@@ -230,7 +246,12 @@ final class ProposeBrainChangeAction
                     'product_id' => $productId,
                     'source_id' => $source->id,
                     'proposal_id' => $proposal->id,
+                    'draft_signal' => $signal?->signal,
+                    'content_signature' => AgentLessonDraftIntakeService::contentSignature($lesson),
                 ])->save();
+                if ($signal !== null) {
+                    app(AgentLessonDraftIntakeService::class)->recordOccurrence($proposal->stable_key, $signal);
+                }
             }
 
             // One commit with the proposal and its Idempotency-Key, so a failure leaves nothing a retry could duplicate (#379).

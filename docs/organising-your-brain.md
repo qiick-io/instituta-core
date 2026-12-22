@@ -146,6 +146,30 @@ Select the pilot product in **Review → Proposals** and open the lesson. Check 
 
 Open an approved lesson's proposal to review the stored text. If you have deletion access, choose **Propose lesson removal** to open a deletion for review. Approval removes the lesson text and its live citation. Rejecting a lesson draft also deletes its text.
 
+#### Drafts from corrections and other signals
+
+An operator can let agents draft lessons from user corrections, reopened tickets, failed tests or review comments. Each signal is off until it is enabled for a product that also has capture on:
+
+```bash
+php artisan instituta:lesson-drafts <product-uuid> user_correction on
+```
+
+Tell the agent when to draft: "After a user corrects you, submit a lesson with `signal: user_correction` and the ticket ID as `occurrence_ref`. Leave out names and customer details." These are ordinary drafts. Nobody receives them before a reviewer approves them.
+
+In **Review → Proposals** a badge shows how many similar drafts are open. Open one to see where it came from, how many separate tasks reported it, and the other drafts with their full text. Check whether they disagree. Then approve or reject each draft on its own page. After a decision the page still links to the rest of the group. The task count helps you decide what to read first. It is not proof.
+
+#### Reviewer minutes
+
+Instituta times each lesson from opening its page to the decision. A page left open for over an hour is recorded as not timed. Compare drafts from signals or groups with lessons submitted by hand and reviewed alone:
+
+```bash
+php artisan instituta:lesson-review-time <product-uuid>
+```
+
+The goal is a median at least 30% below the manual baseline. Read the sample sizes first. The report covers the product and never lists people.
+
+#### Switches and pilot keys
+
 Capture and recall use separate settings in the `agent_lessons` group of the existing product settings. Both default to off. For the pilot, an operator sets `is_agent_lesson_capture_enabled` to true for the designated product. Issue each participant a separate key in that product with `brain:read` and `brain:write`, the `agent-lessons` path prefix, and only the visibility they need. Leave native publish, delete and source-management abilities off. This capture release does not deliver lessons in context. Any future recall uses the approved text as untrusted evidence.
 
 From the application's operator console (`php artisan tinker`), use the designated product and organisation UUIDs:

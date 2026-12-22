@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Actions\ResetLegacySourceSharingAction;
+use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ThemePresetEnum;
 use App\Models\Setting;
 use App\Rules\BrandingImageRule;
@@ -148,7 +149,8 @@ final class SettingsRepositoryService implements SettingsSchemaContract
         $definitions[] = Definition::json(SetupTokenService::SETTING_KEY)->in('setup')
             ->version(2, static fn (mixed $value): mixed => $value === true ? ['is_closed' => true] : $value);
         $definitions[] = Definition::bool(ResetLegacySourceSharingAction::MARKER_KEY)->in('upgrades');
-        foreach ([AgentLessonService::CAPTURE_ENABLED, AgentLessonService::RECALL_ENABLED] as $key) {
+        foreach ([AgentLessonService::CAPTURE_ENABLED, AgentLessonService::RECALL_ENABLED,
+            ...array_map(static fn (AgentLessonSignalEnum $signal): string => $signal->settingKey(), AgentLessonSignalEnum::cases())] as $key) {
             $definitions[] = Definition::bool($key)->in(AgentLessonService::GROUP)->scopes('product')->default(false);
         }
 

@@ -329,6 +329,19 @@ Send an optional HTTP `Idempotency-Key` UUID to retry the same lesson payload. T
 
 The receipt includes the proposal ID, status, review URL for an open draft, server-generated stable key, and an `agent-lessons/<stable_key>.md` native path. Only the interactive web review can approve the draft, including in Direct modes. On approval, the receipt identifies the native revision. The revision is a citation shell and has no keyword or semantic indexing status. Capture and recall require separate product opt-ins. The native lesson path accepts typed lesson submissions and interactive web removal proposals targeting an approved revision. Rejection of a draft or approval of its removal deletes the lesson prose.
 
+**Lesson drafts from signals.** An agent can submit a lesson when a user corrects it, a ticket is reopened, a test fails or a reviewer comments. Add both fields below to the lesson payload. Without them the lesson counts as submitted by hand.
+
+| Field | Value |
+| --- | --- |
+| `signal` | `user_correction`, `reopened_ticket`, `failed_test` or `review_comment`. Each one has its own product switch, off by default. A signal that is off returns `out_of_perimeter` |
+| `occurrence_ref` | The ID of the parent task, ticket, test run or review, up to 200 characters. Workers on one parent task send the same value. Letter case and outer spaces are ignored |
+
+Instituta receives the lesson text the agent wrote. It does not connect to the ticket or test system and takes no raw ticket, log or comment. The draft follows the screening and human review described above.
+
+Only a keyed hash of `occurrence_ref` is stored. When the activity, outcome and text match an open, unexpired draft the caller can see, the report is counted on that draft and the receipt returns it. Case, spacing and punctuation are ignored in this comparison. One task counts once per draft, and a draft holds at most 100 tasks. The count is unverified, is shown only to reviewers and never affects recall. The `Idempotency-Key` of a report counted this way is not stored. Sending it again changes nothing while the draft is open.
+
+A new draft from a signal returns `quota_exceeded` when its submitter or key issuer has 3 lessons in the last 24 hours or 5 open lessons, or when the organisation has 20 lessons in the last 24 hours. Lessons submitted by hand count towards these limits and are never refused by them. Counted duplicates use no quota.
+
 The prose filter rejects known patterns such as overt policy overrides and role markers. Mandatory human review is the security boundary for the lesson's meaning. See the [lesson capture threat model](threat-model.md#agent-lesson-capture).
 
 ### 3.11 Proposals resource / `GET /proposals`
@@ -411,7 +424,7 @@ Every error carries a stable machine **code**: REST answers `{"message": "…", 
 | `section_not_synced` | 422 | The section has no stored markdown yet | Edit the whole item, or wait for a sync. |
 | `proposal_not_open` | 422 | The proposal was already decided | Re-list proposals. |
 | `self_accept_refused`, `agent_accept_refused` | 422 | Legacy key decision errors | Use the web review page. |
-| `quota_exceeded` | 429 | A plan quota is used up | Stop; report it. |
+| `quota_exceeded` | 429 | A plan quota, or the limit for automatic lesson drafts, is used up | Stop; report it. For a lesson draft, continue the task without it. |
 | `rate_limited` | 429 | Too many requests | Wait and retry. |
 | `embeddings_disabled` | 501 | Semantic search on an install without embeddings | Use `instituta_search` / `GET /search` (keyword). |
 | `search_unsupported` | 501 | Search on a driver without full-text support | Use list / outline instead. |

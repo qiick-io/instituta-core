@@ -2,7 +2,9 @@ import { Form, Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
+    LessonGroupView,
     LessonReviewView,
+    type LessonGroup,
     type LessonReview,
 } from '@/components/brain/lesson-review-view';
 import { PageLayout } from '@/components/layout/page-layout';
@@ -67,6 +69,7 @@ type Props = {
     proposal: ProposalDetail;
     diff: ProposalDiff | null;
     lesson: LessonReview | null;
+    lessonGroup: LessonGroup | null;
     lessonRecallStatus: 'available' | 'suspended' | null;
     lessonRemoval: LessonRemoval | null;
     canDecide: boolean;
@@ -278,6 +281,7 @@ export default function BrainProposalShow({
     proposal,
     diff,
     lesson,
+    lessonGroup,
     lessonRecallStatus,
     lessonRemoval,
     canDecide,
@@ -545,6 +549,8 @@ export default function BrainProposalShow({
                         )}
                     </div>
                 )}
+
+                {lessonGroup ? <LessonGroupView group={lessonGroup} /> : null}
 
                 {decisionError && <FieldError>{decisionError}</FieldError>}
                 {canDecide ? (

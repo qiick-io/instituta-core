@@ -9,11 +9,13 @@ use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Data\UpdateProposalStatusData;
 use App\Enums\ContractErrorCodeEnum;
+use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Jobs\MaterialiseProposalJob;
+use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -193,6 +195,9 @@ final class UpdateProposalStatusAction
         }
 
         $policy = app(NativePublishingPolicyService::class);
+        $lesson = $document->action === ProposalActionEnum::Create && AgentLessonService::isReservedPath($document->path)
+            ? app(AgentLessonService::class)->forProposal($document)
+            : null;
         if ($decision->status === ProposalStatusEnum::Accepted) {
             $current = $policy->currentItem($document, $source);
             $author = $policy->author($document, $source, $current, $key);
@@ -200,6 +205,7 @@ final class UpdateProposalStatusAction
             app(PublishNativeProposalAction::class)->execute(
                 $document, $source, $current, $perimeter->principalId, $decision->note, lessonReviewHash: $decision->lessonReviewHash,
             );
+            $this->recordReviewTime($lesson, $decision);
 
             return;
         }
@@ -216,5 +222,23 @@ final class UpdateProposalStatusAction
         if (AgentLessonService::isReservedPath($document->path)) {
             app(AgentLessonService::class)->forProposal($document)?->delete();
         }
+        $this->recordReviewTime($lesson, $decision);
+    }
+
+    /** Keep the effort per product. The row must not identify the lesson or its reviewer. */
+    private function recordReviewTime(?AgentLesson $lesson, UpdateProposalStatusData $decision): void
+    {
+        if ($lesson === null) {
+            return;
+        }
+
+        DB::table('agent_lesson_review_times')->insert([
+            'product_id' => $lesson->product_id,
+            'draft_signal' => $lesson->draft_signal?->value,
+            'is_grouped' => $decision->lessonReviewTime->isGrouped ?? false,
+            'is_approved' => $decision->status === ProposalStatusEnum::Accepted,
+            'seconds' => $decision->lessonReviewTime?->seconds,
+            'reviewed_on' => now('UTC')->toDateString(),
+        ]);
     }
 }

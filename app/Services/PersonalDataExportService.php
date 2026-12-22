@@ -205,7 +205,7 @@ final class PersonalDataExportService
                     'agent_lessons.id', 'agent_lessons.organisation_id', 'agent_lessons.product_id', 'agent_lessons.proposal_id',
                     'agent_lessons.activity_type', 'agent_lessons.outcome_kind', 'agent_lessons.situation',
                     'agent_lessons.what_happened', 'agent_lessons.takeaway',
-                    'agent_lessons.expires_at',
+                    'agent_lessons.expires_at', 'agent_lessons.draft_signal',
                 ])->map(fn (object $lesson): array => [
                     ...((array) $lesson),
                     'expires_at' => $this->instant($lesson->expires_at),

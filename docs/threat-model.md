@@ -24,6 +24,21 @@ Reviewers should treat the underlying task record as evidence too. Plausible fal
 
 Clients should send a short description of an error in `lesson_focus` and omit raw payloads and secrets. Instituta uses the field for local matching and excludes it from delivery metrics, response content and embedding requests. Operators should keep full MCP body capture disabled in proxies and monitoring.
 
+### Lesson drafts from signals
+
+A correction, ticket, test output or review comment can contain hostile or private text, and the agent that reads it writes the draft. A signal proves nothing about the lesson. It only selects a product switch and labels the draft for the reviewer. Signal drafts use the same screening, forced review and four-eyes rules as other lessons in every publishing mode.
+
+| Attempt | Control |
+| --- | --- |
+| Hostile ticket text asks the agent to record false advice | The draft stays undelivered until a person approves the exact text. Screening can miss plausible advice |
+| Many drafts wear the reviewer down | Limits per submitter, key issuer and organisation, applied under the submission lock. New keys from the same issuer share the allowance |
+| One incident is reported many times to look common | One task reference counts once. An agent can still invent references, so the page marks the count as unverified. It never affects recall |
+| A group hides one bad draft among good ones | Each draft shows its full text and is approved on its own page with its own review hash. There is no group approval and no merging |
+| A duplicate answer reveals another client's draft | Matching stays in the exact product and checks what the caller can see. A hidden match opens a normal draft. The task hash includes the product, so hashes from two products cannot be compared |
+| A task reference carries a name or a link | Only a keyed hash is stored. The value is not logged, returned or shown |
+
+Two cases remain. An agent can submit rejected advice again within the limits, because rejection deletes the text. A holder of the application key and the database can test guesses against a task hash.
+
 ## Native publishing by agents
 
 A credential with delegated publish access can automate ordinary native publication in Direct modes. A compromised credential could otherwise change the instructions that agents follow. Under the same locks used for native publication, submission checks the current item and the classification of the proposed result. A credential submission that affects authoritative rules or active decisions, including policy with a future effective date, or that increases document trust must wait for signed-in review. This also covers restores and batches. Lowering a source’s trust suppresses its authority on reads. Review still checks stored document trust so a later increase cannot make unreviewed changes authoritative. The review decision is made through the authenticated web session and uses live access and the scope’s existing four-eyes rule. Source-level trust increases use the existing human source-policy review. Git-backed changes continue through repository review.
