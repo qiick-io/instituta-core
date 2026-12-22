@@ -1253,13 +1253,18 @@ it('leaves no replay hash when the key is revoked during the upgrade or by the p
 
     // The previous release revokes the key and leaves the hash behind.
     DB::table('proposals')->where('id', $id)->update(['replay_hash' => $stored]);
-    app(ForgetIdempotencyKeysAction::class)->forgetRevokedReplays();
+    app(ForgetIdempotencyKeysAction::class)->forgetUnusableReplays();
     expect($hash())->toBeNull();
 
     DB::table('api_keys')->where('id', $key->id)->update(['revoked_at' => null]);
     DB::table('proposals')->where('id', $id)->update(['replay_hash' => $stored]);
-    app(ForgetIdempotencyKeysAction::class)->forgetRevokedReplays();
+    app(ForgetIdempotencyKeysAction::class)->forgetUnusableReplays();
     expect($hash())->toBe($stored);
+
+    // It also decides a draft and leaves the hash, while the key stays active.
+    DB::table('proposals')->where('id', $id)->update(['status' => ProposalStatusEnum::Rejected->value]);
+    app(ForgetIdempotencyKeysAction::class)->forgetUnusableReplays();
+    expect($hash())->toBeNull();
 });
 
 it('opens, retries and decides an exact proposal after its evidence left the list window', function (): void {

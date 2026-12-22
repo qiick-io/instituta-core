@@ -30,6 +30,12 @@ return new class extends Migration
                 $table->index(['api_key_id', 'replay_hash'], 'proposals_replay_index');
             });
         }
+        // Finds the hashes that a decision by the previous release left behind.
+        if (! Schema::hasIndex('proposals', 'proposals_status_replay_index')) {
+            Schema::table('proposals', function (Blueprint $table): void {
+                $table->index(['status', 'replay_hash'], 'proposals_status_replay_index');
+            });
+        }
 
         // Retries of drafts sent before the upgrade still find them. Sorting rows that carry the text would
         // read all of it for every batch, so pages of IDs come first and the text follows for one batch.
@@ -53,10 +59,12 @@ return new class extends Migration
 
     public function down(): void
     {
-        if (Schema::hasIndex('proposals', 'proposals_replay_index')) {
-            Schema::table('proposals', function (Blueprint $table): void {
-                $table->dropIndex('proposals_replay_index');
-            });
+        foreach (['proposals_status_replay_index', 'proposals_replay_index'] as $index) {
+            if (Schema::hasIndex('proposals', $index)) {
+                Schema::table('proposals', function (Blueprint $table) use ($index): void {
+                    $table->dropIndex($index);
+                });
+            }
         }
         if (Schema::hasColumn('proposals', 'replay_hash')) {
             Schema::table('proposals', function (Blueprint $table): void {

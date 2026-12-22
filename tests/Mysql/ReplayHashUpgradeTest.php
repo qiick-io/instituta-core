@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Actions\ForgetIdempotencyKeysAction;
 use App\Data\ProposeBrainChangeData;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
@@ -77,3 +78,37 @@ it('resumes an interrupted hash upgrade and reads each open draft of an active k
         // Only the schema lookups sort: the drafts come in key order.
         ->and($sorted)->toBeLessThan(intdiv(REPLAY_UPGRADE_DRAFTS, 10));
 });
+
+it('clears the hash of a draft the previous release decided and reads no open draft for it', function (ProposalStatusEnum $decision): void {
+    if (DB::getDriverName() !== 'mysql') {
+        $this->markTestSkipped('This regression exercises the MySQL sweep plan.');
+    }
+
+    $organisation = Organisation::factory()->create();
+    $source = Source::factory()->for($organisation)->create(['provider' => SourceProviderEnum::Native]);
+    $template = Proposal::factory()->for($organisation)->for($source)->make(['scope_id' => $organisation->id, 'action' => ProposalActionEnum::Create,
+        'status' => ProposalStatusEnum::Open, 'api_key_id' => ApiKey::factory()->create()->id, 'replay_hash' => str_repeat('a', 64)])->getAttributes();
+    $ids = [];
+    foreach (range(1, REPLAY_UPGRADE_DRAFTS) as $number) {
+        $ids[] = (string) Str::uuid7();
+    }
+    foreach (array_chunk($ids, 500) as $chunk) {
+        DB::table('proposals')->insert(array_map(static fn (string $id): array => [...$template, 'id' => $id, 'stable_key' => $id, 'path' => $id.'.md',
+            'created_at' => now()->subDay(), 'updated_at' => now()->subDay()], $chunk));
+    }
+    // The previous release clears the text and leaves the column it does not know. The key stays active.
+    DB::table('proposals')->where('id', $ids[0])->update(['status' => $decision->value, 'body' => null]);
+    DB::statement('ANALYZE TABLE proposals, api_keys');
+    $before = DB::table('proposals')->where('id', $ids[0])->first();
+
+    app(ForgetIdempotencyKeysAction::class)->forgetUnusableReplays();
+    $after = DB::table('proposals')->where('id', $ids[0])->first();
+    expect($after->replay_hash)->toBeNull()->and($after->updated_at)->toBe($before->updated_at)
+        ->and(DB::table('proposals')->where('status', 'open')->whereNotNull('replay_hash')->count())->toBe(REPLAY_UPGRADE_DRAFTS - 1);
+
+    // With nothing left to clear, the sweep that runs every minute reads next to nothing.
+    $reads = static fn (): int => (int) collect(DB::select("SHOW SESSION STATUS LIKE 'Handler_read%'"))->sum('Value');
+    $started = $reads();
+    app(ForgetIdempotencyKeysAction::class)->forgetUnusableReplays();
+    expect($reads() - $started)->toBeLessThan(intdiv(REPLAY_UPGRADE_DRAFTS, 10));
+})->with(['published' => ProposalStatusEnum::Accepted, 'rejected or withdrawn' => ProposalStatusEnum::Rejected]);
