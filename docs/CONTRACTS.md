@@ -157,7 +157,7 @@ The first call for a task (#224): the context to work from, in one call instead 
 - `omitted`: material deferred to an exact read. A budgeted-out `rule` has `item`, `path`, `severity`, `reason: budget` and `token_estimate`. A `section` has `item`, `anchor`, its estimated tokens and a `reason` of `budget`, `relevance` or `section_limit`. A `resolved_entry` has its key, path and estimated tokens. The list includes up to five entries per kind. `omitted_count` counts all deferred entries, including material beyond those limits. Use `instituta_read` to fetch listed entries.
 - `token_estimate` (what the pack holds), `budget`, `mode` and the requested `product_id` and `area` filters.
 - `response_token_estimate` estimates the tokens in the serialized pack, including citations, omissions and snapshot metadata. An empty retrieval includes `message: "No relevant results found."`
-- `snapshot` and `session` when a vault snapshot is available. The session handle is minted by the server and bound to the calling API key and scope.
+- `snapshot` and `session` when a vault snapshot is available. The session handle is minted by the server and bound to the calling API key and scope. A context call over MCP or REST that sends a valid `session` gets the same handle back while its snapshot is served.
 
 Context returns at most 1,500 estimated tokens of retrieved sections. With no product selected, it also caps the ordinary pack budget at 1,500 estimated tokens and includes at most five sections. Relevant `must` statements can use the space reserved for the first section or exceed the entire budget. The remaining material uses the tokens left after those statements. After at least 250 section tokens, context skips candidates scoring below half the first included compact section's score. Hybrid context uses scores normalized within each search leg for these relevance comparisons.
 
@@ -427,7 +427,7 @@ Validation errors keep Laravel's `errors` object; an unknown id stays a plain 40
 
 - Same API keys for MCP and REST.
 - Key is bound to principal + perimeter + role + max visibility (only narrower than grants) + abilities.
-- Each HTTP contract call may append an audit row to `contract_calls` (principal, key, session, tool/endpoint, scope, item ids returned, token estimate, timestamp). **Never** content or secrets.
+- Each HTTP contract call may append an audit row to `contract_calls` (principal, key, session, tool/endpoint, scope, item ids returned, token estimate, timestamp). Context, search and read calls also record the target product, a fixed client label, the lesson activity, the kind of result, low relevance when measured, the highest visibility and keyed hashes of the sections returned. **Never** content or secrets. Rows are kept for 13 months and until the daily totals include them.
 - Frozen scopes serve the pinned vault version (§2.4).
 
 ## 6. Local reader CLI

@@ -6,6 +6,12 @@ An active browser session can act with the account's permissions. Each request c
 
 The account change and deletion of revoked sessions share a transaction when sessions use the application database. The version check also covers other session stores and a session that was already being written when revocation occurred. Requests already authorized before the change can finish.
 
+## Brain usage history
+
+Each context, search and read call records which items and sections it returned. The caller's question, requested anchors and client name are untrusted text and are not stored. A section anchor is made from its heading, which can name a person, so it is stored as a hash keyed with the application key. A client name only selects one label from a fixed list. The client reports its own name, so the label is not evidence of identity and grants no access.
+
+Daily totals are not filtered by perimeter. `top_visibility` keeps the highest visibility among the returned items, so a reader of the totals can exclude calls above a viewer's limit. Code that displays item totals must join the live perimeter query. Client erasure deletes the client's totals and detaches its products from calls made with organisation-wide keys. Erasure, the rollup and lesson deliveries lock the organisation first, so a total cannot return after erasure.
+
 ## Agent lesson capture
 
 A credential with access to the opted-in product can submit a situation, observed result and takeaway as a mistake or a success. This is an untrusted input channel. A compromised credential or a mistaken contributor can supply plausible false advice, claim policy authority, or include personal data. Describe the process and omit names and personal details.

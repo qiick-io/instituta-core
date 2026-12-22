@@ -4,7 +4,7 @@ Every secret this product uses: where it lives, what it protects, how to rotate 
 
 | Secret        | Lives in                     | Protects                                                  | Rotate with                                                    | Rotation breaks                     | Rotated |
 | ------------- | ---------------------------- | --------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------- | ------- |
-| `APP_KEY`     | the server's `.env` (sealed) | sessions, signed URLs, encrypted casts and stored secrets | new key in `APP_KEY`, the old one first in `APP_PREVIOUS_KEYS` | nothing while the old key is listed | on leak |
+| `APP_KEY`     | the server's `.env` (sealed) | sessions, signed URLs, encrypted casts and stored secrets | new key in `APP_KEY`, the old one first in `APP_PREVIOUS_KEYS` | nothing while the old key is listed, except brain usage by section (see below) | on leak |
 | `DB_PASSWORD` | the server's `.env`          | the database                                              | change the database user's password, then `.env`, then restart | connections until the restart       | yearly  |
 | `PASSKEYS_USER_HANDLE_SECRET` | the server's sealed environment | stable WebAuthn user handles across app-key rotations | keep it stable during routine rotation and coordinate passkey re-enrolment if compromised | existing passkeys may need re-enrolment | on leak |
 | `ANTHROPIC_API_KEY` | the server's sealed environment | Anthropic calls and quota | Anthropic console, then redeploy | calls using the revoked key | on leak |
@@ -31,3 +31,9 @@ Every secret this product uses: where it lives, what it protects, how to rotate 
 2. Invalidate what it signed or encrypted: sessions, issued tokens, signed URLs, webhook signatures.
 3. Read the activity log for the secret's use since it leaked.
 4. Write the incident down (what leaked, when, how, what was rotated) and fix the cause in a PR.
+
+## Brain usage after an `APP_KEY` rotation
+
+Usage per section is stored under a hash keyed with `APP_KEY`. A new key starts new section histories, even while the old key is listed in `APP_PREVIOUS_KEYS`. The old rows stay until their retention ends, but no longer match a section. Totals per item, product and day continue.
+
+Views by section must show the days before the rotation as missing history, never as zero use. Note the rotation date.
