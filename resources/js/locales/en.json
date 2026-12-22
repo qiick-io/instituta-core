@@ -1377,6 +1377,12 @@
                 "reviewReason": "Reason for removing the check or step",
                 "taskRecords": "Pinned task records",
                 "taskRecordsUnavailable": "The pinned task records are unavailable. Submit a fresh draft with current evidence.",
+                "recallAvailable": "Lesson recall is available.",
+                "recallDisabled": "Recall is off for this product.",
+                "recallExpired": "This lesson has expired. Submit a new draft to renew it.",
+                "recallNeedsReview": "This lesson needs a new review. Suspend recall, then approve and resume after checking the current evidence and policy.",
+                "recallEvidenceUnavailable": "The pinned task records are unavailable in your current perimeter.",
+                "recallLegacy": "This approval predates pinned evidence. Submit a new draft with current task records.",
                 "recallSuspended": "Lesson recall is suspended."
             },
             "diffDescription": "Current indexed content against the proposal. Frontmatter is not shown.",

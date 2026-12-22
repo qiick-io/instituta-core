@@ -13,6 +13,7 @@ use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Data\AgentLessonDeliveryData;
 use App\Data\AgentLessonRecallData;
+use App\Enums\AgentLessonRecallStatusEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
@@ -184,8 +185,8 @@ final readonly class AgentLessonRecallService
         $delivered = [];
         $submitters = [];
         $issuers = [];
-        $policy = $this->lessons->policyFingerprint($selected[0]->lesson);
-        if ($policy === null) {
+        $policies = $this->lessons->policyFingerprints($selected[0]->lesson);
+        if ($policies === []) {
             return;
         }
         foreach ($selected as $candidate) {
@@ -193,7 +194,7 @@ final readonly class AgentLessonRecallService
             $issuer = $candidate->lesson->getAttribute('issuer');
             $estimate = $candidate->evidence['token_estimate'];
             if ($estimate > $remaining || ($submitter !== null && isset($submitters[$submitter]))
-                || ($issuer !== null && isset($issuers[$issuer])) || ! $this->isStillEligible($candidate->lesson, $perimeter, $policy)
+                || ($issuer !== null && isset($issuers[$issuer])) || ! $this->isStillEligible($candidate->lesson, $perimeter, $policies)
                 || ! $this->deliveries->execute($candidate->lesson, $session)) {
                 continue;
             }
@@ -218,17 +219,53 @@ final readonly class AgentLessonRecallService
         }
     }
 
-    /** A historical selection cannot authorize a delivery after the vault transaction closes. */
-    private function isStillEligible(AgentLesson $selected, PerimeterData $perimeter, string $policy): bool
+    /**
+     * A historical selection cannot authorize a delivery after the vault transaction closes.
+     *
+     * @param  list<string>  $policies
+     */
+    private function isStillEligible(AgentLesson $selected, PerimeterData $perimeter, array $policies): bool
     {
         $live = AgentLesson::query()->useWritePdo()->find($selected->id);
-        if ($live === null || $live->approval_fingerprint !== $selected->approval_fingerprint
-            || $live->native_revision_id !== $selected->native_revision_id || $live->item_id === null
-            || ! $this->lessons->isEnabled($live->organisation_id, $live->product_id, AgentLessonService::RECALL_ENABLED)
-            || ! $this->lessons->hasLiveApproval($live, $perimeter, $policy)) {
-            return false;
+
+        return $live !== null && $live->approval_fingerprint === $selected->approval_fingerprint
+            && $live->native_revision_id === $selected->native_revision_id
+            && $this->status($live, $perimeter, $policies) === AgentLessonRecallStatusEnum::Available;
+    }
+
+    /**
+     * Explain the same live eligibility that the delivery path applies to a published lesson.
+     *
+     * @param  list<string>|null  $policies
+     */
+    public function status(AgentLesson $lesson, PerimeterData $perimeter, ?array $policies = null): AgentLessonRecallStatusEnum
+    {
+        if (! $lesson->expires_at->isFuture()) {
+            return AgentLessonRecallStatusEnum::Expired;
+        }
+        if ($lesson->suspended_at !== null) {
+            return AgentLessonRecallStatusEnum::Suspended;
+        }
+        if ($lesson->evidence === null) {
+            return AgentLessonRecallStatusEnum::Legacy;
+        }
+        if (! $this->lessons->hasLiveApproval($lesson, $policies ?? $this->lessons->policyFingerprints($lesson))
+            || ! $this->hasCurrentPublishedRevision($lesson, $perimeter) || ! $this->lessons->isSafeForRecall($lesson)) {
+            return AgentLessonRecallStatusEnum::NeedsReview;
+        }
+        if (! $this->lessons->hasReadableEvidence($lesson, $perimeter)) {
+            return AgentLessonRecallStatusEnum::EvidenceUnavailable;
         }
 
+        return $this->lessons->isEnabled($lesson->organisation_id, $lesson->product_id, AgentLessonService::RECALL_ENABLED)
+            ? AgentLessonRecallStatusEnum::Available : AgentLessonRecallStatusEnum::Disabled;
+    }
+
+    private function hasCurrentPublishedRevision(AgentLesson $live, PerimeterData $perimeter): bool
+    {
+        if ($live->item_id === null || $live->native_revision_id === null) {
+            return false;
+        }
         $revision = ItemRevision::query()->useWritePdo()->whereNull('withdrawn_at')->find($live->native_revision_id);
         $proposal = Proposal::query()->useWritePdo()->find($live->proposal_id);
 
@@ -263,9 +300,7 @@ final readonly class AgentLessonRecallService
         $lesson = $this->lessons->forRevision($item->organisation_id, $item->source_id, $item->stable_key, $citation['revision_id'] ?? null);
         $boundActivity = $key->metadata['lesson_activity_type'] ?? null;
         if ($lesson === null || $lesson->item_id !== $item->id || ($boundActivity !== null && $boundActivity !== $lesson->activity_type)
-            || ($policy = $this->lessons->policyFingerprint($lesson)) === null
-            || ! $this->isStillEligible($lesson, $perimeter, $policy)
-            || ! $this->lessons->isSafeForRecall($lesson)) {
+            || ! $this->isStillEligible($lesson, $perimeter, $this->lessons->policyFingerprints($lesson))) {
             return null;
         }
 

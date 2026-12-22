@@ -3,6 +3,13 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
 import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
 import { Textarea } from '@/components/ui/textarea';
 import { update } from '@/routes/review/proposals/lesson';
 
@@ -14,7 +21,7 @@ export type LessonReview = {
     takeaway: string;
     scope: { product_id: string };
     expires_at: string;
-    evidence: { item_id: string; revision_id: string; anchor?: string }[];
+    evidence: { title: string; href: string }[] | null;
     review_hash?: string;
 };
 
@@ -32,45 +39,31 @@ export function LessonCheckChoice({
             <FieldLabel htmlFor="lesson_check">
                 {t('brain.proposals.lesson.removesCheck')}
             </FieldLabel>
-            <select
-                id="lesson_check"
-                className="rounded-md border bg-background p-2 text-sm"
+            <Select
                 value={value === null ? '' : String(value)}
-                onChange={(event) => {
-                    const selected = event.target.value;
-                    onChange(selected === '' ? null : selected === 'true');
-                }}
+                onValueChange={(selected) => onChange(selected === 'true')}
             >
-                <option value="">
-                    {t('brain.proposals.lesson.chooseCheck')}
-                </option>
-                <option value="false">
-                    {t('brain.proposals.lesson.keepsChecks')}
-                </option>
-                <option value="true">
-                    {t('brain.proposals.lesson.removesChecks')}
-                </option>
-            </select>
+                <SelectTrigger id="lesson_check">
+                    <SelectValue
+                        placeholder={t('brain.proposals.lesson.chooseCheck')}
+                    />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="false">
+                        {t('brain.proposals.lesson.keepsChecks')}
+                    </SelectItem>
+                    <SelectItem value="true">
+                        {t('brain.proposals.lesson.removesChecks')}
+                    </SelectItem>
+                </SelectContent>
+            </Select>
         </Field>
     );
 }
 
 /** Shows the exact lesson fields as evidence for human review. */
-export function LessonReviewView({
-    lesson,
-    proposalId,
-    recallStatus,
-}: {
-    lesson: LessonReview;
-    proposalId: string;
-    recallStatus: 'available' | 'suspended' | null;
-}) {
+export function LessonReviewView({ lesson }: { lesson: LessonReview }) {
     const { t } = useTranslation();
-    const [isRemovingCheck, setIsRemovingCheck] = useState<boolean | null>(
-        null,
-    );
-    const [reason, setReason] = useState('');
-    const isResuming = recallStatus === 'suspended';
 
     return (
         <section
@@ -140,44 +133,90 @@ export function LessonReviewView({
                     </dd>
                 </div>
             </dl>
-            <details className="text-sm">
-                <summary className="cursor-pointer">
-                    {t('brain.proposals.lesson.taskRecords')}
-                </summary>
-                <ul className="space-y-2 py-2">
-                    {lesson.evidence.map((reference) => (
-                        <li
-                            key={reference.item_id}
-                            className="font-mono text-xs break-all"
-                        >
-                            {reference.item_id} · {reference.revision_id}
-                            {reference.anchor ? ` · ${reference.anchor}` : ''}
-                        </li>
-                    ))}
-                </ul>
-            </details>
-            {recallStatus === 'suspended' ? (
-                <p className="text-sm text-muted-foreground" role="status">
-                    {t('brain.proposals.lesson.recallSuspended')}
-                </p>
+            {lesson.evidence ? (
+                <div className="space-y-1 text-sm">
+                    <p className="font-medium">
+                        {t('brain.proposals.lesson.taskRecords')}
+                    </p>
+                    <ul className="space-y-1">
+                        {lesson.evidence.map((record) => (
+                            <li key={record.href}>
+                                <a
+                                    className="underline underline-offset-4"
+                                    href={record.href}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    {record.title}
+                                </a>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
             ) : null}
-            {recallStatus !== null ? (
+        </section>
+    );
+}
+
+export type LessonRecallStatus =
+    | 'available'
+    | 'disabled'
+    | 'expired'
+    | 'legacy'
+    | 'suspended'
+    | 'needs_review'
+    | 'evidence_unavailable';
+
+export function LessonRecallControls({
+    proposalId,
+    recallStatus,
+    isSuspended,
+    reviewHash,
+}: {
+    proposalId: string;
+    recallStatus: LessonRecallStatus;
+    isSuspended: boolean;
+    reviewHash?: string;
+}) {
+    const { t } = useTranslation();
+    const [isRemovingCheck, setIsRemovingCheck] = useState<boolean | null>(
+        null,
+    );
+    const [reason, setReason] = useState('');
+    const messages: Record<LessonRecallStatus, string> = {
+        available: t('brain.proposals.lesson.recallAvailable'),
+        disabled: t('brain.proposals.lesson.recallDisabled'),
+        expired: t('brain.proposals.lesson.recallExpired'),
+        legacy: t('brain.proposals.lesson.recallLegacy'),
+        suspended: t('brain.proposals.lesson.recallSuspended'),
+        needs_review: t('brain.proposals.lesson.recallNeedsReview'),
+        evidence_unavailable: t(
+            'brain.proposals.lesson.recallEvidenceUnavailable',
+        ),
+    };
+
+    return (
+        <div className="mt-4 space-y-3">
+            <p className="text-sm text-muted-foreground" role="status">
+                {messages[recallStatus]}
+            </p>
+            {!isSuspended || reviewHash ? (
                 <Form
                     action={update(proposalId)}
                     transform={() => ({
-                        is_suspended: recallStatus === 'available',
-                        lesson_review_hash: isResuming
-                            ? lesson.review_hash
+                        is_suspended: !isSuspended,
+                        lesson_review_hash: isSuspended
+                            ? reviewHash
                             : undefined,
-                        is_lesson_removing_check: isResuming
+                        is_lesson_removing_check: isSuspended
                             ? isRemovingCheck
                             : undefined,
-                        note: isResuming && reason.trim() ? reason : undefined,
+                        note: isSuspended && reason.trim() ? reason : undefined,
                     })}
                 >
                     {({ processing, errors }) => (
                         <>
-                            {isResuming ? (
+                            {isSuspended ? (
                                 <div className="mb-3 max-w-md space-y-3">
                                     <LessonCheckChoice
                                         value={isRemovingCheck}
@@ -209,14 +248,13 @@ export function LessonReviewView({
                                 variant="outline"
                                 disabled={
                                     processing ||
-                                    (isResuming &&
-                                        (!lesson.review_hash ||
-                                            isRemovingCheck === null ||
+                                    (isSuspended &&
+                                        (isRemovingCheck === null ||
                                             (isRemovingCheck &&
                                                 !reason.trim())))
                                 }
                             >
-                                {recallStatus === 'suspended'
+                                {isSuspended
                                     ? t('brain.proposals.lesson.resumeRecall')
                                     : t('brain.proposals.lesson.suspendRecall')}
                             </Button>
@@ -236,6 +274,6 @@ export function LessonReviewView({
                     )}
                 </Form>
             ) : null}
-        </section>
+        </div>
     );
 }

@@ -194,7 +194,48 @@ it('delivers zero expired or changed lessons on the next live and historical req
     lessonMcp($batch + ['as_of' => $old['snapshot']], tool: 'instituta_read')
         ->assertJsonPath('result.structuredContent.sections.0.error', 'not_found')->assertDontSee($lesson->takeaway);
     $this->assertDatabaseCount('agent_lesson_deliveries', 1);
+    $reviewStatus = match ($case['change']) {
+        'expiry' => 'expired',
+        'lesson_text', 'policy' => 'needs_review',
+        'evidence_text', 'evidence_withdrawal' => 'evidence_unavailable',
+        default => null,
+    };
+    if ($reviewStatus !== null) {
+        $this->get(route('review.proposals.show', $lesson->proposal_id))->assertInertia(fn (Assert $page) => $page
+            ->where('lessonRecallStatus', $reviewStatus)->where('isLessonSuspended', false)->etc());
+    }
 })->with(fn () => array_map(static fn (array $case): array => [$case], Yaml::parseFile(__DIR__.'/../../evals/datasets/lesson-trust.yaml')['cases']));
+
+it('keeps legacy lesson text and suspension available to reviewers without granting recall', function (): void {
+    $lesson = approveLessonForRecall([]);
+    $lesson->forceFill(['evidence' => null, 'approval_fingerprint' => null, 'approved_at' => null])->save();
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $show = route('review.proposals.show', $lesson->proposal_id);
+    $this->get($show)->assertInertia(fn (Assert $page) => $page
+        ->where('lesson.takeaway', $lesson->takeaway)->where('lesson.evidence', null)
+        ->missing('lesson.review_hash')->where('lessonRecallStatus', 'legacy')->where('isLessonSuspended', false)->etc());
+    $this->patch(route('review.proposals.lesson.update', $lesson->proposal_id), ['is_suspended' => true])->assertSessionHasNoErrors();
+    $this->get($show)->assertInertia(fn (Assert $page) => $page
+        ->where('lesson.takeaway', $lesson->takeaway)->missing('lesson.review_hash')
+        ->where('lessonRecallStatus', 'suspended')->where('isLessonSuspended', true)->etc());
+    lessonContext(['q' => 'Check the return reply against the product help article.'])
+        ->assertJsonMissingPath('result.structuredContent.lessons');
+});
+
+it('preserves a signed approval during rotation until the previous app key is removed', function (): void {
+    $lesson = approveLessonForRecall([]);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $previous = config()->string('app.key');
+    config(['app.key' => 'base64:'.base64_encode(random_bytes(32)), 'app.previous_keys' => [$previous]]);
+    $show = route('review.proposals.show', $lesson->proposal_id);
+    $task = ['q' => 'Check the return reply against the product help article.'];
+    lessonContext($task)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+    $this->get($show)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'available')->etc());
+
+    config(['app.previous_keys' => []]);
+    lessonContext($task)->assertJsonMissingPath('result.structuredContent.lessons');
+    $this->get($show)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'needs_review')->etc());
+});
 
 it('refuses inaccessible, duplicated and incorrectly pinned task records without revealing their details', function (): void {
     $sibling = Product::factory()->for($this->company)->create();
@@ -249,7 +290,10 @@ it('requires a fresh identity confirmation to view or approve the pinned draft',
     $this->getJson($show)->assertStatus(423);
     $this->identityProof('recent');
     $hash = lessonReviewHash();
-    $this->get($show)->assertInertia(fn (Assert $page) => $page->where('lesson.evidence.0', $this->evidence)->etc());
+    $this->get($show)->assertInertia(fn (Assert $page) => $page->where('lesson.evidence.0', [
+        'title' => 'Fictional handoff record',
+        'href' => route('explorer.show', ['item' => $this->evidence['item_id']], absolute: false),
+    ])->etc());
     $this->travel(300)->seconds();
     $this->patchJson($update, ['status' => 'accepted', 'is_lesson_removing_check' => false, 'lesson_review_hash' => $hash])->assertStatus(423);
     expect(AgentLesson::query()->sole()->approval_fingerprint)->toBeNull();
@@ -460,7 +504,7 @@ it('allows a browser reviewer to suspend and resume a published lesson and audit
     $recall = route('review.proposals.lesson.update', $lesson->proposal_id);
     $suspend = ['is_suspended' => true];
     $resume = ['is_suspended' => false, 'is_lesson_removing_check' => false];
-    $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'available')->etc());
+    $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'disabled')->etc());
     $this->patch($recall, $suspend, ['Authorization' => 'Bearer '.$this->plain])->assertForbidden();
     $otherOrganisation = Organisation::factory()->create();
     $otherCompany = Company::factory()->for($otherOrganisation)->create();

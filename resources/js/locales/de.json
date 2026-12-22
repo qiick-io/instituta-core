@@ -1377,6 +1377,12 @@
                 "reviewReason": "Grund für das Entfernen der Prüfung oder des Schritts",
                 "taskRecords": "Fixierte Aufgabennachweise",
                 "taskRecordsUnavailable": "Die fixierten Aufgabennachweise sind nicht verfügbar. Reiche einen neuen Entwurf mit aktuellen Nachweisen ein.",
+                "recallAvailable": "Der Lernhinweis kann abgerufen werden.",
+                "recallDisabled": "Der Abruf ist für dieses Produkt deaktiviert.",
+                "recallExpired": "Dieser Lernhinweis ist abgelaufen. Reiche zur Erneuerung einen neuen Entwurf ein.",
+                "recallNeedsReview": "Dieser Lernhinweis muss erneut geprüft werden. Setze den Abruf aus und gib ihn nach Prüfung der aktuellen Nachweise und Richtlinien wieder frei.",
+                "recallEvidenceUnavailable": "Die fixierten Aufgabennachweise sind in deinem aktuellen Zugriffsbereich nicht verfügbar.",
+                "recallLegacy": "Diese Freigabe stammt aus der Zeit vor fixierten Aufgabennachweisen. Reiche einen neuen Entwurf mit aktuellen Nachweisen ein.",
                 "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt."
             },
             "diffDescription": "Aktuell indexierter Inhalt im Vergleich zum Vorschlag. Frontmatter wird nicht angezeigt.",

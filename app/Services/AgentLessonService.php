@@ -106,7 +106,7 @@ final readonly class AgentLessonService
         return true;
     }
 
-    /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string}>|null, review_hash?: string} */
+    /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null, review_hash?: string} */
     public function review(AgentLesson $lesson, PerimeterData $perimeter, ?string $policy = null): array
     {
         $fields = [
@@ -119,14 +119,14 @@ final readonly class AgentLessonService
             'expires_at' => $lesson->expires_at->utc()->format('Y-m-d\TH:i:s\Z'),
             'evidence' => $this->evidence->readable($lesson->evidence ?? [], $lesson->organisation_id, $perimeter),
         ];
-        $policy ??= $this->policyFingerprint($lesson);
+        $policy ??= $this->policyFingerprints($lesson)[0] ?? null;
         if ($fields['evidence'] === null || $policy === null) {
             return $fields;
         }
 
         $binding = [
             $lesson->id, $lesson->proposal_id, $lesson->organisation_id, $lesson->product_id, $lesson->source_id,
-            $lesson->native_revision_id, $lesson->approval_fingerprint, $policy, $fields,
+            $lesson->native_revision_id, $lesson->approval_fingerprint, $policy, $this->reviewFields($fields),
         ];
         if ($lesson->suspended_at !== null) {
             $binding[] = $lesson->native_revision_id;
@@ -137,7 +137,7 @@ final readonly class AgentLessonService
                 ->where('event', 'lesson.recall_suspended')->latest('id')->value('public_id');
         }
 
-        return [...$fields, 'review_hash' => $this->fingerprint($binding)];
+        return [...$fields, 'review_hash' => $this->fingerprint($binding, $this->signingKeys()[0])];
     }
 
     /** Recheck the approved bytes and their binding under the publication transaction's locks. */
@@ -176,7 +176,7 @@ final readonly class AgentLessonService
     /** Publication and re-approval both validate the exact displayed bytes under the write lock. */
     public function assertReviewedContent(AgentLesson $lesson, ?string $reviewHash, PerimeterData $perimeter, ?bool $isRemovingCheck, ?string $note): string
     {
-        $policy = $this->policyFingerprint($lesson);
+        $policy = $this->policyFingerprints($lesson)[0] ?? null;
         $review = $this->review($lesson, $perimeter, $policy);
         if ($policy === null || $reviewHash === null || ! isset($review['review_hash']) || ! hash_equals($review['review_hash'], $reviewHash)) {
             throw new ContractException(ContractErrorCodeEnum::StaleBase, 'The lesson changed. Reload the review before approving it.');
@@ -186,8 +186,7 @@ final readonly class AgentLessonService
         }
         $this->screening->assertSafe([$note]);
 
-        unset($review['review_hash']);
-        $data = AgentLessonData::fromInput(['kind' => 'lesson', ...$review]);
+        $data = AgentLessonData::fromInput(['kind' => 'lesson', ...$this->reviewFields($review)]);
         if ($data->productId !== $lesson->product_id || $data->situation !== $lesson->situation
             || $data->whatHappened !== $lesson->what_happened || $data->takeaway !== $lesson->takeaway) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The stored lesson is no longer valid.');
@@ -202,25 +201,41 @@ final readonly class AgentLessonService
     public function recordApproval(AgentLesson $lesson, string $reviewerId, string $reviewedPolicy, ?string $note): void
     {
         $lesson->forceFill(['approved_by_principal_id' => $reviewerId, 'approved_at' => now('UTC'), 'approval_reason' => $note]);
-        $lesson->forceFill(['approval_fingerprint' => $this->approvalFingerprint($lesson, $reviewedPolicy)])->save();
+        $lesson->forceFill(['approval_fingerprint' => $this->approvalFingerprint($lesson, $reviewedPolicy, $this->signingKeys()[0])])->save();
     }
 
-    public function hasLiveApproval(AgentLesson $lesson, PerimeterData $perimeter, string $policy): bool
+    /** @param list<string> $policies */
+    public function hasLiveApproval(AgentLesson $lesson, array $policies): bool
     {
-        return $lesson->approval_fingerprint !== null && $lesson->approved_at !== null && $lesson->approved_by_principal_id !== null
-            && $lesson->suspended_at === null && $lesson->expires_at->isFuture()
-            && hash_equals($lesson->approval_fingerprint, $this->approvalFingerprint($lesson, $policy))
-            && Principal::query()->useWritePdo()->active()->whereKey($lesson->approved_by_principal_id)
-                ->where('type', Principal::HUMAN_TYPE)->whereHas('user', fn ($query) => $query->where('is_active', true))->exists()
-            && $this->evidence->readable($lesson->evidence ?? [], $lesson->organisation_id, $perimeter) !== null;
+        if ($lesson->approval_fingerprint === null || $lesson->approved_at === null || $lesson->approved_by_principal_id === null) {
+            return false;
+        }
+
+        foreach ($this->signingKeys() as $index => $key) {
+            if (isset($policies[$index]) && hash_equals($lesson->approval_fingerprint, $this->approvalFingerprint($lesson, $policies[$index], $key))) {
+                return Principal::query()->useWritePdo()->active()->whereKey($lesson->approved_by_principal_id)
+                    ->where('type', Principal::HUMAN_TYPE)->whereHas('user', fn ($query) => $query->where('is_active', true))->exists();
+            }
+        }
+
+        return false;
     }
 
-    /** Product policy changes invalidate the review even when the changed rule is absent from the query pack. */
-    public function policyFingerprint(AgentLesson $lesson): ?string
+    public function hasReadableEvidence(AgentLesson $lesson, PerimeterData $perimeter): bool
+    {
+        return $this->evidence->readable($lesson->evidence ?? [], $lesson->organisation_id, $perimeter) !== null;
+    }
+
+    /**
+     * Product policy changes invalidate review even if the changed rule is absent from the pack.
+     *
+     * @return list<string>
+     */
+    public function policyFingerprints(AgentLesson $lesson): array
     {
         $product = Product::query()->useWritePdo()->find($lesson->product_id);
         if ($product === null) {
-            return null;
+            return [];
         }
 
         $policies = Item::query()->useWritePdo()->where('items.organisation_id', $lesson->organisation_id)
@@ -239,23 +254,43 @@ final readonly class AgentLessonService
                 'sources.default_visibility', 'sources.scope_rewrite_id',
             ]);
 
-        return $this->fingerprint($rows->all());
+        return array_map(fn (string $key): string => $this->fingerprint($rows->all(), $key), $this->signingKeys());
     }
 
-    private function approvalFingerprint(AgentLesson $lesson, string $policy): string
+    private function approvalFingerprint(AgentLesson $lesson, string $policy, #[\SensitiveParameter] string $key): string
     {
         return $this->fingerprint([
             $lesson->id, $lesson->proposal_id, $lesson->organisation_id, $lesson->product_id, $lesson->source_id,
             $lesson->item_id, $lesson->native_revision_id, $lesson->approved_by_principal_id, $lesson->approved_at?->getTimestamp(),
             $lesson->scope, $lesson->activity_type, $lesson->outcome_kind, $lesson->situation, $lesson->what_happened,
             $lesson->takeaway, $lesson->evidence, $lesson->expires_at->getTimestamp(), $policy,
-        ]);
+        ], $key);
+    }
+
+    /** @return non-empty-list<string> */
+    private function signingKeys(): array
+    {
+        return [config()->string('app.key'), ...array_values(array_filter(config()->array('app.previous_keys'), is_string(...)))];
+    }
+
+    /**
+     * @param  array{evidence: list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null, review_hash?: string}  $review
+     * @return array<string, mixed>
+     */
+    private function reviewFields(array $review): array
+    {
+        unset($review['review_hash']);
+        if ($review['evidence'] !== null) {
+            $review['evidence'] = array_map(static fn (array $record): array => array_diff_key($record, ['title' => true]), $review['evidence']);
+        }
+
+        return $review;
     }
 
     /** @param array<mixed> $values */
-    private function fingerprint(array $values): string
+    private function fingerprint(array $values, #[\SensitiveParameter] string $key): string
     {
-        return hash_hmac('sha256', json_encode($values, JSON_THROW_ON_ERROR), (string) config('app.key'));
+        return hash_hmac('sha256', json_encode($values, JSON_THROW_ON_ERROR), $key);
     }
 
     /** Use the primary so a product opt-out takes effect on the next request. */

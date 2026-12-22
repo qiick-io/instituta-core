@@ -10,6 +10,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\QuotaMetricEnum;
+use App\Models\AgentLesson;
 use App\Models\AgentSession;
 use App\Models\Company;
 use App\Models\Item;
@@ -41,6 +42,7 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
         'app.key' => 'base64:'.base64_encode(random_bytes(32)),
     ];
     config($runtimeConfig);
+    $this->withoutVite();
     Notification::fake();
     $organisation = Organisation::factory()->create();
     $company = Company::factory()->for($organisation)->create();
@@ -94,6 +96,7 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
         'status' => 'accepted',
         'is_lesson_removing_check' => false, 'lesson_review_hash' => $hash,
     ])->assertSessionHasNoErrors();
+    $lessonId = AgentLesson::query()->where('proposal_id', $proposalId)->sole()->id;
     $sharedSession = $call('instituta_context', ['q' => 'Plan an office relocation'])
         ->assertJsonMissingPath('result.structuredContent.lessons')->json('result.structuredContent.session');
     $recallArguments = ['q' => 'return policy', 'lesson_focus' => 'Check the return reply against the product help article.'];
@@ -148,7 +151,7 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
                         $response = $call($tool, $arguments, $request)
                             ->assertJsonStructure(['result' => ['structuredContent' => [$field]]]);
                         if ($tool === 'instituta_context') {
-                            $response->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+                            $response->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lessonId);
                         }
                     }
                 } catch (Throwable $exception) {
@@ -197,5 +200,5 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
         ->and(AgentSession::query()->count())->toBe($callsPerTool + 1)
         ->and(DB::table('gap_reports')->count())->toBe($callsPerTool)
         ->and(DB::table('agent_lessons')->count())->toBe($callsPerTool + 1)
-        ->and(DB::table('agent_lesson_deliveries')->where('lesson_id', $lesson->id)->count())->toBe($callsPerTool + 1);
+        ->and(DB::table('agent_lesson_deliveries')->where('lesson_id', $lessonId)->count())->toBe($callsPerTool + 1);
 });

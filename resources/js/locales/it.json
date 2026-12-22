@@ -1398,6 +1398,12 @@
                 "reviewReason": "Motivo per eliminare la verifica o il passaggio",
                 "taskRecords": "Record delle attività fissati",
                 "taskRecordsUnavailable": "I record fissati non sono disponibili. Invia una nuova bozza con evidenze aggiornate.",
+                "recallAvailable": "Il richiamo della lezione è disponibile.",
+                "recallDisabled": "Il richiamo è disattivato per questo prodotto.",
+                "recallExpired": "Questa lezione è scaduta. Invia una nuova bozza per rinnovarla.",
+                "recallNeedsReview": "Questa lezione richiede una nuova revisione. Sospendi il richiamo, poi approva e riattivalo dopo aver verificato le evidenze e le regole attuali.",
+                "recallEvidenceUnavailable": "I record delle attività fissati non sono disponibili nel tuo perimetro di accesso attuale.",
+                "recallLegacy": "Questa approvazione precede i record fissati. Invia una nuova bozza con record delle attività aggiornati.",
                 "recallSuspended": "Il richiamo della lezione è sospeso."
             },
             "diffDescription": "Contenuto indicizzato attuale confrontato con la proposta. Il frontmatter non è mostrato.",

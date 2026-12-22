@@ -24,6 +24,7 @@ use App\Http\Requests\Brain\UpdateBrainProposalStatusRequest;
 use App\Models\Item;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Services\AgentLessonRecallService;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
@@ -116,21 +117,30 @@ final class ProposalsController extends Controller
             : null;
         $review = $lesson === null ? null : $lessons->review($lesson, $perimeter);
         $isLessonEvidenceUnavailable = $review !== null && $review['evidence'] === null;
+        $isLessonSuspended = $lesson?->suspended_at !== null;
         $lessonRecallStatus = $model !== null && $lesson?->isPublishedBy($model)
-            ? ($lesson->suspended_at === null ? 'available' : 'suspended')
+            ? app(AgentLessonRecallService::class)->status($lesson, $perimeter)->value
             : null;
 
         if (($model?->status !== ProposalStatusEnum::Open || $model->action !== ProposalActionEnum::Create)
-            && $lessonRecallStatus !== 'suspended') {
+            && (! $isLessonSuspended || ! $lesson->expires_at->isFuture())) {
             unset($review['review_hash']);
+        }
+
+        if ($review !== null && $review['evidence'] !== null) {
+            $review['evidence'] = array_map(fn (array $record): array => [
+                'title' => $record['title'],
+                'href' => route('explorer.show', ['item' => $record['item_id']], absolute: false),
+            ], $review['evidence']);
         }
 
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
             'diff' => $model === null || $isLesson || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter),
-            'lesson' => $isLessonEvidenceUnavailable ? null : $review,
+            'lesson' => $isLessonEvidenceUnavailable && $lesson?->evidence !== null ? null : $review,
             'isLessonEvidenceUnavailable' => $isLessonEvidenceUnavailable,
             'lessonRecallStatus' => $lessonRecallStatus,
+            'isLessonSuspended' => $isLessonSuspended,
             'lessonRemoval' => $removalTarget === null ? null : [
                 'source_id' => $removalTarget->source_id,
                 'base_content_hash' => $removalTarget->content_hash,

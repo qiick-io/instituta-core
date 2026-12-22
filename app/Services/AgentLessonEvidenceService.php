@@ -6,9 +6,7 @@ namespace App\Services;
 
 use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
-use App\Enums\ContractErrorCodeEnum;
 use App\Enums\SourceProviderEnum;
-use App\Exceptions\ContractException;
 use App\Models\Item;
 use App\Models\ItemRevision;
 use App\Models\ItemSection;
@@ -24,7 +22,7 @@ final readonly class AgentLessonEvidenceService
 
     /**
      * @param  list<array{item_id: string, revision_id: string, anchor?: string}>  $references
-     * @return list<array{item_id: string, revision_id: string, anchor?: string}>|null
+     * @return list<array{item_id: string, revision_id: string, anchor?: string, title: string}>|null
      */
     public function readable(array $references, string $organisationId, PerimeterData $perimeter): ?array
     {
@@ -47,6 +45,7 @@ final readonly class AgentLessonEvidenceService
             ->where('organisation_id', $organisationId)->whereIn('id', $revisionIds)
             ->whereNull('withdrawn_at')->whereNull('personal_data_consent_id')->get()->keyBy('id');
 
+        $records = [];
         foreach ($references as $reference) {
             $item = $items->get($reference['item_id']);
             $revision = $revisions->get($reference['revision_id']);
@@ -59,9 +58,11 @@ final readonly class AgentLessonEvidenceService
                 || ($anchor !== null && ! $this->hasAnchor($revision, $anchor))) {
                 return null;
             }
+            $title = $revision->metadata['item']['title'] ?? null;
+            $records[] = [...$reference, 'title' => is_string($title) ? $title : $item->title];
         }
 
-        return $references;
+        return $records;
     }
 
     private function hasAnchor(ItemRevision $revision, string $anchor): bool
@@ -69,13 +70,5 @@ final readonly class AgentLessonEvidenceService
         return in_array($anchor, array_column($revision->metadata['sections'], 'anchor'), true)
             || ($revision->getRawOriginal('native_markdown') !== null && ItemSection::query()->useWritePdo()
                 ->where('item_id', $revision->item_id)->where('anchor', $anchor)->exists());
-    }
-
-    /** @param list<array{item_id: string, revision_id: string, anchor?: string}> $references */
-    public function assertReadable(array $references, string $organisationId, PerimeterData $perimeter): void
-    {
-        if ($this->readable($references, $organisationId, $perimeter) === null) {
-            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Pin one to three current task records available in your perimeter.');
-        }
     }
 }
