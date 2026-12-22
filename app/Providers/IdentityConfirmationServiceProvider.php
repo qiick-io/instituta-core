@@ -72,6 +72,9 @@ final class IdentityConfirmationServiceProvider extends ServiceProvider
             foreach (StepUpActionService::RECENT as $name) {
                 $routes->getByName($name)?->middleware(RequireRecentIdentityMiddleware::class);
             }
+            foreach (StepUpActionService::RECENT_LESSONS as $name) {
+                $routes->getByName($name)?->middleware(RequireRecentIdentityMiddleware::class.':lesson');
+            }
 
             foreach (StepUpActionService::PROTECTED as $name) {
                 $routes->getByName($name)?->middleware(RequireIdentityConfirmationMiddleware::class);

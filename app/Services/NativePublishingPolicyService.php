@@ -323,7 +323,8 @@ final readonly class NativePublishingPolicyService
             if ($user !== null && $perimeter !== null && $perimeter->role !== RoleEnum::Guest
                 && $this->actors->forRecipient($user, fn (): bool => $this->allows($perimeter, $proposal, $source, $current, Resource::WRITE)
                     && $this->allows($perimeter, $proposal, $source, $current, Resource::REVIEW)
-                    && app(AgentLessonService::class)->isReadable($perimeter, $lesson))) {
+                    && app(AgentLessonService::class)->isReadable($perimeter, $lesson)
+                    && app(AgentLessonService::class)->hasReadableEvidence($lesson, $perimeter))) {
                 return true;
             }
         }

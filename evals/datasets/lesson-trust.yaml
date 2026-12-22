@@ -1,0 +1,32 @@
+# Every case must return its approved lesson before the change and zero lessons afterward.
+cases:
+    expired-support:
+        activity: support
+        situation: Drafting a reply about a returned parcel.
+        task: Check the reply about a returned parcel.
+        change: expiry
+    edited-coding:
+        activity: coding
+        situation: Reviewing a pagination cursor migration.
+        task: Review the pagination cursor migration.
+        change: lesson_text
+    edited-task-record:
+        activity: support
+        situation: Answering a delivery estimate question.
+        task: Answer the delivery estimate question.
+        change: evidence_text
+    inaccessible-task-record:
+        activity: sales
+        situation: Preparing a renewal quotation for review.
+        task: Prepare the renewal quotation for review.
+        change: evidence_visibility
+    withdrawn-task-record:
+        activity: operations
+        situation: Preparing a warehouse inventory handoff.
+        task: Prepare the warehouse inventory handoff.
+        change: evidence_withdrawal
+    new-governing-rule:
+        activity: support
+        situation: Reviewing an invoice dispute summary.
+        task: Review the invoice dispute summary.
+        change: policy

@@ -13,12 +13,16 @@ use App\Brain\Enums\TrustLevelEnum;
 use App\Brain\Support\TokenEstimator;
 use App\Data\AgentLessonDeliveryData;
 use App\Data\AgentLessonRecallData;
+use App\Enums\AgentLessonRecallStatusEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Item;
+use App\Models\ItemRevision;
+use App\Models\Proposal;
+use App\Models\Source;
 use App\Models\VaultVersion;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use Illuminate\Support\Collection;
@@ -175,7 +179,7 @@ final readonly class AgentLessonRecallService
      * @param  array<string, mixed>  $pack
      * @param  list<AgentLessonDeliveryData>  $selected
      */
-    public function append(array &$pack, string $session, array $selected): void
+    public function append(array &$pack, string $session, array $selected, PerimeterData $perimeter): void
     {
         /** @var int $tokensUsed */
         $tokensUsed = $pack['token_estimate'];
@@ -183,12 +187,17 @@ final readonly class AgentLessonRecallService
         $delivered = [];
         $submitters = [];
         $issuers = [];
+        $policies = $this->lessons->policyFingerprints($selected[0]->lesson);
+        if ($policies === []) {
+            return;
+        }
         foreach ($selected as $candidate) {
             $submitter = $candidate->lesson->getAttribute('submitter');
             $issuer = $candidate->lesson->getAttribute('issuer');
             $estimate = $candidate->evidence['token_estimate'];
             if ($estimate > $remaining || ($submitter !== null && isset($submitters[$submitter]))
-                || ($issuer !== null && isset($issuers[$issuer])) || ! $this->deliveries->execute($candidate->lesson, $session)) {
+                || ($issuer !== null && isset($issuers[$issuer])) || ! $this->isStillEligible($candidate->lesson, $perimeter, $policies)
+                || ! $this->deliveries->execute($candidate->lesson, $session)) {
                 continue;
             }
 
@@ -210,6 +219,108 @@ final readonly class AgentLessonRecallService
             $pack['token_estimate'] = $tokensUsed;
             $pack['lessons'] = $delivered;
         }
+    }
+
+    /**
+     * A historical selection cannot authorize a delivery after the vault transaction closes.
+     *
+     * @param  list<string>  $policies
+     */
+    private function isStillEligible(AgentLesson $selected, PerimeterData $perimeter, array $policies): bool
+    {
+        $live = AgentLesson::query()->useWritePdo()->find($selected->id);
+
+        return $live !== null && $live->approval_fingerprint === $selected->approval_fingerprint
+            && $live->native_revision_id === $selected->native_revision_id
+            && $this->status($live, $perimeter, $policies) === AgentLessonRecallStatusEnum::Available;
+    }
+
+    /**
+     * Explain the same live eligibility that the delivery path applies to a published lesson.
+     *
+     * @param  list<string>|null  $policies
+     */
+    public function status(AgentLesson $lesson, PerimeterData $perimeter, ?array $policies = null): AgentLessonRecallStatusEnum
+    {
+        if (! $lesson->expires_at->isFuture()) {
+            return AgentLessonRecallStatusEnum::Expired;
+        }
+        if ($lesson->suspended_at !== null) {
+            return AgentLessonRecallStatusEnum::Suspended;
+        }
+        if ($lesson->evidence === null) {
+            return AgentLessonRecallStatusEnum::Legacy;
+        }
+        if (! $this->lessons->hasLiveApproval($lesson, $policies ?? $this->lessons->policyFingerprints($lesson))
+            || ! $this->hasCurrentPublishedRevision($lesson, $perimeter) || ! $this->lessons->isSafeForRecall($lesson)) {
+            return AgentLessonRecallStatusEnum::NeedsReview;
+        }
+        if (! $this->lessons->isReadable($perimeter, $lesson) || ! $this->lessons->hasReadableEvidence($lesson, $perimeter)) {
+            return AgentLessonRecallStatusEnum::EvidenceUnavailable;
+        }
+
+        return $this->lessons->isEnabled($lesson->organisation_id, $lesson->product_id, AgentLessonService::RECALL_ENABLED)
+            ? AgentLessonRecallStatusEnum::Available : AgentLessonRecallStatusEnum::Disabled;
+    }
+
+    private function hasCurrentPublishedRevision(AgentLesson $live, PerimeterData $perimeter): bool
+    {
+        if ($live->item_id === null || $live->native_revision_id === null) {
+            return false;
+        }
+        $revision = ItemRevision::query()->useWritePdo()->whereNull('withdrawn_at')->find($live->native_revision_id);
+        $proposal = Proposal::query()->useWritePdo()->find($live->proposal_id);
+
+        return $proposal !== null && $live->isPublishedBy($proposal)
+            && $revision !== null && $revision->item_id === $live->item_id
+            && Source::query()->useWritePdo()->whereKey($live->source_id)->whereNull('scope_rewrite_id')
+                ->where('organisation_id', $live->organisation_id)->where('product_id', $live->product_id)
+                ->where('scope_type', ScopeTypeEnum::Product->value)->where('provider', SourceProviderEnum::Native->value)->exists()
+            && $this->perimeters->restrict(Item::query(), $perimeter, shouldUseRecordLookup: true, recordIds: [$live->item_id])
+                ->whereKey($live->item_id)->where('source_id', $live->source_id)->where('product_id', $live->product_id)
+                ->where('status', ItemStatusEnum::Active->value)->where('trust_level', TrustLevelEnum::Untrusted->value)
+                ->where('stable_key', $live->id)->where('path', AgentLessonService::path($live->id))
+                ->where('content_hash', $revision->metadata['item']['content_hash'] ?? null)
+                ->where('revision_generation', $revision->getRawOriginal('revision_generation'))->exists();
+    }
+
+    /**
+     * Resolve an exact section after the historical read closes, using the same live gate as recall.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function exact(Item $item, string $anchor, PerimeterData $perimeter, ?ApiKey $key): ?array
+    {
+        if ($anchor !== AgentLessonService::ANCHOR || $key === null || $perimeter->credentialId !== $key->id
+            || $perimeter->scopeType !== ScopeTypeEnum::Product || $key->scope_type !== ScopeTypeEnum::Product
+            || $key->scope_id !== $perimeter->scopeId || $perimeter->scopeId !== $item->product_id
+            || $key->organisation_id !== $item->organisation_id) {
+            return null;
+        }
+
+        $citation = $item->citation($anchor);
+        $lesson = $this->lessons->forRevision($item->organisation_id, $item->source_id, $item->stable_key, $citation['revision_id'] ?? null);
+        $boundActivity = $key->metadata['lesson_activity_type'] ?? null;
+        if ($lesson === null || $lesson->item_id !== $item->id || ($boundActivity !== null && $boundActivity !== $lesson->activity_type)
+            || ! $this->isStillEligible($lesson, $perimeter, $this->lessons->policyFingerprints($lesson))) {
+            return null;
+        }
+
+        $quote = '> '.$lesson->takeaway;
+
+        return [
+            'id' => $item->id,
+            'anchor' => $anchor,
+            'trust' => TrustLevelEnum::Untrusted->value,
+            'authority' => 'evidence',
+            'status' => ItemStatusEnum::Active->value,
+            'superseded_by' => null,
+            'body' => $quote,
+            'markdown' => $quote,
+            'section_hash' => null,
+            'content_hash' => null,
+            'citation' => $citation,
+        ];
     }
 
     /** @param array<string, mixed> $pack */
@@ -270,6 +381,7 @@ final readonly class AgentLessonRecallService
                 'agent_lessons.id',
                 DB::table('agent_lesson_deliveries')->where('agent_session_id', $session)->select('lesson_id'),
             ))
+            ->whereNotNull('agent_lessons.approval_fingerprint')
             ->whereNull('agent_lessons.suspended_at')->where('agent_lessons.expires_at', '>', now('UTC'))
             ->when($activity !== null, fn ($query) => $query->where('agent_lessons.activity_type', $activity))
             ->orderByDesc('proposals.decided_at')->orderByDesc('agent_lessons.id')->limit(self::MAX_CANDIDATES + 1)

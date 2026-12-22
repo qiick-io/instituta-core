@@ -23,9 +23,9 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 | `connector_channels`: `organisation_id`, `source_id`, `verification_config_ciphertext` | Authenticate incoming push webhooks for a registered source | The verifier is replaced on rotation or removed when the webhook is disabled or the source is removed |
 | `proposal_batches`: `source_id`, `proposed_by_principal_id`, `api_key_id`, `request_id`, `status`, `expires_at`, `submitted_at` | Group proposals, attribute submissions and recognise authorised retries | Until source removal or erasure. Unfinished batches expire when the actor or key is revoked or the key disappears; actor attribution is cleared at user erasure |
 | `proposals`, `gap_reports`, `context_freezes`                                                                                                       | Changes, gaps and freezes the person (or their agents) proposed or decided     | The organisation's lifetime; the author is a principal         |
-| `agent_lessons` | Situation, observed result, takeaway, outcome kind, activity, proposal and scope references, and recall expiry | Deleted on rejection, approved removal, or erasure of the parent source or scope. Expiry ends recall eligibility |
+| `agent_lessons` | Situation, observed result, takeaway, outcome, activity, proposal and scope references, pinned task record IDs, reviewer, approval time and rationale, and expiry | Deleted on rejection, approved withdrawal, submitter or reviewer erasure, or erasure of the parent source or scope. Expiry ends recall eligibility |
 | `agent_lesson_occurrences` | Lesson, the item ID of the task record cited with a draft, and whether the text came from it | Deleted with the lesson or the task record |
-| `agent_lesson_submissions` | Proposal and time of an automatic draft, for the daily limit. For a report counted on an existing draft also the API key, its retry key and a keyed hash of the request | Deleted with the proposal. Retry keys are deleted when the API key is revoked, deleted or erased |
+| `agent_lesson_submissions` | Proposal and time of an automatic draft, for the daily limit. For a report counted on an existing draft also the API key, its retry key and a keyed hash of the request | Deleted with the proposal, on lesson account erasure or during restore quarantine. Retry rows are deleted when the API key is revoked, deleted or erased |
 | `agent_lesson_review_times` | Product, draft source, whether similar drafts were shown, decision, duration and date | Deleted with the product |
 | `agent_lesson_deliveries` | Lesson, opaque context session, product, activity and delivery time | Deleted with the lesson, product or session. Sessions expire after 30 days by default. |
 | `proposals`, `gap_reports`: `idempotency_key`, `idempotency_fingerprint`                                                                                | The client's random retry UUID and a SHA-256 of its request (#379); no request content | Cleared when the API key is revoked or deleted, or its owner (at any depth) deactivated or erased; otherwise the row's lifetime. Not exported: neither holds personal data |
@@ -128,11 +128,11 @@ A person who belongs to several organisations has one principal in each: the exp
 organisation, and in each one everything the person's principals, and the agent principals they
 own, created.
 
-Lesson records are stored separately from proposal bodies. The submitter's personal export includes the retained lesson prose, outcome kind, activity and the proposal reference under `agent_lessons`. Submissions should describe the process and omit names and personal details.
+Lesson records are stored separately from proposal bodies. The submitter's personal export includes the retained lesson prose, outcome kind, activity and the proposal reference under `agent_lessons`. The approver’s export includes their review time and rationale under `agent_lesson_reviews`. Submissions should describe the process and omit names and personal details.
 
 Lesson review times measure reviewer effort per product. A row has no lesson, proposal, reviewer or time of day, and the report has no breakdown by person. The start time of an open review is kept in the reviewer's own browser session until the decision. In a product with one reviewer, the product figure describes that person's work. Someone with database access could also compare the date with the review audit when a product had a single review that day.
 
-Lesson delivery metadata supports aggregate effectiveness measures by product and activity. It contains no prose, task or error text, account identifier or credential identifier. Instituta does not produce per-person error statistics. The opaque session reference exists for deduplication and follows session retention. Removing a lesson also removes its delivery rows.
+Lesson delivery metadata supports aggregate effectiveness measures by product and activity. It contains no prose, task or error text, account identifier or credential identifier. Instituta does not produce per-person error statistics. The opaque session reference exists for deduplication and follows session retention. Removing a lesson also removes its delivery rows. User erasure removes lesson payloads, occurrences, submissions and deliveries linked to an erased lesson. It also removes retry receipts linked to the erased account’s keys. The neutral native citation shell and restricted audit history follow their ordinary retention. The erasure flow anonymises account attribution. Supporting task records have their own permissions and retention. Lesson approvals in restored backups require quarantine before service resumes. See the [backup runbook](runbooks/backup.md#restore).
 
 `item_revisions` includes the revision reference and the subject's submitted edits when a source sync verifies that a proposal was incorporated. Unchanged text from other contributors stays in the organisation's corpus. Git author claims alone do not establish an Instituta account's authorship.
 
@@ -155,7 +155,7 @@ no audit entry is written.
 
 ## Erasure
 
-After upgrading an installation that previously erased accounts, run `php artisan instituta:backfill-account-erasure` to remove residual passkeys, invitations linked by retained acceptance audit entries, and API key IPs linked to erased principals. It is safe to rerun the command.
+After upgrading an installation that previously erased accounts, run `php artisan instituta:backfill-account-erasure` to remove residual passkeys, invitations linked by retained acceptance audit entries, API key IPs, and lesson payloads and deliveries linked to erased submitters, issuers or reviewers. It is safe to rerun the command.
 
 Deleting a user (Users → Delete, or Profile → Delete account) runs `DeleteUserAction`: the account
 becomes an anonymised, soft-deleted tombstone; principals are detached, deactivated and renamed;

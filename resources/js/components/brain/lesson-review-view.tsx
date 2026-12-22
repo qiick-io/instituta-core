@@ -1,7 +1,16 @@
 import { Form, Link } from '@inertiajs/react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
-import { FieldError } from '@/components/ui/field';
+import { Field, FieldError, FieldLabel } from '@/components/ui/field';
+import {
+    Select,
+    SelectContent,
+    SelectItem,
+    SelectTrigger,
+    SelectValue,
+} from '@/components/ui/select';
+import { Textarea } from '@/components/ui/textarea';
 import { show } from '@/routes/review/proposals';
 import { update } from '@/routes/review/proposals/lesson';
 
@@ -13,17 +22,24 @@ export type LessonReview = {
     takeaway: string;
     scope: { product_id: string };
     expires_at: string;
+    evidence: { title: string; href: string }[] | null;
     review_hash?: string;
 };
 
 export type LessonGroup = {
     signal: string | null;
     occurrence_count: number;
-    similar: (LessonReview & { proposal_id: string })[];
+    similar: (Omit<LessonReview, 'evidence' | 'review_hash'> & {
+        proposal_id: string;
+    })[];
 };
 
 /** The stored lesson text, always quoted. */
-function LessonFields({ lesson }: { lesson: LessonReview }) {
+function LessonFields({
+    lesson,
+}: {
+    lesson: Omit<LessonReview, 'evidence' | 'review_hash'>;
+}) {
     const { t } = useTranslation();
 
     return (
@@ -124,7 +140,7 @@ function SimilarLessons({ similar }: { similar: LessonGroup['similar'] }) {
 }
 
 /** Where the draft came from, and the drafts to review in the same session. */
-export function LessonGroupView({ group }: { group: LessonGroup }) {
+function LessonGroupView({ group }: { group: LessonGroup }) {
     const { t } = useTranslation();
 
     return (
@@ -152,16 +168,44 @@ export function LessonGroupView({ group }: { group: LessonGroup }) {
     );
 }
 
-/** Shows the exact lesson fields as evidence for human review. */
-export function LessonReviewView({
-    lesson,
-    proposalId,
-    recallStatus,
+export function LessonCheckChoice({
+    value,
+    onChange,
 }: {
-    lesson: LessonReview;
-    proposalId: string;
-    recallStatus: 'available' | 'suspended' | null;
+    value: boolean | null;
+    onChange: (value: boolean | null) => void;
 }) {
+    const { t } = useTranslation();
+
+    return (
+        <Field>
+            <FieldLabel htmlFor="lesson_check">
+                {t('brain.proposals.lesson.removesCheck')}
+            </FieldLabel>
+            <Select
+                value={value === null ? '' : String(value)}
+                onValueChange={(selected) => onChange(selected === 'true')}
+            >
+                <SelectTrigger id="lesson_check">
+                    <SelectValue
+                        placeholder={t('brain.proposals.lesson.chooseCheck')}
+                    />
+                </SelectTrigger>
+                <SelectContent>
+                    <SelectItem value="false">
+                        {t('brain.proposals.lesson.keepsChecks')}
+                    </SelectItem>
+                    <SelectItem value="true">
+                        {t('brain.proposals.lesson.removesChecks')}
+                    </SelectItem>
+                </SelectContent>
+            </Select>
+        </Field>
+    );
+}
+
+/** Shows the exact lesson fields as evidence for human review. */
+function LessonReviewView({ lesson }: { lesson: LessonReview }) {
     const { t } = useTranslation();
 
     return (
@@ -179,30 +223,128 @@ export function LessonReviewView({
                 {t('brain.proposals.lesson.processHint')}
             </p>
             <LessonFields lesson={lesson} />
-            {recallStatus === 'suspended' ? (
-                <p className="text-sm text-muted-foreground" role="status">
-                    {t('brain.proposals.lesson.recallSuspended')}
-                </p>
+            {lesson.evidence ? (
+                <div className="space-y-1 text-sm">
+                    <p className="font-medium">
+                        {t('brain.proposals.lesson.taskRecords')}
+                    </p>
+                    <ul className="space-y-1">
+                        {lesson.evidence.map((record) => (
+                            <li key={record.href}>
+                                <a
+                                    className="underline underline-offset-4"
+                                    href={record.href}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                >
+                                    {record.title}
+                                </a>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
             ) : null}
-            {recallStatus !== null ? (
+        </section>
+    );
+}
+
+export type LessonRecallStatus =
+    | 'available'
+    | 'disabled'
+    | 'expired'
+    | 'legacy'
+    | 'suspended'
+    | 'needs_review'
+    | 'evidence_unavailable';
+
+function LessonRecallControls({
+    proposalId,
+    recallStatus,
+    isSuspended,
+    reviewHash,
+}: {
+    proposalId: string;
+    recallStatus: LessonRecallStatus;
+    isSuspended: boolean;
+    reviewHash?: string;
+}) {
+    const { t } = useTranslation();
+    const [isRemovingCheck, setIsRemovingCheck] = useState<boolean | null>(
+        null,
+    );
+    const [reason, setReason] = useState('');
+    const messages: Record<LessonRecallStatus, string> = {
+        available: t('brain.proposals.lesson.recallAvailable'),
+        disabled: t('brain.proposals.lesson.recallDisabled'),
+        expired: t('brain.proposals.lesson.recallExpired'),
+        legacy: t('brain.proposals.lesson.recallLegacy'),
+        suspended: t('brain.proposals.lesson.recallSuspended'),
+        needs_review: t('brain.proposals.lesson.recallNeedsReview'),
+        evidence_unavailable: t(
+            'brain.proposals.lesson.recallEvidenceUnavailable',
+        ),
+    };
+
+    return (
+        <div className="mt-4 space-y-3">
+            <p className="text-sm text-muted-foreground" role="status">
+                {messages[recallStatus]}
+            </p>
+            {!isSuspended || reviewHash ? (
                 <Form
                     action={update(proposalId)}
                     transform={() => ({
-                        is_suspended: recallStatus === 'available',
-                        lesson_review_hash:
-                            recallStatus === 'suspended'
-                                ? lesson.review_hash
-                                : undefined,
+                        is_suspended: !isSuspended,
+                        lesson_review_hash: isSuspended
+                            ? reviewHash
+                            : undefined,
+                        is_lesson_removing_check: isSuspended
+                            ? isRemovingCheck
+                            : undefined,
+                        note: isSuspended && reason.trim() ? reason : undefined,
                     })}
                 >
                     {({ processing, errors }) => (
                         <>
+                            {isSuspended ? (
+                                <div className="mb-3 max-w-md space-y-3">
+                                    <LessonCheckChoice
+                                        value={isRemovingCheck}
+                                        onChange={setIsRemovingCheck}
+                                    />
+                                    {isRemovingCheck ? (
+                                        <Field>
+                                            <FieldLabel htmlFor="lesson_resume_reason">
+                                                {t(
+                                                    'brain.proposals.lesson.reviewReason',
+                                                )}
+                                            </FieldLabel>
+                                            <Textarea
+                                                id="lesson_resume_reason"
+                                                value={reason}
+                                                onChange={(event) =>
+                                                    setReason(
+                                                        event.target.value,
+                                                    )
+                                                }
+                                                maxLength={2000}
+                                            />
+                                        </Field>
+                                    ) : null}
+                                </div>
+                            ) : null}
                             <Button
                                 type="submit"
                                 variant="outline"
-                                disabled={processing}
+                                disabled={
+                                    processing ||
+                                    (isSuspended &&
+                                        (isRemovingCheck === null ||
+                                            (isRemovingCheck &&
+                                                !reason.trim())))
+                                }
                             >
-                                {recallStatus === 'suspended'
+                                {isSuspended
                                     ? t('brain.proposals.lesson.resumeRecall')
                                     : t('brain.proposals.lesson.suspendRecall')}
                             </Button>
@@ -222,6 +364,53 @@ export function LessonReviewView({
                     )}
                 </Form>
             ) : null}
-        </section>
+        </div>
+    );
+}
+
+export function LessonReviewPanel({
+    proposalId,
+    lesson,
+    isHidden,
+    isEvidenceUnavailable,
+    recallStatus,
+    isSuspended,
+    group,
+}: {
+    proposalId: string;
+    lesson: LessonReview | null;
+    isHidden: boolean;
+    isEvidenceUnavailable: boolean;
+    recallStatus: LessonRecallStatus | null;
+    isSuspended: boolean;
+    group: LessonGroup | null;
+}) {
+    const { t } = useTranslation();
+
+    return (
+        <div className="mt-6 space-y-3">
+            {isHidden ? (
+                <p className="text-sm text-muted-foreground">
+                    {t('brain.proposals.lesson.hidden')}
+                </p>
+            ) : null}
+            {isEvidenceUnavailable &&
+            recallStatus !== 'legacy' &&
+            recallStatus !== 'evidence_unavailable' ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                    {t('brain.proposals.lesson.taskRecordsUnavailable')}
+                </p>
+            ) : null}
+            {lesson ? <LessonReviewView lesson={lesson} /> : null}
+            {recallStatus ? (
+                <LessonRecallControls
+                    proposalId={proposalId}
+                    recallStatus={recallStatus}
+                    isSuspended={isSuspended}
+                    reviewHash={lesson?.review_hash}
+                />
+            ) : null}
+            {group ? <LessonGroupView group={group} /> : null}
+        </div>
     );
 }
