@@ -1,6 +1,6 @@
 import { Head } from '@inertiajs/react';
 import { FileCog, FileText, FolderTree, Pencil, Plus } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
@@ -26,7 +26,11 @@ import {
     type ProposeChangeTarget,
 } from '@/components/brain/propose-change-drawer';
 import type { SourceCreationOptions } from '@/components/brain/source-form-drawer';
+import { AdjacentPageLinks } from '@/components/layout/adjacent-page-links';
+import type { AdjacentPages } from '@/components/layout/adjacent-page-links';
 import { PageLayout } from '@/components/layout/page-layout';
+import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
+import { useFilterBarVisit } from '@/hooks/use-filter-bar-visit';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -40,11 +44,13 @@ import {
     show as explorerShow,
 } from '@/routes/explorer';
 
-const EXPLORER_CONTENT_PROPS = ['nodes', 'total'];
+const EXPLORER_CONTENT_PROPS = ['nodes', 'total', 'pagination', 'search'];
 
 type Props = {
     nodes: BrainTreeNode[];
     total: number;
+    pagination: AdjacentPages;
+    search: string;
     item: Item | null;
     /** Linked neighbours for the open item; null on the index. */
     neighbourhood: Neighbourhood | null;
@@ -99,6 +105,8 @@ function summaryIsNew(item: Item): boolean {
 export default function BrainExplorer({
     nodes,
     total,
+    pagination,
+    search: appliedSearch,
     item,
     neighbourhood,
     hasPerimeter,
@@ -109,7 +117,11 @@ export default function BrainExplorer({
 }: Props) {
     const { t } = useTranslation();
     const addSource = useAddSource(sourceCreation, 'explorer');
-    const [search, setSearch] = useState('');
+    const [search, setSearch] = useState(appliedSearch);
+    const visit = useFilterBarVisit({ only: EXPLORER_CONTENT_PROPS });
+    useDebouncedServerSearch(search, appliedSearch, (value) =>
+        visit({ search: value || null }),
+    );
     const [proposeTarget, setProposeTarget] =
         useState<ProposeChangeTarget | null>(null);
 
@@ -120,17 +132,7 @@ export default function BrainExplorer({
             : []),
     ];
 
-    const matchingFiles = useMemo(() => {
-        const needle = search.trim().toLowerCase();
-
-        return needle === ''
-            ? []
-            : flattenFiles(nodes).filter(
-                  (file) =>
-                      file.name.toLowerCase().includes(needle) ||
-                      file.path.toLowerCase().includes(needle),
-              );
-    }, [nodes, search]);
+    const matchingFiles = flattenFiles(nodes);
 
     // Sections synced before #198 have no stored markdown: they cannot be edited from here.
     const isEditable =
@@ -273,7 +275,7 @@ export default function BrainExplorer({
                                 </Badge>
                             </div>
                             <ScrollArea className="min-h-0 flex-1">
-                                {search.trim() !== '' ? (
+                                {appliedSearch !== '' ? (
                                     matchingFiles.length === 0 ? (
                                         <FilterBarNoResults
                                             onClearAll={() => setSearch('')}
@@ -306,6 +308,7 @@ export default function BrainExplorer({
                                     />
                                 )}
                             </ScrollArea>
+                            <AdjacentPageLinks pagination={pagination} />
                         </aside>
 
                         <section

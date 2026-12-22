@@ -28,6 +28,7 @@ use App\Models\Role;
 use App\Models\Source;
 use App\Models\User;
 use App\Models\UserGroup;
+use App\Notifications\AccountConfirmationChangedNotification;
 use App\Services\Authorization\EffectivePermissionResolverService;
 use App\Services\Authorization\InstanceSuperAdminGroupService;
 use App\Services\Authorization\PermissionsTeamContextService;
@@ -685,5 +686,12 @@ return [
         $request->setUserResolver(static fn (): User => $user);
 
         return $request->rules()['timezone'];
+    },
+
+    // C86: rendered HTML of a real transactional mail, so the header logo check sees the product layout.
+    'transactionalMailHtml' => static function (): string {
+        $recipient = User::factory()->create();
+
+        return (new AccountConfirmationChangedNotification)->toMail($recipient)->render()->toHtml();
     },
 ];

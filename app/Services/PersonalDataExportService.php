@@ -47,6 +47,7 @@ final class PersonalDataExportService
     public function __construct(
         private ConversationExporterService $aiConversationExport,
         private ActivityEventLoggerService $activityEvents,
+        private NotifyOrganisationUsersService $notifications,
     ) {}
 
     /**
@@ -116,12 +117,19 @@ final class PersonalDataExportService
                     'last_used_at' => $this->instant($passkey->last_used_at),
                 ])->all()),
             'notifications' => $this->store(self::OBSERVED, DB::table('notifications')->where('notifiable_type', $user->getMorphClass())->where('notifiable_id', $user->id)->orderBy('created_at')->get()
-                ->map(fn (object $notification): array => [
-                    'type' => class_basename((string) $notification->type),
-                    'data' => $notification->data,
-                    'read_at' => $this->instant($notification->read_at),
-                    'created_at' => $this->instant($notification->created_at),
-                ])->all()),
+                ->map(function (object $notification) use ($user): array {
+                    $payload = json_decode((string) $notification->data, true);
+
+                    return [
+                        'type' => class_basename((string) $notification->type),
+                        'data' => json_encode(
+                            $this->notifications->visiblePayload($user, is_array($payload) ? $payload : []),
+                            JSON_THROW_ON_ERROR,
+                        ),
+                        'read_at' => $this->instant($notification->read_at),
+                        'created_at' => $this->instant($notification->created_at),
+                    ];
+                })->all()),
             'roles' => $this->store(self::OBSERVED, DB::table('model_has_roles')->join('roles', 'roles.id', '=', 'model_has_roles.role_id')
                 ->where('model_has_roles.model_type', $user->getMorphClass())->where('model_has_roles.model_id', $user->id)
                 ->orderBy('model_has_roles.organisation_id')->orderBy('roles.name')

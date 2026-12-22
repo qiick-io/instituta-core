@@ -1,4 +1,8 @@
 {
+    "pagination": {
+        "previous": "Previous",
+        "next": "Next"
+    },
     "oauth": {
         "authorize": {
             "title": "Connect an MCP client"
@@ -398,7 +402,7 @@
             "retentionTitle": "Data retention",
             "retentionDescription": "How long Instituta keeps the activity log. Older entries are deleted daily.",
             "activityRetentionDays": "Activity log (days)",
-            "activityRetentionDaysHint": "Activity log entries older than this are deleted.",
+            "activityRetentionDaysHint": "General activity is deleted after this many days. Security activity is kept for at least 730 days.",
             "loginLockoutThreshold": "Failed attempts before lockout",
             "loginLockoutThresholdDescription": "Wrong passwords for one account before it is locked.",
             "loginLockoutMinutes": "Lockout duration (minutes)",
@@ -2464,8 +2468,17 @@
         "recoveryCode": "Recovery code",
         "code": "Enter your authenticator code",
         "password": "Current password",
+        "methodPassword": "Password",
         "confirm": "Confirm",
         "anotherMethod": "Use another method",
+        "methodChoice": "Confirmation method",
+        "continue": "Continue",
+        "passkeyDescription": "Confirm with the passkey on this device.",
+        "totpDescription": "Enter a code from your authenticator app.",
+        "passwordDescription": "Enter the password for this account.",
+        "passwordAndTotpDescription": "Enter your password and an authenticator code.",
+        "identityProviderDescription": "Sign in again at your linked provider.",
+        "recoveryCodeDescription": "Use a saved recovery code.",
         "loading": "Checking available methods…",
         "loadFailed": "Could not check the available confirmation methods.",
         "blocked": "No eligible confirmation method is available for this action.",
@@ -2513,5 +2526,31 @@
         "deleteConfirm": "Remove passkey",
         "unsupported": "Passkeys are not supported in this browser.",
         "needHttps": "Passkeys need HTTPS."
+    },
+    "instanceHealth": {
+        "title": "Instance health",
+        "status": {
+            "ok": "OK",
+            "warning": "Warning",
+            "failing": "Failing"
+        },
+        "queue": "Queue",
+        "scheduler": "Scheduler",
+        "database": "Database",
+        "cache": "Cache",
+        "disk": "Disk",
+        "version": "Version",
+        "queueDetail": "{{pending}} pending, {{failed}} failed",
+        "failedCapped": "{{failed}}+",
+        "schedulerNever": "Never ran",
+        "schedulerLastRun": "Last run {{time}}",
+        "schedulerLate": "Late, last run {{time}}",
+        "reachable": "Reachable",
+        "unreachable": "Unreachable",
+        "unavailable": "Unavailable",
+        "diskDetail": "{{percent}} used, {{free}} free",
+        "versionDetail": "{{version}} · {{build}}",
+        "detailsInExcubia": "Details in Excubia",
+        "readFailed": "Health could not be read. The rest of the dashboard is unchanged."
     }
 }

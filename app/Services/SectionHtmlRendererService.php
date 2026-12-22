@@ -5,7 +5,11 @@ declare(strict_types=1);
 namespace App\Services;
 
 use App\Brain\Support\IndexStringService;
+use League\CommonMark\Extension\CommonMark\Node\Inline\Image;
+use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\GithubFlavoredMarkdownConverter;
+use League\CommonMark\Parser\MarkdownParser;
+use League\CommonMark\Renderer\HtmlRenderer;
 
 /**
  * Renders a section's stored markdown to HTML for the reading view (#241), so people read the
@@ -32,10 +36,32 @@ final class SectionHtmlRendererService
         $markdown = self::withoutComments($markdown);
         $markdown = $this->replaceWikiLinks($markdown, $urlsByLinkTarget);
 
-        $html = (string) $this->converter()->convert($markdown);
+        $environment = $this->converter()->getEnvironment();
+        $document = (new MarkdownParser($environment))->parse($markdown);
+        foreach (iterator_to_array($document->iterator(), preserve_keys: false) as $node) {
+            if (! $node instanceof Image) {
+                continue;
+            }
+
+            $url = self::resolvedUrl($node->getUrl(), $urlsByLinkTarget) ?? $node->getUrl();
+            if (preg_match('~\A/brain-assets/[a-f0-9-]{36}\z~i', $url) === 1) {
+                $node->setUrl($url);
+
+                continue;
+            }
+
+            // Requiring a click prevents a Markdown author from observing which readers open the page.
+            $link = new Link($url, $node->getTitle());
+            $link->data->set('attributes/rel', 'noreferrer');
+            foreach ($node->children() as $child) {
+                $link->appendChild($child);
+            }
+            $node->replaceWith($link);
+        }
+        $html = (string) (new HtmlRenderer($environment))->renderDocument($document);
 
         // Use the original markup to recover fragments even when the indexed target was shortened.
-        $html = preg_replace_callback('/\b(href|src)="([^"]*)"/', static function (array $matches) use ($urlsByLinkTarget): string {
+        $html = preg_replace_callback('/\b(href)="([^"]*)"/', static function (array $matches) use ($urlsByLinkTarget): string {
             $target = html_entity_decode($matches[2], ENT_QUOTES | ENT_HTML5, 'UTF-8');
             $url = self::resolvedUrl($target, $urlsByLinkTarget);
 

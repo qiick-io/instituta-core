@@ -23,7 +23,6 @@ use App\Models\VaultVersion;
 use App\Services\BrainRequestScopeService;
 use App\Services\ClientErasureService;
 use App\Services\ClientExportService;
-use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 
 beforeEach(function (): void {
@@ -180,16 +179,19 @@ it('erases client A content and keys without touching client B or own company', 
         'tool_or_endpoint' => 'list',
     ]);
 
-    $dest = storage_path('framework/testing/exports/erase-a');
-    File::deleteDirectory($dest);
     $this->actingAs($user);
     $perimeter = app(BrainRequestScopeService::class)->forScope($user->principals()->sole(), ScopeTypeEnum::Organisation, $org->id);
-    $export = app(ClientExportService::class)->export($clientA, $perimeter, $dest);
+    $export = app(ClientExportService::class)->export($clientA, $perimeter);
     $request = $export['request'];
 
     $this->actingAs($user)
         ->post(route('clients.export.erase', [$clientA, $request]))
         ->assertRedirect(route('clients.index'));
+
+    Storage::disk('local')->assertExists($export['path'].'/index.json');
+    $this->travel(8)->days();
+    $this->artisan('instituta:prune-client-exports')->assertSuccessful();
+    Storage::disk('local')->assertMissing($export['path'].'/index.json');
 
     $reconcile->execute();
     $this->assertDatabaseMissing('sources', ['company_id' => $clientA->id]);

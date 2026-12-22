@@ -20,6 +20,7 @@ use App\Services\BrainRequestScopeService;
 use App\Services\ClientExportService;
 use App\Services\ContextFreezeService;
 use App\Services\PrincipalLifecycleService;
+use App\Services\SettingsRepositoryService;
 use App\Services\SourceRegistryService;
 use Illuminate\Support\Facades\File;
 use Inertia\Testing\AssertableInertia;
@@ -50,6 +51,17 @@ function activityOwnerContext(): array
 
     return compact('org', 'user', 'principal');
 }
+
+it('shows the saved general retention on both activity views', function (): void {
+    config(['activitylog.clean_after_days' => 365]);
+    app(SettingsRepositoryService::class)->save(['activity_retention_days' => 500]);
+    ['user' => $owner] = activityOwnerContext();
+
+    foreach ([$owner, User::factory()->create()] as $user) {
+        $this->actingAs($user)->get(route('activity.index'))->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('retention_days', 500));
+    }
+});
 
 it('logs login and failed login under the auth log', function (): void {
     $user = User::factory()->create([

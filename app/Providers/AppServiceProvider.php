@@ -7,6 +7,9 @@ namespace App\Providers;
 use App\Console\ResilientQueueWorkCommand;
 use App\Contracts\SearchIndexContract;
 use App\Enums\EmailTemplateTypeEnum;
+use App\Http\Client\OutboundHttpFactory;
+use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
+use App\Http\Middleware\PinOutboundHttpMiddleware;
 use App\Models\Activity;
 use App\Models\ApiKey;
 use App\Models\Item;
@@ -47,6 +50,8 @@ use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\ConnectionEstablished;
+use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Queue\Console\WorkCommand;
@@ -57,6 +62,7 @@ use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Validation\Rules\Password;
+use Inertia\Inertia;
 use Laravel\Fortify\Events\TwoFactorAuthenticationDisabled;
 use Laravel\Fortify\Events\TwoFactorAuthenticationEnabled;
 use Qiick\Access\Contracts\ActiveUsersContract;
@@ -91,6 +97,7 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->singleton(HttpFactory::class, OutboundHttpFactory::class);
         $this->app->extend(WorkCommand::class, fn (): WorkCommand => new ResilientQueueWorkCommand(
             $this->app->make('queue.worker'), $this->app->make('cache.store'),
         ));
@@ -133,6 +140,9 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->app->make(ScopeRegistry::class)->register('product');
         $this->configureDefaults();
+        // The SSR renderer is chosen by server configuration or the local Vite hot file.
+        Inertia::configureSsrRequestUsing(static fn (PendingRequest $request): PendingRequest => $request
+            ->withOptions([PinOutboundHttpMiddleware::SSR_REQUEST_OPTION => true]));
         $this->configureAuthorization();
         $this->configureTransactionalEmailTemplates();
         $this->configureRateLimiting();
@@ -210,6 +220,10 @@ class AppServiceProvider extends ServiceProvider
         Event::listen(Login::class, function (Login $event): void {
             if (! $event->user instanceof User) {
                 return;
+            }
+
+            if ($event->guard === 'web' && app(Request::class)->hasSession()) {
+                app(Request::class)->session()->put(EnsureActiveBrowserSessionMiddleware::VERSION, $event->user->browser_session_version);
             }
 
             activity()

@@ -10,18 +10,23 @@ import type { SourceCreationOptions } from '@/components/brain/source-form-drawe
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { DashboardOverviewPanel } from '@/components/dashboard/dashboard-overview-panel';
 import type { DashboardOverviewMetrics } from '@/components/dashboard/dashboard-types';
+import { InstanceHealthCard } from '@/components/instance-health-card';
+import type { InstanceHealthSnapshot } from '@/components/instance-health-card';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Skeleton } from '@/components/ui/skeleton';
 import { dashboard } from '@/routes';
 import AppLayout from '@/layouts/app-layout';
 
-type DashboardProps =
+type DashboardProps = (
     | ({
           hasPerimeter: true;
           sourceCreation: SourceCreationOptions | null;
           firstSync: FirstSourceSync | null;
       } & Partial<DashboardOverviewMetrics>)
-    | { hasPerimeter: false };
+    | { hasPerimeter: false }
+) & {
+    instanceHealth?: InstanceHealthSnapshot | null;
+};
 
 /**
  * The first screen after sign-in: key numbers and short lists for the session perimeter.
@@ -87,6 +92,12 @@ export default function Dashboard(props: DashboardProps) {
                         description={t('dashboard.noPerimeterDescription')}
                     />
                 )}
+                {props.instanceHealth !== undefined ? (
+                    <InstanceHealthCard
+                        className="mt-4"
+                        health={props.instanceHealth}
+                    />
+                ) : null}
             </PageLayout>
             {addSource.drawer}
         </AppLayout>

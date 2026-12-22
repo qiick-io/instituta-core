@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "fb93559db2c42c5b0ec512b73654be6c",
+    "content-hash": "39ae957d812fbc65a90f1c70c5b3c7da",
     "packages": [
         {
             "name": "aws/aws-crt-php",
@@ -1910,16 +1910,16 @@
         },
         {
             "name": "laravel/fortify",
-            "version": "v1.44.0",
+            "version": "v1.45.0",
             "source": {
                 "type": "git",
                 "url": "https://github.com/laravel/fortify.git",
-                "reference": "3cde89dd6d1caf22115c798b3485a567406c8c90"
+                "reference": "d798e92bf0ff36e230e2d4c522517d8794678bd7"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/laravel/fortify/zipball/3cde89dd6d1caf22115c798b3485a567406c8c90",
-                "reference": "3cde89dd6d1caf22115c798b3485a567406c8c90",
+                "url": "https://api.github.com/repos/laravel/fortify/zipball/d798e92bf0ff36e230e2d4c522517d8794678bd7",
+                "reference": "d798e92bf0ff36e230e2d4c522517d8794678bd7",
                 "shasum": ""
             },
             "require": {
@@ -1971,7 +1971,8 @@
                 "issues": "https://github.com/laravel/fortify/issues",
                 "source": "https://github.com/laravel/fortify"
             },
-            "time": "2026-11-23T14:25:47+00:00"
+            "time": "2026-12-08T15:26:44+00:00",
+            "published-time": "2026-12-08T16:28:05+00:00"
         },
         {
             "name": "laravel/framework",
@@ -4790,16 +4791,16 @@
         },
         {
             "name": "phpseclib/phpseclib",
-            "version": "4.0.4",
+            "version": "4.0.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/phpseclib/phpseclib.git",
-                "reference": "44303c95a83b6071229cdea56cdcd52712730476"
+                "reference": "1b897b63639864ddc5506a806cb81162b16f7bef"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/phpseclib/phpseclib/zipball/44303c95a83b6071229cdea56cdcd52712730476",
-                "reference": "44303c95a83b6071229cdea56cdcd52712730476",
+                "url": "https://api.github.com/repos/phpseclib/phpseclib/zipball/1b897b63639864ddc5506a806cb81162b16f7bef",
+                "reference": "1b897b63639864ddc5506a806cb81162b16f7bef",
                 "shasum": ""
             },
             "require": {
@@ -4808,18 +4809,19 @@
                 "symfony/polyfill-php82": "^1.26"
             },
             "require-dev": {
-                "brianium/paratest": "7.27.5",
+                "brianium/paratest": "7.31.0",
                 "ext-xml": "*",
                 "php-parallel-lint/php-parallel-lint": "1.4.0",
-                "phpunit/phpunit": "13.4.6",
-                "squizlabs/php_codesniffer": "4.0.4",
-                "vimeo/psalm": "7.6.0"
+                "phpstan/phpstan": "2.4.0",
+                "phpstan/phpstan-phpunit": "2.1.11",
+                "phpunit/phpunit": "13.5.2",
+                "squizlabs/php_codesniffer": "4.0.4"
             },
             "suggest": {
                 "ext-dom": "Install the DOM extension to load XML formatted public keys.",
                 "ext-gmp": "Install the GMP (GNU Multiple Precision) extension in order to speed up arbitrary precision integer arithmetic operations.",
-                "ext-libsodium": "SSH2/SFTP can make use of some algorithms provided by the libsodium-php extension.",
-                "ext-openssl": "Install the OpenSSL extension in order to speed up a wide variety of cryptographic operations."
+                "ext-openssl": "Install the OpenSSL extension in order to speed up a wide variety of cryptographic operations.",
+                "ext-sodium": "SSH2/SFTP can make use of some algorithms provided by the libsodium-php extension."
             },
             "type": "library",
             "autoload": {
@@ -4886,7 +4888,7 @@
             ],
             "support": {
                 "issues": "https://github.com/phpseclib/phpseclib/issues",
-                "source": "https://github.com/phpseclib/phpseclib/tree/4.0.4"
+                "source": "https://github.com/phpseclib/phpseclib/tree/4.0.5"
             },
             "funding": [
                 {
@@ -4902,8 +4904,8 @@
                     "type": "tidelift"
                 }
             ],
-            "time": "2026-11-20T07:41:04+00:00",
-            "published-time": "2026-11-20T07:46:17+00:00"
+            "time": "2026-12-21T05:14:19+00:00",
+            "published-time": "2026-12-21T05:21:03+00:00"
         },
         {
             "name": "phpstan/phpdoc-parser",
@@ -5695,16 +5697,16 @@
         },
         {
             "name": "qiick/laravel-access",
-            "version": "v1.0.0-rc.4",
+            "version": "v1.0.0-rc.5",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-access.git",
-                "reference": "3a4d35c9b2ce14065c24b5b9c473f8bde59f8bcb"
+                "reference": "3204849279718c3890f9fcb5b56cb5e706400c76"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-access/zipball/3a4d35c9b2ce14065c24b5b9c473f8bde59f8bcb",
-                "reference": "3a4d35c9b2ce14065c24b5b9c473f8bde59f8bcb",
+                "url": "https://api.github.com/repos/qiick-io/laravel-access/zipball/3204849279718c3890f9fcb5b56cb5e706400c76",
+                "reference": "3204849279718c3890f9fcb5b56cb5e706400c76",
                 "shasum": ""
             },
             "require": {
@@ -5764,8 +5766,8 @@
                 "issues": "https://github.com/qiick-io/laravel-access/issues",
                 "source": "https://github.com/qiick-io/laravel-access"
             },
-            "time": "2026-12-17T12:50:30+00:00",
-            "published-time": "2026-12-17T12:50:38+00:00"
+            "time": "2026-12-21T10:51:37+00:00",
+            "published-time": "2026-12-21T10:52:00+00:00"
         },
         {
             "name": "qiick/laravel-ai-conversations",
@@ -5843,16 +5845,16 @@
         },
         {
             "name": "qiick/laravel-api-keys",
-            "version": "v1.0.0-rc.2",
+            "version": "v1.0.0-rc.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-api-keys.git",
-                "reference": "29f1e23f7c7c59c3e0c392859b04e23734bf4e67"
+                "reference": "c9e73f2cf018c64ad2e46d1e84d00787920fc901"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-api-keys/zipball/29f1e23f7c7c59c3e0c392859b04e23734bf4e67",
-                "reference": "29f1e23f7c7c59c3e0c392859b04e23734bf4e67",
+                "url": "https://api.github.com/repos/qiick-io/laravel-api-keys/zipball/c9e73f2cf018c64ad2e46d1e84d00787920fc901",
+                "reference": "c9e73f2cf018c64ad2e46d1e84d00787920fc901",
                 "shasum": ""
             },
             "require": {
@@ -5913,21 +5915,21 @@
                 "issues": "https://github.com/qiick-io/laravel-api-keys/issues",
                 "source": "https://github.com/qiick-io/laravel-api-keys"
             },
-            "time": "2026-12-17T14:32:46+00:00",
-            "published-time": "2026-12-17T14:33:39+00:00"
+            "time": "2026-12-21T12:50:32+00:00",
+            "published-time": "2026-12-21T12:50:56+00:00"
         },
         {
             "name": "qiick/laravel-http-basics",
-            "version": "v1.0.0-rc.2",
+            "version": "v1.0.0-rc.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-http-basics.git",
-                "reference": "e7fd5bc40e2ff929323ebd3658051c1b14c37a61"
+                "reference": "935d9ac2daa605b787b5cad5953fc35abb94b902"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-http-basics/zipball/e7fd5bc40e2ff929323ebd3658051c1b14c37a61",
-                "reference": "e7fd5bc40e2ff929323ebd3658051c1b14c37a61",
+                "url": "https://api.github.com/repos/qiick-io/laravel-http-basics/zipball/935d9ac2daa605b787b5cad5953fc35abb94b902",
+                "reference": "935d9ac2daa605b787b5cad5953fc35abb94b902",
                 "shasum": ""
             },
             "require": {
@@ -5998,21 +6000,21 @@
                 "issues": "https://github.com/qiick-io/laravel-http-basics/issues",
                 "source": "https://github.com/qiick-io/laravel-http-basics"
             },
-            "time": "2026-12-17T14:03:44+00:00",
-            "published-time": "2026-12-17T14:05:59+00:00"
+            "time": "2026-12-21T10:51:36+00:00",
+            "published-time": "2026-12-21T10:51:57+00:00"
         },
         {
             "name": "qiick/laravel-mcp-oauth",
-            "version": "v1.0.0-rc.4",
+            "version": "v1.0.0-rc.6",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-mcp-oauth.git",
-                "reference": "b760ec61e8d4db0b3441d20d710b785b3a389470"
+                "reference": "b0cc5a4545e9c0aec0726a5f4c9b050830117725"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/b760ec61e8d4db0b3441d20d710b785b3a389470",
-                "reference": "b760ec61e8d4db0b3441d20d710b785b3a389470",
+                "url": "https://api.github.com/repos/qiick-io/laravel-mcp-oauth/zipball/b0cc5a4545e9c0aec0726a5f4c9b050830117725",
+                "reference": "b0cc5a4545e9c0aec0726a5f4c9b050830117725",
                 "shasum": ""
             },
             "require": {
@@ -6080,21 +6082,21 @@
                 "issues": "https://github.com/qiick-io/laravel-mcp-oauth/issues",
                 "source": "https://github.com/qiick-io/laravel-mcp-oauth"
             },
-            "time": "2026-12-17T14:53:27+00:00",
-            "published-time": "2026-12-17T14:53:34+00:00"
+            "time": "2026-12-21T12:51:52+00:00",
+            "published-time": "2026-12-21T12:52:08+00:00"
         },
         {
             "name": "qiick/laravel-outbound",
-            "version": "1.0.0-rc.2",
+            "version": "1.0.0-rc.3",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-outbound.git",
-                "reference": "8a2ade36ae43044e94799ebe8c1ec02ce6545b23"
+                "reference": "ed4ccc20d5a47c3f705429486edf6f5bf50585c8"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-outbound/zipball/8a2ade36ae43044e94799ebe8c1ec02ce6545b23",
-                "reference": "8a2ade36ae43044e94799ebe8c1ec02ce6545b23",
+                "url": "https://api.github.com/repos/qiick-io/laravel-outbound/zipball/ed4ccc20d5a47c3f705429486edf6f5bf50585c8",
+                "reference": "ed4ccc20d5a47c3f705429486edf6f5bf50585c8",
                 "shasum": ""
             },
             "require": {
@@ -6165,21 +6167,21 @@
                 "issues": "https://github.com/qiick-io/laravel-outbound/issues",
                 "source": "https://github.com/qiick-io/laravel-outbound"
             },
-            "time": "2026-12-17T13:54:22+00:00",
-            "published-time": "2026-12-17T13:54:30+00:00"
+            "time": "2026-12-21T10:51:34+00:00",
+            "published-time": "2026-12-21T10:51:56+00:00"
         },
         {
             "name": "qiick/laravel-settings",
-            "version": "v1.0.0-rc.3",
+            "version": "v1.0.0-rc.4",
             "source": {
                 "type": "git",
                 "url": "https://github.com/qiick-io/laravel-settings.git",
-                "reference": "9d47d55215627d51804ed36934d9fc0e6dc19031"
+                "reference": "7c1b8041260cc7cdcd7e4728f2e3443c96f2f5ef"
             },
             "dist": {
                 "type": "zip",
-                "url": "https://api.github.com/repos/qiick-io/laravel-settings/zipball/9d47d55215627d51804ed36934d9fc0e6dc19031",
-                "reference": "9d47d55215627d51804ed36934d9fc0e6dc19031",
+                "url": "https://api.github.com/repos/qiick-io/laravel-settings/zipball/7c1b8041260cc7cdcd7e4728f2e3443c96f2f5ef",
+                "reference": "7c1b8041260cc7cdcd7e4728f2e3443c96f2f5ef",
                 "shasum": ""
             },
             "require": {
@@ -6234,8 +6236,8 @@
                 "issues": "https://github.com/qiick-io/laravel-settings/issues",
                 "source": "https://github.com/qiick-io/laravel-settings"
             },
-            "time": "2026-12-17T14:08:40+00:00",
-            "published-time": "2026-12-17T14:08:48+00:00"
+            "time": "2026-12-21T08:40:23+00:00",
+            "published-time": "2026-12-21T09:02:17+00:00"
         },
         {
             "name": "ramsey/collection",

@@ -1,8 +1,13 @@
 <?php
 
+declare(strict_types=1);
+
 use App\Models\User;
 
 return [
+
+    // Minimum duration for a rejected password authentication check, in microseconds.
+    'timebox_duration' => 500_000,
 
     /*
     |--------------------------------------------------------------------------

@@ -1,4 +1,8 @@
 {
+    "pagination": {
+        "previous": "Indietro",
+        "next": "Avanti"
+    },
     "oauth": {
         "authorize": {
             "title": "Connetti un client MCP"
@@ -408,7 +412,7 @@
             "retentionTitle": "Conservazione dati",
             "retentionDescription": "Per quanto tempo Instituta conserva il registro attività. Le voci più vecchie vengono eliminate ogni giorno.",
             "activityRetentionDays": "Registro attività (giorni)",
-            "activityRetentionDaysHint": "Le voci del registro attività più vecchie di questo valore vengono eliminate.",
+            "activityRetentionDaysHint": "Le attività generali vengono eliminate dopo questo numero di giorni. Gli eventi di sicurezza vengono conservati per almeno 730 giorni.",
             "loginLockoutThreshold": "Tentativi falliti prima del blocco",
             "loginLockoutThresholdDescription": "Password errate per un account prima che venga bloccato.",
             "loginLockoutMinutes": "Durata del blocco (minuti)",
@@ -2504,8 +2508,17 @@
         "recoveryCode": "Codice di recupero",
         "code": "Inserisci il codice di autenticazione",
         "password": "Password attuale",
+        "methodPassword": "Password",
         "confirm": "Conferma",
         "anotherMethod": "Usa un altro metodo",
+        "methodChoice": "Metodo di conferma",
+        "continue": "Continua",
+        "passkeyDescription": "Conferma con la passkey di questo dispositivo.",
+        "totpDescription": "Inserisci un codice dell'app di autenticazione.",
+        "passwordDescription": "Inserisci la password di questo account.",
+        "passwordAndTotpDescription": "Inserisci la password e un codice di autenticazione.",
+        "identityProviderDescription": "Accedi di nuovo tramite il provider collegato.",
+        "recoveryCodeDescription": "Usa un codice di recupero salvato.",
         "loading": "Verifica dei metodi disponibili…",
         "loadFailed": "Impossibile verificare i metodi di conferma disponibili.",
         "blocked": "Non è disponibile un metodo di conferma per questa azione.",
@@ -2553,5 +2566,31 @@
         "deleteConfirm": "Rimuovi passkey",
         "unsupported": "Le passkey non sono supportate in questo browser.",
         "needHttps": "Le passkey richiedono HTTPS."
+    },
+    "instanceHealth": {
+        "title": "Salute dell'istanza",
+        "status": {
+            "ok": "OK",
+            "warning": "Avviso",
+            "failing": "In errore"
+        },
+        "queue": "Coda",
+        "scheduler": "Scheduler",
+        "database": "Database",
+        "cache": "Cache",
+        "disk": "Disco",
+        "version": "Versione",
+        "queueDetail": "{{pending}} in attesa, {{failed}} falliti",
+        "failedCapped": "{{failed}}+",
+        "schedulerNever": "Mai eseguito",
+        "schedulerLastRun": "Ultima esecuzione {{time}}",
+        "schedulerLate": "In ritardo, ultima esecuzione {{time}}",
+        "reachable": "Raggiungibile",
+        "unreachable": "Non raggiungibile",
+        "unavailable": "Non disponibile",
+        "diskDetail": "{{percent}} usato, {{free}} liberi",
+        "versionDetail": "{{version}} · {{build}}",
+        "detailsInExcubia": "Dettagli in Excubia",
+        "readFailed": "Impossibile leggere la salute. Il resto della dashboard non cambia."
     }
 }

@@ -275,7 +275,7 @@ it('EmbedItemSectionJob is unique per section id', function (): void {
         ->and($job->uniqueId())->toBe('01section');
 });
 
-it('reports provider failures from the job without writing a vector', function (): void {
+it('lets the queue retry provider failures without writing a vector', function (): void {
     config(['ai.embeddings.enabled' => true]);
     Exceptions::fake();
 
@@ -286,18 +286,19 @@ it('reports provider failures from the job without writing a vector', function (
     $seed = embeddingsSeed();
     $section = embeddingsSection($seed, 'X', 'Y');
 
-    (new EmbedItemSectionJob($section->id))->handle(app(BrainEmbeddingService::class));
-
+    expect(fn () => (new EmbedItemSectionJob($section->id))->handle(app(BrainEmbeddingService::class)))
+        ->toThrow(RuntimeException::class, 'provider down');
     expect($section->embeddings()->exists())->toBeFalse();
-    Exceptions::assertReported(RuntimeException::class);
 });
 
 it('logs a warning from failed() after retries are exhausted', function (): void {
     Log::spy();
+    Exceptions::fake();
 
     (new EmbedItemSectionJob('missing'))->failed(new RuntimeException('provider down'));
 
     Log::shouldHaveReceived('warning')->atLeast()->once();
+    Exceptions::assertReported(RuntimeException::class);
 });
 
 it('instituta:embed warns when disabled and embeds when enabled', function (): void {

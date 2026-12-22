@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Laravel\Fortify\Features;
 
@@ -47,7 +48,11 @@ it('reset password screen can be rendered', function (): void {
 it('password can be reset with valid token', function (): void {
     Notification::fake();
 
-    $user = User::factory()->create();
+    config(['session.driver' => 'database']);
+    $user = User::factory()->create(['remember_token' => 'old-remember-token']);
+    DB::table('sessions')->insert([
+        'id' => 'reset-browser', 'user_id' => $user->id, 'payload' => '', 'last_activity' => time(),
+    ]);
 
     $this->post(route('password.email'), ['email' => $user->email]);
 
@@ -62,6 +67,9 @@ it('password can be reset with valid token', function (): void {
         $response
             ->assertSessionHasNoErrors()
             ->assertRedirect(route('login'));
+
+        $this->assertDatabaseMissing('sessions', ['id' => 'reset-browser']);
+        expect($user->refresh()->remember_token)->not->toBe('old-remember-token');
 
         return true;
     });

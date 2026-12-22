@@ -6,6 +6,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Http\Middleware\RequireIdentityConfirmationMiddleware;
 use App\Models\ApiKey;
 use App\Models\Organisation;
+use App\Models\OrganisationInvitation;
 use App\Models\Principal;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -164,6 +165,16 @@ it('user deletion erases personal data from app tables', function (): void {
         'user_id' => $user->id,
         'name' => 'Jane Doe',
     ]);
+    $user->passkeys()->create(['name' => 'Work', 'credential_id' => 'erased-passkey', 'credential' => []]);
+    $invitation = OrganisationInvitation::query()->create([
+        'organisation_id' => $organisation->id,
+        'email' => $user->email,
+        'roles' => [],
+        'token_hash' => hash('sha256', 'test-invitation'),
+        'invited_by_user_id' => User::factory()->create()->id,
+        'expires_at' => now()->addDay(),
+        'accepted_at' => now(),
+    ]);
     $grant = createBrainGrant([
         'principal_id' => $principal->id,
         'scope_type' => ScopeTypeEnum::Organisation,
@@ -173,6 +184,7 @@ it('user deletion erases personal data from app tables', function (): void {
         'owner_principal_id' => $principal->id,
         'created_by' => $user->id,
         'name' => 'Jane key',
+        'last_used_ip' => '203.0.113.7',
         'scope_type' => ScopeTypeEnum::Organisation,
         'scope_id' => $organisation->id,
     ]);
@@ -240,6 +252,8 @@ it('user deletion erases personal data from app tables', function (): void {
         ->and($erasedUser->two_factor_confirmed_at)->toBeNull()
         ->and(Hash::check('password', (string) $erasedUser->password))->toBeFalse();
 
+    $this->assertDatabaseMissing('passkeys', ['user_id' => $user->id]);
+    $this->assertDatabaseMissing('organisation_invitations', ['id' => $invitation->id]);
     expect(DB::table('sessions')->where('user_id', $user->id)->exists())->toBeFalse();
     expect(DB::table('password_reset_tokens')->where('email', 'jane.doe@example.com')->exists())->toBeFalse();
     expect(DB::table('notifications')->where('notifiable_type', User::class)->where('notifiable_id', $user->id)->exists())->toBeFalse();
@@ -248,7 +262,8 @@ it('user deletion erases personal data from app tables', function (): void {
     expect($erasedPrincipal->name)->not->toBe('Jane Doe');
 
     $erasedKey = ApiKey::query()->findOrFail($apiKey->id);
-    expect($erasedKey->name)->not->toBe('Jane key');
+    expect($erasedKey->name)->not->toBe('Jane key')
+        ->and($erasedKey->last_used_ip)->toBeNull();
 
     $needles = ['jane.doe@example.com', 'janedoe', 'Jane Doe', 'Jane key', '203.0.113.7'];
     $activityRows = Activity::query()->get();

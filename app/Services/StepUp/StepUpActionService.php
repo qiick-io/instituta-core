@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\StepUp;
 
 use App\Brain\Enums\TrustLevelEnum;
+use App\Models\Company;
 use App\Models\Role;
 use App\Models\Source;
 use App\Models\SourcePolicyRequest;
@@ -34,7 +35,7 @@ final class StepUpActionService
      * @var list<string>
      */
     public const array RECENT = [
-        'security.edit', 'profile.export', 'sessions.index', 'passkey.registration-options',
+        'security.edit', 'profile.export', 'sessions.index', 'passkey.registration-options', 'clients.export.download',
     ];
 
     /**
@@ -56,7 +57,8 @@ final class StepUpActionService
         'sources.store', 'sources.move', 'repositories.trust.update', 'repositories.personal-data.update',
         'review.proposals.source-policy.update', 'review.proposals.publishing.update',
         'integrations.git-credentials.store', 'integrations.git-credentials.update', 'integrations.git-credentials.destroy',
-        'repositories.store', 'repositories.update', 'sources.reconnect', 'sources.check-access',
+        'repositories.store', 'repositories.update', 'repositories.destroy', 'sources.reconnect', 'sources.check-access',
+        'clients.export.store', 'clients.export.erase', 'instance.mail.update',
     ];
 
     public const string REUSABLE = 'recent';
@@ -108,7 +110,11 @@ final class StepUpActionService
             ]), Crypt::getKey()),
             requirement: $this->requirement($name, $request, $user),
             requiresSingleUse: true,
-            typedName: $name === 'profile.destroy' ? $user->name : null,
+            typedName: match ($name) {
+                'profile.destroy' => $user->name,
+                'clients.export.erase' => $request->route('company') instanceof Company ? $request->route('company')->name : null,
+                default => null,
+            },
         );
     }
 
@@ -183,7 +189,10 @@ final class StepUpActionService
     {
         return match ($name) {
             'profile.update', 'profile.destroy', 'user-password.update',
-            'sources.move', 'repositories.personal-data.update' => Requirement::StrongOrPasswordOnly,
+            'sources.move', 'repositories.personal-data.update', 'repositories.destroy',
+            'clients.export.erase', 'clients.export.store' => Requirement::StrongOrPasswordOnly,
+            // Apply the local password-only exception from knowledge #178 to consent.
+            'passport.authorizations.approve' => Requirement::StrongOrPasswordOnly,
             // Rules to follow need a passkey, or the password with an authenticator code. Other trust
             // and personal-data decisions keep working for local password-only accounts.
             'sources.store', 'repositories.trust.update', 'review.proposals.source-policy.update' => $this->promotesToAuthoritative($request)
@@ -193,8 +202,7 @@ final class StepUpActionService
             'passkey.store' => $request->boolean('replace_lost_passkey') ? Requirement::ReplacePasskey : Requirement::FirstFactor,
             'two-factor.enable', 'two-factor.confirm', 'two-factor.qr-code', 'two-factor.secret-key' => Requirement::FirstFactor,
             'passkey.destroy', 'two-factor.disable', 'two-factor.recovery-codes', 'two-factor.regenerate-recovery-codes',
-            // Every app approval keeps Instituta's rule: a passkey, or the password with an authenticator code.
-            'passport.authorizations.approve', 'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy' => Requirement::Strong,
+            'mcp-oauth.admin.grants.destroy', 'users.sessions.destroy' => Requirement::Strong,
             default => Requirement::Recent,
         };
     }

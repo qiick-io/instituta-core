@@ -445,8 +445,8 @@ final class SourceSyncService
                 app(ActivityEventLoggerService::class)->scannerSkips($source, $skipped);
             }
 
-            app(NotifyOrganisationUsersService::class)->notify(
-                $source->organisation_id,
+            app(NotifyOrganisationUsersService::class)->notifyAboutSource(
+                $source,
                 new SyncFinishedNotification(
                     source: $source,
                     itemsUpserted: (int) $report['items_upserted'],
@@ -645,8 +645,8 @@ final class SourceSyncService
             ])
             ->log('source.sync_failed');
 
-        app(NotifyOrganisationUsersService::class)->notify(
-            $source->organisation_id,
+        app(NotifyOrganisationUsersService::class)->notifyAboutSource(
+            $source,
             new SyncFailedNotification(
                 source: $source,
                 reason: (string) ($report['reason'] ?? 'sync_failed'),

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\StepUp;
 
+use App\Models\Company;
 use App\Models\GitCredential;
+use App\Models\OffboardingRequest;
 use App\Models\Source;
 use App\Models\User;
 use App\Services\Authorization\EffectivePermissionResolverService;
@@ -65,7 +67,22 @@ final readonly class StepUpAuthorizationService
             }
         }
 
+        if (in_array($name, ['clients.export.store', 'clients.export.erase'], true)) {
+            $company = $request->route('company');
+            if (! $company instanceof Company || ! Gate::forUser($actor)->allows($name === 'clients.export.erase' ? 'delete' : 'update', $company)) {
+                return false;
+            }
+
+            $offboarding = $request->route('offboarding');
+            abort_if($name === 'clients.export.erase' && (! $offboarding instanceof OffboardingRequest || $offboarding->company_id !== $company->id), 404);
+
+            return true;
+        }
+
         $edited = $request->route('source');
+        if ($name === 'repositories.destroy') {
+            return $edited instanceof Source && Gate::forUser($actor)->allows('delete', $edited);
+        }
         if ($name === 'repositories.update' || $name === 'sources.reconnect') {
             return $edited instanceof Source && Gate::forUser($actor)->allows('update', $edited);
         }

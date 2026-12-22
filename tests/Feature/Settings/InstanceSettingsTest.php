@@ -217,6 +217,14 @@ it('shows the defaults until a value is saved', function (): void {
             ->where('instance.password_reject_compromised', false));
 });
 
+it('denies an inactive super-admin an instance settings write and ends the session', function (): void {
+    $user = instanceSettingsSuperAdmin();
+    $user->update(['is_active' => false]);
+
+    $this->actingAs($user)->putJson(route('instance.update'), generalSettingsPayload())->assertForbidden();
+    $this->assertGuest();
+});
+
 it('saves the general settings and the app uses them', function (): void {
     $this->actingAs(instanceSettingsSuperAdmin())
         ->put(route('instance.update'), generalSettingsPayload())

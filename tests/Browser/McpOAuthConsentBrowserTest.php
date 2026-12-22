@@ -138,10 +138,10 @@ function loopbackAuthorization(): array
     return [$client, $authorize, $verifier, $callback];
 }
 
-it('connects a loopback client and returns a code the client exchanges for a token', function (): void {
+it('confirms consent and returns a code the loopback client exchanges for a token', function (bool $hasTotp): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
     $owner = User::factory()->create();
-    $code = browserAuthenticatorCode($owner);
+    $code = $hasTotp ? browserAuthenticatorCode($owner) : null;
     app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
     $this->actingAs($owner);
     [$client, $authorize, $verifier, $callback] = loopbackAuthorization();
@@ -150,11 +150,15 @@ it('connects a loopback client and returns a code the client exchanges for a tok
     $page->click('button[type="submit"]')->waitForText('Confirm it’s you')
         ->keys('[role="alertdialog"]', 'Escape')
         ->assertDontSee('Confirm it’s you')
-        ->click('button[type="submit"]')->waitForText('Confirm it’s you')
-        ->fill('[role="alertdialog"] input[type="password"]', 'password')
-        ->fill('[role="alertdialog"] input[autocomplete="one-time-code"]', $code)
-        ->click('[role="alertdialog"] button[type="submit"]')
-        ->waitForText('Loopback callback');
+        ->click('button[type="submit"]')->waitForText('Confirm it’s you');
+
+    if ($code === null) {
+        confirmBrowserIdentity($page);
+    } else {
+        confirmBrowserIdentityStrongly($page, $code);
+    }
+
+    $page->waitForText('Loopback callback');
 
     $returned = $page->url();
     parse_str((string) parse_url($returned, PHP_URL_QUERY), $response);
@@ -170,6 +174,22 @@ it('connects a loopback client and returns a code the client exchanges for a tok
         'code_verifier' => $verifier,
         'resource' => app(McpOAuthServer::class)->resourceIdentifier(),
     ])->assertOk()->assertJsonPath('token_type', 'Bearer')->assertJsonPath('scope', 'mcp:use');
+})->with(['password-only owner' => false, 'TOTP owner' => true]);
+
+it('offers a passkey owner confirmation without a password-only option', function (): void {
+    $this->seed([PermissionSeeder::class, RoleSeeder::class]);
+    $owner = User::factory()->create();
+    $owner->passkeys()->create(['name' => 'Work', 'credential_id' => 'work-passkey', 'credential' => []]);
+    app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
+    $this->actingAs($owner);
+    [, $authorize] = loopbackAuthorization();
+
+    visit($authorize)->waitForText('This client can read the brain and report gaps.')
+        ->click('button[type="submit"]')->waitForText('Confirm it’s you')
+        ->waitForText('Continue')
+        ->assertMissing('[role="alertdialog"] input[type="password"]')
+        ->assertMissing('[role="alertdialog"] [role="radio"]')
+        ->assertDontSee('Use another method');
 });
 
 it('returns access_denied to the loopback client when the user denies', function (): void {
@@ -191,7 +211,7 @@ it('returns access_denied to the loopback client when the user denies', function
 
 it('offers a primary security footer when step-up has no eligible method', function (string $mode): void {
     $this->seed([PermissionSeeder::class, RoleSeeder::class]);
-    $owner = User::factory()->create(['password' => $mode === 'dark' ? null : 'password']);
+    $owner = User::factory()->create(['password' => null]);
     app(GrantOrganisationAccessAction::class)->execute($owner, Organisation::factory()->create(), RoleEnum::Owner);
     $this->actingAs($owner);
     [, $authorize] = loopbackAuthorization();
@@ -221,18 +241,8 @@ it('offers a primary security footer when step-up has no eligible method', funct
     $page->page()->locator(':focus')->press('Tab');
     $page->assertScript('() => document.activeElement?.textContent.trim()', 'Account recovery');
     $page->page()->locator(':focus')->press('Enter');
-    $page->waitForText('Account recovery')->assertPathIs('/settings/passkeys/recover');
-
-    if ($mode === 'dark') {
-        // An account with no password and no factor has nothing to confirm with.
-        $page->assertSee('Contact your Instituta administrator to restore a confirmation method.');
-
-        return;
-    }
-
-    $page->assertSee('Open Security to set up a passkey or an authenticator app.')
-        ->click('a:has-text("Security")');
-    confirmBrowserIdentity($page, isDialog: false)->assertPathIs('/settings/security');
+    $page->waitForText('Account recovery')->assertPathIs('/settings/passkeys/recover')
+        ->assertSee('Contact your Instituta administrator to restore a confirmation method.');
 })->with(['light', 'dark']);
 
 it('keeps the consent controls unmounted inside a frame', function (): void {

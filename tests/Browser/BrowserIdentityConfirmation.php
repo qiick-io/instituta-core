@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Models\User;
 use Laravel\Fortify\Fortify;
-use Pest\Browser\Support\Selector;
 use PragmaRX\Google2FA\Google2FA;
 
 /** Complete the shared password prompt, on its own page or over a submitted draft. */
@@ -46,9 +45,16 @@ function confirmBrowserTwoFactorSetup(mixed $page): mixed
 
 function chooseBrowserPassword(mixed $page): mixed
 {
-    return $page
-        ->click(Selector::getByRoleSelector('button', ['name' => 'Use another method', 'exact' => true]))
-        ->click(Selector::getByRoleSelector('button', ['name' => 'Current password', 'exact' => true]));
+    $passwordInput = 'input[autocomplete="current-password"]';
+    $passwordChoice = 'text=Enter the password for this account.';
+
+    $page->page()->locator($passwordInput.', [role="radio"]')->first()->waitFor();
+
+    if ($page->page()->locator($passwordInput)->count() === 0) {
+        $page->click($passwordChoice);
+    }
+
+    return $page->assertVisible($passwordInput);
 }
 
 /**

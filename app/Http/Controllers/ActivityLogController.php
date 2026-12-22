@@ -10,6 +10,7 @@ use App\Models\Activity;
 use App\Models\User;
 use App\Services\ActivityLogQueryService;
 use App\Services\FilterableActivityEventsService;
+use App\Services\SettingsRepositoryService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
@@ -28,6 +29,7 @@ final class ActivityLogController extends Controller
 
     public function __construct(
         private readonly ActivityLogQueryService $activityLogs,
+        private readonly SettingsRepositoryService $settings,
     ) {}
 
     public function index(IndexActivityLogRequest $request): Response
@@ -40,6 +42,7 @@ final class ActivityLogController extends Controller
 
         $organisationId = $this->activityLogs->organisationIdForOwner($user);
         $filters = $this->activityLogs->resolvedFilters($request);
+        $retentionDays = $this->settings->activityRetentionDays();
 
         if ($organisationId === null) {
             return Inertia::render('activity/index', [
@@ -60,7 +63,7 @@ final class ActivityLogController extends Controller
                 'events' => FilterableActivityEventsService::all(),
                 'logNames' => $this->activityLogs->logNames(),
                 'filters' => $filters,
-                'retention_days' => (int) config('activitylog.clean_after_days', 365),
+                'retention_days' => $retentionDays,
                 'exportRowLimit' => self::EXPORT_ROW_LIMIT,
             ]);
         }
@@ -76,7 +79,7 @@ final class ActivityLogController extends Controller
             'events' => FilterableActivityEventsService::all(),
             'logNames' => $this->activityLogs->logNames(),
             'filters' => $filters,
-            'retention_days' => (int) config('activitylog.clean_after_days', 365),
+            'retention_days' => $retentionDays,
             'exportRowLimit' => self::EXPORT_ROW_LIMIT,
         ]);
     }

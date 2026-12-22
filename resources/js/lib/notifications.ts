@@ -212,9 +212,6 @@ export function toNotificationItem(
         freeze_activated: {
             icon: Snowflake,
             title: i18n.t('notifications.types.freezeActivated.title'),
-            body: i18n.t('notifications.types.freezeActivated.body', {
-                reason,
-            }),
         },
     };
 

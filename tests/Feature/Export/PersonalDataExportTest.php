@@ -10,11 +10,13 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Enums\RoleEnum as AppRoleEnum;
 use App\Models\Activity;
 use App\Models\ApiKey;
+use App\Models\Company;
 use App\Models\ContextFreeze;
 use App\Models\Organisation;
 use App\Models\Principal;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Notifications\GapReportedNotification;
 use App\Services\PersonalDataExportService;
 use App\Services\SettingsRepositoryService;
 use Database\Seeders\PermissionSeeder;
@@ -143,6 +145,38 @@ it('exports the person\'s data in every organisation in the F37 shape', function
         ->and($instituta['gap_reports']['rows'][0])->toMatchArray(['organisation_id' => $this->organisationA->id, 'summary' => 'Exporta gap'])
         ->and($instituta['context_freezes']['rows'][0]['reason'])->toBe('Exporta freeze')
         ->and($instituta)->toHaveKeys(['agent_conversations', 'agent_conversation_messages', 'activity_log']);
+});
+
+it('redacts legacy gap notification text outside the export subject’s client perimeter', function (): void {
+    $clientA = Company::factory()->client()->create(['organisation_id' => $this->organisationA->id]);
+    $clientB = Company::factory()->client()->create(['organisation_id' => $this->organisationA->id]);
+    $reporter = principalIn(otherPerson($this->organisationA), $this->organisationA);
+    $guest = User::factory()->create();
+    $principal = Principal::factory()->create(['user_id' => $guest->id, 'organisation_id' => $this->organisationA->id]);
+    createBrainGrant([
+        'principal_id' => $principal->id,
+        'scope_type' => ScopeTypeEnum::Company,
+        'scope_id' => $clientB->id,
+        'role' => RoleEnum::Guest,
+    ]);
+    $gap = gapReport($reporter, [
+        'company_id' => $clientA->id,
+        'scope_type' => ScopeTypeEnum::Company->value,
+        'scope_id' => $clientA->id,
+        'summary' => 'Private wording from client A',
+    ]);
+    $guest->notifications()->create([
+        'id' => Str::uuid()->toString(),
+        'type' => GapReportedNotification::class,
+        'data' => ['type' => 'gap_reported', 'gap_report_id' => $gap, 'title' => 'Private wording from client A'],
+    ]);
+
+    $this->actingAs($guest);
+    $document = app(PersonalDataExportService::class)->export($guest, 'cli');
+    $notification = $document['packages']['instituta']['notifications']['rows'][0];
+
+    expect(json_decode($notification['data'], true))->toBe(['type' => 'gap_reported']);
+    expect(json_encode($document))->not->toContain('Private wording from client A');
 });
 
 it('exports the records of the agents the person owns', function (): void {

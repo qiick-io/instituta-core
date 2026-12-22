@@ -10,7 +10,7 @@ use App\Models\Item;
 use App\Models\ItemSection;
 use App\Models\User;
 use App\Services\PerimeterScopeColumnsService;
-use InvalidArgumentException;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Drafts the markdown for the propose drawer (#203): the whole item, one section, or a new file,
@@ -27,7 +27,7 @@ final class ProposalDraftService
     ) {}
 
     /**
-     * @throws InvalidArgumentException When the item or section is not in the perimeter.
+     * @throws ValidationException When the item or section is not in the perimeter.
      */
     public function draft(User $user, PerimeterData $perimeter, string $request, ?string $stableKey, ?string $sectionAnchor): string
     {
@@ -53,7 +53,7 @@ final class ProposalDraftService
         $item = Item::query()->withinPerimeter($perimeter)->where('stable_key', $stableKey)->widestScopeFirst()->first();
 
         if (! $item instanceof Item) {
-            throw new InvalidArgumentException('No item with this stable_key in your perimeter.');
+            throw ValidationException::withMessages(['stable_key' => __('No item with this stable_key in your perimeter.')]);
         }
 
         if ($sectionAnchor !== null) {
@@ -61,7 +61,7 @@ final class ProposalDraftService
             $section = $item->sections()->where('anchor', $sectionAnchor)->first();
 
             if ($section === null || $section->markdown === null) {
-                throw new InvalidArgumentException('No section with this anchor in the item.');
+                throw ValidationException::withMessages(['section_anchor' => __('No section with this anchor in the item.')]);
             }
 
             return $section->markdown;

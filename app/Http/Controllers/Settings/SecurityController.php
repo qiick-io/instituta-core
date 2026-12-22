@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Settings;
 
 use App\Actions\ClearAbandonedAuthenticatorEnrollmentAction;
+use App\Actions\RevokeBrowserSessionsAction;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\EnsureActiveBrowserSessionMiddleware;
 use App\Http\Requests\Settings\PasswordUpdateRequest;
 use App\Http\Requests\Settings\TwoFactorAuthenticationRequest;
 use App\Models\User;
@@ -102,9 +104,12 @@ class SecurityController extends Controller
         $user = $request->user();
         abort_unless($user instanceof User, 403);
 
-        $user->update([
+        $user->forceFill([
             'password' => app(PasswordPolicyService::class)->validatedHash((string) $request->string('password'), $user),
         ]);
+
+        app(RevokeBrowserSessionsAction::class)->afterCredentialsChange($user, $request->session()->getId());
+        $request->session()->put(EnsureActiveBrowserSessionMiddleware::VERSION, $user->browser_session_version);
 
         app(ActivityEventLoggerService::class)->settingsUpdated($user, ['password']);
 

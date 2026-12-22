@@ -1,4 +1,8 @@
 {
+    "pagination": {
+        "previous": "Zurück",
+        "next": "Weiter"
+    },
     "oauth": {
         "authorize": {
             "title": "MCP-Client verbinden"
@@ -398,7 +402,7 @@
             "retentionTitle": "Datenaufbewahrung",
             "retentionDescription": "Wie lange Instituta das Aktivitätsprotokoll behält. Ältere Einträge werden täglich gelöscht.",
             "activityRetentionDays": "Aktivitätsprotokoll (Tage)",
-            "activityRetentionDaysHint": "Aktivitätsprotokolleinträge älter als dieser Wert werden gelöscht.",
+            "activityRetentionDaysHint": "Allgemeine Aktivitäten werden nach dieser Anzahl an Tagen gelöscht. Sicherheitsereignisse werden mindestens 730 Tage aufbewahrt.",
             "loginLockoutThreshold": "Fehlversuche vor Sperre",
             "loginLockoutThresholdDescription": "Falsche Passwörter für ein Konto, bevor es gesperrt wird.",
             "loginLockoutMinutes": "Sperrdauer (Minuten)",
@@ -2464,8 +2468,17 @@
         "recoveryCode": "Wiederherstellungscode",
         "code": "Authenticator-Code eingeben",
         "password": "Aktuelles Passwort",
+        "methodPassword": "Passwort",
         "confirm": "Bestätigen",
         "anotherMethod": "Andere Methode verwenden",
+        "methodChoice": "Bestätigungsmethode",
+        "continue": "Weiter",
+        "passkeyDescription": "Mit dem Passkey auf diesem Gerät bestätigen.",
+        "totpDescription": "Einen Code aus der Authenticator-App eingeben.",
+        "passwordDescription": "Das Passwort dieses Kontos eingeben.",
+        "passwordAndTotpDescription": "Passwort und Authenticator-Code eingeben.",
+        "identityProviderDescription": "Erneut beim verknüpften Anbieter anmelden.",
+        "recoveryCodeDescription": "Einen gespeicherten Wiederherstellungscode verwenden.",
         "loading": "Verfügbare Methoden werden geprüft…",
         "loadFailed": "Verfügbare Bestätigungsmethoden konnten nicht geprüft werden.",
         "blocked": "Für diese Aktion ist keine geeignete Bestätigungsmethode verfügbar.",
@@ -2513,5 +2526,31 @@
         "deleteConfirm": "Passkey entfernen",
         "unsupported": "Passkeys werden in diesem Browser nicht unterstützt.",
         "needHttps": "Passkeys benötigen HTTPS."
+    },
+    "instanceHealth": {
+        "title": "Instanzzustand",
+        "status": {
+            "ok": "OK",
+            "warning": "Warnung",
+            "failing": "Fehler"
+        },
+        "queue": "Warteschlange",
+        "scheduler": "Scheduler",
+        "database": "Datenbank",
+        "cache": "Cache",
+        "disk": "Speicher",
+        "version": "Version",
+        "queueDetail": "{{pending}} wartend, {{failed}} fehlgeschlagen",
+        "failedCapped": "{{failed}}+",
+        "schedulerNever": "Nie gelaufen",
+        "schedulerLastRun": "Letzter Lauf {{time}}",
+        "schedulerLate": "Verspätet, letzter Lauf {{time}}",
+        "reachable": "Erreichbar",
+        "unreachable": "Nicht erreichbar",
+        "unavailable": "Nicht verfügbar",
+        "diskDetail": "{{percent}} belegt, {{free}} frei",
+        "versionDetail": "{{version}} · {{build}}",
+        "detailsInExcubia": "Details in Excubia",
+        "readFailed": "Der Zustand konnte nicht gelesen werden. Der Rest des Dashboards bleibt unverändert."
     }
 }
