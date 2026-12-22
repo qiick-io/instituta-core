@@ -81,7 +81,7 @@ final class ProposalQueryService
         /** @var list<string> $itemIds */
         $itemIds = array_values($page->pluck('id')->all());
 
-        $this->audit->record(
+        $this->audit->recordRead(
             toolOrEndpoint: $surface === 'mcp' ? 'instituta_list_proposals' : 'GET /proposals',
             perimeter: $perimeter,
             apiKey: $apiKey,

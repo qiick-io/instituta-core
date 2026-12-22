@@ -17,6 +17,7 @@ use App\Models\User;
 use App\Notifications\GapReportedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ContractAuditService;
+use App\Services\CredentialLockService;
 use App\Services\IdempotencyKeyService;
 use App\Services\NotifyOrganisationUsersService;
 use App\Services\PerimeterScopeColumnsService;
@@ -52,9 +53,15 @@ final readonly class ReportGapAction
         }
 
         $related = array_map(fn (array $entry): array => $this->relatedEntry($perimeter, $entry['item'], $entry['anchor']), $payload->related);
+        $apiKey?->loadMissing('principal.user');
+        $causer = $apiKey?->principal?->user;
 
-        $gapReport = DB::transaction(function () use ($perimeter, $apiKey, $payload, $surface, $idempotency, $organisationId, $companyId, $productId, $related): GapReport {
+        $gapReport = DB::transaction(function () use ($perimeter, $apiKey, $payload, $surface, $idempotency, $organisationId, $companyId, $productId, $related, $causer): GapReport {
             $binding = app(IdempotencyKeyService::class)->bindable($apiKey, $idempotency);
+            if ($binding === null) {
+                app(CredentialLockService::class)->share($perimeter->principalId, $apiKey?->id);
+            }
+
             $gapReport = GapReport::query()->create([
                 'organisation_id' => $organisationId,
                 'company_id' => $companyId,
@@ -74,8 +81,6 @@ final readonly class ReportGapAction
 
             $this->audit->record($surface === 'mcp' ? 'instituta_feedback' : 'POST /gaps', $perimeter, $apiKey, array_column($related, 'item'));
 
-            $apiKey?->loadMissing('principal.user');
-            $causer = $apiKey?->principal?->user;
             $this->activity->gapReport('reported', $gapReport, $causer instanceof User ? $causer : null, [
                 'organisation_id' => $organisationId,
                 'gap_report_id' => $gapReport->id,
@@ -84,7 +89,7 @@ final readonly class ReportGapAction
             ]);
 
             return $gapReport;
-        });
+        }, attempts: 3);
 
         // After commit and failure-isolated: a lost notice must not turn a stored report into an error.
         rescue(fn () => $this->notifier->notifyAboutGap($gapReport, new GapReportedNotification($gapReport)));

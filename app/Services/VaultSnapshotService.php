@@ -9,6 +9,7 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Support\MarkdownStructureParser;
 use App\Enums\ContractErrorCodeEnum;
 use App\Exceptions\ContractException;
+use App\Exceptions\McpDatabaseTimeoutException;
 use App\Models\AgentSession;
 use App\Models\ApiKey;
 use App\Models\Item;
@@ -23,8 +24,10 @@ use App\Services\Authorization\SharedSourceReadService;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
+use PDOException;
 
 /** Resolves snapshot selectors and projects historical rows through today's resource evaluator. */
 final readonly class VaultSnapshotService
@@ -82,16 +85,23 @@ final readonly class VaultSnapshotService
         return $this->versions($perimeter)->where('label', $label)->first();
     }
 
-    public function mint(PerimeterData $perimeter, ApiKey $apiKey, VaultVersion $vault): string
+    /** A context remains usable via its snapshot label if a session cannot be stored. */
+    public function mint(PerimeterData $perimeter, ApiKey $apiKey, VaultVersion $vault): ?string
     {
-        return AgentSession::query()->create([
-            // Random UUIDs keep the handle opaque. Credential and scope are checked again on use.
-            'api_key_id' => $apiKey->id,
-            'scope_type' => $perimeter->scopeType,
-            'scope_id' => $perimeter->scopeId,
-            'vault_version_id' => $vault->id,
-            'started_at' => now(),
-        ])->getKey();
+        try {
+            return DB::transaction(fn (): string => AgentSession::query()->create([
+                // Random UUIDs keep the handle opaque. Credential and scope are checked again on use.
+                'api_key_id' => $apiKey->id,
+                'scope_type' => $perimeter->scopeType,
+                'scope_id' => $perimeter->scopeId,
+                'vault_version_id' => $vault->id,
+                'started_at' => now(),
+            ])->getKey(), attempts: 3);
+        } catch (PDOException|McpDatabaseTimeoutException $exception) {
+            report($exception);
+
+            return null;
+        }
     }
 
     /** @return Builder<ItemRevision> */

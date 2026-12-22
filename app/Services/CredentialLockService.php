@@ -54,6 +54,19 @@ final class CredentialLockService
     }
 
     /**
+     * Take the credential's foreign-key locks in the same order as lifecycle writers.
+     * Use at the start of transactions that only reference these rows.
+     */
+    public function share(string $principalId, ?string $apiKeyId): void
+    {
+        Principal::query()->sharedLock()->find($principalId, ['id']);
+
+        if ($apiKeyId !== null) {
+            ApiKey::query()->sharedLock()->find($apiKeyId, ['id']);
+        }
+    }
+
+    /**
      * These principals and every agent they own, at any depth, as the access directory walks the
      * subtree for deactivation and erasure.
      *

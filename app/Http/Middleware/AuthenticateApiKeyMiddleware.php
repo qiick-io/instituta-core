@@ -4,21 +4,20 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Actions\TouchApiKeyUsageAction;
 use App\Enums\ApiKeyScopeEnum;
 use App\Enums\ContractErrorCodeEnum;
-use App\Models\ApiKey;
 use App\Services\ApiKeyIssuerService;
 use App\Services\BrainRequestScopeService;
 use App\Services\McpApiKeyLifetimeService;
-use Carbon\CarbonImmutable;
 use Closure;
+use Illuminate\Contracts\Database\ConcurrencyErrorDetector;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\RateLimiter;
 use InvalidArgumentException;
 use Qiick\Access\Data\ActorContextData;
 use Qiick\Access\Enums\ActorKindEnum;
 use Qiick\Access\Laravel\AccessContext;
-use Qiick\ApiKeys\ApiKeyUsageService;
 use Qiick\ApiKeys\FailedAttemptLimiterService;
 use Symfony\Component\HttpFoundation\Response;
 use Throwable;
@@ -43,7 +42,7 @@ final class AuthenticateApiKeyMiddleware
         private readonly BrainRequestScopeService $perimeters,
         private readonly McpApiKeyLifetimeService $mcpLifetime,
         private readonly FailedAttemptLimiterService $failedAttempts,
-        private readonly ApiKeyUsageService $usageRecorder,
+        private readonly TouchApiKeyUsageAction $touchUsage,
     ) {}
 
     /**
@@ -147,7 +146,8 @@ final class AuthenticateApiKeyMiddleware
                 return $response;
             }
 
-            RateLimiter::hit($rateKey, self::RATE_LIMIT_WINDOW_SECONDS);
+            retry(3, fn () => RateLimiter::hit($rateKey, self::RATE_LIMIT_WINDOW_SECONDS),
+                when: fn (Throwable $exception): bool => app(ConcurrencyErrorDetector::class)->causedByConcurrencyError($exception));
         }
 
         try {
@@ -161,7 +161,7 @@ final class AuthenticateApiKeyMiddleware
             return $this->invalidToken($request, 'API key cannot be resolved.');
         }
 
-        $this->touchLastUsed($key, $clientIp);
+        $this->touchUsage->execute($key, $clientIp);
 
         // API-key auth binds the key on the request only — never a web session.
         $request->attributes->set('instituta.api_key', $key);
@@ -175,28 +175,6 @@ final class AuthenticateApiKeyMiddleware
         } finally {
             $context->pop();
         }
-    }
-
-    /** The first request and a changed IP must be visible even inside the write throttle. */
-    private function touchLastUsed(ApiKey $key, string $clientIp): void
-    {
-        $now = CarbonImmutable::now();
-
-        if (! $this->usageRecorder->shouldRecord(
-            $now,
-            $key->last_used_at?->toDateTimeImmutable(),
-            $key->last_used_ip,
-            $clientIp,
-            (int) config('api-keys.usage_throttle_seconds', ApiKeyUsageService::DEFAULT_THROTTLE_SECONDS),
-            (bool) config('api-keys.usage_bypass_throttle_on_ip_change', true),
-        )) {
-            return;
-        }
-
-        $key->forceFill([
-            'last_used_at' => $now,
-            'last_used_ip' => $clientIp,
-        ])->saveQuietly();
     }
 
     private function bearerToken(Request $request): ?string

@@ -43,7 +43,6 @@ use Illuminate\Support\Enumerable;
 use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
-use PDOException;
 use RuntimeException;
 use Throwable;
 
@@ -128,7 +127,7 @@ final class IndexedContractService
             ...$this->freezeMeta($this->activeFreeze($perimeter)),
         ];
 
-        $this->audit->record('instituta_scopes', $perimeter, $apiKey);
+        $this->audit->recordRead('instituta_scopes', $perimeter, $apiKey);
 
         return $payload;
     }
@@ -173,7 +172,7 @@ final class IndexedContractService
             /** @var list<string> $itemIds */
             $itemIds = array_values($page->pluck('id')->all());
 
-            $this->audit->record(
+            $this->audit->recordRead(
                 'instituta_list',
                 $perimeter,
                 $apiKey,
@@ -217,7 +216,7 @@ final class IndexedContractService
                 $references[] = ['title' => $item->title, 'uri' => $item->citation()['uri']];
             }
 
-            $this->audit->record('skill://instituta-'.$area.'/SKILL.md', $perimeter, $apiKey, $itemIds);
+            $this->audit->recordRead('skill://instituta-'.$area.'/SKILL.md', $perimeter, $apiKey, $itemIds);
 
             return $references;
         });
@@ -250,22 +249,13 @@ final class IndexedContractService
                 throw new ContractException(ContractErrorCodeEnum::ValidationFailed, self::INVALID_PRODUCT_SELECTOR);
             }
 
-            try {
-                $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, $visibleProduct);
-                $policyRanking = $productId === null ? null : $this->policyRanking(
-                    $productId, $visibleProduct === null ? [] : ($this->resolvedEntries(
-                        $perimeter, $productId, $area, false, $read, shouldResolveOnlyPolicies: true, visibleProduct: $visibleProduct,
-                    ) ?? []),
-                );
-                ['mode' => $modeUsed, 'results' => $results] = $this->searchFor($perimeter, $items, $q, $limit, $mode, $read, $embedding, $policyRanking);
-            } catch (RuntimeException $exception) {
-                // A failed SQL statement can leave the read transaction unable to write an audit.
-                if (! $exception instanceof PDOException) {
-                    $this->audit->record('instituta_search', $perimeter, $apiKey, []);
-                }
-
-                throw $exception;
-            }
+            $items = $this->searchItemsQuery($perimeter, $area, $productId, $read, $visibleProduct);
+            $policyRanking = $productId === null ? null : $this->policyRanking(
+                $productId, $visibleProduct === null ? [] : ($this->resolvedEntries(
+                    $perimeter, $productId, $area, false, $read, shouldResolveOnlyPolicies: true, visibleProduct: $visibleProduct,
+                ) ?? []),
+            );
+            ['mode' => $modeUsed, 'results' => $results] = $this->searchFor($perimeter, $items, $q, $limit, $mode, $read, $embedding, $policyRanking);
 
             /** @var list<string> $itemIds */
             $itemIds = array_values(array_unique(array_map(
@@ -273,7 +263,7 @@ final class IndexedContractService
                 $results,
             )));
 
-            $this->audit->record('instituta_search', $perimeter, $apiKey, $itemIds);
+            $this->audit->recordRead('instituta_search', $perimeter, $apiKey, $itemIds);
 
             return [
                 'mode' => $modeUsed,
@@ -308,23 +298,23 @@ final class IndexedContractService
     ): array {
         $productId ??= $perimeter->scopeType === ScopeTypeEnum::Product ? $perimeter->scopeId : null;
 
-        return $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget): array {
+        [$payload, $vault] = $this->readWithQueryEmbedding($perimeter, $snapshot, $q, $area, $productId, HybridSearchService::MODE_HYBRID, function (VaultReadData $read, ?QueryEmbeddingData $embedding) use ($perimeter, $apiKey, $q, $productId, $area, $budget): array {
             $vault = $read->snapshot;
             if ($read->usesLiveIndex() && $read->freeze === null) {
                 $vault = $this->snapshots()->latest($perimeter);
             }
 
-            $payload = $this->contextPack($perimeter, $apiKey, $q, $productId, $area, $budget, $read, $embedding);
-
-            if ($vault !== null) {
-                $payload['snapshot'] = $vault->label;
-                $payload['session'] = $apiKey === null ? null : $this->snapshots()->mint($perimeter, $apiKey, $vault);
-            }
-
-            $payload['response_token_estimate'] = TokenEstimator::forText((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
-
-            return $payload;
+            return [$this->contextPack($perimeter, $apiKey, $q, $productId, $area, $budget, $read, $embedding), $vault];
         }, $embeddingTimeoutSeconds);
+
+        if ($vault !== null) {
+            $payload['snapshot'] = $vault->label;
+            $payload['session'] = $apiKey === null ? null : $this->snapshots()->mint($perimeter, $apiKey, $vault);
+        }
+
+        $payload['response_token_estimate'] = TokenEstimator::forText((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+
+        return $payload;
     }
 
     /** @return array<string, mixed> */
@@ -527,7 +517,7 @@ final class IndexedContractService
             ];
         }
 
-        $this->audit->record('instituta_context', $perimeter, $apiKey, array_values(array_unique($includedItemIds)), $tokensUsed);
+        $this->audit->recordRead('instituta_context', $perimeter, $apiKey, array_values(array_unique($includedItemIds)), $tokensUsed);
 
         return [
             'q' => $q,
@@ -708,7 +698,7 @@ final class IndexedContractService
 
             [$page, $nextCursor] = $this->visibleChangePage($query, $perimeter, $read, $companyId, $limit);
 
-            $this->audit->record('instituta_changes', $perimeter, $apiKey, array_values(array_unique(array_map(
+            $this->audit->recordRead('instituta_changes', $perimeter, $apiKey, array_values(array_unique(array_map(
                 static fn (ItemChange $change): string => $change->item_id,
                 $page->all(),
             ))));
@@ -1018,7 +1008,7 @@ final class IndexedContractService
         return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $isMarkdownOnly): ?array {
             $item = $this->findItem($perimeter, $id, $read);
             if ($item === null) {
-                $this->audit->record('instituta_get', $perimeter, $apiKey, []);
+                $this->audit->recordRead('instituta_get', $perimeter, $apiKey, []);
 
                 return null;
             }
@@ -1070,7 +1060,7 @@ final class IndexedContractService
                 $payload['response_token_estimate'] = TokenEstimator::forText((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
             }
 
-            $this->audit->record('instituta_get', $perimeter, $apiKey, [$item->id]);
+            $this->audit->recordRead('instituta_get', $perimeter, $apiKey, [$item->id]);
 
             return $payload;
         });
@@ -1091,7 +1081,7 @@ final class IndexedContractService
         return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $anchor): ?array {
             $item = $this->findItem($perimeter, $id, $read);
             $section = $item === null ? null : $this->readSection($item, $anchor);
-            $this->audit->record('instituta_get_section', $perimeter, $apiKey, $item === null ? [] : [$item->id]);
+            $this->audit->recordRead('instituta_get_section', $perimeter, $apiKey, $item === null ? [] : [$item->id]);
 
             return $item === null || $section === null ? null : $this->sectionPayload($item, $section, $read);
         });
@@ -1143,7 +1133,7 @@ final class IndexedContractService
                 ];
             }
 
-            $this->audit->record('instituta_get_sections', $perimeter, $apiKey, array_values(array_unique($readItemIds)));
+            $this->audit->recordRead('instituta_get_sections', $perimeter, $apiKey, array_values(array_unique($readItemIds)));
 
             return ['sections' => $answeredSections];
         });
@@ -1239,7 +1229,7 @@ final class IndexedContractService
         return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $tableKey, $filter): ?array {
             $item = $this->findItem($perimeter, $id, $read);
             if ($item === null) {
-                $this->audit->record('instituta_table', $perimeter, $apiKey, []);
+                $this->audit->recordRead('instituta_table', $perimeter, $apiKey, []);
 
                 return null;
             }
@@ -1248,7 +1238,7 @@ final class IndexedContractService
                 ? $item->structuredTables->firstWhere('table_key', $tableKey)
                 : $item->structuredTables()->where('table_key', $tableKey)->first();
             if ($table === null) {
-                $this->audit->record('instituta_table', $perimeter, $apiKey, [$item->id]);
+                $this->audit->recordRead('instituta_table', $perimeter, $apiKey, [$item->id]);
 
                 return null;
             }
@@ -1266,7 +1256,7 @@ final class IndexedContractService
                 })->values();
             }
 
-            $this->audit->record('instituta_table', $perimeter, $apiKey, [$item->id]);
+            $this->audit->recordRead('instituta_table', $perimeter, $apiKey, [$item->id]);
 
             return [
                 'id' => $item->id,
@@ -1288,14 +1278,14 @@ final class IndexedContractService
         return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id): ?array {
             $item = $this->findItem($perimeter, $id, $read);
             if ($item === null) {
-                $this->audit->record('instituta_outline', $perimeter, $apiKey, []);
+                $this->audit->recordRead('instituta_outline', $perimeter, $apiKey, []);
 
                 return null;
             }
 
             $sections = $item->loadMissing('sections')->sections->sortBy('position')->values();
 
-            $this->audit->record('instituta_outline', $perimeter, $apiKey, [$item->id]);
+            $this->audit->recordRead('instituta_outline', $perimeter, $apiKey, [$item->id]);
 
             return [
                 'id' => $item->id,
@@ -1339,12 +1329,12 @@ final class IndexedContractService
             $entries = $this->resolvedEntries($perimeter, $productId, $area, $includeInactive, $read);
 
             if ($entries === null) {
-                $this->audit->record('instituta_resolve', $perimeter, $apiKey, []);
+                $this->audit->recordRead('instituta_resolve', $perimeter, $apiKey, []);
 
                 return null;
             }
 
-            $this->audit->record('instituta_resolve', $perimeter, $apiKey);
+            $this->audit->recordRead('instituta_resolve', $perimeter, $apiKey);
 
             return [
                 'product_id' => $productId,
@@ -1512,7 +1502,7 @@ final class IndexedContractService
             $depth = max(1, min(2, $depth));
             $item = $this->findItem($perimeter, $id, $read);
             if ($item === null) {
-                $this->audit->record('instituta_graph', $perimeter, $apiKey, []);
+                $this->audit->recordRead('instituta_graph', $perimeter, $apiKey, []);
 
                 return ['nodes' => [], 'edges' => [], ...$this->freezeMeta($read->freeze)];
             }
@@ -1561,7 +1551,7 @@ final class IndexedContractService
                 $frontier = $next;
             }
 
-            $this->audit->record('instituta_graph', $perimeter, $apiKey, array_keys($nodes));
+            $this->audit->recordRead('instituta_graph', $perimeter, $apiKey, array_keys($nodes));
 
             return [
                 'nodes' => array_values($nodes),
@@ -1655,8 +1645,10 @@ final class IndexedContractService
      * embedding, release the lock for the provider call and reselect the vault and perimeter
      * against the current data before using the vector.
      *
-     * @param  Closure(VaultReadData, ?QueryEmbeddingData): array<string, mixed>  $read
-     * @return array<string, mixed>
+     * @template TResult of array
+     *
+     * @param  Closure(VaultReadData, ?QueryEmbeddingData): TResult  $read
+     * @return TResult
      */
     private function readWithQueryEmbedding(
         PerimeterData $perimeter,

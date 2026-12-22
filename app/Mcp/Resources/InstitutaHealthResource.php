@@ -35,7 +35,7 @@ class InstitutaHealthResource extends Resource
             return Response::error(ContractErrorCodeEnum::Forbidden->mcpText('Brain health is for owner keys.'));
         }
 
-        $audit->record('instituta_health', $perimeter, $this->brain->apiKey(), []);
+        $audit->recordRead('instituta_health', $perimeter, $this->brain->apiKey(), []);
 
         return $this->brain->resourceJson($health->check($perimeter));
     }

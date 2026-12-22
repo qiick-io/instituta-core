@@ -330,6 +330,38 @@ it('hands database failures to the exception handler and returns a generic MCP t
     'changes failed' => ['instituta_changes', ['since' => '2026-01-01T00:00:00Z'], 1028],
 ]);
 
+it('returns a context when a bookkeeping write fails', function (string $statement, string $table): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
+    Exceptions::fake();
+    $connection = DB::connection();
+    $prefix = $statement.' '.$connection->getQueryGrammar()->wrapTable($table).' ';
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($prefix): void {
+        if (str_starts_with($query, $prefix)) {
+            $exception = new PDOException('Bookkeeping write failed.');
+            $exception->errorInfo = ['HY000', 1205, 'Bookkeeping write failed.'];
+
+            throw new QueryException('mysql', $query, $bindings, $exception);
+        }
+    });
+
+    $response = mcpHttpCall($seed['plain'], 'tools/call', [
+        'name' => 'instituta_context',
+        'arguments' => ['q' => 'return policy'],
+    ])->assertOk()
+        ->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.snapshot', $vault->label)
+        ->assertDontSee('Bookkeeping write failed.');
+
+    expect($response->json('result.structuredContent.session') === null)->toBe($table === 'agent_sessions');
+    Exceptions::assertReported(fn (QueryException $exception): bool => str_starts_with($exception->getSql(), $prefix));
+})->with([
+    'key usage' => ['update', 'api_keys'],
+    'audit row' => ['insert into', 'contract_calls'],
+    'session' => ['insert into', 'agent_sessions'],
+]);
+
 it('returns a retryable transport response for a tool database disconnect', function (): void {
     config(['instituta.mcp.enabled' => true, 'app.debug' => true]);
     $seed = seedOwnerKey();
