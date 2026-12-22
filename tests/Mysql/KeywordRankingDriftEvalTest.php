@@ -33,4 +33,4 @@ it('preserves MySQL keyword retrieval quality against the complete authorized ra
     expect(array_filter(array_column($indexed, 'failures', 'id')))->toBe([]);
     expect($assessment->regressions($metrics, $assessment->retrievalTotals($reference)))->toBe([]);
     expect($assessment->regressions($metrics, $baseline['retrieval']))->toBe([]);
-})->with(['v1', 'v2', 'v3', 'v4']);
+})->with(['v1', 'v2', 'v3', 'v4', 'v5']);

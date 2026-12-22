@@ -35,9 +35,13 @@ it('searches every full-coverage band before collecting partial matches', functi
     $organisationId = 'c0d04119-6436-4bdf-b52c-77db3e32e0b0';
     $coverage = iterator_to_array(MysqlKeywordLexemesService::relevanceQueries($organisationId, ['quartz', 'reactor']));
     $single = iterator_to_array(MysqlKeywordLexemesService::relevanceQueries($organisationId, ['quartz']));
+    $partials = MysqlKeywordLexemesService::partialQueries($organisationId, ['quartz', 'reactor']);
 
-    expect($coverage)->toHaveCount(8);
-    expect(array_map(fn (string $query): int => substr_count($query, '+'), $coverage))->toBe([2, 2, 2, 2, 0, 0, 0, 0]);
+    expect($coverage)->toHaveCount(4);
+    expect(array_map(fn (string $query): int => substr_count($query, '+'), $coverage))->toBe([2, 2, 2, 2]);
     expect($coverage[3])->toContain(MysqlKeywordLexemesService::cohortPrefix($organisationId, 3));
     expect($single)->toHaveCount(4);
+    expect($partials)->toHaveCount(2)
+        ->and(explode(' ', $partials[0]))->toHaveCount(4)
+        ->and($partials[0])->not->toContain('+');
 });

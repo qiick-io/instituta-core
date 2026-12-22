@@ -109,7 +109,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
 
     /**
      * The native score depends on the entire full-text table. Use MATCH only for membership
-     * and order the authorized shortlist by stable, section-local fields.
+     * and calculate word frequencies within the authorized shortlist corpus.
      *
      * @param  non-empty-list<string>  $terms
      * @return list<SearchHit>
@@ -163,8 +163,7 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
     }
 
     /**
-     * Reserve the shortlist for full word coverage across every length band first. Section
-     * length breaks ties within a tier. Partial matches fill any remaining slots.
+     * Reserve the shortlist for full word coverage first, then rank partials across all bands.
      *
      * @param  list<string>  $words
      * @return list<string>
@@ -177,11 +176,59 @@ final class MysqlKeywordSearchDriver implements SearchIndexContract
         foreach (MysqlKeywordLexemesService::relevanceQueries($organisationId, $words) as $booleanQuery) {
             $sectionIds = [...$sectionIds, ...$this->shortlist($booleanQuery, $allowedItems, $sectionIds, $allowedItemIds)];
             if (count($sectionIds) === self::CANDIDATE_LIMIT) {
-                break;
+                return $sectionIds;
             }
         }
 
-        return $sectionIds;
+        $wordQueries = MysqlKeywordLexemesService::partialQueries($organisationId, $words);
+        if (count($wordQueries) === 1) {
+            return $sectionIds;
+        }
+
+        return [...$sectionIds, ...$this->rankPartialMatches($wordQueries, $allowedItems, $sectionIds)];
+    }
+
+    /**
+     * Use coverage and rarity from authorized postings so longer answers to sentence
+     * queries can reach the shortlist.
+     *
+     * @param  list<string>  $wordQueries
+     * @param  list<string>  $selectedSectionIds
+     * @return list<string>
+     */
+    private function rankPartialMatches(array $wordQueries, Builder $allowedItems, array $selectedSectionIds): array
+    {
+        $probes = [];
+        foreach (array_keys($wordQueries) as $position) {
+            $probes[] = "SELECT section_id, item_id, {$position} AS term FROM mysql_keyword_sections WHERE MATCH(mysql_keyword_sections.words) AGAINST (? IN BOOLEAN MODE)";
+        }
+
+        $postings = implode(' UNION ALL ', $probes);
+        $allowedItems = (clone $allowedItems)->distinct();
+        $allowedItemsSql = $allowedItems->toSql();
+        $termCount = count($wordQueries);
+        // DISTINCT materializes the authorized set once for the frequency and rank reads.
+        $matches = DB::selectFromWriteConnection(
+            <<<SQL
+            WITH authorized_postings AS (
+                SELECT DISTINCT postings.section_id, postings.term FROM ($postings) AS postings
+                INNER JOIN ($allowedItemsSql) AS allowed_items ON allowed_items.id = postings.item_id
+            ), weights AS (
+                SELECT term, 0.5 + ln((1.0 + (SELECT count(DISTINCT section_id) FROM authorized_postings)) / (1.0 + count(*))) AS idf
+                FROM authorized_postings GROUP BY term
+            )
+            SELECT section_id FROM authorized_postings INNER JOIN weights USING (term)
+            GROUP BY section_id ORDER BY sum(idf) * (1.0 + count(*) / {$termCount}.0) DESC, section_id
+            LIMIT ?
+            SQL,
+            [...$wordQueries, ...$allowedItems->getBindings(), self::CANDIDATE_LIMIT],
+        );
+
+        // Full matches already have reserved slots; at most that many rows can overlap.
+        $sectionIds = array_map(strval(...), array_column($matches, 'section_id'));
+
+        return array_slice(array_values(array_diff($sectionIds, $selectedSectionIds)),
+            0, self::CANDIDATE_LIMIT - count($selectedSectionIds));
     }
 
     /**

@@ -130,7 +130,8 @@ final readonly class VaultSnapshotService
         return $revision === null ? null : $this->item($revision);
     }
 
-    public function item(ItemRevision $revision): Item
+    /** Search needs section text and item metadata only. */
+    public function item(ItemRevision $revision, bool $shouldLoadDetails = true): Item
     {
         $metadata = $revision->metadata;
         $nativeMarkdown = $revision->getRawOriginal('native_markdown');
@@ -153,6 +154,10 @@ final readonly class VaultSnapshotService
             }, app(MarkdownStructureParser::class)->parse($nativeMarkdown, $item->path)['sections'])
             : $metadata['sections'];
         $item->setRelation('sections', ItemSection::hydrate($sections));
+        if (! $shouldLoadDetails) {
+            return $item;
+        }
+
         $item->setRelation('outboundLinks', ItemLink::hydrate($metadata['links']));
         $item->setRelation('structuredTables', StructuredTable::hydrate(array_map(
             static fn (array $table): array => Arr::except($table, 'rows'),

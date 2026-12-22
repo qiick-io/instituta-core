@@ -50,8 +50,7 @@ final class MysqlKeywordLexemesService
     }
 
     /**
-     * Probe full coverage across all bands before admitting partial matches. A single
-     * distinct prefix only needs one pass.
+     * Probe full coverage across all bands before admitting partial matches.
      *
      * @param  list<string>  $terms
      * @return Generator<int, string>
@@ -59,15 +58,28 @@ final class MysqlKeywordLexemesService
     public static function relevanceQueries(string $organisationId, array $terms): Generator
     {
         $prefixes = array_unique(array_map(self::token(...), $terms));
-        $operators = count($prefixes) > 1 ? ['+', ''] : [''];
+        foreach (array_keys(self::BAND_LIMITS) as $band) {
+            $cohort = self::cohortPrefix($organisationId, $band);
 
-        foreach ($operators as $operator) {
-            foreach (array_keys(self::BAND_LIMITS) as $band) {
-                $cohort = self::cohortPrefix($organisationId, $band);
-
-                yield implode(' ', array_map(static fn (string $prefix): string => $operator.$cohort.$prefix.'*', $prefixes));
-            }
+            yield implode(' ', array_map(static fn (string $prefix): string => '+'.$cohort.$prefix.'*', $prefixes));
         }
+    }
+
+    /**
+     * A word has one posting per section, regardless of the band's length or repetitions.
+     *
+     * @param  list<string>  $terms
+     * @return list<string>
+     */
+    public static function partialQueries(string $organisationId, array $terms): array
+    {
+        return array_values(array_map(
+            static fn (string $prefix): string => implode(' ', array_map(
+                static fn (int $band): string => self::cohortPrefix($organisationId, $band).$prefix.'*',
+                array_keys(self::BAND_LIMITS),
+            )),
+            array_unique(array_map(self::token(...), $terms)),
+        ));
     }
 
     /**

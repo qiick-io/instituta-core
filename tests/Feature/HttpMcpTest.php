@@ -71,6 +71,72 @@ function mcpHttpCall(string $plainKey, string $method, array $parameters): TestR
         'jsonrpc' => '2.0', 'id' => 1, 'method' => $method, 'params' => $parameters], [...mcpHeaders(), 'Authorization' => 'Bearer '.$plainKey]);
 }
 
+it('discovers and validates product selectors without disclosing inaccessible products', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $other = Product::factory()->create();
+    $identity = mcpHttpCall($seed['plain'], 'resources/read', ['uri' => 'instituta://me'])->assertOk()
+        ->json('result.contents.0.text');
+    expect(json_decode($identity, true, flags: JSON_THROW_ON_ERROR)['products'])->toBe([
+        ['id' => $seed['product']->id, 'name' => $seed['product']->name, 'slug' => $seed['product']->slug],
+    ]);
+
+    foreach (['instituta_search', 'instituta_context'] as $tool) {
+        foreach ([$seed['product']->id, $seed['product']->slug] as $selector) {
+            mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund policy', 'product_id' => $selector]])
+                ->assertOk()->assertJsonPath('result.isError', false)
+                ->assertJsonPath('result.structuredContent.product_id', $seed['product']->id);
+        }
+
+        foreach ([$other->id, $other->slug, 'unknown-product'] as $selector) {
+            mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'refund policy', 'product_id' => $selector]])
+                ->assertOk()->assertJsonPath('result.isError', true)
+                ->assertJsonPath('result.content.0.text', '[validation_failed] Use a visible product UUID or slug from instituta://me.');
+        }
+    }
+});
+
+it('reports when a refund-policy question has no relevant match', function (): void {
+    config(['instituta.mcp.enabled' => true, 'ai.embeddings.enabled' => false]);
+    $seed = seedOwnerKey();
+    $item = Item::factory()->for($seed['source'])->create([
+        'company_id' => $seed['company']->id,
+        'product_id' => $seed['product']->id,
+        'title' => 'Warehouse policy',
+    ]);
+    ItemSection::factory()->for($item)->create(['heading' => 'Stock policy', 'body' => 'Our policy is to count the stock weekly.']);
+
+    foreach (['instituta_search' => 'results', 'instituta_context' => 'sections'] as $tool => $field) {
+        mcpHttpCall($seed['plain'], 'tools/call', ['name' => $tool, 'arguments' => ['q' => 'What is our refund policy?']])
+            ->assertOk()->assertJsonPath('result.isError', false)
+            ->assertJsonPath('result.structuredContent.'.$field, [])
+            ->assertJsonPath('result.structuredContent.message', 'No relevant results found.');
+    }
+});
+
+it('offers a whole-item read with Markdown as the only section text representation', function (): void {
+    config(['instituta.mcp.enabled' => true]);
+    $seed = seedOwnerKey();
+    $item = Item::factory()->for($seed['source'])->create([
+        'company_id' => $seed['company']->id,
+        'product_id' => $seed['product']->id,
+    ]);
+    $section = ItemSection::factory()->for($item)->create(['markdown' => "## Evidence\n\nCheck the timestamp."]);
+
+    $read = fn (array $arguments): TestResponse => mcpHttpCall($seed['plain'], 'tools/call', [
+        'name' => 'instituta_read', 'arguments' => ['id' => $item->id, ...$arguments],
+    ])->assertOk()->assertJsonPath('result.isError', false);
+
+    $default = $read([])->json('result.structuredContent.item.sections.0');
+    $itemResponse = $read(['format' => 'markdown'])->json('result.structuredContent.item');
+    $compact = $itemResponse['sections'][0];
+    expect($compact)->toMatchArray(['markdown' => $section->markdown, 'section_hash' => $default['section_hash']])
+        ->not->toHaveKey('body')
+        ->not->toHaveKey('blocks');
+    expect($itemResponse['response_token_estimate'])->toBeGreaterThan($compact['token_estimate']);
+    expect($default)->toHaveKeys(['body', 'markdown', 'blocks']);
+});
+
 function seedOwnerKey(): array
 {
     $org = Organisation::factory()->create();

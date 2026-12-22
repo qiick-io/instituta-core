@@ -133,7 +133,7 @@ The local stdio server (`instituta:mcp`) reads a single folder under the local p
 
 ### 3.1 Identity resource / `GET /scopes`
 
-**Returns:** principal, resolved perimeter, list of visible scopes the caller may switch to (within grants).
+**Returns:** principal, resolved perimeter, visible scopes and a `products` list with `id`, `name` and `slug` for each product visible to the caller.
 
 ### 3.2 Catalog resource / `GET /items`
 
@@ -151,16 +151,17 @@ The first call for a task (#224): the context to work from, in one call instead 
 
 **Returns**, best first, with estimated costs as §2.3.1:
 
-- `rules`: active, applicable whole-note statements from authoritative sources. A rule needs a governing section scoring at least half the strongest search hit and a positive score. Rules rank by severity (`must`, `should`, `may`), then relevance, then product scope on ties. A rule has `item`, `severity`, `statement`, `effective_date`, `trust` and citation.
+- `rules`: active, applicable whole-note statements from authoritative sources. An organisation-scoped credential can receive company rules within its perimeter without a product selection. A rule needs a governing section scoring at least half the strongest substantive search hit and a positive score. Rules rank by severity (`must`, `should`, `may`), then relevance, then product scope on ties. A rule has `item`, `severity`, `statement`, `effective_date`, `trust` and citation.
 - `resolved`: for a selected product, one-liners with `resolution_key`, `title`, `summary`, `status`, `policy_scope`, `overridden_for_product` and citation;
-- `sections`: governing sections followed by evidence, in search order within each group. Each section includes `markdown`, `anchor`, `heading`, `status`, `superseded_by`, `authority`, `token_estimate` and citation.
-- `omitted`: material deferred to an exact read. A budgeted-out `rule` has `item`, `path`, `severity`, `reason: budget` and `token_estimate`. A `section` has `item`, `anchor`, its estimated tokens and a `reason` of `budget`, `relevance` or `section_limit`. A `resolved_entry` has its key, path and estimated tokens. Use `instituta_read` to fetch deferred material.
+- `sections`: the strongest governing hit leads when available. Evidence scoring at least half the strongest hit can use the next slot. Context skips `Relations` and link-only `Evidence` sections. Each section includes `markdown`, `anchor`, `heading`, `status`, `superseded_by`, `authority`, `token_estimate` and citation.
+- `omitted`: material deferred to an exact read. A budgeted-out `rule` has `item`, `path`, `severity`, `reason: budget` and `token_estimate`. A `section` has `item`, `anchor`, its estimated tokens and a `reason` of `budget`, `relevance` or `section_limit`. A `resolved_entry` has its key, path and estimated tokens. The list includes up to five deferred sections and five deferred resolved entries. `omitted_count` counts all deferred entries, including material beyond those limits. Use `instituta_read` to fetch listed entries.
 - `token_estimate` (what the pack holds), `budget`, `mode` and the requested `product_id` and `area` filters.
+- `response_token_estimate` estimates the tokens in the serialized pack, including citations, omissions and snapshot metadata. An empty retrieval includes `message: "No relevant results found."`
 - `snapshot` and `session` when a vault snapshot is available. The session handle is minted by the server and bound to the calling API key and scope.
 
 Context returns at most 1,500 estimated tokens of retrieved sections. With no product selected, it also caps the ordinary pack budget at 1,500 estimated tokens and includes at most five sections. Relevant `must` statements can use the space reserved for the first section or exceed the entire budget. The remaining material uses the tokens left after those statements. After at least 250 section tokens, context skips candidates scoring below half the first included compact section's score. Hybrid context uses scores normalized within each search leg for these relevance comparisons.
 
-Use `product_id` to select a product within the caller's perimeter. A product-scoped credential supplies its own product when the selector is omitted. Follow-up requests using a product-scoped session retain that scope. With a wider credential, repeat an explicit `product_id` on follow-up calls. Resolved entries follow §3.8. An unknown product or a product outside the perimeter yields an empty pack.
+Use `product_id` to select a product within the caller's perimeter. MCP accepts a UUID or a slug unique within the caller's visible products. Read `instituta://me` to discover both. Responses use the UUID. Unknown, inaccessible or ambiguous MCP selectors return `validation_failed`. A product-scoped credential supplies its own product when the selector is omitted. Follow-up requests using a product-scoped session retain that scope. With a wider credential, repeat an explicit `product_id` on follow-up calls. Resolved entries follow §3.8. REST returns an empty pack for an unknown or inaccessible UUID.
 
 Perimeter, freeze and audit rules as for every read (one audit row with the items included and the tokens returned). HTTP MCP, REST and the assistant (its first tool); not on the local stdio server, which has no hybrid search.
 
@@ -176,17 +177,17 @@ For MCP, send the search text as `q` or its alias `query`. If both are present, 
 
 **Query:** `scope` (required), `q` (required), `product_id`, `area`, `limit` (default 20, max 50), `mode` (`hybrid` default, `keyword`, `semantic`).
 
-Apply the perimeter before optional product and area filters. An unknown product or a product outside the perimeter yields no results. Product-scoped search and context include accessible fleet policy and filter out policies scoped to other products. Search and context sections report `policy_scope` (`fleet`, `product` or null) and `overridden_for_product`. When active authoritative product policy overrides a matching fleet entry, the product hit ranks ahead and the fleet hit carries `authority: evidence`. The flag is local to the selected product and leaves the fleet entry's lifecycle status intact. Unscoped search can show both without applying a product override.
+Apply the perimeter before optional product and area filters. MCP product selection and validation follow §3.2.1. REST returns no results for an unknown or inaccessible UUID. Product-scoped search and context include accessible fleet policy and filter out policies scoped to other products. Search and context sections report `policy_scope` (`fleet`, `product` or null) and `overridden_for_product`. When active authoritative product policy overrides a matching fleet entry, the product hit ranks ahead and the fleet hit carries `authority: evidence`. The flag is local to the selected product and leaves the fleet entry's lifecycle status intact. Unscoped search can show both without applying a product override.
 
 An eligible fleet rule and product rule that lack a shared `resolution_key` both remain governing.
 
 A parent-source rule's `product` frontmatter gives it product priority when two rules tie on severity and relevance. Unknown product declarations appear in the source sync report and grant no product access. The index derives a note's superseded status and successor from the declarations in [the Markdown format](FORMAT.md#42-frontmatter-yaml). Superseded sections remain readable as evidence.
 
-Keyword search parses punctuation as word boundaries and matches any remaining prefix after ignoring common English query words where more distinctive terms are available. Rare terms, distinct query-term coverage, nearby terms and relevant headings improve relevance. SQLite combines scoped FTS5 BM25 with query coverage. PostgreSQL and historical reads use inverse document frequency from authorized candidates. Live MySQL search reranks up to 200 authorized indexed sections. It reuses precomputed word frequencies for items whose entire section group is on the shortlist, and counts only shortlisted sections for partial groups. Hidden documents contribute neither frequency nor length statistics. Within the selected scope, equivalent mirrors share one result. Active sections precede drafts, deprecated and superseded sections. Each hit carries the section's `status` and `superseded_by`, along with its note type, stable key, scope and `authority`.
+Keyword search parses punctuation as word boundaries and matches any remaining prefix after ignoring common English query words where more distinctive terms are available. Rare terms, distinct query-term coverage, nearby terms and relevant headings improve relevance. SQLite combines scoped FTS5 BM25 with query coverage. PostgreSQL and historical reads use inverse document frequency from authorized candidates. Live MySQL search reranks up to 200 authorized indexed sections. Its shortlist takes full word matches first, then ranks partial matches by distinct coverage and rarity within the authorized matching sections. Reranking reuses precomputed word frequencies for items whose entire section group is on the shortlist, and counts only shortlisted sections for partial groups. Hidden documents contribute neither frequency nor length statistics. Within the selected scope, equivalent mirrors share one result. Search places substantive text before navigational sections and prioritizes active sections within each group. Each hit carries the section's `status` and `superseded_by`, along with its note type, stable key, scope and `authority`.
 
 With embeddings on, `hybrid` merges keyword and semantic hits by reciprocal rank fusion and `semantic` uses meaning alone. With embeddings off, search uses `keyword`. The answer includes the executed `mode`, requested `product_id` and `area`. Hybrid hits also report `match` as `keyword`, `semantic` or `both`. Indexed keyword drivers are PostgreSQL, SQLite FTS5 and MySQL.
 
-**Returns:** one hit per matching **section** (at most two per item, best first): item id, title, summary, the section's `anchor` and `heading`, a short snippet from that section, score, and a citation whose `section` is the anchor, so the caller opens it with `get_section` directly. **No full bodies.**
+**Returns:** one hit per matching **section** (at most two per item, best first): item id, title, summary, the section's `anchor` and `heading`, a short snippet from that section, score, and a citation whose `section` is the anchor, so the caller opens it with `get_section` directly. An empty result list includes `message: "No relevant results found."` **No full bodies.**
 
 ### 3.3.1 `instituta_changes` / `GET /changes`
 
@@ -213,6 +214,8 @@ The current path wins over an alias. If several aliases share a path, the most r
 **Returns:** full content as typed blocks + citation, plus the item's `frontmatter`. Honour visibility and perimeter; forbidden scope → empty / not found, not an error leak of existence across tenants.
 
 Each section also carries its source `markdown` (heading line included) and its `section_hash` (sha256 of that markdown). Writers edit from `markdown`, never from the plain-text `body`, and send `origin.content_hash` or `section_hash` back as the base of a proposal (§3.10).
+
+For a more compact whole-item MCP read, send `format: "markdown"` with the item `id`. Each section then carries a single text field, `markdown`, with plain text as the fallback for older content. This option keeps the same section identifiers and hashes, and the item includes a `response_token_estimate` for its serialized size.
 
 ### 3.6 `instituta_read` with an anchor / `GET /items/{id}/sections/{anchor}`
 

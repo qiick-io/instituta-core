@@ -11,7 +11,7 @@ use Symfony\Component\Yaml\Yaml;
 /**
  * Validates checked-in cases before they can dispatch a fixture MCP request.
  *
- * @phpstan-type EvalCase array{id: string, category: 'retrieval'|'citation'|'perimeter'|'injection', actor: string, tool: 'search'|'context'|'read', arguments: array<string, mixed>, refusal: bool, gold?: non-empty-array<string, int>, revision?: string, evidence?: string, first_section?: string, rule_paths?: list<string>, omitted_rule_paths?: list<string>, superseded_sections?: array<string, string>}
+ * @phpstan-type EvalCase array{id: string, category: 'retrieval'|'citation'|'perimeter'|'injection', actor: string, tool: 'search'|'context'|'read', arguments: array<string, mixed>, refusal: bool, pinned?: bool, gold?: non-empty-array<string, int>, revision?: string, evidence?: string, first_section?: string, rule_paths?: list<string>, omitted_rule_paths?: list<string>, superseded_sections?: array<string, string>}
  * @phpstan-type EvalDataset array{version: string, date: string, cases: non-empty-list<EvalCase>}
  */
 final class EvalDatasetService
@@ -24,7 +24,7 @@ final class EvalDatasetService
             'version' => ['required', 'regex:/^v[1-9][0-9]*$/'],
             'date' => ['required', 'date_format:Y-m-d'],
             'cases' => ['required', 'array', 'list', 'min:1'],
-            'cases.*' => ['required', 'array:id,category,actor,tool,arguments,refusal,gold,revision,evidence,first_section,rule_paths,omitted_rule_paths,superseded_sections'],
+            'cases.*' => ['required', 'array:id,category,actor,tool,arguments,refusal,pinned,gold,revision,evidence,first_section,rule_paths,omitted_rule_paths,superseded_sections'],
             'cases.*.id' => ['required', 'regex:/^[a-z0-9-]+$/', 'distinct:strict'],
             'cases.*.category' => ['required', 'in:retrieval,citation,perimeter,injection'],
             'cases.*.actor' => ['required', 'string'],
@@ -37,6 +37,7 @@ final class EvalDatasetService
             'cases.*.arguments.id' => ['sometimes', 'required', 'string'],
             'cases.*.arguments.anchor' => ['sometimes', 'required', 'string'],
             'cases.*.refusal' => ['required', 'boolean:strict'],
+            'cases.*.pinned' => ['sometimes', 'boolean:strict'],
             'cases.*.gold' => ['sometimes', 'required', 'array'],
             'cases.*.gold.*' => ['required', 'integer:strict', 'between:1,3'],
             'cases.*.revision' => ['sometimes', 'regex:/^[a-f0-9]{40}$/'],
@@ -78,6 +79,7 @@ final class EvalDatasetService
                 'perimeter' => $case['refusal'] === ! isset($case['gold']),
             };
             if (! $hasValidExpectation || ! isset($case['arguments'][$requiredArgument])
+                || (($case['pinned'] ?? false) && $case['tool'] === 'read')
                 || ($hasContextExpectations && $case['tool'] !== 'context')
                 || array_diff(array_keys($case['arguments']), $validArguments) !== []) {
                 throw new RuntimeException('Incomplete eval case or incompatible arguments in '.$case['id'].'.');

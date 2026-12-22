@@ -117,6 +117,7 @@ final class SearchHitHydratorService
             'trust' => $trust,
             'score' => round($score, 6),
             'citation' => $item->citation($section->anchor),
+            '_navigation' => $this->isNavigation($section->heading, $text),
             '_mirror' => SectionRetrievalService::mirror($item, $section, $trust, $metadata),
         ];
     }
@@ -129,7 +130,9 @@ final class SearchHitHydratorService
      */
     public function bestHits(array $hits, int $limit): array
     {
-        usort($hits, static fn (array $left, array $right): int => (int) ($right['status'] === 'active')
+        usort($hits, static fn (array $left, array $right): int => (int) ($left['_navigation'] ?? false)
+            <=> (int) ($right['_navigation'] ?? false)
+            ?: (int) ($right['status'] === 'active')
             <=> (int) ($left['status'] === 'active')
             ?: (int) $left['overridden_for_product'] <=> (int) $right['overridden_for_product']
             ?: $right['score'] <=> $left['score']);
@@ -168,5 +171,24 @@ final class SearchHitHydratorService
         }
 
         return $kept;
+    }
+
+    /** Link lists are useful when browsing the item but provide no task instructions. */
+    private function isNavigation(string $heading, string $text): bool
+    {
+        $heading = strtolower(trim($heading));
+        if ($heading === 'relations') {
+            return true;
+        }
+
+        if ($heading !== 'evidence' || trim($text) === '') {
+            return false;
+        }
+
+        $body = preg_replace('/\A\s*#{1,6}[^\r\n]*(?:\R|$)/', '', $text) ?? $text;
+        $body = preg_replace('/^\h*\d+[.)]\h+/m', '', $body) ?? $body;
+        $linksRemoved = preg_replace('~\[\[[^\]\r\n]+\]\]|!?\[[^\]\r\n]*\](?:\([^\r\n]+?\)|\[[^\]\r\n]*\])|<?https?://[^\s>]+>?~u', '', $body) ?? $body;
+
+        return preg_match('/\A[\p{P}\s]*\z/u', $linksRemoved) === 1;
     }
 }

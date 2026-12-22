@@ -120,6 +120,54 @@ it('puts a product\'s resolved entries first and fits the larger sections in a l
         ->and(array_column($pack['sections'], 'anchor'))->toContain('brand/teal-history');
 });
 
+it('keeps substantive package checklist evidence in the pack alongside governing sections', function (): void {
+    skipUnlessKeywordSearchSupported();
+
+    foreach (range(1, 11) as $position) {
+        File::put($this->brainPath.'/rules/release-'.$position.'.md', <<<MARKDOWN
+            ---
+            title: Package 1.0 checklist phase {$position}
+            type: decision
+            area: releases
+            ---
+
+            ## Phase {$position}
+
+            Record checklist phase {$position} before the package release.
+
+            ## Relations
+
+            - relates_to [[Package 1.0 checklist phase {$position}]]
+
+            ## Evidence
+
+            - [Package 1.0 checklist phase {$position}](report.md)
+            MARKDOWN);
+    }
+
+    File::put($this->brainPath.'/rules/package-checklist.md', <<<'MARKDOWN'
+        ---
+        title: Packages 1.0 checklist and status
+        type: reference
+        area: releases
+        ---
+
+        ## Evidence
+
+        The package checklist records compatibility, documentation, and upgrade tests.
+        MARKDOWN);
+    $source = Source::query()->where('organisation_id', $this->organisation->id)->sole();
+    app(SourceSyncService::class)->sync($source);
+
+    $pack = contextPack(['q' => 'Package 1.0 checklist']);
+    $sections = collect($pack['sections']);
+    expect($sections->pluck('heading'))->not->toContain('Relations')
+        ->and($sections->where('heading', 'Evidence')->pluck('title')->all())->toBe(['Packages 1.0 checklist and status'])
+        ->and($pack['omitted'])->toHaveCount(5)
+        ->and($pack['omitted_count'])->toBe(7)
+        ->and($pack['response_token_estimate'])->toBeGreaterThan($pack['token_estimate']);
+});
+
 it('includes inherited fleet notes and filters out notes declared for another product', function (): void {
     skipUnlessKeywordSearchSupported();
 

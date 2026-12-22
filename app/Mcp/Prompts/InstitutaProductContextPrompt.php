@@ -29,7 +29,7 @@ class InstitutaProductContextPrompt extends Prompt
     public function arguments(): array
     {
         return [
-            new Argument('product_id', 'Product UUID used by instituta_context', required: true),
+            new Argument('product_id', 'Product UUID or slug from instituta://me', required: true),
             new Argument('area', 'Optional area to narrow the context (rules, decisions, design-system, …)'),
         ];
     }

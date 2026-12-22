@@ -44,7 +44,7 @@ class InstitutaSearchTool extends Tool
             ...$this->brain->snapshotSchema($schema),
             'q' => $schema->string()->description('Search text. Required if query is omitted.'),
             'query' => $schema->string()->description('Alias for q. When both are present, q takes precedence.'),
-            'product_id' => $schema->string()->description('Optional product UUID. Includes applicable fleet policy and prefers product policy for the same key.')->nullable(),
+            'product_id' => $schema->string()->description('Optional product UUID or slug from instituta://me.')->nullable(),
             'area' => $schema->string()->description('Optional area filter')->nullable(),
             'limit' => $schema->integer()->description('Max hits (default 20, max 50)')->nullable(),
             'mode' => $schema->string()->description('hybrid (default: words and meaning when embeddings are on), keyword or semantic')->nullable(),
@@ -57,6 +57,7 @@ class InstitutaSearchTool extends Tool
             'product_id' => $schema->string()->nullable()->required(),
             'area' => $schema->string()->nullable()->required(),
             'mode' => $schema->string()->enum(['keyword', 'hybrid', 'semantic'])->required(),
+            'message' => $schema->string(),
             'results' => $schema->array()->items($schema->object([
                 'id' => $schema->string()->required(),
                 'anchor' => $schema->string()->nullable()->required(),
@@ -107,7 +108,7 @@ class InstitutaSearchTool extends Tool
                 $area,
                 is_numeric($limit) ? (int) $limit : 20,
                 $mode,
-                $productId,
+                $this->brain->contract()->productIdForSelector($this->brain->perimeter(), $productId),
                 $snapshot,
                 embeddingTimeoutSeconds: HttpBrainContext::EMBEDDING_TIMEOUT_SECONDS,
             ));

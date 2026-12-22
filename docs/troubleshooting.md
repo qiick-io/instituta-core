@@ -1,5 +1,9 @@
 # Troubleshooting
 
+## MCP search returns an HTML firewall block
+
+An HTML HTTP 403 with a `CF-Ray` header can come from the firewall before Instituta receives the request. Record the timestamp and Ray ID so the operator can identify the block. When the rule supports a custom block response, configure HTTP 403 with `application/json` and a short message such as `{"error":"Request blocked by the firewall"}`. Keep the existing block action. For a managed firewall, ask the provider whether it can return a JSON block response for the matched rule. [Cloudflare custom block responses](https://developers.cloudflare.com/waf/custom-rules/create-dashboard/#configure-a-custom-response-for-blocked-requests)
+
 ## MCP returns HTTP 403 with Cloudflare error 1010
 
 On Laravel Cloud or a Cloudflare-fronted host, a non-browser client may receive HTTP 403 with `error code: 1010` from Cloudflare Browser Integrity Check. The edge blocks the request before Instituta checks its token. Record the timestamp and `CF-Ray` response header for the operator. [Cloudflare error 1010](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-1xxx-errors/error-1010/)

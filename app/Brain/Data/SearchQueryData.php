@@ -21,7 +21,7 @@ final readonly class SearchQueryData
         'a', 'about', 'also', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'could', 'did', 'do', 'does',
         'each', 'else', 'enough', 'for', 'from', 'get', 'go', 'had', 'has', 'have', 'here', 'how', 'i', 'in',
         'including', 'is', 'it', 'just', 'may', 'me', 'my', 'need', 'now', 'of', 'on', 'once', 'or', 'our',
-        'please', 'should', 'something', 'that', 'the', 'their', 'them', 'then', 'there', 'this', 'to', 'too',
+        'please', 'policy', 'should', 'something', 'that', 'the', 'their', 'them', 'then', 'there', 'this', 'to', 'too',
         'use', 'want', 'was', 'we', 'were', 'what', 'when', 'where', 'which', 'who', 'will', 'with', 'would', 'you', 'your',
     ];
 
@@ -64,17 +64,23 @@ final readonly class SearchQueryData
      */
     public static function matches(array $terms, string $title, string $heading, string $body): array
     {
-        $topic = $title."\n".$heading;
+        $topic = self::normalise($title.' '.$heading);
+        $body = self::normalise($body);
         $matches = [];
         foreach ($terms as $position => $term) {
-            $prefix = '/(?<![\p{L}\p{N}])'.str_replace(' ', '[^\p{L}\p{N}]+', preg_quote($term, '/')).'/iu';
-            $isTopical = preg_match($prefix, $topic) === 1;
-            if ($isTopical || preg_match($prefix, $body) === 1) {
+            $prefix = ' '.mb_convert_case($term, MB_CASE_FOLD);
+            $isTopical = str_contains($topic, $prefix);
+            if ($isTopical || str_contains($body, $prefix)) {
                 $matches[$position] = $isTopical;
             }
         }
 
         return $matches;
+    }
+
+    private static function normalise(string $text): string
+    {
+        return ' '.preg_replace('/[^\p{L}\p{N}]+/u', ' ', mb_convert_case($text, MB_CASE_FOLD));
     }
 
     /**

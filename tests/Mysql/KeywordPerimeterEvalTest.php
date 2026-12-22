@@ -163,6 +163,49 @@ it('keeps a longer full-coverage section ahead of a full shortlist of short part
         ->assertJsonPath('result.structuredContent.results.0.id', $procedure->id);
 });
 
+it('finds the SSO step-up answer in live and pinned context beyond a shortlist of partial matches', function (): void {
+    [$source, $key] = mysqlKeywordEvalScope();
+    $notes = Item::factory()->for($source)->create(['title' => 'MFA rollout notes']);
+    $policy = Item::factory()->for($source)->create(['title' => 'Identity assurance']);
+    $sections = app(SearchIndexWriterService::class);
+    $sections->batchSections($notes->id, fn () => ItemSection::factory()->for($notes)->count(205)
+        ->sequence(fn (Sequence $sequence): array => [
+            'anchor' => 'note-'.$sequence->index,
+            'heading' => 'Relations',
+            'body' => 'MFA rollout note '.$sequence->index,
+            'token_estimate' => 6,
+        ])->create());
+    ItemSection::factory()->for($policy)->create([
+        'anchor' => 'sso-step-up',
+        'heading' => 'SSO step-up',
+        'body' => 'For SSO step-up, accept mfa or hwk in amr, or the agreed acr.',
+        'token_estimate' => 48,
+    ]);
+
+    $arguments = ['q' => 'What evidence must an SSO user show for step-up: amr or acr with MFA?'];
+    // Both searches must see the same corpus through their separate retrieval paths.
+    DB::transaction(function () use ($source, $notes, $policy): void {
+        $publication = app(PublishVaultSnapshotAction::class);
+        $draft = $publication->begin($source, null);
+        $publication->writeRevisions($draft, [$notes->id, $policy->id]);
+        expect($publication->complete($draft, $source, (string) $policy->commit, null))->toBeTrue();
+    });
+
+    $context = fn (array $arguments): TestResponse => $this->postJson('/mcp', [
+        'jsonrpc' => '2.0',
+        'id' => 1,
+        'method' => 'tools/call',
+        'params' => ['name' => 'instituta_context', 'arguments' => $arguments],
+    ], [
+        'Authorization' => 'Bearer '.$key,
+        'Accept' => 'application/json, text/event-stream',
+    ])->assertOk()->assertJsonPath('result.isError', false);
+
+    $live = $context($arguments)->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up');
+    $context([...$arguments, 'session' => $live->json('result.structuredContent.session')])
+        ->assertJsonPath('result.structuredContent.sections.0.anchor', 'sso-step-up');
+});
+
 it('finishes an in-flight repeatable read from the earlier view when the publication writer commits', function (): void {
     [$source, $key] = mysqlKeywordEvalScope();
     $item = Item::factory()->for($source)->create(['title' => 'Reactor notes']);

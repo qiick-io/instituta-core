@@ -12,7 +12,7 @@ The command migrates and seeds a fresh in-memory database for each run. It index
 
 The public repository's **Deterministic MCP evals** CI job publishes the Markdown summary and uploads both reports. Locally they are `build/evals/report.md` and `build/evals/report.json`. Use `--output` to choose another directory.
 
-The MySQL search job runs v1–v4 with the same fixtures through both the complete authorized ranker and the indexed shortlist. It checks safety and the published retrieval baselines and compares the indexed metrics with the MySQL reference using the same 0.03 tolerance.
+The MySQL search job runs v1–v5 with the same fixtures through both the complete authorized ranker and the indexed shortlist. It checks safety and the published retrieval baselines and compares the indexed metrics with the MySQL reference using the same 0.03 tolerance.
 
 ## Results for v1
 
@@ -62,6 +62,10 @@ The seven context cases check answers under budget pressure, product rules decla
 | v2      |                                         907.5 |   421 |
 | v3      |                                           553 |   511 |
 | v4      |                                           251 |   239 |
+
+## Results for v5
+
+Seven cases use questions about SSO claims, release PRs, package checklists, and who can merge. They cover organisation-member access to company rules, substantive evidence, and matching first results across fresh and pinned calls. Set `pinned: true` to mint a context session before running a search or context case. Run `v5 --output=build/evals/sentence-retrieval` with the same test environment.
 
 ## Lesson capture
 

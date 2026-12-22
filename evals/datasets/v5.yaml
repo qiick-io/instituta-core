@@ -1,0 +1,78 @@
+version: v5
+date: '2026-12-22'
+cases:
+    - id: search-sso-claims-live
+      category: retrieval
+      actor: member
+      tool: search
+      arguments:
+          {
+              q: 'What evidence must an SSO user show for step-up: amr or acr with MFA?',
+          }
+      refusal: false
+      gold: { 'sso-step-up.md#step-up-claims': 3 }
+    - id: search-sso-claims-pinned
+      category: retrieval
+      actor: member
+      tool: search
+      pinned: true
+      arguments:
+          {
+              q: 'What evidence must an SSO user show for step-up: amr or acr with MFA?',
+          }
+      refusal: false
+      gold: { 'sso-step-up.md#step-up-claims': 3 }
+    - id: context-sso-claims-live
+      category: retrieval
+      actor: member
+      tool: context
+      arguments:
+          {
+              q: 'What evidence must an SSO user show for step-up: amr or acr with MFA?',
+              budget: 16000,
+          }
+      refusal: false
+      gold: { 'sso-step-up.md#step-up-claims': 3 }
+      first_section: 'sso-step-up.md#step-up-claims'
+      rule_paths: [sso-step-up.md]
+    - id: context-sso-claims-pinned
+      category: retrieval
+      actor: member
+      tool: context
+      pinned: true
+      arguments:
+          {
+              q: 'What evidence must an SSO user show for step-up: amr or acr with MFA?',
+              budget: 500,
+          }
+      refusal: false
+      gold: { 'sso-step-up.md#step-up-claims': 3 }
+      first_section: 'sso-step-up.md#step-up-claims'
+      rule_paths: [sso-step-up.md]
+    - id: context-release-pr
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'Prepare a release PR from develop to main' }
+      refusal: false
+      gold: { 'release-branches.md#prepare-a-release-pr': 3 }
+      first_section: 'release-branches.md#prepare-a-release-pr'
+      rule_paths: [release-branches.md]
+    - id: context-package-checklist
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'Package 1.0 checklist' }
+      refusal: false
+      gold: { 'package-checklist.md#package-1-0-checklist': 3 }
+      first_section: 'package-checklist.md#package-1-0-checklist'
+      rule_paths: []
+    - id: context-agent-merge
+      category: retrieval
+      actor: member
+      tool: context
+      arguments: { q: 'Can an agent merge its own pull request?' }
+      refusal: false
+      gold: { 'merge-review.md#who-can-merge': 3 }
+      first_section: 'merge-review.md#who-can-merge'
+      rule_paths: [merge-review.md]

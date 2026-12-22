@@ -67,7 +67,7 @@ final readonly class EvalFixtureService
         foreach (['sablekite' => 'asterglen', 'coppermoth' => 'asterglen', 'mosscradle' => 'wickerwake'] as $slug => $organisation) {
             $products[$slug] = Product::factory()->create([
                 'company_id' => $companies[$organisation]->id, 'slug' => $slug, 'name' => ucfirst($slug),
-                'inherits_from_parent' => in_array($version, ['v3', 'v4'], true),
+                'inherits_from_parent' => in_array($version, ['v3', 'v4', 'v5'], true),
             ]);
         }
 
@@ -82,6 +82,7 @@ final readonly class EvalFixtureService
             $sources = match ($version) {
                 'v3' => ['asterglen-fleet' => $fleet, 'asterglen-kite' => self::SOURCES['asterglen-kite']],
                 'v4' => ['asterglen-fleet' => $fleet],
+                'v5' => ['asterglen-company' => $fleet],
                 default => self::SOURCES,
             };
             foreach ($sources as $name => [$organisation, $product, $trust]) {
@@ -147,14 +148,19 @@ final readonly class EvalFixtureService
         }
 
         $this->commit($root);
+        $isCompanySource = $name === 'asterglen-company';
         $source = Source::factory()->create([
             'name' => $name,
             'local_path' => $root,
             'path' => null,
             'organisation_id' => $company->organisation_id,
-            'company_id' => $product?->company_id,
+            'company_id' => $isCompanySource ? $company->id : $product?->company_id,
             'product_id' => $product?->id,
-            'scope_type' => $product === null ? ScopeTypeEnum::Organisation : ScopeTypeEnum::Product,
+            'scope_type' => match (true) {
+                $isCompanySource => ScopeTypeEnum::Company,
+                $product !== null => ScopeTypeEnum::Product,
+                default => ScopeTypeEnum::Organisation,
+            },
             'default_visibility' => VisibilityEnum::Public,
             'maximum_trust_level' => $trust,
         ]);
