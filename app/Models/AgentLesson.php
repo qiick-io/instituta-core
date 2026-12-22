@@ -30,11 +30,16 @@ use Illuminate\Support\Carbon;
  * @property array{product_id: string} $scope
  * @property Carbon $expires_at
  * @property Carbon|null $suspended_at
+ * @property list<array{item_id: string, revision_id: string, anchor?: string}>|null $evidence
+ * @property string|null $approved_by_principal_id
+ * @property Carbon|null $approved_at
+ * @property string|null $approval_reason
+ * @property string|null $approval_fingerprint
  * @property AgentLessonSignalEnum|null $draft_signal Null for a lesson submitted by hand.
  * @property string|null $content_signature
  * @property bool $was_grouped A similar draft was decided while this one was open.
  */
-#[Hidden(['situation', 'what_happened', 'takeaway', 'content_signature'])]
+#[Hidden(['situation', 'what_happened', 'takeaway', 'evidence', 'approval_fingerprint', 'approval_reason', 'content_signature'])]
 final class AgentLesson extends Model
 {
     public $incrementing = false;
@@ -62,6 +67,14 @@ final class AgentLesson extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['scope' => 'array', 'expires_at' => 'datetime', 'suspended_at' => 'datetime', 'draft_signal' => AgentLessonSignalEnum::class, 'was_grouped' => 'boolean'];
+        return [
+            'scope' => 'array',
+            'expires_at' => 'datetime',
+            'suspended_at' => 'datetime',
+            'evidence' => 'array',
+            'approved_at' => 'datetime',
+            'draft_signal' => AgentLessonSignalEnum::class,
+            'was_grouped' => 'boolean',
+        ];
     }
 }

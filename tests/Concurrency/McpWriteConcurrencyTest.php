@@ -28,6 +28,7 @@ use Illuminate\Support\Facades\Notification;
 use Illuminate\Testing\TestResponse;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
+use Tests\Support\LessonEvidenceFixture;
 
 it('serves parallel MCP reads, feedback, lesson capture and recall on one credential with a quota', function (): void {
     if (DB::connection()->getDriverName() !== 'mysql' || ! function_exists('pcntl_fork') || ! function_exists('posix_kill')) {
@@ -41,6 +42,7 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
         'app.key' => 'base64:'.base64_encode(random_bytes(32)),
     ];
     config($runtimeConfig);
+    $this->withoutVite();
     Notification::fake();
     $organisation = Organisation::factory()->create();
     $company = Company::factory()->for($organisation)->create();
@@ -48,7 +50,8 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
     $owner = User::factory()->create();
     $principal = app(GrantOrganisationAccessAction::class)->execute($owner, $organisation, RoleEnum::Owner);
     $source = app(ProvisionNativeSourceAction::class)->execute($product, $owner);
-    $item = Item::factory()->for($source)->create(['company_id' => $company->id, 'product_id' => $product->id]);
+    $evidence = LessonEvidenceFixture::create($source);
+    $item = Item::query()->findOrFail($evidence['item_id']);
     app(SettingsContract::class)->set(
         [AgentLessonService::CAPTURE_ENABLED => true, AgentLessonService::RECALL_ENABLED => true],
         ScopeRef::of('product', $product->id, $organisation->id),
@@ -74,6 +77,7 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
     ])->assertOk()->assertJsonPath('result.isError', false);
     $lessonArguments = [
         'kind' => 'lesson',
+        'evidence' => [$evidence],
         'activity_type' => 'support',
         'outcome_kind' => 'mistake',
         'situation' => 'A return reply was drafted using the product help article.',
@@ -83,14 +87,16 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
         'expires_at' => now('UTC')->addDay()->format('Y-m-d\TH:i:s\Z'),
     ];
     $proposalId = $call('instituta_propose', $lessonArguments)->json('result.structuredContent.id');
-    $lesson = AgentLesson::query()->where('proposal_id', $proposalId)->sole();
     $this->actingAs($owner)->withSession([
         SessionPerimeterService::SESSION_SCOPE_TYPE => 'product',
         SessionPerimeterService::SESSION_SCOPE_ID => $product->id,
-    ])->patch(route('review.proposals.update', $proposalId), [
+    ]);
+    $hash = $this->get(route('review.proposals.show', $proposalId))->viewData('page')['props']['lesson']['review_hash'];
+    $this->patch(route('review.proposals.update', $proposalId), [
         'status' => 'accepted',
-        'lesson_review_hash' => app(AgentLessonService::class)->review($lesson)['review_hash'],
+        'is_lesson_removing_check' => false, 'lesson_review_hash' => $hash,
     ])->assertSessionHasNoErrors();
+    $lessonId = AgentLesson::query()->where('proposal_id', $proposalId)->sole()->id;
     $sharedSession = $call('instituta_context', ['q' => 'Plan an office relocation'])
         ->assertJsonMissingPath('result.structuredContent.lessons')->json('result.structuredContent.session');
     $recallArguments = ['q' => 'return policy', 'lesson_focus' => 'Check the return reply against the product help article.'];
@@ -145,7 +151,7 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
                         $response = $call($tool, $arguments, $request)
                             ->assertJsonStructure(['result' => ['structuredContent' => [$field]]]);
                         if ($tool === 'instituta_context') {
-                            $response->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+                            $response->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lessonId);
                         }
                     }
                 } catch (Throwable $exception) {
@@ -194,5 +200,5 @@ it('serves parallel MCP reads, feedback, lesson capture and recall on one creden
         ->and(AgentSession::query()->count())->toBe($callsPerTool + 1)
         ->and(DB::table('gap_reports')->count())->toBe($callsPerTool)
         ->and(DB::table('agent_lessons')->count())->toBe($callsPerTool + 1)
-        ->and(DB::table('agent_lesson_deliveries')->where('lesson_id', $lesson->id)->count())->toBe($callsPerTool + 1);
+        ->and(DB::table('agent_lesson_deliveries')->where('lesson_id', $lessonId)->count())->toBe($callsPerTool + 1);
 });

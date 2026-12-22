@@ -4,7 +4,11 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
+use App\Enums\SourceProviderEnum;
 use App\Models\User;
+use App\Services\AgentLessonService;
+use App\Services\ProposalQueryService;
+use App\Services\SessionPerimeterService;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -29,8 +33,17 @@ final readonly class RequireRecentIdentityMiddleware
     public function __construct(private StepUpProtectionService $protection) {}
 
     /** @param Closure(Request): Response $next */
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, ?string $only = null): Response
     {
+        if ($only === 'lesson' && ! $request->routeIs('review.proposals.lesson.update')) {
+            $perimeter = app(SessionPerimeterService::class)->optionalPerimeter($request);
+            $proposal = $perimeter === null ? null : app(ProposalQueryService::class)->findInPerimeter($perimeter, (string) $request->route('proposal'));
+            if ($proposal === null || ! AgentLessonService::isReservedPath($proposal->path)
+                || ! $proposal->source()->useWritePdo()->where('provider', SourceProviderEnum::Native)->exists()) {
+                return $next($request);
+            }
+        }
+
         if ($this->protection->hasRecentConfirmation($request) || $this->continuesSecurityVisit($request)) {
             return $next($request);
         }

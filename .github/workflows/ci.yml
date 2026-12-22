@@ -198,6 +198,7 @@ jobs:
           tests/Browser/SourceOnboardingBrowserTest.php
           tests/Browser/SourcePersonalDataBrowserTest.php
           tests/Browser/ApiKeyCreateFormBrowserTest.php
+          tests/Browser/AgentLessonSuspensionBrowserTest.php
           tests/Browser/DashboardKpiTilesBrowserTest.php
           tests/Browser/McpOAuthConsentBrowserTest.php
           tests/Browser/ExplorerReadingBrowserTest.php
@@ -418,6 +419,18 @@ jobs:
           DB_USERNAME: instituta
           DB_PASSWORD: secret
         run: php artisan test --compact tests/Feature/Brain/ResourceGrantPerimeterTest.php tests/Feature/Brain/RedTeam444Test.php tests/Feature/CrossTenantIsolationTest.php tests/Feature/SearchTest.php tests/Feature/HttpMcpTest.php tests/Feature/Ai/AiConversationOrganisationScopeTest.php tests/Feature/BrainChangesTest.php tests/Feature/RedTeam451Test.php tests/Feature/RedTeam452Test.php tests/Feature/GapReportTest.php tests/Feature/BrainUsageHistoryTest.php tests/Mysql
+
+      - name: Agent lesson trust eval on MySQL
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: instituta_core
+          DB_USERNAME: instituta
+          DB_PASSWORD: secret
+        run: >-
+          php artisan test --compact tests/Feature/AgentLessonCaptureTest.php
+          --filter='delivers zero|withholds lesson metadata|open review|frozen vault|erases lesson prose|quarantines|approved prose'
 
       # Credential locking and source-move recovery exercise independent committed sessions.
       - name: Pest credential and source move races on MySQL

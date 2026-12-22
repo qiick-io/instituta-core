@@ -21,6 +21,7 @@ use App\Data\VaultReadData;
 use App\Enums\BrainResultKindEnum;
 use App\Enums\ContractErrorCodeEnum;
 use App\Enums\ItemChangeKindEnum;
+use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\ApiKey;
 use App\Models\Company;
@@ -343,7 +344,7 @@ final class IndexedContractService
         );
 
         if ($session !== null && $lessons !== []) {
-            $recall->append($payload, $session, $lessons);
+            $recall->append($payload, $session, $lessons, $perimeter);
         }
 
         $payload['response_token_estimate'] = TokenEstimator::forText((string) json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
@@ -727,7 +728,9 @@ final class IndexedContractService
             $limit = max(1, min(200, $limit));
             [$organisationId, $companyId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
             $query = ItemChange::query()->from('published_item_changes as item_changes')->useWritePdo()
-                ->where('organisation_id', $organisationId);
+                ->where('organisation_id', $organisationId)
+                ->where(fn (Builder $ordinary) => $ordinary->where('path', 'not like', AgentLessonService::PATH_PREFIX.'%')
+                    ->orWhereIn('source_id', Source::query()->where('provider', '<>', SourceProviderEnum::Native->value)->select('id')));
             $sinceVersion = preg_match('/^instituta@v\d+$/D', $since) === 1
                 ? $this->snapshots()->versionByLabel($perimeter, $since) : null;
 
@@ -1139,8 +1142,11 @@ final class IndexedContractService
         string $anchor,
         ?VaultVersion $snapshot = null,
     ): ?array {
-        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $anchor): ?array {
-            $item = $this->findItem($perimeter, $id, $read);
+        $result = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $id, $anchor): Item|array|null {
+            $item = $this->findItem($perimeter, $id, $read, shouldIncludeLessonShells: true);
+            if ($item !== null && $this->isLessonShell($item)) {
+                return $item;
+            }
             $section = $item === null ? null : $this->readSection($item, $anchor);
             $this->audit->recordRead(
                 'instituta_get_section', $perimeter, $apiKey, $item === null ? [] : [$item->id],
@@ -1151,6 +1157,19 @@ final class IndexedContractService
 
             return $item === null || $section === null ? null : $this->sectionPayload($item, $section, $read);
         });
+
+        if (! $result instanceof Item) {
+            return $result;
+        }
+
+        $lesson = app(AgentLessonRecallService::class)->exact($result, $anchor, $perimeter, $apiKey);
+        $this->audit->recordRead('instituta_get_section', $perimeter, $apiKey, $lesson === null ? [] : [$result->id],
+            usage: $lesson === null
+                ? new BrainCallUsageData(null)
+                : new BrainCallUsageData(BrainCallUsageData::sectionKeys([[$result->id, $anchor]]), $result->visibility),
+        );
+
+        return $lesson;
     }
 
     /**
@@ -1163,12 +1182,13 @@ final class IndexedContractService
      */
     public function getSections(PerimeterData $perimeter, ?ApiKey $apiKey, array $requestedSections, ?VaultVersion $snapshot = null): array
     {
-        return $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $apiKey, $requestedSections): array {
+        [$answeredSections, $readItemIds, $lessonItems, $readSections, $visibilities] = $this->readConsistently($perimeter, $snapshot, function (VaultReadData $read) use ($perimeter, $requestedSections): array {
             $references = array_unique(array_column($requestedSections, 'item'));
             $itemsByRequestedId = $this->findSectionItems($perimeter, $read, $references);
             $answeredSections = [];
             $sectionRequests = [];
             $readItemIds = [];
+            $lessonItems = [];
             $readSections = [];
             $visibilities = [];
 
@@ -1184,6 +1204,10 @@ final class IndexedContractService
             $liveSections = $this->readLiveSections($sectionRequests);
             foreach ($requestedSections as $index => $request) {
                 $item = $itemsByRequestedId[$request['item']] ?? null;
+                if ($item !== null && $this->isLessonShell($item)) {
+                    $lessonItems[$index] = $item;
+                    $item = null;
+                }
                 if ($item !== null) {
                     $readItemIds[] = $item->id;
                 }
@@ -1206,13 +1230,24 @@ final class IndexedContractService
                 ];
             }
 
-            $this->audit->recordRead('instituta_get_sections', $perimeter, $apiKey, array_values(array_unique($readItemIds)), usage: new BrainCallUsageData(
-                $readSections === [] ? null : BrainCallUsageData::sectionKeys($readSections),
-                VisibilityEnum::mostRestricted($visibilities),
-            ));
-
-            return ['sections' => $answeredSections];
+            return [$answeredSections, $readItemIds, $lessonItems, $readSections, $visibilities];
         });
+
+        foreach ($lessonItems as $index => $item) {
+            $section = app(AgentLessonRecallService::class)->exact($item, $requestedSections[$index]['anchor'], $perimeter, $apiKey);
+            if ($section !== null) {
+                $answeredSections[$index] = [...$requestedSections[$index], 'section' => $section];
+                $readItemIds[] = $item->id;
+                $readSections[] = [$item->id, $requestedSections[$index]['anchor']];
+                $visibilities[] = $item->visibility;
+            }
+        }
+        $this->audit->recordRead('instituta_get_sections', $perimeter, $apiKey, array_values(array_unique($readItemIds)), usage: new BrainCallUsageData(
+            $readSections === [] ? null : BrainCallUsageData::sectionKeys($readSections),
+            VisibilityEnum::mostRestricted($visibilities),
+        ));
+
+        return ['sections' => $answeredSections];
     }
 
     /**
@@ -1224,7 +1259,7 @@ final class IndexedContractService
      */
     private function findSectionItems(PerimeterData $perimeter, VaultReadData $read, array $references): array
     {
-        $itemsQuery = $this->itemsQuery($perimeter, $read, shouldIncludeParentPolicies: true);
+        $itemsQuery = $this->itemsQuery($perimeter, $read, shouldIncludeParentPolicies: true, shouldIncludeLessonShells: true);
         $ids = array_filter($references, static fn (string $reference): bool => Str::isUuid($reference) && strtolower($reference) === $reference);
         $identityColumn = $read->usesLiveIndex() ? 'id' : 'item_id';
         $items = $ids !== []
@@ -1661,15 +1696,19 @@ final class IndexedContractService
         }
     }
 
-    private function findItem(PerimeterData $perimeter, string $id, VaultReadData $read): ?Item
+    private function findItem(PerimeterData $perimeter, string $id, VaultReadData $read, bool $shouldIncludeLessonShells = false): ?Item
     {
-        if ($read->usesLiveIndex()) {
-            return Item::firstMatchingReference($this->liveItems($perimeter, $read, shouldIncludeParentPolicies: true), $id, $perimeter);
-        }
+        $item = $read->usesLiveIndex()
+            ? Item::firstMatchingReference($this->liveItems($perimeter, $read, shouldIncludeParentPolicies: true), $id, $perimeter)
+            : ($read->snapshot === null ? null : $this->snapshots()->find($perimeter, $read->snapshot, $id, $read->isPublishedFallback));
 
-        return $read->snapshot === null ? null : $this->snapshots()->find(
-            $perimeter, $read->snapshot, $id, $read->isPublishedFallback,
-        );
+        return $item !== null && ! $shouldIncludeLessonShells && $this->isLessonShell($item) ? null : $item;
+    }
+
+    private function isLessonShell(Item $item): bool
+    {
+        return AgentLessonService::isReservedPath($item->path) && ! Source::query()->useWritePdo()->whereKey($item->source_id)
+            ->where('provider', '<>', SourceProviderEnum::Native->value)->exists();
     }
 
     private function readSection(Item $item, string $anchor): ?ItemSection
@@ -1690,11 +1729,18 @@ final class IndexedContractService
     }
 
     /** @return Builder<Item>|Builder<ItemRevision> */
-    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false): Builder
+    private function itemsQuery(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, bool $shouldIncludeLessonShells = false): Builder
     {
-        return $read->usesLiveIndex()
+        $items = $read->usesLiveIndex()
             ? $this->liveItems($perimeter, $read, $shouldMaterializeKeys, $shouldIncludeParentPolicies)
             : app(SharedSourceReadService::class)->productLayer($this->readRevisions($perimeter, $read, $shouldMaterializeKeys), $perimeter, $shouldIncludeParentPolicies);
+
+        if (! $shouldIncludeLessonShells) {
+            $items->where(fn ($normal) => $normal->where('path', 'not like', AgentLessonService::PATH_PREFIX.'%')
+                ->orWhereNotIn('source_id', Source::query()->where('provider', SourceProviderEnum::Native->value)->select('id')));
+        }
+
+        return $items;
     }
 
     /** @return Builder<ItemRevision> */
