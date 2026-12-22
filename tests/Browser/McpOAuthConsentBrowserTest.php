@@ -184,11 +184,11 @@ it('offers a passkey owner confirmation without a password-only option', functio
     $this->actingAs($owner);
     [, $authorize] = loopbackAuthorization();
 
-    $passkeyButton = Selector::getByRoleSelector('button', ['name' => 'Passkey', 'exact' => true]);
     visit($authorize)->waitForText('This client can read the brain and report gaps.')
         ->click('button[type="submit"]')->waitForText('Confirm it’s you')
-        ->assertVisible($passkeyButton)
+        ->waitForText('Continue')
         ->assertMissing('[role="alertdialog"] input[type="password"]')
+        ->assertMissing('[role="alertdialog"] [role="radio"]')
         ->assertDontSee('Use another method');
 });
 

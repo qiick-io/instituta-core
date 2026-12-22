@@ -7,6 +7,8 @@
     "resources/js/components/ui/sidebar.tsx": "Keep the translated navigation name inside the mobile sheet so it is only available while the drawer is open.",
     "resources/js/components/admin/filter-bar-menu.tsx": "Disables the drawer close button on the bottom Filters sheet (qiick-io/app-ui#408).",
     "resources/js/components/admin/combobox.tsx": "Optional leading slot on options and the trigger so company scope pickers can show UserAvatar next to the label (#679).",
-    "resources/js/components/step-up-dialog-support.ts": "Oxfmt wraps the failure code and authenticator transport unions. The types and behavior match the registry.",
+    "resources/js/components/step-up-dialog-support.ts": "Adopts the one-dialog radio-card step-up choice from merged app-ui #493 while the registry pin stays at aa56c0d. Drop when the pin includes that change.",
+    "resources/js/components/step-up-dialog-parts.tsx": "Adopts the one-dialog radio-card step-up choice from merged app-ui #493 while the registry pin stays at aa56c0d. Drop when the pin includes that change.",
+    "resources/js/components/step-up-dialog.tsx": "Adopts the one-dialog radio-card step-up choice from merged app-ui #493 while the registry pin stays at aa56c0d. Drop when the pin includes that change.",
     "resources/js/components/layout/card-table-scroll.tsx": "Optional `label` and HTML attributes for distinct scroll landmarks when several tables share a view (matches Excuba #506 / app-ui #476). Drop when the registry pin includes the prop."
 }

@@ -119,8 +119,7 @@ it('shows why the server refused to remove a passkey', function (): void {
     confirmBrowserIdentity(chooseBrowserPassword($page), isDialog: false)
         ->click('[data-test="delete-passkey-button"]')
         ->click('[data-test="confirm-destructive"]')
-        ->click('[role="alertdialog"] button:has-text("Use another method")')
-        ->click('[role="alertdialog"] button:has-text("Password and authenticator code")');
+        ->click('text=Enter your password and an authenticator code.');
     confirmBrowserIdentityStrongly($page, $code)
         ->waitForText('This passkey is the only way to sign in.')
         ->assertSee('Only Key')
