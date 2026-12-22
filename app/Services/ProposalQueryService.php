@@ -27,6 +27,14 @@ use Illuminate\Support\Collection;
  */
 final class ProposalQueryService
 {
+    /** Lists never show a body, and one body can be larger than the rest of the page. */
+    private const array LIST_COLUMNS = [
+        'id', 'organisation_id', 'source_id', 'batch_id', 'scope_type', 'scope_id', 'status', 'action', 'stable_key', 'title',
+        'path', 'area', 'section_anchor', 'base_content_hash', 'frontmatter_changes', 'proposed_by_principal_id',
+        'materialisation_status', 'remote_branch', 'remote_pr_url', 'materialised_commit', 'materialisation_error',
+        'created_at', 'updated_at',
+    ];
+
     public function __construct(
         private readonly ContractAuditService $audit = new ContractAuditService,
     ) {}
@@ -38,7 +46,7 @@ final class ProposalQueryService
     {
         return $this->baseQuery($perimeter, $status)
             ->orderByDesc('created_at')
-            ->lazy($limit)
+            ->lazy($limit + 1)
             ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))
             ->take($limit)
             ->collect();
@@ -71,7 +79,7 @@ final class ProposalQueryService
         }
 
         /** @var Collection<int, Proposal> $proposals */
-        $proposals = $query->lazyById($limit + 1)
+        $proposals = $query->lazyById($limit + 2)
             ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))
             ->take($limit + 1)
             ->collect();
@@ -113,7 +121,8 @@ final class ProposalQueryService
         $perPage = 25;
         $page = min(Paginator::resolveCurrentPage(), intdiv(PHP_INT_MAX, $perPage));
         // A batch contributes a row only after checking all of its entries against the perimeter.
-        $rows = $query->latest()->orderByDesc('id')->lazy($perPage + 1)
+        // The lazy collection reads one row past the page, so a chunk of that size runs one query.
+        $rows = $query->latest()->orderByDesc('id')->lazy($perPage + 2)
             ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))
             ->skip(($page - 1) * $perPage)
             ->take($perPage + 1)
@@ -129,6 +138,7 @@ final class ProposalQueryService
     private function baseQuery(PerimeterData $perimeter, ?ProposalStatusEnum $status): Builder
     {
         return Proposal::query()
+            ->select(self::LIST_COLUMNS)
             ->visibleIn($perimeter)
             ->reviewEntries()
             ->when(

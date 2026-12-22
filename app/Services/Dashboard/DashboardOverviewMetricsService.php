@@ -87,12 +87,10 @@ final class DashboardOverviewMetricsService
 
         return [
             'items_count' => $itemIds->count(),
-            'sections_count' => $itemIds->isEmpty()
-                ? 0
-                : ItemSection::query()->whereIn('item_id', $itemIds)->count(),
-            'links_count' => $itemIds->isEmpty()
-                ? 0
-                : ItemLink::query()->whereIn('from_item_id', $itemIds)->count(),
+            'sections_count' => (int) $itemIds->chunk(BrainMapService::ITEM_ID_BATCH_SIZE)
+                ->sum(fn (Collection $ids): int => ItemSection::query()->whereIn('item_id', $ids)->count()),
+            'links_count' => (int) $itemIds->chunk(BrainMapService::ITEM_ID_BATCH_SIZE)
+                ->sum(fn (Collection $ids): int => ItemLink::query()->whereIn('from_item_id', $ids)->count()),
             'areas_covered' => count(array_filter($areas, fn (array $area): bool => ! $area['empty'])),
             'areas_total' => count($areas),
         ];
@@ -122,13 +120,16 @@ final class DashboardOverviewMetricsService
     public function sources(PerimeterData $perimeter): array
     {
         $itemIds = $this->authorisedItemIds($perimeter);
-        $itemCountsBySourceId = $itemIds->isEmpty()
-            ? collect()
-            : Item::query()
-                ->whereIn('id', $itemIds)
-                ->select('source_id', DB::raw('count(*) as aggregate'))
-                ->groupBy('source_id')
-                ->pluck('aggregate', 'source_id');
+        $itemCountsBySourceId = [];
+
+        foreach ($itemIds->chunk(BrainMapService::ITEM_ID_BATCH_SIZE) as $ids) {
+            $counts = Item::query()->whereIn('id', $ids)
+                ->select('source_id', DB::raw('count(*) as aggregate'))->groupBy('source_id')->pluck('aggregate', 'source_id');
+
+            foreach ($counts as $sourceId => $aggregate) {
+                $itemCountsBySourceId[$sourceId] = ($itemCountsBySourceId[$sourceId] ?? 0) + (int) $aggregate;
+            }
+        }
 
         return array_map(fn (array $source): array => [
             'id' => (string) $source['id'],

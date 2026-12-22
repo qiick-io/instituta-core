@@ -21,6 +21,7 @@ How to use these docs: decide fit with use-cases.md; shape organisation → comp
 ## Operate
 
 - [Installation](installation.md): Install, first run, sync workers
+- [Database sizing](deployment/database-sizing.md): Minimum and recommended MySQL memory, settings and worker counts
 - [Configuration](configuration.md): Environment, roles, tenancy and denylist
 - [Upgrade](upgrade.md): Upgrade steps for an existing install
 - [Backup](backup.md): What to back up and restore

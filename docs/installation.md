@@ -7,6 +7,7 @@ Instituta is a single self-hosted Laravel app (`qiick/instituta-core`): MCP, RES
 ## Requirements
 
 - PHP 8.4+ with SQLite (default), or MySQL 8 / PostgreSQL 17
+- For MySQL, at least 1 GB of database memory with the documented settings. 2 GB is recommended. [Database sizing](deployment/database-sizing.md)
 - Composer 2, Node.js 24, npm
 - Optional: Redis when using the `redis` install stack (queue/cache/broadcast)
 
