@@ -10,6 +10,7 @@ use App\Exceptions\McpDatabaseTimeoutException;
 use App\Models\ApiKey;
 use App\Models\ContractCall;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use PDOException;
 
 /**
@@ -39,6 +40,7 @@ final class ContractAuditService
             try {
                 $this->record($toolOrEndpoint, $perimeter, $apiKey, $itemIds, $tokenEstimate, shouldLockCredential: true);
             } catch (PDOException|McpDatabaseTimeoutException $exception) {
+                Log::error('brain.contract_read_served_without_audit', ['tool_or_endpoint' => $toolOrEndpoint]);
                 report($exception);
             }
         };

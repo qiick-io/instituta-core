@@ -1367,7 +1367,10 @@
                 "whatHappened": "Was passiert ist",
                 "recall": "Erkenntnis für den Abruf",
                 "approve": "Lernhinweis genehmigen",
-                "proposeRemoval": "Entfernung des Lernhinweises vorschlagen"
+                "proposeRemoval": "Entfernung des Lernhinweises vorschlagen",
+                "suspendRecall": "Abruf des Lernhinweises aussetzen",
+                "resumeRecall": "Lernhinweis genehmigen und Abruf fortsetzen",
+                "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt."
             },
             "diffDescription": "Aktuell indexierter Inhalt im Vergleich zum Vorschlag. Frontmatter wird nicht angezeigt.",
             "diffTooLarge": "Die Datei ist zu groß für einen Vergleich hier; öffne den Branch oder Pull Request.",
@@ -1629,6 +1632,10 @@
             "product": {
                 "created": "Produkt angelegt",
                 "updated": "Produkt geändert"
+            },
+            "lesson": {
+                "recall_suspended": "Abruf des Lernhinweises ausgesetzt",
+                "recall_resumed": "Abruf des Lernhinweises fortgesetzt"
             },
             "proposal": {
                 "accepted": "Vorschlag angenommen",

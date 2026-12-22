@@ -44,6 +44,7 @@ use App\Services\Mcp\McpDatabaseBudgetService;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
 use Illuminate\Testing\Fluent\AssertableJson;
@@ -335,6 +336,7 @@ it('returns a context when a bookkeeping write fails', function (string $stateme
     $seed = seedOwnerKey();
     $vault = VaultVersion::factory()->for($seed['org'])->create(['sequence' => 1]);
     Exceptions::fake();
+    Log::spy();
     $connection = DB::connection();
     $prefix = $statement.' '.$connection->getQueryGrammar()->wrapTable($table).' ';
     $connection->beforeExecuting(static function (string $query, array $bindings) use ($prefix): void {
@@ -356,6 +358,9 @@ it('returns a context when a bookkeeping write fails', function (string $stateme
 
     expect($response->json('result.structuredContent.session') === null)->toBe($table === 'agent_sessions');
     Exceptions::assertReported(fn (QueryException $exception): bool => str_starts_with($exception->getSql(), $prefix));
+    if ($table === 'contract_calls') {
+        Log::shouldHaveReceived('error')->with('brain.contract_read_served_without_audit', ['tool_or_endpoint' => 'instituta_context'])->once();
+    }
 })->with([
     'key usage' => ['update', 'api_keys'],
     'audit row' => ['insert into', 'contract_calls'],

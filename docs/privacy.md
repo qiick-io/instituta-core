@@ -24,6 +24,7 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 | `proposal_batches`: `source_id`, `proposed_by_principal_id`, `api_key_id`, `request_id`, `status`, `expires_at`, `submitted_at` | Group proposals, attribute submissions and recognise authorised retries | Until source removal or erasure. Unfinished batches expire when the actor or key is revoked or the key disappears; actor attribution is cleared at user erasure |
 | `proposals`, `gap_reports`, `context_freezes`                                                                                                       | Changes, gaps and freezes the person (or their agents) proposed or decided     | The organisation's lifetime; the author is a principal         |
 | `agent_lessons` | Situation, observed result, takeaway, outcome kind, activity, proposal and scope references, and recall expiry | Deleted on rejection, approved removal, or erasure of the parent source or scope. Expiry ends recall eligibility |
+| `agent_lesson_deliveries` | Lesson, opaque context session, product, activity and delivery time | Deleted with the lesson, product or session. Sessions expire after 30 days by default. |
 | `proposals`, `gap_reports`: `idempotency_key`, `idempotency_fingerprint`                                                                                | The client's random retry UUID and a SHA-256 of its request (#379); no request content | Cleared when the API key is revoked or deleted, or its owner (at any depth) deactivated or erased; otherwise the row's lifetime. Not exported: neither holds personal data |
 | `contract_calls`                                                                                                                                    | Which brain tools or endpoints a principal or key called, and when             | The organisation's lifetime                                    |
 | `agent_sessions`                                                                                                                                   | When a key pinned a vault snapshot, scoped to that key                         | 30 days by default (`instituta:prune-vault-history`)           |
@@ -122,6 +123,8 @@ organisation, and in each one everything the person's principals, and the agent 
 own, created.
 
 Lesson records are stored separately from proposal bodies. The submitter's personal export includes the retained lesson prose, outcome kind, activity and the proposal reference under `agent_lessons`. Submissions should describe the process and omit names and personal details.
+
+Lesson delivery metadata supports aggregate effectiveness measures by product and activity. It contains no prose, task or error text, account identifier or credential identifier. Instituta does not produce per-person error statistics. The opaque session reference exists for deduplication and follows session retention. Removing a lesson also removes its delivery rows.
 
 `item_revisions` includes the revision reference and the subject's submitted edits when a source sync verifies that a proposal was incorporated. Unchanged text from other contributors stays in the organisation's corpus. Git author claims alone do not establish an Instituta account's authorship.
 

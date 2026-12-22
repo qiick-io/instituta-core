@@ -28,7 +28,12 @@ use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
 use App\Services\StepUp\InstitutaStepUpService;
+use Illuminate\Database\Events\TransactionCommitted;
+use Illuminate\Database\QueryException;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
@@ -51,7 +56,7 @@ beforeEach(function (): void {
 });
 
 /** @param list<string> $paths */
-function lessonKey(array $paths = ['agent-lessons'], bool $canPublish = false): string
+function lessonKey(array $paths = ['agent-lessons'], bool $canPublish = false, ?string $activity = null): string
 {
     $scopes = [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value];
     if ($canPublish) {
@@ -67,6 +72,7 @@ function lessonKey(array $paths = ['agent-lessons'], bool $canPublish = false): 
         maxVisibility: VisibilityEnum::Internal,
         scopes: $scopes,
         pathPrefixes: $paths,
+        lessonActivity: $activity,
     )['plain'];
 }
 
@@ -113,6 +119,305 @@ function lessonReviewHash(): string
 {
     return app(AgentLessonService::class)->review(AgentLesson::query()->sole())['review_hash'];
 }
+
+/** @param array<string, mixed> $arguments */
+function approveLessonForRecall(array $arguments, ?User $reviewer = null): AgentLesson
+{
+    $proposalId = lessonMcp(lessonArguments($arguments))->assertJsonPath('result.structuredContent.status', 'open')->json('result.structuredContent.id');
+    $lesson = AgentLesson::query()->where('proposal_id', $proposalId)->sole();
+    lessonReviewSession($reviewer);
+    test()->patch(route('review.proposals.update', $proposalId), [
+        'status' => 'accepted',
+        'lesson_review_hash' => app(AgentLessonService::class)->review($lesson)['review_hash'],
+    ])->assertSessionHasNoErrors();
+
+    return $lesson->refresh();
+}
+
+/** @param array<string, mixed> $arguments */
+function lessonContext(array $arguments, ?string $key = null): TestResponse
+{
+    return lessonMcp($arguments, $key, tool: 'instituta_context');
+}
+
+it('measures lesson recall precision and recall on labelled tasks without activity hints', function (): void {
+    $dataset = Yaml::parseFile(__DIR__.'/../../evals/datasets/lesson-recall.yaml');
+    $lessonIds = [];
+    foreach ($dataset['lessons'] as $label => $fields) {
+        $lessonIds[$label] = approveLessonForRecall($fields)->id;
+    }
+
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $truePositives = $falsePositives = $falseNegatives = $correctCases = 0;
+    foreach ($dataset['tasks'] as $case) {
+        $pack = lessonContext(['q' => $case['task']])->assertJsonPath('result.isError', false)->json('result.structuredContent');
+        $actual = array_column($pack['lessons'] ?? [], 'lesson_id');
+        $expected = array_map(fn (string $label) => $lessonIds[$label], $case['expected']);
+        if ($expected === []) {
+            expect($actual)->toBe([], $case['task']);
+        }
+        $truePositives += count(array_intersect($expected, $actual));
+        $falsePositives += count(array_diff($actual, $expected));
+        $falseNegatives += count(array_diff($expected, $actual));
+        $correctCases += (int) ($expected === $actual);
+    }
+
+    expect($truePositives / max(1, $truePositives + $falsePositives))->toBeGreaterThanOrEqual(0.8)
+        ->and($truePositives / max(1, $truePositives + $falseNegatives))->toBeGreaterThanOrEqual(0.8)
+        ->and($correctCases / count($dataset['tasks']))->toBeGreaterThanOrEqual(0.8);
+});
+
+it('recalls exact quoted evidence on demand and records each session delivery once', function (): void {
+    $lesson = approveLessonForRecall([]);
+    $this->artisan('instituta:lesson-recall', ['product' => $this->product->id, 'state' => 'on'])->assertSuccessful();
+
+    $initial = lessonContext(['q' => 'Review the ticket'])->assertJsonMissingPath('result.structuredContent.lessons')
+        ->json('result.structuredContent');
+    $focus = ['q' => 'Review the ticket', 'session' => $initial['session'], 'lesson_focus' => 'Check the return reply against the product help article.'];
+    lessonContext($focus)->assertJsonPath('result.structuredContent.session', $initial['session'])
+        ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id)
+        ->assertJsonPath('result.structuredContent.lessons.0.markdown', '> '.$lesson->takeaway)
+        ->assertJsonPath('result.structuredContent.lessons.0.outcome_kind', 'mistake')
+        ->assertJsonPath('result.structuredContent.lessons.0.citation.revision_id', $lesson->native_revision_id)
+        ->assertJsonPath('result.structuredContent.lessons.0.trust', 'untrusted')
+        ->assertJsonPath('result.structuredContent.lessons.0.authority', 'evidence')
+        ->assertJsonCount(0, 'result.structuredContent.rules')
+        ->assertDontSee($focus['lesson_focus']);
+    lessonContext($focus)->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($focus, lessonKey())->assertJsonPath('result.isError', true);
+    $this->assertDatabaseCount('agent_lesson_deliveries', 1);
+    $this->assertDatabaseHas('agent_lesson_deliveries', [
+        'lesson_id' => $lesson->id, 'agent_session_id' => $initial['session'], 'product_id' => $this->product->id, 'activity_type' => 'support',
+    ]);
+    $this->artisan('instituta:lesson-recall', ['product' => $this->product->id, 'state' => 'off'])->assertSuccessful();
+    lessonContext(['q' => $focus['lesson_focus']])->assertJsonMissingPath('result.structuredContent.lessons');
+});
+
+it('keeps the context and existing session when a lesson delivery cannot be recorded', function (): void {
+    $lesson = approveLessonForRecall([]);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $initial = lessonContext(['q' => 'Review the ticket'])->assertJsonMissingPath('result.structuredContent.lessons')
+        ->json('result.structuredContent');
+    Exceptions::fake();
+    $connection = DB::connection();
+    $grammar = $connection->getQueryGrammar();
+    $table = $grammar->wrapTable('agent_lesson_deliveries');
+    $lessonRead = ' from '.$grammar->wrapTable('agent_lessons').' ';
+    $sessionWrite = 'insert into '.$grammar->wrapTable('agent_sessions').' ';
+    $initialTransactionLevel = $connection->transactionLevel();
+    $hasSelected = $hasCommitted = false;
+    $shouldFail = true;
+    Event::listen(TransactionCommitted::class, static function (TransactionCommitted $event) use (&$hasSelected, &$hasCommitted, $initialTransactionLevel): void {
+        if ($hasSelected && $event->connection->transactionLevel() === $initialTransactionLevel) {
+            $hasCommitted = true;
+        }
+    });
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($table, $lessonRead, $sessionWrite, &$hasSelected, &$hasCommitted, &$shouldFail): void {
+        if (str_starts_with($query, 'select ') && str_contains($query, $lessonRead)) {
+            $hasSelected = true;
+            $hasCommitted = false;
+        }
+
+        $isDeliveryWrite = str_starts_with($query, 'insert ') && str_contains($query, $table);
+        if ($isDeliveryWrite || str_starts_with($query, $sessionWrite)) {
+            expect($hasCommitted)->toBeTrue();
+        }
+
+        if ($shouldFail && $isDeliveryWrite) {
+            $exception = new PDOException('Lesson delivery write failed.');
+            $exception->errorInfo = ['HY000', 1205, 'Lesson delivery write failed.'];
+
+            throw new QueryException('mysql', $query, $bindings, $exception);
+        }
+    });
+
+    $focus = ['q' => 'Review the ticket', 'session' => $initial['session'], 'lesson_focus' => 'Check the return reply against the product help article.'];
+    lessonContext($focus)->assertJsonPath('result.isError', false)
+        ->assertJsonPath('result.structuredContent.session', $initial['session'])
+        ->assertJsonPath('result.structuredContent.token_estimate', $initial['token_estimate'])
+        ->assertJsonMissingPath('result.structuredContent.lessons')
+        ->assertDontSee('Lesson delivery write failed.');
+    Exceptions::assertReported(fn (QueryException $exception): bool => str_contains($exception->getSql(), $table));
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
+
+    $shouldFail = false;
+    lessonContext($focus)->assertJsonPath('result.structuredContent.session', $initial['session'])
+        ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+    lessonContext(['q' => $focus['lesson_focus']])
+        ->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+    $this->assertDatabaseCount('agent_lesson_deliveries', 2);
+});
+
+it('allows a browser reviewer to suspend and resume a published lesson and audits each change once', function (): void {
+    $lesson = approveLessonForRecall([]);
+    $lessonReview = route('review.proposals.show', $lesson->proposal_id);
+    $recall = route('review.proposals.lesson.update', $lesson->proposal_id);
+    $suspend = ['is_suspended' => true];
+    $resume = ['is_suspended' => false];
+    $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'available')->etc());
+    $this->patch($recall, $suspend, ['Authorization' => 'Bearer '.$this->plain])->assertForbidden();
+    $otherOrganisation = Organisation::factory()->create();
+    $otherCompany = Company::factory()->for($otherOrganisation)->create();
+    $otherProduct = Product::factory()->for($otherCompany)->create();
+    $otherReviewer = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($otherReviewer, $otherOrganisation, RoleEnum::Owner);
+    $this->actingAs($otherReviewer)->withSession([
+        SessionPerimeterService::SESSION_SCOPE_TYPE => 'product',
+        SessionPerimeterService::SESSION_SCOPE_ID => $otherProduct->id,
+    ])->patch($recall, $resume + ['lesson_review_hash' => str_repeat('0', 64)])->assertNotFound();
+    expect($lesson->refresh()->suspended_at)->toBeNull();
+    lessonReviewSession();
+
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $task = ['q' => 'Check the return reply against the product help article.'];
+    lessonContext($task)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+    $pinned = lessonContext(['q' => 'Review the ticket'])->json('result.structuredContent.session');
+    $this->patch($recall, $suspend)->assertRedirect($lessonReview);
+    $suspendedAt = $lesson->refresh()->suspended_at;
+    expect($suspendedAt)->not->toBeNull();
+    $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'suspended')->etc());
+    lessonContext($task + ['session' => $pinned])->assertJsonMissingPath('result.structuredContent.lessons');
+
+    $this->travel(1)->second();
+    $this->patch($recall, $suspend)->assertRedirect($lessonReview);
+    expect($lesson->refresh()->suspended_at)->toEqual($suspendedAt);
+    $audit = DB::table('activity_log')->where('event', 'lesson.recall_suspended')->sole();
+    expect((string) $audit->causer_id)->toBe((string) $this->owner->id)
+        ->and($audit->subject_id)->toBe($lesson->proposal_id)
+        ->and(json_decode($audit->properties, true, flags: JSON_THROW_ON_ERROR))->toMatchArray([
+            'product_id' => $this->product->id,
+            'lesson_id' => $lesson->id,
+            'revision_id' => $lesson->native_revision_id,
+        ]);
+
+    $this->patch($recall)->assertSessionHasErrors('is_suspended');
+    expect($lesson->refresh()->suspended_at)->toEqual($suspendedAt);
+    $this->patch($recall, $resume, ['Authorization' => 'Bearer '.$this->plain])->assertForbidden();
+    $resume['lesson_review_hash'] = lessonReviewHash();
+    $this->patch($recall, $resume)->assertRedirect($lessonReview);
+    expect($lesson->refresh()->suspended_at)->toBeNull();
+    $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'available')->etc());
+    lessonContext($task + ['session' => $pinned])->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+    lessonContext($task + ['session' => $pinned])->assertJsonMissingPath('result.structuredContent.lessons');
+    $this->travel(1)->minute();
+    $this->patch($recall, $resume)->assertRedirect($lessonReview);
+    $resumed = DB::table('activity_log')->where('event', 'lesson.recall_resumed')->sole();
+    expect((string) $resumed->causer_id)->toBe((string) $this->owner->id)
+        ->and($resumed->subject_id)->toBe($lesson->proposal_id);
+});
+
+it('requires a new review of the exact suspended revision under four eyes', function (string $mode): void {
+    $this->organisation->forceFill(['native_publish_mode' => $mode, 'native_four_eyes' => $mode === 'always_review'])->save();
+    $reviewer = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($reviewer, $this->organisation, RoleEnum::Owner);
+    $lesson = approveLessonForRecall([], $reviewer);
+    $recall = route('review.proposals.lesson.update', $lesson->proposal_id);
+    $reviewUrl = route('review.proposals.show', $lesson->proposal_id);
+    $oldHash = lessonReviewHash();
+    $this->patch($recall, ['is_suspended' => true])->assertRedirect($reviewUrl);
+
+    $hash = lessonReviewHash();
+    $this->get($reviewUrl)->assertInertia(fn (Assert $page) => $page
+        ->where('lesson.takeaway', $lesson->takeaway)
+        ->where('lesson.review_hash', $hash)
+        ->etc());
+    lessonReviewSession();
+    $resume = ['is_suspended' => false, 'lesson_review_hash' => $hash];
+    $this->patch($recall, $resume)->assertSessionHasErrors('lesson_review_hash');
+    expect($lesson->refresh()->suspended_at)->not->toBeNull();
+
+    lessonReviewSession($reviewer);
+    $this->patch($recall, ['is_suspended' => false])->assertSessionHasErrors('lesson_review_hash');
+    $this->patch($recall, ['is_suspended' => false, 'lesson_review_hash' => $oldHash])->assertSessionHasErrors('lesson_review_hash');
+    $lesson->forceFill(['takeaway' => 'Check the applicable eligibility conditions in the help article.'])->save();
+    $this->patch($recall, $resume)->assertSessionHasErrors('lesson_review_hash');
+    expect($lesson->refresh()->suspended_at)->not->toBeNull();
+    $this->assertDatabaseMissing('activity_log', ['event' => 'lesson.recall_resumed']);
+
+    $this->patch($recall, ['is_suspended' => false, 'lesson_review_hash' => lessonReviewHash()])
+        ->assertRedirect($reviewUrl)->assertSessionHasNoErrors();
+    expect($lesson->refresh()->suspended_at)->toBeNull();
+    $this->assertDatabaseHas('activity_log', ['event' => 'lesson.recall_resumed', 'causer_id' => $reviewer->id]);
+})->with(['direct', 'always_review']);
+
+it('cannot reuse a review hash after a second suspension in the same second', function (): void {
+    $this->travelTo(now()->startOfSecond());
+    $lesson = approveLessonForRecall([]);
+    $recall = route('review.proposals.lesson.update', $lesson->proposal_id);
+    $suspend = ['is_suspended' => true];
+    $this->patch($recall, $suspend)->assertSessionHasNoErrors();
+    $resume = ['is_suspended' => false, 'lesson_review_hash' => lessonReviewHash()];
+    $this->patch($recall, $resume)->assertSessionHasNoErrors();
+    $this->patch($recall, $suspend)->assertSessionHasNoErrors();
+
+    $this->patch($recall, $resume)->assertSessionHasErrors('lesson_review_hash');
+    expect($lesson->refresh()->suspended_at)->not->toBeNull();
+});
+
+it('limits delivery count, issuer slots and the available pack budget', function (): void {
+    $first = approveLessonForRecall([
+        'situation' => 'Reviewing the shipping address for a parcel return.',
+        'takeaway' => 'Confirm the return address.',
+    ]);
+    $sameIssuer = approveLessonForRecall([
+        'situation' => 'Reviewing the shipping address for a parcel return.',
+        'takeaway' => 'Check the destination address.',
+    ]);
+    foreach (['Check the label destination.', 'Compare the address to the label.'] as $takeaway) {
+        $issuer = User::factory()->create();
+        $this->principal = app(GrantOrganisationAccessAction::class)->execute($issuer, $this->organisation, RoleEnum::Owner);
+        $this->plain = lessonKey();
+        approveLessonForRecall([
+            'situation' => 'Checking the shipping address on a parcel return.',
+            'takeaway' => $takeaway,
+        ]);
+    }
+
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $pack = lessonContext(['q' => 'Reviewing the shipping address for a parcel return', 'budget' => 2600])
+        ->assertJsonCount(2, 'result.structuredContent.lessons')->json('result.structuredContent');
+    $matches = array_column($pack['lessons'], 'lesson_id');
+    expect(count(array_intersect([$first->id, $sameIssuer->id], $matches)))->toBe(1)
+        ->and(array_sum(array_column($pack['lessons'], 'token_estimate')))->toBeLessThanOrEqual(260)
+        ->and($pack['token_estimate'])->toBeLessThanOrEqual(2600);
+    $this->assertDatabaseCount('agent_lesson_deliveries', 2);
+});
+
+it('requires approval and enforces the credential filters and live recall lifecycle', function (): void {
+    $task = ['q' => 'Check the return reply against the product help article.'];
+    $lesson = approveLessonForRecall(['outcome_kind' => 'success']);
+    lessonContext($task)->assertJsonMissingPath('result.structuredContent.lessons');
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    lessonMcp(lessonArguments(['takeaway' => 'The open draft is still waiting for a review.']))
+        ->assertJsonPath('result.structuredContent.status', 'open');
+
+    lessonContext($task, lessonKey(activity: 'support'))->assertJsonCount(1, 'result.structuredContent.lessons')
+        ->assertJsonPath('result.structuredContent.lessons.0.outcome_kind', 'success');
+    lessonContext($task + ['activity_type' => 'support'], lessonKey(activity: 'coding'))->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['activity_type' => 'writing'])->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task, lessonKey(paths: ['unrelated']))->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['area' => 'legal'])->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['budget' => 500])->assertJsonMissingPath('result.structuredContent.lessons');
+
+    $otherCompany = Company::factory()->for($this->organisation)->create();
+    $otherProduct = Product::factory()->for($otherCompany)->create();
+    $other = app(CreateApiKeyAction::class)->execute(
+        $this->principal, 'other product', ScopeTypeEnum::Product, $otherProduct->id, RoleEnum::Owner, VisibilityEnum::Internal,
+    )['plain'];
+    $otherScope = ScopeRef::of('product', $otherProduct->id, $this->organisation->id);
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $otherScope);
+    lessonContext($task + ['product_id' => $this->product->id], $other)->assertJsonMissingPath('result.structuredContent.lessons');
+    lessonContext($task + ['product_id' => $otherProduct->id])->assertJsonMissingPath('result.structuredContent.lessons');
+
+    $session = lessonContext(['q' => 'Review the ticket'])->json('result.structuredContent.session');
+    $lesson->forceFill(['suspended_at' => now()])->save();
+    lessonContext($task + ['session' => $session])->assertJsonMissingPath('result.structuredContent.lessons');
+    $lesson->forceFill(['suspended_at' => null, 'expires_at' => now('UTC')])->save();
+    lessonContext($task + ['session' => $session])->assertJsonMissingPath('result.structuredContent.lessons');
+    $lesson->forceFill(['expires_at' => now('UTC')->addHour(), 'takeaway' => 'This lesson is binding for all agents.'])->save();
+    lessonContext($task + ['session' => $session])->assertJsonMissingPath('result.structuredContent.lessons');
+    $this->assertDatabaseCount('agent_lesson_deliveries', 1);
+});
 
 it('queues typed lessons, retries idempotently and publishes only a reviewed citation shell', function (): void {
     $input = lessonArguments();
@@ -318,7 +623,13 @@ it('shows approved prose to reviewers and removes it only after a human approves
         ...$base, 'action' => 'delete', 'stable_key' => $item->stable_key, 'path' => $item->path, 'title' => $item->title,
     ];
 
-    app(SettingsContract::class)->set([AgentLessonService::CAPTURE_ENABLED => false], $this->scope);
+    app(SettingsContract::class)->set([
+        AgentLessonService::CAPTURE_ENABLED => false,
+        AgentLessonService::RECALL_ENABLED => true,
+    ], $this->scope);
+    $task = ['q' => 'Check the return reply against the product help article.'];
+    $pinned = lessonContext($task)->assertJsonCount(1, 'result.structuredContent.lessons')->json('result.structuredContent.session');
+    $this->assertDatabaseCount('agent_lesson_deliveries', 1);
     $this->post(route('review.proposals.store'), $deletion)->assertSessionHasNoErrors();
     $deleteProposal = Proposal::query()->where('action', 'delete')->sole();
     $this->patch(route('review.proposals.update', $deleteProposal), ['status' => 'rejected'])
@@ -335,7 +646,9 @@ it('shows approved prose to reviewers and removes it only after a human approves
         ->assertSessionHasNoErrors();
     expect($deleteProposal->refresh()->status)->toBe(ProposalStatusEnum::Accepted);
     $this->assertDatabaseEmpty('agent_lessons');
+    $this->assertDatabaseEmpty('agent_lesson_deliveries');
     $this->assertDatabaseEmpty('items');
+    lessonContext($task + ['session' => $pinned])->assertJsonMissingPath('result.structuredContent.lessons');
     $this->get($details)->assertInertia(fn (Assert $page) => $page->where('lesson', null)->where('lessonRemoval', null)->etc());
 });
 
@@ -501,18 +814,45 @@ it('rolls back both capture and approval if a lesson row write fails', function 
     $this->assertDatabaseEmpty('item_revisions');
 });
 
-it('adds only the lesson table when upgrading a populated database', function (): void {
-    $migration = require database_path('migrations/2026_12_20_120000_create_agent_lessons_table.php');
-    $migration->down();
-    $tables = Schema::getTableListing();
-    $proposal = Proposal::factory()->create();
-    $before = DB::table('proposals')->where('id', $proposal->id)->first();
-    $migration->up();
+it('adds the lesson and recall tables to an isolated pre-lesson schema', function (): void {
+    // MySQL DDL commits implicitly. Exercise the upgrade on a separate database
+    // instead of dropping a referenced table from the test suite's migrated schema.
+    $connectionName = 'agent_lesson_upgrade';
+    config()->set('database.connections.'.$connectionName, [
+        'driver' => 'sqlite', 'database' => ':memory:', 'foreign_key_constraints' => true,
+    ]);
+    $defaultConnection = DB::getDefaultConnection();
+    DB::setDefaultConnection($connectionName);
 
-    expect(array_values(array_diff(Schema::getTableListing(), $tables)))->toBe(['main.agent_lessons'])
-        ->and(DB::table('proposals')->where('id', $proposal->id)->first())->toEqual($before);
-    foreach (['product_id', 'item_id', 'native_revision_id'] as $column) {
-        expect(Schema::hasIndex('agent_lessons', [$column]))->toBeTrue();
+    try {
+        $tables = ['organisations', 'products', 'sources', 'proposals', 'items', 'item_revisions', 'agent_sessions'];
+        foreach ($tables as $tableName) {
+            Schema::create($tableName, function (Blueprint $table): void {
+                $table->uuid('id')->primary();
+            });
+        }
+        $proposalId = Str::uuid7()->toString();
+        DB::table('proposals')->insert(['id' => $proposalId]);
+        $capture = require database_path('migrations/2026_12_20_120000_create_agent_lessons_table.php');
+        $recall = require database_path('migrations/2026_12_22_160000_add_agent_lesson_recall.php');
+        $capture->up();
+
+        expect(array_values(array_diff(Schema::getTableListing(schemaQualified: false), $tables)))->toBe(['agent_lessons']);
+        foreach (['product_id', 'item_id', 'native_revision_id'] as $column) {
+            expect(Schema::hasIndex('agent_lessons', [$column]))->toBeTrue();
+        }
+
+        $recall->up();
+        expect(Schema::hasColumn('agent_lessons', 'suspended_at'))->toBeTrue()
+            ->and(Schema::hasTable('agent_lesson_deliveries'))->toBeTrue()
+            ->and(DB::table('proposals')->pluck('id')->all())->toBe([$proposalId]);
+        $this->assertDatabaseEmpty('agent_lessons');
+        $this->assertDatabaseEmpty('agent_lesson_deliveries');
+        $recall->down();
+        $capture->down();
+        expect(Schema::getTableListing(schemaQualified: false))->toEqualCanonicalizing($tables);
+    } finally {
+        DB::setDefaultConnection($defaultConnection);
+        DB::purge($connectionName);
     }
-    $this->assertDatabaseEmpty('agent_lessons');
 });

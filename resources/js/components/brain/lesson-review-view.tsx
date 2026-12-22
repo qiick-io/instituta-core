@@ -1,4 +1,8 @@
+import { Form } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/button';
+import { FieldError } from '@/components/ui/field';
+import { update } from '@/routes/review/proposals/lesson';
 
 export type LessonReview = {
     activity_type: string;
@@ -12,7 +16,15 @@ export type LessonReview = {
 };
 
 /** Shows the exact lesson fields as evidence for human review. */
-export function LessonReviewView({ lesson }: { lesson: LessonReview }) {
+export function LessonReviewView({
+    lesson,
+    proposalId,
+    recallStatus,
+}: {
+    lesson: LessonReview;
+    proposalId: string;
+    recallStatus: 'available' | 'suspended' | null;
+}) {
     const { t } = useTranslation();
 
     return (
@@ -83,6 +95,49 @@ export function LessonReviewView({ lesson }: { lesson: LessonReview }) {
                     </dd>
                 </div>
             </dl>
+            {recallStatus === 'suspended' ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                    {t('brain.proposals.lesson.recallSuspended')}
+                </p>
+            ) : null}
+            {recallStatus !== null ? (
+                <Form
+                    action={update(proposalId)}
+                    transform={() => ({
+                        is_suspended: recallStatus === 'available',
+                        lesson_review_hash:
+                            recallStatus === 'suspended'
+                                ? lesson.review_hash
+                                : undefined,
+                    })}
+                >
+                    {({ processing, errors }) => (
+                        <>
+                            <Button
+                                type="submit"
+                                variant="outline"
+                                disabled={processing}
+                            >
+                                {recallStatus === 'suspended'
+                                    ? t('brain.proposals.lesson.resumeRecall')
+                                    : t('brain.proposals.lesson.suspendRecall')}
+                            </Button>
+                            <FieldError
+                                errors={
+                                    errors.lesson_review_hash
+                                        ? [
+                                              {
+                                                  message:
+                                                      errors.lesson_review_hash,
+                                              },
+                                          ]
+                                        : []
+                                }
+                            />
+                        </>
+                    )}
+                </Form>
+            ) : null}
         </section>
     );
 }

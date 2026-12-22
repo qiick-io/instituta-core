@@ -67,6 +67,7 @@ type Props = {
     proposal: ProposalDetail;
     diff: ProposalDiff | null;
     lesson: LessonReview | null;
+    lessonRecallStatus: 'available' | 'suspended' | null;
     lessonRemoval: LessonRemoval | null;
     canDecide: boolean;
     retryAttempt: number | null;
@@ -277,6 +278,7 @@ export default function BrainProposalShow({
     proposal,
     diff,
     lesson,
+    lessonRecallStatus,
     lessonRemoval,
     canDecide,
     retryAttempt,
@@ -516,7 +518,11 @@ export default function BrainProposalShow({
 
                 {lesson ? (
                     <div className="mt-6">
-                        <LessonReviewView lesson={lesson} />
+                        <LessonReviewView
+                            lesson={lesson}
+                            proposalId={proposal.id}
+                            recallStatus={lessonRecallStatus}
+                        />
                     </div>
                 ) : (
                     <div className="mt-6 space-y-2">
