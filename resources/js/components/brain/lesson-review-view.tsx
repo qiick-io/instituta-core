@@ -1,6 +1,7 @@
 import { Form } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
 import { Button } from '@/components/ui/button';
+import { FieldError } from '@/components/ui/field';
 import { update } from '@/routes/review/proposals/lesson';
 
 export type LessonReview = {
@@ -104,18 +105,36 @@ export function LessonReviewView({
                     action={update(proposalId)}
                     transform={() => ({
                         is_suspended: recallStatus === 'available',
+                        lesson_review_hash:
+                            recallStatus === 'suspended'
+                                ? lesson.review_hash
+                                : undefined,
                     })}
                 >
-                    {({ processing }) => (
-                        <Button
-                            type="submit"
-                            variant="outline"
-                            disabled={processing}
-                        >
-                            {recallStatus === 'suspended'
-                                ? t('brain.proposals.lesson.resumeRecall')
-                                : t('brain.proposals.lesson.suspendRecall')}
-                        </Button>
+                    {({ processing, errors }) => (
+                        <>
+                            <Button
+                                type="submit"
+                                variant="outline"
+                                disabled={processing}
+                            >
+                                {recallStatus === 'suspended'
+                                    ? t('brain.proposals.lesson.resumeRecall')
+                                    : t('brain.proposals.lesson.suspendRecall')}
+                            </Button>
+                            <FieldError
+                                errors={
+                                    errors.lesson_review_hash
+                                        ? [
+                                              {
+                                                  message:
+                                                      errors.lesson_review_hash,
+                                              },
+                                          ]
+                                        : []
+                                }
+                            />
+                        </>
                     )}
                 </Form>
             ) : null}

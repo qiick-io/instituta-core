@@ -1369,7 +1369,7 @@
                 "approve": "Approve lesson",
                 "proposeRemoval": "Propose lesson removal",
                 "suspendRecall": "Suspend lesson recall",
-                "resumeRecall": "Resume lesson recall",
+                "resumeRecall": "Approve and resume recall",
                 "recallSuspended": "Lesson recall is suspended."
             },
             "diffDescription": "Current indexed content against the proposal. Frontmatter is not shown.",

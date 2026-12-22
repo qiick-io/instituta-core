@@ -18,6 +18,9 @@ final class UpdateAgentLessonSuspensionRequest extends FormRequest
     /** @return array<string, list<string>> */
     public function rules(): array
     {
-        return ['is_suspended' => ['required', 'boolean']];
+        return [
+            'is_suspended' => ['required', 'boolean'],
+            'lesson_review_hash' => ['required_if:is_suspended,false,0', 'nullable', 'string', 'regex:/\A[a-f0-9]{64}\z/'],
+        ];
     }
 }

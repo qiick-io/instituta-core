@@ -63,7 +63,7 @@ it('allows a reviewer to suspend and resume an approved lesson with the keyboard
     $pending = visit(route('review.proposals.show', $lesson->proposal_id, absolute: false));
     $page = $scheme === 'dark' ? $pending->inDarkMode() : $pending->inLightMode();
     $suspend = 'button:has-text("Suspend lesson recall")';
-    $resume = 'button:has-text("Resume lesson recall")';
+    $resume = 'button:has-text("Approve and resume recall")';
     $page->assertVisible($suspend)
         ->keys($suspend, 'Enter')
         ->waitForText('Lesson recall is suspended.')

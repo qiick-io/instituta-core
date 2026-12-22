@@ -117,11 +117,11 @@ function lessonReviewHash(): string
 }
 
 /** @param array<string, mixed> $arguments */
-function approveLessonForRecall(array $arguments): AgentLesson
+function approveLessonForRecall(array $arguments, ?User $reviewer = null): AgentLesson
 {
     $proposalId = lessonMcp(lessonArguments($arguments))->assertJsonPath('result.structuredContent.status', 'open')->json('result.structuredContent.id');
     $lesson = AgentLesson::query()->where('proposal_id', $proposalId)->sole();
-    lessonReviewSession();
+    lessonReviewSession($reviewer);
     test()->patch(route('review.proposals.update', $proposalId), [
         'status' => 'accepted',
         'lesson_review_hash' => app(AgentLessonService::class)->review($lesson)['review_hash'],
@@ -205,7 +205,7 @@ it('allows a browser reviewer to suspend and resume a published lesson and audit
     $this->actingAs($otherReviewer)->withSession([
         SessionPerimeterService::SESSION_SCOPE_TYPE => 'product',
         SessionPerimeterService::SESSION_SCOPE_ID => $otherProduct->id,
-    ])->patch($recall, $resume)->assertNotFound();
+    ])->patch($recall, $resume + ['lesson_review_hash' => str_repeat('0', 64)])->assertNotFound();
     expect($lesson->refresh()->suspended_at)->toBeNull();
     lessonReviewSession();
 
@@ -234,6 +234,7 @@ it('allows a browser reviewer to suspend and resume a published lesson and audit
     $this->patch($recall)->assertSessionHasErrors('is_suspended');
     expect($lesson->refresh()->suspended_at)->toEqual($suspendedAt);
     $this->patch($recall, $resume, ['Authorization' => 'Bearer '.$this->plain])->assertForbidden();
+    $resume['lesson_review_hash'] = lessonReviewHash();
     $this->patch($recall, $resume)->assertRedirect($lessonReview);
     expect($lesson->refresh()->suspended_at)->toBeNull();
     $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'available')->etc());
@@ -244,6 +245,54 @@ it('allows a browser reviewer to suspend and resume a published lesson and audit
     $resumed = DB::table('activity_log')->where('event', 'lesson.recall_resumed')->sole();
     expect((string) $resumed->causer_id)->toBe((string) $this->owner->id)
         ->and($resumed->subject_id)->toBe($lesson->proposal_id);
+});
+
+it('requires a new review of the exact suspended revision under four eyes', function (string $mode): void {
+    $this->organisation->forceFill(['native_publish_mode' => $mode, 'native_four_eyes' => $mode === 'always_review'])->save();
+    $reviewer = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($reviewer, $this->organisation, RoleEnum::Owner);
+    $lesson = approveLessonForRecall([], $reviewer);
+    $recall = route('review.proposals.lesson.update', $lesson->proposal_id);
+    $reviewUrl = route('review.proposals.show', $lesson->proposal_id);
+    $oldHash = lessonReviewHash();
+    $this->patch($recall, ['is_suspended' => true])->assertRedirect($reviewUrl);
+
+    $hash = lessonReviewHash();
+    $this->get($reviewUrl)->assertInertia(fn (Assert $page) => $page
+        ->where('lesson.takeaway', $lesson->takeaway)
+        ->where('lesson.review_hash', $hash)
+        ->etc());
+    lessonReviewSession();
+    $resume = ['is_suspended' => false, 'lesson_review_hash' => $hash];
+    $this->patch($recall, $resume)->assertSessionHasErrors('lesson_review_hash');
+    expect($lesson->refresh()->suspended_at)->not->toBeNull();
+
+    lessonReviewSession($reviewer);
+    $this->patch($recall, ['is_suspended' => false])->assertSessionHasErrors('lesson_review_hash');
+    $this->patch($recall, ['is_suspended' => false, 'lesson_review_hash' => $oldHash])->assertSessionHasErrors('lesson_review_hash');
+    $lesson->forceFill(['takeaway' => 'Check the applicable eligibility conditions in the help article.'])->save();
+    $this->patch($recall, $resume)->assertSessionHasErrors('lesson_review_hash');
+    expect($lesson->refresh()->suspended_at)->not->toBeNull();
+    $this->assertDatabaseMissing('activity_log', ['event' => 'lesson.recall_resumed']);
+
+    $this->patch($recall, ['is_suspended' => false, 'lesson_review_hash' => lessonReviewHash()])
+        ->assertRedirect($reviewUrl)->assertSessionHasNoErrors();
+    expect($lesson->refresh()->suspended_at)->toBeNull();
+    $this->assertDatabaseHas('activity_log', ['event' => 'lesson.recall_resumed', 'causer_id' => $reviewer->id]);
+})->with(['direct', 'always_review']);
+
+it('cannot reuse a review hash after a second suspension in the same second', function (): void {
+    $this->travelTo(now()->startOfSecond());
+    $lesson = approveLessonForRecall([]);
+    $recall = route('review.proposals.lesson.update', $lesson->proposal_id);
+    $suspend = ['is_suspended' => true];
+    $this->patch($recall, $suspend)->assertSessionHasNoErrors();
+    $resume = ['is_suspended' => false, 'lesson_review_hash' => lessonReviewHash()];
+    $this->patch($recall, $resume)->assertSessionHasNoErrors();
+    $this->patch($recall, $suspend)->assertSessionHasNoErrors();
+
+    $this->patch($recall, $resume)->assertSessionHasErrors('lesson_review_hash');
+    expect($lesson->refresh()->suspended_at)->not->toBeNull();
 });
 
 it('limits delivery count, issuer slots and the available pack budget', function (): void {

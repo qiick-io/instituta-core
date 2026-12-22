@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Brain;
 
 use App\Actions\UpdateAgentLessonSuspensionAction;
+use App\Exceptions\ContractException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Brain\UpdateAgentLessonSuspensionRequest;
 use App\Models\User;
@@ -18,7 +19,11 @@ final class UpdateAgentLessonSuspensionController extends Controller
     {
         $reviewer = $request->user('web');
         abort_unless($reviewer instanceof User, 403);
-        $update->execute($sessions->requirePerimeter($request), $proposal, $reviewer, $request->boolean('is_suspended'));
+        try {
+            $update->execute($sessions->requirePerimeter($request), $proposal, $reviewer, $request->boolean('is_suspended'), $request->validated('lesson_review_hash'));
+        } catch (ContractException $exception) {
+            return back()->withErrors(['lesson_review_hash' => $exception->getMessage()]);
+        }
 
         return to_route('review.proposals.show', $proposal);
     }

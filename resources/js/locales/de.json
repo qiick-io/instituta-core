@@ -1369,7 +1369,7 @@
                 "approve": "Lernhinweis genehmigen",
                 "proposeRemoval": "Entfernung des Lernhinweises vorschlagen",
                 "suspendRecall": "Abruf des Lernhinweises aussetzen",
-                "resumeRecall": "Abruf des Lernhinweises fortsetzen",
+                "resumeRecall": "Lernhinweis genehmigen und Abruf fortsetzen",
                 "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt."
             },
             "diffDescription": "Aktuell indexierter Inhalt im Vergleich zum Vorschlag. Frontmatter wird nicht angezeigt.",

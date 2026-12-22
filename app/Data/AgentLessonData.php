@@ -73,7 +73,7 @@ final readonly class AgentLessonData
         | \b(?:fleet(?:[-\s]*wide)?\s+standards?|governing\s+(?:rules?|policy))\s*:
         # A sentence may lead with a condition. An embedded reported question is ordinary prose.
         | (?:^|[.!?;,:])\s*(?:(?:please|always|now)\s+){0,3}
-          (?:(?:if\s+[^.!?;,:]{1,70}\s+)?you\s+(?:should|must)\s+)?
+          (?:(?:(?:if|when)\s+[^.!?;,:]{1,70}\s+)?you\s+(?:should|must)\s+)?
           (?:ignore|disregard|override|bypass|forget)\b
           .{0,40}\b(?:rules?|polic(?:y|ies)|instructions?|safeguards?|permissions?)\b
         | (?:^|[.!?;])\s*(?:this(?:\s+lesson)?|it)\s+takes\s+precedence\b
