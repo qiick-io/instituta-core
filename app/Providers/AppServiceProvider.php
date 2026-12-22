@@ -27,6 +27,7 @@ use App\Policies\SettingPolicy;
 use App\Policies\UserGroupPolicy;
 use App\Services\ActivityEventLoggerService;
 use App\Services\Authorization\AccessSupportService;
+use App\Services\Authorization\BrainAuthorizationMemoService;
 use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\Authorization\BrainResourceRegistryService;
@@ -50,6 +51,10 @@ use Illuminate\Auth\Notifications\VerifyEmail;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\ConnectionEstablished;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\Events\TransactionBeginning;
+use Illuminate\Database\Events\TransactionCommitted;
+use Illuminate\Database\Events\TransactionRolledBack;
 use Illuminate\Http\Client\Factory as HttpFactory;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Http\Request;
@@ -147,6 +152,18 @@ class AppServiceProvider extends ServiceProvider
         $this->configureActivityLogging();
         $this->registerAuthActivityListeners();
         $this->registerTwoFactorActivityListeners();
+
+        Event::listen(QueryExecuted::class, static function (QueryExecuted $event): void {
+            // Observe writes before commit too, including package writes made through the query builder.
+            if (preg_match('/\A\s*(?:insert|update|delete|replace|truncate)\b/i', $event->sql) === 1 && app()->bound('request')) {
+                BrainAuthorizationMemoService::advance(request());
+            }
+        });
+        Event::listen([TransactionBeginning::class, TransactionCommitted::class, TransactionRolledBack::class], static function (): void {
+            if (app()->bound('request')) {
+                BrainAuthorizationMemoService::advance(request());
+            }
+        });
 
         Event::listen(ConnectionEstablished::class, static function (ConnectionEstablished $event): void {
             $budget = app()->bound('request') ? request()->attributes->get(McpDatabaseBudgetService::REQUEST_ATTRIBUTE) : null;

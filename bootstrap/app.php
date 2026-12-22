@@ -15,6 +15,7 @@ use App\Http\Middleware\HandleInertiaRequests;
 use App\Http\Middleware\SetLocaleMiddleware;
 use App\Http\Middleware\SetPermissionsTeamFromOrganisationMiddleware;
 use App\Http\Middleware\SetSecurityHeadersMiddleware;
+use App\Http\Responses\DatabaseUnavailableResponse;
 use App\Http\Responses\RenderHttpErrorResponse;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Support\DatabaseRedactingExceptionHandler;
@@ -98,6 +99,10 @@ $application = Application::configure(basePath: dirname(__DIR__))
         $exceptions->shouldRenderJsonWhen(
             fn (Request $request) => $request->is('api/*') || $request->expectsJson(),
         );
+
+        $exceptions->render(function (Throwable $exception, Request $request) {
+            return DatabaseUnavailableResponse::isDisconnect($exception) ? DatabaseUnavailableResponse::render($request) : null;
+        });
 
         $exceptions->render(function (HttpExceptionInterface $exception, Request $request) {
             return RenderHttpErrorResponse::render($exception, $request);

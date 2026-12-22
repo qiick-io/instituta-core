@@ -32,10 +32,12 @@ use App\Models\Product;
 use App\Models\Source;
 use App\Models\StructuredTable;
 use App\Models\VaultVersion;
+use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\SharedSourceReadService;
 use Carbon\CarbonImmutable;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Enumerable;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -77,6 +79,8 @@ final class IndexedContractService
     private const int CONTEXT_MIN_SECTION_TOKENS = 250;
 
     private const int GRAPH_BATCH_SIZE = 100;
+
+    private const int MIN_CHANGE_BATCH_SIZE = 64;
 
     public function __construct(
         private readonly ContractAuditService $audit = new ContractAuditService,
@@ -582,23 +586,9 @@ final class IndexedContractService
     ): array {
         return $this->readConsistently($perimeter, null, function (VaultReadData $read) use ($perimeter, $apiKey, $since, $area, $cursor, $limit): array {
             $limit = max(1, min(200, $limit));
-            $visibleItems = $read->isPublishedFallback
-                ? $this->readRevisions($perimeter, $read, shouldMaterializeKeys: true)->select('item_id')
-                : Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: true)->select('id');
-            $currentItems = $read->isPublishedFallback
-                ? DB::table('vault_version_items')->where('vault_version_id', $read->snapshot?->id)->select('item_id')
-                : Item::query()->select('id');
-            $previousPaths = ItemAlias::query()->withinPerimeter($perimeter)->select('path')
-                ->whereColumn('item_aliases.item_id', 'item_changes.item_id')
-                ->whereColumn('item_aliases.path', 'item_changes.previous_path')
-                ->whereColumn('item_aliases.vault_version_id', 'item_changes.vault_version_id')
-                ->limit(1);
-            $query = ItemChange::query()->withinPerimeter($perimeter, shouldMaterializeKeys: true)->select('item_changes.*')
-                ->selectSub($previousPaths, 'visible_previous_path')
-                ->where(fn (Builder $changes) => $changes->whereIn('item_id', $visibleItems)
-                    ->orWhere(fn (Builder $removals) => $removals->where('kind', ItemChangeKindEnum::Removed->value)
-                        ->whereNotIn('item_id', $currentItems)))
-                ->orderBy('id');
+            [$organisationId] = app(PerimeterScopeColumnsService::class)->columnsFor($perimeter);
+            $query = ItemChange::query()->from('published_item_changes as item_changes')->useWritePdo()
+                ->where('organisation_id', $organisationId);
             $sinceVersion = preg_match('/^instituta@v\d+$/D', $since) === 1
                 ? $this->snapshots()->versionByLabel($perimeter, $since) : null;
 
@@ -626,7 +616,7 @@ final class IndexedContractService
                 $query->where('id', '>', $cursor);
             }
 
-            $changes = $this->sourceTrust()->withCurrentLevel($query)->limit($limit + 1)->get();
+            $changes = $this->visibleChangePage($query, $perimeter, $read, $limit + 1);
             $hasMore = $changes->count() > $limit;
             $page = $changes->take($limit)->values();
 
@@ -662,6 +652,52 @@ final class IndexedContractService
                 ...$this->freezeMeta($read->freeze),
             ];
         });
+    }
+
+    /**
+     * The cursor drives a narrow index scan before any product membership work.
+     * Overfetch one visible row so a cursor is only returned when another page exists.
+     *
+     * @param  Builder<ItemChange>  $candidates
+     * @return Collection<int, ItemChange>
+     */
+    private function visibleChangePage(Builder $candidates, PerimeterData $perimeter, VaultReadData $read, int $pageSize): Collection
+    {
+        $authorization = app(BrainPerimeterQueryService::class);
+        $changes = collect();
+        $batchSize = max(self::MIN_CHANGE_BATCH_SIZE, $pageSize);
+        $candidates->select('id', 'item_id')->chunkById($batchSize, function ($batch) use ($authorization, $perimeter, $read, $pageSize, &$changes): bool {
+            $itemIds = array_values(array_unique($batch->map(static fn (ItemChange $change): string => $change->item_id)->all()));
+            if ($read->isPublishedFallback) {
+                $currentItems = DB::table('vault_version_items')->useWritePdo()
+                    ->where('vault_version_id', $read->snapshot?->id)->whereIn('item_id', $itemIds);
+                $revisionIds = array_values((clone $currentItems)->pluck('item_revision_id')
+                    ->map(static fn (mixed $revisionId): string => (string) $revisionId)->all());
+                $currentItems->select('item_id');
+                $visibleItems = $authorization->restrict(ItemRevision::query(), $perimeter, shouldMaterializeKeys: true, recordIds: $revisionIds)->select('item_id');
+            } else {
+                $currentItems = Item::query()->whereKey($itemIds)->select('id');
+                $visibleItems = $authorization->restrict(Item::query(), $perimeter, shouldMaterializeKeys: true, recordIds: $itemIds)->select('id');
+            }
+
+            $previousPaths = ItemAlias::query()->withinPerimeter($perimeter)->select('path')
+                ->whereColumn('item_aliases.item_id', 'item_changes.item_id')
+                ->whereColumn('item_aliases.path', 'item_changes.previous_path')
+                ->whereColumn('item_aliases.vault_version_id', 'item_changes.vault_version_id')
+                ->limit(1);
+            $changeIds = array_values($batch->map(static fn (ItemChange $change): string => $change->id)->all());
+            $authorized = $authorization->restrict(ItemChange::query(), $perimeter, shouldMaterializeKeys: true, recordIds: $changeIds)
+                ->select('item_changes.*')->selectSub($previousPaths, 'visible_previous_path')
+                ->where(fn (Builder $eligible) => $eligible->whereIn('item_id', $visibleItems)
+                    ->orWhere(fn (Builder $removals) => $removals->where('kind', ItemChangeKindEnum::Removed->value)
+                        ->whereNotIn('item_id', $currentItems)))
+                ->orderBy('id')->limit($pageSize - $changes->count());
+            $changes = $changes->concat($this->sourceTrust()->withCurrentLevel($authorized)->get());
+
+            return $changes->count() < $pageSize;
+        });
+
+        return $changes;
     }
 
     /**

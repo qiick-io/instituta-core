@@ -226,6 +226,29 @@ it('hands database failures to the exception handler and returns a generic MCP t
     'changes failed' => ['instituta_changes', ['since' => '2026-01-01T00:00:00Z'], 1028],
 ]);
 
+it('returns a retryable transport response for a tool database disconnect', function (): void {
+    config(['instituta.mcp.enabled' => true, 'app.debug' => true]);
+    $seed = seedOwnerKey();
+    $connection = DB::connection();
+    $grammar = $connection->getQueryGrammar();
+    $organisationRead = 'select '.$grammar->wrap('id').' from '.$grammar->wrapTable('organisations').' where ';
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($organisationRead): void {
+        if (str_starts_with($query, $organisationRead)) {
+            $exception = new PDOException('Private database details.');
+            $exception->errorInfo = ['HY000', 2013, 'Private database details.'];
+
+            throw new QueryException('mysql', $query, $bindings, $exception);
+        }
+    });
+
+    mcpHttpCall($seed['plain'], 'tools/call', ['name' => 'instituta_changes', 'arguments' => ['since' => '2026-01-01']])
+        ->assertStatus(503)
+        ->assertHeader('Retry-After', '5')
+        ->assertJsonPath('id', 1)
+        ->assertJsonPath('error.code', -32000)
+        ->assertDontSee('Private database details.');
+});
+
 it('preserves expected errors raised by a tool without reporting an exception', function (Throwable $exception, int $status, array $responsePaths): void {
     Exceptions::fake();
     app()->instance('test.mcp.expected_failure', $exception);

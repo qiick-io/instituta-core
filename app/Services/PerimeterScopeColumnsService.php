@@ -8,6 +8,7 @@ use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ScopeTypeEnum;
 use App\Models\Company;
 use App\Models\Product;
+use App\Services\Authorization\BrainAuthorizationMemoService;
 use Illuminate\Support\Str;
 
 /**
@@ -21,7 +22,10 @@ final class PerimeterScopeColumnsService
      */
     public function columnsFor(PerimeterData $perimeter): array
     {
-        return $this->forScope($perimeter->scopeType, $perimeter->scopeId);
+        return BrainAuthorizationMemoService::remember(
+            ['perimeter-columns', $perimeter],
+            fn (): array => $this->forScope($perimeter->scopeType, $perimeter->scopeId),
+        );
     }
 
     /** @return array{0: string|null, 1: string|null, 2: string|null} */

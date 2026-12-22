@@ -61,6 +61,23 @@ test('a 503 renders the inertia error page for web requests', function (): void 
             ->where('status', 503));
 });
 
+test('database disconnects return a retry hint in web and API responses', function (): void {
+    config(['app.debug' => true]);
+    $disconnect = static function (): never {
+        $exception = new PDOException('Private database details.');
+        $exception->errorInfo = ['HY000', 2002, 'Private database details.'];
+
+        throw $exception;
+    };
+    Route::get('/__test/database-unavailable', $disconnect);
+    Route::get('/api/v1/__test/database-unavailable', $disconnect);
+
+    $this->get('/__test/database-unavailable')->assertStatus(503)->assertHeader('Retry-After', '5')
+        ->assertDontSee('Private database details.');
+    $this->getJson('/api/v1/__test/database-unavailable')->assertStatus(503)->assertHeader('Retry-After', '5')
+        ->assertJsonPath('error', 'request_failed')->assertDontSee('Private database details.');
+});
+
 test('json clients keep the default error payload', function (): void {
     $this->getJson('/this-route-does-not-exist')
         ->assertNotFound()

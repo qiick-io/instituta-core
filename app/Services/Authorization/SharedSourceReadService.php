@@ -28,7 +28,8 @@ final readonly class SharedSourceReadService
         private PerimeterScopeColumnsService $columns,
     ) {}
 
-    public function itemKeys(PerimeterData $perimeter, PerimeterRequestData $request, string $table, string $candidateTable): ?Builder
+    /** @param list<string>|null $recordIds */
+    public function itemKeys(PerimeterData $perimeter, PerimeterRequestData $request, string $table, string $candidateTable, ?array $recordIds = null): ?Builder
     {
         if ($request->action !== BrainResourceRegistryService::READ || $perimeter->scopeType === ScopeTypeEnum::Organisation
             || ! in_array($table, self::TYPES, true)) {
@@ -56,6 +57,9 @@ final readonly class SharedSourceReadService
                 'indexed.path', 'indexed.area', 'indexed.visibility',
             ]);
         $authorised = $this->evaluator->constraintFor($request, $table)->query()->select('record_key');
+        if ($recordIds !== null) {
+            $shared->whereIn('indexed.id', $recordIds);
+        }
         $productMemberships = "select record_key, organisation_id, product_id from {$candidateTable} where product_id is not null";
 
         // Use the row UUID directly to keep pinned reads within SQLite's parser depth.

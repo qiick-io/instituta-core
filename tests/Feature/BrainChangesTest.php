@@ -33,6 +33,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Sleep;
+use Illuminate\Support\Str;
 
 /**
  * What changed in the brain since a date or version (#228).
@@ -420,6 +421,44 @@ it('refuses a bad since and an unknown version', function (): void {
     $this->getJson('/api/v1/changes?'.http_build_query(['scope' => $this->organisation->id, 'since' => 'instituta@v999']), $this->headers)
         ->assertNotFound()
         ->assertJsonPath('error', 'not_found');
+});
+
+it('seeks beyond hidden candidates during a published fallback', function (): void {
+    $firstChange = ItemChange::query()->where('organisation_id', $this->organisation->id)->orderBy('id')->firstOrFail();
+    $template = $firstChange->getRawOriginal();
+    $hiddenChanges = [];
+    for ($position = 0; $position < 80; $position++) {
+        $hiddenChanges[] = [
+            ...$template,
+            'id' => Str::uuid7()->toString(),
+            'visibility' => VisibilityEnum::Restricted->value,
+        ];
+    }
+    ItemChange::query()->insert($hiddenChanges);
+    $visibleId = Str::uuid7()->toString();
+    ItemChange::query()->insert([...$template, 'id' => $visibleId]);
+    VaultVersion::query()->create([
+        'organisation_id' => $this->organisation->id,
+        'label' => 'draft',
+        'sync_source_id' => $this->source->id,
+        'source_commits' => [],
+    ]);
+
+    DB::enableQueryLog();
+    try {
+        $this->getJson('/api/v1/changes?'.http_build_query([
+            'scope' => $this->organisation->id,
+            'since' => '2026-01-01',
+            'cursor' => ItemChange::query()->where('organisation_id', $this->organisation->id)
+                ->where('id', '<', $hiddenChanges[0]['id'])->max('id'),
+        ]), $this->headers)->assertOk()->assertJsonCount(1, 'changes')->assertJsonPath('next_cursor', null);
+        $queries = collect(DB::getQueryLog())->pluck('query');
+    } finally {
+        DB::disableQueryLog();
+    }
+
+    $candidatePages = $queries->filter(static fn (string $sql): bool => str_contains($sql, 'published_item_changes') && str_contains($sql, 'limit 64'));
+    expect($candidatePages)->toHaveCount(2);
 });
 
 it('serves the change feed over MCP', function (): void {

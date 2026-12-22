@@ -135,7 +135,9 @@ class Source extends Model
     /** A successful sync records the valid declaration, if the repository provides one. */
     public function declaredTrustLevel(): ?TrustLevelEnum
     {
-        $declared = $this->last_sync_report[self::DECLARED_TRUST_REPORT_KEY] ?? null;
+        $declared = array_key_exists(self::DECLARED_TRUST_REPORT_KEY, $this->attributes)
+            ? $this->attributes[self::DECLARED_TRUST_REPORT_KEY]
+            : ($this->last_sync_report[self::DECLARED_TRUST_REPORT_KEY] ?? null);
 
         return is_string($declared) ? TrustLevelEnum::tryFrom($declared) : null;
     }

@@ -31,6 +31,7 @@ use App\Services\Authorization\BrainGrantService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use App\Services\BrainRequestScopeService;
+use App\Services\BrainSourcesService;
 use App\Services\GapReportQueryService;
 use App\Services\ReviewCountsService;
 use Illuminate\Support\Facades\DB;
@@ -372,6 +373,11 @@ it('shares only permitted company content into other scopes of the same organisa
         ->and($queries->restrict(Item::query(), $perimeter, BrainResourceRegistryService::WRITE)->exists())->toBeFalse()
         ->and($queries->restrict(Item::query(), $perimeter, BrainResourceRegistryService::EXPORT)->exists())->toBeFalse()
         ->and($queries->restrict(Source::query(), $perimeter)->exists())->toBeFalse();
+
+    $sources = app(BrainSourcesService::class);
+    expect($sources->canView($shared, $perimeter))->toBeTrue()
+        ->and($sources->canView($unshared, $perimeter))->toBeFalse()
+        ->and(array_column($sources->list($perimeter), 'id'))->toBe([$shared->id]);
 
     ItemSection::factory()->create(['item_id' => $visible->id, 'heading' => 'Shared handbook', 'body' => 'A shared onboarding checklist']);
     $vault = VaultVersion::factory()->for($organisation)->create(['sequence' => 1]);
