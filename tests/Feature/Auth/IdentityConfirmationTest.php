@@ -52,7 +52,9 @@ const UNCONFIRMED_BROWSER_WRITES = [
     'passkey.confirm', 'password.confirm.store',
     'passport.authorizations.deny',
     'repositories.sync',
-    'review.gaps.destroy', 'review.proposals.retry',
+    'review.gaps.destroy',
+    // Lesson recall changes use the same signed-in review as proposal decisions.
+    'review.proposals.lesson.update', 'review.proposals.retry',
     'review.proposals.store', 'review.proposals.update',
     'scope.update', 'verification.send',
 ];
