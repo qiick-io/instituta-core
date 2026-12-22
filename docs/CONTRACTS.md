@@ -412,10 +412,10 @@ Grouping uses no model. Reports are duplicates when kind, normalised summary and
 - A new document goes to the native store as an untrusted note. Rules and decisions cannot be targets, and `change` accepts no type, trust, severity, visibility, area or frontmatter.
 - Each quote must appear word for word in a current section that the caller can read. The draft's own target and agent lessons are not enough as the only evidence. A stale section returns `stale_base`.
 - A draft is refused when a cited item has a narrower audience than its target: a narrower visibility or scope, or an area or folder outside the limits of a person, agent or group whose grant reaches the target.
-- A draft, its proposal and the item it publishes stay readable only for callers who can read every cited item. Other callers, including narrower API keys, get the same answer as for an unknown item or proposal. This applies to every read surface and to later versions of the item. Listings, conflicts and retries do not reveal a hidden draft.
+- A draft, its proposal and the item it publishes stay readable only for callers who can read every cited item. Other callers, including narrower API keys, get the same answer as for an unknown item or proposal. This applies to every read surface and to later versions of the item. Listings, results and retries do not reveal a hidden draft.
 - When a cited item is removed, a waiting draft is withdrawn: its status becomes `rejected`, its text is deleted and the gaps stay open.
 - Acceptance and repository materialisation check again that the target is not a rule or a decision.
-- One open draft per gap. Another call returns `invalid_change`, with the existing proposal ID when the caller can read that proposal.
+- One open draft per gap. Another call returns `invalid_change` with the existing proposal ID. A draft the caller cannot read does not count: the gap then behaves exactly like one without a draft, and both drafts wait for review.
 - Limits: 10 calls per minute for each key and each creator, and 20 open gap drafts per creator and 100 per organisation. A limit returns `rate_limited`.
 - An `Idempotency-Key` header with a UUID makes a call retryable for that credential. The same arguments return the current state of the first result. Different arguments return `idempotency_payload_mismatch`.
 

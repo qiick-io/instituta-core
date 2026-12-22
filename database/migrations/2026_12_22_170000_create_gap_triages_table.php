@@ -6,7 +6,7 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-/** The last result an agent recorded for a gap: a cited draft, or what is missing (#753). */
+/** What agents recorded for a gap: cited drafts waiting for review, or the last note on what is missing (#753). */
 return new class extends Migration
 {
     public function up(): void
@@ -14,7 +14,8 @@ return new class extends Migration
         Schema::create('gap_triages', function (Blueprint $table): void {
             $table->uuid('id')->primary();
             $table->foreignUuid('organisation_id')->index()->constrained('organisations')->cascadeOnDelete();
-            $table->foreignUuid('gap_report_id')->unique()->constrained('gap_reports')->cascadeOnDelete();
+            // Several rows: a draft that one key cannot read must not show in what that key records.
+            $table->foreignUuid('gap_report_id')->index()->constrained('gap_reports')->cascadeOnDelete();
             $table->string('outcome', 16);
             $table->string('missing', 280)->nullable();
             $table->foreignUuid('could_answer_principal_id')->nullable()->index()->constrained('principals')->nullOnDelete();

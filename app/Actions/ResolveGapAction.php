@@ -158,16 +158,18 @@ final readonly class ResolveGapAction
             throw new ContractException(ContractErrorCodeEnum::NotFound, 'A gap is not open in your perimeter. List them with instituta_gaps.');
         }
 
-        $triages = GapTriage::query()->useWritePdo()->whereIn('gap_report_id', $payload->gapIds)->lockForUpdate()->get()->keyBy('gap_report_id');
-        $this->assertNoOpenDraft($actor, array_values(array_unique(array_filter($triages->map(static fn (GapTriage $triage): ?string => $triage->proposal_id)->all()))));
+        $hiddenDraftIds = $this->hiddenOpenDrafts($actor, $payload->gapIds);
         $this->assertCanAnswer($payload, $actor);
 
         if ($proposal !== null) {
             $this->attachEvidence($actor, $payload, $proposal);
         }
 
+        // The new result replaces earlier ones, except a waiting draft this caller cannot read.
+        GapTriage::query()->whereIn('gap_report_id', $payload->gapIds)
+            ->where(static fn (Builder $results) => $results->whereNull('proposal_id')->orWhereNotIn('proposal_id', $hiddenDraftIds))->delete();
         foreach ($payload->gapIds as $gapId) {
-            ($triages->get($gapId) ?? new GapTriage)->forceFill([
+            (new GapTriage)->forceFill([
                 'organisation_id' => $organisationId,
                 'gap_report_id' => $gapId,
                 'outcome' => $payload->outcome,
@@ -178,26 +180,34 @@ final readonly class ResolveGapAction
                 'principal_id' => $actor->keyPerimeter->principalId,
                 'api_key_id' => $actor->key->id,
                 'created_by_user_id' => $actor->person->id,
-                'updated_at' => now(),
             ])->save();
         }
 
         return $this->result($payload->outcome, $payload->gapIds, $proposal);
     }
 
-    /** @param list<string> $proposalIds */
-    private function assertNoOpenDraft(McpReviewActorData $actor, array $proposalIds): void
+    /**
+     * Refuses a second draft for a gap. A draft the caller cannot read does not count and is
+     * returned instead, so the gap behaves for this caller exactly like one without a draft.
+     *
+     * @param  list<string>  $gapIds
+     * @return list<string>
+     *
+     * @throws ContractException
+     */
+    private function hiddenOpenDrafts(McpReviewActorData $actor, array $gapIds): array
     {
-        $openId = $proposalIds === [] ? null : Proposal::query()->useWritePdo()->whereKey($proposalIds)
-            ->sharedLock()->get(['id', 'status'])->firstWhere('status', ProposalStatusEnum::Open)?->id;
-        if ($openId === null) {
-            return;
+        $results = GapTriage::query()->useWritePdo()->whereIn('gap_report_id', $gapIds)->orderBy('id')->lockForUpdate()->get();
+        $proposalIds = array_values(array_unique(array_filter($results->map(static fn (GapTriage $triage): ?string => $triage->proposal_id)->all())));
+        $openIds = array_values(Proposal::query()->useWritePdo()->whereKey($proposalIds)->orderBy('id')->sharedLock()->get(['id', 'status'])
+            ->where('status', ProposalStatusEnum::Open)->map(static fn (Proposal $proposal): string => $proposal->id)->all());
+        $visibleIds = $this->access->visibleProposalIds($actor, $openIds);
+
+        if ($visibleIds !== []) {
+            throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'A gap already has a draft waiting for review. Existing proposal: '.$visibleIds[0].'.');
         }
 
-        // Without access to the draft, the answer does not say that one exists.
-        throw new ContractException(ContractErrorCodeEnum::InvalidChange, $this->access->visibleProposalIds($actor, [$openId]) === []
-            ? 'A gap cannot take a result from this key now.'
-            : 'A gap already has a draft waiting for review. Existing proposal: '.$openId.'.');
+        return $openIds;
     }
 
     private function assertCanAnswer(#[\SensitiveParameter] ResolveGapData $payload, McpReviewActorData $actor): void

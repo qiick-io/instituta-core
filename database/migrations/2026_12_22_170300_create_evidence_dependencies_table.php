@@ -19,11 +19,13 @@ return new class extends Migration
             $table->uuid('id')->primary();
             $table->foreignUuid('organisation_id')->constrained('organisations')->cascadeOnDelete();
             $table->foreignUuid('proposal_id')->nullable()->constrained('proposals')->nullOnDelete();
-            $table->uuid('cited_item_id')->index();
-            $table->uuid('derived_item_id')->nullable()->index();
+            $table->uuid('cited_item_id');
+            $table->uuid('derived_item_id')->nullable();
             $table->datetimes();
             $table->unique(['proposal_id', 'cited_item_id']);
-            $table->index('organisation_id');
+            // Walked in both directions, and read from the index alone.
+            $table->index(['organisation_id', 'cited_item_id', 'derived_item_id', 'proposal_id'], 'evidence_dependencies_descendants');
+            $table->index(['organisation_id', 'derived_item_id', 'cited_item_id'], 'evidence_dependencies_ancestors');
         });
     }
 

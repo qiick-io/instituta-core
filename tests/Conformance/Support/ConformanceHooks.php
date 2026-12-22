@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Qiick\Standards\Conformance\Support;
 
-use Illuminate\Database\Eloquent\Model;
-
 /**
  * Product-supplied settings and behaviour hooks for conformance checks.
  *
@@ -39,8 +37,8 @@ use Illuminate\Database\Eloquent\Model;
 final class ConformanceHooks
 {
     /**
-     * @param  ConformanceConfig  $config
-     * @param  array<string, callable>  $callables
+     * @param ConformanceConfig $config
+     * @param array<string, callable> $callables
      */
     public function __construct(
         private readonly array $config,
@@ -111,7 +109,7 @@ final class ConformanceHooks
     }
 
     /**
-     * @param  non-empty-string  $key
+     * @param non-empty-string $key
      */
     public function requireCallable(string $key): void
     {
@@ -130,7 +128,7 @@ final class ConformanceHooks
      * Call a hook that hands the check something of the product's own (API
      * payloads, language tags, validation rules) and return what it gave.
      *
-     * @param  non-empty-string  $key
+     * @param non-empty-string $key
      */
     public function requireValue(string $key): mixed
     {
@@ -149,7 +147,7 @@ final class ConformanceHooks
      * Require a behaviour hook that receives a probe and must call {@see ConformanceBehaviourProbe::pass()}
      * after exercising the real product path. An empty no-op stays red.
      *
-     * @param  non-empty-string  $key
+     * @param non-empty-string $key
      */
     public function requireProved(string $key): void
     {
@@ -161,7 +159,7 @@ final class ConformanceHooks
             );
         }
 
-        $probe = new ConformanceBehaviourProbe;
+        $probe = new ConformanceBehaviourProbe();
         $callback($probe);
 
         if (! $probe->hasPassed()) {
@@ -208,7 +206,7 @@ final class ConformanceHooks
 
         $created = $callback();
 
-        return $created instanceof Model ? $created->getKey() : $created;
+        return $created instanceof \Illuminate\Database\Eloquent\Model ? $created->getKey() : $created;
     }
 
     public function hasCallable(string $key): bool

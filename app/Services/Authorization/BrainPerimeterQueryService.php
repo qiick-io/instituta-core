@@ -26,6 +26,8 @@ use Qiick\Access\Resources\ResourceRegistryService;
 /** Projects the evaluator's authorized record keys into the product's actual read models. */
 final readonly class BrainPerimeterQueryService
 {
+    private const int MAX_RECORD_PLAN_IDS = 500;
+
     public function __construct(
         private PerimeterEvaluatorService $evaluator,
         private PerimeterScopeColumnsService $scopeColumns,
@@ -175,16 +177,21 @@ final readonly class BrainPerimeterQueryService
             $this->restrictPersonalData($eligible, $table, $perimeter, $action);
             // An owner's export stays complete.
             if ($shouldHideDerived && $action !== BrainResourceRegistryService::EXPORT) {
-                $this->hideDerivedContent($eligible, $table, $perimeter, $request->organisationId);
+                $this->hideDerivedContent($eligible, $model, $perimeter, $request->organisationId, $recordId === null ? $recordIds : [$recordId]);
             }
         }
 
         return $eligible;
     }
 
-    /** Text drafted from other items is readable only with all of them, whoever published it. */
-    private function hideDerivedContent(QueryBuilder $eligible, string $table, PerimeterData $perimeter, ?string $organisationId): void
+    /**
+     * Text drafted from other items is readable only with all of them, whoever published it.
+     *
+     * @param  list<string>|null  $recordIds  The candidates, when the query already names them.
+     */
+    private function hideDerivedContent(QueryBuilder $eligible, Model $model, PerimeterData $perimeter, ?string $organisationId, ?array $recordIds): void
     {
+        $table = $model->getTable();
         $itemColumn = ['items' => 'items.id', 'item_revisions' => 'item_revisions.item_id', 'item_changes' => 'item_changes.item_id', 'item_aliases' => 'item_aliases.item_id'][$table] ?? null;
         if ($organisationId === null || ($itemColumn === null && $table !== 'proposals')
             || ! BrainAuthorizationMemoService::remember(['has-derived-content', $organisationId], fn (): bool => $this->derived->existsIn($organisationId))) {
@@ -196,22 +203,85 @@ final readonly class BrainPerimeterQueryService
             return;
         }
 
-        $hidden = BrainAuthorizationMemoService::remember(['derived-content', $perimeter, $this->actors->resolve($read)], fn (): array => $this->derived->hidden(
-            $perimeter, $organisationId, fn (Model $model, array $ids): array => array_map(strval(...), array_values($this->eligible(
-                $model, $perimeter, BrainResourceRegistryService::READ, false, recordIds: $ids, shouldHideDerived: false,
-            )->pluck($model->getQualifiedKeyName())->all())),
-        ));
-
-        if ($itemColumn !== null) {
-            $eligible->when($hidden['items'] !== [], static fn (QueryBuilder $rows) => $rows->whereNotIn($itemColumn, $hidden['items']));
+        $readable = fn (Model $candidate, array $ids): array => $this->readableIds($candidate, $perimeter, array_values(array_filter($ids, is_string(...))));
+        if ($recordIds !== null && $itemColumn !== null) {
+            // A caller's UUID can be upper case, which MySQL matches and the graph must too.
+            $itemIds = $table === 'items' ? array_map(strtolower(...), $recordIds) : array_values(array_map(strval(...), $model->newQuery()->useWritePdo()
+                ->whereIn($model->getQualifiedKeyName(), $recordIds)->distinct()->pluck($itemColumn)->all()));
+            $this->whereListed($eligible, $itemColumn, $this->derived->hiddenItems($perimeter, $organisationId, $itemIds, $readable), isExcluded: true);
 
             return;
         }
 
-        $eligible->when($hidden['proposals'] !== [], static fn (QueryBuilder $rows) => $rows->whereNotIn('proposals.id', $hidden['proposals']))
+        if ($recordIds !== null && count($recordIds) === 1) {
+            $eligible->when($this->derived->isProposalHidden($perimeter, $organisationId, $recordIds[0], $readable), static fn (QueryBuilder $rows) => $rows->whereRaw('1 = 0'));
+
+            return;
+        }
+
+        $hidden = BrainAuthorizationMemoService::remember(['derived-content', $perimeter, $this->actors->resolve($read)],
+            fn (): array => $this->derived->hidden($perimeter, $organisationId, $readable));
+        if ($itemColumn !== null) {
+            $this->whereListed($eligible, $itemColumn, $hidden['items'], isExcluded: true);
+
+            return;
+        }
+
+        $this->whereListed($eligible, 'proposals.id', $hidden['proposals'], isExcluded: true);
+        if ($hidden['items'] !== []) {
             // Another proposal for a hidden item names it and can repeat its text.
-            ->when($hidden['items'] !== [], static fn (QueryBuilder $rows) => $rows->whereNotExists(static fn (QueryBuilder $items) => $items->selectRaw('1')->from('items')
-                ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path')->whereIn('items.id', $hidden['items'])));
+            $items = $eligible->newQuery()->selectRaw('1')->from('items')
+                ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path');
+            $this->whereListed($items, 'items.id', $hidden['items']);
+            $eligible->whereNotExists($items);
+        }
+    }
+
+    /**
+     * The records the perimeter reads before the rule on derived content.
+     *
+     * @param  list<string>  $ids
+     * @return list<string>
+     */
+    private function readableIds(Model $model, PerimeterData $perimeter, array $ids): array
+    {
+        // The record plan pays its setup per statement. One set plan is faster for a long list.
+        $isLong = count($ids) > self::MAX_RECORD_PLAN_IDS;
+        $rows = $this->eligible($model, $perimeter, BrainResourceRegistryService::READ, false, recordIds: $isLong ? null : $ids, shouldHideDerived: false);
+        if ($isLong) {
+            $this->whereListed($rows, $model->getQualifiedKeyName(), $ids);
+        }
+
+        return array_values(array_map(strval(...), $rows->pluck($model->getQualifiedKeyName())->all()));
+    }
+
+    /**
+     * One JSON binding for any number of IDs: MySQL refuses a statement above 65,535 placeholders.
+     *
+     * @param  list<string>  $ids
+     */
+    private function whereListed(QueryBuilder $rows, string $column, array $ids, bool $isExcluded = false): void
+    {
+        if ($ids === []) {
+            // Nothing to exclude. Callers never include an empty list.
+            return;
+        }
+
+        $list = [json_encode($ids, JSON_THROW_ON_ERROR)];
+        $driver = DB::connection()->getDriverName();
+        if (in_array($driver, ['mysql', 'mariadb'], true)) {
+            // The distinct derived table is built once and gets an index, also where a query turns materialization off.
+            $rows->whereExists($rows->newQuery()->selectRaw('1')
+                ->fromRaw("(SELECT DISTINCT listed_id FROM JSON_TABLE(?, '$[*]' COLUMNS (listed_id VARCHAR(36) PATH '$')) AS listed_rows) AS listed_ids", $list)
+                ->whereColumn('listed_ids.listed_id', $column), not: $isExcluded);
+
+            return;
+        }
+
+        $listed = $driver === 'pgsql'
+            ? $rows->newQuery()->selectRaw('CAST(listed_id AS uuid)')->fromRaw('jsonb_array_elements_text(CAST(? AS jsonb)) AS listed_ids(listed_id)', $list)
+            : $rows->newQuery()->select('value')->fromRaw('json_each(?)', $list);
+        $rows->whereIn($column, $listed, not: $isExcluded);
     }
 
     /** Bind the typed evaluator to one gap primary key before comparing its computed record key. */

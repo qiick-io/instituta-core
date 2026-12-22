@@ -192,7 +192,7 @@ final readonly class McpGapReviewService
     private function describe(McpReviewActorData $actor, array $groups): array
     {
         $gapIds = array_merge(...array_map(static fn (array $group): array => array_column($group['reports'], 'id'), $groups));
-        $triages = GapTriage::query()->useWritePdo()->whereIn('gap_report_id', $gapIds)->orderByDesc('updated_at')->orderByDesc('id')->get()->toBase()->keyBy('gap_report_id');
+        $triages = GapTriage::query()->useWritePdo()->whereIn('gap_report_id', $gapIds)->orderByDesc('id')->get()->toBase();
         $proposals = Proposal::query()->useWritePdo()
             ->whereKey($this->access->visibleProposalIds($actor, array_values(array_unique(array_filter($triages->map(static fn (GapTriage $triage): ?string => $triage->proposal_id)->all())))))
             ->get(['id', 'status'])->keyBy('id');
@@ -201,7 +201,7 @@ final readonly class McpGapReviewService
             $reports = $group['reports'];
             $ids = array_map(static fn (GapReport $gapReport): string => $gapReport->id, $reports);
             // A draft the caller cannot read, or that no longer exists, leaves no trace in the listing.
-            $groupTriages = $triages->only($ids)->sortByDesc('updated_at')
+            $groupTriages = $triages->filter(static fn (GapTriage $candidate): bool => in_array($candidate->gap_report_id, $ids, true))
                 ->filter(static fn (GapTriage $candidate): bool => $candidate->outcome === GapTriageOutcomeEnum::Unanswered || $proposals->has($candidate->proposal_id ?? ''));
             $triage = $groupTriages->first();
             $draft = $groupTriages->first(static fn (GapTriage $candidate): bool => $proposals->get($candidate->proposal_id ?? '')?->status === ProposalStatusEnum::Open);

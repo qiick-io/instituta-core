@@ -1664,7 +1664,9 @@ final class IndexedContractService
     private function findItem(PerimeterData $perimeter, string $id, VaultReadData $read): ?Item
     {
         if ($read->usesLiveIndex()) {
-            return Item::firstMatchingReference($this->liveItems($perimeter, $read, shouldIncludeParentPolicies: true), $id, $perimeter);
+            // An exact UUID bounds the perimeter to one record. A document can also be named after a UUID.
+            return (Str::isUuid($id) ? $this->liveItems($perimeter, $read, shouldIncludeParentPolicies: true, recordIds: [strtolower($id)])->first() : null)
+                ?? $this->liveItems($perimeter, $read, shouldIncludeParentPolicies: true)->matchingReference($id, $perimeter)->first();
         }
 
         return $read->snapshot === null ? null : $this->snapshots()->find(
@@ -1679,11 +1681,14 @@ final class IndexedContractService
             : $item->sections()->where('anchor', $anchor)->first();
     }
 
-    /** @return Builder<Item> */
-    private function liveItems(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false): Builder
+    /**
+     * @param  list<string>|null  $recordIds
+     * @return Builder<Item>
+     */
+    private function liveItems(PerimeterData $perimeter, VaultReadData $read, bool $shouldMaterializeKeys = false, bool $shouldIncludeParentPolicies = false, ?array $recordIds = null): Builder
     {
         $items = app(SharedSourceReadService::class)->productLayer(
-            Item::query()->withinPerimeter($perimeter, shouldMaterializeKeys: $shouldMaterializeKeys), $perimeter, $shouldIncludeParentPolicies,
+            app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, shouldMaterializeKeys: $shouldMaterializeKeys, recordIds: $recordIds), $perimeter, $shouldIncludeParentPolicies,
         );
 
         return $this->sourceTrust()->withCurrentLevel($this->applyFreezeFilter($items, $read->freeze));

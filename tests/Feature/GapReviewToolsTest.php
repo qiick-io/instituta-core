@@ -30,6 +30,7 @@ use App\Models\Proposal;
 use App\Models\ProposalCitation;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\Authorization\BrainPerimeterActorResolverService;
 use App\Services\BrainRequestScopeService;
 use App\Services\Mcp\McpOAuthConsentService;
 use App\Services\PersonalDataExportService;
@@ -867,16 +868,23 @@ it('keeps the audience of the sources on the published text for every credential
     $chained = Item::query()->where('path', 'faq/second.md')->sole();
     expect(gapEverythingVisible($narrow, $chained))->not->toContain($chained->id);
 
-    // Deleting the source does not open the text. After erasure only an unlimited owner reads it.
+    // Deleting the source does not open the text. After erasure only a signed-in unlimited owner reads it.
     $finance->delete();
     expect(gapEverythingVisible($narrow, $answer))->not->toContain($answer->id)
         ->and(gapEverythingVisible($this->plain, $answer))->toContain($answer->id);
     DB::table('vault_version_items')->where('item_id', $finance->id)->delete();
     DB::table('item_revisions')->where('item_id', $finance->id)->delete();
     $member = gapKey(overrides: ['role' => RoleEnum::Member, 'scopes' => ['brain:read', 'brain:write']]);
-    expect(gapEverythingVisible($this->plain, $answer))->toContain($answer->id)
-        ->and(gapEverythingVisible($narrow, $answer))->not->toContain($answer->id)
-        ->and(gapEverythingVisible($member, $answer))->not->toContain($answer->id);
+    $unlimited = gapKey(overrides: ['maxVisibility' => VisibilityEnum::Restricted]);
+    foreach ([$this->plain, $narrow, $member, $unlimited] as $key) {
+        expect(gapEverythingVisible($key, $answer))->not->toContain($answer->id);
+    }
+    $readers = fn (User $user): bool => app(BrainPerimeterActorResolverService::class)->forRecipient($user, fn (): bool => Item::query()->withinPerimeter(
+        app(BrainRequestScopeService::class)->forScope($user->principals()->sole(), ScopeTypeEnum::Organisation, $this->organisation->id),
+    )->whereKey($answer->id)->exists());
+    expect($readers($this->owner))->toBeTrue()
+        ->and($readers(gapLimitedPerson(['max_visibility' => VisibilityEnum::Internal], RoleEnum::Owner)))->toBeFalse()
+        ->and($readers(gapLimitedPerson(['max_visibility' => VisibilityEnum::Restricted, 'areas' => ['inbox']], RoleEnum::Owner)))->toBeFalse();
 });
 
 it('withdraws a waiting draft when a cited source is removed', function (string $removal): void {
@@ -909,7 +917,7 @@ it('withdraws a waiting draft when a cited source is removed', function (string 
     expect(gapTool('instituta_gap_resolve', gapDraft($gapReport))['status'])->toBe('open');
 })->with(['native delete', 'interrupted']);
 
-it('leaves no trace of a draft in listings, conflicts or retries for a key that cannot read it', function (): void {
+it('leaves no trace of a draft in listings, results or retries for a key that cannot read it', function (): void {
     $finance = gapDocument('finance/budget.md', "# Budget\n\nThe refund budget is ten thousand.", ['area' => 'finance']);
     $gapReport = openGap('Refund budget', ['related' => [gapRelated($this->terms)]]);
     $headers = ['Idempotency-Key' => (string) Str::uuid()];
@@ -920,10 +928,28 @@ it('leaves no trace of a draft in listings, conflicts or retries for a key that 
     expect(gapTool('instituta_gaps')['groups'][0]['draft_proposal_id'])->toBe($proposalId)
         ->and(gapTool('instituta_gaps', key: $narrow)['groups'][0])->toMatchArray(['draft_proposal_id' => null, 'triage' => null])
         ->and(gapTool('instituta_gaps', ['gap_ids' => [$gapReport->id]], $narrow)['groups'][0])->toMatchArray(['draft_proposal_id' => null, 'triage' => null]);
-    expect(gapError('instituta_gap_resolve', gapDraft($gapReport), $narrow))->toStartWith('[invalid_change]')->not->toContain($proposalId, 'draft', 'review');
+
+    // Same answers as for an identical gap without a draft, for a note and for a draft.
+    $free = openGap('Refund budget', ['related' => [gapRelated($this->terms)]]);
+    $shape = fn (array $result): array => [array_keys($result), $result['outcome'], $result['status'] ?? null];
+    $note = ['outcome' => 'unanswered', 'missing' => 'Nothing found.'];
+    expect($shape(gapTool('instituta_gap_resolve', ['gap_ids' => [$gapReport->id], ...$note], $narrow)))
+        ->toBe($shape(gapTool('instituta_gap_resolve', ['gap_ids' => [$free->id], ...$note], $narrow)));
+    // The hidden draft keeps its gap for those who can read it.
+    expect(gapTool('instituta_gaps', ['gap_ids' => [$gapReport->id]])['groups'][0]['draft_proposal_id'])->toBe($proposalId);
+    $own = gapTool('instituta_gap_resolve', gapDraft($gapReport, ['change' => [...gapDraft($gapReport)['change'], 'path' => 'faq/own.md']]), $narrow);
+    expect($shape($own))->toBe($shape(gapTool('instituta_gap_resolve', gapDraft($free, ['change' => [...gapDraft($free)['change'], 'path' => 'faq/free.md']]), $narrow)))
+        ->and(gapTool('instituta_gaps', ['gap_ids' => [$gapReport->id]], $narrow)['groups'][0]['draft_proposal_id'])->toBe($own['proposal_id'])
+        ->and(gapError('instituta_gap_resolve', gapDraft($gapReport), $narrow))->toContain($own['proposal_id'])->not->toContain($proposalId);
+    gapReviewer($this->owner);
+    $this->patch(route('review.proposals.update', $proposalId), ['status' => 'accepted'])->assertSessionHasNoErrors();
+    expect($gapReport->fresh()?->status)->toBe(GapReportStatusEnum::Converted);
+    $this->patch(route('review.proposals.update', $own['proposal_id']), ['status' => 'accepted'])->assertSessionHasNoErrors();
+    auth()->guard('web')->logout();
+    $gapReport->forceFill(['status' => GapReportStatusEnum::Open])->save();
 
     // The source becomes restricted, beyond the key that saved the draft: a retry says nothing about the draft.
     $finance->forceFill(['visibility' => VisibilityEnum::Restricted])->save();
     expect(gapError('instituta_gap_resolve', $arguments, headers: $headers))->toStartWith('[not_found]')->not->toContain($proposalId)
-        ->and(gapTool('instituta_gaps')['groups'][0])->toMatchArray(['draft_proposal_id' => null, 'triage' => null]);
+        ->and(json_encode(gapTool('instituta_gaps')))->not->toContain($proposalId);
 });
