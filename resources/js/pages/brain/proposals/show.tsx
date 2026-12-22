@@ -2,9 +2,9 @@ import { Form, Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-    LessonRecallControls,
-    LessonReviewView,
+    LessonReviewPanel,
     type LessonRecallStatus,
+    type LessonGroup,
     type LessonReview,
 } from '@/components/brain/lesson-review-view';
 import {
@@ -74,8 +74,10 @@ type Props = {
     isLessonEvidenceUnavailable: boolean;
     lessonRecallStatus: LessonRecallStatus | null;
     isLessonSuspended: boolean;
+    lessonGroup: LessonGroup | null;
     lessonRemoval: LessonRemoval | null;
     canDecide: boolean;
+    isLessonHidden: boolean;
     retryAttempt: number | null;
 };
 
@@ -285,10 +287,12 @@ export default function BrainProposalShow({
     diff,
     lesson,
     isLessonEvidenceUnavailable,
+    lessonGroup,
     lessonRecallStatus,
     isLessonSuspended,
     lessonRemoval,
     canDecide,
+    isLessonHidden,
     retryAttempt,
 }: Props) {
     const { t } = useTranslation();
@@ -351,6 +355,7 @@ export default function BrainProposalShow({
                     <ProposalDecisionActions
                         isApprovingLesson={isApprovingLesson}
                         isApproveDisabled={isApproveDisabled}
+                        isDiscardOnly={isLessonHidden}
                         decide={decide}
                     />
                 ) : retryAttempt !== null ? (
@@ -521,21 +526,21 @@ export default function BrainProposalShow({
                     </div>
                 ) : null}
 
-                {isLessonEvidenceUnavailable &&
-                lessonRecallStatus !== 'legacy' &&
-                lessonRecallStatus !== 'evidence_unavailable' ? (
-                    <p
-                        className="mt-6 text-sm text-muted-foreground"
-                        role="status"
-                    >
-                        {t('brain.proposals.lesson.taskRecordsUnavailable')}
-                    </p>
-                ) : null}
-                {lesson ? (
-                    <div className="mt-6">
-                        <LessonReviewView lesson={lesson} />
-                    </div>
-                ) : !isLessonEvidenceUnavailable ? (
+                {lesson ||
+                isLessonHidden ||
+                isLessonEvidenceUnavailable ||
+                lessonRecallStatus ||
+                lessonGroup ? (
+                    <LessonReviewPanel
+                        proposalId={proposal.id}
+                        lesson={lesson}
+                        isHidden={isLessonHidden}
+                        isEvidenceUnavailable={isLessonEvidenceUnavailable}
+                        recallStatus={lessonRecallStatus}
+                        isSuspended={isLessonSuspended}
+                        group={lessonGroup}
+                    />
+                ) : (
                     <div className="mt-6 space-y-2">
                         <h2 className="text-sm font-medium">
                             {t('brain.proposals.diffHeading')}
@@ -555,15 +560,7 @@ export default function BrainProposalShow({
                             </p>
                         )}
                     </div>
-                ) : null}
-                {lessonRecallStatus ? (
-                    <LessonRecallControls
-                        proposalId={proposal.id}
-                        recallStatus={lessonRecallStatus}
-                        isSuspended={isLessonSuspended}
-                        reviewHash={lesson?.review_hash}
-                    />
-                ) : null}
+                )}
 
                 {decisionError && <FieldError>{decisionError}</FieldError>}
                 {canDecide ? (

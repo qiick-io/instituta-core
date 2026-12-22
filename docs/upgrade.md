@@ -26,9 +26,23 @@ Run the normal upgrade, then run `php artisan instituta:backfill-account-erasure
 
 The proposal review page shows the current recall status. If policy changed, suspend the lesson and then approve and resume after checking the current evidence and policy. Expired lessons or lessons with changed evidence need a fresh draft. Existing signed approvals remain valid through application key rotation while their signing key is listed in `APP_PREVIOUS_KEYS`.
 
-Before reopening a restored instance, run `php artisan instituta:quarantine-restored-lessons --force` while requests and workers are isolated. It removes restored lesson payloads and delivery records and switches capture and recall off. Reconcile later user erasures and client offboarding before reopening access. [Backup and restore runbook](runbooks/backup.md#restore)
+Before reopening a restored instance, run `php artisan instituta:quarantine-restored-lessons --force` while requests and workers are isolated. It removes restored lesson payloads, occurrences, submissions and delivery records and switches capture, recall and automatic draft signals off. Reconcile later user erasures and client offboarding before reopening access. [Backup and restore runbook](runbooks/backup.md#restore)
+
+## Agent lesson drafts from signals
+
+Run the normal upgrade to add the draft source and duplicate signature to lessons, and the tables for task records, submissions and review times. Older drafts without pins require a new submission with current evidence before approval. All four signals default to off. Enable one with `php artisan instituta:lesson-drafts <product-uuid> <signal> on`.
+
+Two rules now apply to every lesson. The person who issued the submitting key cannot approve it while another eligible reviewer exists. Lessons that quote a credential inside a sentence are refused, and an already approved one with such text is no longer recalled.
+
+Duplicate signatures use `APP_KEY`. After a key rotation, a repeated report opens a new draft instead of being counted on the old one.
 
 ## qiick package release candidates
+
+For the 22 December candidates, let in-flight outbound attempts finish before switching builds. Review custom outbound limits and destinations against the updated validation, then run the standard upgrade and restart the delivery workers together with the rebuilt configuration. [Outbound upgrade guide](https://github.com/qiick-io/laravel-outbound/blob/v1.0.0-rc.4/UPGRADING.md#to-100-rc4)
+
+Before upgrading, review stored API-key origin wildcards against the refreshed Public Suffix List. Keys with wildcards over newly listed suffixes will be rejected. Replace affected wildcards with explicit allowed origins. [API Keys upgrade guide](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.4/UPGRADING.md#100-rc4)
+
+If an external scheduler runs Passport purges, use `php artisan passport:purge --expired --hours=720` for the default 30-day refresh token lifetime. Set `--hours` to at least 24 times the longest refresh token lifetime still in use, and omit `--revoked` to preserve refresh-token reuse detection. [MCP OAuth upgrade guide](https://github.com/qiick-io/laravel-mcp-oauth/blob/v1.0.0-rc.7/UPGRADING.md#100-rc7)
 
 MCP OAuth and Settings can be upgraded from `1.0.0-rc.1` to `1.0.0-rc.2` in place with `php artisan instituta:upgrade --force`. This update requires no schema changes.
 

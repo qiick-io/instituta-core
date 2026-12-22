@@ -1080,7 +1080,7 @@ it('upgrades a populated Lite lesson schema without granting legacy approvals', 
     DB::setDefaultConnection($connectionName);
 
     try {
-        $tables = ['organisations', 'products', 'sources', 'proposals', 'items', 'item_revisions', 'agent_sessions', 'principals'];
+        $tables = ['organisations', 'products', 'sources', 'proposals', 'items', 'item_revisions', 'agent_sessions', 'principals', 'api_keys'];
         foreach ($tables as $tableName) {
             Schema::create($tableName, function (Blueprint $table): void {
                 $table->uuid('id')->primary();
@@ -1112,12 +1112,19 @@ it('upgrades a populated Lite lesson schema without granting legacy approvals', 
             'takeaway' => 'Compare the reply with the current help article.',
             'scope' => json_encode(['product_id' => $legacy['product_id']], JSON_THROW_ON_ERROR), 'expires_at' => now()->addDay(),
         ]);
+        $drafts = require database_path('migrations/2026_12_22_180000_add_agent_lesson_draft_sources.php');
+        $drafts->up();
+        expect(Schema::hasColumns('agent_lessons', ['draft_signal', 'content_signature']))->toBeTrue()
+            ->and(Schema::hasTable('agent_lesson_occurrences'))->toBeTrue()
+            ->and(Schema::hasTable('agent_lesson_submissions'))->toBeTrue()
+            ->and(Schema::hasTable('agent_lesson_review_times'))->toBeTrue();
         $bind->up();
         $this->assertDatabaseHas('agent_lessons', [
             'native_revision_id' => $legacy['native_revision_id'], 'approval_fingerprint' => null, 'evidence' => null,
         ]);
         $this->assertDatabaseEmpty('agent_lesson_deliveries');
         $bind->down();
+        $drafts->down();
         $recall->down();
         $capture->down();
         expect(Schema::getTableListing(schemaQualified: false))->toEqualCanonicalizing($tables);

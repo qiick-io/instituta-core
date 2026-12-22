@@ -73,6 +73,10 @@ Fourteen cases use questions about SSO claims, release PRs, package checklists, 
 
 The [lesson capture dataset](datasets/lesson-capture.yaml) evaluates which English, Italian and German examples the MCP lesson intake accepts and rejects. The [lesson recall dataset](datasets/lesson-recall.yaml) uses labelled support, sales, legal and coding tasks to check precision, recall and correct abstention. The [lesson trust dataset](datasets/lesson-trust.yaml) requires positive recall and exact reads first, followed by zero deliveries on the next live, session and as-of requests after expiry or a change to the text, evidence or policy. Run `php artisan test tests/Feature/AgentLessonCaptureTest.php` against a worktree test database. Human review determines whether accepted prose is accurate and safe to approve.
 
+## Lesson groups
+
+The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support, sales, legal, writing, administration and coding, in English, Italian and German. The targets are at most 5% wrong pairs, at least 60% of similar pairs found, and every duplicate that differs only in punctuation. The current result is 0 wrong pairs and 11 of 15 similar pairs. The four missed pairs describe one topic in entirely different words. The set is small and synthetic. Run `php artisan test tests/Feature/AgentLessonDraftTest.php`.
+
 ## How scoring works
 
 The runner uses the response order of `results` in search and `sections` in context for ranking.

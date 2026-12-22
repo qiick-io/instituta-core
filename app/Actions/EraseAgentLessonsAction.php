@@ -10,6 +10,7 @@ use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Proposal;
 use App\Services\AgentLessonService;
+use Illuminate\Support\Facades\DB;
 
 /** Removes lesson prose, citations and deliveries while retaining content-free history. */
 final class EraseAgentLessonsAction
@@ -36,6 +37,9 @@ final class EraseAgentLessonsAction
         Proposal::query()->whereIn('id', $proposalIds)->where('status', ProposalStatusEnum::Open->value)
             ->update(['status' => ProposalStatusEnum::Rejected->value, 'body' => null]);
 
+        DB::table('agent_lesson_submissions')->whereIn('proposal_id', $proposalIds)->orWhereIn('api_key_id', $keys)->delete();
+
+        // Occurrence and delivery rows reference the lesson with cascading deletes.
         return $lessons->delete();
     }
 }

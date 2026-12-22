@@ -94,7 +94,10 @@ final readonly class UpdateAgentLessonSuspensionAction
         if ($proposal->getRawOriginal('client_kind') === 'web') {
             $authorUserId = $proposal->proposedByPrincipal()->useWritePdo()->first()?->user_id;
         }
-        $this->publishing->assertReviewer($perimeter, $reviewer, $proposal, $source, $current, $authorUserId, true, isLessonReapproval: true);
+        $this->publishing->assertReviewer($perimeter, $reviewer, $proposal, $source, $current, $authorUserId, true, lesson: $lesson);
+        if (! $this->lessons->isReadable($perimeter, $lesson)) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Approving this lesson requires access to its task record.');
+        }
         $policy = $this->lessons->assertReviewedContent($lesson, $reviewHash, $perimeter, $isRemovingCheck, $note);
         $this->lessons->recordApproval($lesson, $perimeter->principalId, $policy, $note);
     }

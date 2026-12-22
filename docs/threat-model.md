@@ -26,6 +26,23 @@ Clients should send a short description of an error in `lesson_focus` and omit r
 
 Restore backups while traffic and workers are isolated. Quarantine drops restored lesson payloads and disables capture and recall, since the backup could predate a withdrawal or erasure. Follow the [restore runbook](runbooks/backup.md#restore).
 
+### Lesson drafts from signals
+
+A correction, ticket, test output or review comment can contain hostile or private text, and the agent that reads it writes the draft. A signal proves nothing about the lesson. It only selects a product switch and labels the draft for the reviewer. Signal drafts use the same screening, forced review and four-eyes rules as other lessons in every publishing mode.
+
+| Attempt | Control |
+| --- | --- |
+| Hostile ticket text asks the agent to record false advice | The draft stays undelivered until a person approves the exact text. Screening can miss plausible advice |
+| Many drafts wear the reviewer down | Limits per product and organisation, applied under the submission lock. New keys from the same issuer share the allowance, and a rejected draft still counts |
+| A pasted error carries a password or token | Credentials quoted inside a sentence are refused in every lesson field. A bare value without a label can still pass, so the reviewer checks for it |
+| The key issuer approves a draft from their own agent | Refused while another eligible reviewer exists, whatever the four-eyes setting. This covers every lesson, so leaving out the signal does not avoid it |
+| One incident is reported many times to look common | The server resolves the cited task record with the caller's access and counts its item ID once. An agent can still cite unrelated records it can read, so the page marks the count as unverified. It never affects recall |
+| A group hides one bad draft among good ones | Each draft shows its full text and is approved on its own page with its own review hash. There is no group approval and no merging |
+| A lesson repeats text from a restricted task | Review, grouping and recall check live access to the original task record and pinned evidence. Duplicate matching requires readable evidence and an identical pin set. Manual submissions also require pins |
+| A duplicate answer reveals another client's draft | Matching stays in the exact product and checks what the caller can see. A hidden match opens a normal draft. A task record that is missing and one that is hidden return the same error, and reviewers see only the count of tasks they can read |
+
+One case remains. An agent can submit rejected advice again within the limits, because rejection deletes the text.
+
 ## Native publishing by agents
 
 A credential with delegated publish access can automate ordinary native publication in Direct modes. A compromised credential could otherwise change the instructions that agents follow. Under the same locks used for native publication, submission checks the current item and the classification of the proposed result. A credential submission that affects authoritative rules or active decisions, including policy with a future effective date, or that increases document trust must wait for signed-in review. This also covers restores and batches. Lowering a source’s trust suppresses its authority on reads. Review still checks stored document trust so a later increase cannot make unreviewed changes authoritative. The review decision is made through the authenticated web session and uses live access and the scope’s existing four-eyes rule. Source-level trust increases use the existing human source-policy review. Git-backed changes continue through repository review.

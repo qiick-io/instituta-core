@@ -1383,7 +1383,24 @@
                 "recallNeedsReview": "Dieser Lernhinweis muss erneut geprüft werden. Setze den Abruf aus und gib ihn nach Prüfung der aktuellen Nachweise und Richtlinien wieder frei.",
                 "recallEvidenceUnavailable": "Die fixierten Aufgabennachweise sind in deinem aktuellen Zugriffsbereich nicht verfügbar.",
                 "recallLegacy": "Diese Freigabe stammt aus der Zeit vor fixierten Aufgabennachweisen. Reiche einen neuen Entwurf mit aktuellen Nachweisen ein.",
-                "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt."
+                "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt.",
+                "hidden": "Der Text ist ausgeblendet, weil Sie den zugrunde liegenden Aufgabeneintrag nicht lesen können. Nur Personen mit Zugriff darauf können diesen Lernhinweis prüfen.",
+                "draftedFrom": "Von einem Agenten entworfen, Auslöser: {{signal}}.",
+                "signals": {
+                    "user_correction": "Korrektur durch Nutzer",
+                    "reopened_ticket": "wieder geöffnetes Ticket",
+                    "failed_test": "fehlgeschlagener Test",
+                    "review_comment": "Review-Kommentar"
+                },
+                "occurrences_one": "Aus {{count}} eigenständigen Aufgabe gemeldet. Die Zahl ist ungeprüft und beeinflusst den Abruf nicht.",
+                "occurrences_other": "Aus {{count}} eigenständigen Aufgaben gemeldet. Die Zahl ist ungeprüft und beeinflusst den Abruf nicht.",
+                "similarTitle_one": "{{count}} ähnlicher Entwurf wartet auf Prüfung",
+                "similarTitle_other": "{{count}} ähnliche Entwürfe warten auf Prüfung",
+                "similarHint": "Lesen Sie die Entwürfe zusammen und prüfen Sie, ob sie sich widersprechen. Jeder Entwurf braucht eine eigene Entscheidung.",
+                "openSimilar": "Diesen Entwurf prüfen",
+                "openSimilarLabel": "Diesen Entwurf prüfen: {{takeaway}}",
+                "similarBadge_one": "{{count}} ähnlicher",
+                "similarBadge_other": "{{count}} ähnliche"
             },
             "diffDescription": "Aktuell indexierter Inhalt im Vergleich zum Vorschlag. Frontmatter wird nicht angezeigt.",
             "diffTooLarge": "Die Datei ist zu groß für einen Vergleich hier; öffne den Branch oder Pull Request.",

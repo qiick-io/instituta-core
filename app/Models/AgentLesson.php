@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\AgentLessonSignalEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
@@ -34,8 +35,11 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $approved_at
  * @property string|null $approval_reason
  * @property string|null $approval_fingerprint
+ * @property AgentLessonSignalEnum|null $draft_signal Null for a lesson submitted by hand.
+ * @property string|null $content_signature
+ * @property bool $was_grouped A similar draft was decided while this one was open.
  */
-#[Hidden(['situation', 'what_happened', 'takeaway', 'evidence', 'approval_fingerprint', 'approval_reason'])]
+#[Hidden(['situation', 'what_happened', 'takeaway', 'evidence', 'approval_fingerprint', 'approval_reason', 'content_signature'])]
 final class AgentLesson extends Model
 {
     public $incrementing = false;
@@ -69,6 +73,8 @@ final class AgentLesson extends Model
             'suspended_at' => 'datetime',
             'evidence' => 'array',
             'approved_at' => 'datetime',
+            'draft_signal' => AgentLessonSignalEnum::class,
+            'was_grouped' => 'boolean',
         ];
     }
 }

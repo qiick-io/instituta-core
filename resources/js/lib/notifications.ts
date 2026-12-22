@@ -16,12 +16,20 @@ import type {
     NotificationItem,
 } from '@/lib/notifications-api';
 import { formatDateTime } from '@/lib/format';
+import { rememberHeldNotificationsUnreadCount } from '@/lib/held-shared-badges';
 import i18n from '@/lib/i18n';
 import notifications from '@/routes/notifications';
 import { index as sources } from '@/routes/repositories';
 
 type SharedNotificationProps = {
-    auth?: { user?: { timezone?: string | null } };
+    auth?: {
+        user?: { id?: string; timezone?: string | null };
+    };
+    notifications?: {
+        unread_count: number;
+        sound_enabled: boolean;
+        resolved_at?: string;
+    };
 };
 
 /**
@@ -52,6 +60,20 @@ function sharedProps(): SharedNotificationProps {
  */
 function accountTimeZone(): string | null {
     return sharedProps().auth?.user?.timezone ?? null;
+}
+
+/**
+ * Writes a server-confirmed unread count into the held sidebar share so the
+ * next Inertia visit does not restore the count from before mark-read.
+ */
+function rememberConfirmedUnreadCount(unreadCount: number): void {
+    const props = sharedProps();
+
+    rememberHeldNotificationsUnreadCount(
+        props.auth?.user?.id ?? null,
+        unreadCount,
+        props.notifications,
+    );
 }
 
 /** Server `ProposalStatusEnum` values; anything else uses the generic fallback. */
@@ -232,8 +254,7 @@ export function toNotificationItem(
     };
 }
 
-/** Shared notifications source for the sidebar bell (Laravel contract + Wayfinder). */
-export const notificationsSource = createNotificationsSource(
+const laravelNotificationsSource = createNotificationsSource(
     {
         index: notifications.index(),
         unreadCount: notifications.unreadCount(),
@@ -242,3 +263,33 @@ export const notificationsSource = createNotificationsSource(
     },
     toNotificationItem,
 );
+
+/** Shared notifications source for the sidebar bell (Laravel contract + Wayfinder). */
+export const notificationsSource = {
+    ...laravelNotificationsSource,
+    fetchUnreadCount: async () => {
+        const unreadCount = await laravelNotificationsSource.fetchUnreadCount();
+        rememberConfirmedUnreadCount(unreadCount);
+
+        return unreadCount;
+    },
+    markRead: async (notificationIds: string[] | 'all') => {
+        const unreadCount =
+            await laravelNotificationsSource.markRead(notificationIds);
+        rememberConfirmedUnreadCount(unreadCount);
+
+        return unreadCount;
+    },
+    markUnread: async (notificationIds: string[]) => {
+        const markUnread = laravelNotificationsSource.markUnread;
+
+        if (markUnread === undefined) {
+            throw new Error('The unread endpoint is missing.');
+        }
+
+        const unreadCount = await markUnread(notificationIds);
+        rememberConfirmedUnreadCount(unreadCount);
+
+        return unreadCount;
+    },
+};

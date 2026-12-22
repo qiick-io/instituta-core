@@ -8,6 +8,7 @@ use App\Actions\DecideGapReportAction;
 use App\Actions\ProposeBrainChangeAction;
 use App\Actions\RetryProposalMaterialisationAction;
 use App\Actions\UpdateProposalStatusAction;
+use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\RoleEnum;
 use App\Data\ProposeBrainChangeData;
 use App\Data\UpdateProposalStatusData;
@@ -21,10 +22,13 @@ use App\Http\Requests\Brain\IndexBrainProposalsRequest;
 use App\Http\Requests\Brain\RetryBrainProposalRequest;
 use App\Http\Requests\Brain\StoreBrainProposalRequest;
 use App\Http\Requests\Brain\UpdateBrainProposalStatusRequest;
+use App\Models\AgentLesson;
 use App\Models\Item;
 use App\Models\Proposal;
 use App\Models\User;
+use App\Services\AgentLessonDraftGroupService;
 use App\Services\AgentLessonRecallService;
+use App\Services\AgentLessonReviewTimerService;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
@@ -36,6 +40,7 @@ use App\Services\SessionPerimeterService;
 use App\Services\StepUp\InstitutaStepUpService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
 use Inertia\Inertia;
 use Inertia\Response;
 use InvalidArgumentException;
@@ -45,6 +50,9 @@ use InvalidArgumentException;
  */
 final class ProposalsController extends Controller
 {
+    /** Keeps the rest of a group reachable after its draft was decided and, on rejection, deleted. */
+    private const string SIMILAR_LESSONS = 'similar_lesson_proposals';
+
     public function __construct(
         private readonly SessionPerimeterService $sessions,
         private readonly ProposalQueryService $proposals,
@@ -53,6 +61,8 @@ final class ProposalsController extends Controller
         private readonly ProposalDiffService $diffs,
         private readonly GapReportQueryService $gapReports,
         private readonly DecideGapReportAction $decideGap,
+        private readonly AgentLessonDraftGroupService $lessonGroups,
+        private readonly AgentLessonReviewTimerService $lessonTimer,
     ) {}
 
     public function index(IndexBrainProposalsRequest $request): Response
@@ -65,6 +75,9 @@ final class ProposalsController extends Controller
 
         return Inertia::render('brain/proposals', [
             'proposals' => $page?->items() ?? [],
+            'similarLessonCounts' => $perimeter !== null && $status === ProposalStatusEnum::Open && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
+                ? $this->lessonGroups->similarCounts($perimeter)
+                : [],
             'pagination' => ['previous' => $page?->previousPageUrl(), 'next' => $page?->nextPageUrl()],
             'hasPerimeter' => $perimeter !== null,
             'statusFilter' => $status->value,
@@ -102,7 +115,7 @@ final class ProposalsController extends Controller
         $canReviewLesson = $isLesson && $hasReview
             && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
             && $this->proposals->forDecision($perimeter)->whereKey($model->id)->exists();
-        $lesson = $canReviewLesson
+        $stored = $canReviewLesson
             ? match ($model->action) {
                 ProposalActionEnum::Create => $lessons->forProposal($model),
                 ProposalActionEnum::Delete => $model->source_id === null ? null : $lessons->forRevision(
@@ -111,19 +124,23 @@ final class ProposalsController extends Controller
                 default => null,
             }
         : null;
+        $isLessonHidden = $stored !== null && ! $lessons->isReadable($perimeter, $stored);
+        $lesson = $isLessonHidden ? null : $stored;
+        $isDiscardOnly = $isLessonHidden && $lessons->isOriginGone($stored);
+        $removable = $isDiscardOnly ? $stored : $lesson;
 
-        $removalTarget = $model?->status === ProposalStatusEnum::Accepted && $model->action === ProposalActionEnum::Create && $lesson?->item_id !== null
-            ? app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, BrainResourceRegistryService::DELETE)->find($lesson->item_id)
+        $removalTarget = $model?->status === ProposalStatusEnum::Accepted && $model->action === ProposalActionEnum::Create && $removable?->item_id !== null
+            ? app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, BrainResourceRegistryService::DELETE)->find($removable->item_id)
             : null;
         $review = $lesson === null ? null : $lessons->review($lesson, $perimeter);
         $isLessonEvidenceUnavailable = $review !== null && $review['evidence'] === null;
-        $isLessonSuspended = $lesson?->suspended_at !== null;
-        $lessonRecallStatus = $model !== null && $lesson?->isPublishedBy($model)
-            ? app(AgentLessonRecallService::class)->status($lesson, $perimeter)->value
+        $isLessonSuspended = $stored?->suspended_at !== null;
+        $lessonRecallStatus = $model !== null && $stored?->isPublishedBy($model)
+            ? app(AgentLessonRecallService::class)->status($stored, $perimeter)->value
             : null;
 
         if (($model?->status !== ProposalStatusEnum::Open || $model->action !== ProposalActionEnum::Create)
-            && (! $isLessonSuspended || ! $lesson->expires_at->isFuture())) {
+            && (! $isLessonSuspended || ! $stored->expires_at->isFuture())) {
             unset($review['review_hash']);
         }
 
@@ -133,6 +150,11 @@ final class ProposalsController extends Controller
                 'href' => route('explorer.show', ['item' => $record['item_id']], absolute: false),
             ], $review['evidence']);
         }
+        $canDecide = $perimeter->role !== RoleEnum::Guest && $row['status'] === ProposalStatusEnum::Open->value
+            && $hasReview && (! $isLesson || ($canReviewLesson && ($isLessonHidden ? $isDiscardOnly : ($lesson !== null || $model->action === ProposalActionEnum::Delete))));
+        $lessonGroup = $canReviewLesson && ! $isLessonHidden && ! $isLessonEvidenceUnavailable && $model->action === ProposalActionEnum::Create
+            ? $this->lessonGroup($request, $perimeter, $model, $lesson, $canDecide)
+            : null;
 
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
@@ -144,12 +166,48 @@ final class ProposalsController extends Controller
             'lessonRemoval' => $removalTarget === null ? null : [
                 'source_id' => $removalTarget->source_id,
                 'base_content_hash' => $removalTarget->content_hash,
-                'base_revision_id' => $lesson->native_revision_id,
+                'base_revision_id' => $removable->native_revision_id,
             ],
-            'canDecide' => $perimeter->role !== RoleEnum::Guest && $row['status'] === ProposalStatusEnum::Open->value
-                && $hasReview && (! $isLesson || ($canReviewLesson && ($lesson !== null || $model->action === ProposalActionEnum::Delete))),
+            'lessonGroup' => $lessonGroup,
+            'canDecide' => $canDecide,
+            'isLessonHidden' => $isLessonHidden,
             'retryAttempt' => $retryAttempt,
         ]);
+    }
+
+    /**
+     * Similar drafts to read together. They carry no review hash, so each is approved on its own page.
+     *
+     * @return array{signal: string|null, occurrence_count: int, similar: list<array<string, mixed>>}
+     */
+    private function lessonGroup(Request $request, PerimeterData $perimeter, Proposal $proposal, ?AgentLesson $lesson, bool $canDecide): array
+    {
+        /** @var list<string> $decidedGroup */
+        $decidedGroup = $request->session()->get(self::SIMILAR_LESSONS, []);
+        $similar = array_values(array_filter(
+            $canDecide ? $this->lessonGroups->groupOf($perimeter, $proposal->id) : $this->lessonGroups->drafts($perimeter, $decidedGroup)->all(),
+            static fn (AgentLesson $draft): bool => $draft->proposal_id !== $proposal->id,
+        ));
+        if ($canDecide) {
+            $this->lessonTimer->start($request->session(), $proposal->id, $similar !== []);
+        }
+
+        $similarReviews = [];
+        foreach ($similar as $draft) {
+            $review = app(AgentLessonService::class)->review($draft, $perimeter);
+            if ($draft->evidence === null || $review['evidence'] !== null) {
+                $similarReviews[] = [
+                    'proposal_id' => $draft->proposal_id,
+                    ...Arr::except($review, ['review_hash', 'evidence']),
+                ];
+            }
+        }
+
+        return [
+            'signal' => $lesson?->draft_signal?->value,
+            'occurrence_count' => $this->lessonGroups->occurrenceCount($perimeter, $lesson === null ? $similar : [$lesson, ...$similar]),
+            'similar' => $similarReviews,
+        ];
     }
 
     /**
@@ -197,6 +255,11 @@ final class ProposalsController extends Controller
             abort(404);
         }
 
+        $isLessonDraft = $model->action === ProposalActionEnum::Create && AgentLessonService::isReservedPath($model->path);
+        $similarIds = $isLessonDraft
+            ? array_values(array_diff(array_column($this->lessonGroups->groupOf($perimeter, $model->id), 'proposal_id'), [$model->id]))
+            : [];
+
         try {
             $this->updateStatus->execute(
                 $perimeter,
@@ -206,6 +269,7 @@ final class ProposalsController extends Controller
                     note: $request->validated('note'),
                     lessonReviewHash: $request->validated('lesson_review_hash'),
                     isLessonRemovingCheck: $request->has('is_lesson_removing_check') ? $request->boolean('is_lesson_removing_check') : null,
+                    lessonReviewTime: $isLessonDraft ? $this->lessonTimer->measure($request->session(), $model->id, $similarIds) : null,
                 ),
                 $user,
             );
@@ -213,9 +277,13 @@ final class ProposalsController extends Controller
             return back()->withErrors(['status' => $exception->getMessage()]);
         }
 
+        if ($isLessonDraft) {
+            $this->lessonTimer->finish($request->session(), $model->id);
+        }
+
         return redirect()
             ->route('review.proposals.show', $proposal)
-            ->with('success', true);
+            ->with(['success' => true, self::SIMILAR_LESSONS => $similarIds]);
     }
 
     /** Retries the failed attempt requested by a signed-in reviewer in the proposal's perimeter. */

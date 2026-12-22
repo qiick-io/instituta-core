@@ -8,10 +8,12 @@ import { Textarea } from '@/components/ui/textarea';
 export function ProposalDecisionActions({
     isApprovingLesson,
     isApproveDisabled,
+    isDiscardOnly,
     decide,
 }: {
     isApprovingLesson: boolean;
     isApproveDisabled: boolean;
+    isDiscardOnly: boolean;
     decide: (status: 'accepted' | 'rejected') => void;
 }) {
     const { t } = useTranslation();
@@ -27,18 +29,20 @@ export function ProposalDecisionActions({
                 <X />
                 {t('brain.proposals.reject')}
             </Button>
-            <Button
-                type="button"
-                disabled={isApproveDisabled}
-                onClick={() => decide('accepted')}
-            >
-                <Check />
-                {t(
-                    isApprovingLesson
-                        ? 'brain.proposals.lesson.approve'
-                        : 'brain.proposals.accept',
-                )}
-            </Button>
+            {!isDiscardOnly ? (
+                <Button
+                    type="button"
+                    disabled={isApproveDisabled}
+                    onClick={() => decide('accepted')}
+                >
+                    <Check />
+                    {t(
+                        isApprovingLesson
+                            ? 'brain.proposals.lesson.approve'
+                            : 'brain.proposals.accept',
+                    )}
+                </Button>
+            ) : null}
         </>
     );
 }

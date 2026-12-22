@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Actions\DecideGapReportAction;
 use App\Actions\GrantOrganisationAccessAction;
-use App\Actions\SyncUserGroupsAction;
 use App\Actions\UpdateProposalStatusAction;
 use App\Actions\WriteBrainGrantAction;
 use App\Brain\Enums\RoleEnum;
@@ -14,6 +13,7 @@ use App\Data\UpdateProposalStatusData;
 use App\Enums\GapReportKindEnum;
 use App\Enums\GapReportStatusEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\RoleEnum as AppRoleEnum;
 use App\Models\GapReport;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -339,7 +339,14 @@ it('drops a removed group seat from scopes and the deferred badge on the next re
             ->loadDeferredProps(fn (Assert $deferred) => $deferred
                 ->where('review.open_proposals', 1)));
 
-    app(SyncUserGroupsAction::class)->execute($member, []);
+    $this->actingAs($admin)->put(route('users.update', $member), [
+        'first_name' => $member->first_name,
+        'last_name' => $member->last_name,
+        'email' => $member->email,
+        'roles' => [AppRoleEnum::Reader->value],
+        'is_active' => true,
+        'group_ids' => [],
+    ])->assertRedirect(route('users.index'))->assertSessionHasNoErrors();
     forgetRequestMemos();
 
     $this->actingAs($member)

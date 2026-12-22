@@ -16,5 +16,6 @@ readonly class UpdateProposalStatusData
         public ?string $note = null,
         public ?string $lessonReviewHash = null,
         public ?bool $isLessonRemovingCheck = null,
+        public ?AgentLessonReviewTimeData $lessonReviewTime = null,
     ) {}
 }

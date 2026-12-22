@@ -3,11 +3,11 @@
 declare(strict_types=1);
 
 use App\Actions\GrantOrganisationAccessAction;
-use App\Actions\SyncUserGroupsAction;
 use App\Brain\Enums\RoleEnum as BrainRoleEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Data\BrainGrantData;
 use App\Enums\CompanyKindEnum;
+use App\Enums\RoleEnum;
 use App\Models\Company;
 use App\Models\Organisation;
 use App\Models\User;
@@ -163,7 +163,14 @@ it('follows the group when it is deleted and restored, and when a user leaves it
     $this->actingAs($this->admin)->post(route('groups.restore', $group))->assertRedirect();
     expect(groupGrantOf($dario, $this->organisation->id)?->role)->toBe(BrainRoleEnum::Guest);
 
-    app(SyncUserGroupsAction::class)->execute($dario, []);
+    $this->actingAs($this->admin)->put(route('users.update', $dario), [
+        'first_name' => $dario->first_name,
+        'last_name' => $dario->last_name,
+        'email' => $dario->email,
+        'roles' => [RoleEnum::Reader->value],
+        'is_active' => true,
+        'group_ids' => [],
+    ])->assertRedirect(route('users.index'))->assertSessionHasNoErrors();
     expect(groupGrantOf($dario, $this->organisation->id))->toBeNull();
 });
 
