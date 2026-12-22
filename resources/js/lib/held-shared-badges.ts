@@ -103,7 +103,7 @@ export function heldBadgePermissionKey(
         return null;
     }
 
-    return `${role}:${[...permissions].sort().join('\0')}`;
+    return `${role}:${permissions.toSorted().join('\0')}`;
 }
 
 /**
