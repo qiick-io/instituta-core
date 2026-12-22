@@ -71,7 +71,7 @@ return new class extends Migration
             ->orderBy('proposals.id')->limit(self::CHUNK);
     }
 
-    private function hash(object $draft): string
+    private function hash(stdClass $draft): string
     {
         $metadata = $draft->frontmatter_changes === null ? null : json_decode($draft->frontmatter_changes, true, flags: JSON_THROW_ON_ERROR);
         if (is_array($metadata)) {
