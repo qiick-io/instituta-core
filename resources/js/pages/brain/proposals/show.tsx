@@ -355,7 +355,9 @@ export default function BrainProposalShow({
                     <ProposalDecisionActions
                         isApprovingLesson={isApprovingLesson}
                         isApproveDisabled={isApproveDisabled}
-                        isDiscardOnly={isLessonHidden}
+                        isDiscardOnly={
+                            isLessonHidden && proposal.action === 'create'
+                        }
                         decide={decide}
                     />
                 ) : retryAttempt !== null ? (

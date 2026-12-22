@@ -23,7 +23,7 @@ use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Tests\Support\LessonEvidenceFixture;
 
-it('leads a reviewer through similar drafts with one approval each', function (string $scheme): void {
+it('reviews similar drafts individually and allows removal after an origin disappears', function (string $scheme): void {
     config(['instituta.mcp.enabled' => true]);
     $account = User::factory()->create(['locale' => 'en']);
     $organisation = Organisation::factory()->create();
@@ -83,4 +83,13 @@ it('leads a reviewer through similar drafts with one approval each', function (s
         ->assertNoJavaScriptErrors();
     expect(Proposal::query()->findOrFail($proposals[0])->status)->toBe(ProposalStatusEnum::Accepted)
         ->and(Proposal::query()->findOrFail($proposals[1])->status)->toBe(ProposalStatusEnum::Open);
+
+    Item::query()->where('source_id', $source->id)->where('stable_key', 'ticket-0')->sole()->delete();
+    $page->navigate(route('review.proposals.show', $proposals[0], absolute: false))
+        ->click('Propose lesson removal')
+        ->waitForText('Open')
+        ->assertVisible('button:text-is("Accept")')
+        ->click('button:text-is("Accept")')
+        ->waitForText('Accepted');
+    expect(Proposal::query()->where('action', 'delete')->sole()->status)->toBe(ProposalStatusEnum::Accepted);
 })->with(['light', 'dark']);
