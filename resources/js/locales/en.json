@@ -1370,6 +1370,13 @@
                 "proposeRemoval": "Propose lesson removal",
                 "suspendRecall": "Suspend lesson recall",
                 "resumeRecall": "Approve and resume recall",
+                "removesCheck": "Does this lesson remove a check or step?",
+                "chooseCheck": "Choose an answer",
+                "keepsChecks": "Keeps existing checks and steps",
+                "removesChecks": "Removes a check or step",
+                "reviewReason": "Reason for removing the check or step",
+                "taskRecords": "Pinned task records",
+                "taskRecordsUnavailable": "The pinned task records are unavailable. Submit a fresh draft with current evidence.",
                 "recallSuspended": "Lesson recall is suspended."
             },
             "diffDescription": "Current indexed content against the proposal. Frontmatter is not shown.",

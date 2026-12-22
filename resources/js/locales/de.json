@@ -1370,6 +1370,13 @@
                 "proposeRemoval": "Entfernung des Lernhinweises vorschlagen",
                 "suspendRecall": "Abruf des Lernhinweises aussetzen",
                 "resumeRecall": "Lernhinweis genehmigen und Abruf fortsetzen",
+                "removesCheck": "Entfernt dieser Lernhinweis eine Prüfung oder einen Schritt?",
+                "chooseCheck": "Antwort wählen",
+                "keepsChecks": "Behält bestehende Prüfungen und Schritte bei",
+                "removesChecks": "Entfernt eine Prüfung oder einen Schritt",
+                "reviewReason": "Grund für das Entfernen der Prüfung oder des Schritts",
+                "taskRecords": "Fixierte Aufgabennachweise",
+                "taskRecordsUnavailable": "Die fixierten Aufgabennachweise sind nicht verfügbar. Reiche einen neuen Entwurf mit aktuellen Nachweisen ein.",
                 "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt."
             },
             "diffDescription": "Aktuell indexierter Inhalt im Vergleich zum Vorschlag. Frontmatter wird nicht angezeigt.",

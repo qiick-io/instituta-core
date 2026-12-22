@@ -27,6 +27,7 @@ use App\Models\Source;
 use App\Models\User;
 use App\Notifications\ProposalOpenedNotification;
 use App\Services\ActivityEventLoggerService;
+use App\Services\AgentLessonEvidenceService;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
@@ -145,6 +146,7 @@ final class ProposeBrainChangeAction
                 }
                 $lesson->assertLiveExpiry();
                 $lessons->screen($lesson);
+                app(AgentLessonEvidenceService::class)->assertReadable($lesson->evidence, $organisationId, $perimeter);
             }
 
             $isNative = $source->getRawOriginal('provider') === SourceProviderEnum::Native->value;

@@ -29,8 +29,13 @@ use Illuminate\Support\Carbon;
  * @property array{product_id: string} $scope
  * @property Carbon $expires_at
  * @property Carbon|null $suspended_at
+ * @property list<array{item_id: string, revision_id: string, anchor?: string}>|null $evidence
+ * @property string|null $approved_by_principal_id
+ * @property Carbon|null $approved_at
+ * @property string|null $approval_reason
+ * @property string|null $approval_fingerprint
  */
-#[Hidden(['situation', 'what_happened', 'takeaway'])]
+#[Hidden(['situation', 'what_happened', 'takeaway', 'evidence', 'approval_fingerprint', 'approval_reason'])]
 final class AgentLesson extends Model
 {
     public $incrementing = false;
@@ -58,6 +63,12 @@ final class AgentLesson extends Model
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['scope' => 'array', 'expires_at' => 'datetime', 'suspended_at' => 'datetime'];
+        return [
+            'scope' => 'array',
+            'expires_at' => 'datetime',
+            'suspended_at' => 'datetime',
+            'evidence' => 'array',
+            'approved_at' => 'datetime',
+        ];
     }
 }

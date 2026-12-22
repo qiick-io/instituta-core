@@ -114,7 +114,8 @@ final class ProposalsController extends Controller
         $removalTarget = $model?->status === ProposalStatusEnum::Accepted && $model->action === ProposalActionEnum::Create && $lesson?->item_id !== null
             ? app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, BrainResourceRegistryService::DELETE)->find($lesson->item_id)
             : null;
-        $review = $lesson === null ? null : $lessons->review($lesson);
+        $review = $lesson === null ? null : $lessons->review($lesson, $perimeter);
+        $isLessonEvidenceUnavailable = $review !== null && $review['evidence'] === null;
         $lessonRecallStatus = $model !== null && $lesson?->isPublishedBy($model)
             ? ($lesson->suspended_at === null ? 'available' : 'suspended')
             : null;
@@ -127,7 +128,8 @@ final class ProposalsController extends Controller
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
             'diff' => $model === null || $isLesson || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter),
-            'lesson' => $review,
+            'lesson' => $isLessonEvidenceUnavailable ? null : $review,
+            'isLessonEvidenceUnavailable' => $isLessonEvidenceUnavailable,
             'lessonRecallStatus' => $lessonRecallStatus,
             'lessonRemoval' => $removalTarget === null ? null : [
                 'source_id' => $removalTarget->source_id,
@@ -193,6 +195,7 @@ final class ProposalsController extends Controller
                     status: ProposalStatusEnum::from($request->validated('status')),
                     note: $request->validated('note'),
                     lessonReviewHash: $request->validated('lesson_review_hash'),
+                    isLessonRemovingCheck: $request->has('is_lesson_removing_check') ? $request->boolean('is_lesson_removing_check') : null,
                 ),
                 $user,
             );

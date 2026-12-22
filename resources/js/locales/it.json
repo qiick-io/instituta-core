@@ -1391,6 +1391,13 @@
                 "proposeRemoval": "Proponi la rimozione della lezione",
                 "suspendRecall": "Sospendi il richiamo della lezione",
                 "resumeRecall": "Approva e riprendi il richiamo",
+                "removesCheck": "Questa lezione elimina una verifica o un passaggio?",
+                "chooseCheck": "Scegli una risposta",
+                "keepsChecks": "Mantiene le verifiche e i passaggi esistenti",
+                "removesChecks": "Elimina una verifica o un passaggio",
+                "reviewReason": "Motivo per eliminare la verifica o il passaggio",
+                "taskRecords": "Record delle attività fissati",
+                "taskRecordsUnavailable": "I record fissati non sono disponibili. Invia una nuova bozza con evidenze aggiornate.",
                 "recallSuspended": "Il richiamo della lezione è sospeso."
             },
             "diffDescription": "Contenuto indicizzato attuale confrontato con la proposta. Il frontmatter non è mostrato.",

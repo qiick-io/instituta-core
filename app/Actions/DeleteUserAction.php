@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Models\Activity;
+use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Principal;
+use App\Models\Proposal;
 use App\Models\User;
+use App\Services\AgentLessonService;
 use App\Services\Authorization\SuperAdminGuardService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
@@ -71,7 +76,9 @@ class DeleteUserAction
             // Lock and revoke the keys of the person and their agents at any depth, then clear their
             // Idempotency-Keys (#379), before the access eraser detaches the agents.
             $forget = app(ForgetIdempotencyKeysAction::class);
-            $forget->forgetBatchActors($forget->forPrincipals($principalIds));
+            $ownedPrincipalIds = $forget->forPrincipals($principalIds);
+            $forget->forgetBatchActors($ownedPrincipalIds);
+            $this->eraseLessons($databaseKey, $principalIds, $ownedPrincipalIds);
             app(McpOAuthEraser::class)->erase($databaseKey, $publicId, McpOAuthEraser::ANONYMISE);
             app(AccessEraser::class)->erase($databaseKey, $publicId, AccessEraser::ANONYMISE);
             app(SettingsEraser::class)->erase($databaseKey, $publicId, 'anonymise');
@@ -83,6 +90,29 @@ class DeleteUserAction
 
             $user->delete();
         }, 'user');
+    }
+
+    /**
+     * Retain the content-free native history, and remove linked lesson prose and deliveries.
+     *
+     * @param  list<string>  $humanPrincipalIds
+     * @param  list<string>  $ownedPrincipalIds
+     */
+    private function eraseLessons(string $userId, array $humanPrincipalIds, array $ownedPrincipalIds): void
+    {
+        $keys = ApiKey::query()->select('id')->where('created_by', $userId)->orWhereIn('owner_principal_id', $ownedPrincipalIds);
+        $proposalIds = Proposal::query()->where('path', 'like', AgentLessonService::PATH_PREFIX.'%')
+            ->whereHas('source', fn ($query) => $query->where('provider', SourceProviderEnum::Native))
+            ->where(fn ($query) => $query->whereIn('proposed_by_principal_id', $ownedPrincipalIds)
+                ->orWhereIn('decided_by_principal_id', $humanPrincipalIds)->orWhereIn('api_key_id', $keys))->pluck('id');
+        $lessons = AgentLesson::query()->where(fn ($query) => $query
+            ->whereIn('proposal_id', $proposalIds)->orWhereIn('approved_by_principal_id', $humanPrincipalIds));
+        $proposalIds = $proposalIds->merge((clone $lessons)->pluck('proposal_id'))->unique();
+
+        Proposal::query()->whereIn('id', $proposalIds)->update(['decision_note' => null]);
+        Proposal::query()->whereIn('id', $proposalIds)->where('status', ProposalStatusEnum::Open->value)
+            ->update(['status' => ProposalStatusEnum::Rejected->value, 'body' => null]);
+        $lessons->delete();
     }
 
     /**

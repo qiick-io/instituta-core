@@ -18,6 +18,7 @@ use App\Services\AgentLessonService;
 use App\Services\SessionPerimeterService;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
+use Tests\Support\LessonEvidenceFixture;
 
 it('allows a reviewer to suspend and resume an approved lesson with the keyboard', function (string $scheme): void {
     config(['instituta.mcp.enabled' => true]);
@@ -26,11 +27,12 @@ it('allows a reviewer to suspend and resume an approved lesson with the keyboard
     $company = Company::factory()->for($organisation)->create();
     $product = Product::factory()->for($company)->create();
     $principal = app(GrantOrganisationAccessAction::class)->execute($account, $organisation, RoleEnum::Owner);
-    app(ProvisionNativeSourceAction::class)->execute($product, $account);
+    $source = app(ProvisionNativeSourceAction::class)->execute($product, $account);
+    $evidence = LessonEvidenceFixture::create($source);
     app(SettingsContract::class)->set([AgentLessonService::CAPTURE_ENABLED => true], ScopeRef::of('product', $product->id, $organisation->id));
     $token = app(CreateApiKeyAction::class)->execute(
         $principal, 'Lesson submission', ScopeTypeEnum::Product, $product->id, RoleEnum::Owner, VisibilityEnum::Internal,
-        scopes: [ApiKeyScopeEnum::BrainWrite->value],
+        scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value],
     )['plain'];
     $this->postJson('/mcp', [
         'jsonrpc' => '2.0',
@@ -38,6 +40,7 @@ it('allows a reviewer to suspend and resume an approved lesson with the keyboard
         'method' => 'tools/call',
         'params' => ['name' => 'instituta_propose', 'arguments' => [
             'kind' => 'lesson',
+            'evidence' => [$evidence],
             'activity_type' => 'support',
             'outcome_kind' => 'mistake',
             'situation' => 'A return reply used an old help article.',
@@ -55,9 +58,11 @@ it('allows a reviewer to suspend and resume an approved lesson with the keyboard
     $this->actingAs($account)->withSession([
         SessionPerimeterService::SESSION_SCOPE_TYPE => 'product',
         SessionPerimeterService::SESSION_SCOPE_ID => $product->id,
-    ])->patch(route('review.proposals.update', $lesson->proposal_id), [
+    ]);
+    $hash = $this->get(route('review.proposals.show', $lesson->proposal_id))->viewData('page')['props']['lesson']['review_hash'];
+    $this->patch(route('review.proposals.update', $lesson->proposal_id), [
         'status' => 'accepted',
-        'lesson_review_hash' => app(AgentLessonService::class)->review($lesson)['review_hash'],
+        'is_lesson_removing_check' => false, 'lesson_review_hash' => $hash,
     ])->assertSessionHasNoErrors();
 
     $pending = visit(route('review.proposals.show', $lesson->proposal_id, absolute: false));
@@ -68,6 +73,7 @@ it('allows a reviewer to suspend and resume an approved lesson with the keyboard
         ->keys($suspend, 'Enter')
         ->waitForText('Lesson recall is suspended.')
         ->assertMissing($suspend)
+        ->select('#lesson_check', 'false')
         ->keys($resume, 'Enter')
         ->waitForText('Suspend lesson recall')
         ->assertMissing($resume)

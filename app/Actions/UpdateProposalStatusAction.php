@@ -198,7 +198,8 @@ final class UpdateProposalStatusAction
             $author = $policy->author($document, $source, $current, $key);
             $policy->assertReviewer($perimeter, $actor, $document, $source, $current, $author['person']->id, true);
             app(PublishNativeProposalAction::class)->execute(
-                $document, $source, $current, $perimeter->principalId, $decision->note, lessonReviewHash: $decision->lessonReviewHash,
+                $document, $source, $current, $perimeter->principalId, $decision->note,
+                lessonReviewHash: $decision->lessonReviewHash, reviewerPerimeter: $perimeter, isLessonRemovingCheck: $decision->isLessonRemovingCheck,
             );
 
             return;

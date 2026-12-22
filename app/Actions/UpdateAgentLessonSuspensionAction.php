@@ -36,7 +36,7 @@ final readonly class UpdateAgentLessonSuspensionAction
         private NativePublishingPolicyService $publishing,
     ) {}
 
-    public function execute(PerimeterData $perimeter, string $proposalId, User $reviewer, bool $isSuspended, ?string $reviewHash): void
+    public function execute(PerimeterData $perimeter, string $proposalId, User $reviewer, bool $isSuspended, ?string $reviewHash, ?bool $isRemovingCheck, ?string $note): void
     {
         if ($perimeter->role === RoleEnum::Guest || $perimeter->principalType !== PrincipalTypeEnum::Person
             || $perimeter->credentialId !== null || $perimeter->isAgentRequest) {
@@ -45,7 +45,7 @@ final readonly class UpdateAgentLessonSuspensionAction
 
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
-        $connection->transaction(function () use ($connection, $perimeter, $proposalId, $reviewer, $isSuspended, $reviewHash): void {
+        $connection->transaction(function () use ($connection, $perimeter, $proposalId, $reviewer, $isSuspended, $reviewHash, $isRemovingCheck, $note): void {
             SuperAdminMutex::acquire($connection);
             $proposal = $this->proposals->forDecision($perimeter)->findOrFail($proposalId);
             $canReview = $this->perimeters->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::REVIEW)
@@ -61,7 +61,7 @@ final readonly class UpdateAgentLessonSuspensionAction
             }
 
             if (! $isSuspended && $lesson->suspended_at !== null) {
-                $this->approveResume($perimeter, $reviewer, $proposal, $lesson, $reviewHash);
+                $this->approveResume($perimeter, $reviewer, $proposal, $lesson, $reviewHash, $isRemovingCheck, $note);
             }
 
             $changed = AgentLesson::query()->whereKey($lesson->id)->whereNull('suspended_at', not: ! $isSuspended)
@@ -79,7 +79,7 @@ final readonly class UpdateAgentLessonSuspensionAction
     }
 
     /** Re-approve the current revision against the live native review policy. */
-    private function approveResume(PerimeterData $perimeter, User $reviewer, Proposal $proposal, AgentLesson $lesson, ?string $reviewHash): void
+    private function approveResume(PerimeterData $perimeter, User $reviewer, Proposal $proposal, AgentLesson $lesson, ?string $reviewHash, ?bool $isRemovingCheck, ?string $note): void
     {
         Organisation::query()->lockForUpdate()->findOrFail($proposal->organisation_id);
         $source = Source::query()->where('organisation_id', $proposal->organisation_id)->lockForUpdate()->findOrFail($proposal->source_id);
@@ -95,6 +95,7 @@ final readonly class UpdateAgentLessonSuspensionAction
             $authorUserId = $proposal->proposedByPrincipal()->useWritePdo()->first()?->user_id;
         }
         $this->publishing->assertReviewer($perimeter, $reviewer, $proposal, $source, $current, $authorUserId, true, isLessonReapproval: true);
-        $this->lessons->assertReviewedContent($lesson, $reviewHash);
+        $policy = $this->lessons->assertReviewedContent($lesson, $reviewHash, $perimeter, $isRemovingCheck, $note);
+        $this->lessons->recordApproval($lesson, $perimeter->principalId, $policy, $note);
     }
 }

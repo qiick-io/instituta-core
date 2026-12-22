@@ -21,6 +21,8 @@ final class UpdateAgentLessonSuspensionRequest extends FormRequest
         return [
             'is_suspended' => ['required', 'boolean'],
             'lesson_review_hash' => ['required_if:is_suspended,false,0', 'nullable', 'string', 'regex:/\A[a-f0-9]{64}\z/'],
+            'is_lesson_removing_check' => ['sometimes', 'required', 'boolean'],
+            'note' => ['nullable', 'string', 'max:2000'],
         ];
     }
 }

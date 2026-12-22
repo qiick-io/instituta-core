@@ -14,11 +14,13 @@ What is backed up, how to restore it, and every restore drill (fleet convention 
 
 ## Restore
 
-1. Start an empty environment with the same version as the backup.
+1. Start an empty environment with the same version as the backup. Keep it isolated from requests and background workers.
 2. Restore `.env` with the **same** `APP_KEY`, and the key files.
 3. Restore the database and the storage disks.
 4. Run the upgrade command if the backup is older than the version, then `php artisan optimize:clear`.
-5. Check `GET /health/ready` and sign in.
+5. Run `php artisan instituta:quarantine-restored-lessons --force` before opening traffic. This discards restored lesson payloads, evidence pins and deliveries and switches off capture and recall for every product. It can be rerun safely. A restored approval may predate a withdrawal or user erasure, so treat every restored lesson as unavailable.
+6. Reapply user erasures and client offboarding completed after the backup, using the restricted recovery records for the period covered by the restore. If the records cannot be reconciled, keep the restored environment isolated.
+7. Check `GET /health/ready` and sign in. Verify withdrawn and erased lesson citations are unavailable. Resume traffic and workers only after these checks.
 
 ## Restore drills
 
