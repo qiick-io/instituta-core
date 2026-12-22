@@ -139,7 +139,7 @@ class InstitutaGapsTool extends Tool
             }
 
             $gapIds = $arguments['gap_ids'] ?? array_column($result['groups'], 'lead_gap_id');
-            $contractCalls->record($this->name(), $actor->keyPerimeter, $actor->key, $gapIds);
+            $contractCalls->recordRead($this->name(), $actor->keyPerimeter, $actor->key, $gapIds);
             $this->auditCall($brain, 'ok', $gapIds);
 
             return $result;
