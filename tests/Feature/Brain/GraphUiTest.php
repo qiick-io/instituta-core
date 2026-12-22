@@ -76,7 +76,7 @@ function graphUiSeed(): array
     return compact('user', 'org', 'item', 'neighbour');
 }
 
-it('renders every item of the perimeter and each link once, with link counts', function (): void {
+it('renders the focused item and its neighbour, with each link once and link counts', function (): void {
     $seed = graphUiSeed();
     // The same pair linked back is one edge, not two.
     ItemLink::factory()->create([
@@ -101,6 +101,46 @@ it('renders every item of the perimeter and each link once, with link counts', f
 
 it('requires authentication for the graph', function (): void {
     $this->get(route('graph'))->assertRedirect();
+});
+
+it('caps the graph payload and expands neighbours on demand', function (): void {
+    $seed = graphUiSeed();
+
+    Item::factory()->count(200)->sequence(fn ($sequence): array => [
+        'path' => 'notes/extra-'.str_pad((string) $sequence->index, 3, '0', STR_PAD_LEFT).'.md',
+        'stable_key' => 'notes/extra-'.$sequence->index,
+        'title' => 'Extra '.$sequence->index,
+    ])->create([
+        'organisation_id' => $seed['org']->id,
+        'source_id' => $seed['item']->source_id,
+        'area' => 'notes',
+        'visibility' => VisibilityEnum::Internal,
+    ]);
+
+    $this->actingAs($seed['user'])
+        ->get(route('graph'))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('nodes', 200)
+            ->where('nodeTotal', 202)
+            ->where('nodeCap', 200));
+
+    $this->actingAs($seed['user'])
+        ->get(route('graph', ['focus' => $seed['item']->stable_key]))
+        ->assertOk()
+        ->assertInertia(fn (Assert $page) => $page
+            ->has('nodes', 2)
+            ->where('nodes', fn ($nodes): bool => collect($nodes)->pluck('stable_key')->contains($seed['neighbour']->stable_key)));
+
+    $expand = $this->actingAs($seed['user'])
+        ->getJson(route('graph.expand', [
+            'item' => $seed['item']->stable_key,
+            'shown' => $seed['item']->id,
+        ]))
+        ->assertOk();
+
+    expect(collect($expand->json('nodes'))->pluck('stable_key')->all())
+        ->toContain($seed['neighbour']->stable_key);
 });
 
 it('previews an item for the graph card without leaving the page', function (): void {

@@ -1420,7 +1420,9 @@
             "openProposals_other": "{{count}} offene Vorschläge",
             "openGaps_one": "{{count}} offene Lücke",
             "openGaps_other": "{{count}} offene Lücken",
-            "exportImage": "Als Bild speichern"
+            "exportImage": "Als Bild speichern",
+            "showingCap": "{{shown}} von {{total}} angezeigt",
+            "expandNeighbours": "Verknüpfte Einträge laden"
         },
         "propose": {
             "proposeChange": "Änderung vorschlagen",
@@ -1496,7 +1498,8 @@
             "noMatches": "Keine passenden Dateien",
             "noMatchesDescription": "Nach Titel oder Pfad suchen.",
             "pickTitle": "Wähle eine Datei zum Lesen",
-            "pickDescription": "Links stehen Ordner und Dateien jedes Repositorys in diesem Bereich."
+            "pickDescription": "Links stehen Ordner und Dateien jedes Repositorys in diesem Bereich.",
+            "loadMore": "Mehr laden"
         },
         "logo": {
             "label": "Logo",

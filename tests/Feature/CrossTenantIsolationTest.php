@@ -387,7 +387,25 @@ it('keeps brain UI lists and reads inside the session perimeter', function (): v
         ->assertInertia(fn (Assert $page) => $page
             ->component('brain/explorer')
             ->where('total', 1)
-            ->where('nodes.0.children.0.children.0.name', 'Tenant A rules'));
+            ->has('nodes', 1)
+            ->where('nodes.0.children', []));
+
+    $this->actingAs($seed['userA'])
+        ->getJson(route('explorer.children', [
+            'source_id' => $seed['itemA']->source_id,
+            'folder' => '',
+        ]))
+        ->assertOk()
+        ->assertJsonPath('children.0.name', 'rules');
+
+    $this->actingAs($seed['userA'])
+        ->getJson(route('explorer.children', [
+            'source_id' => $seed['itemA']->source_id,
+            'folder' => 'rules',
+        ]))
+        ->assertOk()
+        ->assertJsonPath('children.0.name', 'Tenant A rules')
+        ->assertJsonMissing(['name' => 'Tenant B secret']);
 
     $this->actingAs($seed['userA'])
         ->get(route('repositories.index'))

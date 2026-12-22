@@ -15,7 +15,7 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 it('bounds the Explorer tree and searches the whole perimeter', function (): void {
     $seed = explorerNeighbourhoodSeed();
-    Item::factory()->count(100)->sequence(fn ($sequence): array => [
+    Item::factory()->count(101)->sequence(fn ($sequence): array => [
         'path' => 'fixtures/'.str_pad((string) $sequence->index, 3, '0', STR_PAD_LEFT).'.md',
         'stable_key' => 'fixtures/'.$sequence->index,
     ])->create([
@@ -27,11 +27,20 @@ it('bounds the Explorer tree and searches the whole perimeter', function (): voi
     ]);
 
     $this->actingAs($seed['user'])->get(route('explorer.index'))
-        ->assertInertia(fn (Assert $page) => $page->where('total', 103)->where('pagination.next', fn (?string $url): bool => $url !== null));
-    $this->get(route('explorer.index', ['page' => 2]))
-        ->assertInertia(fn (Assert $page) => $page->where('total', 103)->where('pagination.next', null));
+        ->assertInertia(fn (Assert $page) => $page->where('total', 104)->has('nodes', 1)->where('nodes.0.children', []));
+    $firstPage = $this->getJson(route('explorer.children', [
+        'source_id' => $seed['item']->source_id,
+        'folder' => 'fixtures',
+    ]))->assertOk();
+    expect($firstPage->json('children'))->toHaveCount(100)
+        ->and($firstPage->json('next_cursor'))->not->toBeNull();
+    $this->getJson(route('explorer.children', [
+        'source_id' => $seed['item']->source_id,
+        'folder' => 'fixtures',
+        'cursor' => $firstPage->json('next_cursor'),
+    ]))->assertOk()->assertJsonCount(1, 'children');
     $this->get(route('explorer.index', ['search' => 'Root rule']))
-        ->assertInertia(fn (Assert $page) => $page->where('total', 1)->where('nodes.0.children.0.children.0.name', 'Root rule'));
+        ->assertInertia(fn (Assert $page) => $page->where('total', 1)->where('nodes.0.name', 'Root rule'));
 });
 
 /**

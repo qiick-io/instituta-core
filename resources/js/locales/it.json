@@ -1449,7 +1449,9 @@
             "openGaps_one": "{{count}} lacuna aperta",
             "openGaps_many": "{{count}} lacune aperte",
             "openGaps_other": "{{count}} lacune aperte",
-            "exportImage": "Salva come immagine"
+            "exportImage": "Salva come immagine",
+            "showingCap": "Mostrati {{shown}} di {{total}}",
+            "expandNeighbours": "Carica gli elementi collegati"
         },
         "propose": {
             "proposeChange": "Proponi modifica",
@@ -1525,7 +1527,8 @@
             "noMatches": "Nessun file corrisponde",
             "noMatchesDescription": "Cerca per titolo o percorso.",
             "pickTitle": "Scegli un file da leggere",
-            "pickDescription": "A sinistra ci sono cartelle e file di ogni repository in questo ambito."
+            "pickDescription": "A sinistra ci sono cartelle e file di ogni repository in questo ambito.",
+            "loadMore": "Carica altri"
         },
         "logo": {
             "label": "Logo",

@@ -197,6 +197,8 @@ export function GraphItemCard({
     areaColour,
     onSelectNeighbour,
     onClose,
+    onExpand,
+    isExpanding = false,
 }: {
     item: PlacedBrainNode;
     neighbours: PlacedBrainNode[];
@@ -204,6 +206,8 @@ export function GraphItemCard({
     areaColour: (area: string) => string;
     onSelectNeighbour: (id: string) => void;
     onClose: () => void;
+    onExpand?: () => void;
+    isExpanding?: boolean;
 }) {
     const { t, i18n } = useTranslation();
     const preview = useItemPreview(item.stable_key);
@@ -342,6 +346,17 @@ export function GraphItemCard({
                             {t('brain.graph.open')}
                         </Link>
                     </Button>
+                    {onExpand ? (
+                        <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={isExpanding}
+                            onClick={onExpand}
+                        >
+                            {t('brain.graph.expandNeighbours')}
+                        </Button>
+                    ) : null}
                 </div>
                 <p className="text-xs text-muted-foreground">
                     {t('brain.graph.pathHint')}

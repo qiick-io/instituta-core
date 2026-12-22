@@ -1420,7 +1420,9 @@
             "openProposals_other": "{{count}} open proposals",
             "openGaps_one": "{{count}} open gap",
             "openGaps_other": "{{count}} open gaps",
-            "exportImage": "Save as image"
+            "exportImage": "Save as image",
+            "showingCap": "Showing {{shown}} of {{total}}",
+            "expandNeighbours": "Load linked items"
         },
         "propose": {
             "proposeChange": "Propose change",
@@ -1496,7 +1498,8 @@
             "noMatches": "No files match",
             "noMatchesDescription": "Search by title or path.",
             "pickTitle": "Pick a file to read it",
-            "pickDescription": "Folders and files of every repository in this scope are on the left."
+            "pickDescription": "Folders and files of every repository in this scope are on the left.",
+            "loadMore": "Load more"
         },
         "logo": {
             "label": "Logo",

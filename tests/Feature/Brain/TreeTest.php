@@ -69,9 +69,9 @@ function treeSeed(): array
     return compact('user', 'org');
 }
 
-it('lays the brain out as repository, folders and files, folders first', function (): void {
+it('lays the brain out as repository roots and loads folder children on demand', function (): void {
     $seed = treeSeed();
-    $sourceName = Source::query()->sole()->name;
+    $source = Source::query()->sole();
 
     $this->actingAs($seed['user'])
         ->get(route('explorer.index'))
@@ -83,13 +83,30 @@ it('lays the brain out as repository, folders and files, folders first', functio
             ->where('item', null)
             ->has('nodes', 1)
             ->where('nodes.0.kind', 'folder')
-            ->where('nodes.0.name', $sourceName)
-            ->where('nodes.0.children.0.name', 'decisions')
-            ->where('nodes.0.children.1.name', 'rules')
-            ->where('nodes.0.children.1.children.0.kind', 'file')
-            ->where('nodes.0.children.1.children.0.name', 'Coding rules')
-            ->where('nodes.0.children.1.children.0.stable_key', 'rules/coding')
-            ->where('nodes.0.children.1.children.0.status', 'active'));
+            ->where('nodes.0.name', $source->name)
+            ->where('nodes.0.children', [])
+            ->where('nodes.0.has_children', true));
+
+    $this->actingAs($seed['user'])
+        ->getJson(route('explorer.children', [
+            'source_id' => $source->id,
+            'folder' => '',
+        ]))
+        ->assertOk()
+        ->assertJsonPath('children.0.name', 'decisions')
+        ->assertJsonPath('children.1.name', 'rules')
+        ->assertJsonPath('next_cursor', null);
+
+    $this->actingAs($seed['user'])
+        ->getJson(route('explorer.children', [
+            'source_id' => $source->id,
+            'folder' => 'rules',
+        ]))
+        ->assertOk()
+        ->assertJsonPath('children.0.kind', 'file')
+        ->assertJsonPath('children.0.name', 'Coding rules')
+        ->assertJsonPath('children.0.stable_key', 'rules/coding')
+        ->assertJsonPath('children.0.status', 'active');
 });
 
 it('opens a file next to the tree', function (): void {

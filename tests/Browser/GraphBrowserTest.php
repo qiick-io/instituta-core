@@ -231,8 +231,28 @@ it('shows review signals and the freshness view', function (): void {
 });
 
 /**
- * The view can be saved as a PNG (#290): the button is there and clicking it raises no error.
+ * The bounded graph tells the reader how many matching items it is showing.
  */
+it('shows how many items the capped graph is displaying', function (): void {
+    $seed = graphBrowserSeed();
+
+    Item::factory()->count(200)->sequence(fn ($sequence): array => [
+        'path' => 'notes/cap-'.str_pad((string) $sequence->index, 3, '0', STR_PAD_LEFT).'.md',
+        'stable_key' => 'notes/cap-'.$sequence->index,
+        'title' => 'Cap '.$sequence->index,
+    ])->create([
+        'organisation_id' => $seed['org']->id,
+        'source_id' => $seed['item']->source_id,
+        'area' => 'notes',
+        'visibility' => VisibilityEnum::Internal,
+    ]);
+
+    $this->actingAs($seed['user']);
+    visit(route('graph', absolute: false))->inLightMode()
+        ->assertSee('Showing 200 of 203')
+        ->assertNoJavaScriptErrors();
+});
+
 it('offers to save the view as an image', function (): void {
     $seed = graphBrowserSeed();
 
