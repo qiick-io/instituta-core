@@ -2027,6 +2027,7 @@
         "openPanel": "Apri il pannello dell'assistente"
     },
     "review": {
+        "gapsLoadError": "Non è stato possibile caricare l’elenco delle lacune perché il database è temporaneamente indisponibile o lento. Riprova tra poco.",
         "title": "Revisione",
         "tabs": {
             "label": "Viste della revisione",

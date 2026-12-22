@@ -7,6 +7,7 @@ import { DataTable } from '@/components/admin/data-table';
 import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { HeaderIconButton } from '@/components/admin/header-icon-button';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
+import { PageLoadState } from '@/components/admin/page-load-state';
 import { TruncatedText } from '@/components/admin/truncated-text';
 import {
     ProposeChangeDrawer,
@@ -52,6 +53,7 @@ type GapRow = {
 type Props = {
     pagination: AdjacentPages;
     gaps: GapRow[];
+    hasGapLoadError: boolean;
     hasPerimeter: boolean;
     isOwner: boolean;
     statusFilter: string;
@@ -65,6 +67,7 @@ type Props = {
 export default function BrainGaps({
     gaps,
     pagination,
+    hasGapLoadError,
     hasPerimeter,
     isOwner,
     statusFilter,
@@ -78,6 +81,7 @@ export default function BrainGaps({
     const [proposeTarget, setProposeTarget] =
         useState<ProposeChangeTarget | null>(null);
     const [pendingDismiss, setPendingDismiss] = useState<GapRow | null>(null);
+    const [isRetrying, setIsRetrying] = useState(false);
     const [isDismissing, setIsDismissing] = useState(false);
     const visit = useFilterBarVisit();
 
@@ -126,7 +130,15 @@ export default function BrainGaps({
     const hasActiveFilters = search.trim() !== '' || statusFilter !== 'open';
     const isListEmpty = gaps.length === 0;
     // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
-    const isFirstUse = gaps.length === 0 && !hasActiveFilters;
+    const isFirstUse = isListEmpty && !hasActiveFilters && !hasGapLoadError;
+
+    const retryGaps = (): void => {
+        router.reload({
+            only: ['gaps', 'pagination', 'hasGapLoadError'],
+            onStart: () => setIsRetrying(true),
+            onFinish: () => setIsRetrying(false),
+        });
+    };
 
     const proposeFromGap = (gap: GapRow): void => {
         const firstRelated = gap.related[0];
@@ -288,6 +300,12 @@ export default function BrainGaps({
                     <p className="text-sm text-muted-foreground">
                         {t('brain.gaps.ownersOnly')}
                     </p>
+                ) : hasGapLoadError ? (
+                    <PageLoadState
+                        state={isRetrying ? 'retrying' : 'error'}
+                        description={t('review.gapsLoadError')}
+                        onRetry={retryGaps}
+                    />
                 ) : isListEmpty && hasActiveFilters ? (
                     <FilterBarNoResults onClearAll={clearFilters} />
                 ) : isListEmpty ? (

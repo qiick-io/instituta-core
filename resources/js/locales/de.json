@@ -1995,6 +1995,7 @@
         "openPanel": "Assistenten-Panel öffnen"
     },
     "review": {
+        "gapsLoadError": "Die Lückenliste konnte nicht geladen werden, weil die Datenbank vorübergehend nicht verfügbar ist oder zu langsam antwortet. Versuche es gleich noch einmal.",
         "title": "Prüfung",
         "tabs": {
             "label": "Prüfansichten",

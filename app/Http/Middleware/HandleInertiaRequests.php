@@ -81,7 +81,7 @@ class HandleInertiaRequests extends Middleware
             // scoped bootstrap from another user never leaks into the badge.
             'review' => Inertia::defer(fn (): array => app(ReviewCountsService::class)->counts(
                 app(SessionBootstrapService::class)->forRequest(request())->perimeter,
-            )),
+            ), rescue: true),
             // The hint under every new-password field and its policy minimum (@qiick/password-input).
             'passwordGuidance' => fn (): string => app(PasswordPolicyService::class)->guidance(SettingsRepositoryService::PASSWORD_POLICY),
             'passwordMinLength' => fn (): int => SettingsRepositoryService::PASSWORD_POLICY->minLength(),

@@ -1995,6 +1995,7 @@
         "openPanel": "Open the assistant panel"
     },
     "review": {
+        "gapsLoadError": "The Gaps list could not load because the database is temporarily unavailable or slow. Try again in a moment.",
         "title": "Review",
         "tabs": {
             "label": "Review views",

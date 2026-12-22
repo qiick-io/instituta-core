@@ -12,18 +12,24 @@ use App\Enums\GapReportStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Mcp\Servers\HttpBrainServer;
 use App\Mcp\Tools\Http\InstitutaFeedbackTool;
+use App\Models\Company;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Models\Organisation;
 use App\Models\Principal;
+use App\Models\Product;
 use App\Models\Proposal;
 use App\Models\User;
 use App\Notifications\GapReportedNotification;
 use App\Notifications\SyncFinishedNotification;
 use App\Services\BrainRequestScopeService;
 use App\Services\NotifyOrganisationUsersService;
+use App\Services\SessionPerimeterService;
 use App\Services\SourceRegistryService;
 use App\Services\SourceSyncService;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Queue;
@@ -128,6 +134,128 @@ it('paginates visible gap reports and searches across pages', function (): void 
         ->assertInertia(fn (Assert $page) => $page->has('gaps', 1)->where('gaps.0.summary', 'Original gap'));
     $this->get(route('review.gaps.index', ['search' => 'Original']))
         ->assertInertia(fn (Assert $page) => $page->has('gaps', 1)->where('gaps.0.summary', 'Original gap'));
+});
+
+it('keeps the gap list query budget fixed as the page fills', function (): void {
+    $gap = GapReport::query()->findOrFail(reportGap()->assertCreated()->json('id'));
+    $this->actingAs($this->owner);
+    $connection = DB::connection();
+    $readPage = function (int $rowCount) use ($connection): int {
+        $connection->flushQueryLog();
+        $connection->enableQueryLog();
+        try {
+            $this->get(route('review.gaps.index'))
+                ->assertInertia(fn (Assert $page) => $page->has('gaps', $rowCount));
+
+            return count(array_filter(
+                $connection->getQueryLog(),
+                static function (array $query): bool {
+                    $sql = str_replace(['"', '`'], '', $query['query']);
+
+                    return preg_match('~^select (?:/\*\+.*?\*/ )?(?:gap_reports\.)?\* from gap_reports\b~', $sql) === 1
+                        || str_contains($sql, 'from principals where principals.id in (')
+                        || str_contains($sql, ') as items where items.id in (');
+                },
+            ));
+        } finally {
+            $connection->disableQueryLog();
+            $connection->flushQueryLog();
+        }
+    };
+
+    expect($readPage(1))->toBe(3);
+
+    for ($index = 0; $index < 26; $index++) {
+        $gap->replicate()->forceFill(['summary' => "Other gap {$index}"])->save();
+    }
+
+    expect($readPage(25))->toBe(3);
+});
+
+it('shows a retryable gaps page when a database read is interrupted', function (int $driverCode): void {
+    reportGap()->assertCreated();
+    Exceptions::fake();
+    $connection = DB::connection();
+    $shouldInterrupt = true;
+    $connection->beforeExecuting(static function (string $query, array $bindings) use ($driverCode, &$shouldInterrupt): void {
+        if ($shouldInterrupt && str_contains($query, 'gap_reports')) {
+            $shouldInterrupt = false;
+            $exception = new PDOException('Private database details.');
+            $exception->errorInfo = ['HY000', $driverCode, 'Private database details.'];
+
+            throw new QueryException('mysql', $query, $bindings, $exception);
+        }
+    });
+
+    $this->actingAs($this->owner)->get(route('review.gaps.index'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('hasGapLoadError', true)->has('gaps', 0))
+        ->assertDontSee('Private database details.');
+    Exceptions::assertReported(fn (QueryException $exception): bool => $exception->errorInfo[1] === $driverCode);
+
+    $this->get(route('review.gaps.index'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->where('hasGapLoadError', false)->has('gaps', 1));
+})->with([2013, 3024]);
+
+it('does not reload the gap list on a badge-only visit', function (): void {
+    reportGap()->assertCreated();
+    $connection = DB::connection();
+    $connection->beforeExecuting(static function (string $query): void {
+        expect(str_replace(['"', '`'], '', $query))
+            ->not->toMatch('~^select (?:/\*\+.*?\*/ )?(?:gap_reports\.)?\* from gap_reports\b~');
+    });
+
+    $this->actingAs($this->owner)->get(route('review.gaps.index'), [
+        'X-Inertia' => 'true',
+        'X-Inertia-Partial-Component' => 'brain/gaps',
+        'X-Inertia-Partial-Data' => 'review,notifications',
+    ])->assertOk()
+        ->assertJsonPath('props.review.open_gaps', 1)
+        ->assertJsonMissingPath('props.gaps');
+});
+
+it('keeps the review page usable when its deferred count times out', function (): void {
+    reportGap()->assertCreated();
+    Exceptions::fake();
+    DB::connection()->beforeExecuting(static function (string $query, array $bindings): void {
+        if (str_contains($query, 'gap_reports')) {
+            $exception = new PDOException('Private database details.');
+            $exception->errorInfo = ['HY000', 3024, 'Private database details.'];
+
+            throw new QueryException('mysql', $query, $bindings, $exception);
+        }
+    });
+
+    $this->actingAs($this->owner)->get(route('review.gaps.index'), [
+        'X-Inertia' => 'true',
+        'X-Inertia-Partial-Component' => 'brain/gaps',
+        'X-Inertia-Partial-Data' => 'review,notifications',
+    ])->assertOk()
+        ->assertJsonMissingPath('props.review')
+        ->assertJsonPath('props.notifications.unread_count', 0);
+    Exceptions::assertReported(QueryException::class);
+});
+
+it('shows related-less gaps only in their authorised product scope', function (): void {
+    $company = Company::factory()->for($this->organisation)->create();
+    $product = Product::factory()->for($company)->create();
+    $principal = $this->owner->principals()->sole();
+    createBrainGrant(['principal_id' => $principal->id, 'scope_type' => ScopeTypeEnum::Product, 'scope_id' => $product->id], isOwner: true);
+
+    $organisationGap = GapReport::query()->findOrFail(reportGap(['related' => []])->assertCreated()->json('id'));
+    $productGap = $organisationGap->replicate()->forceFill([
+        'scope_type' => ScopeTypeEnum::Product,
+        'scope_id' => $product->id,
+        'product_id' => $product->id,
+        'company_id' => $company->id,
+        'related' => null,
+    ]);
+    $productGap->save();
+
+    $this->actingAs($this->owner)->withSession([
+        SessionPerimeterService::SESSION_SCOPE_TYPE => ScopeTypeEnum::Product->value,
+        SessionPerimeterService::SESSION_SCOPE_ID => $product->id,
+    ])->get(route('review.gaps.index'))->assertOk()
+        ->assertInertia(fn (Assert $page) => $page->has('gaps', 1)->where('gaps.0.id', $productGap->id));
 });
 
 it('refuses a related item outside the perimeter and an invalid kind', function (): void {

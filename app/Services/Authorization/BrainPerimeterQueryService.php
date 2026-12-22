@@ -121,7 +121,9 @@ final readonly class BrainPerimeterQueryService
             }
 
             $authorized->selectRaw('1');
-            if ($hasIndexedKey) {
+            if ($isMysql && $table === 'gap_reports') {
+                $authorized = $this->gapReportProof($authorized, $candidateTable);
+            } elseif ($hasIndexedKey) {
                 // The indexed key identifies this row in the same typed relation without a second candidate scan.
                 $authorized->whereColumn('access_authorized.record_key', $table.'.perimeter_record_key')
                     ->whereColumn('access_authorized.boundary_key', $table.'.organisation_id');
@@ -149,6 +151,21 @@ final readonly class BrainPerimeterQueryService
         }
 
         return $eligible;
+    }
+
+    /** Bind the typed evaluator to one gap primary key before comparing its computed record key. */
+    private function gapReportProof(QueryBuilder $authorized, string $candidateTable): QueryBuilder
+    {
+        $connection = $authorized->getConnection();
+        // The CTE shadows the typed view inside the evaluator. Its own definition reads the real view.
+        $candidate = $connection->table($candidateTable.' as gap_candidate')
+            ->whereColumn('gap_candidate.record_id', 'gap_reports.id');
+        $productScope = $this->views->productScopeSql($candidateTable, shouldUseRecordLookup: true);
+
+        return $authorized->newQuery()
+            ->fromSub("WITH {$candidateTable} AS ({$candidate->toSql()}), brain_perimeter_product_scope AS ({$productScope}) {$authorized->toSql()}", 'gap_report_proof')
+            ->addBinding($authorized->getBindings(), 'from')
+            ->selectRaw('1');
     }
 
     private function whereRecordProof(QueryBuilder $rows, QueryBuilder $authorized, Model $model, ResourceScopeData $scope): void

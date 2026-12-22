@@ -21,6 +21,8 @@ use Illuminate\Pagination\Paginator;
  */
 final class GapReportQueryService
 {
+    private const int MYSQL_READ_TIMEOUT_MILLISECONDS = 3000;
+
     public function findInPerimeter(PerimeterData $perimeter, string $gapReportId): ?GapReport
     {
         return $this->visibleIn($perimeter, GapReport::query()->whereKey($gapReportId))->first();
@@ -92,19 +94,19 @@ final class GapReportQueryService
 
         $visibleReference = $this->visibleReference($allowedItems, $driver);
 
-        return $query
+        return $query->useWritePdo()
             ->where('scope_type', $perimeter->scopeType)
             ->where('scope_id', $perimeter->scopeId)
             ->where(function (Builder $reports) use ($allowedReports, $visibleReference): void {
                 $reports
                     ->where(function (Builder $authorizedEmpty) use ($allowedReports): void {
                         $authorizedEmpty
-                            ->whereIn('gap_reports.id', $allowedReports)
                             ->where(function (Builder $emptyRelated): void {
                                 $emptyRelated
                                     ->whereNull('gap_reports.related')
                                     ->orWhereJsonLength('gap_reports.related', 0);
-                            });
+                            })
+                            ->whereIn('gap_reports.id', $allowedReports);
                     })
                     ->orWhereExists($visibleReference);
             });
@@ -144,6 +146,12 @@ final class GapReportQueryService
     public function listForUi(PerimeterData $perimeter, GapReportStatusEnum $status, string $search = ''): Paginator
     {
         $query = $this->visibilityQuery($perimeter, GapReport::query()->with('reporter')->where('status', $status));
+        if ($query->getModel()->getConnection()->getDriverName() === 'mysql') {
+            // A semijoin can rescan the organisation's gap candidates for each report.
+            // Keep the live grant proofs correlated with the indexed report and item lookups.
+            $query->selectRaw("/*+ SET_VAR(optimizer_switch = 'semijoin=off') MAX_EXECUTION_TIME(".self::MYSQL_READ_TIMEOUT_MILLISECONDS.') */ gap_reports.*');
+        }
+
         if ($search !== '') {
             $pattern = '%'.$search.'%';
             $related = $this->visibleReference(
