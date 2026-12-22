@@ -71,7 +71,7 @@ final class SetSecurityHeadersMiddleware
         $scriptSources = ["'nonce-{$nonce}'", "'strict-dynamic'", "'self'", ...$developmentServerOrigins];
         $styleSources = array_merge(["'self'", "'unsafe-inline'"], $developmentServerOrigins);
         $fontSources = array_merge(["'self'", 'data:'], $developmentServerOrigins);
-        $imageSources = array_merge(["'self'", 'data:', 'blob:', 'https:'], $developmentServerOrigins);
+        $imageSources = array_merge(["'self'", 'data:', 'blob:'], $developmentServerOrigins);
 
         return implode('; ', [
             "default-src 'self'",

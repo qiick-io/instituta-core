@@ -13,7 +13,8 @@ import {
     type ProposeChangeTarget,
 } from '@/components/brain/propose-change-drawer';
 import { ConfirmDestructiveDialog } from '@/components/confirm-destructive-dialog';
-import { PageLayout } from '@/components/layout/page-layout';
+import { AdjacentPageLinks, PageLayout } from '@/components/layout/page-layout';
+import type { AdjacentPages } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Drawer } from '@/components/ui/drawer';
 import { useDebouncedServerSearch } from '@/hooks/use-debounced-server-search';
@@ -48,6 +49,7 @@ type GapRow = {
 };
 
 type Props = {
+    pagination: AdjacentPages;
     gaps: GapRow[];
     hasPerimeter: boolean;
     isOwner: boolean;
@@ -61,6 +63,7 @@ type Props = {
  */
 export default function BrainGaps({
     gaps,
+    pagination,
     hasPerimeter,
     isOwner,
     statusFilter,
@@ -118,26 +121,9 @@ export default function BrainGaps({
         visit({ search: null, status: null });
     };
 
-    const filteredGaps = useMemo(() => {
-        const needle = search.trim().toLowerCase();
-
-        if (needle === '') {
-            return gaps;
-        }
-
-        return gaps.filter(
-            (gap) =>
-                gap.summary.toLowerCase().includes(needle) ||
-                (gap.question ?? '').toLowerCase().includes(needle) ||
-                gap.related.some((related) =>
-                    related.path.toLowerCase().includes(needle),
-                ),
-        );
-    }, [gaps, search]);
-
     // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
     const hasActiveFilters = search.trim() !== '' || statusFilter !== 'open';
-    const isListEmpty = filteredGaps.length === 0;
+    const isListEmpty = gaps.length === 0;
     // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
     const isFirstUse = gaps.length === 0 && !hasActiveFilters;
 
@@ -312,10 +298,11 @@ export default function BrainGaps({
                 ) : (
                     <DataTable
                         columns={columns}
-                        data={filteredGaps}
+                        data={gaps}
                         getRowId={(gap) => gap.id}
                     />
                 )}
+                <AdjacentPageLinks pagination={pagination} />
             </PageLayout>
 
             <Drawer

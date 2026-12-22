@@ -13,6 +13,7 @@ use App\Services\Authorization\ReviewPerimeterCountService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
+use Illuminate\Pagination\Paginator;
 
 /**
  * Gap reports of the perimeter's own scope (#229), for the owners' Gaps page, within its area
@@ -51,8 +52,14 @@ final class GapReportQueryService
      */
     public function visibleIn(PerimeterData $perimeter, Builder $query): Collection
     {
-        $gapReports = $this->visibilityQuery($perimeter, $query)->get();
+        return $this->filterVisibleRelated($perimeter, $this->visibilityQuery($perimeter, $query)->get());
+    }
 
+    /** @param Collection<int, GapReport> $gapReports
+     * @return Collection<int, GapReport>
+     */
+    private function filterVisibleRelated(PerimeterData $perimeter, Collection $gapReports): Collection
+    {
         $relatedItemIds = $gapReports->flatMap(static fn (GapReport $gapReport): array => array_column($gapReport->related ?? [], 'item'))->unique()->values()->all();
         $visibleItemIds = array_flip(Item::query()->withinPerimeter($perimeter)->whereKey($relatedItemIds)->pluck('id')->all());
 
@@ -83,12 +90,7 @@ final class GapReportQueryService
         $allowedItems = Item::query()->withinPerimeter($perimeter)->select('id');
         $driver = $query->getModel()->getConnection()->getDriverName();
 
-        $visibleReference = match ($driver) {
-            'mysql' => $this->mysqlVisibleReference($allowedItems),
-            'pgsql' => $allowedItems->whereRaw("CAST(gap_reports.related AS jsonb) @> jsonb_build_array(jsonb_build_object('item', items.id))")->toBase(),
-            'mariadb' => $allowedItems->whereRaw("JSON_CONTAINS(gap_reports.related, JSON_OBJECT('item', items.id))")->toBase(),
-            default => $allowedItems->whereRaw("EXISTS (SELECT 1 FROM json_each(gap_reports.related) reference WHERE json_extract(reference.value, '$.item') = items.id)")->toBase(),
-        };
+        $visibleReference = $this->visibleReference($allowedItems, $driver);
 
         return $query
             ->where('scope_type', $perimeter->scopeType)
@@ -106,6 +108,17 @@ final class GapReportQueryService
                     })
                     ->orWhereExists($visibleReference);
             });
+    }
+
+    /** @param Builder<Item> $items */
+    private function visibleReference(Builder $items, string $driver): QueryBuilder
+    {
+        return match ($driver) {
+            'mysql' => $this->mysqlVisibleReference($items),
+            'pgsql' => $items->whereRaw("CAST(gap_reports.related AS jsonb) @> jsonb_build_array(jsonb_build_object('item', items.id))")->toBase(),
+            'mariadb' => $items->whereRaw("JSON_CONTAINS(gap_reports.related, JSON_OBJECT('item', items.id))")->toBase(),
+            default => $items->whereRaw("EXISTS (SELECT 1 FROM json_each(gap_reports.related) reference WHERE json_extract(reference.value, '$.item') = items.id)")->toBase(),
+        };
     }
 
     /**
@@ -126,25 +139,34 @@ final class GapReportQueryService
     }
 
     /**
-     * @return list<array{id: string, kind: string, status: string, summary: string, question: string|null, related: list<array<string, mixed>>, reporter: string|null, proposal_id: string|null, created_at: string|null}>
+     * @return Paginator<int, array{id: string, kind: string, status: string, summary: string, question: string|null, related: list<array{item: string, stable_key: string, path: string, title: string, anchor: string|null}>, reporter: string|null, proposal_id: string|null, created_at: string|null}>
      */
-    public function listForUi(PerimeterData $perimeter, GapReportStatusEnum $status): array
+    public function listForUi(PerimeterData $perimeter, GapReportStatusEnum $status, string $search): Paginator
     {
-        return array_values($this->visibleIn($perimeter, GapReport::query()
-            ->with('reporter')
-            ->where('status', $status)
-            ->latest())
-            ->map(static fn (GapReport $gapReport): array => [
-                'id' => $gapReport->id,
-                'kind' => $gapReport->kind->value,
-                'status' => $gapReport->status->value,
-                'summary' => $gapReport->summary,
-                'question' => $gapReport->question,
-                'related' => $gapReport->related ?? [],
-                'reporter' => $gapReport->reporter?->name,
-                'proposal_id' => $gapReport->proposal_id,
-                'created_at' => $gapReport->created_at?->toDateTimeString(),
-            ])
-            ->all());
+        $query = $this->visibilityQuery($perimeter, GapReport::query()->with('reporter')->where('status', $status));
+        if ($search !== '') {
+            $pattern = '%'.$search.'%';
+            $related = $this->visibleReference(
+                Item::query()->withinPerimeter($perimeter)->select('id')->whereLike('items.path', $pattern),
+                $query->getModel()->getConnection()->getDriverName(),
+            );
+            $query->where(fn (Builder $matches) => $matches->whereLike('summary', $pattern)
+                ->orWhereLike('question', $pattern)->orWhereExists($related));
+        }
+
+        $page = $query->latest()->orderByDesc('id')->simplePaginate(25)->withQueryString();
+        $this->filterVisibleRelated($perimeter, new Collection($page->items()));
+
+        return $page->through(static fn (GapReport $gapReport): array => [
+            'id' => $gapReport->id,
+            'kind' => $gapReport->kind->value,
+            'status' => $gapReport->status->value,
+            'summary' => $gapReport->summary,
+            'question' => $gapReport->question,
+            'related' => $gapReport->related ?? [],
+            'reporter' => $gapReport->reporter?->name,
+            'proposal_id' => $gapReport->proposal_id,
+            'created_at' => $gapReport->created_at?->toDateTimeString(),
+        ]);
     }
 }

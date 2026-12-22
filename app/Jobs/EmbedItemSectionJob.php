@@ -68,11 +68,7 @@ final class EmbedItemSectionJob implements ShouldBeUnique, ShouldQueue
             return;
         }
 
-        try {
-            $embeddings->embedSection($section);
-        } catch (Throwable $exception) {
-            report($exception);
-        }
+        $embeddings->embedSection($section);
     }
 
     public function failed(?Throwable $exception): void
@@ -83,7 +79,7 @@ final class EmbedItemSectionJob implements ShouldBeUnique, ShouldQueue
 
         Log::warning('Failed to embed item section after retries', [
             'item_section_id' => $this->itemSectionId,
-            'error' => $exception?->getMessage(),
+            'exception_type' => $exception === null ? null : $exception::class,
         ]);
     }
 }

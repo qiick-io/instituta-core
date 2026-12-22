@@ -13,6 +13,27 @@ use App\Models\Source;
 use App\Models\User;
 use Inertia\Testing\AssertableInertia as Assert;
 
+it('bounds the Explorer tree and searches the whole perimeter', function (): void {
+    $seed = explorerNeighbourhoodSeed();
+    Item::factory()->count(100)->sequence(fn ($sequence): array => [
+        'path' => 'fixtures/'.str_pad((string) $sequence->index, 3, '0', STR_PAD_LEFT).'.md',
+        'stable_key' => 'fixtures/'.$sequence->index,
+    ])->create([
+        'organisation_id' => $seed['org']->id,
+        'source_id' => $seed['item']->source_id,
+        'title' => 'Example file',
+        'area' => 'rules',
+        'visibility' => VisibilityEnum::Internal,
+    ]);
+
+    $this->actingAs($seed['user'])->get(route('explorer.index'))
+        ->assertInertia(fn (Assert $page) => $page->where('total', 103)->where('pagination.next', fn (?string $url): bool => $url !== null));
+    $this->get(route('explorer.index', ['page' => 2]))
+        ->assertInertia(fn (Assert $page) => $page->where('total', 103)->where('pagination.next', null));
+    $this->get(route('explorer.index', ['search' => 'Root rule']))
+        ->assertInertia(fn (Assert $page) => $page->where('total', 1)->where('nodes.0.children.0.children.0.name', 'Root rule'));
+});
+
 /**
  * @return array{user: User, org: Organisation, item: Item, neighbour: Item, outsider: Item}
  */

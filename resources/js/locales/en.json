@@ -1,4 +1,8 @@
 {
+    "pagination": {
+        "previous": "Previous",
+        "next": "Next"
+    },
     "oauth": {
         "authorize": {
             "title": "Connect an MCP client"
@@ -398,7 +402,7 @@
             "retentionTitle": "Data retention",
             "retentionDescription": "How long Instituta keeps the activity log. Older entries are deleted daily.",
             "activityRetentionDays": "Activity log (days)",
-            "activityRetentionDaysHint": "Activity log entries older than this are deleted.",
+            "activityRetentionDaysHint": "General activity is deleted after this many days. Security activity is kept for at least 730 days.",
             "loginLockoutThreshold": "Failed attempts before lockout",
             "loginLockoutThresholdDescription": "Wrong passwords for one account before it is locked.",
             "loginLockoutMinutes": "Lockout duration (minutes)",

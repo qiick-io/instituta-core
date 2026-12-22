@@ -7,6 +7,7 @@ namespace App\Http\Controllers;
 use App\Http\Requests\Notifications\MarkNotificationsReadRequest;
 use App\Http\Requests\Notifications\MarkNotificationsUnreadRequest;
 use App\Models\User;
+use App\Services\NotifyOrganisationUsersService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
@@ -31,7 +32,7 @@ class NotificationController extends Controller
 
         return response()->json([
             'data' => $paginator->getCollection()
-                ->map(fn (DatabaseNotification $notification): array => $this->serializeNotification($notification))
+                ->map(fn (DatabaseNotification $notification): array => $this->serializeNotification($notification, $user))
                 ->values()
                 ->all(),
             'current_page' => $paginator->currentPage(),
@@ -97,14 +98,14 @@ class NotificationController extends Controller
      *
      * @return array{id: string, type: string, data: array<string, mixed>, read_at: string|null, created_at: string}
      */
-    protected function serializeNotification(DatabaseNotification $notification): array
+    protected function serializeNotification(DatabaseNotification $notification, User $user): array
     {
         $createdAt = $notification->created_at;
 
         return [
             'id' => $notification->id,
             'type' => $notification->type,
-            'data' => $notification->data,
+            'data' => app(NotifyOrganisationUsersService::class)->visiblePayload($user, $notification->data),
             'read_at' => $notification->read_at?->toIso8601String(),
             'created_at' => $createdAt !== null
                 ? $createdAt->toIso8601String()

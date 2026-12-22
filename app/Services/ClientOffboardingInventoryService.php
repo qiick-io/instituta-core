@@ -13,13 +13,14 @@ use App\Models\Source;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\File;
 use InvalidArgumentException;
 use JsonException;
 
 /** Identifies the client records covered by export before any offboarding data can be removed. */
 final class ClientOffboardingInventoryService
 {
+    public function __construct(private readonly ClientExportStorageService $exports) {}
+
     /** Called under the organisation lock before an inventory is exported or erased. */
     public function assertNoPendingSourceMoves(string $organisationId): void
     {
@@ -80,13 +81,13 @@ final class ClientOffboardingInventoryService
      */
     public function readExportIndex(OffboardingRequest $request): array
     {
-        $path = $request->export_path === null ? null : $request->export_path.'/index.json';
+        $path = $request->export_path;
+        $contents = $path === null ? null : $this->exports->contents($path, 'index.json');
 
-        if ($path === null || $request->export_index_hash === null || ! File::isFile($path)) {
+        if ($contents === null || $request->export_index_hash === null) {
             throw new InvalidArgumentException('The export cannot be verified. Create a new client export.');
         }
 
-        $contents = File::get($path);
         if (! hash_equals($request->export_index_hash, hash('sha256', $contents))) {
             throw new InvalidArgumentException('The export has changed. Create a new client export.');
         }
@@ -106,8 +107,7 @@ final class ClientOffboardingInventoryService
     {
         foreach ($assets as $path => $digest) {
             if (preg_match('~\Aassets/[a-f0-9-]{36}/([a-f0-9]{64})\z~', (string) $path, $parts) !== 1
-                || $parts[1] !== $digest || ! File::isFile($root.'/'.$path)
-                || hash_file('sha256', $root.'/'.$path) !== $digest) {
+                || $parts[1] !== $digest || $this->exports->digest($root, $path) !== $digest) {
                 throw new InvalidArgumentException('A protected attachment is missing or changed in the export. Create a complete client export first.');
             }
         }

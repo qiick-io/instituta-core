@@ -299,7 +299,7 @@ export default function InstanceSettingsPage({
                                                     id="activity_retention_days"
                                                     name="activity_retention_days"
                                                     type="number"
-                                                    min={1}
+                                                    min={365}
                                                     max={3650}
                                                     value={
                                                         form.activity_retention_days

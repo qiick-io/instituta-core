@@ -10,7 +10,7 @@ use App\Models\User;
 use App\Services\Ai\ProposalDraftService;
 use App\Services\SessionPerimeterService;
 use Illuminate\Http\JsonResponse;
-use InvalidArgumentException;
+use Illuminate\Validation\ValidationException;
 use Throwable;
 
 /**
@@ -33,12 +33,12 @@ final class AiDraftController extends Controller
                 isset($validated['stable_key']) && is_string($validated['stable_key']) && $validated['stable_key'] !== '' ? $validated['stable_key'] : null,
                 isset($validated['section_anchor']) && is_string($validated['section_anchor']) && $validated['section_anchor'] !== '' ? $validated['section_anchor'] : null,
             );
-        } catch (InvalidArgumentException $exception) {
-            return response()->json(['message' => $exception->getMessage()], 422);
+        } catch (ValidationException $exception) {
+            throw $exception;
         } catch (Throwable $exception) {
             report($exception);
 
-            return response()->json(['message' => __('The draft could not be written: :reason', ['reason' => $exception->getMessage()])], 502);
+            return response()->json(['message' => __('The draft could not be written.')], 502);
         }
 
         return response()->json(['markdown' => $markdown]);

@@ -74,6 +74,26 @@ it('lists open proposals in the session perimeter', function (): void {
             ->missing('proposals.0.body'));
 });
 
+it('paginates visible proposals and searches beyond the first page', function (): void {
+    $seed = proposalsUiSeed();
+    $attributes = [
+        'organisation_id' => $seed['org']->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $seed['org']->id,
+        'proposed_by_principal_id' => $seed['principal']->id,
+        'status' => ProposalStatusEnum::Open,
+    ];
+    Proposal::factory()->create($attributes + ['title' => 'Original proposal', 'created_at' => now()->subSecond()]);
+    Proposal::factory()->count(25)->create($attributes);
+
+    $this->actingAs($seed['user'])->get(route('review.proposals.index'))
+        ->assertInertia(fn (Assert $page) => $page->has('proposals', 25)->where('pagination.next', fn (?string $url): bool => $url !== null));
+    $this->get(route('review.proposals.index', ['page' => 2]))
+        ->assertInertia(fn (Assert $page) => $page->has('proposals', 1)->where('proposals.0.title', 'Original proposal'));
+    $this->get(route('review.proposals.index', ['search' => 'Original']))
+        ->assertInertia(fn (Assert $page) => $page->has('proposals', 1)->where('proposals.0.title', 'Original proposal'));
+});
+
 it('shows proposal body on the detail page for owners', function (): void {
     $seed = proposalsUiSeed();
     $proposal = Proposal::factory()->create([
@@ -283,7 +303,7 @@ it('requires authentication for proposals', function (): void {
     $this->get(route('review.proposals.index'))->assertRedirect();
 });
 
-it('caps the proposals screen at 100 proposals', function (): void {
+it('keeps proposals beyond the original 100-entry limit reachable', function (): void {
     $seed = proposalsUiSeed();
     Proposal::factory()->count(105)->create([
         'organisation_id' => $seed['org']->id,
@@ -294,9 +314,9 @@ it('caps the proposals screen at 100 proposals', function (): void {
     ]);
 
     $this->actingAs($seed['user'])
-        ->get(route('review.proposals.index'))
+        ->get(route('review.proposals.index', ['page' => 5]))
         ->assertOk()
         ->assertInertia(fn (Assert $page) => $page
             ->component('brain/proposals')
-            ->has('proposals', 100));
+            ->has('proposals', 5));
 });

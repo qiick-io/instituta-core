@@ -17,6 +17,7 @@ use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\MySqlConnection;
+use Illuminate\Pagination\Paginator;
 use Illuminate\Support\Collection;
 
 /**
@@ -98,15 +99,28 @@ final class ProposalQueryService
     /**
      * Human UI list (no contract_calls audit; no body).
      *
-     * @return list<array<string, mixed>>
+     * @return Paginator<int, array<string, mixed>>
      */
-    public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null): array
+    public function listForUi(PerimeterData $perimeter, ?ProposalStatusEnum $status = null, string $search = ''): Paginator
     {
-        return array_values(
-            $this->modelsInPerimeter($perimeter, $status)
-                ->map(fn (Proposal $proposal): array => $this->toUiRow($perimeter, $proposal, includeBody: false))
-                ->all(),
-        );
+        $query = $this->baseQuery($perimeter, $status);
+        if ($search !== '') {
+            $pattern = '%'.$search.'%';
+            $query->where(fn (Builder $matches) => $matches->whereLike('title', $pattern)
+                ->orWhereLike('path', $pattern)->orWhereLike('stable_key', $pattern));
+        }
+
+        $perPage = 25;
+        $page = min(Paginator::resolveCurrentPage(), intdiv(PHP_INT_MAX, $perPage));
+        // A batch contributes a row only after checking all of its entries against the perimeter.
+        $rows = $query->latest()->orderByDesc('id')->lazy($perPage + 1)
+            ->filter(fn (Proposal $proposal): bool => $this->canSeeEntry($perimeter, $proposal))
+            ->skip(($page - 1) * $perPage)
+            ->take($perPage + 1)
+            ->map(fn (Proposal $proposal): array => $this->toUiRow($perimeter, $proposal, includeBody: false))
+            ->values()->collect();
+
+        return (new Paginator($rows, $perPage, $page, ['path' => Paginator::resolveCurrentPath()]))->withQueryString();
     }
 
     /**

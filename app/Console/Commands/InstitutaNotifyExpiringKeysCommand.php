@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Models\ApiKey;
+use App\Models\User;
 use App\Notifications\ApiKeyExpiringNotification;
 use App\Services\NotifyOrganisationUsersService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
 use Symfony\Component\Console\Attribute\AsCommand;
 
 /**
@@ -61,14 +63,15 @@ class InstitutaNotifyExpiringKeysCommand extends Command
                 continue;
             }
 
-            $notify->notify(
+            $recipients = $notify->notify(
                 $organisationId,
                 new ApiKeyExpiringNotification(
                     apiKey: $key,
                     expiresAtIso: $expiresAt->toIso8601String(),
                 ),
+                fn (User $user): bool => Gate::forUser($user)->allows('view', $key),
             );
-            $sent++;
+            $sent += (int) ($recipients > 0);
         }
 
         $this->info("Notified for {$sent} expiring API key(s).");

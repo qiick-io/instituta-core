@@ -34,9 +34,11 @@ final class GapsController extends Controller
         $perimeter = $this->sessions->optionalPerimeter($request);
         $isOwner = $perimeter !== null && $perimeter->role === RoleEnum::Owner;
         $status = $request->statusFilter();
+        $page = $isOwner ? $this->gapReports->listForUi($perimeter, $status, $request->string('search')->trim()->substr(0, 200)->toString()) : null;
 
         return Inertia::render('brain/gaps', [
-            'gaps' => $isOwner ? $this->gapReports->listForUi($perimeter, $status) : [],
+            'gaps' => $page?->items() ?? [],
+            'pagination' => ['previous' => $page?->previousPageUrl(), 'next' => $page?->nextPageUrl()],
             'hasPerimeter' => $perimeter !== null,
             'isOwner' => $isOwner,
             'statusFilter' => $status->value,

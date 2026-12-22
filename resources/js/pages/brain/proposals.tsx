@@ -7,7 +7,8 @@ import { DataTable } from '@/components/admin/data-table';
 import { FilterBar, FilterBarNoResults } from '@/components/admin/filter-bar';
 import { PageEmptyState } from '@/components/admin/page-empty-state';
 import { TruncatedText } from '@/components/admin/truncated-text';
-import { PageLayout } from '@/components/layout/page-layout';
+import { AdjacentPageLinks, PageLayout } from '@/components/layout/page-layout';
+import type { AdjacentPages } from '@/components/layout/page-layout';
 import { NativePublishingSettings } from '@/components/brain/native-publishing-settings';
 import type { NativePublishingSettingsData } from '@/components/brain/native-publishing-settings';
 import { NativeSourcePolicyRequests } from '@/components/brain/native-source-policy-requests';
@@ -36,6 +37,7 @@ type ProposalRow = {
 };
 
 type Props = {
+    pagination: AdjacentPages;
     proposals: ProposalRow[];
     hasPerimeter: boolean;
     statusFilter: string;
@@ -50,6 +52,7 @@ type Props = {
  */
 export default function BrainProposals({
     proposals,
+    pagination,
     hasPerimeter,
     statusFilter,
     nativePublishing,
@@ -107,24 +110,9 @@ export default function BrainProposals({
         visit({ search: null, status: null });
     };
 
-    const filteredProposals = useMemo(() => {
-        const needle = search.trim().toLowerCase();
-
-        if (needle === '') {
-            return proposals;
-        }
-
-        return proposals.filter(
-            (proposal) =>
-                proposal.title.toLowerCase().includes(needle) ||
-                proposal.path.toLowerCase().includes(needle) ||
-                proposal.stable_key.toLowerCase().includes(needle),
-        );
-    }, [proposals, search]);
-
     // A status other than the default is a filter too: the bar stays, so the user can go back (#364).
     const hasActiveFilters = search.trim() !== '' || statusFilter !== 'open';
-    const isListEmpty = filteredProposals.length === 0;
+    const isListEmpty = proposals.length === 0;
     // No record at all yet: the bar stays in place, disabled, above the onboarding empty state.
     const isFirstUse = proposals.length === 0 && !hasActiveFilters;
 
@@ -231,7 +219,7 @@ export default function BrainProposals({
                 ) : (
                     <DataTable
                         columns={columns}
-                        data={filteredProposals}
+                        data={proposals}
                         getRowId={(proposal) => proposal.id}
                         onRowClick={(proposal) =>
                             router.visit(proposalRoutes.show.url(proposal.id))
@@ -239,6 +227,7 @@ export default function BrainProposals({
                         getRowProps={() => ({ className: 'cursor-pointer' })}
                     />
                 )}
+                <AdjacentPageLinks pagination={pagination} />
             </PageLayout>
         </AppLayout>
     );

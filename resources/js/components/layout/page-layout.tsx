@@ -187,6 +187,35 @@ function paginationAriaLabel(label: string): string | undefined {
     return plain.length > 0 ? plain : undefined;
 }
 
+export type AdjacentPages = {
+    previous: string | null;
+    next: string | null;
+};
+
+/** Page controls for lists that only compute the adjacent links. */
+export function AdjacentPageLinks({
+    pagination,
+}: {
+    pagination: AdjacentPages;
+}) {
+    const { t } = useTranslation();
+
+    if (!pagination.previous && !pagination.next) {
+        return null;
+    }
+
+    return (
+        <div className="flex justify-end gap-2">
+            <PaginationButton url={pagination.previous} isPageNumber={false}>
+                {t('pagination.previous')}
+            </PaginationButton>
+            <PaginationButton url={pagination.next} isPageNumber={false}>
+                {t('pagination.next')}
+            </PaginationButton>
+        </div>
+    );
+}
+
 /** One control of the pagination row: Previous / Next come from Laravel, pages are built here. */
 function PaginationButton({
     url,

@@ -27,15 +27,23 @@ use Qiick\Access\StepUp\StepUpService;
 
 const IDENTITY_PROOF = RequireIdentityConfirmationMiddleware::PROOF;
 
+it('requires identity confirmation for client exports, erasure and source deletion', function (): void {
+    foreach (['clients.export.erase', 'clients.export.store', 'instance.mail.update', 'repositories.destroy'] as $name) {
+        expect(Route::getRoutes()->getByName($name)?->gatherMiddleware())->toContain(RequireIdentityConfirmationMiddleware::class);
+    }
+
+    expect(Route::getRoutes()->getByName('clients.export.download')?->gatherMiddleware())->toContain(RequireRecentIdentityMiddleware::class);
+});
+
 /** Authenticated browser writes that deliberately run without identity confirmation. */
 const UNCONFIRMED_BROWSER_WRITES = [
     'ai-settings.models.update', 'ai.chat', 'ai.conversations.destroy', 'ai.drafts', 'appearance.update',
-    'clients.export.erase', 'clients.export.store', 'clients.products.store', 'clients.products.update',
+    'clients.products.store', 'clients.products.update',
     'clients.store', 'clients.update',
     // A recovery-code sign-in restores a factor here: confirmation is unavailable until it does.
     'identity-confirmation.begin-recovered-totp', 'identity-confirmation.complete-recovered-passkey',
     'identity-confirmation.complete-recovered-totp',
-    'instance.localization.update', 'instance.mail.update', 'instance.sidebar.update', 'instance.update',
+    'instance.localization.update', 'instance.sidebar.update', 'instance.update',
     // An ephemeral probe: the secret it carries is never stored.
     'integrations.git-credentials.test',
     'invitations.destroy', 'invitations.passkey.store', 'invitations.password',
@@ -43,7 +51,7 @@ const UNCONFIRMED_BROWSER_WRITES = [
     // Fortify's confirmation endpoints, served by the shared verifier.
     'passkey.confirm', 'password.confirm.store',
     'passport.authorizations.deny',
-    'repositories.destroy', 'repositories.sync',
+    'repositories.sync',
     'review.gaps.destroy', 'review.proposals.retry',
     'review.proposals.store', 'review.proposals.update',
     'scope.update', 'verification.send',

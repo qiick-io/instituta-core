@@ -14,6 +14,7 @@ use App\Models\Product;
 use App\Models\Source;
 use App\Models\User;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia;
 
 beforeEach(function (): void {
@@ -44,6 +45,8 @@ function clientExportOwnerContext(): array
 }
 
 it('exports client A from the portal without client B data', function (): void {
+    config(['instituta.files_disk' => 's3']);
+    $disk = Storage::fake('s3');
     ['org' => $org, 'user' => $user] = clientExportOwnerContext();
 
     $clientA = Company::factory()->client()->create([
@@ -96,7 +99,8 @@ it('exports client A from the portal without client B data', function (): void {
     expect($request)->not->toBeNull()
         ->and($request->export_path)->not->toBeNull();
 
-    $index = json_decode(File::get($request->export_path.'/index.json'), true, 512, JSON_THROW_ON_ERROR);
+    $disk->assertExists($request->export_path.'/index.json');
+    $index = json_decode($disk->get($request->export_path.'/index.json'), true, 512, JSON_THROW_ON_ERROR);
     expect(collect($index['items'])->pluck('title')->all())->toBe(['Only A'])
         ->and(collect($index['items'])->pluck('title')->all())->not->toContain('Only B');
 

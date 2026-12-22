@@ -10,29 +10,33 @@ use App\Models\Item;
 /**
  * The explorer's file tree (#253): the brain items in the session perimeter as their
  * repositories lay them out, repository › folders › files, folders before files and both by
- * name. Built in one query; a brain has hundreds of items, not hundreds of thousands.
+ * name. Each page contains at most one page of matching files.
  */
 final class BrainTreeService
 {
     /**
-     * @return array{nodes: list<array<string, mixed>>, total: int, areas: list<string>}
+     * @return array{nodes: list<array<string, mixed>>, total: int, areas: list<string>, pagination: array{previous: ?string, next: ?string}}
      */
-    public function tree(PerimeterData $perimeter): array
+    public function tree(PerimeterData $perimeter, string $search = ''): array
     {
-        /** @var list<Item> $items */
-        $items = Item::query()
-            ->withinPerimeter($perimeter)
+        $visibleItems = Item::query()->withinPerimeter($perimeter);
+        $areas = (clone $visibleItems)->distinct()->orderBy('area')->pluck('area')->filter(static fn (mixed $area): bool => is_string($area))->values()->all();
+
+        if ($search !== '') {
+            $pattern = '%'.$search.'%';
+            $visibleItems->where(fn ($query) => $query->whereLike('items.title', $pattern)->orWhereLike('items.path', $pattern));
+        }
+
+        $files = $visibleItems
             ->leftJoin('sources', 'sources.id', '=', 'items.source_id')
             ->orderBy('items.path')
-            ->get(['items.id', 'items.source_id', 'items.title', 'items.path', 'items.stable_key', 'items.status', 'items.type', 'items.area', 'sources.name as source_name'])
-            ->all();
+            ->orderBy('items.id')
+            ->paginate(100, ['items.id', 'items.source_id', 'items.title', 'items.path', 'items.stable_key', 'items.status', 'items.type', 'sources.name as source_name'])
+            ->withQueryString();
 
         /** @var array<string, array<string, mixed>> $roots */
         $roots = [];
-        $areas = [];
-
-        foreach ($items as $item) {
-            $areas[$item->area] = $item->area;
+        foreach ($files as $item) {
             $sourceName = (string) ($item->getAttribute('source_name') ?? $item->source_id);
             $roots[$item->source_id] ??= ['kind' => 'folder', 'name' => $sourceName, 'path' => $sourceName, 'children' => []];
 
@@ -59,12 +63,11 @@ final class BrainTreeService
             unset($folder);
         }
 
-        sort($areas);
-
         return [
             'nodes' => array_map($this->sorted(...), array_values($roots)),
-            'total' => count($items),
-            'areas' => $areas,
+            'total' => $files->total(),
+            'pagination' => ['previous' => $files->previousPageUrl(), 'next' => $files->nextPageUrl()],
+            'areas' => array_values($areas),
         ];
     }
 

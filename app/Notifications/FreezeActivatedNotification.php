@@ -23,7 +23,7 @@ class FreezeActivatedNotification extends Notification implements ShouldQueue
     ) {}
 
     /**
-     * @return array{type: string, organisation_id: string, freeze_id: string, reason: string, url: string}
+     * @return array{type: string, organisation_id: string, freeze_id: string, url: string}
      */
     public function toArray(object $notifiable): array
     {
@@ -31,7 +31,6 @@ class FreezeActivatedNotification extends Notification implements ShouldQueue
             'type' => 'freeze_activated',
             'organisation_id' => $this->freeze->organisation_id,
             'freeze_id' => $this->freeze->id,
-            'reason' => $this->freeze->reason,
             'url' => route('activity.index'),
         ];
     }

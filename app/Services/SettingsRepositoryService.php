@@ -10,7 +10,6 @@ use App\Models\Setting;
 use App\Rules\BrandingImageRule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
-use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
 use Qiick\Access\Enums\PasswordPolicyEnum;
 use Qiick\Access\Passwords\PasswordPolicyService;
@@ -126,7 +125,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             self::AI_ASSISTANT_ENABLED => false,
             // Empty by default: installs that must refuse named organisations add them in the UI.
             self::INGEST_DENYLIST => [],
-            'activity_retention_days' => (int) config('activitylog.clean_after_days', 365),
+            'activity_retention_days' => max(self::MIN_ACTIVITY_RETENTION_DAYS, (int) config('activitylog.clean_after_days', self::MIN_ACTIVITY_RETENTION_DAYS)),
         ];
     }
 
@@ -349,7 +348,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
         if (is_string($path)) {
             $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
 
-            if (in_array($extension, ['png', 'jpg', 'jpeg'], true) && Storage::disk('local')->exists($path)) {
+            if (in_array($extension, ['png', 'jpg', 'jpeg'], true) && app(PrivateFileStorageService::class)->diskWithLegacyBranding($path)->exists($path)) {
                 return $this->publicHttpsUrl(route('branding.show', [
                     'asset' => 'logo',
                     'v' => pathinfo($path, PATHINFO_FILENAME),
@@ -496,12 +495,14 @@ final class SettingsRepositoryService implements SettingsSchemaContract
         return (bool) $this->all()['two_factor_required'];
     }
 
+    public const int MIN_ACTIVITY_RETENTION_DAYS = 365;
+
     /**
-     * Days to keep activity log rows before `activitylog:clean` deletes them.
+     * Days to keep general activity before the scheduled purge.
      */
     public function activityRetentionDays(): int
     {
-        return $this->integer('activity_retention_days', 1, 3650);
+        return max(self::MIN_ACTIVITY_RETENTION_DAYS, $this->integer('activity_retention_days', 1, 3650));
     }
 
     /**

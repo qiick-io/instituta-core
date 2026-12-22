@@ -38,6 +38,7 @@ class DeleteUserAction
         'ip',
         'user_agent',
         'last_login_ip',
+        'last_used_ip',
         'user_public_id',
         'password',
         'two_factor_secret',
@@ -98,6 +99,7 @@ class DeleteUserAction
             ->update([
                 'name' => 'Deleted key '.$publicId,
                 'revoked_at' => now(),
+                'last_used_ip' => null,
             ]);
     }
 
@@ -135,6 +137,12 @@ class DeleteUserAction
         DB::table('sessions')->where('user_id', $user->id)->delete();
         DB::table('user_recovery_code_generations')->where('user_id', $user->id)->delete();
         DB::table('password_reset_tokens')->where('email', $originalEmail)->delete();
+        $user->passkeys()->delete();
+        // The acceptance audit also identifies invitations received before an email change.
+        $acceptedInvitations = Activity::query()->where('causer_type', User::class)->where('causer_id', $user->id)
+            ->where('event', 'organisation_invitation_accepted')->get(['properties'])->pluck('properties.public_id')
+            ->filter(static fn (mixed $id): bool => is_string($id) && Str::isUuid($id));
+        DB::table('organisation_invitations')->where('email', $originalEmail)->orWhereIn('public_id', $acceptedInvitations)->delete();
         DB::table('notifications')
             ->where('notifiable_type', User::class)
             ->where('notifiable_id', $user->id)

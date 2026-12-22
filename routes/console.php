@@ -12,7 +12,8 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
-Schedule::command('activitylog:clean')->daily();
+Schedule::command('instituta:prune-activity')->daily()->onOneServer()->withoutOverlapping();
+Schedule::command('instituta:prune-client-exports')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-notifications')->daily();
 Schedule::command('instituta:notify-expiring-keys')->daily();
 Schedule::command('instituta:notify-expiring-git-credentials')->daily()->onOneServer()->withoutOverlapping();
