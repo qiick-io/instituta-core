@@ -5,7 +5,6 @@ declare(strict_types=1);
 use App\Actions\EraseActivityAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\RecordActivityPurgeAction;
-use App\Services\ActivitySealingService;
 use App\Services\InstanceHealthService;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
@@ -20,7 +19,6 @@ Artisan::command('inspire', function () {
 // the command starts. Scheduled here, with the package's own schedule off, to record each result.
 $activityPurge = Schedule::command('audit:prune')->dailyAt('03:00')->timezone('UTC')->withoutOverlapping()->onOneServer();
 $activityPurge->thenWithOutput(fn (Stringable $output) => app(RecordActivityPurgeAction::class)->execute($activityPurge->exitCode === 0, $output->toString()));
-Schedule::command('audit:seal')->hourly()->withoutOverlapping()->onOneServer()->when(fn (): bool => app(ActivitySealingService::class)->isDue());
 Schedule::call(fn () => app(EraseActivityAction::class)->resume())->daily()->name('activity:resume-held-erasures')->onOneServer();
 Schedule::command('instituta:prune-client-exports')->daily()->onOneServer()->withoutOverlapping();
 Schedule::command('instituta:prune-notifications')->daily();

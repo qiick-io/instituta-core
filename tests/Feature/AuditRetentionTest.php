@@ -71,6 +71,8 @@ it('keeps older entries without a log name until the saved age, in the chain of 
         ]);
     }
 
+    (require database_path('migrations/2026_12_22_210000_adopt_audit_activity_log_schema.php'))->up();
+
     $this->artisan('audit:prune')->assertSuccessful();
 
     $kept = DB::table('activity_log')->where('organisation_id', $organisationId)->sole();
@@ -78,6 +80,31 @@ it('keeps older entries without a log name until the saved age, in the chain of 
         ->and($kept->log_name)->toBe('default')
         ->and($kept->chain_key)->toBe($organisationId);
 })->with([null, '', '  ']);
+
+it('writes nothing in a preview, even with older entries under legal hold', function (): void {
+    DB::table('activity_log')->insert([
+        'public_id' => (string) Str::uuid7(), 'log_name' => null, 'description' => 'older', 'organisation_id' => (string) Str::uuid7(),
+        'chain_key' => null, 'created_at' => now('UTC')->subDays(900), 'retain_until' => now('UTC')->addYear(),
+    ]);
+    loggedActivity('default', 900);
+    $before = DB::table('activity_log')->get();
+
+    $this->artisan('audit:prune', ['--dry-run' => true])->assertSuccessful();
+
+    expect(DB::table('activity_log')->get())->toEqual($before);
+});
+
+it('refuses the first seal when it needs more space than allowed', function (): void {
+    config(['instituta.activity_retention.first_seal_max_megabytes' => 0]);
+    loggedActivity('default', 1);
+
+    expect(fn () => $this->artisan('audit:seal')->run())->toThrow(RuntimeException::class, 'INSTITUTA_ACTIVITY_FIRST_SEAL_MAX_MB');
+
+    config(['instituta.activity_retention.first_seal_max_megabytes' => 1]);
+    $this->artisan('audit:seal')->assertSuccessful();
+    config(['instituta.activity_retention.first_seal_max_megabytes' => 0]);
+    $this->artisan('audit:seal')->assertSuccessful();
+});
 
 it('does not apply the default entry limit to an instance that keeps activity for longer', function (): void {
     expect(app(SettingsRepositoryService::class)->activityMaxRows())->toBe(25_000);

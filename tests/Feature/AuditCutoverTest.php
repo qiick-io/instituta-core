@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Services\ActivitySealingService;
 use Illuminate\Foundation\Testing\WithConsoleEvents;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -23,16 +22,6 @@ function previousReleaseWrites(string $organisationId, string $description): voi
     ]);
 }
 
-it('starts sealing a day after the scheduler of this release first runs', function (): void {
-    $sealing = app(ActivitySealingService::class);
-
-    expect($sealing->isDue())->toBeFalse();
-    $this->travel(23)->hours();
-    expect($sealing->isDue())->toBeFalse();
-    $this->travel(2)->hours();
-    expect($sealing->isDue())->toBeTrue();
-});
-
 it('seals rows of the previous release in the chain of their organisation, during the switch and after a rollback', function (): void {
     activity('default')->log('new release');
     previousReleaseWrites($this->organisationId, 'during the switch');
@@ -48,8 +37,7 @@ it('seals rows of the previous release in the chain of their organisation, durin
 
     $rows = DB::table('activity_log')->where('organisation_id', $this->organisationId)->orderBy('id')->get();
     expect($rows->pluck('chain_key')->all())->toBe([$this->organisationId, $this->organisationId])
-        ->and($rows->pluck('chain_position')->map(intval(...))->all())->toBe([1, 2])
-        ->and($rows->pluck('log_name')->all())->toBe(['default', 'default']);
+        ->and($rows->pluck('chain_position')->map(intval(...))->all())->toBe([1, 2]);
 });
 
 it('reports an account erased by the previous release after sealing', function (): void {

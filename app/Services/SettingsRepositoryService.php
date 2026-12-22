@@ -54,9 +54,6 @@ final class SettingsRepositoryService implements SettingsSchemaContract
     /** Entry limit for the whole activity log, or null for none. */
     public const string ACTIVITY_MAX_ROWS = 'activity_max_rows';
 
-    /** When the hourly sealing of the activity log may start; null until the scheduler of this release has run. */
-    public const string ACTIVITY_SEALING_STARTS_AT = 'activity_sealing_starts_at';
-
     /** Never-ingest tokens (lowercased list), refused on source name, remote URL and path. */
     public const string INGEST_DENYLIST = 'ingest_denylist';
 
@@ -137,7 +134,6 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             self::INGEST_DENYLIST => [],
             'activity_retention_days' => max(self::MIN_ACTIVITY_RETENTION_DAYS, (int) config('instituta.activity_retention.max_age_days')),
             self::ACTIVITY_KEEP_LATEST => (int) config('instituta.activity_retention.keep_latest'),
-            self::ACTIVITY_SEALING_STARTS_AT => null,
             self::ACTIVITY_MAX_ROWS => (int) config('instituta.activity_retention.max_rows'),
         ];
     }

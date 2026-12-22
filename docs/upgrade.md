@@ -18,7 +18,7 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 Run the normal upgrade. The migration adds the `qiick/laravel-audit` columns and indexes to `activity_log` and keeps every row. On MySQL the current release can keep writing meanwhile. If a long transaction holds the table, the migration stops after five seconds instead of blocking writes. Run the upgrade again to continue.
 
-Check these settings before you deploy. The upgrade checks them again before its first change, so a wrong value leaves the database and the running release as they were:
+Check these settings before you deploy. The upgrade checks them again, and `APP_KEY`, before the first migration. If one is wrong, no migration is applied:
 
 - **`CACHE_STORE` must be `database` or `redis`**, with the same store and prefix on every process. The upgrade refuses `array` and `null`.
 - **`ACTIVITYLOG_ENABLED=false` and `ACTIVITYLOG_BUFFER_ENABLED=true` stop a production boot.** Remove them if you set them.
@@ -28,11 +28,13 @@ The saved maximum age is kept. The newest 2,000 entries of each log now stay eve
 
 The scheduler now runs `audit:prune` at 03:00 UTC. `instituta:prune-activity` is gone, so replace it in any external cron.
 
-**Switching over.** The previous release may keep writing during the upgrade. Its entries are placed in the right chain before each seal and purge. Sealing starts 24 hours after the scheduler of this release first runs. Until then `php artisan audit:verify` warns about unsealed entries. Do not run `audit:seal` by hand while the previous release is still running. The first seal links all existing entries and adds about 1.5 KB to each, so check the free disk space first.
+**Switching over.** Use the [drained deploy](runbooks/deploy.md#activity-log-cutover): stop the scheduler and the queue workers, upgrade, then start the new release. Entries the previous release still writes meanwhile join the chain of their organisation.
 
-**Rolling back** needs no schema change. Before sealing starts, no extra step is needed. After it has started, the previous release can damage the evidence, so [follow the rollback steps](runbooks/deploy.md#rollback).
+The first `audit:seal` runs within an hour of the new scheduler starting and links all existing entries. It needs up to 2.8 KB of database space per entry. The upgrade and the seal refuse to run when that is more than 100 MB, about 37,000 entries. Check the free space of the database, then raise `INSTITUTA_ACTIVITY_FIRST_SEAL_MAX_MB`.
 
-Failed sign-ins now store a keyed hash of the typed email or username. Older entries keep the typed value until the purge deletes them.
+**Rolling back** needs no schema change, but the previous release can damage the evidence even before the first seal. [Follow the rollback steps](runbooks/deploy.md#rollback).
+
+Failed sign-ins now store a keyed hash of the typed email or username. The hash is a pseudonym: the application can match it to an account. Older entries keep the typed value until the purge deletes them.
 
 ## Brain usage history
 

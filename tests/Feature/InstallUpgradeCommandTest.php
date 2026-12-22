@@ -231,5 +231,7 @@ it('stops an upgrade before the first change when the audit environment is unusa
 })->with([
     'locks of one process' => [['cache.default' => 'array'], 'CACHE_STORE'],
     'no locks' => [['cache.default' => 'null', 'cache.stores.null' => ['driver' => 'null']], 'CACHE_STORE'],
+    'unusable APP_KEY beside a dedicated chain key' => [['cache.default' => 'database', 'audit.chain.key' => str_repeat('k', 32), 'app.key' => 'short'], 'cipher'],
+    'not enough room to seal' => [['cache.default' => 'database', 'instituta.activity_retention.first_seal_max_megabytes' => -1], 'INSTITUTA_ACTIVITY_FIRST_SEAL_MAX_MB'],
     'blank chain key' => [['cache.default' => 'database', 'audit.chain.key' => ''], 'audit.chain.key'],
 ]);

@@ -7,7 +7,10 @@ namespace App\Services;
 use App\Actions\RecordActivityPurgeAction;
 use App\Models\Activity;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Qiick\Audit\Audit;
+use RuntimeException;
 use Symfony\Component\Console\Output\BufferedOutput;
 
 /**
@@ -21,6 +24,9 @@ final class ActivityRetentionService
 
     /** The commands that delete activity: AppServiceProvider applies the saved policy to each. */
     public const array PURGE_COMMANDS = ['audit:prune', 'activitylog:clean'];
+
+    /** Measured on MySQL 8.4 with 50,000 rows, rounded up. */
+    private const int SEAL_BYTES_PER_ROW = 2_800;
 
     public function __construct(private readonly SettingsRepositoryService $settings) {}
 
@@ -100,5 +106,27 @@ final class ActivityRetentionService
             'isReady' => Artisan::call('audit:check', [], $output) === 0,
             'message' => trim($output->fetch()),
         ];
+    }
+
+    /**
+     * The first audit:seal rewrites every existing row at once. It must not fill the disk.
+     *
+     * @throws RuntimeException when it could need more space than the operator allows
+     */
+    public function assertRoomForFirstSeal(): void
+    {
+        $table = (new Activity)->getTable();
+
+        if (Schema::hasColumn($table, 'content_hash') && DB::table($table)->whereNotNull('content_hash')->exists()) {
+            return;
+        }
+
+        $rows = DB::table($table)->count();
+        $neededMegabytes = (int) ceil($rows * self::SEAL_BYTES_PER_ROW / 1024 ** 2);
+        $allowedMegabytes = config()->integer('instituta.activity_retention.first_seal_max_megabytes');
+
+        if ($neededMegabytes > $allowedMegabytes) {
+            throw new RuntimeException("Sealing the {$rows} existing activity entries needs about {$neededMegabytes} MB of database space, more than the {$allowedMegabytes} MB allowed. Check the free space of the database, then raise INSTITUTA_ACTIVITY_FIRST_SEAL_MAX_MB.");
+        }
     }
 }

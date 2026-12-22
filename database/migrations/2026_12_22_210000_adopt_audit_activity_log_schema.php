@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\MySqlConnection;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\Schema\ColumnDefinition;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -14,7 +16,10 @@ use Illuminate\Support\Facades\Schema;
  *
  * The running release keeps writing audit rows meanwhile: on MySQL every step is online or fails,
  * and a step that cannot get its metadata lock gives up instead of queueing every writer behind it.
- * ActivitySealingService prepares the rows themselves later, including those written after this ran.
+ *
+ * The previous release inserts rows without a chain key. The database fills it in from here on, so its
+ * late rows still join the chain of their organisation. Adding that rule waits for open transactions,
+ * so the rows it did not cover are all committed when the last step updates them.
  */
 return new class extends Migration
 {
@@ -28,6 +33,8 @@ return new class extends Migration
 
         if ($connection->getDriverName() !== 'mysql') {
             $this->adoptSchema();
+            $this->fillChainKeyOnInsert();
+            $this->adoptRows();
 
             return;
         }
@@ -37,6 +44,8 @@ return new class extends Migration
 
         try {
             $this->adoptSchema();
+            $this->fillChainKeyOnInsert();
+            $this->adoptRows();
         } finally {
             $connection->statement('set session lock_wait_timeout = '.$lockWaitSeconds);
         }
@@ -111,6 +120,45 @@ return new class extends Migration
                 Schema::table(self::TABLE, static fn (Blueprint $table) => $table->dropIndex($name));
             }
         }
+    }
+
+    /** The package always sends chain_key, null for the instance chain, so on MySQL this only affects the previous release. */
+    private function fillChainKeyOnInsert(): void
+    {
+        $driver = Schema::getConnection()->getDriverName();
+
+        if ($driver === 'mysql') {
+            DB::statement('alter table activity_log alter column chain_key set default (lower(organisation_id))');
+        } elseif ($driver === 'pgsql') {
+            // Only MySQL accepts another column in a default.
+            DB::unprepared(<<<'SQL'
+                create or replace function activity_log_fill_chain_key() returns trigger language plpgsql as $$
+                begin
+                    new.chain_key := coalesce(new.chain_key, lower(new.organisation_id));
+                    return new;
+                end $$;
+                create or replace trigger activity_log_fill_chain_key before insert on activity_log
+                    for each row execute function activity_log_fill_chain_key();
+                SQL);
+        } else {
+            DB::unprepared(<<<'SQL'
+                create trigger if not exists activity_log_fill_chain_key after insert on activity_log
+                when new.chain_key is null and new.organisation_id is not null
+                begin
+                    update activity_log set chain_key = lower(new.organisation_id) where id = new.id;
+                end
+                SQL);
+        }
+    }
+
+    /** Also names rows without a log: a purge can apply the saved maximum age only to a named log. */
+    private function adoptRows(): void
+    {
+        DB::table(self::TABLE)->whereNull('content_hash')->whereNull('chain_key')->whereNotNull('organisation_id')
+            ->update(['chain_key' => DB::raw('lower(organisation_id)')]);
+        DB::table(self::TABLE)->whereNull('content_hash')
+            ->where(static fn (Builder $unnamed) => $unnamed->whereNull('log_name')->orWhereRaw("trim(log_name) = ''"))
+            ->update(['log_name' => 'default']);
     }
 
     /** Keeps the added columns: the previous release ignores them, and dropping them could lose legal holds. */

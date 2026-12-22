@@ -28,7 +28,6 @@ use App\Policies\SettingPolicy;
 use App\Policies\UserGroupPolicy;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ActivityRetentionService;
-use App\Services\ActivitySealingService;
 use App\Services\AuditActorResolverService;
 use App\Services\Authorization\AccessSupportService;
 use App\Services\Authorization\BrainAuthorizationMemoService;
@@ -249,8 +248,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Scheduled or by hand, a purge deletes activity with the policy of Settings → General.
         Event::listen(CommandStarting::class, static function (CommandStarting $event): void {
-            if (in_array($event->command, ActivitySealingService::COMMANDS, true)) {
-                app(ActivitySealingService::class)->adoptLegacyRows();
+            // Scheduled or by hand: the first seal rewrites the whole log.
+            if ($event->command === 'audit:seal') {
+                app(ActivityRetentionService::class)->assertRoomForFirstSeal();
             }
 
             if (in_array($event->command, ActivityRetentionService::PURGE_COMMANDS, true)) {

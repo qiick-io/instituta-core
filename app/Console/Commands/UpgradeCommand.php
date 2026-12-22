@@ -8,10 +8,13 @@ use App\Actions\PreserveLegacyMcpOAuthOptOutsAction;
 use App\Actions\ReconcileNativeSourcesAction;
 use App\Actions\ReindexNativeSectionAnchorsAction;
 use App\Actions\ResetLegacySourceSharingAction;
+use App\Services\ActivityRetentionService;
 use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
 use Qiick\Audit\Services\ActivityHashService;
 use Qiick\Audit\Services\RetentionPurgeService;
@@ -89,12 +92,12 @@ class UpgradeCommand extends Command
 
         $this->warn('instituta:upgrade does not run composer or npm. Pull/fetch code first, then upgrade.');
 
-        // Before the first change: a failure here leaves the database and the running release untouched.
+        // Before the first migration, so that a failure here leaves the database as it was.
         // The boot has already refused an unusable AUDIT_CHAIN_KEY and, in production, ACTIVITYLOG_*.
         try {
             $this->assertAuditEnvironment();
         } catch (Throwable $exception) {
-            $this->error('Nothing was changed. '.$exception->getMessage());
+            $this->error('No migration was applied. '.$exception->getMessage());
 
             return self::FAILURE;
         }
@@ -167,11 +170,17 @@ class UpgradeCommand extends Command
      */
     private function assertAuditEnvironment(): void
     {
+        // Also the previous keys: pending erasures are encrypted with APP_KEY, even beside a dedicated audit key.
+        Crypt::encryptString('preflight');
         ActivityHashService::fromConfig(config());
         $lock = RetentionPurgeService::retentionLock('instituta:upgrade-preflight:'.Str::uuid(), self::PREFLIGHT_LOCK_SECONDS);
 
         if (! $lock->get() || ! $lock->release()) {
             throw new RuntimeException('The cache store (CACHE_STORE) could not take and release a lock.');
+        }
+
+        if (Schema::hasTable('activity_log')) {
+            app(ActivityRetentionService::class)->assertRoomForFirstSeal();
         }
     }
 

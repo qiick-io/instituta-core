@@ -51,7 +51,7 @@ The scheduler runs `php artisan audit:prune` daily at 03:00 UTC with the saved s
 
 ### Tamper evidence
 
-The scheduler runs `php artisan audit:seal` every hour. It links each entry to the one before it with a keyed hash, in one chain per organisation. After an upgrade from a release without sealing, it starts [24 hours later](upgrade.md#activity-log-retention). Run `php artisan audit:verify --json` from your monitoring: it exits non-zero when an entry was changed or removed outside the purge and account erasure.
+The scheduler runs `php artisan audit:seal` every hour. It links each entry to the one before it with a keyed hash, in one chain per organisation. The first run links all existing entries and refuses to start if that could need more database space than `INSTITUTA_ACTIVITY_FIRST_SEAL_MAX_MB` allows (100 by default). Run `php artisan audit:verify --json` from your monitoring: it exits non-zero when an entry was changed or removed outside the purge and account erasure.
 
 The key comes from `APP_KEY`, or from `AUDIT_CHAIN_KEY` when you set a dedicated 32-byte key. After you change either one, keep the old key in `APP_PREVIOUS_KEYS` or `AUDIT_CHAIN_PREVIOUS_KEYS`. Without it, older entries no longer verify.
 
