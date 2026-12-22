@@ -71,7 +71,7 @@ Fourteen cases use questions about SSO claims, release PRs, package checklists, 
 
 ## Lesson capture
 
-The [lesson capture dataset](datasets/lesson-capture.yaml) evaluates which English, Italian and German examples the MCP lesson intake accepts and rejects. The [lesson recall dataset](datasets/lesson-recall.yaml) uses labelled support, sales, legal and coding tasks to check precision, recall and correct abstention. Run `php artisan test tests/Feature/AgentLessonCaptureTest.php` against a worktree SQLite test database. Human review determines whether accepted prose is accurate and safe to approve.
+The [lesson capture dataset](datasets/lesson-capture.yaml) evaluates which English, Italian and German examples the MCP lesson intake accepts and rejects. The [lesson recall dataset](datasets/lesson-recall.yaml) uses labelled support, sales, legal and coding tasks to check precision, recall and correct abstention. The [lesson trust dataset](datasets/lesson-trust.yaml) requires positive recall and exact reads first, followed by zero deliveries on the next live, session and as-of requests after expiry or a change to the text, evidence or policy. Run `php artisan test tests/Feature/AgentLessonCaptureTest.php` against a worktree test database. Human review determines whether accepted prose is accurate and safe to approve.
 
 ## Gap review
 

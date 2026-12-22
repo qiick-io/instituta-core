@@ -75,7 +75,9 @@ final readonly class AgentLessonDraftGroupService
         $reviewable = $this->perimeters->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::REVIEW)
             ->whereIn('proposals.id', $open)->pluck('proposals.id')->flip();
 
-        return $this->lessons->readable($perimeter, $drafts->filter(fn (AgentLesson $lesson): bool => $reviewable->has($lesson->proposal_id))->values());
+        return $this->lessons->readable($perimeter, $drafts->filter(fn (AgentLesson $lesson): bool => $reviewable->has($lesson->proposal_id))->values())
+            ->filter(fn (AgentLesson $lesson): bool => $lesson->evidence === null || $this->lessons->hasReadableEvidence($lesson, $perimeter))
+            ->values();
     }
 
     /** @param list<AgentLesson> $lessons Separate tasks across the drafts. One task reported many times counts once. */

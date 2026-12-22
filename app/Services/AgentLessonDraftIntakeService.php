@@ -61,9 +61,16 @@ final readonly class AgentLessonDraftIntakeService
      */
     public function countDuplicate(PerimeterData $perimeter, ApiKey $key, Source $source, AgentLessonData $lesson, string $taskItemId, ?IdempotencyKeyData $binding): ?Proposal
     {
+        // A report may share prose with another draft while citing a different evidence set.
+        // The set can arrive in any order, but anchors and revisions must match exactly.
+        $pins = static fn (array $evidence): array => collect($evidence)->mapWithKeys(
+            static fn (array $pin): array => [$pin['item_id'] => [$pin['revision_id'], $pin['anchor'] ?? null]],
+        )->sortKeys()->all();
+        $incomingPins = $pins($lesson->evidence);
         $matches = AgentLesson::query()->useWritePdo()
             ->where('organisation_id', $source->organisation_id)->where('product_id', $lesson->productId)->where('source_id', $source->id)
-            ->where('content_signature', self::contentSignature($lesson))->where('expires_at', '>', now('UTC'))->get();
+            ->where('content_signature', self::contentSignature($lesson))->where('expires_at', '>', now('UTC'))->get()
+            ->filter(fn (AgentLesson $draft): bool => $draft->evidence !== null && $pins($draft->evidence) === $incomingPins);
         $matches = $this->lessons->readable($perimeter, $matches)->pluck('id', 'proposal_id');
         // The perimeter check is the costly part. Run it only for real matches.
         $proposal = $matches->isEmpty() ? null : Proposal::query()->useWritePdo()->visibleIn($perimeter)

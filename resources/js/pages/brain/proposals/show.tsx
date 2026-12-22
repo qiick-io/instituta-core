@@ -2,16 +2,19 @@ import { Form, Head, Link, router } from '@inertiajs/react';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-    LessonGroupView,
-    LessonReviewView,
+    LessonReviewPanel,
+    type LessonRecallStatus,
     type LessonGroup,
     type LessonReview,
 } from '@/components/brain/lesson-review-view';
+import {
+    ProposalDecisionActions,
+    ProposalDecisionFields,
+} from '@/components/brain/proposal-decision';
 import { PageLayout } from '@/components/layout/page-layout';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { Field, FieldError, FieldLabel } from '@/components/ui/field';
-import { Textarea } from '@/components/ui/textarea';
+import { FieldError } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
 import {
     index as proposalsIndex,
@@ -22,7 +25,6 @@ import {
 } from '@/routes/review/proposals';
 import AppLayout from '@/layouts/app-layout';
 import { index as reviewIndex } from '@/routes/review';
-import { Check, X } from 'lucide-react';
 
 type ProposalDetail = {
     id: string;
@@ -79,8 +81,10 @@ type Props = {
     proposal: ProposalDetail;
     diff: ProposalDiff | null;
     lesson: LessonReview | null;
+    isLessonEvidenceUnavailable: boolean;
+    lessonRecallStatus: LessonRecallStatus | null;
+    isLessonSuspended: boolean;
     lessonGroup: LessonGroup | null;
-    lessonRecallStatus: 'available' | 'suspended' | null;
     lessonRemoval: LessonRemoval | null;
     canDecide: boolean;
     isLessonHidden: boolean;
@@ -333,8 +337,10 @@ export default function BrainProposalShow({
     proposal,
     diff,
     lesson,
+    isLessonEvidenceUnavailable,
     lessonGroup,
     lessonRecallStatus,
+    isLessonSuspended,
     lessonRemoval,
     canDecide,
     isLessonHidden,
@@ -356,6 +362,16 @@ export default function BrainProposalShow({
     };
     const [decisionNote, setDecisionNote] = useState('');
     const [decisionError, setDecisionError] = useState<string>();
+    const [isRemovingCheck, setIsRemovingCheck] = useState<boolean | null>(
+        null,
+    );
+    const isApprovingLesson =
+        Boolean(lesson?.review_hash) && proposal.action === 'create';
+    const isApproveDisabled =
+        (isLessonEvidenceUnavailable && proposal.action === 'create') ||
+        (isApprovingLesson &&
+            (isRemovingCheck === null ||
+                (isRemovingCheck && !decisionNote.trim())));
 
     const decide = (status: 'accepted' | 'rejected') => {
         setDecisionError(undefined);
@@ -366,6 +382,10 @@ export default function BrainProposalShow({
                 note: decisionNote.trim() === '' ? null : decisionNote,
                 lesson_review_hash:
                     status === 'accepted' ? lesson?.review_hash : undefined,
+                is_lesson_removing_check:
+                    status === 'accepted' && isApprovingLesson
+                        ? (isRemovingCheck ?? undefined)
+                        : undefined,
             },
             {
                 onError: (errors) =>
@@ -383,31 +403,14 @@ export default function BrainProposalShow({
             {...layoutProps}
             headerActions={
                 canDecide ? (
-                    <>
-                        <Button
-                            type="button"
-                            variant="outline"
-                            className="text-destructive hover:text-destructive"
-                            onClick={() => decide('rejected')}
-                        >
-                            <X />
-                            {t('brain.proposals.reject')}
-                        </Button>
-                        {isLessonHidden &&
-                        proposal.action === 'create' ? null : (
-                            <Button
-                                type="button"
-                                onClick={() => decide('accepted')}
-                            >
-                                <Check />
-                                {t(
-                                    lesson?.review_hash
-                                        ? 'brain.proposals.lesson.approve'
-                                        : 'brain.proposals.accept',
-                                )}
-                            </Button>
-                        )}
-                    </>
+                    <ProposalDecisionActions
+                        isApprovingLesson={isApprovingLesson}
+                        isApproveDisabled={isApproveDisabled}
+                        isDiscardOnly={
+                            isLessonHidden && proposal.action === 'create'
+                        }
+                        decide={decide}
+                    />
                 ) : retryAttempt !== null ? (
                     <ProposalRetryForm
                         proposalId={proposal.id}
@@ -580,18 +583,20 @@ export default function BrainProposalShow({
                     <ProposalCitations citations={proposal.citations} />
                 ) : null}
 
-                {isLessonHidden ? (
-                    <p className="mt-6 text-sm text-muted-foreground">
-                        {t('brain.proposals.lesson.hidden')}
-                    </p>
-                ) : lesson ? (
-                    <div className="mt-6">
-                        <LessonReviewView
-                            lesson={lesson}
-                            proposalId={proposal.id}
-                            recallStatus={lessonRecallStatus}
-                        />
-                    </div>
+                {lesson ||
+                isLessonHidden ||
+                isLessonEvidenceUnavailable ||
+                lessonRecallStatus ||
+                lessonGroup ? (
+                    <LessonReviewPanel
+                        proposalId={proposal.id}
+                        lesson={lesson}
+                        isHidden={isLessonHidden}
+                        isEvidenceUnavailable={isLessonEvidenceUnavailable}
+                        recallStatus={lessonRecallStatus}
+                        isSuspended={isLessonSuspended}
+                        group={lessonGroup}
+                    />
                 ) : (
                     <div className="mt-6 space-y-2">
                         <h2 className="text-sm font-medium">
@@ -614,27 +619,15 @@ export default function BrainProposalShow({
                     </div>
                 )}
 
-                {lessonGroup ? <LessonGroupView group={lessonGroup} /> : null}
-
                 {decisionError && <FieldError>{decisionError}</FieldError>}
                 {canDecide ? (
-                    <Field className="mt-6 max-w-2xl">
-                        <FieldLabel htmlFor="decision_note">
-                            {t('brain.proposals.fieldDecisionNote')}
-                        </FieldLabel>
-                        <Textarea
-                            id="decision_note"
-                            value={decisionNote}
-                            onChange={(event) =>
-                                setDecisionNote(event.target.value)
-                            }
-                            rows={3}
-                            maxLength={2000}
-                            placeholder={t(
-                                'brain.proposals.decisionNotePlaceholder',
-                            )}
-                        />
-                    </Field>
+                    <ProposalDecisionFields
+                        isApprovingLesson={isApprovingLesson}
+                        isRemovingCheck={isRemovingCheck}
+                        setIsRemovingCheck={setIsRemovingCheck}
+                        decisionNote={decisionNote}
+                        setDecisionNote={setDecisionNote}
+                    />
                 ) : null}
             </PageLayout>
         </AppLayout>

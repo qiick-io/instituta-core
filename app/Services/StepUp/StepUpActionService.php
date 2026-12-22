@@ -38,6 +38,10 @@ final class StepUpActionService
         'security.edit', 'profile.export', 'sessions.index', 'passkey.registration-options', 'clients.export.download',
     ];
 
+    public const array RECENT_LESSONS = [
+        'review.proposals.show', 'review.proposals.update', 'review.proposals.lesson.update',
+    ];
+
     /**
      * Writes and secret reads that consume a single-use proof bound to the submitted request.
      *
@@ -86,7 +90,7 @@ final class StepUpActionService
         }
 
         $name = $request->route()?->getName();
-        if (in_array($name, self::RECENT, true)) {
+        if (in_array($name, [...self::RECENT, ...self::RECENT_LESSONS], true)) {
             return $this->recent();
         }
 

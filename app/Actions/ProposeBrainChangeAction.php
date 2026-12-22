@@ -29,6 +29,7 @@ use App\Models\User;
 use App\Notifications\ProposalOpenedNotification;
 use App\Services\ActivityEventLoggerService;
 use App\Services\AgentLessonDraftIntakeService;
+use App\Services\AgentLessonEvidenceService;
 use App\Services\AgentLessonService;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\Authorization\BrainResourceRegistryService;
@@ -116,9 +117,13 @@ final class ProposeBrainChangeAction
             $payload->stableKey, $payload->title, $payload->path, $payload->area, $payload->body, $payload->sectionAnchor,
         ], $payload->frontmatterChanges);
 
+        // Draft intake can check evidence before the publication mutex. Review checks it again under the write lock.
+        $hasReadableEvidence = $lesson === null
+            || app(AgentLessonEvidenceService::class)->readable($lesson->evidence, $organisationId, $perimeter) !== null;
+
         $connection = DB::connection();
         SuperAdminMutex::assertCommittedIsolation($connection);
-        $store = function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency, $shouldDeferNativePublication, $lesson, $lessons, $signal): Proposal {
+        $store = function () use ($connection, $perimeter, $payload, $organisationId, $companyId, $productId, $apiKey, $surface, $actor, $idempotency, $shouldDeferNativePublication, $lesson, $lessons, $hasReadableEvidence, $signal): Proposal {
             // shortcut: the global lock serializes publications until laravel-access supports a scoped organisation fence.
             if (! $shouldDeferNativePublication) {
                 SuperAdminMutex::acquire($connection);
@@ -158,6 +163,9 @@ final class ProposeBrainChangeAction
                 }
                 $lesson->assertLiveExpiry();
                 $lessons->screen($lesson);
+                if (! $hasReadableEvidence) {
+                    throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'Pin one to three current task records available in your perimeter.');
+                }
                 if ($signal !== null) {
                     $taskItemId = $intake->taskItemId($perimeter, $signal);
                     $duplicate = $intake->countDuplicate($perimeter, $lockedKey, $source, $lesson, $taskItemId, $binding);

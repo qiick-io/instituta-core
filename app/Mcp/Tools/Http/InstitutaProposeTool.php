@@ -75,7 +75,7 @@ class InstitutaProposeTool extends Tool
         ];
 
         return [
-            'kind' => $schema->string()->enum(['lesson'])->description('Submit a lesson with only the seven lesson fields. Omit for ordinary proposals.'),
+            'kind' => $schema->string()->enum(['lesson'])->description('Submit a lesson with only the supported lesson fields. Omit for ordinary proposals.'),
             'activity_type' => $schema->string()->enum(AgentLessonData::ACTIVITIES)->description('Lesson only. The activity in which the outcome occurred.'),
             'outcome_kind' => $schema->string()->enum(AgentLessonData::OUTCOMES)->description('Lesson only. Whether the submission records a mistake or a success.'),
             'situation' => $schema->string()->description('Lesson only. Task and relevant conditions in up to 280 plain-text characters. Describe the process and omit names.'),
@@ -83,6 +83,11 @@ class InstitutaProposeTool extends Tool
             'takeaway' => $schema->string()->description('Lesson only. What worked or what to try next time, with conditions, in up to 280 plain-text characters and 150 estimated tokens.'),
             'scope' => $schema->object(['product_id' => $schema->string()->format('uuid')->required()])->description('Lesson only. The credential’s exact opted-in product.'),
             'expires_at' => $schema->string()->format('date-time')->description('Lesson only. UTC expiry with whole seconds and a trailing Z within 90 days.'),
+            'evidence' => $schema->array()->min(1)->max(3)->items($schema->object([
+                'item_id' => $schema->string()->format('uuid')->required(),
+                'revision_id' => $schema->string()->format('uuid')->required(),
+                'anchor' => $schema->string()->description('Optional section in the pinned revision.'),
+            ]))->description('Lesson only. Pin one to three distinct, readable Instituta task records.'),
             'signal' => $schema->string()->enum(AgentLessonSignalEnum::class)->description('Lesson only. Send it with occurrence_ref when the draft comes from one of these events. The product must have that source enabled.')->nullable(),
             'occurrence_ref' => $schema->string()->description('Lesson only, required with signal. Item ID, URI, stable key or path of the Instituta record of the parent task, ticket, test run or review. You must be able to read it. Reports about one record count once.')->nullable(),
             'documents' => $schema->array()->min(1)->max(ProposeNativeBatchAction::MAX_DOCUMENTS)

@@ -112,6 +112,7 @@ final readonly class AgentLessonData
         ~iux
         REGEX;
 
+    /** @param list<array{item_id: string, revision_id: string, anchor?: string}> $evidence */
     private function __construct(
         public string $activityType,
         public string $outcomeKind,
@@ -120,6 +121,7 @@ final readonly class AgentLessonData
         #[SensitiveParameter] public string $takeaway,
         public string $productId,
         public Carbon $expiresAt,
+        public array $evidence,
     ) {}
 
     /** @param array<string, mixed> $input */
@@ -135,13 +137,19 @@ final readonly class AgentLessonData
             'scope' => ['required', 'array:product_id'],
             'scope.product_id' => ['required', 'uuid'],
             'expires_at' => ['required', 'string', 'date_format:Y-m-d\TH:i:s\Z'],
+            'evidence' => ['required', 'array', 'list', 'min:1', 'max:3'],
+            'evidence.*' => ['required', 'array:item_id,revision_id,anchor'],
+            'evidence.*.item_id' => ['required', 'uuid', 'distinct:ignore_case'],
+            'evidence.*.revision_id' => ['required', 'uuid'],
+            'evidence.*.anchor' => ['sometimes', 'required', 'string', 'max:255'],
         ];
         $validator = Validator::make($input, $rules);
-        if (array_diff_key($input, array_diff_key($rules, ['scope.product_id' => true])) !== [] || $validator->fails()) {
-            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send kind: lesson and the seven supported lesson fields.');
+        $allowed = array_filter(array_keys($rules), static fn (string $field): bool => ! str_contains($field, '.'));
+        if (array_diff(array_keys($input), $allowed) !== [] || $validator->fails()) {
+            throw new ContractException(ContractErrorCodeEnum::ValidationFailed, 'Send kind: lesson and the supported lesson fields, including one to three pinned evidence records.');
         }
 
-        /** @var array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string} $fields */
+        /** @var array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string}>} $fields */
         $fields = $validator->validated();
         $situation = self::plainText($fields['situation']);
         $whatHappened = self::plainText($fields['what_happened']);
@@ -152,7 +160,13 @@ final readonly class AgentLessonData
         $expiry = Carbon::createFromFormat('!Y-m-d\TH:i:s\Z', $fields['expires_at'], 'UTC');
         assert($expiry instanceof Carbon);
 
-        return new self($fields['activity_type'], $fields['outcome_kind'], $situation, $whatHappened, $takeaway, strtolower($fields['scope']['product_id']), $expiry);
+        $evidence = array_map(static fn (array $ref): array => [
+            'item_id' => strtolower($ref['item_id']),
+            'revision_id' => strtolower($ref['revision_id']),
+            ...array_intersect_key($ref, ['anchor' => true]),
+        ], $fields['evidence']);
+
+        return new self($fields['activity_type'], $fields['outcome_kind'], $situation, $whatHappened, $takeaway, strtolower($fields['scope']['product_id']), $expiry, $evidence);
     }
 
     public function assertLiveExpiry(): void
@@ -163,7 +177,7 @@ final readonly class AgentLessonData
         }
     }
 
-    /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string} */
+    /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, evidence: list<array{item_id: string, revision_id: string, anchor?: string}>} */
     public function fields(): array
     {
         return [
@@ -174,6 +188,7 @@ final readonly class AgentLessonData
             'takeaway' => $this->takeaway,
             'scope' => ['product_id' => $this->productId],
             'expires_at' => $this->expiresAt->format('Y-m-d\TH:i:s\Z'),
+            'evidence' => $this->evidence,
         ];
     }
 
