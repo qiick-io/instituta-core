@@ -544,6 +544,7 @@
         "hasPrincipals": true,
         "hasApiKeys": true,
         "hasSettings": true,
+        "hasBrandingUploads": true,
         "hasUserIdentities": false
     },
     "divergences": {

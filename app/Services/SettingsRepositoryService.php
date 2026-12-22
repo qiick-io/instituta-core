@@ -7,8 +7,10 @@ namespace App\Services;
 use App\Actions\ResetLegacySourceSharingAction;
 use App\Enums\ThemePresetEnum;
 use App\Models\Setting;
+use App\Rules\BrandingImageRule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\Rules\Password;
 use Qiick\Access\Enums\PasswordPolicyEnum;
 use Qiick\Access\Passwords\PasswordPolicyService;
@@ -322,7 +324,7 @@ final class SettingsRepositoryService implements SettingsSchemaContract
         $url = function (string $asset): ?string {
             $path = $this->string(self::BRANDING_ASSETS[$asset]);
 
-            return $path === null
+            return $path === null || BrandingImageRule::contentTypeForPath($path) === null
                 ? null
                 : route('branding.show', ['asset' => $asset, 'v' => pathinfo($path, PATHINFO_FILENAME)]);
         };
@@ -332,6 +334,47 @@ final class SettingsRepositoryService implements SettingsSchemaContract
             'logoDarkUrl' => $url('logo-dark'),
             'faviconUrl' => $url('favicon'),
         ];
+    }
+
+    /**
+     * Absolute HTTPS URL of a PNG or JPEG logo that mail clients can fetch without signing in.
+     *
+     * WebP and SVG stay in the UI. When no usable logo is stored, including after a settings
+     * reset or when the file is missing, the shipped `apple-touch-icon.png` is used.
+     */
+    public function mailLogoUrl(): string
+    {
+        $path = $this->string(self::BRANDING_ASSETS['logo']);
+
+        if (is_string($path)) {
+            $extension = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+
+            if (in_array($extension, ['png', 'jpg', 'jpeg'], true) && Storage::disk('local')->exists($path)) {
+                return $this->publicHttpsUrl(route('branding.show', [
+                    'asset' => 'logo',
+                    'v' => pathinfo($path, PATHINFO_FILENAME),
+                ], false));
+            }
+        }
+
+        return $this->publicHttpsUrl('/apple-touch-icon.png');
+    }
+
+    /**
+     * Root a path in the configured public HTTPS origin. Mail clients fetch this URL
+     * with no cookies, so the host must be APP_URL, never the current request host.
+     */
+    private function publicHttpsUrl(string $path): string
+    {
+        $origin = rtrim((string) config('app.url'), '/');
+
+        if (str_starts_with($origin, 'http://')) {
+            $origin = 'https://'.substr($origin, 7);
+        } elseif (! str_starts_with($origin, 'https://')) {
+            $origin = 'https://'.$origin;
+        }
+
+        return $origin.'/'.ltrim($path, '/');
     }
 
     /**

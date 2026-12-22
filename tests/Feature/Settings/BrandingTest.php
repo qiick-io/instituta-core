@@ -96,3 +96,79 @@ it('rejects appearance updates from users who are not instance admins', function
         ])
         ->assertForbidden();
 });
+
+it('requires a matching raster extension and detected content on each branding field', function (string $filename, string $format): void {
+    $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>';
+    $bytes = match ($format) {
+        'png' => UploadedFile::fake()->image('logo.png')->get(),
+        'svgz' => gzencode($svg),
+        'xml' => "\xEF\xBB\xBF".'<?xml version="1.0"?>'.$svg,
+        'html' => '<!doctype html><title>Brand</title>',
+        default => $svg,
+    };
+    $fixture = UploadedFile::fake()->createWithContent($filename, $bytes);
+    $upload = new UploadedFile($fixture->getPathname(), $filename, 'image/png', null, true);
+
+    $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()))
+        ->put(route('appearance.update'), [
+            'theme_preset' => 'salvia',
+            'default_appearance' => 'system',
+            'project_logo' => $upload,
+            'project_logo_dark' => $upload,
+            'public_favicon' => $upload,
+        ])
+        ->assertSessionHasErrors(['project_logo', 'project_logo_dark', 'public_favicon']);
+
+    expect(Storage::disk('local')->allFiles())->toBe([]);
+})->with([
+    'SVG' => ['brand.svg', 'svg'],
+    'SVG with raster name' => ['brand.png', 'svg'],
+    'XML SVG with raster name' => ['brand.png', 'xml'],
+    'compressed SVG with raster name' => ['brand.png', 'svgz'],
+    'HTML with raster name' => ['brand.png', 'html'],
+    'PNG with SVG extension' => ['brand.svg', 'png'],
+    'PNG with mismatched raster extension' => ['brand.jpg', 'png'],
+]);
+
+it('serves a real ICO with an explicit raster response type', function (): void {
+    $icon = new UploadedFile(public_path('favicon.ico'), 'favicon.ico', 'application/octet-stream', null, true);
+
+    $this->actingAs(grantInstanceSuperAdmin(User::factory()->create()))
+        ->put(route('appearance.update'), [
+            'theme_preset' => 'salvia',
+            'default_appearance' => 'system',
+            'public_favicon' => $icon,
+        ])
+        ->assertRedirect(route('appearance.edit'))
+        ->assertSessionHasNoErrors();
+
+    $this->get(route('branding.show', ['asset' => 'favicon']))
+        ->assertOk()
+        ->assertHeader('Content-Type', 'image/x-icon')
+        ->assertHeader('X-Content-Type-Options', 'nosniff');
+});
+
+it('falls back for legacy SVG branding and leaves the saved values available for replacement', function (): void {
+    grantInstanceSuperAdmin(User::factory()->create());
+
+    $legacy = [
+        'project_logo' => 'branding/legacy.svg',
+        'project_logo_dark' => 'branding/legacy-dark.SVG',
+        'public_favicon' => 'branding/legacy.svgz',
+    ];
+    $settings = app(SettingsRepositoryService::class);
+    $settings->save($legacy);
+
+    foreach ($legacy as $path) {
+        Storage::disk('local')->put($path, '<svg xmlns="http://www.w3.org/2000/svg"/>');
+    }
+
+    expect($settings->brandingUrls())->toBe(['logoUrl' => null, 'logoDarkUrl' => null, 'faviconUrl' => null])
+        ->and(array_intersect_key($settings->all(), $legacy))->toEqual($legacy);
+
+    foreach (array_keys(SettingsRepositoryService::BRANDING_ASSETS) as $asset) {
+        $this->get(route('branding.show', ['asset' => $asset]))->assertNotFound();
+    }
+
+    $this->get(route('login'))->assertOk()->assertSee('/favicon.ico', false);
+});

@@ -16,8 +16,6 @@ use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
  *
  * Guests on a 404 are sent to login so a missing URL does not reveal what exists.
  * JSON / API clients keep Laravel's default payload.
- *
- * Copied from signaculum-core `RenderHttpErrorResponse` (Instituta has no branding routes).
  */
 final class RenderHttpErrorResponse
 {
@@ -79,7 +77,8 @@ final class RenderHttpErrorResponse
 
     private static function shouldUseDefaultResponse(Request $request): bool
     {
-        return $request->is('api/*')
+        return $request->routeIs('branding.show')
+            || $request->is('api/*')
             || $request->is('mcp')
             || $request->is('mcp/*')
             || $request->expectsJson();
