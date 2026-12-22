@@ -29,6 +29,7 @@ declare module '@inertiajs/core' {
             notifications?: {
                 unread_count: number;
                 sound_enabled: boolean;
+                resolved_at: string;
             };
             /** What waits for review in the session scope (#255); deferred until the client asks. */
             review?: {
