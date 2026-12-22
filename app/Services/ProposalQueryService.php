@@ -146,16 +146,18 @@ final class ProposalQueryService
     public function findInPerimeter(PerimeterData $perimeter, string $proposalId): ?Proposal
     {
         return Proposal::query()
-            ->whereKey($proposalId)
             ->reviewEntries()
-            ->visibleIn($perimeter)
+            ->visibleIn($perimeter, [$proposalId])
             ->first();
     }
 
-    /** @return Builder<Proposal> Proposals reviewers can write within the active scope. */
-    public function forDecision(PerimeterData $perimeter): Builder
+    /**
+     * @param  list<string>|null  $proposalIds  Known proposals, checked exactly.
+     * @return Builder<Proposal> Proposals reviewers can write within the active scope.
+     */
+    public function forDecision(PerimeterData $perimeter, ?array $proposalIds = null): Builder
     {
-        return app(BrainPerimeterQueryService::class)->restrict(Proposal::query()->reviewEntries(), $perimeter, BrainResourceRegistryService::WRITE)
+        return app(BrainPerimeterQueryService::class)->restrict(Proposal::query()->reviewEntries(), $perimeter, BrainResourceRegistryService::WRITE, recordIds: $proposalIds)
             ->where('scope_type', $perimeter->scopeType)
             ->where('scope_id', $perimeter->scopeId);
     }
@@ -220,7 +222,7 @@ final class ProposalQueryService
     public function batchDocuments(PerimeterData $perimeter, Proposal $head): ?Collection
     {
         $batch = $this->batchRows($head);
-        $documents = (clone $batch)->visibleIn($perimeter)->orderBy('operation_id')->get();
+        $documents = (clone $batch)->visibleIn($perimeter, array_values((clone $batch)->get(['id'])->map(static fn (Proposal $document): string => $document->id)->all()))->orderBy('operation_id')->get();
 
         return $documents->isNotEmpty() && $documents->count() === $batch->count() ? $documents : null;
     }

@@ -442,7 +442,7 @@ Grouping uses no model. Reports are duplicates when kind, normalised summary and
 - When a cited item is removed, a waiting draft is withdrawn: its status becomes `rejected`, its text is deleted and the gaps stay open.
 - Acceptance and repository materialisation check again that the target is not a rule or a decision.
 - One open draft per gap. Another call returns `invalid_change` with the existing proposal ID. A draft the caller cannot read does not count: the gap then behaves exactly like one without a draft, and both drafts wait for review.
-- Limits: 10 calls per minute for each key and each creator, and 20 open gap drafts per creator and area, shared by all their keys, and 100 per organisation, which counts only drafts the caller can read. A limit returns `rate_limited`.
+- Limits: 10 calls per minute for each key and each creator, and 20 open gap drafts per creator, shared by all their keys, and 100 per organisation, which counts only drafts the caller can read. A limit returns `rate_limited`.
 - An `Idempotency-Key` header with a UUID makes a call retryable for that credential. The same arguments return the current state of the first result. Different arguments return `idempotency_payload_mismatch`.
 
 All stored text is returned with `trust: "untrusted"`. Every call writes an activity entry with the tool, outcome, credential, creator and record IDs, and never text.

@@ -32,7 +32,9 @@ use App\Models\Proposal;
 use App\Models\ProposalCitation;
 use App\Models\Source;
 use App\Models\User;
+use App\Services\Authorization\BrainGrantGovernanceService;
 use App\Services\Authorization\BrainPerimeterActorResolverService;
+use App\Services\Authorization\DerivedContentPerimeterService;
 use App\Services\BrainRequestScopeService;
 use App\Services\Mcp\McpOAuthConsentService;
 use App\Services\PersonalDataExportService;
@@ -49,6 +51,7 @@ use Illuminate\Support\Str;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
 use Laravel\Mcp\Enums\ProtocolVersion;
+use Qiick\Access\Resources\WriteResourceGrantAction;
 use Qiick\McpOAuth\Data\ClientInfoData;
 use Qiick\McpOAuth\Data\ConsentDecisionData;
 use Spatie\Activitylog\Models\Activity;
@@ -545,13 +548,13 @@ it('counts calls per creator across rotated keys and caps open drafts', function
     expect(gapError('instituta_gap_resolve', $arguments, $rotated))->toStartWith('[rate_limited]')->toMatch('/Retry in \d+ seconds/');
 
     $this->travel(2)->minutes();
-    foreach (range(1, ResolveGapAction::MAX_OPEN_DRAFTS_PER_CREATOR_AND_AREA) as $number) {
+    foreach (range(1, ResolveGapAction::MAX_OPEN_DRAFTS_PER_CREATOR) as $number) {
         $proposal = Proposal::query()->forceCreate([
             ...collect(Proposal::query()->firstOrFail()->getAttributes())->only(['organisation_id', 'scope_type', 'scope_id', 'source_id', 'action'])->all(),
             'status' => ProposalStatusEnum::Open, 'stable_key' => 'draft-'.$number, 'title' => 'Draft', 'path' => "drafts/{$number}.md",
         ]);
         (new GapTriage)->forceFill(['organisation_id' => $this->organisation->id, 'gap_report_id' => openGap('Gap '.$number)->id,
-            'outcome' => GapTriageOutcomeEnum::Draft, 'proposal_id' => $proposal->id, 'area' => 'inbox', 'created_by_user_id' => $this->owner->id])->save();
+            'outcome' => GapTriageOutcomeEnum::Draft, 'proposal_id' => $proposal->id, 'created_by_user_id' => $this->owner->id])->save();
     }
     expect(gapError('instituta_gap_resolve', gapDraft($gapReport), $rotated))->toStartWith('[rate_limited]');
     Proposal::query()->where('stable_key', 'draft-1')->update(['status' => ProposalStatusEnum::Rejected]);
@@ -956,19 +959,19 @@ it('leaves no trace of a draft in listings, results or retries for a key that ca
         ->and(json_encode(gapTool('instituta_gaps')))->not->toContain($proposalId);
 });
 
-it('keeps one draft limit per person and area across keys and ignores hidden drafts of others', function (): void {
+it('keeps one draft limit per person across keys and areas and ignores hidden drafts of others', function (): void {
     $finance = gapDocument('finance/budget.md', "# Budget\n\nTen thousand.", ['area' => 'finance']);
     $faq = gapDocument('support/faq.md', "# FAQ\n\n## Returns\n\nTo be written.", ['area' => 'support']);
     $other = tap(User::factory()->create(), fn (User $user) => app(GrantOrganisationAccessAction::class)->execute($user, $this->organisation, RoleEnum::Owner));
     $fill = function (User $creator) use ($finance): void {
-        foreach (range(1, ResolveGapAction::MAX_OPEN_DRAFTS_PER_CREATOR_AND_AREA) as $number) {
+        foreach (range(1, ResolveGapAction::MAX_OPEN_DRAFTS_PER_CREATOR) as $number) {
             $proposal = Proposal::query()->forceCreate([
                 ...collect(Proposal::query()->firstOrFail()->getAttributes())->only(['organisation_id', 'scope_type', 'scope_id', 'source_id', 'action'])->all(),
                 'status' => ProposalStatusEnum::Open, 'stable_key' => $creator->id.'-'.$number, 'title' => 'Draft', 'path' => "drafts/{$creator->id}-{$number}.md", 'area' => 'inbox',
             ]);
             (new EvidenceDependency)->forceFill(['organisation_id' => $this->organisation->id, 'proposal_id' => $proposal->id, 'cited_item_id' => $finance->id])->save();
             (new GapTriage)->forceFill(['organisation_id' => $this->organisation->id, 'gap_report_id' => openGap('Gap '.$number)->id,
-                'outcome' => GapTriageOutcomeEnum::Draft, 'proposal_id' => $proposal->id, 'area' => 'inbox', 'created_by_user_id' => $creator->id])->save();
+                'outcome' => GapTriageOutcomeEnum::Draft, 'proposal_id' => $proposal->id, 'created_by_user_id' => $creator->id])->save();
         }
     };
     $narrow = gapKey(overrides: ['areas' => ['inbox', 'support']]);
@@ -980,11 +983,11 @@ it('keeps one draft limit per person and area across keys and ignores hidden dra
     expect($first['status'])->toBe('open');
     Proposal::query()->findOrFail($first['proposal_id'])->forceFill(['status' => ProposalStatusEnum::Rejected])->save();
 
-    // Twenty of the same person fill the inbox for every key, also for one that cannot read them.
+    // Twenty of the same person fill the limit for every key and area, also for a key that cannot read them.
     $fill($this->owner);
     expect(gapError('instituta_gap_resolve', $draft()))->toStartWith('[rate_limited]')
         ->and(gapError('instituta_gap_resolve', $draft(), $narrow))->toStartWith('[rate_limited]')
-        ->and(gapTool('instituta_gap_resolve', [...$draft(), 'change' => gapUpdate($faq, 'Returns')], $narrow)['status'])->toBe('open');
+        ->and(gapError('instituta_gap_resolve', [...$draft(), 'change' => gapUpdate($faq, 'Returns')], $narrow))->toStartWith('[rate_limited]');
 });
 
 it('passes a source an item gains on to text drafted from it earlier', function (): void {
@@ -1104,3 +1107,68 @@ it('lets an author read and retry a queued create at the path of a hidden item',
     auth()->guard('web')->logout();
     expect(gapTool('instituta_gap_resolve', $arguments, $narrow, $headers)['status'])->toBe('rejected');
 })->with(['derived', 'restricted']);
+
+it('checks the live grants before an author reads their own create at a taken path', function (): void {
+    ['answer' => $answer] = gapPublishedAnswer();
+    $this->organisation->forceFill(['native_publish_mode' => 'always_review'])->save();
+    $agent = Principal::factory()->agent()->create(['organisation_id' => $this->organisation->id, 'owner_principal_id' => $this->principal->id]);
+    $grant = createBrainGrant(['principal_id' => $agent->id, 'scope_type' => ScopeTypeEnum::Organisation, 'scope_id' => $this->organisation->id, 'role' => RoleEnum::Owner, 'max_visibility' => VisibilityEnum::Internal]);
+    $narrow = gapKey(overrides: ['principal' => $agent, 'areas' => ['inbox']]);
+    $key = ApiKey::query()->latest('id')->firstOrFail();
+    $proposalId = gapTool('instituta_propose', ['action' => 'create', 'title' => 'Mine', 'path' => $answer->path, 'body' => '# Mine', 'target' => 'native'], $narrow)['id'];
+
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($key);
+    $reads = fn (): array => app(BrainPerimeterActorResolverService::class)->forConsoleCredential($key, fn (): array => [
+        Proposal::query()->visibleIn($perimeter)->whereKey($proposalId)->exists(), Proposal::query()->visibleIn($perimeter, [$proposalId])->exists(),
+    ]);
+    expect($reads())->toBe([true, true]);
+
+    // The perimeter object still names the inbox. Only the stored grants say that access ended.
+    app(BrainGrantGovernanceService::class)->provision(fn () => app(WriteResourceGrantAction::class)->revoke($grant->publicId, $this->organisation->id, 'test'));
+    expect($reads())->toBe([false, false]);
+});
+
+it('bounds the own creates a list considers and binds each once', function (): void {
+    ['answer' => $answer] = gapPublishedAnswer();
+    $narrow = gapKey(overrides: ['areas' => ['inbox']]);
+    $key = ApiKey::query()->latest('id')->firstOrFail();
+    $ids = [];
+    foreach (range(1, 30) as $number) {
+        $ids[] = Proposal::query()->forceCreate([
+            ...collect(Proposal::query()->firstOrFail()->getAttributes())->only(['organisation_id', 'scope_type', 'scope_id', 'source_id', 'action'])->all(),
+            'status' => ProposalStatusEnum::Open, 'stable_key' => 'own-'.$number, 'title' => 'Own', 'path' => $answer->path, 'area' => 'inbox',
+            'api_key_id' => $key->id, 'proposed_by_principal_id' => $this->principal->id,
+        ])->id;
+    }
+
+    $perimeter = app(BrainRequestScopeService::class)->fromApiKey($key);
+    app(BrainPerimeterActorResolverService::class)->forConsoleCredential($key, function () use ($perimeter, $ids): void {
+        $list = Proposal::query()->visibleIn($perimeter)->where('proposals.status', ProposalStatusEnum::Open);
+        expect(array_count_values(array_filter($list->getQuery()->getBindings(), fn (mixed $binding): bool => in_array($binding, $ids, true))))
+            ->toEqualCanonicalizing(array_fill_keys(array_slice($ids, -25), 1))
+            ->and($list->count())->toBe(25)
+            // An older one still opens by its ID.
+            ->and(Proposal::query()->visibleIn($perimeter, [$ids[0]])->exists())->toBeTrue();
+    });
+});
+
+it('opens, retries and decides an exact proposal after its evidence left the list window', function (): void {
+    $gapReport = openGap('Refund period');
+    $headers = ['Idempotency-Key' => (string) Str::uuid()];
+    $draft = gapTool('instituta_gap_resolve', gapDraft($gapReport), headers: $headers);
+    $rows = array_map(fn (): array => ['id' => (string) Str::uuid7(), 'organisation_id' => $this->organisation->id, 'cited_item_id' => $this->terms->id, 'derived_item_id' => (string) Str::uuid7()],
+        range(1, DerivedContentPerimeterService::MAX_EVALUATED_DEPENDENCIES + 1));
+    foreach (array_chunk($rows, 1000) as $chunk) {
+        DB::table('evidence_dependencies')->insert($chunk);
+    }
+
+    expect(gapTool('instituta_gap_resolve', gapDraft($gapReport), headers: $headers))->toBe($draft)
+        ->and(gapTool('instituta_gaps')['groups'][0]['draft_proposal_id'])->toBe($draft['proposal_id'])
+        ->and(gapError('instituta_gap_resolve', gapDraft($gapReport)))->toContain($draft['proposal_id']);
+
+    gapReviewer($this->owner);
+    $this->get(route('review.proposals.index'))->assertInertia(fn (Assert $page) => $page->where('proposals', fn ($proposals): bool => ! collect($proposals)->contains('id', $draft['proposal_id'])));
+    $this->get(route('review.proposals.show', $draft['proposal_id']))->assertOk()->assertInertia(fn (Assert $page) => $page->where('canDecide', true));
+    $this->patch(route('review.proposals.update', $draft['proposal_id']), ['status' => 'accepted'])->assertSessionHasNoErrors();
+    expect($gapReport->fresh()?->status)->toBe(GapReportStatusEnum::Converted);
+});

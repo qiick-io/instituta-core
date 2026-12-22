@@ -178,11 +178,12 @@ class Proposal extends Model
      * not show. A proposal without an area counts as being in the area of the item it changes.
      *
      * @param  Builder<static>  $query
+     * @param  list<string>|null  $proposalIds  Known proposals, checked exactly and whatever their age.
      * @return Builder<static>
      */
-    public function scopeVisibleIn(Builder $query, PerimeterData $perimeter): Builder
+    public function scopeVisibleIn(Builder $query, PerimeterData $perimeter, ?array $proposalIds = null): Builder
     {
-        return app(BrainPerimeterQueryService::class)->restrict($query, $perimeter)
+        return app(BrainPerimeterQueryService::class)->restrict($query, $perimeter, recordIds: $proposalIds)
             ->where($query->qualifyColumn('scope_type'), $perimeter->scopeType)
             ->where($query->qualifyColumn('scope_id'), $perimeter->scopeId);
     }

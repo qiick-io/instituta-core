@@ -10,9 +10,11 @@ use App\Brain\Enums\ScopeTypeEnum;
 use App\Brain\Enums\VisibilityEnum;
 use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalStatusEnum;
+use App\Enums\SourceProviderEnum;
 use App\Models\ItemRevision;
 use App\Models\Proposal;
 use App\Services\PerimeterScopeColumnsService;
+use Closure;
 use Illuminate\Contracts\Database\Query\Expression;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -29,6 +31,9 @@ use Qiick\Access\Resources\ResourceRegistryService;
 final readonly class BrainPerimeterQueryService
 {
     private const int MAX_RECORD_PLAN_IDS = 500;
+
+    /** Own waiting creates at a taken path that a list shows. Each one is checked against the live grants. */
+    private const int MAX_OWN_CONFLICTS = 25;
 
     public function __construct(
         private PerimeterEvaluatorService $evaluator,
@@ -165,8 +170,12 @@ final readonly class BrainPerimeterQueryService
             }
 
             $shared = $this->shared->itemKeys($perimeter, $request, $table, $candidateTable, $recordIds);
-            $ownCreateIds = $table === 'proposals' && $action === BrainResourceRegistryService::READ ? $this->ownCreatesAtTakenPaths($perimeter, $request->organisationId) : [];
-            // Readable without the proof: shared content, or the author's own waiting text.
+            $knownIds = $recordId === null ? $recordIds : [$recordId];
+            // An owner's export stays complete.
+            $isDerivedHidden = $shouldHideDerived && $action !== BrainResourceRegistryService::EXPORT;
+            $hiddenProposals = $table === 'proposals' && $isDerivedHidden ? $this->hiddenProposals($perimeter, $request->organisationId, $knownIds) : null;
+            $ownCreateIds = $table === 'proposals' && $action === BrainResourceRegistryService::READ ? $this->ownCreatesAtTakenPaths($perimeter, $request->organisationId, $knownIds) : [];
+            // Readable without the item's proof: shared content, or the author's own waiting text.
             $alsoReadable = $shared ?? ($ownCreateIds === [] ? null : $ownCreateIds);
             $rows = $alsoReadable === null ? $eligible : $eligible->forNestedWhere();
             if ($shouldUseRecordLookup) {
@@ -174,15 +183,22 @@ final readonly class BrainPerimeterQueryService
             } else {
                 $rows->whereExists($authorized);
             }
+            if ($hiddenProposals !== null) {
+                $this->hideProposalsAboutHiddenItems($rows, $hiddenProposals);
+            }
 
             if ($alsoReadable !== null) {
                 $eligible->addNestedWhereQuery($rows->orWhereIn($model->getQualifiedKeyName(), $alsoReadable));
             }
 
             $this->restrictPersonalData($eligible, $table, $perimeter, $action);
-            // An owner's export stays complete.
-            if ($shouldHideDerived && $action !== BrainResourceRegistryService::EXPORT) {
-                $this->hideDerivedContent($eligible, $model, $perimeter, $request->organisationId, $recordId === null ? $recordIds : [$recordId], $ownCreateIds);
+            if ($hiddenProposals !== null) {
+                $this->whereListed($eligible, 'proposals.id', $hiddenProposals['proposals'], isExcluded: true);
+                if ($hiddenProposals['before'] !== null) {
+                    $eligible->whereNotExists($this->olderDependency($eligible, 'proposal_id', 'proposals.id', $hiddenProposals['before']));
+                }
+            } elseif ($isDerivedHidden) {
+                $this->hideDerivedContent($eligible, $model, $perimeter, $request->organisationId, $recordIds);
             }
         }
 
@@ -191,90 +207,125 @@ final readonly class BrainPerimeterQueryService
 
     /**
      * The author's own creates that nobody accepted, at a path an item holds. That item decides who
-     * reads a proposal about it, and would otherwise hide from authors what they wrote. Limits on
-     * scope, area and folder still apply.
+     * reads a proposal about it, and would otherwise hide from authors what they wrote. The live
+     * grants must still allow the place the author chose.
      *
+     * @param  list<string>|null  $proposalIds  Known proposals. A list considers only the newest conflicts.
      * @return list<string>
      */
-    private function ownCreatesAtTakenPaths(PerimeterData $perimeter, ?string $organisationId): array
+    private function ownCreatesAtTakenPaths(PerimeterData $perimeter, ?string $organisationId, ?array $proposalIds): array
     {
-        return BrainAuthorizationMemoService::remember(['own-creates', $organisationId, $perimeter], static fn (): array => array_values(DB::table('proposals')->useWritePdo()
+        $own = DB::table('proposals')->useWritePdo()->join('sources', 'sources.id', '=', 'proposals.source_id')
             ->where('proposals.organisation_id', $organisationId)->where('proposals.scope_type', $perimeter->scopeType)->where('proposals.scope_id', $perimeter->scopeId)
             ->where('proposals.action', ProposalActionEnum::Create)->where('proposals.status', '<>', ProposalStatusEnum::Accepted)
             // A key reads what it sent. A person reads what they or their keys sent.
-            ->when($perimeter->credentialId !== null, static fn (QueryBuilder $own) => $own->where('proposals.api_key_id', $perimeter->credentialId),
-                static fn (QueryBuilder $own) => $own->where(static fn (QueryBuilder $author) => $author->where('proposals.proposed_by_principal_id', $perimeter->principalId)
+            ->when($perimeter->credentialId !== null, static fn (QueryBuilder $author) => $author->where('proposals.api_key_id', $perimeter->credentialId),
+                static fn (QueryBuilder $query) => $query->where(static fn (QueryBuilder $author) => $author->where('proposals.proposed_by_principal_id', $perimeter->principalId)
                     ->orWhereIn('proposals.api_key_id', DB::table('api_keys')->join('principals', 'principals.user_id', '=', 'api_keys.created_by')
                         ->where('principals.id', $perimeter->principalId)->select('api_keys.id'))))
             ->whereExists(static fn (QueryBuilder $items) => $items->selectRaw('1')->from('items')
                 ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path'))
-            ->get(['proposals.id', 'proposals.area', 'proposals.path'])
-            ->filter(static fn (object $own): bool => ($perimeter->areas === [] || in_array($own->area, $perimeter->areas, true))
-                && ($perimeter->pathPrefixes === [] || array_any($perimeter->pathPrefixes, static fn (string $folder): bool => $own->path === $folder || str_starts_with((string) $own->path, $folder.'/'))))
-            ->map(static fn (object $own): string => (string) $own->id)->all()));
+            ->when($proposalIds !== null, static fn (QueryBuilder $known) => $known->whereIn('proposals.id', $proposalIds ?? []),
+                static fn (QueryBuilder $newest) => $newest->orderByDesc('proposals.id')->limit(self::MAX_OWN_CONFLICTS))
+            ->get(['proposals.id', 'proposals.area', 'proposals.path', 'proposals.source_id', 'sources.provider', 'sources.default_visibility']);
+
+        return array_values($own->filter(fn (object $create): bool => $this->allowsLocation($perimeter, BrainResourceRegistryService::READ,
+            $create->area === null ? null : (string) $create->area, (string) $create->path,
+            // The visibility a proposal has at a free path.
+            $create->provider === SourceProviderEnum::Native->value ? VisibilityEnum::from((string) $create->default_visibility) : VisibilityEnum::Internal,
+            (string) $create->source_id,
+        ))->map(static fn (object $create): string => (string) $create->id)->all());
+    }
+
+    /**
+     * What the rule on derived content hides among proposals, exact for known ones.
+     *
+     * @param  list<string>|null  $proposalIds
+     * @return array{proposals: list<string>, targets: list<string>, items: list<string>, before: string|null}|null
+     */
+    private function hiddenProposals(PerimeterData $perimeter, ?string $organisationId, ?array $proposalIds): ?array
+    {
+        if ($organisationId === null || ! $this->hasDerivedContent($organisationId)) {
+            return null;
+        }
+
+        if ($proposalIds === null) {
+            $hidden = $this->hiddenInLists($perimeter, $organisationId);
+
+            return $hidden === null ? null : [...$hidden, 'targets' => []];
+        }
+
+        $hidden = $this->derived->hiddenProposals($perimeter, $organisationId, array_map(strtolower(...), $proposalIds), $this->readable($perimeter));
+
+        return ['proposals' => $hidden['evidence'], 'targets' => $hidden['targets'], 'items' => [], 'before' => null];
+    }
+
+    /**
+     * Another proposal for a hidden item names it and can repeat its text.
+     *
+     * @param  array{proposals: list<string>, targets: list<string>, items: list<string>, before: string|null}  $hidden
+     */
+    private function hideProposalsAboutHiddenItems(QueryBuilder $rows, array $hidden): void
+    {
+        $this->whereListed($rows, 'proposals.id', $hidden['targets'], isExcluded: true);
+        $items = static fn (): QueryBuilder => $rows->newQuery()->selectRaw('1')->from('items')
+            ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path');
+        if ($hidden['items'] !== []) {
+            $listed = $items();
+            $this->whereListed($listed, 'items.id', $hidden['items']);
+            $rows->whereNotExists($listed);
+        }
+        if ($hidden['before'] !== null) {
+            $rows->whereNotExists($items()->whereExists($this->olderDependency($rows, 'derived_item_id', 'items.id', $hidden['before'])));
+        }
+    }
+
+    private function hasDerivedContent(string $organisationId): bool
+    {
+        return BrainAuthorizationMemoService::remember(['has-derived-content', $organisationId], fn (): bool => $this->derived->existsIn($organisationId));
+    }
+
+    /** @return array{items: list<string>, proposals: list<string>, before: string|null}|null */
+    private function hiddenInLists(PerimeterData $perimeter, string $organisationId): ?array
+    {
+        $read = $this->request($perimeter, BrainResourceRegistryService::READ);
+
+        return $read === null ? null : BrainAuthorizationMemoService::remember(['derived-content', $perimeter, $this->actors->resolve($read)],
+            fn (): array => $this->derived->hidden($perimeter, $organisationId, $this->readable($perimeter)));
+    }
+
+    /** @return Closure(Model, list<string>): list<string> */
+    private function readable(PerimeterData $perimeter): Closure
+    {
+        return fn (Model $candidate, array $ids): array => $this->readableIds($candidate, $perimeter, array_values(array_filter($ids, is_string(...))));
     }
 
     /**
      * Text drafted from other items is readable only with all of them, whoever published it.
      *
      * @param  list<string>|null  $recordIds  The candidates, when the query already names them.
-     * @param  list<string>  $ownCreateIds
      */
-    private function hideDerivedContent(QueryBuilder $eligible, Model $model, PerimeterData $perimeter, ?string $organisationId, ?array $recordIds, array $ownCreateIds): void
+    private function hideDerivedContent(QueryBuilder $eligible, Model $model, PerimeterData $perimeter, ?string $organisationId, ?array $recordIds): void
     {
         $table = $model->getTable();
         $itemColumn = ['items' => 'items.id', 'item_revisions' => 'item_revisions.item_id', 'item_changes' => 'item_changes.item_id', 'item_aliases' => 'item_aliases.item_id'][$table] ?? null;
-        if ($organisationId === null || ($itemColumn === null && $table !== 'proposals')
-            || ! BrainAuthorizationMemoService::remember(['has-derived-content', $organisationId], fn (): bool => $this->derived->existsIn($organisationId))) {
+        if ($organisationId === null || $itemColumn === null || ! $this->hasDerivedContent($organisationId)) {
             return;
         }
 
-        $read = $this->request($perimeter, BrainResourceRegistryService::READ);
-        if ($read === null) {
-            return;
-        }
-
-        $readable = fn (Model $candidate, array $ids): array => $this->readableIds($candidate, $perimeter, array_values(array_filter($ids, is_string(...))));
-        if ($recordIds !== null && $itemColumn !== null) {
+        if ($recordIds !== null) {
             // A caller's UUID can be upper case, which MySQL matches and the graph must too.
             $itemIds = $table === 'items' ? array_map(strtolower(...), $recordIds) : array_values(array_map(strval(...), $model->newQuery()->useWritePdo()
                 ->whereIn($model->getQualifiedKeyName(), $recordIds)->distinct()->pluck($itemColumn)->all()));
-            $this->whereListed($eligible, $itemColumn, $this->derived->hiddenItems($perimeter, $organisationId, $itemIds, $readable), isExcluded: true);
+            $this->whereListed($eligible, $itemColumn, $this->derived->hiddenItems($perimeter, $organisationId, $itemIds, $this->readable($perimeter)), isExcluded: true);
 
             return;
         }
 
-        if ($recordIds !== null && count($recordIds) === 1) {
-            $eligible->when($this->derived->isProposalHidden($perimeter, $organisationId, $recordIds[0], $readable, isAboutItem: ! in_array($recordIds[0], $ownCreateIds, true)), static fn (QueryBuilder $rows) => $rows->whereRaw('1 = 0'));
-
-            return;
-        }
-
-        $hidden = BrainAuthorizationMemoService::remember(['derived-content', $perimeter, $this->actors->resolve($read)],
-            fn (): array => $this->derived->hidden($perimeter, $organisationId, $readable));
-        if ($itemColumn !== null) {
-            $this->whereListed($eligible, $itemColumn, $hidden['items'], isExcluded: true);
-            if ($hidden['before'] !== null) {
-                $eligible->whereNotExists($this->olderDependency($eligible, 'derived_item_id', $itemColumn, $hidden['before']));
-            }
-
-            return;
-        }
-
-        $this->whereListed($eligible, 'proposals.id', $hidden['proposals'], isExcluded: true);
-        // Another proposal for a hidden item names it and can repeat its text. The author's own
-        // waiting create only shares the path.
-        $items = static fn (): QueryBuilder => $eligible->newQuery()->selectRaw('1')->from('items')
-            ->whereColumn('items.source_id', 'proposals.source_id')->whereColumn('items.path', 'proposals.path')
-            ->whereNotIn('proposals.id', $ownCreateIds);
-        if ($hidden['items'] !== []) {
-            $listed = $items();
-            $this->whereListed($listed, 'items.id', $hidden['items']);
-            $eligible->whereNotExists($listed);
-        }
-        if ($hidden['before'] !== null) {
-            $eligible->whereNotExists($this->olderDependency($eligible, 'proposal_id', 'proposals.id', $hidden['before']))
-                ->whereNotExists($items()->whereExists($this->olderDependency($eligible, 'derived_item_id', 'items.id', $hidden['before'])));
+        $hidden = $this->hiddenInLists($perimeter, $organisationId);
+        $this->whereListed($eligible, $itemColumn, $hidden['items'] ?? [], isExcluded: true);
+        if (isset($hidden['before'])) {
+            $eligible->whereNotExists($this->olderDependency($eligible, 'derived_item_id', $itemColumn, $hidden['before']));
         }
     }
 

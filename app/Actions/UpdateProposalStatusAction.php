@@ -85,7 +85,7 @@ final class UpdateProposalStatusAction
                 throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Proposal decisions require a signed-in reviewer.');
             }
 
-            $stored = app(ProposalQueryService::class)->forDecision($perimeter)->find($proposal->id);
+            $stored = app(ProposalQueryService::class)->forDecision($perimeter, [$proposal->id])->find($proposal->id);
 
             if ($stored === null) {
                 throw new ContractException(ContractErrorCodeEnum::OutOfPerimeter, 'Proposal is outside your perimeter.');

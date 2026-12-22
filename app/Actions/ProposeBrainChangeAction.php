@@ -360,7 +360,7 @@ final class ProposeBrainChangeAction
         ?Item $item,
         NativePublishingPolicyService $publishing,
     ): ?Proposal {
-        $candidates = Proposal::query()->visibleIn($perimeter)
+        $candidates = Proposal::query()->useWritePdo()
             ->where('api_key_id', $key->id)->where('proposed_by_principal_id', $perimeter->principalId)
             ->where('source_id', $source->id)->where('action', ProposalActionEnum::Create)->whereNull('batch_id')
             ->where('title', $payload->title)->where('path', $payload->pathFor(true))->where('area', $payload->areaFor(true));
@@ -382,9 +382,11 @@ final class ProposeBrainChangeAction
         }
 
         // SQL collations may consider different titles, areas or text equal.
-        $proposal = $candidates->lazyById()->first(fn (Proposal $candidate): bool => $candidate->title === $payload->title
+        $match = $candidates->lazyById()->first(fn (Proposal $candidate): bool => $candidate->title === $payload->title
             && $candidate->path === $payload->pathFor(true) && $candidate->area === $payload->areaFor(true)
             && $candidate->frontmatter_changes == $payload->nativeMetadata() && ($item !== null || $candidate->body === $payload->body));
+        // Authorised by its ID, so an old draft replays as reliably as a new one.
+        $proposal = $match === null ? null : Proposal::query()->useWritePdo()->visibleIn($perimeter, [$match->id])->first();
         if ($proposal === null) {
             return null;
         }

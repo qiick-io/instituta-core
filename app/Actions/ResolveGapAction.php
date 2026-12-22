@@ -44,7 +44,7 @@ final readonly class ResolveGapAction
 {
     public const string TOOL = 'instituta_gap_resolve';
 
-    public const int MAX_OPEN_DRAFTS_PER_CREATOR_AND_AREA = 20;
+    public const int MAX_OPEN_DRAFTS_PER_CREATOR = 20;
 
     public const int MAX_OPEN_DRAFTS_PER_ORGANISATION = 100;
 
@@ -164,7 +164,9 @@ final readonly class ResolveGapAction
         $hiddenDraftIds = $this->hiddenOpenDrafts($actor, $payload->gapIds);
         $this->assertCanAnswer($payload, $actor);
 
-        $area = $proposal === null ? null : $this->attachEvidence($actor, $payload, $proposal);
+        if ($proposal !== null) {
+            $this->attachEvidence($actor, $payload, $proposal);
+        }
 
         // The new result replaces earlier ones, except a waiting draft this caller cannot read.
         GapTriage::query()->whereIn('gap_report_id', $payload->gapIds)
@@ -178,7 +180,6 @@ final readonly class ResolveGapAction
                 'could_answer_principal_id' => $payload->couldAnswerPrincipalId,
                 'could_answer_role' => $payload->couldAnswerRole,
                 'proposal_id' => $proposal?->id,
-                'area' => $area,
                 'principal_id' => $actor->keyPerimeter->principalId,
                 'api_key_id' => $actor->key->id,
                 'created_by_user_id' => $actor->person->id,
@@ -227,13 +228,12 @@ final readonly class ResolveGapAction
         }
     }
 
-    private function attachEvidence(McpReviewActorData $actor, #[\SensitiveParameter] ResolveGapData $payload, Proposal $proposal): string
+    private function attachEvidence(McpReviewActorData $actor, #[\SensitiveParameter] ResolveGapData $payload, Proposal $proposal): void
     {
         assert($payload->change !== null);
+        $this->assertBelowDraftLimits($actor);
         $source = Source::query()->useWritePdo()->findOrFail($proposal->source_id);
         $target = $this->drafts->target($actor, $payload->change);
-        $area = $target->area ?? $proposal->area ?? 'inbox';
-        $this->assertBelowDraftLimits($actor, $area);
         $this->drafts->assertDestination($source, $payload->change);
         $this->drafts->assertNotGoverning($target, $payload->change);
 
@@ -241,24 +241,22 @@ final readonly class ResolveGapAction
             $citation->forceFill(['proposal_id' => $proposal->id])->save();
         }
         $this->storeDependencies($proposal, array_values(array_unique(array_column($payload->citations, 'item_id'))));
-
-        return $area;
     }
 
     /**
-     * A person has one limit per area across all their keys, so it counts their own drafts even where
-     * this key cannot read them. Drafts of other people count only when the caller reads them.
+     * A person has one limit across all their keys, so it counts their own drafts even where this key
+     cannot read them. Drafts of other people count only when the caller reads them.
      *
      * @throws ContractException
      */
-    private function assertBelowDraftLimits(McpReviewActorData $actor, string $area): void
+    private function assertBelowDraftLimits(McpReviewActorData $actor): void
     {
         // The stored proposal is not counted yet: its triage rows are written after these checks.
         $open = Proposal::query()->useWritePdo()->where('organisation_id', $actor->key->organisation_id)->where('status', ProposalStatusEnum::Open);
         $visible = Proposal::query()->useWritePdo()->visibleIn($actor->keyPerimeter)->where('status', ProposalStatusEnum::Open);
         $madeFromGaps = GapTriage::query()->selectRaw('1')->whereColumn('gap_triages.proposal_id', 'proposals.id');
 
-        if ($open->whereExists((clone $madeFromGaps)->where('created_by_user_id', $actor->person->id)->where('gap_triages.area', $area))->count() >= self::MAX_OPEN_DRAFTS_PER_CREATOR_AND_AREA
+        if ($open->whereExists((clone $madeFromGaps)->where('created_by_user_id', $actor->person->id))->count() >= self::MAX_OPEN_DRAFTS_PER_CREATOR
             || $visible->whereExists($madeFromGaps)->count() >= self::MAX_OPEN_DRAFTS_PER_ORGANISATION) {
             throw new ContractException(ContractErrorCodeEnum::RateLimited, 'Too many gap drafts are waiting for review. Ask a reviewer to decide some first.');
         }

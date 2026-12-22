@@ -10,6 +10,7 @@ use App\Brain\Enums\VisibilityEnum;
 use App\Models\EvidenceDependency;
 use App\Models\Item;
 use App\Models\ItemRevision;
+use App\Models\Proposal;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -28,6 +29,8 @@ final readonly class DerivedContentPerimeterService
     public const int MAX_EVALUATED_DEPENDENCIES = 5000;
 
     private const int CANDIDATE_CHUNK = 100;
+
+    private const int PROPOSAL_CHUNK = 25;
 
     private const int LOOKUP_CHUNK = 1000;
 
@@ -84,17 +87,31 @@ final readonly class DerivedContentPerimeterService
         return $hidden;
     }
 
-    /** @param Closure(Model, list<string>): list<string> $readable */
-    public function isProposalHidden(PerimeterData $perimeter, string $organisationId, string $proposalId, Closure $readable, bool $isAboutItem): bool
+    /**
+     * The hidden ones among known proposals: `evidence` cite something unreadable, and `targets` are
+     * about an item that is hidden itself.
+     *
+     * @param  list<string>  $proposalIds
+     * @param  Closure(Model, list<string>): list<string>  $readable
+     * @return array{evidence: list<string>, targets: list<string>}
+     */
+    public function hiddenProposals(PerimeterData $perimeter, string $organisationId, array $proposalIds, Closure $readable): array
     {
-        $edges = $this->read($this->edges($organisationId)->where('proposal_id', $proposalId));
-        $targetIds = ! $isAboutItem ? [] : $this->strings(Item::query()->useWritePdo()->join('proposals', static fn (JoinClause $join): JoinClause => $join
-            ->on('proposals.source_id', '=', 'items.source_id')->on('proposals.path', '=', 'items.path'))
-            ->where('proposals.id', $proposalId)->pluck('items.id')->all());
+        $hidden = ['evidence' => [], 'targets' => []];
+        foreach (array_chunk($proposalIds, self::PROPOSAL_CHUNK) as $chunk) {
+            $edges = $this->read($this->edges($organisationId)->whereIn('proposal_id', $chunk));
+            $unreadable = array_fill_keys($this->unreadable($perimeter, $this->ids($edges, 'cited'), $readable), true);
+            $hidden['evidence'] = [...$hidden['evidence'], ...(count($edges) > self::MAX_EVALUATED_DEPENDENCIES ? $chunk
+                : $this->ids(array_values(array_filter($edges, static fn (array $edge): bool => isset($unreadable[$edge['cited']]))), 'proposal'))];
 
-        return count($edges) > self::MAX_EVALUATED_DEPENDENCIES
-            || $this->unreadable($perimeter, $this->ids($edges, 'cited'), $readable) !== []
-            || $this->hiddenItems($perimeter, $organisationId, $targetIds, $readable) !== [];
+            $targets = Proposal::query()->useWritePdo()->join('items', static fn (JoinClause $join): JoinClause => $join
+                ->on('proposals.source_id', '=', 'items.source_id')->on('proposals.path', '=', 'items.path'))
+                ->whereIn('proposals.id', $chunk)->pluck('items.id', 'proposals.id')->all();
+            $hiddenItems = array_fill_keys($this->hiddenItems($perimeter, $organisationId, array_values(array_unique($this->strings($targets))), $readable), true);
+            $hidden['targets'] = [...$hidden['targets'], ...array_map(strval(...), array_keys(array_filter($targets, static fn (mixed $itemId): bool => is_string($itemId) && isset($hiddenItems[$itemId]))))];
+        }
+
+        return $hidden;
     }
 
     private function isUnlimitedOwner(PerimeterData $perimeter): bool
