@@ -14,33 +14,58 @@ type NotificationsShare = {
  * follow-up request, so a module cache is what keeps the counts on screen.
  */
 let heldUserId: string | null = null;
+let heldPermissionKey: string | null = null;
 let heldReviewScopeKey: string | null = null;
 let heldReview: ReviewShare | undefined;
 let heldNotifications: NotificationsShare | undefined;
 
-function syncHeldUser(userId: string | null): void {
-    if (heldUserId === userId) {
-        return;
-    }
-
-    heldUserId = userId;
+function clearHeldShares(): void {
     heldReviewScopeKey = null;
     heldReview = undefined;
     heldNotifications = undefined;
 }
 
+function syncHeldIdentity(
+    userId: string | null,
+    permissionKey: string | null,
+): void {
+    if (heldUserId === userId && heldPermissionKey === permissionKey) {
+        return;
+    }
+
+    heldUserId = userId;
+    heldPermissionKey = permissionKey;
+    clearHeldShares();
+}
+
 /**
- * Returns the deferred review counts, or the last ones for this user and scope
- * while Inertia reloads them.
+ * Fingerprint of the grants that decide which review counts the actor may see.
+ * A same-scope role downgrade must drop owner-only held counts.
+ */
+export function heldBadgePermissionKey(
+    role: string | null,
+    permissions: readonly string[],
+): string | null {
+    if (role === null) {
+        return null;
+    }
+
+    return `${role}:${[...permissions].sort().join('\0')}`;
+}
+
+/**
+ * Returns the deferred review counts, or the last ones for this user, scope and
+ * permission set while Inertia reloads them.
  */
 export function heldReviewShare(
     userId: string | null,
     scopeKey: string | null,
+    permissionKey: string | null,
     review: ReviewShare | undefined,
 ): ReviewShare | undefined {
-    syncHeldUser(userId);
+    syncHeldIdentity(userId, permissionKey);
 
-    if (userId === null || scopeKey === null) {
+    if (userId === null || scopeKey === null || permissionKey === null) {
         return review;
     }
 
@@ -57,14 +82,19 @@ export function heldReviewShare(
 }
 
 /**
- * Returns the deferred notifications share, or the last one for this user while
- * Inertia reloads it.
+ * Returns the deferred notifications share, or the last one for this user and
+ * permission set while Inertia reloads it.
  */
 export function heldNotificationsShare(
     userId: string | null,
+    permissionKey: string | null,
     notifications: NotificationsShare | undefined,
 ): NotificationsShare | undefined {
-    syncHeldUser(userId);
+    syncHeldIdentity(userId, permissionKey);
+
+    if (userId === null || permissionKey === null) {
+        return notifications;
+    }
 
     if (notifications !== undefined) {
         heldNotifications = notifications;
@@ -73,10 +103,30 @@ export function heldNotificationsShare(
     return notifications ?? heldNotifications;
 }
 
+/**
+ * Writes a confirmed unread count into the held share so the next visit does
+ * not restore the count from before mark-read.
+ */
+export function rememberHeldNotificationsUnreadCount(
+    userId: string | null,
+    permissionKey: string | null,
+    unreadCount: number,
+): void {
+    syncHeldIdentity(userId, permissionKey);
+
+    if (userId === null || permissionKey === null) {
+        return;
+    }
+
+    heldNotifications = {
+        unread_count: unreadCount,
+        sound_enabled: heldNotifications?.sound_enabled ?? false,
+    };
+}
+
 /** Clears the cache between unit tests. */
 export function resetHeldSharedBadges(): void {
     heldUserId = null;
-    heldReviewScopeKey = null;
-    heldReview = undefined;
-    heldNotifications = undefined;
+    heldPermissionKey = null;
+    clearHeldShares();
 }

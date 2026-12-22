@@ -13,7 +13,10 @@ import {
 import { useTranslation } from 'react-i18next';
 import { PermissionEnum } from '@/enums/permission-enum';
 import { useCan } from '@/hooks/use-can';
-import { heldReviewShare } from '@/lib/held-shared-badges';
+import {
+    heldBadgePermissionKey,
+    heldReviewShare,
+} from '@/lib/held-shared-badges';
 import { dashboard, graph } from '@/routes';
 import { index as activityIndex } from '@/routes/activity';
 import { index as clientsIndex } from '@/routes/clients';
@@ -40,6 +43,7 @@ export function useMainNavItems(): NavItem[] {
     const heldReview = heldReviewShare(
         auth.user?.id ?? null,
         perimeter ? `${perimeter.scope_type}:${perimeter.scope_id}` : null,
+        heldBadgePermissionKey(perimeter?.role ?? null, auth.permissions),
         review,
     );
 

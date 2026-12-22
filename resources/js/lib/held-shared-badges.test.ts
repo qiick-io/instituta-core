@@ -1,9 +1,17 @@
 import { beforeEach, describe, expect, it } from 'vite-plus/test';
 import {
+    heldBadgePermissionKey,
     heldNotificationsShare,
     heldReviewShare,
+    rememberHeldNotificationsUnreadCount,
     resetHeldSharedBadges,
 } from '@/lib/held-shared-badges';
+
+const ownerPermissions = heldBadgePermissionKey('owner', [
+    'can-show-users',
+    'can-review',
+]);
+const memberPermissions = heldBadgePermissionKey('member', ['can-review']);
 
 describe('held shared sidebar badges', () => {
     beforeEach(() => {
@@ -12,14 +20,19 @@ describe('held shared sidebar badges', () => {
 
     it('keeps the last review counts while the deferred prop is absent', () => {
         expect(
-            heldReviewShare('user-1', 'organisation:org-1', {
+            heldReviewShare('user-1', 'organisation:org-1', ownerPermissions, {
                 open_proposals: 2,
                 open_gaps: 1,
             }),
         ).toEqual({ open_proposals: 2, open_gaps: 1 });
 
         expect(
-            heldReviewShare('user-1', 'organisation:org-1', undefined),
+            heldReviewShare(
+                'user-1',
+                'organisation:org-1',
+                ownerPermissions,
+                undefined,
+            ),
         ).toEqual({
             open_proposals: 2,
             open_gaps: 1,
@@ -27,13 +40,13 @@ describe('held shared sidebar badges', () => {
     });
 
     it('replaces the held review counts when a new deferred payload arrives', () => {
-        heldReviewShare('user-1', 'organisation:org-1', {
+        heldReviewShare('user-1', 'organisation:org-1', ownerPermissions, {
             open_proposals: 2,
             open_gaps: 0,
         });
 
         expect(
-            heldReviewShare('user-1', 'organisation:org-1', {
+            heldReviewShare('user-1', 'organisation:org-1', ownerPermissions, {
                 open_proposals: 0,
                 open_gaps: 0,
             }),
@@ -41,34 +54,74 @@ describe('held shared sidebar badges', () => {
     });
 
     it('drops held review counts when the session scope changes', () => {
-        heldReviewShare('user-1', 'organisation:org-1', {
+        heldReviewShare('user-1', 'organisation:org-1', ownerPermissions, {
             open_proposals: 4,
             open_gaps: 0,
         });
 
         expect(
-            heldReviewShare('user-1', 'organisation:org-2', undefined),
+            heldReviewShare(
+                'user-1',
+                'organisation:org-2',
+                ownerPermissions,
+                undefined,
+            ),
+        ).toBeUndefined();
+    });
+
+    it('drops held review counts when the same-scope role is downgraded', () => {
+        heldReviewShare('user-1', 'organisation:org-1', ownerPermissions, {
+            open_proposals: 2,
+            open_gaps: 1,
+        });
+
+        expect(
+            heldReviewShare(
+                'user-1',
+                'organisation:org-1',
+                memberPermissions,
+                undefined,
+            ),
         ).toBeUndefined();
     });
 
     it('keeps the last notifications share while the deferred prop is absent', () => {
-        heldNotificationsShare('user-1', {
+        heldNotificationsShare('user-1', ownerPermissions, {
             unread_count: 3,
             sound_enabled: true,
         });
 
-        expect(heldNotificationsShare('user-1', undefined)).toEqual({
+        expect(
+            heldNotificationsShare('user-1', ownerPermissions, undefined),
+        ).toEqual({
             unread_count: 3,
             sound_enabled: true,
         });
     });
 
+    it('keeps a confirmed mark-read count across the next deferred gap', () => {
+        heldNotificationsShare('user-1', ownerPermissions, {
+            unread_count: 2,
+            sound_enabled: false,
+        });
+        rememberHeldNotificationsUnreadCount('user-1', ownerPermissions, 0);
+
+        expect(
+            heldNotificationsShare('user-1', ownerPermissions, undefined),
+        ).toEqual({
+            unread_count: 0,
+            sound_enabled: false,
+        });
+    });
+
     it('drops held badges when the signed-in user changes', () => {
-        heldNotificationsShare('user-1', {
+        heldNotificationsShare('user-1', ownerPermissions, {
             unread_count: 3,
             sound_enabled: false,
         });
 
-        expect(heldNotificationsShare('user-2', undefined)).toBeUndefined();
+        expect(
+            heldNotificationsShare('user-2', ownerPermissions, undefined),
+        ).toBeUndefined();
     });
 });
