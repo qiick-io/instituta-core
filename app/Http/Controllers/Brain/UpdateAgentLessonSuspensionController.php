@@ -20,7 +20,11 @@ final class UpdateAgentLessonSuspensionController extends Controller
         $reviewer = $request->user('web');
         abort_unless($reviewer instanceof User, 403);
         try {
-            $update->execute($sessions->requirePerimeter($request), $proposal, $reviewer, $request->boolean('is_suspended'), $request->validated('lesson_review_hash'));
+            $update->execute(
+                $sessions->requirePerimeter($request), $proposal, $reviewer, $request->boolean('is_suspended'), $request->validated('lesson_review_hash'),
+                $request->has('is_lesson_removing_check') ? $request->boolean('is_lesson_removing_check') : null,
+                $request->validated('note'),
+            );
         } catch (ContractException $exception) {
             return back()->withErrors(['lesson_review_hash' => $exception->getMessage()]);
         }

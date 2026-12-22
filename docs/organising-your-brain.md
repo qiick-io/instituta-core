@@ -142,9 +142,9 @@ An eligible owner key can request native trust, visibility or company-level shar
 
 ### Reviewing agent lessons
 
-Select the pilot product in **Review → Proposals** and open the lesson. Check the situation, what happened, the outcome, the scope and expiry, and the exact takeaway proposed for recall. For a success, capture what worked and under which conditions. For a mistake, capture what to try next time. Describe the process and leave out names and personal details. Verify the takeaway against the governing rules and the task record before choosing **Approve lesson**. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. If you issued the key that submitted the lesson, another eligible reviewer must approve it. You can approve it yourself only when you are the sole reviewer and the product does not require four-eyes.
+Select the pilot product in **Review → Proposals** and open the lesson. Check the situation, what happened, the outcome, the scope and expiry, and the exact takeaway proposed for recall. For a success, capture what worked and under which conditions. For a mistake, capture what to try next time. Describe the process and leave out names and personal details. Open the linked records under **Pinned task records** to inspect the supporting evidence. Verify the takeaway against those records and the governing rules before choosing **Approve lesson**. Confirm your identity when prompted. Record whether the takeaway removes a check or step and explain any removal in the decision note. Keep suspected causes out of the observed result unless the record confirms them. Reject unclear, incorrect or unsafe submissions and ask for a new draft when the text needs to change. Reload the review if Instituta reports that the preview changed. Expired drafts cannot be approved. If you issued the key that submitted the lesson, another eligible reviewer must approve it. You can approve it yourself only when you are the sole reviewer and the product does not require four-eyes.
 
-Open an approved lesson's proposal to review the stored text. If you have deletion access, choose **Propose lesson removal** to open a deletion for review. Approval removes the lesson text and its live citation. Rejecting a lesson draft also deletes its text.
+Open an approved lesson's proposal to review the stored text. If you have deletion access, choose **Propose lesson removal** to open a deletion for review. Approval removes the lesson text, its pinned references and delivery records. Rejecting a lesson draft also deletes its text. For an immediate pause, use **Suspend lesson recall**. Restoring recall requires explicit review of the current revision. If a pinned record changed or is no longer available, submit a fresh draft with current evidence. An expired lesson or a lesson approved before evidence was required also needs a fresh draft.
 
 #### Drafts from corrections and other signals
 
@@ -156,7 +156,7 @@ php artisan instituta:lesson-drafts <product-uuid> user_correction on
 
 Tell the agent when to draft: "After a user corrects you, submit a lesson with `signal: user_correction` and the path of the ticket summary as `occurrence_ref`. Leave out names and customer details." These are ordinary drafts. Nobody receives them before a reviewer approves them.
 
-The agent must cite a task record it can read, such as a short ticket summary stored in Instituta. Add the path prefix of those records to its key, for example `tasks` next to `agent-lessons`. A path prefix covers writing as well as reading, so set the product to **Always review** if the agent should not publish there.
+The agent must cite a task record it can read, such as a short ticket summary stored in Instituta, and supply one to three readable evidence pins at fixed revisions. Add the path prefix of those records to its key, for example `tasks` next to `agent-lessons`. A path prefix covers writing as well as reading, so set the product to **Always review** if the agent should not publish there.
 
 One key issuer can open 3 automatic drafts a day in a product. Change it with `--daily-limit`, from 1 to 20:
 
@@ -164,7 +164,7 @@ One key issuer can open 3 automatic drafts a day in a product. Change it with `-
 php artisan instituta:lesson-drafts <product-uuid> user_correction on --daily-limit=6
 ```
 
-In **Review → Proposals** a badge shows how many similar drafts are open. Open one to see where it came from, how many separate tasks reported it, and the other drafts with their full text. Check whether they disagree. You see the text only if you can read the task record it came from. Otherwise the page shows a notice and another reviewer must decide. If the record was deleted, the lesson is no longer delivered and you can only reject the draft or propose its removal. Approve or reject each draft on its own page. After a decision the page still links to the rest of the group. The task count helps you decide what to read first. It is not proof.
+In **Review → Proposals** a badge shows how many similar drafts are open. Open one to see where it came from, how many separate tasks reported it, and the other drafts with their full text. Check whether they disagree. To see the text, you must be able to read the original task record and the pinned evidence. Otherwise the page shows a notice and another reviewer must decide. If the record was deleted, the lesson is no longer delivered and you can only reject the draft or propose its removal. Approve or reject each draft on its own page. After a decision the page still links to the rest of the group. The task count helps you decide what to read first. It is not proof.
 
 #### Reviewer minutes
 
@@ -178,7 +178,7 @@ The goal is a median at least 30% below the manual baseline. Read the sample siz
 
 #### Switches and pilot keys
 
-Capture and recall use separate settings in the `agent_lessons` group of the existing product settings. Both default to off. For the pilot, an operator sets `is_agent_lesson_capture_enabled` to true for the designated product. Issue each participant a separate key in that product with `brain:read` and `brain:write`, the `agent-lessons` path prefix, and only the visibility they need. Leave native publish, delete and source-management abilities off. This capture release does not deliver lessons in context. Any future recall uses the approved text as untrusted evidence.
+Capture and recall use separate settings in the `agent_lessons` group of the existing product settings. Both default to off. For the pilot, an operator sets `is_agent_lesson_capture_enabled` to true for the designated product. Issue each participant a separate key in that product with `brain:read` and `brain:write`, the `agent-lessons` path prefix and the narrowest prefixes and visibility needed for the supporting task records. Leave native publish, delete and source-management abilities off. When the operator enables recall separately, the exact approved text appears as quoted evidence below governing guidance.
 
 From the application's operator console (`php artisan tinker`), use the designated product and organisation UUIDs:
 

@@ -26,6 +26,7 @@ final class UpdateBrainProposalStatusRequest extends FormRequest
             'status' => ['required', 'string', Rule::in(['accepted', 'rejected'])],
             'note' => ['nullable', 'string', 'max:2000'],
             'lesson_review_hash' => ['nullable', 'string', 'regex:/\A[a-f0-9]{64}\z/'],
+            'is_lesson_removing_check' => ['sometimes', 'required', 'boolean'],
         ];
     }
 }

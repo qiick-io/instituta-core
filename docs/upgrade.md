@@ -22,13 +22,15 @@ Run the normal upgrade. It adds columns to `contract_calls` and creates the dail
 
 ## Agent lesson recall
 
-Run the normal upgrade to add the delivery table and the lesson suspension field. Existing lesson submissions, human approvals and credentials are kept. Product recall stays off by default. Run `php artisan instituta:lesson-recall <product-uuid> on` for the pilot product or use `off` to suspend its recall. For an activity-scoped pilot key, set `--lesson-activity` when issuing a product credential through `instituta:key:create`.
+Run the normal upgrade, then run `php artisan instituta:backfill-account-erasure` to remove lesson records linked to accounts already erased. Reviewers can read retained older lessons in **Review → Proposals**. An approval from before pinned evidence was required is ineligible for recall. Submit a fresh draft with current task records to replace it. Product recall defaults to off. Use `php artisan instituta:lesson-recall <product-uuid> on` for an opted-in product or `off` to stop recall. For an activity-scoped pilot key, set `--lesson-activity` when issuing a product credential through `instituta:key:create`.
 
-Reviewers can suspend or resume recall for an individual published lesson from its proposal review page. Each change is audited and takes effect on the next context request, including in pinned sessions. Before serving MCP traffic after a restore, keep recall disabled until later lesson withdrawals, suspension changes, erasure actions and credential revocations have been reapplied. Restored lesson records remain subject to current screening and expiry.
+The proposal review page shows the current recall status. If policy changed, suspend the lesson and then approve and resume after checking the current evidence and policy. Expired lessons or lessons with changed evidence need a fresh draft. Existing signed approvals remain valid through application key rotation while their signing key is listed in `APP_PREVIOUS_KEYS`.
+
+Before reopening a restored instance, run `php artisan instituta:quarantine-restored-lessons --force` while requests and workers are isolated. It removes restored lesson payloads, occurrences, submissions and delivery records and switches capture, recall and automatic draft signals off. Reconcile later user erasures and client offboarding before reopening access. [Backup and restore runbook](runbooks/backup.md#restore)
 
 ## Agent lesson drafts from signals
 
-Run the normal upgrade to add the draft source and duplicate signature to lessons, and the tables for task records, submissions and review times. Existing lessons are unchanged. All four signals stay off. Enable one with `php artisan instituta:lesson-drafts <product-uuid> <signal> on`.
+Run the normal upgrade to add the draft source and duplicate signature to lessons, and the tables for task records, submissions and review times. Older drafts without pins require a new submission with current evidence before approval. All four signals default to off. Enable one with `php artisan instituta:lesson-drafts <product-uuid> <signal> on`.
 
 Two rules now apply to every lesson. The person who issued the submitting key cannot approve it while another eligible reviewer exists. Lessons that quote a credential inside a sentence are refused, and an already approved one with such text is no longer recalled.
 

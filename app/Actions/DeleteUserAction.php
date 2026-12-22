@@ -71,7 +71,9 @@ class DeleteUserAction
             // Lock and revoke the keys of the person and their agents at any depth, then clear their
             // Idempotency-Keys (#379), before the access eraser detaches the agents.
             $forget = app(ForgetIdempotencyKeysAction::class);
-            $forget->forgetBatchActors($forget->forPrincipals($principalIds));
+            $ownedPrincipalIds = $forget->forPrincipals($principalIds);
+            $forget->forgetBatchActors($ownedPrincipalIds);
+            app(EraseAgentLessonsAction::class)->execute([$databaseKey], $principalIds, $ownedPrincipalIds);
             app(McpOAuthEraser::class)->erase($databaseKey, $publicId, McpOAuthEraser::ANONYMISE);
             app(AccessEraser::class)->erase($databaseKey, $publicId, AccessEraser::ANONYMISE);
             app(SettingsEraser::class)->erase($databaseKey, $publicId, 'anonymise');

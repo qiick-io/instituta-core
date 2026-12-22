@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
+use App\Brain\Data\PerimeterData;
 use App\Brain\Enums\ItemStatusEnum;
 use App\Brain\Enums\RuleSeverityEnum;
 use App\Brain\Enums\TrustLevelEnum;
@@ -43,16 +44,20 @@ final readonly class PublishNativeProposalAction
         private ActivityEventLoggerService $activity,
     ) {}
 
-    public function execute(Proposal $proposal, Source $source, ?Item $current, ?string $reviewerId = null, ?string $note = null, ApiKey|User|null $directActor = null, ?string $lessonReviewHash = null): Proposal
+    public function execute(Proposal $proposal, Source $source, ?Item $current, ?string $reviewerId = null, ?string $note = null, ApiKey|User|null $directActor = null, ?string $lessonReviewHash = null, ?PerimeterData $reviewerPerimeter = null, ?bool $isLessonRemovingCheck = null): Proposal
     {
         // Callers hold the organisation and source locks shared with move acceptance and cutover.
         if ($source->scope_rewrite_id !== null) {
             throw new ContractException(ContractErrorCodeEnum::InvalidChange, 'The source is being moved. Re-read its scope and retry after the move finishes.');
         }
 
-        $lesson = app(AgentLessonService::class)->forPublication($proposal, $source, $directActor === null ? $reviewerId : null, $lessonReviewHash);
+        $lessons = app(AgentLessonService::class);
+        $lesson = $lessons->forPublication($proposal, $source, $directActor === null ? $reviewerId : null, $lessonReviewHash, $reviewerPerimeter);
         $isCreate = $proposal->action === ProposalActionEnum::Create;
         $isDelete = $proposal->action === ProposalActionEnum::Delete;
+        $reviewedPolicy = $lesson !== null && $isCreate && $reviewerPerimeter !== null
+            ? $lessons->assertReviewedContent($lesson, $lessonReviewHash, $reviewerPerimeter, $isLessonRemovingCheck, $note)
+            : null;
         $restore = $proposal->action === ProposalActionEnum::Restore
             ? app(NativePublishingPolicyService::class)->restoreTarget($proposal, $source, $current)
             : null;
@@ -111,8 +116,9 @@ final readonly class PublishNativeProposalAction
         if ($isDelete) {
             $lesson?->delete();
             $item->delete();
-        } else {
-            $lesson?->forceFill(['item_id' => $item->id, 'native_revision_id' => $revision->id])->save();
+        } elseif ($lesson !== null && $reviewerId !== null && $reviewedPolicy !== null) {
+            $lesson->forceFill(['item_id' => $item->id, 'native_revision_id' => $revision->id]);
+            $lessons->recordApproval($lesson, $reviewerId, $reviewedPolicy, $note);
         }
 
         $vault = $this->snapshots->publishNativeRevision($source, $revision, $isDelete);

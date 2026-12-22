@@ -9,6 +9,10 @@ What to do first when the product is down, slow, or something leaked (fleet conv
 3. **Contain:** `php artisan down --secret=<token>` keeps users out while you can still reach the app; `php artisan queue:pause` (or stop the workers) stops a runaway job.
 4. **Recover:** roll back (`deploy.md`) or restore (`backup.md`), then `php artisan up`.
 
+## Agent lesson incident
+
+Disable affected product recall with `php artisan instituta:lesson-recall <product-id> off`. Use the source and proposal references from restricted audit to inspect the approved revision. Withdraw unsafe lessons through the original proposal and confirm the next context and exact read omit the lesson, including for a session created before the withdrawal. Previously delivered transcripts may still contain it. For recovery from a backup, follow the [restore procedure](backup.md#restore).
+
 ## Who to tell
 
 - The users affected, when their data or their work is affected, with what happened and what they need to do.

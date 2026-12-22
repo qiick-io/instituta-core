@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\CreateApiKeyAction;
+use App\Actions\DeleteUserAction;
 use App\Actions\ForgetIdempotencyKeysAction;
 use App\Actions\GrantOrganisationAccessAction;
 use App\Actions\ProvisionNativeSourceAction;
@@ -15,6 +16,7 @@ use App\Enums\ProposalStatusEnum;
 use App\Models\AgentLesson;
 use App\Models\Company;
 use App\Models\Item;
+use App\Models\ItemRevision;
 use App\Models\Organisation;
 use App\Models\Product;
 use App\Models\Proposal;
@@ -36,6 +38,7 @@ use Inertia\Testing\AssertableInertia as Assert;
 use Qiick\Settings\Contracts\SettingsContract;
 use Qiick\Settings\ScopeRef;
 use Symfony\Component\Yaml\Yaml;
+use Tests\Support\LessonEvidenceFixture;
 
 beforeEach(function (): void {
     config(['instituta.mcp.enabled' => true]);
@@ -52,7 +55,8 @@ beforeEach(function (): void {
 function draftProduct(bool $isEnabled = true): Product
 {
     $product = Product::factory()->for(test()->company)->create();
-    app(ProvisionNativeSourceAction::class)->execute($product, test()->owner);
+    $source = app(ProvisionNativeSourceAction::class)->execute($product, test()->owner);
+    LessonEvidenceFixture::create($source, 'tasks/support-evidence.md');
     if ($isEnabled) {
         app(SettingsContract::class)->set([
             AgentLessonService::CAPTURE_ENABLED => true,
@@ -93,12 +97,16 @@ function draftKey(Product $product, bool $canPublish = false, VisibilityEnum $vi
 /** @param array<string, mixed> $overrides @param array<string, string> $headers */
 function submitDraft(array $overrides = [], ?string $key = null, array $headers = []): TestResponse
 {
+    $revision = ItemRevision::query()->where('product_id', $overrides['scope']['product_id'] ?? test()->product->id)
+        ->where('path', 'tasks/support-evidence.md')->first();
+
     return test()->postJson('/mcp', [
         'jsonrpc' => '2.0',
         'id' => 1,
         'method' => 'tools/call',
         'params' => ['name' => 'instituta_propose', 'arguments' => [
             'kind' => 'lesson',
+            'evidence' => $revision === null ? [] : [['item_id' => $revision->item_id, 'revision_id' => $revision->id]],
             'activity_type' => 'support',
             'outcome_kind' => 'mistake',
             'situation' => 'Drafting a return reply from the product help article.',
@@ -129,11 +137,20 @@ function draftReviewSession(?Product $product = null, ?User $user = null): void
     ]);
 }
 
+function draftReviewHash(AgentLesson $lesson): string
+{
+    $perimeter = app(BrainRequestScopeService::class)->forScope(test()->principal, ScopeTypeEnum::Product, $lesson->product_id);
+
+    return app(BrainPerimeterActorResolverService::class)->forRecipient(
+        test()->owner, fn () => app(AgentLessonService::class)->review($lesson, $perimeter)['review_hash'],
+    );
+}
+
 function decideDraft(AgentLesson $lesson, string $status = 'accepted'): TestResponse
 {
     return test()->patch(route('review.proposals.update', $lesson->proposal_id), [
         'status' => $status,
-        'lesson_review_hash' => $status === 'accepted' ? app(AgentLessonService::class)->review($lesson)['review_hash'] : null,
+        'is_lesson_removing_check' => false, 'lesson_review_hash' => $status === 'accepted' ? draftReviewHash($lesson) : null,
     ])->assertSessionHasNoErrors();
 }
 
@@ -228,6 +245,35 @@ it('counts one task once and one more task as a second occurrence of the same dr
     expect(submittedDraft(['occurrence_ref' => 'TICKET-2'])->id)->not->toBe($first->id);
 });
 
+it('requires pinned evidence for automatic drafts and keeps different pin sets separate', function (): void {
+    submitDraft(['evidence' => []])->assertJsonPath('result.isError', true)->assertSee('[validation_failed]', false);
+    $original = submittedDraft();
+    $source = Source::query()->where('product_id', $this->product->id)->sole();
+    $secondPin = LessonEvidenceFixture::create($source, 'tasks/second-evidence.md');
+    $thirdPin = LessonEvidenceFixture::create($source, 'tasks/third-evidence.md');
+    $different = submittedDraft(['occurrence_ref' => 'TICKET-2', 'evidence' => [$secondPin, $thirdPin]]);
+
+    expect($different->id)->not->toBe($original->id)->and($different->content_signature)->toBe($original->content_signature);
+    submitDraft(['occurrence_ref' => 'TICKET-1', 'evidence' => [$thirdPin, $secondPin]])
+        ->assertJsonPath('result.structuredContent.id', $different->proposal_id);
+    expect(DB::table('agent_lesson_occurrences')->where('lesson_id', $original->id)->count())->toBe(1)
+        ->and(DB::table('agent_lesson_occurrences')->where('lesson_id', $different->id)->count())->toBe(2);
+});
+
+it('withholds approval when the reviewer can read the original task but its evidence has changed', function (): void {
+    $lesson = submittedDraft();
+    draftReviewSession();
+    $hash = draftReviewHash($lesson);
+    Item::query()->whereKey($lesson->evidence[0]['item_id'])->update(['content_hash' => hash('sha256', 'Updated evidence')]);
+    $this->get(route('review.proposals.show', $lesson->proposal_id))->assertInertia(fn (Assert $page) => $page
+        ->where('isLessonHidden', false)->where('isLessonEvidenceUnavailable', true)
+        ->where('lesson', null)->where('lessonGroup', null)->etc());
+    $this->patch(route('review.proposals.update', $lesson->proposal_id), [
+        'status' => 'accepted', 'is_lesson_removing_check' => false, 'lesson_review_hash' => $hash,
+    ])->assertSessionHasErrors('status');
+    expect($lesson->refresh()->native_revision_id)->toBeNull();
+});
+
 it('resolves every reference to one task record and refuses records outside the perimeter', function (): void {
     $task = Item::query()->where('stable_key', 'TICKET-1')->sole();
     $first = submittedDraft();
@@ -314,14 +360,14 @@ it('shows and delivers a lesson only to readers of its task record', function ()
     app(GrantOrganisationAccessAction::class)->execute($internal, $this->organisation, RoleEnum::Owner, VisibilityEnum::Internal);
     draftReviewSession(user: $internal);
     $url = route('review.proposals.show', $id);
-    $hash = app(AgentLessonService::class)->review($hidden)['review_hash'];
+    $hash = draftReviewHash($hidden);
     $this->get($url)->assertDontSee($hash)->assertDontSee($hidden->takeaway)->assertInertia(fn (Assert $page) => $page
         ->where('lesson', null)->where('lessonGroup', null)->where('isLessonHidden', true)->where('canDecide', false)->etc());
     $this->get(route('review.proposals.show', $open->proposal_id))->assertInertia(fn (Assert $page) => $page
         ->where('lessonGroup.similar', [])->where('lesson.takeaway', $open->takeaway)->etc());
     $this->get(route('review.proposals.index'))->assertInertia(fn (Assert $page) => $page->where('similarLessonCounts', [$open->proposal_id => 0])->etc());
     foreach (['accepted', 'rejected'] as $status) {
-        $this->patch(route('review.proposals.update', $id), ['status' => $status, 'lesson_review_hash' => $hash])->assertSessionHasErrors('status');
+        $this->patch(route('review.proposals.update', $id), ['status' => $status, 'is_lesson_removing_check' => false, 'lesson_review_hash' => $hash])->assertSessionHasErrors('status');
     }
     expect($hidden->refresh()->native_revision_id)->toBeNull();
 
@@ -343,7 +389,7 @@ it('shows and delivers a lesson only to readers of its task record', function ()
     $this->patch(route('review.proposals.lesson.update', $id), ['is_suspended' => true])->assertSessionHasNoErrors();
     draftReviewSession(user: $internal);
     $this->patch(route('review.proposals.lesson.update', $id), [
-        'is_suspended' => false, 'lesson_review_hash' => app(AgentLessonService::class)->review($hidden->refresh())['review_hash'],
+        'is_suspended' => false, 'is_lesson_removing_check' => false, 'lesson_review_hash' => draftReviewHash($hidden->refresh()),
     ])->assertSessionHasErrors('lesson_review_hash');
     expect($hidden->refresh()->suspended_at)->not->toBeNull();
 
@@ -358,12 +404,12 @@ it('shows and delivers a lesson only to readers of its task record', function ()
 
 it('lets a reviewer only discard a draft whose task record is gone', function (): void {
     $lesson = submittedDraft();
-    $hash = app(AgentLessonService::class)->review($lesson)['review_hash'];
+    $hash = draftReviewHash($lesson);
     Item::query()->where('stable_key', 'TICKET-1')->sole()->delete();
     draftReviewSession();
     $this->get(route('review.proposals.show', $lesson->proposal_id))->assertDontSee($hash)
         ->assertInertia(fn (Assert $page) => $page->where('lesson', null)->where('isLessonHidden', true)->where('canDecide', true)->etc());
-    $this->patch(route('review.proposals.update', $lesson->proposal_id), ['status' => 'accepted', 'lesson_review_hash' => $hash])->assertSessionHasErrors('status');
+    $this->patch(route('review.proposals.update', $lesson->proposal_id), ['status' => 'accepted', 'is_lesson_removing_check' => false, 'lesson_review_hash' => $hash])->assertSessionHasErrors('status');
     decideDraft($lesson, 'rejected');
     $this->assertDatabaseEmpty('agent_lessons');
 });
@@ -371,7 +417,7 @@ it('lets a reviewer only discard a draft whose task record is gone', function ()
 it('lets the author approve a lesson only while no other reviewer is eligible', function (array $input): void {
     $lesson = submittedDraft($input);
     draftReviewSession();
-    $approval = ['status' => 'accepted', 'lesson_review_hash' => app(AgentLessonService::class)->review($lesson)['review_hash']];
+    $approval = ['status' => 'accepted', 'is_lesson_removing_check' => false, 'lesson_review_hash' => draftReviewHash($lesson)];
     $reviewer = User::factory()->create();
     app(GrantOrganisationAccessAction::class)->execute($reviewer, $this->organisation, RoleEnum::Owner);
     $this->patch(route('review.proposals.update', $lesson->proposal_id), $approval)->assertSessionHasErrors('status');
@@ -459,7 +505,7 @@ it('shows similar and contradicting drafts together and keeps one approval per d
 
     // The reviewed text of one draft cannot approve another one.
     $this->patch(route('review.proposals.update', $second->proposal_id), [
-        'status' => 'accepted', 'lesson_review_hash' => app(AgentLessonService::class)->review($first)['review_hash'],
+        'status' => 'accepted', 'is_lesson_removing_check' => false, 'lesson_review_hash' => draftReviewHash($first),
     ])->assertSessionHasErrors('status');
     decideDraft($first, 'rejected');
     expect(AgentLesson::query()->find($first->id))->toBeNull()
@@ -549,3 +595,24 @@ it('deletes occurrences with the draft and review times with the product', funct
     $bare->delete();
     $this->assertDatabaseEmpty('agent_lesson_review_times');
 });
+
+it('clears automatic draft occurrences and submission receipts during erasure and restore quarantine', function (bool $isRestore): void {
+    $lesson = submittedDraft();
+    draftReviewSession();
+    submitDraft(['occurrence_ref' => 'TICKET-2'], headers: ['Idempotency-Key' => (string) Str::uuid7()])
+        ->assertJsonPath('result.structuredContent.id', $lesson->proposal_id);
+    $this->assertDatabaseCount('agent_lesson_occurrences', 2);
+    $this->assertDatabaseCount('agent_lesson_submissions', 2);
+
+    if ($isRestore) {
+        $this->artisan('instituta:quarantine-restored-lessons', ['--force' => true])->assertSuccessful();
+        expect(app(AgentLessonService::class)->isEnabled($this->organisation->id, $this->product->id, AgentLessonSignalEnum::UserCorrection->settingKey()))->toBeFalse();
+    } else {
+        app(DeleteUserAction::class)->execute($this->owner);
+    }
+
+    $this->assertDatabaseEmpty('agent_lessons');
+    $this->assertDatabaseEmpty('agent_lesson_occurrences');
+    $this->assertDatabaseEmpty('agent_lesson_submissions');
+    $this->assertDatabaseHas('proposals', ['id' => $lesson->proposal_id, 'status' => ProposalStatusEnum::Rejected->value, 'body' => null]);
+})->with(['account erasure' => false, 'restored backup' => true]);
