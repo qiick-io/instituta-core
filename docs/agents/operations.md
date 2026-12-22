@@ -331,7 +331,7 @@ _Required before the first stable release_ (the fleet's definition: the first CH
 
 ## F41 CVE for every security advisory
 
-**Rule.** For released software, including packages distributed through Packagist, every fix of a vulnerability follows this procedure, the qiick reading of ISO/IEC 29147 (disclosure) and ISO/IEC 30111 (handling):
+**Rule.** Every fix of a vulnerability follows this procedure, the qiick reading of ISO/IEC 29147 (disclosure) and ISO/IEC 30111 (handling):
 
 1. **Acknowledge** the private report within 72 hours (F19) and agree a disclosure date with the reporter.
 2. **Draft the advisory** on the repo's Security tab from the report: affected and patched versions, severity (CVSS 4.0), the CWE, credit to the reporter.
@@ -346,7 +346,7 @@ _Required before the first stable release_ (the fleet's definition: the first CH
 
 **Checked by.** F41 in the conventions check: `SECURITY.md` mentions the CVE. `scripts/check-repo-settings.mjs` in app-ui: every published advisory of the repo has a `cve_id`, and an advisory list it cannot read is reported as such, never as empty. Advisories published before 2026-11-29 without one (six in externa-core) are remediated by requesting the ID on each, tracked in that repo's adoption issue; GitHub accepts CVE requests on published advisories.
 
-**Exceptions.** A product with no public release and only maintainer-operated instances may fix a vulnerability in a normal pull request to `develop`. Keep the pull request factual and omit reproduction instructions. The maintainer merges and deploys the fix promptly. A vulnerability introduced and fixed between releases also needs no advisory or CVE. Record these fixes under `Security` in the CHANGELOG.
+**Exceptions.** An advisory for a vulnerability that never reached a release (found and fixed between two releases) needs no advisory and no CVE; the CHANGELOG `Security` entry is enough.
 
 ## F42 OWASP API Security Top 10 and CWE Top 25 traceability
 

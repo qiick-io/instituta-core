@@ -6,7 +6,6 @@ namespace App\Http\Middleware;
 
 use App\Models\User;
 use Closure;
-use Illuminate\Auth\SessionGuard;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Symfony\Component\HttpFoundation\Response;
@@ -22,7 +21,7 @@ final class EnsureActiveBrowserSessionMiddleware
         $guard = Auth::guard('web');
         $user = $guard->user();
 
-        if ($guard instanceof SessionGuard && $user instanceof User && (! $user->is_active
+        if ($user instanceof User && (! $user->is_active
             || $request->session()->get(self::VERSION) !== $user->browser_session_version)) {
             $guard->logoutCurrentDevice();
             $request->session()->invalidate();
