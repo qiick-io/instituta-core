@@ -50,10 +50,12 @@ final class BrainMapService
     }
 
     /**
-     * @param  Collection<string, mixed>  $counts
+     * Every known area with its count, then the unknown ones that hold items.
+     *
+     * @param  Collection<array-key, mixed>  $counts
      * @return list<array{area: string, count: int, empty: bool}>
      */
-    private function areasFromCounts(PerimeterData $perimeter, Collection $counts): array
+    public function areasFromCounts(PerimeterData $perimeter, Collection $counts): array
     {
         $rows = [];
         foreach (self::AREAS as $area) {

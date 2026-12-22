@@ -20,7 +20,6 @@ use App\Services\ProposalQueryService;
 use Carbon\CarbonInterface;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 
 /**
  * The numbers and short lists of the dashboard overview, always inside the signed-in user's
@@ -40,8 +39,8 @@ final class DashboardOverviewMetricsService
     /** An active key expiring within this many days counts as "expiring soon". */
     private const int KEY_EXPIRY_WARNING_DAYS = 30;
 
-    /** @var array<string, Collection<int, string>> */
-    private array $authorisedItemIdsByPerimeter = [];
+    /** @var array<string, Collection<int, \stdClass>> */
+    private array $authorisedItemsByPerimeter = [];
 
     public function __construct(
         private readonly BrainMapService $map,
@@ -82,7 +81,7 @@ final class DashboardOverviewMetricsService
      */
     public function contentStats(PerimeterData $perimeter): array
     {
-        $itemIds = $this->authorisedItemIds($perimeter);
+        $itemIds = $this->authorisedItems($perimeter)->pluck('id');
         $areas = $this->areas($perimeter);
 
         return [
@@ -119,17 +118,7 @@ final class DashboardOverviewMetricsService
      */
     public function sources(PerimeterData $perimeter): array
     {
-        $itemIds = $this->authorisedItemIds($perimeter);
-        $itemCountsBySourceId = [];
-
-        foreach ($itemIds->chunk(BrainMapService::ITEM_ID_BATCH_SIZE) as $ids) {
-            $counts = Item::query()->whereIn('id', $ids)
-                ->select('source_id', DB::raw('count(*) as aggregate'))->groupBy('source_id')->pluck('aggregate', 'source_id');
-
-            foreach ($counts as $sourceId => $aggregate) {
-                $itemCountsBySourceId[$sourceId] = ($itemCountsBySourceId[$sourceId] ?? 0) + (int) $aggregate;
-            }
-        }
+        $itemCountsBySourceId = $this->authorisedItems($perimeter)->countBy('source_id');
 
         return array_map(fn (array $source): array => [
             'id' => (string) $source['id'],
@@ -234,20 +223,19 @@ final class DashboardOverviewMetricsService
         return $rows;
     }
 
-    /**
-     * The database groups area names by the column's collation, so it must see every item at once.
-     *
-     * @return list<array{area: string, count: int, empty: bool}>
-     */
+    /** @return list<array{area: string, count: int, empty: bool}> */
     private function areas(PerimeterData $perimeter): array
     {
-        return once(fn (): array => $this->map->areas($perimeter));
+        return $this->map->areasFromCounts($perimeter, $this->authorisedItems($perimeter)->countBy('area'));
     }
 
     /**
-     * @return Collection<int, string>
+     * One query decides which items every number on the page counts. The window gives names that the
+     * column's collation treats as equal one spelling, the oldest item's, so PHP can group them.
+     *
+     * @return Collection<int, \stdClass>
      */
-    private function authorisedItemIds(PerimeterData $perimeter): Collection
+    private function authorisedItems(PerimeterData $perimeter): Collection
     {
         $key = implode(':', [
             $perimeter->principalId,
@@ -259,8 +247,11 @@ final class DashboardOverviewMetricsService
             implode(',', $perimeter->pathPrefixes),
         ]);
 
-        return $this->authorisedItemIdsByPerimeter[$key] ??= Item::query()
+        return $this->authorisedItemsByPerimeter[$key] ??= Item::query()
             ->withinPerimeter($perimeter)
-            ->pluck('id');
+            ->select(['id', 'source_id'])
+            ->selectRaw('FIRST_VALUE(area) OVER (PARTITION BY area ORDER BY id) AS area')
+            ->toBase()
+            ->get();
     }
 }
