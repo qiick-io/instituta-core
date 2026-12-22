@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Brain\Enums\ScopeTypeEnum;
+use App\Enums\ProposalStatusEnum;
 use App\Models\Company;
 use App\Models\Item;
 use App\Models\Organisation;
@@ -15,6 +16,7 @@ use App\Services\Authorization\BrainPerimeterQueryService;
 use App\Services\BrainRequestScopeService;
 use App\Services\ProposalQueryService;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 it('matches listing visibility when checking a notification for one proposal', function (): void {
     if (DB::getDriverName() !== 'mysql') {
@@ -81,4 +83,49 @@ it('avoids building the overlap perimeter when there is no other open proposal f
         DB::connection()->disableQueryLog();
         DB::connection()->flushQueryLog();
     }
+});
+
+it('reads one ordered page of proposals without sorting the rest or loading bodies', function (): void {
+    if (DB::getDriverName() !== 'mysql') {
+        $this->markTestSkipped('This regression exercises the MySQL proposal plan.');
+    }
+
+    $organisation = Organisation::factory()->create();
+    $principal = Principal::factory()->for($organisation)->create();
+    $grant = createBrainGrant([
+        'principal_id' => $principal->id,
+        'scope_type' => ScopeTypeEnum::Organisation,
+        'scope_id' => $organisation->id,
+    ]);
+    $perimeter = app(BrainRequestScopeService::class)->fromGrant($principal, $grant);
+    $first = Proposal::factory()->for($organisation)->create(['scope_id' => $organisation->id]);
+    $newest = now()->startOfSecond();
+    // Decided proposals and a long open list make the ordered index the cheaper plan, as on a used instance.
+    $rows = array_map(fn (int $age): array => [
+        ...$first->getRawOriginal(), 'id' => (string) Str::uuid(), 'path' => "notes/{$age}.md",
+        'status' => $age < 300 ? ProposalStatusEnum::Open->value : ProposalStatusEnum::Rejected->value,
+        'created_at' => $newest->copy()->addMinutes(600 - $age),
+    ], range(0, 599));
+    Proposal::query()->insert($rows);
+    DB::statement('ANALYZE TABLE proposals');
+    $sortedRows = fn (): int => (int) DB::selectOne("SHOW SESSION STATUS LIKE 'Sort_rows'")->Value;
+
+    app(BrainPerimeterActorResolverService::class)->forRecipient($principal->user, function () use ($perimeter, $rows, $sortedRows): void {
+        $service = app(ProposalQueryService::class);
+        $service->listForUi($perimeter, ProposalStatusEnum::Open);
+        $sortedBefore = $sortedRows();
+        DB::enableQueryLog();
+        $page = $service->listForUi($perimeter, ProposalStatusEnum::Open);
+        $listQueries = collect(DB::getRawQueryLog())->pluck('raw_query')
+            ->filter(fn (string $sql): bool => str_contains($sql, 'order by `created_at` desc'))->values();
+        DB::disableQueryLog();
+
+        expect(array_column($page->items(), 'id'))->toBe(array_column(array_slice($rows, 0, 25), 'id'))
+            ->and($page->hasMorePages())->toBeTrue()
+            ->and($listQueries)->toHaveCount(1)
+            ->and($listQueries->first())->not->toContain('`body`')
+            // The grant lookup sorts a handful of rows. The proposals add none.
+            ->and($sortedRows() - $sortedBefore)->toBeLessThan(25)
+            ->and(json_encode(DB::select('EXPLAIN '.$listQueries->first())))->toContain('proposals_review_page_index');
+    });
 });

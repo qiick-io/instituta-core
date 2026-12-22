@@ -10,7 +10,6 @@ use App\Enums\GapReportStatusEnum;
 use App\Models\GapReport;
 use App\Models\Item;
 use App\Services\Authorization\BrainPerimeterQueryService;
-use App\Services\Authorization\ReviewPerimeterCountService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Query\Builder as QueryBuilder;
@@ -42,7 +41,7 @@ final class GapReportQueryService
             GapReport::query()->where('status', GapReportStatusEnum::Open),
         );
 
-        return app(ReviewPerimeterCountService::class)->count($reports, $perimeter, 'items');
+        return $reports->count();
     }
 
     /**

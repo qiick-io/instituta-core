@@ -126,10 +126,8 @@ final class BrainHealthService
     {
         $itemsById = $items->keyBy('id');
 
-        return array_values(ItemLink::query()
-            ->whereIn('from_item_id', $itemsById->keys()->all())
-            ->whereNull('to_item_id')
-            ->get()
+        return array_values($itemsById->keys()->chunk(BrainMapService::ITEM_ID_BATCH_SIZE)
+            ->flatMap(static fn (Collection $ids): Collection => ItemLink::query()->whereIn('from_item_id', $ids)->whereNull('to_item_id')->get())
             ->filter(static fn (ItemLink $link): bool => self::isInternalTarget($link->target))
             ->map(function (ItemLink $link) use ($itemsById): array {
                 /** @var Item $item */

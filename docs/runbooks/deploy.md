@@ -26,6 +26,10 @@ For a new instance, run migrations in the deploy pipeline and use `php artisan i
 
 For a disposable beta database reset, stop the existing queue workers and scheduler before resetting the database. Start them again after the deploy command has finished and `php artisan instituta:check` succeeds. The existing release may keep running while the deploy command prepares the next one. [Laravel Cloud deployment lifecycle](https://laravel.com/cloud/docs/deployments#introduction)
 
+### Database size
+
+Choose the MySQL size and the number of PHP and queue workers with [Database sizing](../deployment/database-sizing.md). 1 GB is the minimum and 2 GB is recommended.
+
 ### MySQL flex suspend / “server has gone away”
 
 The shared MySQL flex cluster can suspend after about 300 seconds idle. The first request after wake can hit a stale PDO handle (`SQLSTATE[HY000]: General error: 2006 MySQL server has gone away`), often from `Illuminate\Cache\DatabaseStore` inside `PreventRequestsDuringMaintenance` when `APP_MAINTENANCE_DRIVER=cache` and `CACHE_STORE=database` (sessions and the queue use the same database store by default).

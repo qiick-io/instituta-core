@@ -87,6 +87,24 @@ The Sources test uses a diagnostic larger than a 256 KiB sort buffer and checks 
 
 On a 60,000-section fixture, capture statements for the Sources page and a 50-row `instituta_changes` call during a draft publication. Replay the captured SQL and bound parameters with `EXPLAIN ANALYZE`. Compare `ROWS_EXAMINED` in the same MySQL session's `performance_schema.events_statements_history`. The Sources sort should carry only source IDs and names. A product source lookup can use the covering `items_source_id_product_id_index` before probing item authorization. The feed seeks from the cursor and checks up to four batches of 256 candidates per call, with one extra row per batch to check whether the scan can continue. Count each authorized batch separately when the cursor crosses invisible changes.
 
+## Statement memory
+
+`memory.php` opens each heavy page and calls each MCP tool once, then prints the three statements with the highest peak memory. Run it as a user who can read and truncate Performance Schema tables, on a dedicated MySQL server that nothing else uses. The script clears the shared statement history and stops if it finds another session. Start MySQL with a statement history long enough for one request:
+
+```bash
+--performance-schema-consumer-events-statements-history-long=ON \
+--performance-schema-events-statements-history-long-size=20000
+```
+
+```bash
+php scripts/performance/memory.php "$work_dir/fixture.json"
+php scripts/performance/memory.php "$work_dir/fixture.json" sources 1
+```
+
+The optional arguments select one operation and one agent of the fixture. Agent 0 owns an organisation, agent 1 is a member of a product and agent 2 is a guest of a company. Set `MEMORY_FULL_SQL=1` to print complete statements.
+
+Laravel reports only successful statements. If a statement fails or times out, its peak is included in the figure of the next successful one, so a line can show a peak that its own SQL did not cause. The figures are `MAX_TOTAL_MEMORY` from Performance Schema. They exclude the file buffers of joins that spill to disk, which appear as `memory/mysys/IO_CACHE` in `performance_schema.memory_summary_global_by_event_name`. See [database sizing](deployment/database-sizing.md) for measured results.
+
 ## Agency workload
 
 Seed the full fixture and start the same HTTP server, then run `agency` against six developer principals with six to twelve sessions in the first fixture organisation. The three phases measure the read-only control, daily load and first import. Daily load schedules 693 MCP reads and seven staff operations across native proposal creation, reviewer acceptance, source sync and small imports. The first import ingests 2,000 invented Markdown files through the local source synchroniser with readers active.

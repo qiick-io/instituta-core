@@ -187,7 +187,11 @@ final class BrainPerimeterViewsService
             return "{$memberships} AND ({$direct} OR ({$inherited}))";
         }
 
-        return "{$memberships} AND {$direct} UNION ALL {$memberships} AND {$inherited}";
+        // Every record can pair with several products. Hash the few products instead of the records,
+        // which overflow MySQL's join buffer into 16 MiB of spill-file buffers.
+        $inheritedMemberships = str_replace('SELECT records', 'SELECT /*+ JOIN_PREFIX(products, companies) */ records', $memberships);
+
+        return "{$memberships} AND {$direct} UNION ALL {$inheritedMemberships} AND {$inherited}";
     }
 
     /**

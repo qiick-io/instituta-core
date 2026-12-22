@@ -308,3 +308,24 @@ it('keeps restrict results identical between the full union and each named candi
         ->and($queries->restrict(Proposal::query(), $areaPerimeter)->pluck('id')->all())
         ->toEqualCanonicalizing([$proposal->id]);
 });
+
+it('proves the same product membership for a scope row as the shared relation', function (): void {
+    $company = Company::factory()->create();
+    Product::factory()->for($company)->inheriting()->create();
+    Product::factory()->for($company)->create(['inherits_from_parent' => false]);
+    Product::factory()->create();
+    Item::factory()->create(['source_id' => Source::factory()->create(['organisation_id' => $company->organisation_id])->id]);
+    $memberships = static fn (string $relation, array $recordTypes): array => DB::table($relation)
+        ->where(function ($records) use ($recordTypes): void {
+            foreach ($recordTypes as $recordType) {
+                $records->orWhere('record_key', 'like', $recordType.':%');
+            }
+        })->orderBy('record_key')->orderBy('product_id')->get(['record_key', 'organisation_id', 'product_id'])
+        ->map(static fn (object $membership): array => (array) $membership)->all();
+
+    // allowsLocation() proposes a row under its organisation, company or product key.
+    $locations = ['organisations', 'companies', 'products'];
+    $candidate = app(BrainResourceRegistryService::class)->candidateTable('products');
+    expect($memberships($candidate, $locations))->toHaveCount(3)
+        ->toBe($memberships('brain_perimeter_product_scope', $locations));
+});
