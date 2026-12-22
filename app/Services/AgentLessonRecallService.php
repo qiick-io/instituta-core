@@ -22,6 +22,7 @@ use App\Models\VaultVersion;
 use App\Services\Authorization\BrainPerimeterQueryService;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 /** Appends reviewed product lessons after the ordinary pack has consumed its budget. */
 final readonly class AgentLessonRecallService
@@ -39,6 +40,29 @@ final readonly class AgentLessonRecallService
     private const int MAX_TRIGGER_TERMS = 24;
 
     private const float MIN_TRIGGER_COVERAGE = 0.34;
+
+    // Apply the same function-word filter to the task and situation, even in a mixed-language pack.
+    private const array ADDITIONAL_STOP_WORDS = [
+        // Italian
+        'agli', 'ai', 'al', 'alla', 'alle', 'allo', 'anche', 'che', 'chi', 'ci', 'con', 'come', 'cui',
+        'da', 'dagli', 'dai', 'dal', 'dalla', 'dalle', 'dallo', 'degli', 'dei', 'del', 'della', 'delle',
+        'dello', 'di', 'dove', 'fra', 'gli', 'ha', 'il', 'la', 'le', 'lo', 'nel', 'nella', 'nelle',
+        'nello', 'non', 'per', 'più', 'quale', 'quando', 'quindi', 'se', 'senza', 'si', 'sono', 'su',
+        'tra', 'un', 'una', 'uno',
+        // German
+        'aber', 'alle', 'als', 'am', 'an', 'auch', 'auf', 'aus', 'bei', 'beim', 'bin', 'bis', 'da', 'dabei',
+        'damit', 'das', 'dass', 'dem', 'den', 'der', 'des', 'die', 'dies', 'diese', 'dieser', 'doch', 'dort',
+        'du', 'ein', 'eine', 'einem', 'einen', 'einer', 'eines', 'er', 'es', 'etwas', 'für', 'gegen', 'hat',
+        'hier', 'ich', 'ihm', 'ihn', 'ihr', 'im', 'ins', 'ist', 'kann', 'kein', 'keine', 'man', 'mit',
+        'nach', 'nicht', 'noch', 'nur', 'ob', 'oder', 'ohne', 'schon', 'sich', 'sie', 'sind', 'so', 'über',
+        'um', 'und', 'uns', 'unter', 'vom', 'von', 'vor', 'war', 'was', 'weil', 'wenn', 'wer', 'wie', 'wir',
+        'wird', 'zu', 'zum', 'zur',
+        // French and Spanish
+        'afin', 'alors', 'au', 'aux', 'avec', 'ce', 'ces', 'cette', 'dans', 'de', 'des', 'du', 'en', 'est',
+        'et', 'les', 'leur', 'nous', 'où', 'par', 'pas', 'pour', 'quand', 'que', 'qui', 'sans', 'ses', 'sur',
+        'une', 'vous', 'al', 'como', 'cuando', 'del', 'desde', 'donde', 'el', 'entre', 'esta', 'este', 'las',
+        'los', 'más', 'nos', 'para', 'pero', 'por', 'sin', 'sus', 'también', 'una', 'uno',
+    ];
 
     public function __construct(
         private AgentLessonService $lessons,
@@ -80,7 +104,7 @@ final readonly class AgentLessonRecallService
             $budget - $tokensUsed,
             IndexedContractService::CONTEXT_RETRIEVAL_MAX_TOKENS - array_sum(array_column($sections, 'token_estimate')),
         );
-        $terms = SearchQueryData::terms($recall->focus ?? $task);
+        $terms = SearchQueryData::terms($recall->focus ?? $task, additionalStopWords: self::ADDITIONAL_STOP_WORDS);
         if ($remaining <= 0 || count($terms) < self::MIN_MATCHED_TERMS) {
             return;
         }
@@ -112,7 +136,7 @@ final readonly class AgentLessonRecallService
                 continue;
             }
 
-            $trigger = array_slice(SearchQueryData::terms($lesson->situation), 0, self::MAX_TRIGGER_TERMS);
+            $trigger = array_slice(SearchQueryData::terms($lesson->situation, additionalStopWords: self::ADDITIONAL_STOP_WORDS), 0, self::MAX_TRIGGER_TERMS);
             $matches = count(array_intersect($trigger, $terms));
             if ($matches >= self::MIN_MATCHED_TERMS && $matches >= count($trigger) * self::MIN_TRIGGER_COVERAGE) {
                 $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => $matches];
@@ -138,7 +162,7 @@ final readonly class AgentLessonRecallService
                 'lesson_id' => $lesson->id,
                 'activity_type' => $lesson->activity_type,
                 'outcome_kind' => $lesson->outcome_kind,
-                'markdown' => '> '.$lesson->takeaway,
+                'markdown' => '> '.preg_replace('/\R/u', "\n> ", $lesson->takeaway),
                 'trust' => TrustLevelEnum::Untrusted->value,
                 'authority' => 'evidence',
                 'citation' => [
@@ -179,7 +203,7 @@ final readonly class AgentLessonRecallService
     private function candidates(string $organisationId, string $productId, ?string $activity, VaultVersion $vault, string $session): Collection
     {
         // shortcut: bound the pilot scan to 200 scoped rows. Index reviewed triggers before expanding the pilot.
-        return AgentLesson::query()->useWritePdo()
+        $candidates = AgentLesson::query()->useWritePdo()
             ->join('proposals', 'proposals.id', '=', 'agent_lessons.proposal_id')
             ->leftJoin('api_keys', 'api_keys.id', '=', 'proposals.api_key_id')
             ->join('sources', 'sources.id', '=', 'agent_lessons.source_id')
@@ -202,9 +226,16 @@ final readonly class AgentLessonRecallService
             ->whereNotIn('agent_lessons.id', DB::table('agent_lesson_deliveries')->where('agent_session_id', $session)->select('lesson_id'))
             ->whereNull('agent_lessons.suspended_at')->where('agent_lessons.expires_at', '>', now('UTC'))
             ->when($activity !== null, fn ($query) => $query->where('agent_lessons.activity_type', $activity))
-            ->orderBy('agent_lessons.id')->limit(self::MAX_CANDIDATES)
+            ->orderByDesc('proposals.decided_at')->orderByDesc('agent_lessons.id')->limit(self::MAX_CANDIDATES + 1)
             ->get(['agent_lessons.*', 'item_revisions.revision_generation as reviewed_generation', 'proposals.stable_key as reviewed_key',
                 'proposals.proposed_by_principal_id as submitter', 'api_keys.created_by as issuer']);
+
+        if ($candidates->count() > self::MAX_CANDIDATES) {
+            Log::notice('brain.lesson_recall_candidate_limit', ['product_id' => $productId, 'limit' => self::MAX_CANDIDATES]);
+            $candidates->pop();
+        }
+
+        return $candidates;
     }
 
     /**

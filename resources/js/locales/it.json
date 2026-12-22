@@ -1388,7 +1388,9 @@
                 "whatHappened": "Cosa è successo",
                 "recall": "Indicazione da richiamare",
                 "approve": "Approva la lezione",
-                "proposeRemoval": "Proponi la rimozione della lezione"
+                "proposeRemoval": "Proponi la rimozione della lezione",
+                "suspendRecall": "Sospendi il richiamo della lezione",
+                "recallSuspended": "Il richiamo della lezione è sospeso."
             },
             "diffDescription": "Contenuto indicizzato attuale confrontato con la proposta. Il frontmatter non è mostrato.",
             "diffTooLarge": "Il file è troppo grande per il confronto qui; apri il branch o la pull request.",
@@ -1658,6 +1660,9 @@
             "product": {
                 "created": "Prodotto creato",
                 "updated": "Prodotto modificato"
+            },
+            "lesson": {
+                "recall_suspended": "Richiamo della lezione sospeso"
             },
             "proposal": {
                 "accepted": "Proposta accettata",

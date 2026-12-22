@@ -1367,7 +1367,9 @@
                 "whatHappened": "What happened",
                 "recall": "Takeaway for recall",
                 "approve": "Approve lesson",
-                "proposeRemoval": "Propose lesson removal"
+                "proposeRemoval": "Propose lesson removal",
+                "suspendRecall": "Suspend lesson recall",
+                "recallSuspended": "Lesson recall is suspended."
             },
             "diffDescription": "Current indexed content against the proposal. Frontmatter is not shown.",
             "diffTooLarge": "The file is too large to compare here; open the branch or pull request.",
@@ -1629,6 +1631,9 @@
             "product": {
                 "created": "Product created",
                 "updated": "Product updated"
+            },
+            "lesson": {
+                "recall_suspended": "Lesson recall suspended"
             },
             "proposal": {
                 "accepted": "Proposal accepted",

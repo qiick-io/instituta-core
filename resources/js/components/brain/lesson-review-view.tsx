@@ -1,4 +1,7 @@
+import { Form } from '@inertiajs/react';
 import { useTranslation } from 'react-i18next';
+import { Button } from '@/components/ui/button';
+import { suspend } from '@/routes/review/proposals/lesson';
 
 export type LessonReview = {
     activity_type: string;
@@ -12,7 +15,15 @@ export type LessonReview = {
 };
 
 /** Shows the exact lesson fields as evidence for human review. */
-export function LessonReviewView({ lesson }: { lesson: LessonReview }) {
+export function LessonReviewView({
+    lesson,
+    proposalId,
+    recallStatus,
+}: {
+    lesson: LessonReview;
+    proposalId: string;
+    recallStatus: 'available' | 'suspended' | null;
+}) {
     const { t } = useTranslation();
 
     return (
@@ -83,6 +94,23 @@ export function LessonReviewView({ lesson }: { lesson: LessonReview }) {
                     </dd>
                 </div>
             </dl>
+            {recallStatus === 'available' ? (
+                <Form action={suspend(proposalId)}>
+                    {({ processing }) => (
+                        <Button
+                            type="submit"
+                            variant="outline"
+                            disabled={processing}
+                        >
+                            {t('brain.proposals.lesson.suspendRecall')}
+                        </Button>
+                    )}
+                </Form>
+            ) : recallStatus === 'suspended' ? (
+                <p className="text-sm text-muted-foreground" role="status">
+                    {t('brain.proposals.lesson.recallSuspended')}
+                </p>
+            ) : null}
         </section>
     );
 }

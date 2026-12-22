@@ -119,10 +119,15 @@ final class ProposalsController extends Controller
             unset($review['review_hash']);
         }
 
+        $lessonRecallStatus = $model !== null && $lesson?->isPublishedBy($model)
+            ? ($lesson->suspended_at === null ? 'available' : 'suspended')
+            : null;
+
         return Inertia::render('brain/proposals/show', [
             'proposal' => $row,
             'diff' => $model === null || $isLesson || $model->batch_id !== null ? null : $this->diffs->forProposal($model, $perimeter),
             'lesson' => $review,
+            'lessonRecallStatus' => $lessonRecallStatus,
             'lessonRemoval' => $removalTarget === null ? null : [
                 'source_id' => $removalTarget->source_id,
                 'base_content_hash' => $removalTarget->content_hash,

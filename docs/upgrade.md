@@ -18,7 +18,7 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 Run the normal upgrade to add the delivery table and the lesson suspension field. Existing lesson submissions, human approvals and credentials are kept. Product recall stays off by default. Run `php artisan instituta:lesson-recall <product-uuid> on` for the pilot product or use `off` to suspend its recall. For an activity-scoped pilot key, set `--lesson-activity` when issuing a product credential through `instituta:key:create`.
 
-Before serving MCP traffic after a restore, keep recall disabled until later lesson withdrawals, suspensions, erasure actions and credential revocations have been reapplied. Restored lesson records remain subject to current screening and expiry.
+Reviewers can suspend an individual published lesson from its proposal review page. The change is audited and takes effect on the next context request, including in pinned sessions. Before serving MCP traffic after a restore, keep recall disabled until later lesson withdrawals, suspensions, erasure actions and credential revocations have been reapplied. Restored lesson records remain subject to current screening and expiry.
 
 ## qiick package release candidates
 

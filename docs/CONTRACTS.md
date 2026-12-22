@@ -177,6 +177,8 @@ Before a consequential step or after an error, call `instituta_context` again wi
 
 Each entry contains the quoted approved takeaway in `markdown`, `lesson_id`, `activity_type`, `outcome_kind`, a path, section and revision citation, and a token estimate. Treat `trust: "untrusted"` and `authority: "evidence"` as quoted observations. Cite the applicable governing rule for any required action. Up to two lessons use spare capacity within 300 estimated tokens and 10% of the effective budget. Drafts, weak matches, withdrawn or suspended revisions and expired lessons are omitted. The pilot leaves lesson prose out of search, exact reads and policy views.
 
+The pilot considers the 200 most recently approved candidates from the scoped product and logs `brain.lesson_recall_candidate_limit` when more are available. Reviewers can suspend an individual lesson from its original proposal review. Suspension also applies to pinned sessions.
+
 ### 3.3 `instituta_search` / `GET /search`
 
 For MCP, send the search text as `q` or its alias `query`. If both are present, `q` takes precedence. Generated Markdown summaries use the first descriptive paragraph, including prose in lists and blockquotes. They skip code-only lines and fall back to the document title if there is no descriptive prose. Keyword and semantic snippets retain the text inside inline code. Existing summaries and snippets pick up this behavior when their documents are synced or republished.

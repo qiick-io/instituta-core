@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\ProposalActionEnum;
+use App\Enums\ProposalMaterialisationStatusEnum;
+use App\Enums\ProposalStatusEnum;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
@@ -25,6 +28,7 @@ use Illuminate\Support\Carbon;
  * @property string $takeaway
  * @property array{product_id: string} $scope
  * @property Carbon $expires_at
+ * @property Carbon|null $suspended_at
  */
 #[Hidden(['situation', 'what_happened', 'takeaway'])]
 final class AgentLesson extends Model
@@ -35,9 +39,25 @@ final class AgentLesson extends Model
 
     protected $keyType = 'string';
 
+    /** A suspension applies to the materialized revision of the original review. */
+    public function isPublishedBy(Proposal $proposal): bool
+    {
+        return $proposal->action === ProposalActionEnum::Create
+            && $proposal->status === ProposalStatusEnum::Accepted
+            && $proposal->materialisation_status === ProposalMaterialisationStatusEnum::Applied
+            && $proposal->getRawOriginal('publication_method') === 'reviewed'
+            && $this->proposal_id === $proposal->id
+            && $this->organisation_id === $proposal->organisation_id
+            && $this->product_id === $proposal->product_id
+            && $this->source_id === $proposal->source_id
+            && $this->item_id !== null
+            && $this->native_revision_id !== null
+            && $this->native_revision_id === $proposal->item_revision_id;
+    }
+
     /** @return array<string, string> */
     protected function casts(): array
     {
-        return ['scope' => 'array', 'expires_at' => 'datetime'];
+        return ['scope' => 'array', 'expires_at' => 'datetime', 'suspended_at' => 'datetime'];
     }
 }

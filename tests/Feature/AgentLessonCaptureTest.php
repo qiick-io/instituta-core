@@ -28,6 +28,7 @@ use App\Services\PersonalDataExportService;
 use App\Services\SessionPerimeterService;
 use App\Services\SettingsRepositoryService;
 use App\Services\StepUp\InstitutaStepUpService;
+use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\Str;
@@ -148,6 +149,9 @@ it('measures lesson recall precision and recall on labelled tasks without activi
         $pack = lessonContext(['q' => $case['task']])->assertJsonPath('result.isError', false)->json('result.structuredContent');
         $actual = array_column($pack['lessons'] ?? [], 'lesson_id');
         $expected = array_map(fn (string $label) => $lessonIds[$label], $case['expected']);
+        if ($expected === []) {
+            expect($actual)->toBe([], $case['task']);
+        }
         $truePositives += count(array_intersect($expected, $actual));
         $falsePositives += count(array_diff($actual, $expected));
         $falseNegatives += count(array_diff($expected, $actual));
@@ -183,6 +187,47 @@ it('recalls exact quoted evidence on demand and records each session delivery on
     ]);
     $this->artisan('instituta:lesson-recall', ['product' => $this->product->id, 'state' => 'off'])->assertSuccessful();
     lessonContext(['q' => $focus['lesson_focus']])->assertJsonMissingPath('result.structuredContent.lessons');
+});
+
+it('allows a browser reviewer to suspend one published lesson once and audits the decision', function (): void {
+    $lesson = approveLessonForRecall([]);
+    $lessonReview = route('review.proposals.show', $lesson->proposal_id);
+    $suspend = route('review.proposals.lesson.suspend', $lesson->proposal_id);
+    $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'available')->etc());
+    $this->post($suspend, [], ['Authorization' => 'Bearer '.$this->plain])->assertForbidden();
+    $otherOrganisation = Organisation::factory()->create();
+    $otherCompany = Company::factory()->for($otherOrganisation)->create();
+    $otherProduct = Product::factory()->for($otherCompany)->create();
+    $otherReviewer = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($otherReviewer, $otherOrganisation, RoleEnum::Owner);
+    $this->actingAs($otherReviewer)->withSession([
+        SessionPerimeterService::SESSION_SCOPE_TYPE => 'product',
+        SessionPerimeterService::SESSION_SCOPE_ID => $otherProduct->id,
+    ])->post($suspend)->assertNotFound();
+    expect($lesson->refresh()->suspended_at)->toBeNull();
+    lessonReviewSession();
+
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], $this->scope);
+    $task = ['q' => 'Check the return reply against the product help article.'];
+    lessonContext($task)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $lesson->id);
+    $pinned = lessonContext(['q' => 'Review the ticket'])->json('result.structuredContent.session');
+    $this->post($suspend)->assertRedirect($lessonReview);
+    $suspendedAt = $lesson->refresh()->suspended_at;
+    expect($suspendedAt)->not->toBeNull();
+    $this->get($lessonReview)->assertInertia(fn (Assert $page) => $page->where('lessonRecallStatus', 'suspended')->etc());
+    lessonContext($task + ['session' => $pinned])->assertJsonMissingPath('result.structuredContent.lessons');
+
+    $this->travel(1)->second();
+    $this->post($suspend)->assertRedirect($lessonReview);
+    expect($lesson->refresh()->suspended_at)->toEqual($suspendedAt);
+    $audit = DB::table('activity_log')->where('event', 'lesson.recall_suspended')->sole();
+    expect((string) $audit->causer_id)->toBe((string) $this->owner->id)
+        ->and($audit->subject_id)->toBe($lesson->proposal_id)
+        ->and(json_decode($audit->properties, true, flags: JSON_THROW_ON_ERROR))->toMatchArray([
+            'product_id' => $this->product->id,
+            'lesson_id' => $lesson->id,
+            'revision_id' => $lesson->native_revision_id,
+        ]);
 });
 
 it('limits delivery count, issuer slots and the available pack budget', function (): void {
@@ -645,18 +690,45 @@ it('rolls back both capture and approval if a lesson row write fails', function 
     $this->assertDatabaseEmpty('item_revisions');
 });
 
-it('adds only the lesson table when upgrading a populated database', function (): void {
-    $migration = require database_path('migrations/2026_12_20_120000_create_agent_lessons_table.php');
-    $migration->down();
-    $tables = Schema::getTableListing();
-    $proposal = Proposal::factory()->create();
-    $before = DB::table('proposals')->where('id', $proposal->id)->first();
-    $migration->up();
+it('adds the lesson and recall tables to an isolated pre-lesson schema', function (): void {
+    // MySQL DDL commits implicitly. Exercise the upgrade on a separate database
+    // instead of dropping a referenced table from the test suite's migrated schema.
+    $connectionName = 'agent_lesson_upgrade';
+    config()->set('database.connections.'.$connectionName, [
+        'driver' => 'sqlite', 'database' => ':memory:', 'foreign_key_constraints' => true,
+    ]);
+    $defaultConnection = DB::getDefaultConnection();
+    DB::setDefaultConnection($connectionName);
 
-    expect(array_values(array_diff(Schema::getTableListing(), $tables)))->toBe(['main.agent_lessons'])
-        ->and(DB::table('proposals')->where('id', $proposal->id)->first())->toEqual($before);
-    foreach (['product_id', 'item_id', 'native_revision_id'] as $column) {
-        expect(Schema::hasIndex('agent_lessons', [$column]))->toBeTrue();
+    try {
+        $tables = ['organisations', 'products', 'sources', 'proposals', 'items', 'item_revisions', 'agent_sessions'];
+        foreach ($tables as $tableName) {
+            Schema::create($tableName, function (Blueprint $table): void {
+                $table->uuid('id')->primary();
+            });
+        }
+        $proposalId = Str::uuid7()->toString();
+        DB::table('proposals')->insert(['id' => $proposalId]);
+        $capture = require database_path('migrations/2026_12_20_120000_create_agent_lessons_table.php');
+        $recall = require database_path('migrations/2026_12_22_160000_add_agent_lesson_recall.php');
+        $capture->up();
+
+        expect(array_values(array_diff(Schema::getTableListing(schemaQualified: false), $tables)))->toBe(['agent_lessons']);
+        foreach (['product_id', 'item_id', 'native_revision_id'] as $column) {
+            expect(Schema::hasIndex('agent_lessons', [$column]))->toBeTrue();
+        }
+
+        $recall->up();
+        expect(Schema::hasColumn('agent_lessons', 'suspended_at'))->toBeTrue()
+            ->and(Schema::hasTable('agent_lesson_deliveries'))->toBeTrue()
+            ->and(DB::table('proposals')->pluck('id')->all())->toBe([$proposalId]);
+        $this->assertDatabaseEmpty('agent_lessons');
+        $this->assertDatabaseEmpty('agent_lesson_deliveries');
+        $recall->down();
+        $capture->down();
+        expect(Schema::getTableListing(schemaQualified: false))->toEqualCanonicalizing($tables);
+    } finally {
+        DB::setDefaultConnection($defaultConnection);
+        DB::purge($connectionName);
     }
-    $this->assertDatabaseEmpty('agent_lessons');
 });
