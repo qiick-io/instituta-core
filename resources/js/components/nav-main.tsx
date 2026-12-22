@@ -57,6 +57,7 @@ export function NavMain({ items }: { items: NavItem[] }) {
                                 <SidebarUnreadBadge
                                     count={item.badgeCount}
                                     decorative
+                                    data-test="review-unread-badge"
                                 />
                             ) : null}
                         </SidebarMenuItem>

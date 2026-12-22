@@ -1393,7 +1393,27 @@
                 "proposeRemoval": "Proponi la rimozione della lezione",
                 "suspendRecall": "Sospendi il richiamo della lezione",
                 "resumeRecall": "Approva e riprendi il richiamo",
-                "recallSuspended": "Il richiamo della lezione è sospeso."
+                "recallSuspended": "Il richiamo della lezione è sospeso.",
+                "hidden": "Il testo è nascosto perché non puoi leggere la scheda dell’attività da cui proviene. Solo chi può leggerla può esaminare questa lezione.",
+                "draftedFrom": "Bozza creata da un agente a partire da: {{signal}}.",
+                "signals": {
+                    "user_correction": "correzione di un utente",
+                    "reopened_ticket": "ticket riaperto",
+                    "failed_test": "test fallito",
+                    "review_comment": "commento di revisione"
+                },
+                "occurrences_one": "Segnalata da {{count}} attività distinta. Il numero non è verificato e non influisce sul richiamo.",
+                "occurrences_many": "Segnalata da {{count}} attività distinte. Il numero non è verificato e non influisce sul richiamo.",
+                "occurrences_other": "Segnalata da {{count}} attività distinte. Il numero non è verificato e non influisce sul richiamo.",
+                "similarTitle_one": "{{count}} bozza simile in attesa di revisione",
+                "similarTitle_many": "{{count}} bozze simili in attesa di revisione",
+                "similarTitle_other": "{{count}} bozze simili in attesa di revisione",
+                "similarHint": "Leggile insieme e controlla se si contraddicono. Ogni bozza richiede una decisione propria.",
+                "openSimilar": "Esamina questa bozza",
+                "openSimilarLabel": "Esamina questa bozza: {{takeaway}}",
+                "similarBadge_one": "{{count}} simile",
+                "similarBadge_many": "{{count}} simili",
+                "similarBadge_other": "{{count}} simili"
             },
             "citationsHeading": "Fonti citate",
             "citationsDescription": "Ogni citazione era presente parola per parola nella sezione citata al salvataggio della bozza. Verifica che sostenga la modifica.",

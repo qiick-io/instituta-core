@@ -351,7 +351,7 @@ final readonly class BrainPerimeterQueryService
                 $blockedItem->whereNotExists($this->activePersonalDataConsent($eligible, 'items'));
                 // A flat NOT IN over the revision perimeter, not a derived table inside NOT EXISTS:
                 // this nests a second perimeter, and SQLite before 3.46 has a fixed parser stack.
-                $allowedRevisionIds = $this->eligible(new ItemRevision, $perimeter, $action, true)->select('item_revisions.id');
+                $allowedRevisionIds = $this->eligible(new ItemRevision, $perimeter, $action, true, shouldHideDerived: false)->select('item_revisions.id');
 
                 if (! $requiresCurrentConsent) {
                     $allowedRevisionIds->whereExists($this->activePersonalDataConsent($eligible, 'item_revisions'));

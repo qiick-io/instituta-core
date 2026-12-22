@@ -13,6 +13,7 @@ use App\Models\ItemRevision;
 use Closure;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Query\JoinClause;
 
 /**
  * Text drafted from cited items keeps their audience (#753): a perimeter reads a derived item or
@@ -41,8 +42,8 @@ final readonly class DerivedContentPerimeterService
      */
     public function hidden(PerimeterData $perimeter, string $organisationId, Closure $readable): array
     {
-        $citedIds = $this->edges($organisationId)->distinct()->pluck('cited_item_id')->all();
-        $edges = $this->walk($organisationId, $this->unreadable($perimeter, array_values(array_map(strval(...), $citedIds)), $readable), 'cited');
+        $citedIds = $this->strings($this->edges($organisationId)->distinct()->pluck('cited_item_id')->all());
+        $edges = $this->walk($organisationId, $this->unreadable($perimeter, $citedIds, $readable), 'cited');
 
         return ['items' => $this->ids($edges, 'derived'), 'proposals' => $this->ids($edges, 'proposal')];
     }
@@ -63,10 +64,10 @@ final readonly class DerivedContentPerimeterService
     public function isProposalHidden(PerimeterData $perimeter, string $organisationId, string $proposalId, Closure $readable): bool
     {
         $own = $this->read($this->edges($organisationId)->where('proposal_id', $proposalId));
-        $targetIds = Item::query()->useWritePdo()->join('proposals', static fn ($join) => $join
+        $targetIds = Item::query()->useWritePdo()->join('proposals', static fn (JoinClause $join): JoinClause => $join
             ->on('proposals.source_id', '=', 'items.source_id')->on('proposals.path', '=', 'items.path'))
             ->where('proposals.id', $proposalId)->pluck('items.id')->all();
-        $itemIds = array_values(array_unique([...$this->ids($own, 'cited'), ...array_map(strval(...), $targetIds)]));
+        $itemIds = array_values(array_unique([...$this->ids($own, 'cited'), ...$this->strings($targetIds)]));
 
         return array_intersect($itemIds, $this->blocked($perimeter, [...$own, ...$this->walk($organisationId, $itemIds, 'derived')], $readable)) !== [];
     }
@@ -165,9 +166,9 @@ final readonly class DerivedContentPerimeterService
     {
         // Plain rows: hydrating thousands of models would dominate the check.
         return array_values($edges->toBase()->get(['cited_item_id', 'derived_item_id', 'proposal_id'])->map(static fn (object $row): array => [
-            'cited' => (string) $row->cited_item_id,
-            'derived' => $row->derived_item_id === null ? null : (string) $row->derived_item_id,
-            'proposal' => $row->proposal_id === null ? null : (string) $row->proposal_id,
+            'cited' => is_string($row->cited_item_id) ? $row->cited_item_id : '',
+            'derived' => is_string($row->derived_item_id) ? $row->derived_item_id : null,
+            'proposal' => is_string($row->proposal_id) ? $row->proposal_id : null,
         ])->all());
     }
 
@@ -178,7 +179,16 @@ final readonly class DerivedContentPerimeterService
      */
     private function ids(array $edges, string $end): array
     {
-        return array_values(array_unique(array_filter(array_column($edges, $end), is_string(...))));
+        return array_values(array_unique($this->strings(array_column($edges, $end))));
+    }
+
+    /**
+     * @param  array<mixed>  $values
+     * @return list<string>
+     */
+    private function strings(array $values): array
+    {
+        return array_values(array_filter($values, is_string(...)));
     }
 
     /**
@@ -191,18 +201,18 @@ final readonly class DerivedContentPerimeterService
      */
     private function unreadable(PerimeterData $perimeter, array $citedIds, Closure $readable): array
     {
-        $unreadable = [];
         $canRecover = $perimeter->canReadPersonalData() && $perimeter->role === RoleEnum::Owner
             && $perimeter->maxVisibility === VisibilityEnum::Restricted && $perimeter->areas === [] && $perimeter->pathPrefixes === [];
 
-        $denied = $citedIds === [] ? [] : array_values(array_diff($citedIds, $readable(new Item, $citedIds)));
-        foreach (array_chunk($denied, self::LOOKUP_CHUNK) as $remaining) {
-            $live = array_map(strval(...), Item::query()->useWritePdo()->whereKey($remaining)->pluck('id')->all());
-            $deleted = array_values(array_diff($remaining, $live));
-            $unreadable = [...$unreadable, ...$live, ...($deleted === [] ? [] : $this->unreadableDeleted($deleted, $canRecover, $readable))];
+        // Live items first, by key: the perimeter then never looks for sources that no longer exist.
+        $live = [];
+        foreach (array_chunk($citedIds, self::LOOKUP_CHUNK) as $chunk) {
+            $live = [...$live, ...$this->strings(Item::query()->useWritePdo()->whereKey($chunk)->pluck('id')->all())];
         }
+        $unreadable = $live === [] ? [] : array_diff($live, $readable(new Item, $live));
+        $deleted = array_values(array_diff($citedIds, $live));
 
-        return array_values($unreadable);
+        return [...array_values($unreadable), ...($deleted === [] ? [] : $this->unreadableDeleted($deleted, $canRecover, $readable))];
     }
 
     /**
@@ -213,9 +223,11 @@ final readonly class DerivedContentPerimeterService
     private function unreadableDeleted(array $deletedIds, bool $canRecover, Closure $readable): array
     {
         $lastRevisions = [];
-        foreach (ItemRevision::query()->useWritePdo()->whereIn('item_id', $deletedIds)->whereNull('withdrawn_at')
-            ->orderBy('binding_generation')->orderBy('revision_generation')->orderBy('id')->get(['id', 'item_id']) as $revision) {
-            $lastRevisions[$revision->item_id] = $revision->id;
+        foreach (array_chunk($deletedIds, self::LOOKUP_CHUNK) as $chunk) {
+            foreach (ItemRevision::query()->useWritePdo()->whereIn('item_id', $chunk)->whereNull('withdrawn_at')
+                ->orderBy('binding_generation')->orderBy('revision_generation')->orderBy('id')->get(['id', 'item_id']) as $revision) {
+                $lastRevisions[$revision->item_id] = $revision->id;
+            }
         }
         $readableRevisions = $lastRevisions === [] ? [] : array_fill_keys($readable(new ItemRevision, array_values($lastRevisions)), true);
 

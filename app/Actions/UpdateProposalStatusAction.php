@@ -9,11 +9,13 @@ use App\Brain\Enums\PrincipalTypeEnum;
 use App\Brain\Enums\RoleEnum;
 use App\Data\UpdateProposalStatusData;
 use App\Enums\ContractErrorCodeEnum;
+use App\Enums\ProposalActionEnum;
 use App\Enums\ProposalMaterialisationStatusEnum;
 use App\Enums\ProposalStatusEnum;
 use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Jobs\MaterialiseProposalJob;
+use App\Models\AgentLesson;
 use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -199,13 +201,18 @@ final class UpdateProposalStatusAction
         }
 
         $policy = app(NativePublishingPolicyService::class);
+        $lesson = $document->action === ProposalActionEnum::Create && AgentLessonService::isReservedPath($document->path)
+            ? app(AgentLessonService::class)->forProposal($document)
+            : null;
+        $this->assertCanReadLesson($perimeter, $document, $source, $lesson, $decision);
         if ($decision->status === ProposalStatusEnum::Accepted) {
             $current = $policy->currentItem($document, $source);
             $author = $policy->author($document, $source, $current, $key);
-            $policy->assertReviewer($perimeter, $actor, $document, $source, $current, $author['person']->id, true);
+            $policy->assertReviewer($perimeter, $actor, $document, $source, $current, $author['person']->id, true, lesson: $lesson);
             app(PublishNativeProposalAction::class)->execute(
                 $document, $source, $current, $perimeter->principalId, $decision->note, lessonReviewHash: $decision->lessonReviewHash,
             );
+            $this->recordReviewTime($lesson, $decision);
 
             return;
         }
@@ -222,5 +229,43 @@ final class UpdateProposalStatusAction
         if (AgentLessonService::isReservedPath($document->path)) {
             app(AgentLessonService::class)->forProposal($document)?->delete();
         }
+        $this->recordReviewTime($lesson, $decision);
+    }
+
+    /** Nobody decides on lesson text they may not read. Once its task record is gone, it can only be discarded. */
+    private function assertCanReadLesson(PerimeterData $perimeter, Proposal $document, Source $source, ?AgentLesson $draft, UpdateProposalStatusData $decision): void
+    {
+        $lessons = app(AgentLessonService::class);
+        $lesson = $draft ?? ($document->action === ProposalActionEnum::Delete
+            ? $lessons->forRevision($document->organisation_id, $source->id, $document->stable_key, $document->base_revision_id)
+            : null);
+        if ($lesson === null || $lessons->isReadable($perimeter, $lesson)) {
+            return;
+        }
+
+        $isApproval = $draft !== null && $decision->status === ProposalStatusEnum::Accepted;
+        if ($isApproval || ! $lessons->isOriginGone($lesson)) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Deciding on this lesson requires access to its task record.');
+        }
+    }
+
+    /** Keep the effort per product. The row must not identify the lesson or its reviewer. */
+    private function recordReviewTime(?AgentLesson $lesson, UpdateProposalStatusData $decision): void
+    {
+        if ($lesson === null) {
+            return;
+        }
+
+        DB::table('agent_lesson_review_times')->insert([
+            'product_id' => $lesson->product_id,
+            'draft_signal' => $lesson->draft_signal?->value,
+            'is_grouped' => $lesson->was_grouped || ($decision->lessonReviewTime->isGrouped ?? false),
+            'is_approved' => $decision->status === ProposalStatusEnum::Accepted,
+            'seconds' => $decision->lessonReviewTime?->seconds,
+            'reviewed_on' => now('UTC')->toDateString(),
+        ]);
+        // The last draft of a group has nothing left beside it, but it was still read with the others.
+        AgentLesson::query()->where('product_id', $lesson->product_id)
+            ->whereIn('proposal_id', $decision->lessonReviewTime->similarProposalIds ?? [])->update(['was_grouped' => true]);
     }
 }

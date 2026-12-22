@@ -93,12 +93,14 @@ final readonly class AgentLessonRecallService
         /** @var string $task */
         $task = $pack['q'];
         $remaining = $this->remainingTokens($pack);
-        $terms = $this->matchingTerms($recall->focus ?? $task);
+        $terms = self::matchingTerms($recall->focus ?? $task);
         if ($remaining <= 0 || count($terms) < self::MIN_MATCHED_TERMS) {
             return [];
         }
 
-        $candidates = $this->candidates($organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session);
+        $candidates = $this->lessons->readable(
+            $perimeter, $this->candidates($organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session),
+        );
         $itemIds = [];
         foreach ($candidates as $candidate) {
             if ($candidate->item_id !== null) {
@@ -125,7 +127,7 @@ final readonly class AgentLessonRecallService
                 continue;
             }
 
-            $trigger = array_slice($this->matchingTerms($lesson->situation), 0, self::MAX_TRIGGER_TERMS);
+            $trigger = array_slice(self::matchingTerms($lesson->situation), 0, self::MAX_TRIGGER_TERMS);
             $matches = count(array_intersect($trigger, $terms));
             if ($matches >= self::MIN_MATCHED_TERMS && $matches >= count($trigger) * self::MIN_TRIGGER_COVERAGE) {
                 $ranked[] = ['lesson' => $lesson, 'item' => $item, 'score' => $matches];
@@ -233,7 +235,7 @@ final readonly class AgentLessonRecallService
      *
      * @return list<string>
      */
-    private function matchingTerms(#[\SensitiveParameter] string $text): array
+    public static function matchingTerms(#[\SensitiveParameter] string $text): array
     {
         $content = preg_replace("/(?<![\p{L}\p{N}])(?:all|dall|dell|nell|sull|coll|quell|quest|un|d|l)['’](?=\p{L}{2})/iu", '', $text);
 

@@ -163,3 +163,39 @@ it('allows compact references that do not meet the IBAN format', function (strin
     'valid checksum with an unregistered prefix' => 'ZZ66000000000000000000',
     'valid checksum with the wrong length for Germany' => 'DE3600000000000000000',
 ]);
+
+it('finds a credential inside a sentence', function (string $text): void {
+    expect((new SecretPiiScanner)->hasInlineCredential($text))->toBeTrue();
+})->with([
+    'The call failed: API_KEY=synthetic in the log.',
+    'Connection refused (DB_PASS=synthetic).',
+    'The script printed password: synthetic before it stopped.',
+    'The client sent {"client_secret":"synthetic"} twice.',
+    'The header X-Api-Key: synthetic was rejected.',
+    'Retry sent access token = "synthetic".',
+    'The call used Bearer synthetic-opaque-value and failed.',
+    'The token is synthetic1234 on staging.',
+    'Anmeldung mit Passwort: synthetisch fehlgeschlagen.',
+    'La chiave API: sintetica era nel log.',
+    'password: *synthetic',
+    'The dump listed APP_KEY=base64:c3ludGhldGljLXN5bnRoZXRpYy1zeW50aGV0aWMtMTI= before the stack trace.',
+    'Boot failed with app_key "base64:c3ludGhldGljLXN5bnRoZXRpYy1zeW50aGV0aWMtMTI=" on staging.',
+    'The config had APP_PREVIOUS_KEYS=base64:c3ludGhldGljLXN5bnRoZXRpYw== in it.',
+    'The worker reported STRIPE_KEY: synthetic and stopped.',
+    'password: missing-synthetic1',
+]);
+
+it('allows prose about credentials and masked values', function (string $text): void {
+    expect((new SecretPiiScanner)->hasInlineCredential($text))->toBeFalse();
+})->with([
+    'The API key had expired, so the request got a 401.',
+    'The form reported password: missing.',
+    'The log showed token=*** and API_KEY=[redacted].',
+    'Rotate the secret before the token expires.',
+    'The endpoint needs bearer authentication and a basic understanding of scopes.',
+    'The estimate was 300 tokens: too many for the budget.',
+    'Two tests pass: the third one is flaky.',
+    'The parser expected a base64: prefix and the APP_KEY was missing.',
+    'The primary_key = id mapping was wrong.',
+    'Das Token Authentifizierungsverfahren wurde geändert.',
+]);

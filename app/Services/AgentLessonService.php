@@ -14,10 +14,13 @@ use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\Activity;
 use App\Models\AgentLesson;
+use App\Models\Item;
 use App\Models\Proposal;
 use App\Models\Setting;
 use App\Models\Source;
 use App\Services\StepUp\InstitutaStepUpService;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /** Owns the reserved native lesson location, exact product pilot and reviewed payload. */
@@ -36,6 +39,10 @@ final readonly class AgentLessonService
     public const string CAPTURE_ENABLED = 'is_agent_lesson_capture_enabled';
 
     public const string RECALL_ENABLED = 'is_agent_lesson_recall_enabled';
+
+    public const string DAILY_DRAFT_LIMIT = 'agent_lesson_daily_draft_limit';
+
+    public const int DEFAULT_DAILY_DRAFT_LIMIT = 3;
 
     public function __construct(private ProposalContentScreeningService $screening) {}
 
@@ -77,7 +84,9 @@ final readonly class AgentLessonService
 
     public function screen(#[\SensitiveParameter] AgentLessonData $data): void
     {
-        $this->screening->assertSafe([$data->situation, $data->whatHappened, $data->takeaway]);
+        $fields = [$data->situation, $data->whatHappened, $data->takeaway];
+        $this->screening->assertSafe($fields);
+        $this->screening->assertNoInlineCredentials($fields);
     }
 
     /** Apply current screening to prose approved on an earlier version. */
@@ -91,11 +100,42 @@ final readonly class AgentLessonService
                 }
             }
             $this->screening->assertSafe($fields);
+            $this->screening->assertNoInlineCredentials($fields);
         } catch (ContractException) {
             return false;
         }
 
         return true;
+    }
+
+    /**
+     * A lesson drafted from a task record is visible only to those who may read that record now.
+     * Without the record nobody can be checked, so the lesson is withheld.
+     *
+     * @param  Collection<int, AgentLesson>  $lessons
+     * @return Collection<int, AgentLesson>
+     */
+    public function readable(PerimeterData $perimeter, Collection $lessons): Collection
+    {
+        $drafted = $lessons->whereNotNull('draft_signal')->pluck('id');
+        $origins = $drafted->isEmpty() ? collect() : DB::table('agent_lesson_occurrences')->useWritePdo()
+            ->whereIn('lesson_id', $drafted)->where('is_origin', true)->pluck('task_item_id', 'lesson_id');
+        $items = $origins->isEmpty() ? collect() : Item::query()->withinPerimeter($perimeter)
+            ->whereIn('items.id', $origins->unique()->values())->pluck('items.id')->flip();
+
+        return $lessons->filter(fn (AgentLesson $lesson): bool => $lesson->draft_signal === null || $items->has($origins->get($lesson->id, '')))->values();
+    }
+
+    public function isReadable(PerimeterData $perimeter, AgentLesson $lesson): bool
+    {
+        return $this->readable($perimeter, new Collection([$lesson]))->isNotEmpty();
+    }
+
+    /** The task record was deleted, so the text can only be discarded. */
+    public function isOriginGone(AgentLesson $lesson): bool
+    {
+        return $lesson->draft_signal !== null
+            && ! DB::table('agent_lesson_occurrences')->useWritePdo()->where('lesson_id', $lesson->id)->where('is_origin', true)->exists();
     }
 
     /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, review_hash: string} */
@@ -181,10 +221,22 @@ final readonly class AgentLessonService
     /** Use the primary so a product opt-out takes effect on the next request. */
     public function isEnabled(string $organisationId, string $productId, string $key): bool
     {
+        return $this->setting($organisationId, $productId, $key) === true;
+    }
+
+    public function dailyDraftLimit(string $organisationId, string $productId): int
+    {
+        $limit = $this->setting($organisationId, $productId, self::DAILY_DRAFT_LIMIT);
+
+        return is_int($limit) ? $limit : self::DEFAULT_DAILY_DRAFT_LIMIT;
+    }
+
+    private function setting(string $organisationId, string $productId, string $key): mixed
+    {
         return Setting::query()->useWritePdo()
             ->where('scope', ScopeTypeEnum::Product->value)->where('scope_id', $productId)
             ->where('organisation_id', $organisationId)->where('group', self::GROUP)->where('key', $key)
-            ->first(['value'])?->value === true;
+            ->first(['value'])?->value;
     }
 
     private function assertPilot(Source $source, string $productId): void

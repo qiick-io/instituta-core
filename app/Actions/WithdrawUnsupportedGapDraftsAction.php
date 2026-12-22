@@ -11,6 +11,7 @@ use App\Models\Proposal;
 use App\Models\ProposalCitation;
 use App\Services\ActivityEventLoggerService;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Query\Builder as QueryBuilder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -68,6 +69,6 @@ final readonly class WithdrawUnsupportedGapDraftsAction
     {
         return Proposal::query()->useWritePdo()->where('status', ProposalStatusEnum::Open)
             ->whereExists(EvidenceDependency::query()->selectRaw('1')->whereColumn('evidence_dependencies.proposal_id', 'proposals.id')
-                ->whereNotExists(static fn ($items) => $items->selectRaw('1')->from('items')->whereColumn('items.id', 'evidence_dependencies.cited_item_id')));
+                ->whereNotExists(static fn (QueryBuilder $items): QueryBuilder => $items->selectRaw('1')->from('items')->whereColumn('items.id', 'evidence_dependencies.cited_item_id')));
     }
 }

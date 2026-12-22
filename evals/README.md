@@ -87,6 +87,10 @@ The [gap dataset](datasets/gaps.yaml) covers support, sales, operations, writing
 
 The sample is small and invented. It guards against regressions and does not predict quality on real reports.
 
+## Lesson groups
+
+The [lesson group dataset](datasets/lesson-groups.yaml) labels drafts in support, sales, legal, writing, administration and coding, in English, Italian and German. The targets are at most 5% wrong pairs, at least 60% of similar pairs found, and every duplicate that differs only in punctuation. The current result is 0 wrong pairs and 11 of 15 similar pairs. The four missed pairs describe one topic in entirely different words. The set is small and synthetic. Run `php artisan test tests/Feature/AgentLessonDraftTest.php`.
+
 ## How scoring works
 
 The runner uses the response order of `results` in search and `sections` in context for ranking.

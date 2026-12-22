@@ -40,6 +40,7 @@ type ProposalRow = {
 type Props = {
     pagination: AdjacentPages;
     proposals: ProposalRow[];
+    similarLessonCounts: Record<string, number>;
     hasPerimeter: boolean;
     statusFilter: string;
     canDecide: boolean;
@@ -53,6 +54,7 @@ type Props = {
  */
 export default function BrainProposals({
     proposals,
+    similarLessonCounts,
     pagination,
     hasPerimeter,
     statusFilter,
@@ -122,7 +124,22 @@ export default function BrainProposals({
             id: 'title',
             header: t('brain.proposals.colTitle'),
             meta: { cellClassName: 'max-w-[16rem] font-medium' },
-            cell: ({ row }) => <TruncatedText text={row.original.title} />,
+            cell: ({ row }) => {
+                const similarCount = similarLessonCounts[row.original.id] ?? 0;
+
+                return (
+                    <div className="flex flex-wrap items-center gap-2">
+                        <TruncatedText text={row.original.title} />
+                        {similarCount > 0 ? (
+                            <Badge variant="outline">
+                                {t('brain.proposals.lesson.similarBadge', {
+                                    count: similarCount,
+                                })}
+                            </Badge>
+                        ) : null}
+                    </div>
+                );
+            },
         },
         {
             id: 'action',

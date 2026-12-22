@@ -134,7 +134,8 @@ test('inertia shares unread notification count and sound preference', function (
         ->assertInertia(fn ($page) => $page
             ->loadDeferredProps(fn ($deferred) => $deferred
                 ->where('notifications.unread_count', 1)
-                ->where('notifications.sound_enabled', true)));
+                ->where('notifications.sound_enabled', true)
+                ->has('notifications.resolved_at')));
 });
 
 test('users can update notification sound preference', function () {

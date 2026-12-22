@@ -26,7 +26,21 @@ Run the normal upgrade to add the delivery table and the lesson suspension field
 
 Reviewers can suspend or resume recall for an individual published lesson from its proposal review page. Each change is audited and takes effect on the next context request, including in pinned sessions. Before serving MCP traffic after a restore, keep recall disabled until later lesson withdrawals, suspension changes, erasure actions and credential revocations have been reapplied. Restored lesson records remain subject to current screening and expiry.
 
+## Agent lesson drafts from signals
+
+Run the normal upgrade to add the draft source and duplicate signature to lessons, and the tables for task records, submissions and review times. Existing lessons are unchanged. All four signals stay off. Enable one with `php artisan instituta:lesson-drafts <product-uuid> <signal> on`.
+
+Two rules now apply to every lesson. The person who issued the submitting key cannot approve it while another eligible reviewer exists. Lessons that quote a credential inside a sentence are refused, and an already approved one with such text is no longer recalled.
+
+Duplicate signatures use `APP_KEY`. After a key rotation, a repeated report opens a new draft instead of being counted on the old one.
+
 ## qiick package release candidates
+
+For the 22 December candidates, let in-flight outbound attempts finish before switching builds. Review custom outbound limits and destinations against the updated validation, then run the standard upgrade and restart the delivery workers together with the rebuilt configuration. [Outbound upgrade guide](https://github.com/qiick-io/laravel-outbound/blob/v1.0.0-rc.4/UPGRADING.md#to-100-rc4)
+
+Before upgrading, review stored API-key origin wildcards against the refreshed Public Suffix List. Keys with wildcards over newly listed suffixes will be rejected. Replace affected wildcards with explicit allowed origins. [API Keys upgrade guide](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.4/UPGRADING.md#100-rc4)
+
+If an external scheduler runs Passport purges, use `php artisan passport:purge --expired --hours=720` for the default 30-day refresh token lifetime. Set `--hours` to at least 24 times the longest refresh token lifetime still in use, and omit `--revoked` to preserve refresh-token reuse detection. [MCP OAuth upgrade guide](https://github.com/qiick-io/laravel-mcp-oauth/blob/v1.0.0-rc.7/UPGRADING.md#100-rc7)
 
 MCP OAuth and Settings can be upgraded from `1.0.0-rc.1` to `1.0.0-rc.2` in place with `php artisan instituta:upgrade --force`. This update requires no schema changes.
 
