@@ -167,8 +167,8 @@ final class MarkdownStructureParser
     }
 
     /**
-     * Reserve existing anchors before assigning code-only ones. Keep the legacy parent path
-     * for descendants so a repaired heading does not invalidate their anchors.
+     * Reserve the first occurrence of existing anchors before repairing code-only and repeated
+     * anchors. Keep the legacy parent path so descendants retain their original anchors.
      *
      * @return array<int, array{text: string, anchor: string, body_text: string, is_relations: bool}>
      */
@@ -177,7 +177,7 @@ final class MarkdownStructureParser
         $headings = [];
         $anchorParts = [];
         $usedAnchors = [];
-        $codeOnlyPaths = [];
+        $pathsToAssign = [];
 
         foreach ($document->children() as $child) {
             if (! $child instanceof Heading) {
@@ -194,7 +194,8 @@ final class MarkdownStructureParser
             $text = $prose !== '' ? $prose : str_replace("\n", '', $bodyText);
             $parentParts = array_slice($anchorParts, 0, $level - 1);
             $anchorParts = [...$parentParts, $this->slug($prose)];
-            $anchor = IndexStringService::fit(implode('/', $anchorParts));
+            $path = implode('/', $anchorParts);
+            $anchor = IndexStringService::fit($path);
             $headingId = spl_object_id($child);
 
             $headings[$headingId] = [
@@ -205,7 +206,9 @@ final class MarkdownStructureParser
             ];
 
             if ($prose === '' && $text !== '') {
-                $codeOnlyPaths[$headingId] = implode('/', [...$parentParts, $this->slug($text)]);
+                $pathsToAssign[$headingId] = implode('/', [...$parentParts, $this->slug($text)]);
+            } elseif (isset($usedAnchors[$anchor])) {
+                $pathsToAssign[$headingId] = $path;
             } else {
                 $usedAnchors[$anchor] = true;
             }
@@ -213,7 +216,7 @@ final class MarkdownStructureParser
 
         $nextSuffixes = [];
         foreach ($headings as $headingId => $heading) {
-            $path = $codeOnlyPaths[$headingId] ?? null;
+            $path = $pathsToAssign[$headingId] ?? null;
             if ($path === null) {
                 continue;
             }

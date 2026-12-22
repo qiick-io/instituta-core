@@ -228,6 +228,26 @@ MD, 'tools.md');
         ->and($parsed['edges'][0]->fromSection)->toBe('tools/instituta-gaps');
 });
 
+it('suffixes repeated anchors and preserves the original anchors of later headings', function (): void {
+    $sections = (new MarkdownStructureParser)->parse(<<<'MD'
+# API
+## Details
+## Details
+## Details 2
+## Use `read`
+## Use `write`
+## `GET` / `POST`
+## `PATCH` / `PUT`
+# CLI
+## Details
+MD, 'tools.md')['sections'];
+
+    expect(array_map(fn (SectionData $section): string => $section->anchor, $sections))->toBe([
+        'api', 'api/details', 'api/details-3', 'api/details-2', 'api/use', 'api/use-2',
+        'api/section', 'api/section-2', 'cli', 'cli/details',
+    ]);
+});
+
 it('summarizes the first descriptive paragraph nested in Markdown blocks', function (string $body, string $summary): void {
     expect((new MarkdownStructureParser)->firstParagraphSummary($body))->toBe($summary);
 })->with([
