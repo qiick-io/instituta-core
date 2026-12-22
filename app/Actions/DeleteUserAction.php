@@ -12,7 +12,6 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Qiick\Access\Erasure\AccessEraser;
 use Qiick\AiConversations\Erasure\AiConversationsEraser;
-use Qiick\Audit\Erasure\AuditEraser;
 use Qiick\McpOAuth\Erasure\McpOAuthEraser;
 use Qiick\Settings\Erasure\SettingsEraser;
 
@@ -65,8 +64,8 @@ class DeleteUserAction
             $this->anonymiseUser($user, $publicId);
 
             $user->delete();
-            // Last, so it also covers the entries the steps above wrote. Rows under legal hold stay as they are.
-            app(AuditEraser::class)->erase($databaseKey, $publicId, AuditEraser::ANONYMISE, [...$ownedPrincipalIds, ...$apiKeyIds], $identifiers);
+            // Last, so it also covers the entries the steps above wrote.
+            app(EraseActivityAction::class)->execute($databaseKey, $publicId, [...$ownedPrincipalIds, ...$apiKeyIds], $identifiers);
         }, 'user');
     }
 

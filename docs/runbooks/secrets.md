@@ -34,7 +34,7 @@ Every secret this product uses: where it lives, what it protects, how to rotate 
 
 ## Activity log after an `APP_KEY` rotation
 
-The activity log is sealed with a key derived from `APP_KEY`, unless `AUDIT_CHAIN_KEY` is set. Keep the old key in `APP_PREVIOUS_KEYS` for as long as you keep the entries it sealed, or `php artisan audit:verify` reports them as changed. Run it after the rotation.
+The activity log is sealed with a key derived from `APP_KEY`, unless `AUDIT_CHAIN_KEY` is set. Keep the old key in `APP_PREVIOUS_KEYS` for as long as you keep the entries it sealed, or `php artisan audit:verify` reports them as changed. Run it after the rotation. Pending erasures under legal hold are encrypted with `APP_KEY` too, and need the old key in the same place.
 
 ## Brain usage after an `APP_KEY` rotation
 

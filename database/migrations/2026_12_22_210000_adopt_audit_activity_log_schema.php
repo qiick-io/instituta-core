@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\MySqlConnection;
-use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\Schema\ColumnDefinition;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -16,6 +14,7 @@ use Illuminate\Support\Facades\Schema;
  *
  * The running release keeps writing audit rows meanwhile: on MySQL every step is online or fails,
  * and a step that cannot get its metadata lock gives up instead of queueing every writer behind it.
+ * ActivitySealingService prepares the rows themselves later, including those written after this ran.
  */
 return new class extends Migration
 {
@@ -23,15 +22,12 @@ return new class extends Migration
 
     private const int LOCK_WAIT_SECONDS = 5;
 
-    private const int BACKFILL_CHUNK = 1000;
-
     public function up(): void
     {
         $connection = Schema::getConnection();
 
         if ($connection->getDriverName() !== 'mysql') {
             $this->adoptSchema();
-            $this->backfill();
 
             return;
         }
@@ -41,7 +37,6 @@ return new class extends Migration
 
         try {
             $this->adoptSchema();
-            $this->backfill();
         } finally {
             $connection->statement('set session lock_wait_timeout = '.$lockWaitSeconds);
         }
@@ -115,22 +110,6 @@ return new class extends Migration
             if (Schema::hasIndex(self::TABLE, $name)) {
                 Schema::table(self::TABLE, static fn (Blueprint $table) => $table->dropIndex($name));
             }
-        }
-    }
-
-    /**
-     * Puts each existing row in the chain of its organisation, as new rows are, and names the rows
-     * without a log name: a purge can apply the saved maximum age only to a named log.
-     */
-    private function backfill(): void
-    {
-        $lastId = (int) DB::table(self::TABLE)->max('id');
-
-        for ($id = 0; $id < $lastId; $id += self::BACKFILL_CHUNK) {
-            $rows = DB::table(self::TABLE)->where('id', '>', $id)->where('id', '<=', $id + self::BACKFILL_CHUNK)->whereNull('content_hash');
-
-            (clone $rows)->whereNull('chain_key')->whereNotNull('organisation_id')->update(['chain_key' => DB::raw('lower(organisation_id)')]);
-            (clone $rows)->where(static fn (Builder $unnamed) => $unnamed->whereNull('log_name')->orWhereRaw("trim(log_name) = ''"))->update(['log_name' => 'default']);
         }
     }
 

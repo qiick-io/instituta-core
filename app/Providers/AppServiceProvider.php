@@ -28,6 +28,7 @@ use App\Policies\SettingPolicy;
 use App\Policies\UserGroupPolicy;
 use App\Services\ActivityEventLoggerService;
 use App\Services\ActivityRetentionService;
+use App\Services\ActivitySealingService;
 use App\Services\AuditActorResolverService;
 use App\Services\Authorization\AccessSupportService;
 use App\Services\Authorization\BrainAuthorizationMemoService;
@@ -45,6 +46,7 @@ use App\Services\Search\SqliteFts5SearchDriver;
 use App\Services\Search\UnsupportedSearchDriver;
 use App\Services\SessionBootstrapService;
 use App\Services\SettingsRepositoryService;
+use App\Services\SignInIdentifierService;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
@@ -247,6 +249,10 @@ class AppServiceProvider extends ServiceProvider
 
         // Scheduled or by hand, a purge deletes activity with the policy of Settings → General.
         Event::listen(CommandStarting::class, static function (CommandStarting $event): void {
+            if (in_array($event->command, ActivitySealingService::COMMANDS, true)) {
+                app(ActivitySealingService::class)->adoptLegacyRows();
+            }
+
             if (in_array($event->command, ActivityRetentionService::PURGE_COMMANDS, true)) {
                 app(ActivityRetentionService::class)->applyPolicy();
             }
@@ -294,7 +300,8 @@ class AppServiceProvider extends ServiceProvider
                 ->useLog('auth')
                 ->event('failed')
                 ->withProperties([
-                    'identifier' => is_string($identifier) ? $identifier : null,
+                    // Never the typed value: people also type passwords and other people's addresses here.
+                    'identifier_hash' => is_string($identifier) ? app(SignInIdentifierService::class)->hash($identifier) : null,
                 ])
                 ->log('Failed login attempt');
         });

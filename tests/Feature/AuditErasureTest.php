@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use App\Actions\DeleteUserAction;
-use App\Models\Activity;
+use App\Actions\EraseActivityAction;
 use App\Models\ApiKey;
 use App\Models\Organisation;
 use App\Models\Principal;
@@ -59,13 +59,38 @@ it('erases a person from sealed activity, leaves legal holds alone and keeps the
     $this->artisan('audit:verify')->assertSuccessful();
 });
 
-it('erases an entry with the account backfill once its legal hold has ended', function (): void {
+it('finishes the erasure of held entries, including agent rows and names in free text, when the hold ends', function (): void {
+    DB::table('activity_log')->where('event', 'held')->update(['description' => 'Approved by Zelda Quill']);
+    DB::table('activity_log')->where('event', 'agent')->update(['retain_until' => now('UTC')->addMonth()]);
+    $this->travel(10)->minutes();
+    $this->artisan('audit:seal')->assertSuccessful();
+    $row = static fn (string $event): object => DB::table('activity_log')->where('event', $event)->sole();
+    $before = [$row('held'), $row('agent')];
+
     app(DeleteUserAction::class)->execute($this->person);
-    expect(Activity::query()->where('event', 'held')->sole()->properties['email'])->toBe('zelda.quill@example.com');
+    app(EraseActivityAction::class)->resume();
 
-    DB::table('activity_log')->where('event', 'held')->update(['retain_until' => now('UTC')->subDay()]);
-    $this->artisan('instituta:backfill-account-erasure')->expectsOutput('Scrubbed 1 activity entries.')->assertSuccessful();
-    $this->artisan('instituta:backfill-account-erasure')->expectsOutput('Scrubbed 0 activity entries.')->assertSuccessful();
+    expect([$row('held'), $row('agent')])->toEqual($before)
+        ->and((string) DB::table('held_activity_erasures')->sole()->subject)->not->toContain('Zelda');
 
-    expect(Activity::query()->where('event', 'held')->sole()->properties['email'])->toBe('erased');
+    // Only the agent row is free: the other hold still needs the record.
+    $this->travel(2)->months();
+    app(EraseActivityAction::class)->resume();
+    expect(json_encode($row('agent')))->not->toContain('zelda.quill')
+        ->and($row('held'))->toEqual($before[0])
+        ->and(DB::table('held_activity_erasures')->count())->toBe(1);
+
+    $this->travel(2)->years();
+    app(EraseActivityAction::class)->resume();
+    expect($row('held')->description)->toBe('Approved by erased')
+        ->and(DB::table('held_activity_erasures')->count())->toBe(0);
+    $this->artisan('audit:verify')->assertSuccessful();
+});
+
+it('keeps no record when nothing of the person is under legal hold', function (): void {
+    DB::table('activity_log')->where('event', 'held')->update(['causer_id' => $this->other->id, 'causer_type' => User::class, 'properties' => '{}']);
+
+    app(DeleteUserAction::class)->execute($this->person);
+
+    expect(DB::table('held_activity_erasures')->count())->toBe(0);
 });

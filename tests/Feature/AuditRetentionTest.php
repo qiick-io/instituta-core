@@ -71,7 +71,6 @@ it('keeps older entries without a log name until the saved age, in the chain of 
         ]);
     }
 
-    (require database_path('migrations/2026_12_22_210000_adopt_audit_activity_log_schema.php'))->up();
     $this->artisan('audit:prune')->assertSuccessful();
 
     $kept = DB::table('activity_log')->where('organisation_id', $organisationId)->sole();

@@ -34,6 +34,8 @@ For the cookies, browser-storage keys and third-party origins the browser contac
 | `agent_sessions`                                                                                                                                   | When a key pinned a vault snapshot, scoped to that key                         | 30 days by default (`instituta:prune-vault-history`)           |
 | `model_has_roles`, `user_group_user`                                                                                                                | Roles and group memberships                                                    | Erasure (cascade with the account)                             |
 | `activity_log`: `causer_*`, `subject_*`, `properties`, `attribute_changes`                                                                          | The audit trail of changes and sign-ins                                        | Maximum age in the general settings, with a 365-day minimum. Security audit records are kept for at least 730 days. The newest 2,000 entries of each log (configurable) and entries under a legal hold are kept longer. Scrubbed at erasure. |
+| `held_activity_erasures`: `subject` (encrypted) | Account, principal and key IDs, email, username and name of an erased person, to finish the erasure of activity under legal hold | Until the last of those holds has ended |
+| `activity_log.properties.identifier_hash` | Keyed hash of the email or username typed at a failed sign-in. Entries from before December 2026 hold the typed value | As the activity log. Not linked to an account, so erasure leaves it |
 | `agent_conversations`, `agent_conversation_messages`, `agent_conversation_contexts`                                                                                                | Assistant chats, per organisation (the assistant is off by default)            | Erasure, user deletion, or configured inactivity retention                             |
 
 Assistant prompts and responses are stored in the conversation tables. The current audit entries carry only public IDs and operational metadata. Older prompt previews are scrubbed during user erasure. Set `AI_CONVERSATIONS_RETENTION_DAYS` to a positive integer to enable the package's daily prune.
@@ -155,14 +157,14 @@ no audit entry is written.
 
 ## Erasure
 
-After upgrading an installation that previously erased accounts, run `php artisan instituta:backfill-account-erasure` to remove residual passkeys, invitations linked by retained acceptance audit entries, API key IPs, personal fields in the activity log, and lesson payloads and deliveries linked to erased submitters, issuers or reviewers. It is safe to rerun the command.
+After upgrading an installation that previously erased accounts, run `php artisan instituta:backfill-account-erasure` to remove residual passkeys, invitations linked by retained acceptance audit entries, API key IPs, and lesson payloads and deliveries linked to erased submitters, issuers or reviewers. It is safe to rerun the command.
 
 Deleting a user (Users → Delete, or Profile → Delete account) runs `DeleteUserAction`: the account
 becomes an anonymised, soft-deleted tombstone; principals are detached, deactivated and renamed;
 their keys are revoked and renamed; sessions, notifications, password resets and assistant
 conversations are deleted; and the person's values in the activity log are replaced with `erased`. A signed record of each
-erasure keeps the log verifiable. Entries under a legal hold stay unchanged. When a hold ends, run
-`php artisan instituta:backfill-account-erasure` to scrub their personal fields. Names inside free text
-are no longer known then and stay until the purge deletes the entry.
+erasure keeps the log verifiable. Entries under a legal hold stay unchanged. The erasure is then kept,
+encrypted, in `held_activity_erasures`. A daily task scrubs each entry after its hold ends and deletes
+the record when no held entry is left.
 Laravel Settings removes the person's own setting rows and clears their author reference from settings other people use.
 Native batch attribution is cleared for the person and their agents. Batch rows stay with their source until source removal or erasure.

@@ -12,7 +12,12 @@ use App\Services\Upgrade\LegacyMcpOAuthEnvironmentService;
 use App\Traits\EnsuresFreshConfigurationForUpgradeTrait;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Qiick\Audit\Services\ActivityHashService;
+use Qiick\Audit\Services\RetentionPurgeService;
+use RuntimeException;
 use Symfony\Component\Console\Attribute\AsCommand;
+use Throwable;
 
 /**
  * Post-fetch upgrade steps for a self-hosted Instituta install.
@@ -35,6 +40,8 @@ class UpgradeCommand extends Command
     protected $description = 'Run post-fetch upgrade steps (migrate, permissions sync, queue restart). Never use create-project to update.';
 
     private const int SCHEMA_DRIFT_EXIT_CODE = 3;
+
+    private const int PREFLIGHT_LOCK_SECONDS = 10;
 
     private const array PACKAGE_CHECKS = [
         'access:check' => 'Access',
@@ -81,6 +88,16 @@ class UpgradeCommand extends Command
         }
 
         $this->warn('instituta:upgrade does not run composer or npm. Pull/fetch code first, then upgrade.');
+
+        // Before the first change: a failure here leaves the database and the running release untouched.
+        // The boot has already refused an unusable AUDIT_CHAIN_KEY and, in production, ACTIVITYLOG_*.
+        try {
+            $this->assertAuditEnvironment();
+        } catch (Throwable $exception) {
+            $this->error('Nothing was changed. '.$exception->getMessage());
+
+            return self::FAILURE;
+        }
 
         if (! $this->option('no-migrate')) {
             $this->info('Running migrate --force…');
@@ -142,6 +159,20 @@ class UpgradeCommand extends Command
         $this->info('Automated subset done. The deploy pipeline rebuilds the configuration cache.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * shortcut: uses two internal classes of laravel-audit, because audit:check also needs the
+     * migrated table. Replace them when a release has a public check without it (rc.7).
+     */
+    private function assertAuditEnvironment(): void
+    {
+        ActivityHashService::fromConfig(config());
+        $lock = RetentionPurgeService::retentionLock('instituta:upgrade-preflight:'.Str::uuid(), self::PREFLIGHT_LOCK_SECONDS);
+
+        if (! $lock->get() || ! $lock->release()) {
+            throw new RuntimeException('The cache store (CACHE_STORE) could not take and release a lock.');
+        }
     }
 
     /** Report schema drift in either process while preserving the cache worker's silent output contract. */

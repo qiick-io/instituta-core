@@ -18,9 +18,9 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 Run the normal upgrade. The migration adds the `qiick/laravel-audit` columns and indexes to `activity_log` and keeps every row. On MySQL the current release can keep writing meanwhile. If a long transaction holds the table, the migration stops after five seconds instead of blocking writes. Run the upgrade again to continue.
 
-Check these settings before you deploy:
+Check these settings before you deploy. The upgrade checks them again before its first change, so a wrong value leaves the database and the running release as they were:
 
-- **`CACHE_STORE` must be `database` or `redis`**, with the same store and prefix on every process. The upgrade now runs `audit:check`, which fails on `array` and `null`.
+- **`CACHE_STORE` must be `database` or `redis`**, with the same store and prefix on every process. The upgrade refuses `array` and `null`.
 - **`ACTIVITYLOG_ENABLED=false` and `ACTIVITYLOG_BUFFER_ENABLED=true` stop a production boot.** Remove them if you set them.
 - **`AUDIT_CHAIN_KEY` must not be blank.** Leave it unset, or supply a 32-byte key.
 
@@ -28,9 +28,11 @@ The saved maximum age is kept. The newest 2,000 entries of each log now stay eve
 
 The scheduler now runs `audit:prune` at 03:00 UTC. `instituta:prune-activity` is gone, so replace it in any external cron.
 
-The first `audit:seal` links all existing entries, and later runs link new ones every hour. [Tamper evidence](configuration.md#tamper-evidence)
+**Switching over.** The previous release may keep writing during the upgrade. Its entries are placed in the right chain before each seal and purge. Sealing starts 24 hours after the scheduler of this release first runs. Until then `php artisan audit:verify` warns about unsealed entries. Do not run `audit:seal` by hand while the previous release is still running. The first seal links all existing entries and adds about 1.5 KB to each, so check the free disk space first.
 
-Rolling back the code needs no schema change, because the previous release ignores the new columns. Its account erasure edits entries without a proof, so `audit:verify` reports accounts erased during a rollback.
+**Rolling back** needs no schema change. Before sealing starts, no extra step is needed. After it has started, the previous release can damage the evidence, so [follow the rollback steps](runbooks/deploy.md#rollback).
+
+Failed sign-ins now store a keyed hash of the typed email or username. Older entries keep the typed value until the purge deletes them.
 
 ## Brain usage history
 

@@ -363,6 +363,7 @@ final class PersonalDataExportService
     {
         $userType = $user->getMorphClass();
         $loginIdentifiers = array_map(mb_strtolower(...), array_filter([$user->email, $user->username], is_string(...)));
+        $identifierHashes = array_merge(...array_map(app(SignInIdentifierService::class)->knownHashes(...), $loginIdentifiers));
 
         $entries = DB::table('activity_log')
             ->where(fn ($query) => $query
@@ -383,10 +384,13 @@ final class PersonalDataExportService
             ]);
 
         $failedSignIns = DB::table('activity_log')->where('event', 'failed')->whereNull('causer_id')->orderBy('created_at')->get(['properties', 'created_at'])
-            ->filter(function (object $activity) use ($loginIdentifiers): bool {
-                $identifier = json_decode((string) $activity->properties, true)['identifier'] ?? null;
+            ->filter(function (object $activity) use ($loginIdentifiers, $identifierHashes): bool {
+                $properties = json_decode((string) $activity->properties, true);
+                $identifier = $properties['identifier'] ?? null;
 
-                return is_string($identifier) && in_array(mb_strtolower($identifier), $loginIdentifiers, true);
+                // Entries from before the typed value was hashed still hold it.
+                return in_array($properties['identifier_hash'] ?? null, $identifierHashes, true)
+                    || (is_string($identifier) && in_array(mb_strtolower($identifier), $loginIdentifiers, true));
             })
             ->map(fn (object $activity): array => ['log_name' => 'auth', 'event' => 'failed', 'at' => $this->instant($activity->created_at)]);
 
