@@ -40,7 +40,7 @@ function generalSettingsPayload(array $overrides = []): array
         'report_bug_url' => 'https://example.com/bugs/new',
         'activity_retention_days' => 365,
         'activity_keep_latest' => 2000,
-        'activity_max_rows' => 40000,
+        'activity_max_rows' => 25000,
         ...$overrides,
     ];
 }
@@ -285,7 +285,7 @@ it('saves activity retention and audits the old and new values', function (): vo
     expect($activity->causer?->is($admin))->toBeTrue()
         ->and($activity->properties['changes'])->toEqual([
             'activity_keep_latest' => ['from' => 2000, 'to' => 0],
-            'activity_max_rows' => ['from' => 40000, 'to' => null],
+            'activity_max_rows' => ['from' => 25000, 'to' => null],
         ]);
 });
 

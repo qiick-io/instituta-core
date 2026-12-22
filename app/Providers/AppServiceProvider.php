@@ -238,7 +238,7 @@ class AppServiceProvider extends ServiceProvider
     protected function configureActivityLogging(): void
     {
         ActivityFacade::beforeLogging(function (Activity $activity): void {
-            app(ActivityEventLoggerService::class)->addRequestMetadata($activity);
+            app(ActivityEventLoggerService::class)->addOrganisation($activity);
         });
 
         // laravel-audit would log every setting with its value, including the never-ingest tokens and
@@ -272,7 +272,8 @@ class AppServiceProvider extends ServiceProvider
         });
 
         Event::listen(Logout::class, function (Logout $event): void {
-            if (! $event->user instanceof User) {
+            // An erased account must not get a new entry with its IP address.
+            if (! $event->user instanceof User || $event->user->trashed()) {
                 return;
             }
 

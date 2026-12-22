@@ -32,6 +32,10 @@ Every secret this product uses: where it lives, what it protects, how to rotate 
 3. Read the activity log for the secret's use since it leaked.
 4. Write the incident down (what leaked, when, how, what was rotated) and fix the cause in a PR.
 
+## Activity log after an `APP_KEY` rotation
+
+The activity log is sealed with a key derived from `APP_KEY`, unless `AUDIT_CHAIN_KEY` is set. Keep the old key in `APP_PREVIOUS_KEYS` for as long as you keep the entries it sealed, or `php artisan audit:verify` reports them as changed. Run it after the rotation.
+
 ## Brain usage after an `APP_KEY` rotation
 
 Usage per section is stored under a hash keyed with `APP_KEY`. A new key starts new section histories, even while the old key is listed in `APP_PREVIOUS_KEYS`. The old rows stay until their retention ends, but no longer match a section. Totals per item, product and day continue.

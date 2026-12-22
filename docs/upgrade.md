@@ -16,7 +16,7 @@ If Artisan cannot boot because of a stale cache, run `php scripts/clear-config-c
 
 ## Activity log retention
 
-Run the normal upgrade. The migration adds the `qiick/laravel-audit` columns and indexes to `activity_log` and keeps every row. On MySQL one step copies the table, so allow free space for a second copy of it.
+Run the normal upgrade. The migration adds the `qiick/laravel-audit` columns and indexes to `activity_log` and keeps every row. On MySQL the current release can keep writing meanwhile. If a long transaction holds the table, the migration stops after five seconds instead of blocking writes. Run the upgrade again to continue.
 
 Check these settings before you deploy:
 
@@ -24,11 +24,13 @@ Check these settings before you deploy:
 - **`ACTIVITYLOG_ENABLED=false` and `ACTIVITYLOG_BUFFER_ENABLED=true` stop a production boot.** Remove them if you set them.
 - **`AUDIT_CHAIN_KEY` must not be blank.** Leave it unset, or supply a 32-byte key.
 
-The saved maximum age is kept. The newest 2,000 entries of each log now stay even past that age. The `security`, `access` and `api-keys` logs are kept for at least 730 days, as `auth` already was. A default limit of 40,000 entries applies unless your maximum age is above 365 days. [Retention settings](configuration.md#activity-log-retention)
+The saved maximum age is kept. The newest 2,000 entries of each log now stay even past that age. The `security`, `access` and `api-keys` logs are kept for at least 730 days, as `auth` already was. A default limit of 25,000 entries applies unless your maximum age is above 365 days. [Retention settings](configuration.md#activity-log-retention)
 
 The scheduler now runs `audit:prune` at 03:00 UTC. `instituta:prune-activity` is gone, so replace it in any external cron.
 
-Rolling back the code needs no schema change. The previous release ignores the new columns.
+The first `audit:seal` links all existing entries, and later runs link new ones every hour. [Tamper evidence](configuration.md#tamper-evidence)
+
+Rolling back the code needs no schema change, because the previous release ignores the new columns. Its account erasure edits entries without a proof, so `audit:verify` reports accounts erased during a rollback.
 
 ## Brain usage history
 

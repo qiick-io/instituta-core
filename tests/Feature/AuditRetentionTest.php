@@ -12,6 +12,7 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\WithConsoleEvents;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Qiick\Audit\Audit;
 
@@ -59,8 +60,28 @@ it('gives the package the saved limits without raising its minimum ages', functi
         ->and(Audit::retentionPolicy('auth'))->toMatchObject(['minimumAgeDays' => 730, 'maxAgeDays' => 730]);
 });
 
+it('keeps older entries without a log name until the saved age, in the chain of their organisation', function (?string $logName): void {
+    app(SettingsRepositoryService::class)->save(['activity_retention_days' => 500, 'activity_keep_latest' => 0, 'activity_max_rows' => null]);
+    $organisationId = (string) Str::uuid7();
+
+    foreach ([400, 501] as $ageInDays) {
+        DB::table('activity_log')->insert([
+            'public_id' => (string) Str::uuid7(), 'log_name' => $logName, 'description' => "unnamed-{$ageInDays}",
+            'organisation_id' => $organisationId, 'created_at' => now('UTC')->subDays($ageInDays),
+        ]);
+    }
+
+    (require database_path('migrations/2026_12_22_210000_adopt_audit_activity_log_schema.php'))->up();
+    $this->artisan('audit:prune')->assertSuccessful();
+
+    $kept = DB::table('activity_log')->where('organisation_id', $organisationId)->sole();
+    expect($kept->description)->toBe('unnamed-400')
+        ->and($kept->log_name)->toBe('default')
+        ->and($kept->chain_key)->toBe($organisationId);
+})->with([null, '', '  ']);
+
 it('does not apply the default entry limit to an instance that keeps activity for longer', function (): void {
-    expect(app(SettingsRepositoryService::class)->activityMaxRows())->toBe(40_000);
+    expect(app(SettingsRepositoryService::class)->activityMaxRows())->toBe(25_000);
 
     app(SettingsRepositoryService::class)->save(['activity_retention_days' => 1000]);
     expect(app(SettingsRepositoryService::class)->activityMaxRows())->toBeNull();
@@ -83,7 +104,7 @@ it('schedules one daily purge and shows its result with the limits and the readi
 
     $this->get(route('instance.edit'))->assertInertia(fn (AssertableInertia $page) => $page
         ->where('instance.activity_keep_latest', 2000)
-        ->where('instance.activity_max_rows', 40_000)
+        ->where('instance.activity_max_rows', 25_000)
         ->where('activityRetention', [
             'minimumAgeDays' => 365,
             'securityMinimumAgeDays' => 730,

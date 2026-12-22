@@ -377,7 +377,7 @@
             "securityMinimum": "Security minimum",
             "securityMinimumText": "Entries in the security logs ({{logs}}) are kept for at least {{days}} days, whatever the settings above.",
             "legalHolds": "Legal holds",
-            "legalHoldsText": "Entries under a legal hold stay until the hold ends.",
+            "legalHoldsText": "Entries under a legal hold stay until the hold ends. Records of user erasures are never deleted.",
             "lastPurge": "Last purge",
             "lastPurgeNone": "No purge recorded yet.",
             "lastPurgeSucceeded": "{{date}}. Entries deleted: {{deleted}}.",

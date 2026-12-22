@@ -377,7 +377,7 @@
             "securityMinimum": "Sicherheitsminimum",
             "securityMinimumText": "Einträge der Sicherheitsprotokolle ({{logs}}) werden mindestens {{days}} Tage aufbewahrt, unabhängig von den Einstellungen oben.",
             "legalHolds": "Aufbewahrungspflichten",
-            "legalHoldsText": "Einträge mit einer rechtlichen Sperre bleiben bis zu deren Ende erhalten.",
+            "legalHoldsText": "Einträge mit einer rechtlichen Sperre bleiben bis zu deren Ende erhalten. Nachweise über gelöschte Benutzer werden nie gelöscht.",
             "lastPurge": "Letzte Bereinigung",
             "lastPurgeNone": "Noch keine Bereinigung aufgezeichnet.",
             "lastPurgeSucceeded": "{{date}}. Gelöschte Einträge: {{deleted}}.",

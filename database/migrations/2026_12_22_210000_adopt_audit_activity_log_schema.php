@@ -4,19 +4,50 @@ declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\MySqlConnection;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\Schema\ColumnDefinition;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
  * Adds the laravel-audit columns and indexes to the existing activity log and keeps every row.
  * Each step checks what is already there, because MySQL commits every schema change on its own.
+ *
+ * The running release keeps writing audit rows meanwhile: on MySQL every step is online or fails,
+ * and a step that cannot get its metadata lock gives up instead of queueing every writer behind it.
  */
 return new class extends Migration
 {
     private const string TABLE = 'activity_log';
 
+    private const int LOCK_WAIT_SECONDS = 5;
+
+    private const int BACKFILL_CHUNK = 1000;
+
     public function up(): void
+    {
+        $connection = Schema::getConnection();
+
+        if ($connection->getDriverName() !== 'mysql') {
+            $this->adoptSchema();
+            $this->backfill();
+
+            return;
+        }
+
+        $lockWaitSeconds = (int) $connection->scalar('select @@session.lock_wait_timeout');
+        $connection->statement('set session lock_wait_timeout = '.self::LOCK_WAIT_SECONDS);
+
+        try {
+            $this->adoptSchema();
+            $this->backfill();
+        } finally {
+            $connection->statement('set session lock_wait_timeout = '.$lockWaitSeconds);
+        }
+    }
+
+    private function adoptSchema(): void
     {
         $connection = Schema::getConnection();
         $binaryCollation = $connection instanceof MySqlConnection
@@ -40,10 +71,11 @@ return new class extends Migration
             'anonymised_at' => static fn (Blueprint $table) => $table->dateTime('anonymised_at')->nullable(),
             'chain_position' => static fn (Blueprint $table) => $table->unsignedBigInteger('chain_position')->nullable(),
             'previous_created_at' => static fn (Blueprint $table) => $table->dateTime('previous_created_at')->nullable(),
-            // SQLite cannot add a stored generated column to an existing table.
-            'chain_partition' => static fn (Blueprint $table) => $connection->getDriverName() === 'sqlite'
-                ? $table->string('chain_partition', 64)->nullable()->virtualAs("coalesce(chain_key, '')")
-                : $binary($table->string('chain_partition', 64))->storedAs("coalesce(chain_key, '')"),
+            // A stored column copies the whole table on MySQL and is refused by SQLite. PostgreSQL
+            // before 18 has no virtual ones.
+            'chain_partition' => static fn (Blueprint $table) => $connection->getDriverName() === 'pgsql'
+                ? $table->string('chain_partition', 64)->nullable()->storedAs("coalesce(chain_key, '')")
+                : $binary($table->string('chain_partition', 64))->virtualAs("coalesce(chain_key, '')"),
         ];
 
         foreach (['actor_principal_public_id', 'owner_principal_public_id', 'subject_morph_uuid', 'causer_morph_uuid', 'api_key_id', 'api_key_created_by', 'batch_uuid'] as $name) {
@@ -52,9 +84,7 @@ return new class extends Migration
 
         foreach ($columns as $name => $addColumn) {
             if (! Schema::hasColumn(self::TABLE, $name)) {
-                Schema::table(self::TABLE, static function (Blueprint $table) use ($addColumn): void {
-                    $addColumn($table);
-                });
+                Schema::table(self::TABLE, static fn (Blueprint $table) => $addColumn($table)->instant());
             }
         }
 
@@ -72,12 +102,12 @@ return new class extends Migration
 
         foreach ($indexes as $name => $indexed) {
             if (! Schema::hasIndex(self::TABLE, $name)) {
-                Schema::table(self::TABLE, static fn (Blueprint $table) => $table->index($indexed, $name));
+                Schema::table(self::TABLE, static fn (Blueprint $table) => $table->index($indexed, $name)->inplace()->lock('none'));
             }
         }
 
         if (! Schema::hasIndex(self::TABLE, 'activity_log_chain_position_unique')) {
-            Schema::table(self::TABLE, static fn (Blueprint $table) => $table->unique(['chain_partition', 'chain_position'], 'activity_log_chain_position_unique'));
+            Schema::table(self::TABLE, static fn (Blueprint $table) => $table->unique(['chain_partition', 'chain_position'], 'activity_log_chain_position_unique')->inplace()->lock('none'));
         }
 
         // The new composite indexes start with the same column.
@@ -85,6 +115,22 @@ return new class extends Migration
             if (Schema::hasIndex(self::TABLE, $name)) {
                 Schema::table(self::TABLE, static fn (Blueprint $table) => $table->dropIndex($name));
             }
+        }
+    }
+
+    /**
+     * Puts each existing row in the chain of its organisation, as new rows are, and names the rows
+     * without a log name: a purge can apply the saved maximum age only to a named log.
+     */
+    private function backfill(): void
+    {
+        $lastId = (int) DB::table(self::TABLE)->max('id');
+
+        for ($id = 0; $id < $lastId; $id += self::BACKFILL_CHUNK) {
+            $rows = DB::table(self::TABLE)->where('id', '>', $id)->where('id', '<=', $id + self::BACKFILL_CHUNK)->whereNull('content_hash');
+
+            (clone $rows)->whereNull('chain_key')->whereNotNull('organisation_id')->update(['chain_key' => DB::raw('lower(organisation_id)')]);
+            (clone $rows)->where(static fn (Builder $unnamed) => $unnamed->whereNull('log_name')->orWhereRaw("trim(log_name) = ''"))->update(['log_name' => 'default']);
         }
     }
 

@@ -61,14 +61,14 @@ return [
     |--------------------------------------------------------------------------
     |
     | Used until a super-admin saves Settings → General. The entry limits are sized
-    | for a 1 GB MySQL: 40,000 entries take about 80 MB, indexes included.
+    | for a 1 GB MySQL: 25,000 entries take about 90 MB, indexes and hash chain included.
     |
     */
 
     'activity_retention' => [
         'max_age_days' => (int) env('ACTIVITYLOG_CLEAN_AFTER_DAYS', 365),
         'keep_latest' => 2_000,
-        'max_rows' => 40_000,
+        'max_rows' => 25_000,
     ],
 
     'snapshot_retention' => [

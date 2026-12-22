@@ -30,12 +30,18 @@ final class AuditActorResolverService implements AuditActorResolverContract
             return $this->sessions->current();
         }
 
+        // Export and erasure find the rows of a person, their agents and the keys they created by these ids.
+        $key->loadMissing(['principal', 'creator']);
+
         return new AuditActorData(
             causer: null,
             actorKind: $key->oauth_client_id === null ? 'api_key' : 'oauth_grant',
             apiKeyId: $key->id,
             apiKeyPrefix: $key->key_prefix,
+            apiKeyCreatedBy: $key->creator?->public_id,
             oauthClientId: $key->oauth_client_id,
+            actorPrincipalPublicId: $key->owner_principal_id,
+            ownerPrincipalPublicId: $key->principal?->owner_principal_id,
         );
     }
 }

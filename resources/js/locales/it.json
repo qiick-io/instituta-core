@@ -387,7 +387,7 @@
             "securityMinimum": "Minimo di sicurezza",
             "securityMinimumText": "Le voci dei registri di sicurezza ({{logs}}) sono conservate per almeno {{days}} giorni, qualunque sia l'impostazione sopra.",
             "legalHolds": "Blocchi legali",
-            "legalHoldsText": "Le voci soggette a un blocco legale restano fino alla fine del blocco.",
+            "legalHoldsText": "Le voci soggette a un blocco legale restano fino alla fine del blocco. Le registrazioni delle cancellazioni di utenti non vengono mai eliminate.",
             "lastPurge": "Ultima pulizia",
             "lastPurgeNone": "Nessuna pulizia registrata.",
             "lastPurgeSucceeded": "{{date}}. Voci eliminate: {{deleted}}.",

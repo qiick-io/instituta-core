@@ -4,9 +4,7 @@ declare(strict_types=1);
 
 namespace App\Actions;
 
-use App\Models\Activity;
 use App\Models\ApiKey;
-use App\Models\Principal;
 use App\Models\User;
 use App\Services\Authorization\SuperAdminGuardService;
 use Illuminate\Support\Facades\DB;
@@ -14,6 +12,7 @@ use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
 use Qiick\Access\Erasure\AccessEraser;
 use Qiick\AiConversations\Erasure\AiConversationsEraser;
+use Qiick\Audit\Erasure\AuditEraser;
 use Qiick\McpOAuth\Erasure\McpOAuthEraser;
 use Qiick\Settings\Erasure\SettingsEraser;
 
@@ -24,29 +23,10 @@ use Qiick\Settings\Erasure\SettingsEraser;
  * placeholders, personal data is cleared, principals are detached/deactivated and
  * anonymised, keys owned by those principals are revoked and renamed, and related
  * sessions, notifications, password-reset tokens and assistant conversations are removed. Activity rows keep
- * their ids but lose identifying payload, including nested attribute changes.
+ * their ids but lose identifying payload through laravel-audit, which records a proof of the change.
  */
 class DeleteUserAction
 {
-    /** @var list<string> */
-    private const SENSITIVE_PROPERTY_KEYS = [
-        'email',
-        'username',
-        'first_name',
-        'last_name',
-        'name',
-        'ip',
-        'user_agent',
-        'last_login_ip',
-        'last_used_ip',
-        'user_public_id',
-        'password',
-        'two_factor_secret',
-        'two_factor_recovery_codes',
-        'remember_token',
-        'prompt',
-    ];
-
     public function __construct(private SuperAdminGuardService $superAdminGuard) {}
 
     /**
@@ -63,27 +43,30 @@ class DeleteUserAction
             $databaseKey = (string) $user->getKey();
             /** @var list<string> $principalIds */
             $principalIds = array_values($user->principals()->pluck('id')->all());
-            /** @var list<string> $apiKeyIds */
-            $apiKeyIds = $principalIds === []
-                ? []
-                : array_values(ApiKey::query()->whereIn('owner_principal_id', $principalIds)->pluck('id')->all());
+            $identifiers = array_values(array_unique(array_filter(
+                [$user->email, $user->username, trim($user->first_name.' '.$user->last_name)],
+                static fn (?string $identifier): bool => $identifier !== null && trim($identifier) !== '',
+            )));
 
             // Lock and revoke the keys of the person and their agents at any depth, then clear their
             // Idempotency-Keys (#379), before the access eraser detaches the agents.
             $forget = app(ForgetIdempotencyKeysAction::class);
             $ownedPrincipalIds = $forget->forPrincipals($principalIds);
             $forget->forgetBatchActors($ownedPrincipalIds);
+            /** @var list<string> $apiKeyIds */
+            $apiKeyIds = ApiKey::query()->whereIn('owner_principal_id', $ownedPrincipalIds)->pluck('id')->all();
             app(EraseAgentLessonsAction::class)->execute([$databaseKey], $principalIds, $ownedPrincipalIds);
             app(McpOAuthEraser::class)->erase($databaseKey, $publicId, McpOAuthEraser::ANONYMISE);
             app(AccessEraser::class)->erase($databaseKey, $publicId, AccessEraser::ANONYMISE);
             app(SettingsEraser::class)->erase($databaseKey, $publicId, 'anonymise');
             $this->anonymiseApiKeys($principalIds, $publicId);
-            $this->anonymiseActivity($databaseKey, $principalIds, $apiKeyIds);
             app(AiConversationsEraser::class)->erase($databaseKey, $publicId, AiConversationsEraser::DELETE);
             $this->deletePersonalRows($user, $originalEmail);
             $this->anonymiseUser($user, $publicId);
 
             $user->delete();
+            // Last, so it also covers the entries the steps above wrote. Rows under legal hold stay as they are.
+            app(AuditEraser::class)->erase($databaseKey, $publicId, AuditEraser::ANONYMISE, [...$ownedPrincipalIds, ...$apiKeyIds], $identifiers);
         }, 'user');
     }
 
@@ -103,38 +86,6 @@ class DeleteUserAction
                 'revoked_at' => now(),
                 'last_used_ip' => null,
             ]);
-    }
-
-    /**
-     * Remove identifying payload from activity rows about the user, their principals and keys.
-     *
-     * @param  list<string>  $principalIds
-     * @param  list<string>  $apiKeyIds
-     */
-    private function anonymiseActivity(string $userId, array $principalIds, array $apiKeyIds): void
-    {
-        $query = Activity::query()
-            ->where(function ($builder) use ($userId): void {
-                $builder->where(fn ($inner) => $inner->where('causer_type', User::class)->where('causer_id', $userId))
-                    ->orWhere(fn ($inner) => $inner->where('subject_type', User::class)->where('subject_id', $userId));
-            });
-
-        if ($principalIds !== []) {
-            $query->orWhere(fn ($builder) => $builder->where('subject_type', Principal::class)->whereIn('subject_id', $principalIds));
-        }
-
-        if ($apiKeyIds !== []) {
-            $query->orWhere(fn ($builder) => $builder->where('subject_type', ApiKey::class)->whereIn('subject_id', $apiKeyIds));
-        }
-
-        $query->get()->unique('id')->each(function (Activity $activity): void {
-            // The model refuses updates: audit rows are written once, and erasure is the exception.
-            Activity::query()->toBase()->where('id', $activity->id)->update([
-                'properties' => json_encode($this->scrubPayload($activity->properties?->toArray() ?? []), JSON_THROW_ON_ERROR),
-                'attribute_changes' => json_encode($this->scrubPayload($activity->attribute_changes?->toArray() ?? []), JSON_THROW_ON_ERROR),
-                'anonymised_at' => now('UTC'),
-            ]);
-        });
     }
 
     private function deletePersonalRows(User $user, string $originalEmail): void
@@ -168,30 +119,5 @@ class DeleteUserAction
             'two_factor_confirmed_at' => null,
             'password' => Hash::make(Str::random(64)),
         ])->saveQuietly();
-    }
-
-    /**
-     * @param  array<string, mixed>  $payload
-     * @return array<string, mixed>
-     */
-    private function scrubPayload(array $payload): array
-    {
-        $scrubbed = [];
-
-        foreach ($payload as $key => $value) {
-            if (in_array($key, self::SENSITIVE_PROPERTY_KEYS, true)) {
-                continue;
-            }
-
-            if (is_array($value)) {
-                $scrubbed[$key] = $this->scrubPayload($value);
-
-                continue;
-            }
-
-            $scrubbed[$key] = $value;
-        }
-
-        return $scrubbed;
     }
 }

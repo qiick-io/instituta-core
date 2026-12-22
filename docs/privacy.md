@@ -155,11 +155,14 @@ no audit entry is written.
 
 ## Erasure
 
-After upgrading an installation that previously erased accounts, run `php artisan instituta:backfill-account-erasure` to remove residual passkeys, invitations linked by retained acceptance audit entries, API key IPs, and lesson payloads and deliveries linked to erased submitters, issuers or reviewers. It is safe to rerun the command.
+After upgrading an installation that previously erased accounts, run `php artisan instituta:backfill-account-erasure` to remove residual passkeys, invitations linked by retained acceptance audit entries, API key IPs, personal fields in the activity log, and lesson payloads and deliveries linked to erased submitters, issuers or reviewers. It is safe to rerun the command.
 
 Deleting a user (Users → Delete, or Profile → Delete account) runs `DeleteUserAction`: the account
 becomes an anonymised, soft-deleted tombstone; principals are detached, deactivated and renamed;
 their keys are revoked and renamed; sessions, notifications, password resets and assistant
-conversations are deleted; and the person's values are removed from the activity log payloads.
+conversations are deleted; and the person's values in the activity log are replaced with `erased`. A signed record of each
+erasure keeps the log verifiable. Entries under a legal hold stay unchanged. When a hold ends, run
+`php artisan instituta:backfill-account-erasure` to scrub their personal fields. Names inside free text
+are no longer known then and stay until the purge deletes the entry.
 Laravel Settings removes the person's own setting rows and clears their author reference from settings other people use.
 Native batch attribution is cleared for the person and their agents. Batch rows stay with their source until source removal or erasure.

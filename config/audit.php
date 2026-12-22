@@ -12,7 +12,6 @@ return [
     // routes/console.php schedules audit:prune instead, to record the result of each run.
     'prune' => ['schedule' => false],
 
-    // shortcut: rows are not sealed, because DeleteUserAction scrubs them itself. Turn this on when
-    // account erasure moves to the package's AuditEraser, which keeps sealed chains verifiable.
-    'chain' => ['schedule' => false],
+    // Keys that hold personal data in Instituta's rows, including older ones. Account erasure replaces their values.
+    'personal_keys' => ['identifier', 'last_login_ip', 'last_used_ip', 'user_public_id', 'prompt'],
 ];
