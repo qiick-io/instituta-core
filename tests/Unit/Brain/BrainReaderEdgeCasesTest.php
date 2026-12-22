@@ -201,6 +201,33 @@ it('keeps each section source markdown and line span, ignoring heading-like line
         ->and($sections[2]->markdown)->toBe("## Colours\n\n```md\n# not a heading\n```");
 });
 
+it('gives code-only headings distinct anchors while preserving existing prose and emoji anchors', function (): void {
+    $parsed = (new MarkdownStructureParser)->parse(<<<'MD'
+# Tools
+## `instituta_gaps`
+Read the [gap contract](gaps.md).
+### Details
+## `instituta_read`
+## Use `instituta_search` now
+## `search_tips`
+## 🔎 Search tips
+## 🧭
+MD, 'tools.md');
+
+    expect(array_map(fn (SectionData $section): array => [$section->heading, $section->anchor], $parsed['sections']))
+        ->toBe([
+            ['Tools', 'tools'],
+            ['instituta_gaps', 'tools/instituta-gaps'],
+            ['Details', 'tools/section/details'],
+            ['instituta_read', 'tools/instituta-read'],
+            ['Use  now', 'tools/use-now'],
+            ['search_tips', 'tools/search-tips-2'],
+            ['🔎 Search tips', 'tools/search-tips'],
+            ['🧭', 'tools/section'],
+        ])
+        ->and($parsed['edges'][0]->fromSection)->toBe('tools/instituta-gaps');
+});
+
 it('summarizes the first descriptive paragraph nested in Markdown blocks', function (string $body, string $summary): void {
     expect((new MarkdownStructureParser)->firstParagraphSummary($body))->toBe($summary);
 })->with([

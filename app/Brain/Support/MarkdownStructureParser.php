@@ -45,6 +45,7 @@ final class MarkdownStructureParser
     public function parse(string $body, string $path): array
     {
         $document = $this->parser->parse($body);
+        $headings = $this->headings($document);
 
         $sections = [];
         $edges = [];
@@ -54,8 +55,8 @@ final class MarkdownStructureParser
 
         $currentHeading = '';
         $currentLevel = 1;
-        /** @var list<string> $currentAnchorParts */
-        $currentAnchorParts = [];
+        $currentAnchor = 'body';
+        $isRelationsSection = false;
         /** @var list<string> $currentBodyLines */
         $currentBodyLines = [];
         /** @var list<BlockData> $currentBlocks */
@@ -73,7 +74,7 @@ final class MarkdownStructureParser
                     $position,
                     $currentHeading,
                     $currentLevel,
-                    $currentAnchorParts,
+                    $currentAnchor,
                     $currentBodyLines,
                     $currentBlocks,
                     $pendingText,
@@ -81,28 +82,21 @@ final class MarkdownStructureParser
                 $this->recordSectionStart($sections, $sectionStartLines, $currentStartLine);
                 $currentStartLine = $child->getStartLine() ?? $currentStartLine;
 
-                // Keep existing section anchors when a heading contains inline code.
-                $headingText = str_replace("\n", '', $this->plainText($child, includeCode: false));
-                $level = $child->getLevel();
-                $currentHeading = $headingText;
-                $currentLevel = $level;
-                $currentAnchorParts = array_slice($currentAnchorParts, 0, max(0, $level - 1));
-                $currentAnchorParts[] = $this->slug($headingText);
-                $currentBodyLines[] = str_repeat('#', $level).' '.$this->plainText($child);
+                $heading = $headings[spl_object_id($child)];
+                $currentHeading = $heading['text'];
+                $currentLevel = $child->getLevel();
+                $currentAnchor = $heading['anchor'];
+                $isRelationsSection = $heading['is_relations'];
+                $currentBodyLines[] = str_repeat('#', $currentLevel).' '.$heading['body_text'];
 
                 continue;
             }
 
             $currentBodyLines[] = $this->nodeSourceHint($child);
-            if ($currentLevel === 2 && strcasecmp($currentHeading, 'Relations') === 0
+            if ($isRelationsSection
                 && $child instanceof ListBlock && $child->getListData()->type === ListBlock::TYPE_BULLET) {
                 $successor ??= $this->supersessionRelation($child);
             }
-
-            $sectionAnchor = $this->anchorFor(
-                $currentAnchorParts,
-                $currentHeading !== '' ? $currentHeading : 'body',
-            );
 
             if ($child instanceof FencedCode) {
                 $this->flushPendingText($pendingText, $currentBlocks);
@@ -122,7 +116,7 @@ final class MarkdownStructureParser
                 $this->collectInlineLinks(
                     $child,
                     $path,
-                    $sectionAnchor,
+                    $currentAnchor,
                     $edges,
                     $issues,
                     $currentBlocks,
@@ -135,7 +129,7 @@ final class MarkdownStructureParser
             $this->collectInlineLinks(
                 $child,
                 $path,
-                $sectionAnchor,
+                $currentAnchor,
                 $edges,
                 $issues,
                 $currentBlocks,
@@ -148,7 +142,7 @@ final class MarkdownStructureParser
             $position,
             $currentHeading,
             $currentLevel,
-            $currentAnchorParts,
+            $currentAnchor,
             $currentBodyLines,
             $currentBlocks,
             $pendingText,
@@ -170,6 +164,72 @@ final class MarkdownStructureParser
             'issues' => $issues,
             'superseded_by' => $successor,
         ];
+    }
+
+    /**
+     * Reserve existing anchors before assigning code-only ones. Keep the legacy parent path
+     * for descendants so a repaired heading does not invalidate their anchors.
+     *
+     * @return array<int, array{text: string, anchor: string, body_text: string, is_relations: bool}>
+     */
+    private function headings(Node $document): array
+    {
+        $headings = [];
+        $anchorParts = [];
+        $usedAnchors = [];
+        $codeOnlyPaths = [];
+
+        foreach ($document->children() as $child) {
+            if (! $child instanceof Heading) {
+                if ($headings === []) {
+                    $usedAnchors['body'] = true;
+                }
+
+                continue;
+            }
+
+            $level = $child->getLevel();
+            $prose = str_replace("\n", '', $this->plainText($child, includeCode: false));
+            $bodyText = $this->plainText($child);
+            $text = $prose !== '' ? $prose : str_replace("\n", '', $bodyText);
+            $parentParts = array_slice($anchorParts, 0, $level - 1);
+            $anchorParts = [...$parentParts, $this->slug($prose)];
+            $anchor = IndexStringService::fit(implode('/', $anchorParts));
+            $headingId = spl_object_id($child);
+
+            $headings[$headingId] = [
+                'text' => $text,
+                'anchor' => $anchor,
+                'body_text' => $bodyText,
+                'is_relations' => $level === 2 && strcasecmp($prose, 'Relations') === 0,
+            ];
+
+            if ($prose === '' && $text !== '') {
+                $codeOnlyPaths[$headingId] = implode('/', [...$parentParts, $this->slug($text)]);
+            } else {
+                $usedAnchors[$anchor] = true;
+            }
+        }
+
+        $nextSuffixes = [];
+        foreach ($headings as $headingId => $heading) {
+            $path = $codeOnlyPaths[$headingId] ?? null;
+            if ($path === null) {
+                continue;
+            }
+
+            $anchor = IndexStringService::fit($path);
+            for ($suffix = $nextSuffixes[$path] ?? 2; isset($usedAnchors[$anchor]); $suffix++) {
+                $anchor = IndexStringService::fit($path.'-'.$suffix);
+            }
+
+            $nextSuffixes[$path] = $suffix;
+            $usedAnchors[$anchor] = true;
+            $heading['anchor'] = $anchor;
+            $headings[$headingId] = $heading;
+        }
+
+        return $headings;
     }
 
     /** The AST limits declarations to actual bullets in the Relations section. */
@@ -260,7 +320,6 @@ final class MarkdownStructureParser
 
     /**
      * @param  list<SectionData>  $sections
-     * @param  list<string>  $currentAnchorParts
      * @param  list<string>  $currentBodyLines
      * @param  list<BlockData>  $currentBlocks
      * @param  list<string>  $pendingText
@@ -268,9 +327,9 @@ final class MarkdownStructureParser
     private function flushSection(
         array &$sections,
         int &$position,
-        string &$currentHeading,
+        string $currentHeading,
         int $currentLevel,
-        array $currentAnchorParts,
+        string $currentAnchor,
         array &$currentBodyLines,
         array &$currentBlocks,
         array &$pendingText,
@@ -281,13 +340,8 @@ final class MarkdownStructureParser
             return;
         }
 
-        $anchor = $this->anchorFor(
-            $currentAnchorParts,
-            $currentHeading !== '' ? $currentHeading : 'body',
-        );
-
         $sections[] = new SectionData(
-            anchor: $anchor,
+            anchor: $currentAnchor,
             heading: $currentHeading !== '' ? $currentHeading : 'Body',
             level: $currentLevel,
             position: $position,
@@ -317,18 +371,6 @@ final class MarkdownStructureParser
         }
 
         $currentBlocks[] = new BlockData(BlockTypeEnum::Text, ['text' => $text]);
-    }
-
-    /**
-     * @param  list<string>  $parts
-     */
-    private function anchorFor(array $parts, string $fallback): string
-    {
-        if ($parts === []) {
-            return $this->slug($fallback);
-        }
-
-        return IndexStringService::fit(implode('/', $parts));
     }
 
     private function slug(string $text): string
