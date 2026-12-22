@@ -164,7 +164,7 @@ One key issuer can open 3 automatic drafts a day in a product. Change it with `-
 php artisan instituta:lesson-drafts <product-uuid> user_correction on --daily-limit=6
 ```
 
-In **Review → Proposals** a badge shows how many similar drafts are open. Open one to see where it came from, how many separate tasks reported it, and the other drafts with their full text. Check whether they disagree. Then approve or reject each draft on its own page. After a decision the page still links to the rest of the group. The task count helps you decide what to read first. It is not proof.
+In **Review → Proposals** a badge shows how many similar drafts are open. Open one to see where it came from, how many separate tasks reported it, and the other drafts with their full text. Check whether they disagree. You see the text only if you can read the task record it came from. Otherwise the page shows a notice and another reviewer must decide. If the record was deleted, the lesson is no longer delivered and you can only reject the draft or propose its removal. Approve or reject each draft on its own page. After a decision the page still links to the rest of the group. The task count helps you decide what to read first. It is not proof.
 
 #### Reviewer minutes
 

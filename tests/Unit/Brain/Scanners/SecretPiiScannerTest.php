@@ -178,6 +178,10 @@ it('finds a credential inside a sentence', function (string $text): void {
     'Anmeldung mit Passwort: synthetisch fehlgeschlagen.',
     'La chiave API: sintetica era nel log.',
     'password: *synthetic',
+    'The dump listed APP_KEY=base64:c3ludGhldGljLXN5bnRoZXRpYy1zeW50aGV0aWMtMTI= before the stack trace.',
+    'Boot failed with app_key "base64:c3ludGhldGljLXN5bnRoZXRpYy1zeW50aGV0aWMtMTI=" on staging.',
+    'The config had APP_PREVIOUS_KEYS=base64:c3ludGhldGljLXN5bnRoZXRpYw== in it.',
+    'The worker reported STRIPE_KEY: synthetic and stopped.',
     'password: missing-synthetic1',
 ]);
 
@@ -191,5 +195,7 @@ it('allows prose about credentials and masked values', function (string $text): 
     'The endpoint needs bearer authentication and a basic understanding of scopes.',
     'The estimate was 300 tokens: too many for the budget.',
     'Two tests pass: the third one is flaky.',
+    'The parser expected a base64: prefix and the APP_KEY was missing.',
+    'The primary_key = id mapping was wrong.',
     'Das Token Authentifizierungsverfahren wurde geändert.',
 ]);

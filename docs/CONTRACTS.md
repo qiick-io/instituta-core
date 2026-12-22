@@ -338,6 +338,8 @@ The receipt includes the proposal ID, status, review URL for an open draft, serv
 
 Record the task summary as an item in Instituta first. The server resolves the reference with the caller's own read access and uses the item ID as the task's identity, so an ID, a URI and a path of one record count once. A missing record, one the caller cannot read and a lesson all return the same `not_found`. The server cannot verify which event led to the draft, so `signal` is a label declared by the caller.
 
+The text of a drafted lesson is limited to people and keys that can read its original task record at that moment. Others get no text, review hash or group entry, cannot decide on it and never receive it through recall. If the record is deleted, the lesson is withheld from everyone and a reviewer can only discard it. Lessons submitted by hand cite no record and keep the audience of the product.
+
 Instituta receives the lesson text the agent wrote. It does not connect to the ticket or test system and takes no raw ticket, log or comment. The draft follows the screening and human review described above.
 
 When the activity, outcome and text match an open, unexpired draft the caller can see, the report is counted on that draft and the receipt returns it. Case, spacing and punctuation are ignored in this comparison. One task counts once per draft, and a draft holds at most 100 tasks. Reviewers see the count of tasks they can read themselves. It never affects recall. An `Idempotency-Key` sent with such a report stays bound to the draft: a retry returns its current receipt, also after a rejection, and another payload returns `idempotency_payload_mismatch`.

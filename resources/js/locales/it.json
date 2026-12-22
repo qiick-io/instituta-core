@@ -1392,6 +1392,7 @@
                 "suspendRecall": "Sospendi il richiamo della lezione",
                 "resumeRecall": "Approva e riprendi il richiamo",
                 "recallSuspended": "Il richiamo della lezione è sospeso.",
+                "hidden": "Il testo è nascosto perché non puoi leggere la scheda dell’attività da cui proviene. Solo chi può leggerla può esaminare questa lezione.",
                 "draftedFrom": "Bozza creata da un agente a partire da: {{signal}}.",
                 "signals": {
                     "user_correction": "correzione di un utente",

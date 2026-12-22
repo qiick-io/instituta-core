@@ -32,7 +32,7 @@ final readonly class AgentLessonDraftGroupService
     // shortcut: only the newest drafts are compared, index the situation terms if a queue outgrows this.
     private const int MAX_DRAFTS = 500;
 
-    public function __construct(private ProposalQueryService $proposals, private BrainPerimeterQueryService $perimeters) {}
+    public function __construct(private ProposalQueryService $proposals, private BrainPerimeterQueryService $perimeters, private AgentLessonService $lessons) {}
 
     /** @return list<AgentLesson> The group that holds this draft, oldest first, or an empty list. */
     public function groupOf(PerimeterData $perimeter, string $proposalId): array
@@ -75,7 +75,7 @@ final readonly class AgentLessonDraftGroupService
         $reviewable = $this->perimeters->restrict(Proposal::query(), $perimeter, BrainResourceRegistryService::REVIEW)
             ->whereIn('proposals.id', $open)->pluck('proposals.id')->flip();
 
-        return $drafts->filter(fn (AgentLesson $lesson): bool => $reviewable->has($lesson->proposal_id))->values();
+        return $this->lessons->readable($perimeter, $drafts->filter(fn (AgentLesson $lesson): bool => $reviewable->has($lesson->proposal_id))->values());
     }
 
     /** @param list<AgentLesson> $lessons Separate tasks across the drafts. One task reported many times counts once. */

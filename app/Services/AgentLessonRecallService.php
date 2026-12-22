@@ -98,7 +98,9 @@ final readonly class AgentLessonRecallService
             return [];
         }
 
-        $candidates = $this->candidates($organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session);
+        $candidates = $this->lessons->readable(
+            $perimeter, $this->candidates($organisationId, $productId, $boundActivity ?? $recall->activity, $vault, $session),
+        );
         $itemIds = [];
         foreach ($candidates as $candidate) {
             if ($candidate->item_id !== null) {

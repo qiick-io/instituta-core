@@ -20,6 +20,8 @@ return new class extends Migration
         Schema::create('agent_lesson_occurrences', function (Blueprint $table): void {
             $table->foreignUuid('lesson_id')->constrained('agent_lessons')->cascadeOnDelete();
             $table->foreignUuid('task_item_id')->index()->constrained('items')->cascadeOnDelete();
+            // The task the text came from. Only its readers may see that text.
+            $table->boolean('is_origin')->default(false);
             $table->primary(['lesson_id', 'task_item_id']);
         });
 

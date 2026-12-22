@@ -36,6 +36,7 @@ A correction, ticket, test output or review comment can contain hostile or priva
 | The key issuer approves a draft from their own agent | Refused while another eligible reviewer exists, whatever the four-eyes setting. This covers every lesson, so leaving out the signal does not avoid it |
 | One incident is reported many times to look common | The server resolves the cited task record with the caller's access and counts its item ID once. An agent can still cite unrelated records it can read, so the page marks the count as unverified. It never affects recall |
 | A group hides one bad draft among good ones | Each draft shows its full text and is approved on its own page with its own review hash. There is no group approval and no merging |
+| A lesson repeats text from a restricted task | Review, grouping, duplicate matching and recall check live access to the original task record. Other readers see a placeholder. A lesson submitted without a signal has no such link, so its reviewer must check the audience |
 | A duplicate answer reveals another client's draft | Matching stays in the exact product and checks what the caller can see. A hidden match opens a normal draft. A task record that is missing and one that is hidden return the same error, and reviewers see only the count of tasks they can read |
 
 One case remains. An agent can submit rejected advice again within the limits, because rejection deletes the text.

@@ -14,10 +14,13 @@ use App\Enums\SourceProviderEnum;
 use App\Exceptions\ContractException;
 use App\Models\Activity;
 use App\Models\AgentLesson;
+use App\Models\Item;
 use App\Models\Proposal;
 use App\Models\Setting;
 use App\Models\Source;
 use App\Services\StepUp\InstitutaStepUpService;
+use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /** Owns the reserved native lesson location, exact product pilot and reviewed payload. */
@@ -103,6 +106,36 @@ final readonly class AgentLessonService
         }
 
         return true;
+    }
+
+    /**
+     * A lesson drafted from a task record is visible only to those who may read that record now.
+     * Without the record nobody can be checked, so the lesson is withheld.
+     *
+     * @param  Collection<int, AgentLesson>  $lessons
+     * @return Collection<int, AgentLesson>
+     */
+    public function readable(PerimeterData $perimeter, Collection $lessons): Collection
+    {
+        $drafted = $lessons->whereNotNull('draft_signal')->pluck('id');
+        $origins = $drafted->isEmpty() ? collect() : DB::table('agent_lesson_occurrences')->useWritePdo()
+            ->whereIn('lesson_id', $drafted)->where('is_origin', true)->pluck('task_item_id', 'lesson_id');
+        $items = $origins->isEmpty() ? collect() : Item::query()->withinPerimeter($perimeter)
+            ->whereIn('items.id', $origins->unique()->values())->pluck('items.id')->flip();
+
+        return $lessons->filter(fn (AgentLesson $lesson): bool => $lesson->draft_signal === null || $items->has($origins->get($lesson->id, '')))->values();
+    }
+
+    public function isReadable(PerimeterData $perimeter, AgentLesson $lesson): bool
+    {
+        return $this->readable($perimeter, new Collection([$lesson]))->isNotEmpty();
+    }
+
+    /** The task record was deleted, so the text can only be discarded. */
+    public function isOriginGone(AgentLesson $lesson): bool
+    {
+        return $lesson->draft_signal !== null
+            && ! DB::table('agent_lesson_occurrences')->useWritePdo()->where('lesson_id', $lesson->id)->where('is_origin', true)->exists();
     }
 
     /** @return array{activity_type: string, outcome_kind: string, situation: string, what_happened: string, takeaway: string, scope: array{product_id: string}, expires_at: string, review_hash: string} */

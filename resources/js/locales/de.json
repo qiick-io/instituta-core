@@ -1371,6 +1371,7 @@
                 "suspendRecall": "Abruf des Lernhinweises aussetzen",
                 "resumeRecall": "Lernhinweis genehmigen und Abruf fortsetzen",
                 "recallSuspended": "Der Abruf des Lernhinweises ist ausgesetzt.",
+                "hidden": "Der Text ist ausgeblendet, weil Sie den zugrunde liegenden Aufgabeneintrag nicht lesen können. Nur Personen mit Zugriff darauf können diesen Lernhinweis prüfen.",
                 "draftedFrom": "Von einem Agenten entworfen, Auslöser: {{signal}}.",
                 "signals": {
                     "user_correction": "Korrektur durch Nutzer",

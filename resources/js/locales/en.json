@@ -1371,6 +1371,7 @@
                 "suspendRecall": "Suspend lesson recall",
                 "resumeRecall": "Approve and resume recall",
                 "recallSuspended": "Lesson recall is suspended.",
+                "hidden": "The text is hidden because you cannot read the task record it came from. Only its readers can review this lesson.",
                 "draftedFrom": "Drafted by an agent from: {{signal}}.",
                 "signals": {
                     "user_correction": "user correction",

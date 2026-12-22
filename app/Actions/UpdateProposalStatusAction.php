@@ -198,10 +198,11 @@ final class UpdateProposalStatusAction
         $lesson = $document->action === ProposalActionEnum::Create && AgentLessonService::isReservedPath($document->path)
             ? app(AgentLessonService::class)->forProposal($document)
             : null;
+        $this->assertCanReadLesson($perimeter, $document, $source, $lesson, $decision);
         if ($decision->status === ProposalStatusEnum::Accepted) {
             $current = $policy->currentItem($document, $source);
             $author = $policy->author($document, $source, $current, $key);
-            $policy->assertReviewer($perimeter, $actor, $document, $source, $current, $author['person']->id, true, isLessonApproval: $lesson !== null);
+            $policy->assertReviewer($perimeter, $actor, $document, $source, $current, $author['person']->id, true, lesson: $lesson);
             app(PublishNativeProposalAction::class)->execute(
                 $document, $source, $current, $perimeter->principalId, $decision->note, lessonReviewHash: $decision->lessonReviewHash,
             );
@@ -223,6 +224,23 @@ final class UpdateProposalStatusAction
             app(AgentLessonService::class)->forProposal($document)?->delete();
         }
         $this->recordReviewTime($lesson, $decision);
+    }
+
+    /** Nobody decides on lesson text they may not read. Once its task record is gone, it can only be discarded. */
+    private function assertCanReadLesson(PerimeterData $perimeter, Proposal $document, Source $source, ?AgentLesson $draft, UpdateProposalStatusData $decision): void
+    {
+        $lessons = app(AgentLessonService::class);
+        $lesson = $draft ?? ($document->action === ProposalActionEnum::Delete
+            ? $lessons->forRevision($document->organisation_id, $source->id, $document->stable_key, $document->base_revision_id)
+            : null);
+        if ($lesson === null || $lessons->isReadable($perimeter, $lesson)) {
+            return;
+        }
+
+        $isApproval = $draft !== null && $decision->status === ProposalStatusEnum::Accepted;
+        if ($isApproval || ! $lessons->isOriginGone($lesson)) {
+            throw new ContractException(ContractErrorCodeEnum::Forbidden, 'Deciding on this lesson requires access to its task record.');
+        }
     }
 
     /** Keep the effort per product. The row must not identify the lesson or its reviewer. */

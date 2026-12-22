@@ -114,7 +114,7 @@ final class ProposalsController extends Controller
         $canReviewLesson = $isLesson && $hasReview
             && app(InstitutaStepUpService::class)->allowsBrowserSession($request)
             && $this->proposals->forDecision($perimeter)->whereKey($model->id)->exists();
-        $lesson = $canReviewLesson
+        $stored = $canReviewLesson
             ? match ($model->action) {
                 ProposalActionEnum::Create => $lessons->forProposal($model),
                 ProposalActionEnum::Delete => $model->source_id === null ? null : $lessons->forRevision(
@@ -123,9 +123,13 @@ final class ProposalsController extends Controller
                 default => null,
             }
         : null;
+        $isLessonHidden = $stored !== null && ! $lessons->isReadable($perimeter, $stored);
+        $lesson = $isLessonHidden ? null : $stored;
+        $isDiscardOnly = $isLessonHidden && $lessons->isOriginGone($stored);
+        $removable = $isDiscardOnly ? $stored : $lesson;
 
-        $removalTarget = $model?->status === ProposalStatusEnum::Accepted && $model->action === ProposalActionEnum::Create && $lesson?->item_id !== null
-            ? app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, BrainResourceRegistryService::DELETE)->find($lesson->item_id)
+        $removalTarget = $model?->status === ProposalStatusEnum::Accepted && $model->action === ProposalActionEnum::Create && $removable?->item_id !== null
+            ? app(BrainPerimeterQueryService::class)->restrict(Item::query(), $perimeter, BrainResourceRegistryService::DELETE)->find($removable->item_id)
             : null;
         $review = $lesson === null ? null : $lessons->review($lesson);
         $lessonRecallStatus = $model !== null && $lesson?->isPublishedBy($model)
@@ -138,8 +142,8 @@ final class ProposalsController extends Controller
         }
 
         $canDecide = $perimeter->role !== RoleEnum::Guest && $row['status'] === ProposalStatusEnum::Open->value
-            && $hasReview && (! $isLesson || ($canReviewLesson && ($lesson !== null || $model->action === ProposalActionEnum::Delete)));
-        $lessonGroup = $canReviewLesson && $model->action === ProposalActionEnum::Create
+            && $hasReview && (! $isLesson || ($canReviewLesson && ($isLessonHidden ? $isDiscardOnly : ($lesson !== null || $model->action === ProposalActionEnum::Delete))));
+        $lessonGroup = $canReviewLesson && ! $isLessonHidden && $model->action === ProposalActionEnum::Create
             ? $this->lessonGroup($request, $perimeter, $model, $lesson, $canDecide)
             : null;
 
@@ -151,10 +155,11 @@ final class ProposalsController extends Controller
             'lessonRemoval' => $removalTarget === null ? null : [
                 'source_id' => $removalTarget->source_id,
                 'base_content_hash' => $removalTarget->content_hash,
-                'base_revision_id' => $lesson->native_revision_id,
+                'base_revision_id' => $removable->native_revision_id,
             ],
             'lessonGroup' => $lessonGroup,
             'canDecide' => $canDecide,
+            'isLessonHidden' => $isLessonHidden,
             'retryAttempt' => $retryAttempt,
         ]);
     }

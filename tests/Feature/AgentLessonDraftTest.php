@@ -76,7 +76,7 @@ function taskRecord(string $key, ?Product $product = null, VisibilityEnum $visib
     ]);
 }
 
-function draftKey(Product $product, bool $canPublish = false): string
+function draftKey(Product $product, bool $canPublish = false, VisibilityEnum $visibility = VisibilityEnum::Internal): string
 {
     return app(CreateApiKeyAction::class)->execute(
         principal: test()->principal,
@@ -84,7 +84,7 @@ function draftKey(Product $product, bool $canPublish = false): string
         scopeType: ScopeTypeEnum::Product,
         scopeId: $product->id,
         role: RoleEnum::Owner,
-        maxVisibility: VisibilityEnum::Internal,
+        maxVisibility: $visibility,
         scopes: [ApiKeyScopeEnum::BrainRead->value, ApiKeyScopeEnum::BrainWrite->value, ...($canPublish ? [ApiKeyScopeEnum::BrainPublish->value] : [])],
         pathPrefixes: ['agent-lessons', 'tasks'],
     )['plain'];
@@ -235,7 +235,7 @@ it('resolves every reference to one task record and refuses records outside the 
         submitDraft(['occurrence_ref' => $reference])->assertJsonPath('result.structuredContent.id', $first->proposal_id);
     }
     expect(DB::table('agent_lesson_occurrences')->get()->map(fn ($row) => (array) $row)->all())
-        ->toBe([['lesson_id' => $first->id, 'task_item_id' => $task->id]]);
+        ->toEqual([['lesson_id' => $first->id, 'task_item_id' => $task->id, 'is_origin' => 1]]);
 
     $sibling = draftProduct();
     $hidden = [
@@ -264,6 +264,8 @@ it('hides tasks the reviewer cannot read from the count', function (): void {
 });
 
 it('binds the retry key of a report counted on an existing draft', function (): void {
+    // A retry sends the same expiry, so the clock must not move between calls.
+    $this->freezeSecond();
     $first = submittedDraft();
     $other = draftKey($this->product);
     $headers = ['Idempotency-Key' => Str::uuid7()->toString()];
@@ -295,8 +297,76 @@ it('refuses credentials pasted into any lesson field', function (string $text): 
     'The job failed with API_KEY=synthetic-value in the output.',
     'Login failed, password: synthetic for the test account.',
     'The request used Bearer syntheticvalue1234 and got a 401.',
+    'The dump listed APP_KEY=base64:c3ludGhldGljLXN5bnRoZXRpYy1zeW50aGV0aWMtMTI= before the trace.',
     'The log shows password&#61;synthetic after the retry.',
 ]);
+
+it('shows and delivers a lesson only to readers of its task record', function (): void {
+    $restrictedKey = draftKey($this->product, visibility: VisibilityEnum::Restricted);
+    $task = taskRecord('SECRET', visibility: VisibilityEnum::Restricted);
+    $id = submitDraft(['occurrence_ref' => 'SECRET'], $restrictedKey)->json('result.structuredContent.id');
+    $hidden = AgentLesson::query()->where('proposal_id', $id)->sole();
+    // The same text from a caller who cannot read that task does not reveal the draft.
+    $open = submittedDraft();
+    expect($open->id)->not->toBe($hidden->id);
+
+    $internal = User::factory()->create();
+    app(GrantOrganisationAccessAction::class)->execute($internal, $this->organisation, RoleEnum::Owner, VisibilityEnum::Internal);
+    draftReviewSession(user: $internal);
+    $url = route('review.proposals.show', $id);
+    $hash = app(AgentLessonService::class)->review($hidden)['review_hash'];
+    $this->get($url)->assertDontSee($hash)->assertDontSee($hidden->takeaway)->assertInertia(fn (Assert $page) => $page
+        ->where('lesson', null)->where('lessonGroup', null)->where('isLessonHidden', true)->where('canDecide', false)->etc());
+    $this->get(route('review.proposals.show', $open->proposal_id))->assertInertia(fn (Assert $page) => $page
+        ->where('lessonGroup.similar', [])->where('lesson.takeaway', $open->takeaway)->etc());
+    $this->get(route('review.proposals.index'))->assertInertia(fn (Assert $page) => $page->where('similarLessonCounts', [$open->proposal_id => 0])->etc());
+    foreach (['accepted', 'rejected'] as $status) {
+        $this->patch(route('review.proposals.update', $id), ['status' => $status, 'lesson_review_hash' => $hash])->assertSessionHasErrors('status');
+    }
+    expect($hidden->refresh()->native_revision_id)->toBeNull();
+
+    // The internal reviewer cannot read the text, so the author is its sole eligible reviewer.
+    draftReviewSession();
+    $this->get($url)->assertInertia(fn (Assert $page) => $page->where('lesson.takeaway', $hidden->takeaway)->has('lessonGroup.similar', 1)->etc());
+    decideDraft($hidden);
+
+    app(SettingsContract::class)->set([AgentLessonService::RECALL_ENABLED => true], ScopeRef::of('product', $this->product->id, $this->organisation->id));
+    $context = fn (string $key) => $this->postJson('/mcp', [
+        'jsonrpc' => '2.0', 'id' => 1, 'method' => 'tools/call',
+        'params' => ['name' => 'instituta_context', 'arguments' => ['q' => 'Draft a return reply from the product help article']],
+    ], ['Accept' => 'application/json, text/event-stream', 'Authorization' => 'Bearer '.$key])->assertOk();
+    $context($this->plain)->assertJsonPath('result.isError', false)->assertJsonMissingPath('result.structuredContent.lessons')->assertDontSee($hidden->takeaway);
+    $context($restrictedKey)->assertJsonPath('result.structuredContent.lessons.0.lesson_id', $hidden->id);
+
+    // Resuming is an approval too.
+    draftReviewSession();
+    $this->patch(route('review.proposals.lesson.update', $id), ['is_suspended' => true])->assertSessionHasNoErrors();
+    draftReviewSession(user: $internal);
+    $this->patch(route('review.proposals.lesson.update', $id), [
+        'is_suspended' => false, 'lesson_review_hash' => app(AgentLessonService::class)->review($hidden->refresh())['review_hash'],
+    ])->assertSessionHasErrors('lesson_review_hash');
+    expect($hidden->refresh()->suspended_at)->not->toBeNull();
+
+    // Without the task record the lesson is withheld from everyone and can still be removed.
+    draftReviewSession();
+    $hidden->forceFill(['suspended_at' => null])->save();
+    $task->delete();
+    $context($restrictedKey)->assertJsonMissingPath('result.structuredContent.lessons');
+    $this->get($url)->assertInertia(fn (Assert $page) => $page
+        ->where('lesson', null)->where('isLessonHidden', true)->where('lessonRemoval.base_revision_id', $hidden->native_revision_id)->etc());
+});
+
+it('lets a reviewer only discard a draft whose task record is gone', function (): void {
+    $lesson = submittedDraft();
+    $hash = app(AgentLessonService::class)->review($lesson)['review_hash'];
+    Item::query()->where('stable_key', 'TICKET-1')->sole()->delete();
+    draftReviewSession();
+    $this->get(route('review.proposals.show', $lesson->proposal_id))->assertDontSee($hash)
+        ->assertInertia(fn (Assert $page) => $page->where('lesson', null)->where('isLessonHidden', true)->where('canDecide', true)->etc());
+    $this->patch(route('review.proposals.update', $lesson->proposal_id), ['status' => 'accepted', 'lesson_review_hash' => $hash])->assertSessionHasErrors('status');
+    decideDraft($lesson, 'rejected');
+    $this->assertDatabaseEmpty('agent_lessons');
+});
 
 it('lets the author approve a lesson only while no other reviewer is eligible', function (array $input): void {
     $lesson = submittedDraft($input);

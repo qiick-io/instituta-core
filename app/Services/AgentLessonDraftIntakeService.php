@@ -63,7 +63,8 @@ final readonly class AgentLessonDraftIntakeService
     {
         $matches = AgentLesson::query()->useWritePdo()
             ->where('organisation_id', $source->organisation_id)->where('product_id', $lesson->productId)->where('source_id', $source->id)
-            ->where('content_signature', self::contentSignature($lesson))->where('expires_at', '>', now('UTC'))->pluck('id', 'proposal_id');
+            ->where('content_signature', self::contentSignature($lesson))->where('expires_at', '>', now('UTC'))->get();
+        $matches = $this->lessons->readable($perimeter, $matches)->pluck('id', 'proposal_id');
         // The perimeter check is the costly part. Run it only for real matches.
         $proposal = $matches->isEmpty() ? null : Proposal::query()->useWritePdo()->visibleIn($perimeter)
             ->whereIn('proposals.id', $matches->keys())->where('status', ProposalStatusEnum::Open)
@@ -112,14 +113,14 @@ final readonly class AgentLessonDraftIntakeService
     public function recordDraft(string $proposalId, string $lessonId, string $taskItemId): void
     {
         DB::table('agent_lesson_submissions')->insert(['proposal_id' => $proposalId, 'created_at' => now('UTC')]);
-        $this->recordOccurrence($lessonId, $taskItemId);
+        $this->recordOccurrence($lessonId, $taskItemId, isOrigin: true);
     }
 
-    private function recordOccurrence(string $lessonId, string $taskItemId): void
+    private function recordOccurrence(string $lessonId, string $taskItemId, bool $isOrigin = false): void
     {
         $occurrences = DB::table('agent_lesson_occurrences');
         if ((clone $occurrences)->where('lesson_id', $lessonId)->count() < self::MAX_OCCURRENCES) {
-            $occurrences->insertOrIgnore(['lesson_id' => $lessonId, 'task_item_id' => $taskItemId]);
+            $occurrences->insertOrIgnore(['lesson_id' => $lessonId, 'task_item_id' => $taskItemId, 'is_origin' => $isOrigin]);
         }
     }
 
