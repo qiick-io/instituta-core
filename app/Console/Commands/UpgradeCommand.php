@@ -180,7 +180,7 @@ class UpgradeCommand extends Command
         }
 
         if (Schema::hasTable('activity_log')) {
-            app(ActivityRetentionService::class)->assertRoomForFirstSeal();
+            app(ActivityRetentionService::class)->assertRoomForSeal();
         }
     }
 

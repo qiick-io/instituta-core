@@ -248,9 +248,9 @@ class AppServiceProvider extends ServiceProvider
 
         // Scheduled or by hand, a purge deletes activity with the policy of Settings → General.
         Event::listen(CommandStarting::class, static function (CommandStarting $event): void {
-            // Scheduled or by hand: the first seal rewrites the whole log.
+            // Scheduled or by hand: a seal rewrites the whole unsealed backlog.
             if ($event->command === 'audit:seal') {
-                app(ActivityRetentionService::class)->assertRoomForFirstSeal();
+                app(ActivityRetentionService::class)->assertRoomForSeal();
             }
 
             if (in_array($event->command, ActivityRetentionService::PURGE_COMMANDS, true)) {

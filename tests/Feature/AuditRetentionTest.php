@@ -12,6 +12,7 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Foundation\Testing\WithConsoleEvents;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Str;
 use Inertia\Testing\AssertableInertia;
 use Qiick\Audit\Audit;
@@ -94,17 +95,30 @@ it('writes nothing in a preview, even with older entries under legal hold', func
     expect(DB::table('activity_log')->get())->toEqual($before);
 });
 
-it('refuses the first seal when it needs more space than allowed', function (): void {
-    config(['instituta.activity_retention.first_seal_max_megabytes' => 0]);
-    loggedActivity('default', 1);
+it('lets a backlog the size of production through and refuses a larger one, with or without sealed history', function (bool $hasSealedHistory): void {
+    $addBacklog = static fn (int $rows): bool => DB::table('activity_log')->insert(array_map(static fn (): array => [
+        'public_id' => (string) Str::uuid7(), 'log_name' => 'default', 'description' => 'backlog', 'created_at' => now('UTC')->subHour(),
+    ], range(1, $rows)));
+    $unsealed = static fn (): int => DB::table('activity_log')->whereNull('content_hash')->count();
 
-    expect(fn () => $this->artisan('audit:seal')->run())->toThrow(RuntimeException::class, 'INSTITUTA_ACTIVITY_FIRST_SEAL_MAX_MB');
+    if ($hasSealedHistory) {
+        $addBacklog(3);
+        $this->artisan('audit:seal')->assertSuccessful();
+    }
 
-    config(['instituta.activity_retention.first_seal_max_megabytes' => 1]);
+    Process::fake();
+    // 606 rows need 2 MB, rounded up.
+    $addBacklog(606);
+    config(['instituta.activity_retention.seal_max_megabytes' => 1]);
+    expect(fn () => $this->artisan('audit:seal')->run())->toThrow(RuntimeException::class, 'INSTITUTA_ACTIVITY_SEAL_MAX_MB')
+        ->and($unsealed())->toBe(606);
+    $this->artisan('instituta:upgrade', ['--no-migrate' => true])->expectsOutputToContain('INSTITUTA_ACTIVITY_SEAL_MAX_MB')->assertFailed();
+
+    config(['instituta.activity_retention.seal_max_megabytes' => 100]);
+    app(ActivityRetentionService::class)->assertRoomForSeal();
     $this->artisan('audit:seal')->assertSuccessful();
-    config(['instituta.activity_retention.first_seal_max_megabytes' => 0]);
-    $this->artisan('audit:seal')->assertSuccessful();
-});
+    expect($unsealed())->toBe(0);
+})->with(['untouched log' => false, 'sealed history' => true]);
 
 it('does not apply the default entry limit to an instance that keeps activity for longer', function (): void {
     expect(app(SettingsRepositoryService::class)->activityMaxRows())->toBe(25_000);

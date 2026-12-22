@@ -30,7 +30,7 @@ The scheduler now runs `audit:prune` at 03:00 UTC. `instituta:prune-activity` is
 
 **Switching over.** Use the [drained deploy](runbooks/deploy.md#activity-log-cutover): stop the scheduler and the queue workers, upgrade, then start the new release. Entries the previous release still writes meanwhile join the chain of their organisation.
 
-The first `audit:seal` runs within an hour of the new scheduler starting and links all existing entries. It needs up to 2.8 KB of database space per entry. The upgrade and the seal refuse to run when that is more than 100 MB, about 37,000 entries. Check the free space of the database, then raise `INSTITUTA_ACTIVITY_FIRST_SEAL_MAX_MB`.
+The first `audit:seal` runs within an hour of the new scheduler starting and links all existing entries. Sealing needs up to 2.8 KB of database space per entry. The upgrade and every seal refuse to run when the entries not sealed yet need more than 100 MB, about 37,000 entries. Check the free space of the database, then raise `INSTITUTA_ACTIVITY_SEAL_MAX_MB`.
 
 **Rolling back** needs no schema change, but the previous release can damage the evidence even before the first seal. [Follow the rollback steps](runbooks/deploy.md#rollback).
 

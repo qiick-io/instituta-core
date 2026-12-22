@@ -70,7 +70,7 @@ return [
         'keep_latest' => 2_000,
         'max_rows' => 25_000,
         // Free database space you vouch for. A database server does not report it to its clients.
-        'first_seal_max_megabytes' => (int) env('INSTITUTA_ACTIVITY_FIRST_SEAL_MAX_MB', 100),
+        'seal_max_megabytes' => (int) env('INSTITUTA_ACTIVITY_SEAL_MAX_MB', 100),
     ],
 
     'snapshot_retention' => [

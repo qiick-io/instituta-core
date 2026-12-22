@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Actions\RecordActivityPurgeAction;
 use App\Models\Activity;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -109,24 +110,23 @@ final class ActivityRetentionService
     }
 
     /**
-     * The first audit:seal rewrites every existing row at once. It must not fill the disk.
+     * Every audit:seal rewrites the whole unsealed backlog at once: all rows the first time, or after it was stopped. It must not fill the disk.
      *
      * @throws RuntimeException when it could need more space than the operator allows
      */
-    public function assertRoomForFirstSeal(): void
+    public function assertRoomForSeal(): void
     {
         $table = (new Activity)->getTable();
 
-        if (Schema::hasColumn($table, 'content_hash') && DB::table($table)->whereNotNull('content_hash')->exists()) {
-            return;
-        }
-
-        $rows = DB::table($table)->count();
+        // Before the upgrade has added the column, nothing is sealed.
+        $rows = DB::table($table)
+            ->when(Schema::hasColumn($table, 'content_hash'), static fn (Builder $unsealed) => $unsealed->whereNull('content_hash'))
+            ->count();
         $neededMegabytes = (int) ceil($rows * self::SEAL_BYTES_PER_ROW / 1024 ** 2);
-        $allowedMegabytes = config()->integer('instituta.activity_retention.first_seal_max_megabytes');
+        $allowedMegabytes = config()->integer('instituta.activity_retention.seal_max_megabytes');
 
         if ($neededMegabytes > $allowedMegabytes) {
-            throw new RuntimeException("Sealing the {$rows} existing activity entries needs about {$neededMegabytes} MB of database space, more than the {$allowedMegabytes} MB allowed. Check the free space of the database, then raise INSTITUTA_ACTIVITY_FIRST_SEAL_MAX_MB.");
+            throw new RuntimeException("Sealing the {$rows} unsealed activity entries needs about {$neededMegabytes} MB of database space, more than the {$allowedMegabytes} MB allowed. Check the free space of the database, then raise INSTITUTA_ACTIVITY_SEAL_MAX_MB.");
         }
     }
 }
