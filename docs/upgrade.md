@@ -36,6 +36,12 @@ Duplicate signatures use `APP_KEY`. After a key rotation, a repeated report open
 
 ## qiick package release candidates
 
+For the 22 December candidates, let in-flight outbound attempts finish before switching builds. Review custom outbound limits and destinations against the updated validation, then run the standard upgrade and restart the delivery workers together with the rebuilt configuration. [Outbound upgrade guide](https://github.com/qiick-io/laravel-outbound/blob/v1.0.0-rc.4/UPGRADING.md#to-100-rc4)
+
+Before upgrading, review stored API-key origin wildcards against the refreshed Public Suffix List. Keys with wildcards over newly listed suffixes will be rejected. Replace affected wildcards with explicit allowed origins. [API Keys upgrade guide](https://github.com/qiick-io/laravel-api-keys/blob/v1.0.0-rc.4/UPGRADING.md#100-rc4)
+
+If an external scheduler runs Passport purges, use `php artisan passport:purge --expired --hours=720` for the default 30-day refresh token lifetime. Set `--hours` to at least 24 times the longest refresh token lifetime still in use, and omit `--revoked` to preserve refresh-token reuse detection. [MCP OAuth upgrade guide](https://github.com/qiick-io/laravel-mcp-oauth/blob/v1.0.0-rc.7/UPGRADING.md#100-rc7)
+
 MCP OAuth and Settings can be upgraded from `1.0.0-rc.1` to `1.0.0-rc.2` in place with `php artisan instituta:upgrade --force`. This update requires no schema changes.
 
 Back up the database, then use the standard upgrade command. It keeps existing API keys, OAuth grants, settings and webhook records. Before switching traffic, drain workers from the previous build. For a rollback to a build before `1.0.0-rc.1`, restore the previous writer's `api_keys` defaults (`token_version=1`, `hash_algorithm='sha256'`) and allow null timestamps on `settings.created_at` and `settings.updated_at`. The two Instituta package-adoption migrations can roll back those specific contracts while keeping the added columns and tables. Keep the package migration history.
